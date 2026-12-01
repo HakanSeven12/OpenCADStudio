@@ -583,6 +583,9 @@ pub struct FieldDialogState {
     pub suffix: String,
     pub decimal_separator: usize,
     pub thousands_separator: usize,
+    /// Zero suppression bits of `%zs`: 4 leading, 8 trailing (1 and 2, feet
+    /// and inches, are kept as read).
+    pub zeros: u32,
     pub coordinates: usize,
     pub hyperlink_text: String,
     pub hyperlink_url: String,
@@ -638,6 +641,7 @@ pub struct NumberFormat {
     suffix: String,
     decimal_separator: usize,
     thousands_separator: usize,
+    zeros: u32,
 }
 
 impl FieldDialogState {
@@ -651,6 +655,7 @@ impl FieldDialogState {
             suffix: self.suffix.clone(),
             decimal_separator: self.decimal_separator,
             thousands_separator: self.thousands_separator,
+            zeros: self.zeros,
         })
     }
 
@@ -662,6 +667,7 @@ impl FieldDialogState {
         self.suffix = format.suffix.clone();
         self.decimal_separator = format.decimal_separator;
         self.thousands_separator = format.thousands_separator;
+        self.zeros = format.zeros;
     }
 
     /// The rows of the field list: the category's fields, and under Document
@@ -714,6 +720,7 @@ impl FieldDialogState {
             suffix: String::new(),
             decimal_separator: 0,
             thousands_separator: 0,
+            zeros: 0,
             coordinates: 0,
             hyperlink_text: String::new(),
             hyperlink_url: String::new(),
@@ -933,6 +940,9 @@ impl FieldDialogState {
                 .position(|(_, c)| *c == Some(separator))
                 .unwrap_or(0);
         }
+        if let Some(bits) = digits("%zs") {
+            self.zeros = bits as u32;
+        }
         if let Some(bits) = digits("%pt") {
             self.coordinates = COORDINATES
                 .iter()
@@ -1021,6 +1031,9 @@ impl FieldDialogState {
             .filter(|_| self.decimal_separator > 0)
         {
             picture.push_str(&format!("%ds{}", u32::from(*separator)));
+        }
+        if self.zeros != 0 {
+            picture.push_str(&format!("%zs{}", self.zeros));
         }
         if let Some((_, Some(separator))) = THOUSANDS_SEPARATORS.get(self.thousands_separator) {
             picture.push_str(&format!("%th{}", u32::from(*separator)));
@@ -1165,6 +1178,8 @@ pub enum FieldDialogMsg {
     Suffix(String),
     DecimalSeparator(usize),
     ThousandsSeparator(usize),
+    /// Toggle a zero suppression bit (4 leading, 8 trailing).
+    ZeroSuppression(u32),
     Coordinates(usize),
     Evaluate,
     /// The caret of the formula box moved to this byte offset.
@@ -1206,22 +1221,40 @@ fn msg(m: FieldDialogMsg) -> Message {
     Message::FieldDialog(m)
 }
 
+/// The left panel's id, for the layout test.
+pub const FIELD_LIST_ID: &str = "FIELD_LIST_CARD";
+
 fn card<'a>(title: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    card_sized(title, content, Length::Shrink)
+}
+
+/// A card of the given height; a `Fill` card gives its content the room.
+fn card_sized<'a>(
+    title: String,
+    content: impl Into<Element<'a, Message>>,
+    height: Length,
+) -> Element<'a, Message> {
     container(
         column![
             text(title.to_uppercase()).size(10).style(accent_text),
             content.into()
         ]
-        .spacing(8),
+        .spacing(8)
+        .height(height),
     )
     .padding([10, 12])
     .width(Fill)
+    .height(height)
     .style(card_style)
     .into()
 }
 
 /// A selectable list: one row per item, the chosen one highlighted.
 fn list<'a>(rows: Vec<(String, bool, FieldDialogMsg)>, height: f32) -> Element<'a, Message> {
+    list_sized(rows, Length::Fixed(height))
+}
+
+fn list_sized<'a>(rows: Vec<(String, bool, FieldDialogMsg)>, height: Length) -> Element<'a, Message> {
     let rows = rows.into_iter().map(|(label, on, m)| {
         button(text(label).size(12))
             .on_press(msg(m))
@@ -1233,7 +1266,7 @@ fn list<'a>(rows: Vec<(String, bool, FieldDialogMsg)>, height: f32) -> Element<'
     container(scrollable(
         iced::widget::Column::with_children(rows.collect::<Vec<Element<'a, Message>>>()).spacing(1),
     ))
-    .height(Length::Fixed(height))
+    .height(height)
     .padding(2)
     .style(|theme: &iced::Theme| field_style(theme, text_input::Status::Active).into_container())
     .into()
@@ -1871,6 +1904,21 @@ fn number_format_rows(state: &FieldDialogState) -> Element<'_, Message> {
         state.thousands_separator,
         FieldDialogMsg::ThousandsSeparator,
     ))
+    .push(
+        row![
+            checkbox(state.zeros & 4 != 0)
+                .label(t!("Suppress leading zeros").into_owned())
+                .text_size(12)
+                .size(14)
+                .on_toggle(|_| msg(FieldDialogMsg::ZeroSuppression(4))),
+            checkbox(state.zeros & 8 != 0)
+                .label(t!("Suppress trailing zeros").into_owned())
+                .text_size(12)
+                .size(14)
+                .on_toggle(|_| msg(FieldDialogMsg::ZeroSuppression(8))),
+        ]
+        .spacing(16),
+    )
     .into()
 }
 
@@ -1883,7 +1931,9 @@ pub fn view<'a>(
         .enumerate()
         .map(|(i, (c, _))| Pick(i, t!(*c).into_owned()))
         .collect();
-    let left = card(
+    // A dialog made taller gives the list the room, down to its bottom.
+    let filling = sizing.height == Length::Fill;
+    let left = card_sized(
         t!("Field").into_owned(),
         column![
             row![
@@ -1900,9 +1950,14 @@ pub fn view<'a>(
             ]
             .spacing(8)
             .align_y(iced::Center),
-            list(state.entries(), 330.0),
+            list_sized(
+                state.entries(),
+                if filling { Fill } else { Length::Fixed(330.0) },
+            ),
         ]
-        .spacing(8),
+        .spacing(8)
+        .height(if filling { Fill } else { Length::Shrink }),
+        if filling { Fill } else { Length::Shrink },
     );
     let preview = card(
         t!("Preview").into_owned(),
@@ -1928,7 +1983,8 @@ pub fn view<'a>(
                         "(12+3)*2",
                         |v| msg(FieldDialogMsg::Formula(v)),
                     )
-                    .on_caret(|at| msg(FieldDialogMsg::FormulaCaret(at))),
+                    .on_caret(|at| msg(FieldDialogMsg::FormulaCaret(at)))
+                    .on_insert_field(|| msg(FieldDialogMsg::InsertField)),
                     row![
                         table_button(t!("Average").into_owned(), "Average"),
                         table_button(t!("Sum").into_owned(), "Sum"),
@@ -2040,12 +2096,23 @@ pub fn view<'a>(
         )
     });
     column(parent)
-        .push(row![container(left).width(Length::Fixed(240.0)), right].spacing(10))
+        .push(
+            row![
+                container(left)
+                    .id(iced::widget::Id::new(FIELD_LIST_ID))
+                    .width(Length::Fixed(240.0))
+                    .height(if filling { Fill } else { Length::Shrink }),
+                right
+            ]
+            .spacing(10)
+            .height(if filling { Fill } else { Length::Shrink }),
+        )
         .push(expression)
         .push(footer)
         .spacing(10)
         .padding([10, 12])
         .width(sizing.width)
+        .height(sizing.height)
         .into()
 }
 
@@ -2157,5 +2224,27 @@ mod tests {
                 "LinetypeScale",
             ]
         );
+    }
+
+    #[test]
+    fn a_formula_keeps_its_zero_suppression() {
+        for code in [
+            "\\AcExpr (1234.5) \\f \"%lu2%pr2%ds44%zs8%th46\"",
+            "\\AcExpr (0.5) \\f \"%lu2%pr2%zs4\"",
+            "\\AcExpr (0.5) \\f \"%lu2%pr2%zs12\"",
+        ] {
+            assert_eq!(reopened(code, &[], &[]), code);
+        }
+        // The two toggles are the leading (4) and trailing (8) bits.
+        let mut state = FieldDialogState::new(FieldTarget::NewText);
+        state.name = "Formula";
+        state.formula = "1.5".into();
+        state.formula_format = 2;
+        state.zeros ^= 8;
+        assert!(state.code().0.ends_with("%zs8\""), "{}", state.code().0);
+        state.zeros ^= 4;
+        assert!(state.code().0.ends_with("%zs12\""), "{}", state.code().0);
+        state.zeros ^= 12;
+        assert!(!state.code().0.contains("%zs"));
     }
 }

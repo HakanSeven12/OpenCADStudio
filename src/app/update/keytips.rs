@@ -5,6 +5,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::ribbon::{KeyTipInput, KeyTipStep};
+use crate::ui::ribbon::RibbonMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_keytip(&mut self, input: KeyTipInput) -> Task<Message> {
@@ -31,14 +32,14 @@ impl OpenCADStudio {
                 )
                 .then(|count| {
                     if count.focused.is_none() {
-                        return Task::done(Message::KeyTip(KeyTipInput::Open { refocus: false }));
+                        return Task::done(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open { refocus: false })));
                     }
                     iced::widget::operation::is_focused(iced::widget::Id::new(
                         crate::ui::command_line::CMD_INPUT_ID,
                     ))
                     .map(|command_line| {
                         if command_line {
-                            Message::KeyTip(KeyTipInput::Open { refocus: true })
+                            Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open { refocus: true }))
                         } else {
                             Message::Noop
                         }

@@ -26,6 +26,7 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -63,7 +64,7 @@ impl OpenCADStudio {
             };
             crate::io::format_for_version(version, is_dxf)
         } else {
-            self.default_save_format.clone()
+            self.prefs.default_save_format.clone()
         };
 
         // Pre-fill the default file name from the current path or the tab name;
@@ -84,13 +85,13 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| self.tabs[tab_idx].tab_display_name());
             self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
-        self.aec_drop_acknowledged = false;
+        self.save_warnings.aec_drop_acknowledged = false;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         Task::none()
     }
 
     pub(in crate::app) fn close_save_dialog_window(&mut self) -> Task<Message> {
-        self.aec_drop_acknowledged = false;
+        self.save_warnings.aec_drop_acknowledged = false;
         if self.focus_dialog(crate::app::ModalKind::SaveDialog) {
             self.active_modal = None;
             self.reset_modal_geometry();
@@ -106,7 +107,7 @@ impl OpenCADStudio {
         // `gain_focus` alone is ignored by most Linux WMs (focus-stealing
         // prevention), so pair it with an urgency hint so the window is at
         // least flagged for attention when the compositor blocks the raise.
-        let focus = match self.main_window {
+        let focus = match self.windows.main_window {
             Some(id) => Task::batch([
                 iced::window::gain_focus(id),
                 iced::window::request_user_attention(
@@ -167,14 +168,14 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i].scene.clear();
                 self.tabs[i].note_drawing_cleared();
-                self.tabs[i].properties = PropertiesPanel::empty();
+                *self.tabs[i].properties = PropertiesPanel::empty();
                 self.command_line
                     .push_output(crate::t!("Scene cleared.").as_ref());
             }
             ModuleEvent::SetVisualStyle(name) => {
                 use crate::modules::view::visual_style;
                 match visual_style::mode_for_keyword(&name) {
-                    Some(mode) => return Task::done(Message::SetRenderMode(mode)),
+                    Some(mode) => return Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode))),
                     None => {
                         // Name the styles that do exist, from the same
                         // list every other caller reads.
@@ -294,7 +295,7 @@ impl OpenCADStudio {
             };
 
             let tab_id = self.tabs[idx].id;
-            if self.active_save_jobs.contains_key(&tab_id) && !self.autosave_is_running(tab_id) {
+            if self.file_jobs.active_save_jobs.contains_key(&tab_id) && !self.autosave_is_running(tab_id) {
                 self.command_line
                     .push_info(crate::t!("Save already running for this drawing.").as_ref());
                 return Task::none();
@@ -1200,16 +1201,8 @@ impl OpenCADStudio {
     /// Reload every direct drawing reference (toolbar Reload All). Same
     /// engine path as `XRELOAD`: undo snapshot, session flags cleared,
     /// full resolve, per-ref report, stat baselines refreshed.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn xref_manager_reload_all(&mut self) {
-        if cfg!(target_arch = "wasm32") {
-            self.command_line.push_error(
-                crate::t!(
-                    "Reference changes are not available on web — the reference list is read-only."
-                )
-                .as_ref(),
-            );
-            return;
-        }
         let i = self.active_tab;
         let Some(path) = self.tabs[i].current_path.clone() else {
             self.command_line.push_error(
@@ -1714,7 +1707,7 @@ mod tests {
         app.tabs[i].current_path = Some(old_dir.join("host.dwg"));
         let tab_id = app.tabs[i].id;
         let job_id = 4242u64;
-        app.active_save_jobs.insert(tab_id, job_id);
+        app.file_jobs.active_save_jobs.insert(tab_id, job_id);
         let outcome = crate::app::SaveOutcome {
             job_id,
             tab_id,
@@ -2208,6 +2201,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for MockStartupCommand {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 if event.control_id == "file_input" && event.action == "pick" {
                     if let Some(DialogValue::FilePath(p)) = event.value {
@@ -2321,6 +2325,25 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+
+            fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for ChoiceRecorderCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event.clone());
                 if event.control_id == "mode" && event.action == "change" {
@@ -2336,14 +2359,6 @@ mod tests {
                         .push(("Choice Test".to_string(), updates));
                 }
                 DialogActionResponse::None
-            }
-
-            fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
-                Some(self)
-            }
-
-            fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
-                Some(self)
             }
         }
 
@@ -2553,6 +2568,17 @@ mod tests {
             fn on_enter(&mut self) -> crate::command::CmdResult {
                 crate::command::CmdResult::Done
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for MockLispCommand {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.received_events.push(event.clone());
                 let mut updates = std::collections::HashMap::new();
@@ -2790,6 +2816,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for DateCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event);
                 DialogActionResponse::None
@@ -2908,6 +2945,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for FilterCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event.clone());
                 match (

@@ -109,7 +109,7 @@ fn load(
         )
         .expect("spawn test plugin")
     };
-    app.loaded_plugin_ids.insert(loaded.0.clone());
+    app.plugin_ui.loaded_plugin_ids.insert(loaded.0.clone());
     app.rebuild_ribbon_modules();
     let package = InstalledPackage::new(&loaded.0, path, loaded.1.manifest().api_version);
     (loaded.0, loaded.1, package)
@@ -120,7 +120,7 @@ fn runner(id: &str) -> Option<std::sync::Arc<ocs_plugin_api::process::PluginProc
 }
 
 fn has_ribbon_tab(app: &OpenCADStudio, id: &str) -> bool {
-    crate::plugin::ribbon_modules_enabled(&app.disabled_plugins)
+    crate::plugin::ribbon_modules_enabled(&app.plugin_ui.disabled_plugins)
         .iter()
         .any(|module| module.id() == id)
 }
@@ -204,7 +204,7 @@ fn a_plugin_tab_is_titled_by_its_ribbon_module() {
     // Kept whole until the end: `load` may hand back more than the id.
     let loaded = load(&mut app, &path);
     let id = loaded.0.clone();
-    let title = crate::plugin::ribbon_modules_enabled(&app.disabled_plugins)
+    let title = crate::plugin::ribbon_modules_enabled(&app.plugin_ui.disabled_plugins)
         .iter()
         .find(|module| module.id() == id)
         .map(|module| module.title().to_string());

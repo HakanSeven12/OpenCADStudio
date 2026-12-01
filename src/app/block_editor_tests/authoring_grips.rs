@@ -4,6 +4,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -537,7 +538,7 @@ fn block_parameter_leader_and_crossing_box_select_then_delete() {
     ));
     assert_eq!(app.tabs[i].selected_authoring, Some(handle));
 
-    let _ = app.update(Message::DeleteSelected);
+    let _ = app.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
     assert!(edit::items(&app.tabs[i].scene.session.document, definition)
         .iter()
         .all(|item| item.handle != handle));
@@ -571,7 +572,7 @@ fn erase_removes_selected_action_and_parameter_takes_its_actions() {
     assert_eq!(live(&app), vec![second]);
 
     app.tabs[i].selected_authoring = Some(p);
-    let _ = app.update(Message::DeleteSelected);
+    let _ = app.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
     assert!(live(&app).is_empty());
     assert!(app.tabs[i].scene.session.document.objects.get(&second).is_none());
 }
@@ -742,9 +743,9 @@ fn double_clicking_block_parameter_label_starts_rename() {
             Some((parameter, item.graphic.labels[0].1.clone()))
         );
         assert!(app.authoring_name_is_editable(parameter));
-        app.last_vp_click_time =
+        app.point_input.last_vp_click_time =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-        app.last_vp_click_pos = Some(cursor_local);
+        app.point_input.last_vp_click_pos = Some(cursor_local);
         let _ = app.update(Message::Viewport(ViewportMsg::Move(cursor)));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
 

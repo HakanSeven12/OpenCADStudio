@@ -1042,6 +1042,7 @@ impl Primitive {
                                 &patch.changes,
                                 &regular_changed,
                                 patch.new_handles_are_suffix,
+                                patch.preserve_hidden,
                                 &draw_depths,
                                 &mut reuse_cull,
                             )
@@ -1057,6 +1058,7 @@ impl Primitive {
                                 &patch.changes,
                                 &mesh_changed,
                                 patch.new_handles_are_suffix,
+                                patch.preserve_hidden,
                                 &draw_depths,
                                 &mut reuse_cull,
                             )
@@ -5523,14 +5525,10 @@ impl Scene {
         let us = (visible_w / full.width).clamp(0.0, 1.0);
         let vs = (visible_h / full.height).clamp(0.0, 1.0);
 
-        // EVERY wire source is resident + camera-independent now (unified
-        // static-hold, `resident_wires_for`) and stamps its stable
-        // [`WIRE_CONTENT_GEN`] id into `last_model_wire_gen` — Model tiles,
-        // the paper sheet, content viewports and the pick composite alike. So
-        // the GPU wire upload, the Face3D split and the SDF text gather below
-        // are all skipped while the content is unchanged, and
-        // `render_signature` stays stable so paper hits the single-blit scene
-        // cache exactly like Model.
+        // Normal editing uses camera-independent resident wires. In
+        // read-only low-memory mode a Model view can use a padded region
+        // instead. Both stamp a stable generation while their contents
+        // match, so the GPU upload, Face3D split and SDF gather can be reused.
         let (base_arc, wire_source) = if let Some(tile_idx) = inst.tile_idx {
             let aspect = if full.height > 0.0 {
                 full.width / full.height
@@ -5538,7 +5536,10 @@ impl Scene {
                 1.0
             };
             (
-                self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height),
+                self.bounded_model_wires(&inst.camera, aspect)
+                    .unwrap_or_else(|| {
+                        self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height)
+                    }),
                 "tile",
             )
         } else if inst.paper_sheet {
@@ -5850,7 +5851,8 @@ impl Scene {
         uniforms.highlight_widen = self.display_settings.selection_widen;
         uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.display_settings.edge_color);
         uniforms.viewport_background = display.background.base;
-        uniforms.view_tone = [display.brightness, display.contrast, 0.0, 0.0];
+        let sharp_lines = if self.display_settings.line_smoothing { 0.0 } else { 1.0 };
+        uniforms.view_tone = [display.brightness, display.contrast, 0.0, sharp_lines];
         uniforms.background_top = display.background.colors[0];
         uniforms.background_middle = display.background.colors[1];
         uniforms.background_bottom = display.background.colors[2];
@@ -6006,7 +6008,9 @@ impl Scene {
         // implicit view mix in the current layout block (BEDIT swaps sets
         // without a geometry delta, and a fixed tile key kept drawing the
         // drawing's text inside the block editor, #3685).
-        let text_source_key: u64 = if inst.tile_idx.is_some() {
+        let text_source_key: u64 = if self.is_bounded_model_source(&styled_fill_source) {
+            0x8000_0000_0000_0000 | wire_content_id
+        } else if inst.tile_idx.is_some() {
             0x1000_0000_0000_0000 | self.current_layout_block_handle().value()
         } else if inst.paper_sheet {
             0x2000_0000_0000_0000

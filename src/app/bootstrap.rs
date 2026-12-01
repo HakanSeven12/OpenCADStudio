@@ -19,7 +19,7 @@ pub fn run() -> iced::Result {
     })
     .subscription(OpenCADStudio::subscription)
     .scale_factor(|state: &OpenCADStudio, _| {
-        let scale = f32::from(state.ui_scale_percent) / 100.0;
+        let scale = f32::from(state.prefs.ui_scale_percent) / 100.0;
         // Icons fit their art to the physical pixels iced draws at: the
         // window's scale times this one. Noted where iced reads it, so the
         // two never disagree.
@@ -46,7 +46,7 @@ pub fn run() -> iced::Result {
             concat!("Open CAD Studio ", env!("OCS_APP_VERSION")).to_string()
         }
     })
-    .theme(|state: &OpenCADStudio, _| state.active_theme.clone())
+    .theme(|state: &OpenCADStudio, _| state.theme.active_theme.clone())
     .font(iced_aw::ICED_AW_FONT_BYTES)
     .run()
     .inspect(|()| {
@@ -111,7 +111,7 @@ pub fn run_web() -> iced::Result {
     .title(|_state: &OpenCADStudio| {
         concat!("Open CAD Studio ", env!("OCS_APP_VERSION")).to_string()
     })
-    .theme(|state: &OpenCADStudio| state.active_theme.clone())
+    .theme(|state: &OpenCADStudio| state.theme.active_theme.clone())
     .backend(iced::Backend::Hardware(iced::backend::Api::OpenGL))
     // No MSAA for canvas geometry: WebGL resolves the multisampled target with
     // the last draw's scissor still on, so only that rectangle came through.

@@ -135,6 +135,7 @@ impl MvsetupCommand {
         for row in 0..rows {
             for column in 0..columns {
                 let mut viewport = Viewport::new();
+                ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
                 viewport.center = Vector3::new(
                     min.x + column as f64 * (width + gap_x) + width / 2.0,
                     max.y - row as f64 * (height + gap_y) - height / 2.0,
@@ -230,10 +231,6 @@ impl CadCommand for MvsetupCommand {
 
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::Delete | Step::Viewports)
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
@@ -373,6 +370,20 @@ impl CadCommand for MvsetupCommand {
             Step::Option | Step::Width | Step::Height | Step::SecondCorner => CmdResult::Cancel,
             _ => self.on_text_input("").unwrap_or(CmdResult::NeedPoint),
         }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for MvsetupCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

@@ -2,6 +2,7 @@
 //! pallet can take on the drawing.
 
 
+
 #[cfg(test)]
 mod tests {
     use crate::ui::messages::LayoutMsg;
@@ -988,14 +989,14 @@ mod tests {
             },
         );
         let paper = app.tabs[i].scene.interaction_space_key_pub();
-        let _ = app.update(Message::EnterViewport(handle));
+        let _ = app.update(Message::Space(crate::ui::messages::SpaceMsg::EnterViewport(handle)));
         assert_ne!(app.tabs[i].scene.interaction_space_key_pub(), paper);
         assert_eq!(
             session(&app).space,
             Some(app.tabs[i].scene.interaction_space_key_pub())
         );
         assert!(app.tabs[i].scene.layer_walk_active_for_current_space());
-        let _ = app.update(Message::ExitViewport);
+        let _ = app.update(Message::Space(crate::ui::messages::SpaceMsg::ExitViewport));
         assert_eq!(session(&app).space, Some(paper));
         assert!(app.tabs[i].scene.session.space_layer_walk(paper).is_some());
         assert!(app.tabs[i].scene.session.space_layer_walk(model).is_none());

@@ -22,36 +22,17 @@ impl OpenCADStudio {
             .map(|l| l.name.clone());
 
         if let (Some(vp_handle), Some(layer_name)) = (vp_handle, layer_name) {
-            // Get the layer handle from the document
-            if let Some(doc_layer) = self.tabs[i].scene.session.document.layers.get(&layer_name) {
-                let layer_handle = doc_layer.handle;
-                self.push_undo_snapshot(i, "VPLAYER");
-
-                // Toggle frozen_layers on the viewport entity
-                for e in self.tabs[i].scene.session.document.entities_mut() {
-                    if let document::EntityType::Viewport(vp) = e {
-                        if vp.common.handle == vp_handle {
-                            if vp.frozen_layers.contains(&layer_handle) {
-                                vp.frozen_layers.retain(|h| h != &layer_handle);
-                            } else {
-                                vp.frozen_layers.push(layer_handle);
-                            }
-                            break;
-                        }
-                    }
+            let document = &self.tabs[i].scene.session.document;
+            if let (Some(layer), Some(document::EntityType::Viewport(viewport))) = (
+                document.layers.get(&layer_name),
+                document.get_entity(vp_handle),
+            ) {
+                let layer = [layer.handle];
+                if viewport.frozen_layers.contains(&layer[0]) {
+                    self.update_viewport_layer_freeze(&[vp_handle], &[], &layer);
+                } else {
+                    self.update_viewport_layer_freeze(&[vp_handle], &layer, &[]);
                 }
-
-                // Re-sync layer panel with updated VP info
-                let vp_info = self.tabs[i].scene.viewport_list();
-                let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-                self.tabs[i]
-                    .layers
-                    .sync_with_viewports(&doc_layers, vp_info);
-                self.sync_ribbon_layers();
-                // Per-viewport layer visibility changes the resident
-                // assembly, not any entity's tessellated geometry.
-                self.tabs[i].scene.bump_geometry_no_blocks();
-                self.tabs[i].dirty = true;
             }
         }
         Task::none()
@@ -859,7 +840,7 @@ impl OpenCADStudio {
             (TreeNode::Unused, A::Purge) => {
                 let unused = self.tabs[i].layers.node_layers(&TreeNode::Unused);
                 self.open_purge_dialog();
-                if let Some(state) = self.purge_dialog.as_mut() {
+                if let Some(state) = self.dialogs.purge_dialog.as_mut() {
                     for (name, ticked) in &mut state.items[0] {
                         *ticked = unused.iter().any(|u| u.eq_ignore_ascii_case(name));
                     }
@@ -898,8 +879,8 @@ impl OpenCADStudio {
     /// changed.
     pub(in crate::app) fn refresh_layer_highlight(&mut self, i: usize) {
         if self.tabs[i].layers.eye_layers.is_empty()
-            || self.filter_dialog.is_some()
-            || self.qselect.is_some()
+            || self.dialogs.filter_dialog.is_some()
+            || self.dialogs.qselect.is_some()
         {
             // The dialog owns the highlight now; recompute once it closes.
             self.tabs[i].layers.highlight_key = None;

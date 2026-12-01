@@ -70,19 +70,9 @@ impl Scene {
     }
 
     pub fn current_layout_sheet_viewport_handle(&self) -> Handle {
-        self.session.document
-            .objects
-            .values()
-            .find_map(|obj| {
-                let ObjectType::Layout(layout) = obj else {
-                    return None;
-                };
-                if layout.name == self.session.current_layout {
-                    Some(Self::layout_sheet_viewport_handle(&self.session.document, layout))
-                } else {
-                    None
-                }
-            })
+        self.session
+            .find_layout(|name| name == self.session.current_layout)
+            .map(|(_, layout)| Self::layout_sheet_viewport_handle(&self.session.document, layout))
             .unwrap_or(Handle::NULL)
     }
 
@@ -164,6 +154,7 @@ impl Scene {
         viewport.height = (y1 - y0).abs() * 0.8;
         viewport.id = 2;
         viewport.status = document::entities::ViewportStatusFlags::default_on();
+        crate::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
         if let Ok(handle) = self
             .session.document
             .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), layout_name)
@@ -464,18 +455,14 @@ impl Scene {
                 return h;
             }
         }
-        // Locate the Layout object for the active layout name.
-        let layout = self.session.document.objects.values().find_map(|obj| {
-            if let ObjectType::Layout(l) = obj {
-                if l.name == self.session.current_layout {
-                    Some(l)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        });
+        self.layout_block_handle(&self.session.current_layout)
+    }
+
+    /// Resolve the block-record handle owning entities for `layout_name`
+    /// (`"Model"` or a Paper Space layout name), independent of the active tab.
+    pub fn layout_block_handle(&self, layout_name: &str) -> Handle {
+        // Locate the Layout object for the requested layout name.
+        let layout = self.session.find_layout(|name| name == layout_name).map(|(_, l)| l);
 
         if let Some(l) = layout {
             // Fast path: block_record already set (DWG reader).
@@ -484,7 +471,7 @@ impl Scene {
             }
 
             // Fallback: resolve via conventional DXF block-record name.
-            let br_name: String = if self.session.current_layout == "Model" {
+            let br_name: String = if layout_name == "Model" {
                 "*Model_Space".into()
             } else {
                 // tab_order 1 → "*Paper_Space",  2 → "*Paper_Space0", etc.
@@ -502,7 +489,7 @@ impl Scene {
 
             // Last resort: match by position among paper layouts when tab_order
             // is unreliable (some exporters set it to 0 for all layouts).
-            if self.session.current_layout != "Model" {
+            if layout_name != "Model" {
                 let mut ps_brs: Vec<_> = self
                     .session.document
                     .block_records
@@ -531,7 +518,7 @@ impl Scene {
 
                 if let Some(pos) = paper_layouts
                     .iter()
-                    .position(|(_, n)| *n == self.session.current_layout)
+                    .position(|(_, n)| *n == layout_name)
                 {
                     if let Some(br) = ps_brs.get(pos) {
                         return br.handle;
@@ -592,20 +579,18 @@ impl Scene {
             return None;
         }
         let ((x0, y0), (x1, y1)) = self.paper_limits()?;
-        let (left, bottom, right, top, rot) = self.session.document.objects.values().find_map(|obj| {
-            if let ObjectType::Layout(l) = obj {
-                if l.name == self.session.current_layout {
-                    return Some((
-                        l.plot_margin_left,
-                        l.plot_margin_bottom,
-                        l.plot_margin_right,
-                        l.plot_margin_top,
-                        l.plot_rotation,
-                    ));
-                }
-            }
-            None
-        })?;
+        let (left, bottom, right, top, rot) = self
+            .session
+            .find_layout(|name| name == self.session.current_layout)
+            .map(|(_, l)| {
+                (
+                    l.plot_margin_left,
+                    l.plot_margin_bottom,
+                    l.plot_margin_right,
+                    l.plot_margin_top,
+                    l.plot_rotation,
+                )
+            })?;
         // `paper_limits()` already swaps the sheet for a 90°/270° rotation, so the
         // margins must rotate to the same edges.
         let (ml, mb, mr, mt) = page_setup::rotated_margins((left, bottom, right, top), rot);

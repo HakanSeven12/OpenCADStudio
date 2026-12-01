@@ -150,6 +150,10 @@ impl CadCommand for DimBreakCommand {
         matches!(self.step, Step::PickDimensions(_))
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         if let Step::PickDimensions(handles) = &mut self.step {
             *handles = entities

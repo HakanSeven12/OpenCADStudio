@@ -747,6 +747,13 @@ pub struct WireGeom {
     /// exactly like `points` — no separate collector pass. The renderer
     /// gathers these across all wires into the text vertex buffer.
     pub text_verts: Vec<crate::display::text_vertex::TextVertex>,
+    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs, in the
+    /// entity layer's colour. On layer 0 inside a block they take the colour
+    /// of the block reference's layer, which the block cache gives them.
+    pub text_by_layer: Vec<std::ops::Range<usize>>,
+    /// The wire is the strokes of a `\C256;` (ByLayer) run (shaped text,
+    /// which has no glyph quads); its colour is the entity layer's.
+    pub strokes_by_layer: bool,
     /// Searchable text runs for PDF export (real text, not outlines).
     ///
     /// The SDF `text_verts` above carry only tessellated quads — the source

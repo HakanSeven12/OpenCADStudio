@@ -36,14 +36,14 @@ impl OpenCADStudio {
             .filter(|c| c.name() == "FROM")
             .and_then(|c| c.resolved_anchor())
         {
-            return self.angle_override.map(|dir| (base, dir));
+            return self.keys.angle_override.map(|dir| (base, dir));
         }
         // A typed `<angle` locks the way from the last point.
-        if let (Some(dir), Some(base)) = (self.angle_override, self.last_point) {
+        if let (Some(dir), Some(base)) = (self.keys.angle_override, self.point_input.last_point) {
             return Some((base, dir));
         }
         // OTRACK already exposes its acquired world-space ray.
-        if let Some((base, dir)) = self.otrack_active {
+        if let Some((base, dir)) = self.otrack.otrack_active {
             return Some((base, dir));
         }
 
@@ -71,7 +71,7 @@ impl OpenCADStudio {
         use crate::app::tab_document::{DynComponent, DynFieldEntry};
         let i = self.active_tab;
 
-        if !self.dyn_input {
+        if !self.prefs.dyn_input {
             self.tabs[i].dyn_fields.clear();
             self.tabs[i].dyn_active = 0;
             self.tabs[i].dyn_anchor = None;
@@ -221,7 +221,7 @@ impl OpenCADStudio {
                 c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) || c.drag_selection().is_some_and(|c| c.selects_by_window())
             })
             .unwrap_or(false);
-        let has_base = self.last_point.is_some();
+        let has_base = self.point_input.last_point.is_some();
         // While aligned to an OTRACK ray, the point step reads a single
         // distance along the ray (issue #69) — show one Distance box.
         let guided_dist = self.active_distance_ray(i).is_some()
@@ -269,7 +269,7 @@ impl OpenCADStudio {
         // the command's default so e.g. clicking the first point of LINE
         // flips a stale `[X, Y]` (from before there was a base) over to
         // the polar `[Distance, Angle]` the prompt actually wants.
-        let current_is_acceptable = if self.dyn_user_reshaped && !wants_text && !picks_object {
+        let current_is_acceptable = if self.dyn_ui.dyn_user_reshaped && !wants_text && !picks_object {
             match field {
                 crate::command::DynField::Distance => {
                     matches!(current.as_slice(), [DynComponent::Distance])
@@ -308,7 +308,7 @@ impl OpenCADStudio {
             [DynComponent::Distance] => crate::command::DynGuide::Radius,
             _ => crate::command::DynGuide::None,
         };
-        self.tabs[i].dyn_anchor = self.last_point;
+        self.tabs[i].dyn_anchor = self.point_input.last_point;
         self.tabs[i].dyn_ref = None;
     }
 
@@ -330,7 +330,7 @@ impl OpenCADStudio {
         }
         self.tabs[i].dyn_guide = spec.guide;
         self.tabs[i].dyn_anchor = match spec.anchor {
-            crate::command::DynAnchor::LastPoint => self.last_point,
+            crate::command::DynAnchor::LastPoint => self.point_input.last_point,
             crate::command::DynAnchor::Point(p) => Some(p),
         };
         self.tabs[i].dyn_ref = spec.ref_point;
@@ -363,7 +363,7 @@ impl OpenCADStudio {
     /// Push the live Ctrl state into tab `i`'s active command before it builds a
     /// preview/commit (arc-direction flip on `ARC_CONT`, etc.).
     pub(in crate::app) fn push_ctrl_to_cmd(&mut self, i: usize) {
-        let ctrl = self.ctrl_down;
+        let ctrl = self.keys.ctrl_down;
         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
             c.set_ctrl(ctrl);
         }
@@ -374,8 +374,8 @@ impl OpenCADStudio {
     /// `None` for any other entity kind. Uses `last_point` (the final pick) to
     /// pick the endpoint the pen actually finished on.
     pub(in crate::app) fn update_cont_anchor(&mut self, entity: &document::EntityType) {
-        let last = self.last_point;
-        self.cont_anchor = crate::modules::draw::draw::arc::continue_anchor(entity, last);
+        let last = self.point_input.last_point;
+        self.point_input.cont_anchor = crate::modules::draw::draw::arc::continue_anchor(entity, last);
     }
 
     pub(in crate::app) fn dyn_resolve_point(&self) -> Option<glam::DVec3> {
@@ -388,7 +388,7 @@ impl OpenCADStudio {
         let w = self.tabs[i].last_cursor_world;
         let base = self.tabs[i]
             .dyn_anchor
-            .or(self.last_point)
+            .or(self.point_input.last_point)
             .unwrap_or(glam::DVec3::ZERO);
         // Buffer value parsed as f32 (de-scaled by the role so a typed diameter
         // becomes a radius), or the supplied geometric live value. Width/Height
@@ -400,7 +400,7 @@ impl OpenCADStudio {
         // the typed sign must stay literal. `,` is the only thing that sets
         // `dyn_user_reshaped`, so it cleanly distinguishes comma-cartesian entry
         // from Tab-separated dimension entry (#269).
-        let comma_cartesian = self.dyn_user_reshaped;
+        let comma_cartesian = self.dyn_ui.dyn_user_reshaped;
         let val = |idx: usize, live: f64| -> f64 {
             match fields[idx]
                 .buffer
@@ -492,15 +492,15 @@ impl OpenCADStudio {
         // DYN-on defaults to RELATIVE coordinates when a base point is set
         // (see #26 / #35). The live cartesian fallback is the cursor
         // position relative to base; typed values are relative deltas.
-        let has_base = self.last_point.is_some();
-        let relative = has_base && !self.dyn_coord_absolute;
+        let has_base = self.point_input.last_point.is_some();
+        let relative = has_base && !self.dyn_ui.dyn_coord_absolute;
         // Relative result: base + the typed UCS-frame offset mapped to world.
         let rel = |off_ucs: glam::DVec3| base + xf.vec_to_wcs(off_ucs);
         match comps.as_slice() {
             [DynComponent::X, DynComponent::Y] if relative => {
                 Some(rel(glam::DVec3::new(val(0, dx), val(1, dy), 0.0)))
             }
-            [DynComponent::X, DynComponent::Y] if self.dyn_coord_wcs => {
+            [DynComponent::X, DynComponent::Y] if self.dyn_ui.dyn_coord_wcs => {
                 Some(glam::DVec3::new(val(0, w.x), val(1, w.y), 0.0))
             }
             [DynComponent::X, DynComponent::Y] => {
@@ -509,7 +509,7 @@ impl OpenCADStudio {
             [DynComponent::X, DynComponent::Y, DynComponent::Z] if relative => {
                 Some(rel(glam::DVec3::new(val(0, dx), val(1, dy), val(2, dz))))
             }
-            [DynComponent::X, DynComponent::Y, DynComponent::Z] if self.dyn_coord_wcs => {
+            [DynComponent::X, DynComponent::Y, DynComponent::Z] if self.dyn_ui.dyn_coord_wcs => {
                 Some(glam::DVec3::new(val(0, w.x), val(1, w.y), val(2, w.z)))
             }
             [DynComponent::X, DynComponent::Y, DynComponent::Z] => Some(xf.to_wcs(
@@ -569,7 +569,7 @@ impl OpenCADStudio {
         }
         // The user picked a shape — `sync_dyn_fields` preserves it until
         // the next commit / command-start clears the flag.
-        self.dyn_user_reshaped = true;
+        self.dyn_ui.dyn_user_reshaped = true;
         let active = self.tabs[i]
             .dyn_active
             .min(self.tabs[i].dyn_fields.len() - 1);
@@ -655,7 +655,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn dyn_set_coordinate_mode(&mut self, absolute: bool) {
         use crate::app::tab_document::{DynComponent, DynFieldEntry};
         let i = self.active_tab;
-        self.dyn_coord_absolute = absolute;
+        self.dyn_ui.dyn_coord_absolute = absolute;
 
         let comps: Vec<DynComponent> = self.tabs[i]
             .dyn_fields
@@ -673,7 +673,7 @@ impl OpenCADStudio {
             self.tabs[i].dyn_active = usize::from(self.tabs[i].dyn_fields[0].locked());
         }
 
-        self.dyn_user_reshaped = true;
+        self.dyn_ui.dyn_user_reshaped = true;
         self.sync_dyn_fields();
     }
 
@@ -701,7 +701,7 @@ impl OpenCADStudio {
         }
         let anchor = self.tabs[i]
             .dyn_anchor
-            .or(self.last_point)
+            .or(self.point_input.last_point)
             .unwrap_or(glam::DVec3::ZERO);
         let cur = self.tabs[i].last_cursor_world;
         let a_cur = (cur.y - anchor.y).atan2(cur.x - anchor.x);
@@ -725,7 +725,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn try_dyn_commit(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
-        if !self.dyn_input
+        if !self.prefs.dyn_input
             || self.tabs[i].active_cmd.is_none()
             || self.tabs[i].dyn_fields.is_empty()
             || !self.tabs[i].dyn_fields.iter().any(|f| f.locked())
@@ -751,14 +751,14 @@ impl OpenCADStudio {
                         if !self.command_point_allowed(i, pt) {
                             return Some(Task::none());
                         }
-                        self.last_point = Some(pt);
+                        self.point_input.last_point = Some(pt);
                         for f in self.tabs[i].dyn_fields.iter_mut() {
                             f.buffer = None;
                         }
                         self.tabs[i].dyn_active = 0;
-                        self.dyn_user_reshaped = false;
-                        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-                        self.dyn_coord_wcs = false;
+                        self.dyn_ui.dyn_user_reshaped = false;
+                        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+                        self.dyn_ui.dyn_coord_wcs = false;
                         self.sync_dyn_fields();
                         self.reset_tracking_after_point();
                         self.snapper.clear_override();
@@ -831,10 +831,10 @@ impl OpenCADStudio {
         if !self.command_point_allowed(i, pt) {
             return Some(Task::none());
         }
-        self.last_point = Some(pt);
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.point_input.last_point = Some(pt);
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
         self.snapper.clear_override();
@@ -897,19 +897,19 @@ impl OpenCADStudio {
             tab.scene.set_command_preview_hatches(preview.hatches);
             (preview.wires, preview.hidden)
         } else if let Some(wires) = dimension_preview {
-            (wires, parent.preview_hidden_handles().to_vec())
+            (wires, parent.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
         } else {
-            let mut wires = parent.on_preview_wires_with_tangent(cursor, tangent);
-            wires.extend(parent.persistent_preview_wires());
-            if !parent.preview_wires_replace_entities() {
-                let entities = parent.preview_entities(&tab.scene.session.document, cursor);
+            let mut wires = crate::command::preview_with_tangent(&mut **parent, cursor, tangent);
+            wires.extend(parent.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));
+            if !parent.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
+                let entities = parent.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, cursor));
                 wires.extend(tab.scene.wires_for_entities(&entities));
             }
-            (wires, parent.preview_hidden_handles().to_vec())
+            (wires, parent.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
         };
-        hidden.extend_from_slice(modifier.preview_hidden_handles());
+        hidden.extend_from_slice(modifier.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()));
         // Draw construction guides after the parent's ghosts and rubber band.
-        wires.extend(modifier.on_preview_wires_with_tangent(cursor, tangent));
+        wires.extend(crate::command::preview_with_tangent(&mut **modifier, cursor, tangent));
         Some((wires, hidden))
     }
 
@@ -984,9 +984,9 @@ impl OpenCADStudio {
                         c.set_world_per_pixel(f64::from(world_per_pixel));
                     }
                     let mut wires = c.on_preview_wires(cur);
-                    wires.extend(c.persistent_preview_wires());
-                    if !c.preview_wires_replace_entities() {
-                        let entities = c.preview_entities(&tab.scene.session.document, cur);
+                    wires.extend(c.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));
+                    if !c.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
+                        let entities = c.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, cur));
                         wires.extend(tab.scene.wires_for_entities(&entities));
                     }
                     wires
@@ -994,39 +994,15 @@ impl OpenCADStudio {
                 .unwrap_or_default()
         };
         if self.prefs.polar {
-            if let Some(base) = self.last_point {
-                let base = base.as_vec3();
-                let effective = cur.as_vec3();
-                let dx = effective.x - base.x;
-                let dy = effective.y - base.y;
-                let step = self.prefs.polar_increment_deg.to_radians();
-                let angle = dy.atan2(dx);
-                let snapped = step > 1e-6 && ((angle / step).round() * step - angle).abs() < 1e-3;
-                if snapped && (dx * dx + dy * dy).sqrt() > 1e-4 {
-                    let far = 1e5_f32;
-                    let dir = glam::Vec3::new(dx, dy, 0.0).normalize();
-                    let far_pos = base + dir * far;
-                    let far_neg = base - dir * far;
-                    previews.push(crate::scene::WireModel {
-                        display_visible: true,
-                        plot_visible: true,
-                        name: "__polar_guide__".into(),
-                        color: [0.2, 0.7, 0.9, 0.6],
-                        pattern_length: 0.8,
-                        pattern: [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                        line_weight_px: 1.0,
-                        aabb: crate::scene::WireModel::UNBOUNDED_AABB,
-                        plinegen: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
-                            points: vec![
-                                [far_neg.x, far_neg.y, far_neg.z],
-                                [far_pos.x, far_pos.y, far_pos.z],
-                            ],
-                            ..crate::scene::WireGeom::default()
-                        }),
-                        ..Default::default()
-                    });
-                }
+            if let Some(guide) = self.point_input.last_point.and_then(|base| {
+                crate::app::helpers::polar_guide(
+                    base,
+                    cur,
+                    self.prefs.polar_increment_deg,
+                    &self.tabs[i].ucs_xform(),
+                )
+            }) {
+                previews.push(guide);
             }
         }
         self.tint_creation_preview(i, &mut previews);
@@ -1036,7 +1012,7 @@ impl OpenCADStudio {
             self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|command| command.preview_hidden_handles().to_vec())
+                .map(|command| command.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
                 .unwrap_or_default()
         });
         self.tabs[i]
@@ -1069,7 +1045,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.last_point = Some(DVec3::new(1.0, 2.0, 3.0));
+        app.point_input.last_point = Some(DVec3::new(1.0, 2.0, 3.0));
         app.tabs[i].last_cursor_world = DVec3::new(1.0, 2.0, 13.0);
         for comps in [
             vec![DynComponent::Distance, DynComponent::Angle],
@@ -1093,11 +1069,11 @@ mod tests {
         ] {
             let mut app = OpenCADStudio::new_for_test();
             let _ = app.automation_op(r#"{"op":"new"}"#);
-            app.dyn_input = true;
+            app.prefs.dyn_input = true;
             let i = app.active_tab;
             let _ = app.run_command_line("LINE");
             let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 10.0, 0.0)));
-            app.last_point = Some(DVec3::new(10.0, 10.0, 0.0));
+            app.point_input.last_point = Some(DVec3::new(10.0, 10.0, 0.0));
             app.tabs[i].last_cursor_world = DVec3::new(30.0, 10.0, 0.0);
             app.sync_dyn_fields();
             for c in typed.chars() {
@@ -1248,6 +1224,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+                Some(self)
+            }
+
+            fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::PreviewExtras for Parent {
             fn preview_hidden_handles(&self) -> &[document::Handle] {
                 &self.hidden
             }

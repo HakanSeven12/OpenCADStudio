@@ -328,6 +328,10 @@ impl CadCommand for SliceCommand {
         matches!(self.step, Step::Targets)
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected = entities
             .into_iter()
@@ -356,16 +360,8 @@ impl CadCommand for SliceCommand {
         )
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         matches!(self.step, Step::PickObject | Step::PickSurface)
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        matches!(self.step, Step::SurfaceSide)
     }
 
     fn inject_picked_entity(&mut self, entity: EntityType) {
@@ -459,6 +455,23 @@ impl CadCommand for SliceCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for SliceCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        matches!(self.step, Step::SurfaceSide)
     }
 }
 

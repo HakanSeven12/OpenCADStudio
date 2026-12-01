@@ -12,7 +12,7 @@ use iced_aw::ContextMenu;
 use std::sync::Arc;
 
 /// Scrollable id of the status-bar layout-tab strip (retained so the existing
-/// `Message::ScrollLayoutTabs` handler still resolves; the strip now flex-wraps
+/// `|v0| Message::Chrome(ChromeMsg::ScrollLayoutTabs(v0))` handler still resolves; the strip now flex-wraps
 /// instead of scrolling).
 pub const LAYOUT_TABS_SCROLL_ID: &str = "statusbar-layout-tabs";
 
@@ -34,6 +34,10 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
 use crate::ui::window::about::AboutMsg;
+use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::ChromeMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -265,7 +269,7 @@ impl StatusBar {
             status_menu::menu_bar(
                 menu_tip(
                     menu_button
-                        .on_press(Message::StatusMenuTooltipHidden(true))
+                        .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
                         .into(),
                     t!("Model and layout list"),
                     tooltip_hidden,
@@ -592,7 +596,7 @@ impl StatusBar {
                     toggle_pill(
                         ST_VP_SCALE_SYNC,
                         synced,
-                        Message::SyncViewportAnnotationScale,
+                        Message::Viewport(ViewportMsg::SyncViewportAnnotationScale),
                     ),
                     t!("Viewport / Annotation Scale Sync"),
                 ));
@@ -640,7 +644,7 @@ impl StatusBar {
                     toggle_pill(
                         crate::ui::icons::ST_ISOLATE,
                         isolation_active,
-                        Message::StatusMenuTooltipHidden(true),
+                        Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)),
                     ),
                     t!("Isolate Objects\nClick for Isolate / Hide / End"),
                     tooltip_hidden,
@@ -669,7 +673,7 @@ impl StatusBar {
                     toggle_pill(
                         crate::ui::icons::ST_FILTER,
                         selection_filter_active,
-                        Message::StatusMenuTooltipHidden(true),
+                        Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)),
                     ),
                     t!("Selection Filtering\nLimit which object types can be picked"),
                     tooltip_hidden,
@@ -854,7 +858,7 @@ fn customize_btn() -> Element<'static, Message> {
         crate::ui::icons::MENU,
         16.0,
     ))
-    .on_press(Message::StatusMenuTooltipHidden(true))
+    .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
     .style(button::subtle)
     .padding([4, 8])
     .into()
@@ -879,7 +883,7 @@ fn menu_tip<'a>(
     let content = if hidden { content } else { tip(content, label) };
 
     mouse_area(content)
-        .on_exit(Message::StatusMenuTooltipHidden(false))
+        .on_exit(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(false)))
         .into()
 }
 
@@ -912,7 +916,7 @@ fn with_settings<'a>(
     ContextMenu::new(pill, move || {
         crate::ui::kit::menu::view(vec![crate::ui::kit::menu::Item::new(
             label.clone(),
-            Message::OpenDraftingSettings(tab),
+            Message::Drafting(DraftingMsg::OpenDraftingSettings(tab)),
         )])
     })
     .into()
@@ -1049,7 +1053,7 @@ fn polar_pill<'a>(
                 })
                 .padding([4, 7]),
             )
-            .on_press(Message::StatusMenuTooltipHidden(true))
+            .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
             .into(),
             t!("Polar angle\nClick to choose"),
             tooltip_hidden,
@@ -1108,7 +1112,7 @@ fn quad_pill<'a>(
                 })
                 .padding([4, 7]),
             )
-            .on_press(Message::StatusMenuTooltipHidden(true))
+            .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
             .into(),
             t!("Quad display options\nClick to choose"),
             tooltip_hidden,
@@ -1149,7 +1153,7 @@ fn osnap_btn<'a>(
                 })
                 .padding([4, 7]),
             )
-            .on_press(Message::StatusMenuTooltipHidden(true))
+            .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
             .into(),
             t!("Object Snap list\nClick to choose snap types"),
             tooltip_hidden,
@@ -1287,9 +1291,9 @@ fn space_mode_btn(current_layout: &str, in_mspace: bool) -> Element<'static, Mes
     let (label, active, on_press) = if is_model_tab {
         (t!("MODEL"), false, None::<Message>)
     } else if in_mspace {
-        (t!("MODEL"), true, Some(Message::ExitViewport))
+        (t!("MODEL"), true, Some(Message::Space(SpaceMsg::ExitViewport)))
     } else {
-        (t!("PAPER"), false, Some(Message::MspaceCommand))
+        (t!("PAPER"), false, Some(Message::Space(SpaceMsg::MspaceCommand)))
     };
 
     let clickable = on_press.is_some();
@@ -1394,7 +1398,7 @@ fn success_pill(label: impl Into<String>) -> Element<'static, Message> {
 
 /// Shared visual root for labelled status-bar menus (units, scale, …).
 fn popup_pill(label: impl Into<String>) -> Element<'static, Message> {
-    action_pill(label, Message::StatusMenuTooltipHidden(true))
+    action_pill(label, Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
 }
 
 /// An action pill whose label area holds `chars` characters, so its width

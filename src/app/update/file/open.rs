@@ -2,6 +2,8 @@ use super::super::util::*;
 use super::*;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::ScriptMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_open_file(&mut self) -> Task<Message> {
@@ -10,13 +12,13 @@ impl OpenCADStudio {
         // the shared `FileOpened` handler directly.
         // Web guard: a second open (Ctrl+O, the OPEN command, host
         // automation) while a drop/restore/picker open is still in flight
-        // would overwrite `self.opening` — the in-flight open's
+        // would overwrite `self.file_jobs.opening` — the in-flight open's
         // `WebFileOpened` then misses the id check and its bytes are lost,
         // and any pending restore prompt stalls for the session. Native
         // keeps the old behaviour: its `OpenPathPicked` round-trip is
         // guarded downstream.
         #[cfg(target_arch = "wasm32")]
-        if self.opening.is_some() {
+        if self.file_jobs.opening.is_some() {
             self.command_line
                 .push_info(crate::tf!("An open is already in progress.").as_ref());
             return Task::none();
@@ -60,7 +62,7 @@ impl OpenCADStudio {
             crate::app::OPEN_PHASE_READING,
         ));
         let open_id = self.next_open_id();
-        self.opening = Some(crate::app::OpenProgress {
+        self.file_jobs.opening = Some(crate::app::OpenProgress {
             id: open_id,
             name,
             source_path: None,
@@ -75,8 +77,8 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn next_open_id(&mut self) -> u64 {
-        self.open_job_serial = self.open_job_serial.wrapping_add(1).max(1);
-        self.open_job_serial
+        self.file_jobs.open_job_serial = self.file_jobs.open_job_serial.wrapping_add(1).max(1);
+        self.file_jobs.open_job_serial
     }
 
     /// Index of a tab already showing `path`, or `None`.
@@ -395,7 +397,7 @@ impl OpenCADStudio {
         set_current_path: bool,
         require_new_destination: bool,
     ) -> Result<(), crate::io::SaveFailure> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             return Err(crate::io::SaveFailure::other(
                 "Read-only session (--read-only): saving is disabled.",
             ));
@@ -591,7 +593,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         // If the user clicked Cancel while the parser was running, the
         // overlay state was cleared and we silently drop the result.
-        if self.opening.is_none() {
+        if self.file_jobs.opening.is_none() {
             return Task::none();
         }
         let ui_started = iced::time::Instant::now();
@@ -611,9 +613,9 @@ impl OpenCADStudio {
                 .as_ref(),
             );
         }
-        let open_started = self.opening.as_ref().map(|p| p.started);
+        let open_started = self.file_jobs.opening.as_ref().map(|p| p.started);
         let size_bytes = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .map(|progress| progress.size_bytes)
             .unwrap_or(0);
@@ -788,7 +790,7 @@ impl OpenCADStudio {
 
         #[cfg(not(target_arch = "wasm32"))]
         let opened_fingerprint = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .and_then(|opening| opening.fingerprint.clone());
         self.tabs[i].current_path = Some(path.clone());
@@ -877,6 +879,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.models.images = caches.images;
         self.tabs[i].scene.models.meshes = caches.meshes;
         self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // The open built the meshes at the default VSEDGESMOOTH.
+        self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
+        self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.
@@ -884,8 +889,6 @@ impl OpenCADStudio {
         if let Some(prepared) = prepared_geometry {
             self.tabs[i].scene.install_prepared_open_geometry(prepared);
         }
-        // Pay for the interaction index here, not on the first hover.
-        self.tabs[i].scene.warm_interaction_caches();
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -916,7 +919,7 @@ impl OpenCADStudio {
             .scene
             .saved_entered_viewport()
             .map_or_else(Task::none, |handle| {
-                Task::done(Message::EnterViewport(handle))
+                Task::done(Message::Space(SpaceMsg::EnterViewport(handle)))
             });
 
         // The tab may have been reused for the newly opened file. Any Plot
@@ -929,7 +932,7 @@ impl OpenCADStudio {
         // visibility remains independent (not an isolation session).
         self.tabs[i].scene.reset_transient_visibility();
         crate::io::linetypes::repair_document(&mut self.tabs[i].scene.session.document);
-        self.tabs[i].properties = PropertiesPanel::empty();
+        *self.tabs[i].properties = PropertiesPanel::empty();
         // Seed the current table / multileader style from the file's
         // header so the ✓ marks the right one (text/dim/mline come from
         // the document header directly). DXF provides these via
@@ -965,8 +968,6 @@ impl OpenCADStudio {
         // selected — see #21.
         self.sync_ribbon_from_selection();
         self.tabs[i].scene.restore_saved_camera();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.tabs[i].scene.prepare_projected_interaction();
         // Grid/snap are per-drawing view settings - adopt the opened
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
@@ -976,21 +977,12 @@ impl OpenCADStudio {
         self.tabs[i].recovery_save_as_required = document_repaired;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
         self.refresh_properties();
-        #[cfg(not(target_arch = "wasm32"))]
-        let interaction_task = {
-            let wires = self.tabs[i].scene.hit_test_wires();
-            let screen_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
-            self.prepare_interaction_index_task(i, wires, screen_height)
-                .unwrap_or_else(Task::none)
-        };
-        #[cfg(target_arch = "wasm32")]
-        let interaction_task = Task::none();
-        if let Some(opening) = &self.opening {
+        if let Some(opening) = &self.file_jobs.opening {
             opening
                 .state
                 .set(crate::app::OPEN_PHASE_FINALIZING, 10000, 1, 1);
         }
-        self.opening.take();
+        self.file_jobs.opening.take();
         // The part of the open that blocks the UI thread, kept apart from the
         // loader-thread phases so a slow handoff shows up on its own.
         crate::perf_record!(
@@ -1002,6 +994,8 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        // Create Cropped Surface waiting for this drawing.
+        self.crop_into_opened(i);
         // The tab list just changed (and the active tab with it): remember
         // it for the next boot's restore flow (web session memory).
         #[cfg(target_arch = "wasm32")]
@@ -1010,10 +1004,10 @@ impl OpenCADStudio {
         // recovery dialog; the report is already written and the repairs
         // were on the command line.
         let recovery_report = recovery_report.filter(|_| {
-            !self.script_running && !crate::app::control::controlled_open_pending(self)
+            !self.scripts.script_running && !crate::app::control::controlled_open_pending(self)
         });
         let pending_open_task = if let Some(report) = recovery_report {
-            self.recovery_report = Some(report);
+            self.file_jobs.recovery_report = Some(report);
             self.active_modal = Some(crate::app::ModalKind::Recovery);
             Task::none()
         } else {
@@ -1027,7 +1021,7 @@ impl OpenCADStudio {
                     crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.session.document);
                 missing.retain(|name| {
                     !self
-                        .suppressed_missing_fonts
+                        .missing_fonts_ui.suppressed_missing_fonts
                         .contains(&crate::io::font_repo::font_key(name))
                 });
                 // Read-only/MCP evaluation sessions must remain non-blocking:
@@ -1035,14 +1029,14 @@ impl OpenCADStudio {
                 // a network/download mutation from a read-only launch.
                 // A running script, or a user who turned the window off, gets
                 // them on the command line instead of a dialog.
-                if !missing.is_empty() && (self.script_running || !self.prefs.check_missing_fonts) {
+                if !missing.is_empty() && (self.scripts.script_running || !self.prefs.check_missing_fonts) {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
-                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.read_only {
-                    self.font_source_input = self.font_source_url.clone();
-                    self.missing_fonts = Some(missing);
-                    self.missing_fonts_path = self.tabs[i].current_path.clone();
-                    self.missing_fonts_downloading = false;
+                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only {
+                    self.missing_fonts_ui.font_source_input = self.prefs.font_source_url.clone();
+                    self.missing_fonts_ui.missing_fonts = Some(missing);
+                    self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();
+                    self.missing_fonts_ui.missing_fonts_downloading = false;
                     self.active_modal = Some(crate::app::ModalKind::MissingFonts);
                 }
             }
@@ -1050,8 +1044,8 @@ impl OpenCADStudio {
         };
         let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
             let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
-            self.script_queue.extend(lines);
-            Task::done(Message::ScriptPump)
+            self.scripts.script_queue.extend(lines);
+            Task::done(Message::Script(ScriptMsg::Pump))
         } else {
             Task::none()
         };
@@ -1059,7 +1053,6 @@ impl OpenCADStudio {
         Task::batch([
             thumbs_task,
             pending_open_task,
-            interaction_task,
             startup_script_task,
             sheet_set_task,
             enter_viewport_task,

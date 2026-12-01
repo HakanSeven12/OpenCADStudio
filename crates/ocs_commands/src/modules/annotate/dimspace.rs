@@ -117,6 +117,10 @@ impl CadCommand for DimSpaceCommand {
         matches!(self.step, Step::PickOthers { .. })
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         let Step::PickOthers { base, others } = &mut self.step else {
             return;

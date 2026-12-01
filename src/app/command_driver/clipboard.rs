@@ -25,7 +25,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.entity_pick_highlights_hover())
+            .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover()))
         {
             self.tabs[i].scene.set_hover_highlight(None);
         }
@@ -50,9 +50,7 @@ impl OpenCADStudio {
         // of copies the array will add.
         let delta_safe = self.delta_copy_safe(i, &handles);
         let pending = self.begin_undo(i, label.clone(), handles.len() * count, delta_safe);
-        for t in &transforms {
-            self.tabs[i].scene.copy_entities(&handles, t);
-        }
+        self.tabs[i].scene.copy_entities_at_transforms(&handles, &transforms);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
@@ -61,7 +59,7 @@ impl OpenCADStudio {
         let noun = if count == 1 { "copy" } else { "copies" };
         self.command_line
             .push_output(crate::tf!("{label}: {count} {noun} created.").as_ref());
-        self.refresh_properties();
+        self.queue_properties_refresh(i);
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
@@ -187,7 +185,9 @@ impl OpenCADStudio {
             replaced_handles.push((handle, new_handles));
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.on_entities_replaced(&replaced_handles);
+            if let Some(feedback) = command.document_feedback_mut() {
+                feedback.on_entities_replaced(&replaced_handles);
+            }
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
@@ -264,7 +264,7 @@ impl OpenCADStudio {
             Vec::new()
         };
         if let Some(cmd) = &mut self.tabs[i].active_cmd {
-            cmd.on_entity_replaced(handle, &new_handles);
+            cmd.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &new_handles));
             for entity in pedit_entities {
                 cmd.inject_picked_entity(entity);
             }
@@ -287,13 +287,13 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
-        if self.clipboard.is_empty() {
+        if self.copied.clipboard.is_empty() {
             self.command_line
                 .push_error(crate::t!("Clipboard is empty.").as_ref());
         } else {
-            let delta = base_pt - self.clipboard_base;
+            let delta = base_pt - self.copied.clipboard_base;
             let translate = crate::command::EntityTransform::Translate(delta);
-            let count = self.clipboard.len();
+            let count = self.copied.clipboard.len();
             let pending = if self.paste_clipboard_delta_safe(i) {
                 self.begin_undo(i, "PASTECLIP", count, true)
             } else {
@@ -324,9 +324,9 @@ impl OpenCADStudio {
     fn paste_clipboard_delta_safe(&self, i: usize) -> bool {
         let tab = &self.tabs[i];
         let document = &tab.scene.session.document;
-        let deps = &self.clipboard_deps;
+        let deps = &self.copied.clipboard_deps;
         let clipboard_handles = std::cell::OnceCell::<rustc_hash::FxHashSet<Handle>>::new();
-        self.clipboard_source_tab == Some(tab.id)
+        self.copied.clipboard_source_tab == Some(tab.id)
             && tab.active_block_edit.is_none()
             && tab.scene.block_edit.block_edit_block.is_none()
             && deps.ext_objects.is_empty()
@@ -342,7 +342,7 @@ impl OpenCADStudio {
             && deps.text_styles.iter().all(|record| document.text_styles.contains(&record.name))
             && deps.app_ids.iter().all(|record| document.app_ids.contains(&record.name))
             && deps.blocks.iter().all(|record| document.block_records.contains(&record.name))
-            && self.clipboard.iter().all(|entity| {
+            && self.copied.clipboard.iter().all(|entity| {
                 use document::EntityType::*;
                 entity.common().xdictionary_handle.is_none()
                     && self.delta_add_safe(i, entity)
@@ -365,7 +365,7 @@ impl OpenCADStudio {
                         && constraint.refs.iter().all(|reference| {
                             clipboard_handles
                                 .get_or_init(|| {
-                                    self.clipboard.iter().map(|entity| entity.common().handle).collect()
+                                    self.copied.clipboard.iter().map(|entity| entity.common().handle).collect()
                                 })
                                 .contains(&reference.entity)
                         })
@@ -374,7 +374,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn merge_clipboard_deps(&mut self, i: usize) {
-        let deps = self.clipboard_deps.clone();
+        let deps = self.copied.clipboard_deps.clone();
         self.merge_dependencies(i, &deps);
     }
 
@@ -388,7 +388,7 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
     ) -> std::collections::HashMap<Handle, Handle> {
-        let deps = &self.clipboard_deps;
+        let deps = &self.copied.clipboard_deps;
         let document = &mut self.tabs[i].scene.session.document;
         let first_new_handle = document.next_handle();
         merge_app_ids(document, deps);
@@ -456,8 +456,8 @@ impl OpenCADStudio {
         //   duplicate_parametric_constraints_for … CALLER-SIDE (Scene-owned
         //     constraint sets; no Document equivalent exists)
         //   populate_missing_meshes_from_document / bumps … CALLER-SIDE
-        let clipboard = &self.clipboard;
-        let deps = &self.clipboard_deps;
+        let clipboard = &self.copied.clipboard;
+        let deps = &self.copied.clipboard_deps;
         // Into the space new entities go: the edited block, the layout's
         // paper space (no viewport active), or model space.
         let scene = &self.tabs[i].scene;
@@ -494,7 +494,7 @@ impl OpenCADStudio {
         // Pasted back into its own drawing, a copied associative array gets
         // its own blocks and action, as COPY gives it; elsewhere the source
         // handles mean nothing and it stays a plain reference.
-        if self.clipboard_source_tab == Some(self.tabs[i].id) {
+        if self.copied.clipboard_source_tab == Some(self.tabs[i].id) {
             let arrays: Vec<(Handle, Handle)> = handle_map
                 .iter()
                 .filter(|(source, _)| {
@@ -533,12 +533,12 @@ impl OpenCADStudio {
         i: usize,
     ) -> std::collections::HashMap<usize, Handle> {
         let mut out = std::collections::HashMap::new();
-        if self.clipboard_deps.ext_objects.is_empty() {
+        if self.copied.clipboard_deps.ext_objects.is_empty() {
             return out;
         }
-        let captures = self.clipboard_deps.ext_objects.clone();
+        let captures = self.copied.clipboard_deps.ext_objects.clone();
         let doc = &mut self.tabs[i].scene.session.document;
-        let records = block_record_map(doc, &self.clipboard_deps.blocks);
+        let records = block_record_map(doc, &self.copied.clipboard_deps.blocks);
         for cap in &captures {
             if cap.attribute_index.is_some() {
                 continue;
@@ -1081,8 +1081,8 @@ mod paste_entities_kernel_tests {
             assert_pasted_image_reactor(&app.tabs[source_tab].scene.session.document, source);
         let (entities, deps) =
             copy_to_clipboard_kernel(&app.tabs[source_tab].scene.session.document, &[source]);
-        app.clipboard = entities;
-        app.clipboard_deps = deps;
+        app.copied.clipboard = entities;
+        app.copied.clipboard_deps = deps;
         let target = if cross_drawing {
             app.tabs
                 .push(crate::app::tab_document::DocumentTab::new_drawing(100));
@@ -1181,8 +1181,8 @@ mod paste_entities_kernel_tests {
             !deps.blocks.is_empty(),
             "the clipboard carries the block it uses"
         );
-        app.clipboard = entities;
-        app.clipboard_deps = deps;
+        app.copied.clipboard = entities;
+        app.copied.clipboard_deps = deps;
         app.active_tab = tab;
         let epoch_before = app.tabs[tab].scene.epochs.geometry_epoch;
         let records_before = app.tabs[tab].scene.session.document.block_records.len();

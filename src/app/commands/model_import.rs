@@ -608,8 +608,8 @@ impl OpenCADStudio {
         objects.insert(0, ("Global Settings".to_string(), "Global", 0));
         // The layer and material choices made last stay; nothing starts
         // checked.
-        let previous = self.import_dialogs.tds.take();
-        self.import_dialogs.tds = Some(crate::ui::window::import_dialogs::TdsImportState {
+        let previous = self.dialogs.import_dialogs.tds.take();
+        self.dialogs.import_dialogs.tds = Some(crate::ui::window::import_dialogs::TdsImportState {
             path: path.to_string(),
             checked: vec![false; objects.len()],
             objects,
@@ -691,7 +691,7 @@ impl OpenCADStudio {
             }
             None if !several.is_empty() => {
                 request.asked = true;
-                self.import_dialogs.tds_material =
+                self.dialogs.import_dialogs.tds_material =
                     Some(crate::ui::window::import_dialogs::TdsMaterialState {
                         tab: i,
                         request,
@@ -714,7 +714,7 @@ impl OpenCADStudio {
     /// rest); the import runs once no mesh is left to ask about.
     pub(in crate::app) fn answer_tds_material(&mut self) -> Task<Message> {
         use crate::io::tds_import::MultiMaterial;
-        let Some(mut state) = self.import_dialogs.tds_material.take() else {
+        let Some(mut state) = self.dialogs.import_dialogs.tds_material.take() else {
             return Task::none();
         };
         let choice = |state: &crate::ui::window::import_dialogs::TdsMaterialState,
@@ -749,7 +749,7 @@ impl OpenCADStudio {
         // The next mesh is offered the same choice, without a material.
         state.material = 0;
         state.list_open = false;
-        self.import_dialogs.tds_material = Some(state);
+        self.dialogs.import_dialogs.tds_material = Some(state);
         Task::none()
     }
 
@@ -1102,8 +1102,8 @@ impl OpenCADStudio {
             self.command_line.push_output(line);
         }
         // Each missing texture map is also shown in a window of its own.
-        self.import_dialogs.tds_maps = import.missing_maps;
-        if !self.import_dialogs.tds_maps.is_empty() {
+        self.dialogs.import_dialogs.tds_maps = import.missing_maps;
+        if !self.dialogs.import_dialogs.tds_maps.is_empty() {
             self.active_modal = Some(crate::app::ModalKind::TdsMissingMap);
         }
         self.tabs[i].dirty = true;
@@ -1673,7 +1673,7 @@ mod import_tests {
         let i = app.active_tab;
         let tab_id = app.tabs[i].id;
         let generation = app.tabs[i].document_generation;
-        let _ = app.update(crate::app::Message::ClearScene);
+        let _ = app.update(crate::app::Message::DocumentFile(crate::ui::messages::DocumentFileMsg::ClearScene));
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],
@@ -2127,7 +2127,7 @@ mod tds_worker_tests {
     }
 
     fn row_names(app: &OpenCADStudio) -> Vec<String> {
-        app.import_dialogs
+        app.dialogs.import_dialogs
             .tds
             .as_ref()
             .map(|s| s.objects.iter().map(|(n, _, _)| n.clone()).collect())
@@ -2180,7 +2180,7 @@ mod tds_worker_tests {
             Some("IMPORT failed: a reader bug")
         );
         assert_eq!(app.active_modal, None);
-        assert!(app.import_dialogs.tds.is_none());
+        assert!(app.dialogs.import_dialogs.tds.is_none());
         open_window(&mut app, "box.3ds");
     }
 
@@ -2193,7 +2193,7 @@ mod tds_worker_tests {
         app.active_modal = Some(ModalKind::TdsMissingMap);
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::TdsMissingMap));
-        assert!(app.import_dialogs.tds.is_none());
+        assert!(app.dialogs.import_dialogs.tds.is_none());
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("3D Studio Import cancelled: a different window opened while the file was read.")
@@ -2228,7 +2228,7 @@ mod tds_worker_tests {
         assert_eq!(app.active_modal, Some(ModalKind::TdsImport));
         assert!(row_names(&app).contains(&"Camera".to_string()));
         assert!(!row_names(&app).contains(&"Alpha".to_string()));
-        assert_eq!(app.import_dialogs.tds.as_ref().map(|s| s.layers), Some(2));
+        assert_eq!(app.dialogs.import_dialogs.tds.as_ref().map(|s| s.layers), Some(2));
     }
 
     /// A window closed while its Change… read runs does not open again
@@ -2308,7 +2308,7 @@ mod tds_worker_tests {
         let mut app = app_with_new_drawing();
         let i = app.active_tab;
         open_window(&mut app, "objects.3ds");
-        let state = app.import_dialogs.tds.take().expect("the window's state");
+        let state = app.dialogs.import_dialogs.tds.take().expect("the window's state");
         app.close_active_modal();
         let request = TdsImportRequest {
             path: state.path.clone(),
@@ -2382,7 +2382,7 @@ mod tds_worker_tests {
         app.drive_headless_task(task).expect("OK asks first");
         assert_eq!(app.active_modal, Some(ModalKind::TdsMaterial));
         app.close_active_modal();
-        assert!(app.import_dialogs.tds_material.is_none());
+        assert!(app.dialogs.import_dialogs.tds_material.is_none());
         assert!(app.tabs[i]
             .scene
             .session.document

@@ -1297,11 +1297,50 @@ fn color_update_value(path: &str, value: Value) -> Result<Value, String> {
     json_value(&color)
 }
 
+fn frozen_layers_update_value(
+    path: &str,
+    value: Value,
+    document: Option<&document::Document>,
+) -> Result<Value, String> {
+    let arr = value
+        .as_array()
+        .ok_or_else(|| format!("{path}: frozen_layers must be an array"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        if let Some(n) = item.as_u64() {
+            out.push(Value::from(n));
+        } else if let Some(s) = item.as_str() {
+            let trimmed = s.trim();
+            if let Some(layer) = document.and_then(|doc| {
+                doc.layers.get(trimmed).or_else(|| {
+                    doc.layers
+                        .iter()
+                        .find(|l| l.name.eq_ignore_ascii_case(trimmed))
+                })
+            }) {
+                out.push(Value::from(layer.handle.value()));
+            } else if let Ok(hex) = u64::from_str_radix(trimmed.trim_start_matches("0x"), 16) {
+                out.push(Value::from(hex));
+            } else {
+                return Err(format!(
+                    "{path}: unknown layer name or hex handle '{trimmed}'"
+                ));
+            }
+        } else {
+            return Err(format!(
+                "{path}: frozen_layers items must be layer names, hex handle strings, or integer handles"
+            ));
+        }
+    }
+    Ok(Value::Array(out))
+}
+
 fn apply_updates(
     properties: &mut Value,
     request: &Value,
     collection: &str,
     kind: Option<&str>,
+    document: Option<&document::Document>,
 ) -> Result<Vec<String>, String> {
     let updates = request["updates"]
         .as_array()
@@ -1313,12 +1352,24 @@ fn apply_updates(
     collect_identity_values(properties, collection, "", &mut original_identity);
     let mut paths = Vec::with_capacity(updates.len());
     for update in updates {
-        let path = update["path"]
+        let raw_path = update["path"]
             .as_str()
             .ok_or_else(|| "each update requires a JSON Pointer path".to_string())?;
-        if path.is_empty() || !path.starts_with('/') {
+        if raw_path.is_empty() || !raw_path.starts_with('/') {
             return Err("updates require a non-empty JSON Pointer path".into());
         }
+        // Alias `/position` -> `/insertion_point` on MText/Text/Insert when
+        // `/position` does not exist on the serde struct.
+        let resolved_path: std::borrow::Cow<'_, str> = if collection == "entities"
+            && matches!(kind, Some("MText" | "Text" | "Insert"))
+            && (raw_path == "/position" || raw_path.starts_with("/position/"))
+            && properties.pointer(raw_path).is_none()
+        {
+            std::borrow::Cow::Owned(raw_path.replacen("/position", "/insertion_point", 1))
+        } else {
+            std::borrow::Cow::Borrowed(raw_path)
+        };
+        let path = resolved_path.as_ref();
         if path_changes_identity(collection, path) {
             return Err(format!("{path} is read-only identity data"));
         }
@@ -1328,6 +1379,8 @@ fn apply_updates(
             .clone();
         if type_at_path(collection, kind, path).as_deref() == Some("Color") {
             value = color_update_value(path, value)?;
+        } else if collection == "entities" && kind == Some("Viewport") && path == "/frozen_layers" {
+            value = frozen_layers_update_value(path, value, document)?;
         }
         let target = properties
             .pointer_mut(path)
@@ -1412,7 +1465,7 @@ where
         .cloned()
         .ok_or_else(|| format!("record does not exist in {collection}"))?;
     let mut properties = json_value(&source)?;
-    let paths = apply_updates(&mut properties, request, collection, None)?;
+    let paths = apply_updates(&mut properties, request, collection, None, None)?;
     let edited: T = serde_json::from_value(properties).map_err(|error| error.to_string())?;
     if edited.handle() != source.handle() || edited.name() != source.name() {
         return Err("record identity is read-only".into());
@@ -1600,7 +1653,7 @@ impl OpenCADStudio {
             collection_records(
                 &self.tabs[self.active_tab].scene,
                 collection,
-                &self.disabled_plugins,
+                &self.plugin_ui.disabled_plugins,
             )
             .ok()?
             .into_iter()
@@ -1652,13 +1705,13 @@ impl OpenCADStudio {
         let mut records = Vec::new();
         if collection == "all" {
             for (name, _) in COLLECTIONS {
-                match collection_records(scene, name, &self.disabled_plugins) {
+                match collection_records(scene, name, &self.plugin_ui.disabled_plugins) {
                     Ok(mut values) => records.append(&mut values),
                     Err(error) => return failure("serialization_failed", error),
                 }
             }
         } else {
-            match collection_records(scene, collection, &self.disabled_plugins) {
+            match collection_records(scene, collection, &self.plugin_ui.disabled_plugins) {
                 Ok(values) => records = values,
                 Err(error) => return failure("unknown_collection", error),
             }
@@ -1734,15 +1787,36 @@ impl OpenCADStudio {
                         "entity is selectable custom geometry; use its plugin write path",
                     ));
                 }
+                let target_layout = crate::app::control::sheets::optional_layout_target(
+                    &self.tabs[i].scene,
+                    request,
+                )?;
                 let source = self.tabs[i]
                     .scene
                     .session.document
                     .get_entity(handle)
                     .cloned()
                     .ok_or_else(|| failure("record_absent", "entity does not exist"))?;
+                if let Some((ref layout_name, block_handle)) = target_layout {
+                    if source.common().owner_handle != block_handle {
+                        return Err(failure(
+                            "wrong_layout",
+                            format!(
+                                "Entity {:X} does not belong to layout '{layout_name}'",
+                                handle.value()
+                            ),
+                        ));
+                    }
+                }
                 let (kind, mut properties) =
                     enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, Some(&kind))
+                paths = apply_updates(
+                    &mut properties,
+                    request,
+                    collection,
+                    Some(&kind),
+                    Some(&self.tabs[i].scene.session.document),
+                )
                     .map_err(|error| failure("invalid_update", error))?;
                 let mut edited: document::EntityType = decode_enum(&kind, properties)
                     .map_err(|error| failure("invalid_value", error))?;
@@ -1773,7 +1847,13 @@ impl OpenCADStudio {
                     .ok_or_else(|| failure("record_absent", "object does not exist"))?;
                 let (kind, mut properties) =
                     enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, Some(&kind))
+                paths = apply_updates(
+                    &mut properties,
+                    request,
+                    collection,
+                    Some(&kind),
+                    Some(&self.tabs[i].scene.session.document),
+                )
                     .map_err(|error| failure("invalid_update", error))?;
                 let mut edited: document::objects::ObjectType = decode_enum(&kind, properties)
                     .map_err(|error| failure("invalid_value", error))?;
@@ -1791,7 +1871,7 @@ impl OpenCADStudio {
                 let source = self.tabs[i].scene.session.document.header.clone();
                 let mut properties =
                     json_value(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, None)
+                paths = apply_updates(&mut properties, request, collection, None, None)
                     .map_err(|error| failure("invalid_update", error))?;
                 let edited =
                     serde_json::from_value(properties).map_err(|error: serde_json::Error| {
@@ -1811,7 +1891,7 @@ impl OpenCADStudio {
                 let source = self.tabs[i].scene.session.document.summary_info.clone();
                 let mut properties =
                     json_value(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, None)
+                paths = apply_updates(&mut properties, request, collection, None, None)
                     .map_err(|error| failure("invalid_update", error))?;
                 let edited =
                     serde_json::from_value(properties).map_err(|error: serde_json::Error| {

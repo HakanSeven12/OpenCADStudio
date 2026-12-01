@@ -236,10 +236,6 @@ impl CadCommand for RadiusDimensionCommand {
         matches!(self.step, Step::SelectObject)
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -297,6 +293,20 @@ impl CadCommand for RadiusDimensionCommand {
 
     fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for RadiusDimensionCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

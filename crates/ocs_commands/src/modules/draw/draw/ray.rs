@@ -79,16 +79,6 @@ impl CadCommand for RayCommand {
         }
     }
 
-    // Through points are drawn from the start point, so ortho / polar keep
-    // measuring from it rather than from the last through point (#2984).
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        _tangent: Option<crate::command::TangentObject>,
-    ) -> Option<CmdResult> {
-        Some(self.on_point(pt))
-    }
-
     fn resolved_anchor(&self) -> Option<DVec3> {
         self.base
     }
@@ -141,6 +131,26 @@ impl CadCommand for RayCommand {
             }),
             ..Default::default()
         })
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for RayCommand {
+    // Through points are drawn from the start point, so ortho / polar keep
+    // measuring from it rather than from the last through point (#2984).
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        _tangent: Option<crate::command::TangentObject>,
+    ) -> Option<CmdResult> {
+        Some(self.on_point(pt))
     }
 }
 
@@ -319,16 +329,6 @@ impl CadCommand for XLineCommand {
         }
     }
 
-    // A point or bisect xline passes through its root, so ortho / polar
-    // keep measuring from it rather than from the last through point (#2984).
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        _tangent: Option<crate::command::TangentObject>,
-    ) -> Option<CmdResult> {
-        Some(self.on_point(pt))
-    }
-
     fn resolved_anchor(&self) -> Option<DVec3> {
         match self.mode {
             XLineMode::Points | XLineMode::Bisect if self.value_origin.is_none() => self.base,
@@ -476,6 +476,26 @@ impl CadCommand for XLineCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for XLineCommand {
+    // A point or bisect xline passes through its root, so ortho / polar
+    // keep measuring from it rather than from the last through point (#2984).
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        _tangent: Option<crate::command::TangentObject>,
+    ) -> Option<CmdResult> {
+        Some(self.on_point(pt))
     }
 }
 

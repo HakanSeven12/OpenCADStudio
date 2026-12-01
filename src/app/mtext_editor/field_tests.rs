@@ -308,7 +308,7 @@ fn insert_job_no(app: &mut OpenCADStudio) {
         .unwrap();
     let _ = app.on_field_dialog(FieldDialogMsg::Category(category));
     let pick = app
-        .field_dialog
+        .field_dialogs.field_dialog
         .as_ref()
         .expect("the Field dialog is open")
         .entries()
@@ -332,7 +332,7 @@ fn find_in_the_editor_opens_the_field_dialog_for_it() {
     let (mut app, _) = plain();
     let _ = app.run_action("FIND");
     assert_eq!(
-        app.field_dialog.as_ref().map(|s| s.target),
+        app.field_dialogs.field_dialog.as_ref().map(|s| s.target),
         Some(FieldTarget::EditorInsert)
     );
     assert!(app.mtext_editor.is_some(), "the editor stays open");
@@ -342,7 +342,7 @@ fn find_in_the_editor_opens_the_field_dialog_for_it() {
 fn find_outside_the_editor_does_not_open_the_field_dialog() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.run_action("FIND");
-    assert!(app.field_dialog.is_none());
+    assert!(app.field_dialogs.field_dialog.is_none());
 }
 
 #[test]
@@ -436,7 +436,7 @@ fn area_text() -> (OpenCADStudio, Handle) {
 fn editing_a_text_that_is_one_field_opens_the_editor_on_it() {
     let (mut app, h) = area_text();
     let _ = app.begin_text_edit(h);
-    assert!(app.field_dialog.is_none(), "not the Field dialog");
+    assert!(app.field_dialogs.field_dialog.is_none(), "not the Field dialog");
     assert_eq!(raw(&app), "4.0");
     assert_eq!(ed(&app).field_host.as_ref().unwrap().spans, vec![0..3]);
     // Text typed after the field is kept with it.
@@ -456,14 +456,14 @@ fn a_double_click_on_a_field_in_the_editor_opens_its_field_dialog() {
     app.mtext_type(" m²");
     app.mtext_select_word(1);
     assert_eq!(ed(&app).sel, Some((0, 3)), "the whole field is selected");
-    let state = app.field_dialog.as_ref().expect("the Field dialog opens");
+    let state = app.field_dialogs.field_dialog.as_ref().expect("the Field dialog opens");
     assert_eq!(state.target, FieldTarget::EditorInsert);
     assert_eq!((state.name, state.object_prop), ("Object", Some("Area")));
     assert_eq!((state.formula_format, state.formula_precision), (2, 2));
     // OK puts the changed field in place of the old one.
     let _ = app.on_field_dialog(FieldDialogMsg::FormulaPrecision(4));
     let _ = app.on_field_dialog(FieldDialogMsg::Ok);
-    assert!(app.field_dialog.is_none());
+    assert!(app.field_dialogs.field_dialog.is_none());
     assert_eq!(raw(&app), "4.000 m²");
     assert!(app.mtext_commit());
     assert_eq!(value(&app, h), "4.000 m²");
@@ -484,9 +484,9 @@ fn a_cancelled_field_dialog_from_the_editor_keeps_the_field() {
     let (mut app, h) = area_text();
     let _ = app.begin_text_edit(h);
     app.mtext_select_word(1);
-    assert!(app.field_dialog.is_some());
+    assert!(app.field_dialogs.field_dialog.is_some());
     let _ = app.update(Message::CloseModal);
-    assert!(app.field_dialog.is_none());
+    assert!(app.field_dialogs.field_dialog.is_none());
     assert_eq!(raw(&app), "4.0");
     assert_eq!(ed(&app).field_host.as_ref().unwrap().spans, vec![0..3]);
 }
@@ -495,7 +495,7 @@ fn a_cancelled_field_dialog_from_the_editor_keeps_the_field() {
 fn a_double_click_beside_a_field_selects_a_word() {
     let (mut app, _) = host(r"abc %<\_FldIdx 0>%", &["12"]);
     app.mtext_select_word(1);
-    assert!(app.field_dialog.is_none());
+    assert!(app.field_dialogs.field_dialog.is_none());
     assert_eq!(ed(&app).sel, Some((0, 3)));
 }
 

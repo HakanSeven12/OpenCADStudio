@@ -189,14 +189,6 @@ impl CadCommand for CoincidentConstraintCommand {
         !matches!(&self.step, Step::AutoConstrain { .. })
     }
 
-    fn entity_pick_accepts_points(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -295,6 +287,23 @@ impl CadCommand for CoincidentConstraintCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for CoincidentConstraintCommand {
+    fn entity_pick_accepts_points(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

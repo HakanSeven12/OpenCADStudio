@@ -179,6 +179,12 @@ pub enum ContextMenuNav {
 /// modal's ✕ (`Message::CloseModal`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalKind {
+    /// FILTER (and the Layer Manager's Layer Filter): a floating window.
+    Filter,
+    /// QSELECT's Quick Select: a floating window.
+    QuickSelect,
+    /// The Layer Manager's Import layers: a floating window.
+    LayerImport,
     About,
     Shortcuts,
     PluginManager,
@@ -235,6 +241,8 @@ pub enum ModalKind {
     MatchPropSettings,
     Spell,
     PdfImportFile,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDrop,
     XrefAttach,
     WriteBlock,
     GeometricTolerance,
@@ -528,6 +536,7 @@ pub enum QSelectMsg {
     SetOperator(QSelectOp),
     /// Compare-against value (free-text input).
     SetValue(String),
+    InputValue(String),
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
@@ -1049,6 +1058,7 @@ pub enum ViewportMsg {
     HighlightOpacity(u8),
     /// The pointer entered (true) or left the viewport chip's outline switch.
     OutlineSwitchHover(bool),
+    SyncViewportAnnotationScale,
 }
 
 /// The split panes' pointer events, resizing and moves: the messages it sends the application.
@@ -1377,6 +1387,8 @@ pub enum PluginMsg {
     LockfileReset,
     /// Keep unapproved third-party plugins blocked and dismiss the consent prompt.
     ConsentDismiss,
+    /// Enable (`true`) or disable (`false`) the plugin with this id.
+    SetPluginEnabled(String, bool),
 }
 
 /// Object snaps: the override menu, the marker and angle options and the snap list: the messages it sends the application.
@@ -2101,6 +2113,7 @@ pub enum FramePulseMsg {
     /// the click / box release that committed the selection is not blocked by
     /// the (potentially hundred-millisecond) panel build.
     PropertiesRefreshTick,
+    QSelectInputTick,
 }
 
 /// The polar picker's custom angle: the messages it sends the application.
@@ -2166,6 +2179,8 @@ pub enum AttachFileMsg {
     PointCloudAttachPick,
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
+    /// ATTACH's picker returned a file and the file type it was left on.
+    AttachPicked(std::path::PathBuf, u32),
 }
 
 /// The end of an import or export file pick or read: the messages it sends the application.
@@ -2179,6 +2194,17 @@ pub enum FileImportMsg {
     CenterlineLinetypeFilePicked(Option<(String, String)>),
     /// INSERTOBJ: the picture chosen in the Insert Object window.
     InsertObjectResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDropImport,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDropEmbed,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxEmbedReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ),
     #[cfg(not(target_arch = "wasm32"))]
     DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
     #[cfg(not(target_arch = "wasm32"))]
@@ -2240,6 +2266,8 @@ pub enum BackgroundMsg {
     ),
     /// Large projected interaction index finished preparing off the UI thread.
     InteractionIndexReady {
+        document_generation: u64,
+        model_space: Option<u64>,
         tab_id: u64,
         epoch: u64,
         source: usize,
@@ -2340,4 +2368,136 @@ pub enum BlockStatePickMsg {
     TestVisibilityPick(usize),
     /// The Test Block window's lookup widget picked a table entry.
     TestLookupPick(usize),
+}
+
+/// Paper and model space in viewports, and splitting or closing a Model viewport: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SpaceMsg {
+    /// Split the active Model viewport in two. `true` → horizontal divider
+    /// (top / bottom); `false` → vertical divider (left / right).
+    SplitModelViewport(bool),
+    /// Close the active Model viewport, merging it into a neighbour.
+    /// Only meaningful when more than one model tile exists.
+    CloseModelViewport,
+    /// Enter the model-space editing mode inside the given viewport (MSPACE).
+    EnterViewport(document::Handle),
+    /// Exit MSPACE and return to paper-space editing (PSPACE).
+    ExitViewport,
+    /// MS command: enter MSPACE for the first available viewport.
+    MspaceCommand,
+    /// PS command: exit MSPACE (PSPACE).
+    PspaceCommand,
+}
+
+/// Touch and trackpad gestures: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum GestureMsg {
+    /// A touch screen finger event, for multi-finger gestures.
+    Touch(iced::touch::Event),
+    /// One magnification delta from a trackpad pinch, positive zooming in.
+    TrackpadPinch(f32),
+}
+
+/// The dynamic block windows: visibility states, lookup and the properties table: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockWindowsMsg {
+    Visibility(crate::ui::window::block_visibility::Action),
+    Lookup(crate::ui::window::block_lookup::Action),
+    PropertiesTable(crate::ui::window::block_properties_table::Action),
+    AuthoringPaletteTabSelected(crate::ui::window::authoring_palettes::Tab),
+}
+
+/// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SelectionEditMsg {
+    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
+    /// drawing objects otherwise (#236).
+    SelectAllShortcut,
+    /// Delete key — erase all currently selected entities.
+    DeleteSelected,
+    // ── Quick Select / Select Similar ───────────────────────────────────
+    /// Extend the current selection with every entity in the active
+    /// layout that matches a selected entity by (type, layer).
+    SelectSimilar,
+    /// Replace the current selection with every other selectable object in
+    /// the active layout (the complement of what's selected now).
+    InvertSelection,
+    /// Begin an interactive reference-object pick to move the current
+    /// selection above (`true`) or below (`false`) the picked object.
+    DrawOrderPickRef(bool),
+}
+
+/// A drawing opened, dropped, made from a template or cleared: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DocumentFileMsg {
+    /// A file was dragged from the desktop and dropped on the window (#344).
+    FileDropped(std::path::PathBuf),
+    FileOpened(
+        u64,
+        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
+    ),
+    /// NEW: the picked template a new drawing starts from (`None` = cancelled).
+    NewFromTemplate(Option<std::path::PathBuf>),
+    /// Drop every entity from the active drawing.
+    ClearScene,
+}
+
+/// The application's chrome: theme, drawing tabs, status menus, layout tabs and Quick Properties: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ChromeMsg {
+    /// Scroll the status-bar layout-tab strip horizontally by `delta` px
+    /// (negative = left). Driven by the ‹ › arrows next to the tabs.
+    ScrollLayoutTabs(f32),
+    /// Run the drawing tabs across the window above the palettes (`true`)
+    /// or between the palettes, over the drawing.
+    DocTabsAboveDocks(bool),
+    /// The Quick Properties title bar was pressed: start moving the panel.
+    QuickPropertiesGrab,
+    /// Switch the UI color scheme.
+    SetTheme(iced::Theme),
+    /// Suppress menu-root tooltips between clicking the root and leaving it.
+    StatusMenuTooltipHidden(bool),
+}
+
+/// The visual style flyout's preview and dismissal, and the projection switch: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum RenderMenuMsg {
+    /// Close the visual-style flyout after Escape or an outside click.
+    DismissRenderModeMenu,
+    /// Change only the sample shown beside the visual-style list.
+    PreviewRenderMode(document::entities::ViewportRenderMode),
+    /// Switch camera projection: true = Orthographic, false = Perspective.
+    SetProjection(bool),
+    /// Set the active tab's render mode — one of the seven visual styles, and
+    /// the only way a style is ever set.
+    SetRenderMode(document::entities::ViewportRenderMode),
+}
+
+/// Command scripts: a line to run, the next queued line and the picked file: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ScriptMsg {
+    /// Execute one complete line read from a command script. Unlike UI/ribbon
+    /// dispatch, this accepts an interactive verb and all of its arguments on
+    /// the same line (`BOX 0,0,0 10,10,0 10`).
+    Line(String),
+    /// Run the next queued script row (see `script_queue`).
+    Pump,
+    /// Web SCRIPT: the picked .scr file's name and text. `None` = the
+    /// browser dialog was cancelled.
+    #[cfg(target_arch = "wasm32")]
+    FilePicked(Option<(String, String)>),
+}
+
+/// The canvas context menu: a picked action, an opened submenu and keyboard navigation: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ContextMenuMsg {
+    // ── Viewport right-click context menu ───────────────────────────────
+    /// A context-menu row was picked (mouse or keyboard). Closes the menu and
+    /// runs the row's action through the same message the equivalent typed
+    /// input / shortcut would have produced.
+    Pick(crate::ui::popup::context_menu::MenuAction),
+    /// Expand / collapse an accordion submenu of the open context menu.
+    SubmenuToggle(crate::ui::popup::context_menu::SubmenuId),
+    /// Keyboard navigation inside the open context menu.
+    Navigate(ContextMenuNav),
 }

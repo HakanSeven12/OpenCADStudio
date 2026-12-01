@@ -18,73 +18,8 @@ use crate::command::result::DocumentEdit;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["AFLAGS", "ATTMODE0", "ATTMODE1", "ATTMODE2"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_attdef(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        if matches!(cmd, "ATTDEF" | "-ATTDEF") {
-            // Placement measures the tag with its style's font.
-            crate::entities::common::set_fixed_text_heights(&self.tabs[i].scene.session.document);
-        }
+    pub(super) fn dispatch_attdef(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "ATTDEF" => {
-                self.open_attdef_dialog(i);
-                Some(Task::none())
-            }
-            "-ATTDEF" => {
-                let defaults = crate::scene::creation_style::current_text_defaults(
-                    &self.tabs[i].scene.session.document,
-                );
-                let styles: Vec<_> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .text_styles
-                    .iter()
-                    .cloned()
-                    .collect();
-                let command = AttdefCommand::new(
-                    "-ATTDEF",
-                    self.tabs[i].id,
-                    defaults.style_name,
-                    defaults.height,
-                    defaults.width_factor,
-                    defaults.oblique_angle,
-                    styles,
-                );
-                self.reset_command_start_state(i);
-                self.command_line.push_output(&command.intro());
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                self.push_ucs_to_cmd(i);
-                Some(Task::none())
-            }
-            "ATTMODE0" => self.dispatch_draw("ATTDISP OFF", i),
-            "ATTMODE1" => self.dispatch_draw("ATTDISP NORMAL", i),
-            "ATTMODE2" => self.dispatch_draw("ATTDISP ON", i),
-            "_ATTDEF_VALUE" => {
-                let value = attdef::session().editor_value.take();
-                if let Some(state) = self.attdef_dialog.as_mut() {
-                    if let Some(value) = value {
-                        state.default = value;
-                        state.field = None;
-                    }
-                    self.active_modal = Some(crate::app::ModalKind::AttDef);
-                }
-                Some(Task::none())
-            }
-            cmd if cmd == "_ATTDEF_PICKED" || cmd.starts_with("_ATTDEF_PICKED ") => {
-                let mut parts = cmd.split_whitespace().skip(1);
-                if let (Some(kind), Some(value), Some(state)) =
-                    (parts.next(), parts.next(), self.attdef_dialog.as_mut())
-                {
-                    match kind {
-                        "H" => state.height = value.to_string(),
-                        "R" => state.rotation = value.to_string(),
-                        _ => state.width = value.to_string(),
-                    }
-                }
-                if self.attdef_dialog.is_some() {
-                    self.active_modal = Some(crate::app::ModalKind::AttDef);
-                }
-                Some(Task::none())
-            }
             _ => self.dispatch_aflags(cmd),
         }
     }
@@ -129,7 +64,7 @@ impl OpenCADStudio {
         styles.sort_by_key(|s| s.to_lowercase());
         let drawing = self.tabs[i].id;
         let session = attdef::session();
-        self.attdef_dialog = Some(AttdefDialogState {
+        self.attribute_dialogs.attdef_dialog = Some(AttdefDialogState {
             aflags: session.aflags,
             annotative: session.annotative,
             tag: String::new(),
@@ -165,7 +100,7 @@ impl OpenCADStudio {
         else {
             return;
         };
-        self.attdef_edit = Some(AttdefEditState {
+        self.attribute_dialogs.attdef_edit = Some(AttdefEditState {
             handle,
             tag: a.tag.clone(),
             prompt: a.prompt.clone(),
@@ -180,7 +115,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_attdef_dialog(&mut self, m: AttdefDialogMsg) -> Task<Message> {
         let i = self.active_tab;
-        if let Some(edit) = self.attdef_edit.as_mut() {
+        if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
             match m {
                 AttdefDialogMsg::EditTag(v) => edit.tag = v,
                 AttdefDialogMsg::EditPrompt(v) => edit.prompt = v,
@@ -207,7 +142,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.attdef_dialog.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() else {
             return Task::none();
         };
         match m {
@@ -279,14 +214,14 @@ impl OpenCADStudio {
 
     /// Show a validation message in the dialog; it stays open.
     fn attdef_dialog_error(&mut self, error: &str) -> Task<Message> {
-        if let Some(state) = self.attdef_dialog.as_mut() {
+        if let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() {
             state.error = Some(crate::t!(error).into_owned());
         }
         Task::none()
     }
 
     fn attdef_dialog_ok(&mut self, i: usize) -> Task<Message> {
-        let Some(state) = self.attdef_dialog.clone() else {
+        let Some(state) = self.attribute_dialogs.attdef_dialog.clone() else {
             return Task::none();
         };
         if let Some(error) = tag_error(&state.tag) {
@@ -321,7 +256,7 @@ impl OpenCADStudio {
             line_spacing: 1.0,
             field: state.field.clone(),
         };
-        self.attdef_dialog = None;
+        self.attribute_dialogs.attdef_dialog = None;
         self.close_active_modal();
         {
             let mut session = attdef::session();
@@ -329,6 +264,7 @@ impl OpenCADStudio {
             session.annotative = spec.annotative;
             session.on_screen = state.on_screen;
         }
+        self.absorb_command_settings();
         // The choice is kept with the user settings, as the reference keeps it.
         self.persist_settings_if_changed();
         self.reset_command_start_state(i);
@@ -366,16 +302,16 @@ impl OpenCADStudio {
     }
 
     fn attdef_edit_ok(&mut self, i: usize) -> Task<Message> {
-        let Some(state) = self.attdef_edit.clone() else {
+        let Some(state) = self.attribute_dialogs.attdef_edit.clone() else {
             return Task::none();
         };
         if let Some(error) = tag_error(&state.tag) {
-            if let Some(edit) = self.attdef_edit.as_mut() {
+            if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
                 edit.error = Some(crate::t!(error).into_owned());
             }
             return Task::none();
         }
-        self.attdef_edit = None;
+        self.attribute_dialogs.attdef_edit = None;
         self.close_active_modal();
         let changed = matches!(
             self.tabs[i].scene.session.document.get_entity(state.handle),
@@ -411,6 +347,125 @@ impl OpenCADStudio {
     }
 }
 
+fn start_attdef_picked_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut parts = cmd.split_whitespace().skip(1);
+    if let (Some(kind), Some(value), Some(state)) =
+        (parts.next(), parts.next(), app.attribute_dialogs.attdef_dialog.as_mut())
+    {
+        match kind {
+            "H" => state.height = value.to_string(),
+            "R" => state.rotation = value.to_string(),
+            _ => state.width = value.to_string(),
+        }
+    }
+    if app.attribute_dialogs.attdef_dialog.is_some() {
+        app.active_modal = Some(crate::app::ModalKind::AttDef);
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTDEF_PICKED"],
+    start: start_attdef_picked_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_ATTDEF_PICKED ",
+    start: start_attdef_picked_args,
+});
+
+fn start_attdef_value(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let value = attdef::session().editor_value.take();
+    if let Some(state) = app.attribute_dialogs.attdef_dialog.as_mut() {
+        if let Some(value) = value {
+            state.default = value;
+            state.field = None;
+        }
+        app.active_modal = Some(crate::app::ModalKind::AttDef);
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTDEF_VALUE"],
+    start: start_attdef_value,
+});
+
+fn start_attdef_2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Placement measures the tag with its style's font.
+    crate::entities::common::set_fixed_text_heights(&app.tabs[i].scene.session.document);
+    app.open_attdef_dialog(i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTDEF"],
+    start: start_attdef_2,
+});
+
+fn start_attdef(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Placement measures the tag with its style's font.
+    crate::entities::common::set_fixed_text_heights(&app.tabs[i].scene.session.document);
+    let defaults = crate::scene::creation_style::current_text_defaults(
+        &app.tabs[i].scene.session.document,
+    );
+    let styles: Vec<_> = app.tabs[i]
+        .scene
+        .session.document
+        .text_styles
+        .iter()
+        .cloned()
+        .collect();
+    let command = AttdefCommand::new(
+        "-ATTDEF",
+        app.tabs[i].id,
+        defaults.style_name,
+        defaults.height,
+        defaults.width_factor,
+        defaults.oblique_angle,
+        styles,
+    );
+    app.reset_command_start_state(i);
+    app.command_line.push_output(&command.intro());
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    app.push_ucs_to_cmd(i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-ATTDEF"],
+    start: start_attdef,
+});
+
+fn start_attmode0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP OFF", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE0"],
+    start: start_attmode0,
+});
+
+fn start_attmode1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP NORMAL", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE1"],
+    start: start_attmode1,
+});
+
+fn start_attmode2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP ON", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE2"],
+    start: start_attmode2,
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,7 +474,7 @@ mod tests {
     fn the_attribute_definition_dialog_seeds_its_numbers_at_drawing_precision() {
         let mut app = OpenCADStudio::new_for_test();
         app.open_attdef_dialog(0);
-        let state = app.attdef_dialog.as_ref().expect("the dialog is open");
+        let state = app.attribute_dialogs.attdef_dialog.as_ref().expect("the dialog is open");
         assert_eq!(state.height, "2.5000");
         assert_eq!(state.rotation, "0");
         assert_eq!(state.width, "0.0000");

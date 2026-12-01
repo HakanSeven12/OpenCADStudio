@@ -310,7 +310,7 @@ fn a_tab_switch_ends_the_old_tabs_reveal() {
     assert!(app.tabs[first].scene.session.visibility.revealed.is_empty());
     let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
     assert!(
-        !app.named_selections.show_hidden,
+        !app.palettes.named_selections.show_hidden,
         "a drawing change clears the box"
     );
     assert!(
@@ -325,10 +325,10 @@ fn a_tab_switch_ends_the_old_tabs_reveal() {
 #[test]
 fn the_check_box_is_off_when_the_palette_opens() {
     let (mut app, _) = revealed_set();
-    assert!(app.named_selections.show_hidden);
+    assert!(app.palettes.named_selections.show_hidden);
     let _ = app.dispatch_command("NAMEDSELCLOSE");
     let _ = app.dispatch_command("NAMEDSELOPEN");
-    assert!(!app.named_selections.show_hidden);
+    assert!(!app.palettes.named_selections.show_hidden);
 }
 
 #[test]
@@ -462,7 +462,7 @@ fn chrome() -> crate::ui::dock::Chrome {
 
 fn messages_of_a_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     ui.click(label).expect(label);
     ui.into_messages().collect()
@@ -470,7 +470,7 @@ fn messages_of_a_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
 
 fn shows(app: &OpenCADStudio, text: &str) -> bool {
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     ui.find(text).is_ok()
 }
@@ -565,7 +565,7 @@ fn a_plot_leaves_out_the_fills_of_revealed_hidden_block_references() {
 fn a_click_on_a_set_that_is_gone_keeps_the_pick_and_its_reveal() {
     let (mut app, lines) = revealed_set();
     pick(&mut app, "GHOST");
-    assert_eq!(app.named_selections.picked.as_deref(), Some("A"));
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("A"));
     assert_eq!(revealed(&app), lines);
 }
 
@@ -595,7 +595,7 @@ fn a_tab_switch_does_not_carry_the_pick_to_a_set_of_the_same_name() {
         revealed(&app).is_empty(),
         "set A of this drawing was never picked"
     );
-    assert_eq!(app.named_selections.picked, None);
+    assert_eq!(app.palettes.named_selections.picked, None);
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn a_revealed_member_on_a_locked_layer_passes_the_locked_edit_check() {
 fn opening_the_palette_again_keeps_the_box_and_the_reveal_in_step() {
     let (mut app, lines) = revealed_set();
     let _ = app.dispatch_command("NAMEDSELOPEN");
-    assert!(app.named_selections.show_hidden, "the box stays on");
+    assert!(app.palettes.named_selections.show_hidden, "the box stays on");
     assert_eq!(revealed(&app), lines);
 }
 

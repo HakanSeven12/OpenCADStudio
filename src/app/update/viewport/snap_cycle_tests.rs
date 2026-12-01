@@ -40,7 +40,7 @@ fn two_lines_app(modes: &[SnapType]) -> OpenCADStudio {
     app.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.dynamic_ucs = false;
-    app.dyn_input = true;
+    app.prefs.dyn_input = true;
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");
     assert!(app.tabs[i].active_cmd.is_some());
@@ -63,7 +63,7 @@ fn screen(app: &OpenCADStudio, point: DVec3) -> Point {
 /// One pointer move, with the coalescing gate shut (see
 /// `rapid_drawing_tests::move_to`).
 fn move_to(app: &mut OpenCADStudio, at: Point) {
-    app.move_pass_due = None;
+    app.pointer_pulses.move_pass_due = None;
     let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
 }
 
@@ -113,7 +113,7 @@ fn tab_steps_through_the_snaps_under_the_cursor_and_starts_again() {
     // A click takes the snap Tab showed, and ends the cycle.
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-    assert!((app.last_point.expect("a point") - Q).length() < 1e-6);
+    assert!((app.point_input.last_point.expect("a point") - Q).length() < 1e-6);
     assert_eq!(app.snapper.cycle_len(), 0);
 }
 
@@ -199,7 +199,7 @@ fn tab_leaves_a_snap_it_cannot_step_past() {
     let click = screen(&app, base);
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(click)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-    assert!((app.last_point.expect("the first point") - base).length() < 1e-3);
+    assert!((app.point_input.last_point.expect("the first point") - base).length() < 1e-3);
     let dir = (P_FAR - P).normalize();
     app.snapper.parallel_ref = Some((dir, P));
     let at = screen(&app, base + dir * 15.0);
@@ -295,7 +295,7 @@ fn the_shift_tab_key_shows_the_last_snap_and_a_click_takes_it() {
 
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-    assert!((app.last_point.expect("a point") - last).length() < 1e-6);
+    assert!((app.point_input.last_point.expect("a point") - last).length() < 1e-6);
     assert_eq!(app.snapper.cycle_len(), 0);
 }
 

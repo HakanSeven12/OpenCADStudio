@@ -260,17 +260,23 @@ impl Scene {
     /// rendered frame, so an O(all objects) sweep per call showed up directly
     /// in rollover / marquee latency on large drawings.
     pub fn handles_expanded_for_selectable_groups(&self, handles: &[Handle]) -> HashSet<Handle> {
+        self.expand_selectable_group_pick(handles).0
+    }
+
+    pub fn expand_selectable_group_pick(&self, handles: &[Handle]) -> (HashSet<Handle>, usize) {
         let mut expanded: HashSet<Handle> = handles.iter().copied().collect();
-        if self.session.document.header.pick_style & 1 == 0 {
-            return expanded;
+        if handles.is_empty() || self.session.document.header.pick_style & 1 == 0 {
+            return (expanded, 0);
         }
-        let wanted: HashSet<Handle> = handles.iter().copied().collect();
+        let wanted = expanded.clone();
+        let mut count = 0;
         for (_, members) in self.selectable_group_snapshot().iter() {
             if members.iter().any(|e| wanted.contains(e)) {
                 expanded.extend(members.iter().copied());
+                count += 1;
             }
         }
-        expanded
+        (expanded, count)
     }
 
     /// Every selectable group's member list, snapshotted per

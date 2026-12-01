@@ -42,9 +42,9 @@ impl OpenCADStudio {
             view,
             eye,
             bounds,
-            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
         };
-        let remove = self.shift_down || self.select_remove_mode;
+        let remove = self.keys.shift_down || self.select_remove_mode;
         let tab = &mut self.tabs[i];
         let names = tab
             .active_cmd
@@ -102,7 +102,7 @@ impl OpenCADStudio {
     ) -> Option<(glam::DVec3, bool)> {
         // Holding Shift turns ortho off for as long as it is held; with
         // ortho off it is the axis lock instead (`active_axis_lock`).
-        let ortho = self.ortho_mode && !self.shift_down;
+        let ortho = self.effective_ortho_mode() && !self.keys.shift_down;
         if !ortho && !self.prefs.polar {
             return None;
         }
@@ -122,7 +122,7 @@ impl OpenCADStudio {
                 &xf,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_ui.snap_angle_deg,
+                self.prefs.snap_angle_deg,
             ))
         } else {
             polar_constrain_if_near(
@@ -165,7 +165,7 @@ impl OpenCADStudio {
                 uz,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_ui.snap_angle_deg,
+                self.prefs.snap_angle_deg,
             );
             [a, b]
                 .into_iter()
@@ -190,12 +190,12 @@ impl OpenCADStudio {
         base: glam::DVec3,
         allowed: bool,
     ) -> Option<glam::DVec3> {
-        if let Some(direction) = self.angle_override.filter(|_| allowed) {
-            self.axis_lock_dir = Some(direction);
-            return self.axis_lock_dir;
+        if let Some(direction) = self.keys.angle_override.filter(|_| allowed) {
+            self.keys.axis_lock_dir = Some(direction);
+            return self.keys.axis_lock_dir;
         }
-        if self.shift_down && allowed && !self.ortho_mode {
-            if self.axis_lock_dir.is_none() {
+        if self.keys.shift_down && allowed && !self.effective_ortho_mode() {
+            if self.keys.axis_lock_dir.is_none() {
                 // Right after a point is placed the cursor still sits on it
                 // and its direction is noise: wait until it has moved away,
                 // so each segment takes the axis it is drawn along (#1422).
@@ -213,7 +213,7 @@ impl OpenCADStudio {
                     return None;
                 }
                 let ucs = self.tabs[tab].ucs_xform();
-                self.axis_lock_dir = axis_lock_capture(
+                self.keys.axis_lock_dir = axis_lock_capture(
                     cursor,
                     base,
                     self.prefs.polar,
@@ -221,13 +221,13 @@ impl OpenCADStudio {
                     &ucs,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,
-                    self.snap_ui.snap_angle_deg,
+                    self.prefs.snap_angle_deg,
                 );
             }
         } else {
-            self.axis_lock_dir = None;
+            self.keys.axis_lock_dir = None;
         }
-        self.axis_lock_dir
+        self.keys.axis_lock_dir
     }
 
     pub(in crate::app) fn active_otrack_hit(
@@ -276,10 +276,10 @@ impl OpenCADStudio {
             step,
             base,
             required_crossing_ray,
-            self.ortho_mode && !self.shift_down && drafting,
+            self.effective_ortho_mode() && !self.keys.shift_down && drafting,
             ucs_x.as_dvec3(),
             ucs_y.as_dvec3(),
-            self.otrack_active,
+            self.otrack.otrack_active,
         )?;
 
         if let Some(intersection) = intersection {
@@ -450,7 +450,7 @@ impl OpenCADStudio {
             z,
             self.prefs.isometric_drafting,
             self.prefs.iso_plane,
-            self.snap_ui.snap_angle_deg,
+            self.prefs.snap_angle_deg,
         );
         (origin, (x.as_vec3(), y.as_vec3(), z.as_vec3()))
     }
@@ -523,7 +523,7 @@ impl OpenCADStudio {
             self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|command| command.cursor_plane())
+                .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                 .or_else(|| {
                     Some(match self.tabs[i].active_ucs.as_ref() {
                         Some(ucs) => (
@@ -596,7 +596,7 @@ impl OpenCADStudio {
             .clone()
             .unwrap_or_else(|| scene.view_state.camera.borrow().clone());
         let view = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
-        let reach = crate::ui::overlay::pick_box_aperture_px(self.pick_box) as f64
+        let reach = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) as f64
             * camera.ortho_size() as f64
             * 2.0
             / (bounds.height as f64).max(1.0);
@@ -620,20 +620,20 @@ impl OpenCADStudio {
     pub(in crate::app) fn queue_box_selection_preview(&mut self, i: usize, p: Point) {
         let tab = &self.tabs[i];
         let enabled = match tab.active_cmd.as_ref() {
-            None => self.model_space.selection_preview & 1 != 0,
+            None => self.theme.model_space.selection_preview & 1 != 0,
             Some(command) => {
-                command.is_selection_gathering() && self.model_space.selection_preview & 2 != 0
+                command.is_selection_gathering() && self.theme.model_space.selection_preview & 2 != 0
             }
         };
         let selection = tab.scene.selection.borrow();
         let active = selection.gesture.box_anchor.is_some() || selection.gesture.poly_active;
         drop(selection);
         if enabled && active && !tab.orbit_mode && !tab.pan_mode && !tab.zoom_dynamic_mode {
-            self.box_preview_pending = Some((p, i, tab.id));
+            self.pointer_pulses.box_preview_pending = Some((p, i, tab.id));
         } else {
-            self.box_preview_pending = None;
-            self.box_preview_due = None;
-            self.box_preview_cache = None;
+            self.pointer_pulses.box_preview_pending = None;
+            self.pointer_pulses.box_preview_due = None;
+            self.pointer_pulses.box_preview_cache = None;
             // A Fence / polygon being picked keeps its own preview.
             let path = self.tabs[i]
                 .active_cmd
@@ -646,16 +646,16 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_box_preview_tick(&mut self) -> Task<Message> {
-        let Some((p, i, tab_id)) = self.box_preview_pending else {
+        let Some((p, i, tab_id)) = self.pointer_pulses.box_preview_pending else {
             return Task::none();
         };
         if i != self.active_tab || i >= self.tabs.len() || self.tabs[i].id != tab_id || {
             let state = self.tabs[i].scene.selection.borrow();
             state.gesture.box_anchor.is_none() && !state.gesture.poly_active
         } {
-            self.box_preview_pending = None;
-            self.box_preview_due = None;
-            self.box_preview_cache = None;
+            self.pointer_pulses.box_preview_pending = None;
+            self.pointer_pulses.box_preview_due = None;
+            self.pointer_pulses.box_preview_cache = None;
             if i < self.tabs.len() && self.tabs[i].id == tab_id {
                 self.tabs[i].scene.set_box_hover_highlights(&[]);
             }
@@ -664,12 +664,12 @@ impl OpenCADStudio {
         // A coalesced input position is newer than the pending preview. Wait
         // until the move handler has installed that position instead of
         // briefly drawing a preview for a cursor the user has already left.
-        if self.move_owed.is_some_and(|(_, tab)| tab == i)
-            || self.box_preview_due.is_some_and(|due| Instant::now() < due)
+        if self.pointer_pulses.move_owed.is_some_and(|(_, tab)| tab == i)
+            || self.pointer_pulses.box_preview_due.is_some_and(|due| Instant::now() < due)
         {
             return Task::none();
         }
-        self.box_preview_pending = None;
+        self.pointer_pulses.box_preview_pending = None;
         let started = Instant::now();
         self.refresh_box_selection_preview(i, p);
         // Heavy previews yield time to pointer input. A stopped pointer still
@@ -677,7 +677,7 @@ impl OpenCADStudio {
         let cost = started.elapsed();
         let next_frame = started + std::time::Duration::from_millis(16);
         let recovery = Instant::now() + cost.min(std::time::Duration::from_millis(100));
-        self.box_preview_due = Some(next_frame.max(recovery));
+        self.pointer_pulses.box_preview_due = Some(next_frame.max(recovery));
         Task::none()
     }
 
@@ -686,16 +686,16 @@ impl OpenCADStudio {
     /// the release commits it, with the release's filters.
     pub(in crate::app) fn refresh_box_selection_preview(&mut self, i: usize, p: iced::Point) {
         let enabled = match self.tabs[i].active_cmd.as_ref() {
-            None => self.model_space.selection_preview & 1 != 0,
+            None => self.theme.model_space.selection_preview & 1 != 0,
             Some(command) => {
-                command.is_selection_gathering() && self.model_space.selection_preview & 2 != 0
+                command.is_selection_gathering() && self.theme.model_space.selection_preview & 2 != 0
             }
         };
         let navigating =
             self.tabs[i].orbit_mode || self.tabs[i].pan_mode || self.tabs[i].zoom_dynamic_mode;
         let lasso_active = self.tabs[i].scene.selection.borrow().gesture.poly_active;
         if lasso_active && enabled && !navigating {
-            self.box_preview_cache = None;
+            self.pointer_pulses.box_preview_cache = None;
             let scene = &self.tabs[i].scene;
             let canvas_size = scene.selection.borrow().view.vp_size;
             let frame = scene.viewport_edit_frame(canvas_size);
@@ -711,7 +711,7 @@ impl OpenCADStudio {
             self.filter_handles_reject_locked(i, &mut handles);
             self.tabs[i].scene.set_box_hover_highlights_limited(
                 &handles,
-                self.model_space.selection_preview_limit as usize,
+                self.theme.model_space.selection_preview_limit as usize,
             );
             return;
         }
@@ -725,7 +725,7 @@ impl OpenCADStudio {
             (anchor, crossing)
         };
         let Some(anchor) = anchor.filter(|_| enabled && !navigating) else {
-            self.box_preview_cache = None;
+            self.pointer_pulses.box_preview_cache = None;
             self.tabs[i].scene.set_box_hover_highlights(&[]);
             return;
         };
@@ -755,7 +755,7 @@ impl OpenCADStudio {
             && self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_none_or(|c| c.cursor_plane().is_none());
+                .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none());
         let index = eligible
             .then(|| {
                 self.tabs[i]
@@ -763,7 +763,7 @@ impl OpenCADStudio {
                     .box_preview_interaction_index(&wires, bounds.height)
             })
             .flatten();
-        let cache = self.box_preview_cache.take();
+        let cache = self.pointer_pulses.box_preview_cache.take();
         let mut incremental = false;
         let mut affected_count = 0;
         let mut cached_hits = None;
@@ -814,33 +814,38 @@ impl OpenCADStudio {
                                 cache.handles.retain(|handle| !affected.contains(handle));
                                 cache.handles.extend(hits);
                             }
-                            cached_hits = Some((cache.handles, timing));
+                            let ordered = if bands.is_empty() { cache.ordered_hits } else { None };
+                            cached_hits = Some((cache.handles, timing, ordered));
                             incremental = true;
                         }
                     }
                 }
             }
         }
-        let (mut raw_hits, timing) = cached_hits.unwrap_or_else(|| {
-            let (hits, timing) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
-            (hits.into_iter().collect(), timing)
-        });
+        let (mut raw_hits, timing, mut ordered_hits) = match cached_hits {
+            Some(cached) => cached,
+            None => {
+                let (hits, timing) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                (hits.iter().copied().collect(), timing, Some(hits))
+            }
+        };
         // An opt-in diagnostic checks the optimization against the original
         // full pick on real drawings. The reference result wins on mismatch.
         #[cfg(not(target_arch = "wasm32"))]
         if incremental && std::env::var_os("OCS_VERIFY_BOX_PREVIEW").is_some() {
             let (reference, _) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
-            let reference: rustc_hash::FxHashSet<_> = reference.into_iter().collect();
-            if reference != raw_hits {
+            let reference_set: rustc_hash::FxHashSet<_> = reference.iter().copied().collect();
+            if reference_set != raw_hits {
                 eprintln!("[perf] box-preview incremental mismatch; used full result");
-                raw_hits = reference;
+                raw_hits = reference_set;
+                ordered_hits = Some(reference);
             } else {
                 crate::perf_record!("[perf] box-preview incremental verified");
             }
         }
         let mut handles: Vec<Handle> = raw_hits.iter().copied().collect();
         if let Some(index) = index {
-            self.box_preview_cache = Some(crate::app::BoxPreviewCache {
+            self.pointer_pulses.box_preview_cache = Some(crate::app::BoxPreviewCache {
                 tab_id: self.tabs[i].id,
                 geometry_epoch: self.tabs[i].scene.epochs.geometry_epoch,
                 camera_generation: self.tabs[i].scene.epochs.camera_generation,
@@ -853,6 +858,7 @@ impl OpenCADStudio {
                 wires,
                 index,
                 handles: raw_hits,
+                ordered_hits,
                 #[cfg(test)]
                 incremental,
             });
@@ -861,7 +867,7 @@ impl OpenCADStudio {
         self.filter_handles_reject_locked(i, &mut handles);
         self.tabs[i].scene.set_box_hover_highlights_limited(
             &handles,
-            self.model_space.selection_preview_limit as usize,
+            self.theme.model_space.selection_preview_limit as usize,
         );
         let elapsed = crate::perf::elapsed_ms(started);
         if elapsed >= 4.0 {
@@ -941,6 +947,47 @@ impl OpenCADStudio {
     ) -> (Vec<Handle>, BoxSelectTiming) {
         self.box_selection_handles_filtered(i, edit_cam, bounds, a, p, crossing, None)
             .expect("an unrestricted box pick always returns a result")
+    }
+
+    pub(super) fn box_selection_handles_for_commit(
+        &self,
+        i: usize,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+        bounds: iced::Rectangle,
+        anchor: iced::Point,
+        cursor: iced::Point,
+        crossing: bool,
+        preview: Option<&crate::app::BoxPreviewCache>,
+    ) -> (Vec<Handle>, BoxSelectTiming) {
+        let tab = &self.tabs[i];
+        if let Some(cache) = preview.filter(|cache| {
+            edit_cam.is_none()
+                && tab.scene.session.current_layout == "Model"
+                && tab.active_ucs.is_none()
+                && tab.active_cmd.as_ref()
+                    .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none())
+                && cache.ordered_hits.is_some()
+                && cache.tab_id == tab.id
+                && cache.geometry_epoch == tab.scene.epochs.geometry_epoch
+                && cache.camera_generation == tab.scene.epochs.camera_generation
+                && cache.anchor == anchor
+                && cache.cursor == cursor
+                && cache.bounds == bounds
+                && cache.crossing == crossing
+        }) {
+            let (view, eye, wires) = self.pick_view(i, edit_cam, bounds);
+            if view == cache.view
+                && eye == cache.eye
+                && Arc::ptr_eq(&wires, &cache.wires)
+                && tab.scene.box_preview_interaction_index(&wires, bounds.height)
+                    .is_some_and(|index| Arc::ptr_eq(&index, &cache.index))
+            {
+                if let Some(handles) = &cache.ordered_hits {
+                    return (handles.clone(), BoxSelectTiming::default());
+                }
+            }
+        }
+        self.box_selection_handles(i, edit_cam, bounds, anchor, cursor, crossing)
     }
 
     /// When `only` is supplied, do the existing exact whole-box tests only
@@ -1110,7 +1157,7 @@ impl OpenCADStudio {
             // Do not capture the STRETCH base point at zero displacement:
             // it would hold the moving cursor at its starting position.
             .filter(|hit| {
-                self.last_point
+                self.point_input.last_point
                     .is_none_or(|base| (hit.world - base).length_squared() > 1e-16)
             })
     }

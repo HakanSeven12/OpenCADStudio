@@ -28,6 +28,9 @@ use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::ScriptMsg;
+use crate::ui::window::find_replace::FindMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -55,7 +58,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::DynTabNext)
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
             | Message::MText(MTextMsg::CaretMove(_))
-            | Message::DeleteSelected
+            | Message::SelectionEdit(SelectionEditMsg::DeleteSelected)
             | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
             | Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled)
             | Message::StatusBar(StatusBarMsg::ToggleOrtho)
@@ -69,7 +72,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::Save(SaveMsg::As)
             | Message::History(HistoryMsg::Undo)
             | Message::History(HistoryMsg::Redo)
-            | Message::FindReplaceOpen
+            | Message::Find(FindMsg::Open)
     )
 }
 
@@ -112,7 +115,7 @@ fn perf_message_label(msg: &Message) -> &'static str {
         Message::CommandLine(CommandLineMsg::Escape) => "command-escape",
         Message::History(HistoryMsg::Undo) | Message::History(HistoryMsg::UndoMany(_)) => "undo",
         Message::History(HistoryMsg::Redo) | Message::History(HistoryMsg::RedoMany(_)) => "redo",
-        Message::DeleteSelected => "delete",
+        Message::SelectionEdit(SelectionEditMsg::DeleteSelected) => "delete",
         Message::FramePulse(FramePulseMsg::HoverDwellTick) => "hover-dwell",
         Message::Snap(SnapMsg::DwellTick) => "snap-dwell",
         Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => "move-coalesce",
@@ -292,28 +295,46 @@ impl OpenCADStudio {
     pub(in crate::app) fn close_active_modal(&mut self) {
         self.mark_startup_modal_shown();
         use super::ModalKind::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_modal == Some(DocxDrop) {
+            self.dialogs.import_dialogs.docx_drop = None;
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;
-            self.conversion_losses.clear();
-            self.conversion_loss_allowed = false;
+            self.save_warnings.conversion_losses.clear();
+            self.save_warnings.conversion_loss_allowed = false;
             self.pending.pending_close = None;
             self.save_dialog.save_dialog_for_unsaved = false;
         }
         if self.active_modal == Some(IfcPlan) {
-            self.import_dialogs.ifc_plan = None;
+            self.dialogs.import_dialogs.ifc_plan = None;
+        }
+        // The floating FILTER, Quick Select and Import layers windows close
+        // with their drawing (their ✕ and Esc go through their own Cancel).
+        if self.active_modal == Some(Filter) && self.dialogs.filter_dialog.take().is_some() {
+            self.filter_refresh_live();
+        }
+        if self.active_modal == Some(QuickSelect) {
+            self.qselect_clear_preview();
+            if let Some(state) = self.dialogs.qselect.take() {
+                self.dialogs.qselect_settings = Some((&state).into());
+            }
+        }
+        if self.active_modal == Some(LayerImport) {
+            self.layer_manager.layer_import = None;
         }
         if self.active_modal == Some(BlockEditorSettings) {
             self.block_dialogs.block_editor_settings = None;
         }
         if self.active_modal == Some(VisualStyles) {
-            self.visual_styles_crease = None;
+            self.dialogs.visual_styles_crease = None;
         }
         if self.active_modal == Some(BlockCycleOrder) {
             self.block_dialogs.block_cycle_order = None;
         }
         if self.active_modal == Some(GeometryCleanupSettings) {
-            self.geometry_cleanup.dialog = None;
+            self.palettes.geometry_cleanup.dialog = None;
         }
         // Plot Style opened from PLOT behaves as a child modal.
         // Closing it restores the parent Plot dialog instead of returning
@@ -340,7 +361,7 @@ impl OpenCADStudio {
         // The Text Style manager opened from the multileader style window
         // returns to it.
         if self.active_modal == Some(TextStyle) && self.style_manager.style_parent_stage.is_some() {
-            if self.dsd.edit.is_some() {
+            if self.style_dialogs.dsd.edit.is_some() {
                 self.dim_style_back_from_text_styles();
             } else {
                 self.mleader_style_back_from_text_styles();
@@ -362,10 +383,10 @@ impl OpenCADStudio {
             return;
         }
         if self.active_modal == Some(Plotstyle) {
-            if let Some(baseline) = self.plotstyle_panel_baseline.take() {
-                self.active_plot_style = baseline;
+            if let Some(baseline) = self.plot_style_panel.plotstyle_panel_baseline.take() {
+                self.plot_style_panel.active_plot_style = baseline;
             }
-            if let Some((plot_offset, plot_resize)) = self.plotstyle_parent_plot_geometry.take() {
+            if let Some((plot_offset, plot_resize)) = self.plot_style_panel.plotstyle_parent_plot_geometry.take() {
                 self.active_modal = Some(Plot);
 
                 self.reset_modal_geometry();
@@ -380,7 +401,7 @@ impl OpenCADStudio {
                 self.plot_ui.plot_dialog = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_style_prev.take() {
-                self.active_plot_style = previous;
+                self.plot_style_panel.active_plot_style = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
                 self.plot_ui.plot_window = previous;
@@ -420,9 +441,9 @@ impl OpenCADStudio {
         }
         if self.active_modal == Some(DraftingSettings) {
             self.snap_ui.snap_popup_open = false;
-            self.drafting_settings_close_confirm = false;
-            self.drafting_settings_state = None;
-            self.drafting_settings_saved = None;
+            self.drafting_settings.drafting_settings_close_confirm = false;
+            self.drafting_settings.drafting_settings_state = None;
+            self.drafting_settings.drafting_settings_saved = None;
         }
         if self.active_modal == Some(Options) {
             self.options_dialog.options_saved = None;
@@ -447,25 +468,25 @@ impl OpenCADStudio {
             Some(LayerDeleteWarning) => self.layer_manager.layer_delete_pending = None,
             // ✕ is Cancel: what was not applied is taken back.
             Some(AttributeEditor) => self.attr_editor_end(false),
-            Some(GeometricTolerance) => self.geometric_tolerance = None,
+            Some(GeometricTolerance) => self.dialogs.geometric_tolerance = None,
             Some(BlockDefinition) => self.block_dialogs.block_definition = None,
-            Some(AttMan) => self.attman = None,
+            Some(AttMan) => self.attribute_dialogs.attman = None,
             Some(BlockEditPicker) => self.block_dialogs.block_edit_picker = None,
-            Some(Rename) => self.rename_dialog = None,
-            Some(Purge) => self.purge_dialog = None,
-            Some(DrawingProperties) => self.drawing_properties = None,
-            Some(GeographicLocation) => self.geographic_location = None,
-            Some(SelectSimilarSettings) => self.select_similar_settings = None,
+            Some(Rename) => self.dialogs.rename_dialog = None,
+            Some(Purge) => self.dialogs.purge_dialog = None,
+            Some(DrawingProperties) => self.dialogs.drawing_properties = None,
+            Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
             Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
             Some(BlockVisibility) => self.block_dialogs.block_visibility = None,
             Some(BlockLookup) => self.block_dialogs.block_lookup = None,
             Some(BlockPropertiesTable) => self.block_dialogs.block_properties_table = None,
             Some(PdfAttach) => self.pdf_dialogs.pdf_attach = None,
-            Some(UnderlayLayers) => self.underlay_layers = None,
+            Some(UnderlayLayers) => self.dialogs.underlay_layers = None,
             Some(PdfImportSettings) => self.pdf_dialogs.pdf_import_settings = None,
             // OK or Cancel: TXT2MTXT asks for its selection again.
             Some(Txt2MtxtSettings) => {
-                self.txt2mtxt_dialog = None;
+                self.dialogs.txt2mtxt_dialog = None;
                 if let Some(prompt) = self.tabs[self.active_tab]
                     .active_cmd
                     .as_ref()
@@ -476,7 +497,7 @@ impl OpenCADStudio {
             }
             // OK or Cancel: MATCHPROP asks for its destinations again.
             Some(MatchPropSettings) => {
-                self.matchprop_dialog = None;
+                self.dialogs.matchprop_dialog = None;
                 if let Some(prompt) = self.tabs[self.active_tab]
                     .active_cmd
                     .as_ref()
@@ -486,13 +507,13 @@ impl OpenCADStudio {
                 }
             }
             Some(PdfImportFile) => self.pdf_dialogs.pdf_import_file = None,
-            Some(ImportFile) => self.import_dialogs.file = None,
-            Some(DgnImport) => self.import_dialogs.dgn = None,
-            Some(TdsImport) => self.import_dialogs.tds = None,
+            Some(ImportFile) => self.dialogs.import_dialogs.file = None,
+            Some(DgnImport) => self.dialogs.import_dialogs.dgn = None,
+            Some(TdsImport) => self.dialogs.import_dialogs.tds = None,
             // Cancel and ✕ stop the import at this mesh in
             // `Message::CloseModal`; closed for another window, the import
             // is dropped.
-            Some(TdsMaterial) => self.import_dialogs.tds_material = None,
+            Some(TdsMaterial) => self.dialogs.import_dialogs.tds_material = None,
             // OK or ✕ dismisses this map; the next one follows.
             // Cancel or ✕ leaves the cells as they were.
             Some(TableCellWarning) => self.table_edit_ui.table_cell_warning = None,
@@ -501,10 +522,10 @@ impl OpenCADStudio {
             // Cancel or ✕ drops the window; what Apply wrote stays.
             Some(PointGroup) => self.point_ui.point_tools.point_group = None,
             Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
-            Some(CreateSurface) => self.surface_dialogs.create = None,
-            Some(GradingGroupSelect) => self.surface_dialogs.grading = None,
-            Some(CorridorSurfaces) => self.surface_dialogs.corridor = None,
-            Some(CropSurface) => self.surface_dialogs.crop = None,
+            Some(CreateSurface) => self.dialogs.surface_dialogs.create = None,
+            Some(GradingGroupSelect) => self.dialogs.surface_dialogs.grading = None,
+            Some(CorridorSurfaces) => self.dialogs.surface_dialogs.corridor = None,
+            Some(CropSurface) => self.dialogs.surface_dialogs.crop = None,
             Some(PointBlocks) => self.point_ui.point_tools.blocks = None,
             // Cancel stops the conversion; the blocks made stay.
             Some(BlockDuplicate) => self.finish_block_job(),
@@ -528,12 +549,12 @@ impl OpenCADStudio {
             Some(TableCellEntry) => self.table_edit_ui.table_cell_entry = None,
             Some(HatchBoundaryWarning) => self.close_hatch_boundary_warning(),
             Some(TdsMissingMap) => {
-                if !self.import_dialogs.tds_maps.is_empty() {
-                    self.import_dialogs.tds_maps.remove(0);
+                if !self.dialogs.import_dialogs.tds_maps.is_empty() {
+                    self.dialogs.import_dialogs.tds_maps.remove(0);
                 }
             }
             Some(XrefAttach) => self.xref_ui.xref_attach = None,
-            Some(WriteBlock) => self.wblock = None,
+            Some(WriteBlock) => self.dialogs.wblock = None,
             Some(Hyperlink) => {
                 self.hyperlink_dialog.hyperlink_editor_handles.clear();
                 self.hyperlink_dialog.hyperlink_editor_block = None;
@@ -564,7 +585,7 @@ impl OpenCADStudio {
                 self.layer_manager.layer_state_edit_color_open = None;
             }
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
-            Some(Recovery) => self.recovery_report = None,
+            Some(Recovery) => self.file_jobs.recovery_report = None,
             _ => {}
         }
         // The tool that opened this dialog is done with it now. Keep the
@@ -585,7 +606,7 @@ impl OpenCADStudio {
         self.reset_modal_geometry();
         // A 3D Studio import that just ran (or is stopped from its
         // material window) reports each texture map it did not find.
-        if !self.import_dialogs.tds_maps.is_empty() {
+        if !self.dialogs.import_dialogs.tds_maps.is_empty() {
             self.active_modal = Some(TdsMissingMap);
         }
     }
@@ -615,15 +636,15 @@ impl OpenCADStudio {
         let tab_id = self.tabs[i].id;
         let fingerprint = self.tabs[i].scene.selection_fingerprint();
         let key = (tab_id, fingerprint);
-        if self.last_plugin_selection == Some(key) {
+        if self.plugin_ui.last_plugin_selection == Some(key) {
             return;
         }
-        self.last_plugin_selection = Some(key);
+        self.plugin_ui.last_plugin_selection = Some(key);
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let document = &self.tabs[i].scene.session.document;
         let (contextual, on) = crate::plugin::registry::plugin_context_tabs(
-            &self.disabled_plugins,
+            &self.plugin_ui.disabled_plugins,
             handles.iter().filter_map(|handle| document.get_entity(*handle)),
         );
         self.ribbon.set_plugin_contextual(contextual);
@@ -658,10 +679,10 @@ impl OpenCADStudio {
         }
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
-        if self.last_plugin_document == Some(key) {
+        if self.plugin_ui.last_plugin_document == Some(key) {
             return;
         }
-        self.last_plugin_document = Some(key);
+        self.plugin_ui.last_plugin_document = Some(key);
         crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
@@ -809,9 +830,9 @@ impl OpenCADStudio {
         task = Task::batch([task, self.palette_thumbnail_task()]);
         // A script waiting on an open or a save goes on once it is done,
         // however that open or save ended.
-        if self.script_paused && !self.script_busy() {
-            self.script_paused = false;
-            task = Task::batch([task, Task::done(Message::ScriptPump)]);
+        if self.scripts.script_paused && !self.script_busy() {
+            self.scripts.script_paused = false;
+            task = Task::batch([task, Task::done(Message::Script(ScriptMsg::Pump))]);
         }
         self.restore_dynamic_ucs_after_command();
         self.sync_block_visibility_display();
@@ -855,7 +876,7 @@ impl OpenCADStudio {
             self.dock_panel_visible(crate::ui::dock::PanelId::AuthoringPalettes);
         self.ribbon.show_tool_palettes =
             self.dock_panel_visible(crate::ui::dock::PanelId::ToolPalettes);
-        self.ribbon.show_viewport_highlight = self.model_space.viewport_hover_highlight;
+        self.ribbon.show_viewport_highlight = self.theme.model_space.viewport_hover_highlight;
         task
     }
 
@@ -897,7 +918,7 @@ impl OpenCADStudio {
         let Some(tab) = self.tabs.get(self.active_tab).filter(|tab| !tab.is_start) else {
             return;
         };
-        let current = match crate::scene::frame::master_mode(&tab.scene.session.document) {
+        let current = match crate::scene::frame::master_mode(&tab.scene.session.document, self.prefs.image_frame) {
             0 => "FRAMES0",
             1 => "FRAMES1",
             2 => "FRAMES2",
@@ -982,7 +1003,7 @@ impl OpenCADStudio {
         // The Select Color panel can open on top of another dialog, so it
         // takes the keyboard first: Esc cancels, Enter confirms, the arrows
         // walk the index palette, and every other keystroke is swallowed.
-        if self.color_picker.is_some() {
+        if self.colors.color_picker.is_some() {
             use crate::ui::color_select::ColorPickerMsg;
             match &msg {
                 Message::CommandLine(CommandLineMsg::Escape) => {
@@ -1025,6 +1046,16 @@ impl OpenCADStudio {
             return task;
         }
         if self.active_modal.is_some() {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.active_modal == Some(super::ModalKind::DocxDrop)
+                && (matches!(
+                    &msg,
+                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
+                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
+                    if matches!(key.as_str(), "ENTER" | "RETURN")))
+            {
+                return self.choose_docx_drop(true);
+            }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {
                     Message::CommandLine(CommandLineMsg::AppendChar(s)) if s.chars().count() == 1 => {
@@ -1069,7 +1100,7 @@ impl OpenCADStudio {
                     }
                 }
                 if self.active_modal == Some(super::ModalKind::WriteBlock) {
-                    if let Some(ref mut state) = self.wblock {
+                    if let Some(ref mut state) = self.dialogs.wblock {
                         if state.error_message.is_some() {
                             state.error_message = None;
                             return Task::none();
@@ -1265,9 +1296,9 @@ impl OpenCADStudio {
             }
         }
         self.refresh_gpu_status();
-        if self.graphic_attributes.tracks_selection() {
+        if self.palettes.graphic_attributes.tracks_selection() {
             let selected = self.tabs[self.active_tab].scene.selected_handles_in_order();
-            self.graphic_attributes.retain_selection(&selected);
+            self.palettes.graphic_attributes.retain_selection(&selected);
         }
         self.show_next_startup_modal();
         // A Restore-all batch finished settling on this message: now that
@@ -1302,7 +1333,7 @@ impl OpenCADStudio {
             })
             // A step with nothing to ask yet keeps no line.
             .filter(|prompt| !prompt.is_empty())
-            .or_else(|| self.graphic_attributes.fill_close_prompt())
+            .or_else(|| self.palettes.graphic_attributes.fill_close_prompt())
             .or_else(|| self.pending_pick_label());
         // In Remove mode a selection step asks "Remove objects:" in place of
         // its own wording, whatever the command, until Add turns it back.
@@ -1339,7 +1370,7 @@ impl OpenCADStudio {
                     .map(|c| c.options())
             })
             .or_else(|| {
-                self.graphic_attributes
+                self.palettes.graphic_attributes
                     .pending_fill_close
                     .as_ref()
                     .map(|_| {
@@ -1411,12 +1442,12 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
-            && (!self.snapper.tracking_points.is_empty() || self.otrack_active.is_some())
+            && (!self.snapper.tracking_points.is_empty() || self.otrack.otrack_active.is_some())
         {
             self.snapper.clear_tracking();
-            self.otrack_active = None;
-            self.otrack_cross = None;
-            self.otrack_kind = None;
+            self.otrack.otrack_active = None;
+            self.otrack.otrack_cross = None;
+            self.otrack.otrack_kind = None;
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
@@ -1471,15 +1502,15 @@ impl OpenCADStudio {
     /// multi-point command and overwhelm the next pick (issue #85).
     pub(in crate::app) fn reset_tracking_after_point(&mut self) {
         // A typed `<angle` and a Shift axis lock hold for the next point only.
-        self.angle_override = None;
-        self.axis_lock_dir = None;
+        self.keys.angle_override = None;
+        self.keys.axis_lock_dir = None;
         // TT points are explicit and survive point commits; only the
         // dwell-acquired corners are dropped here. Command end clears all.
         self.snapper.clear_acquired_tracking_points();
         self.snapper.end_cycle();
-        self.otrack_active = None;
-        self.otrack_cross = None;
-        self.otrack_kind = None;
+        self.otrack.otrack_active = None;
+        self.otrack.otrack_cross = None;
+        self.otrack.otrack_kind = None;
     }
 
 }
@@ -1592,10 +1623,10 @@ impl OpenCADStudio {
     /// folder, once per session. A book in the folder replaces a built-in
     /// one of the same name.
     fn read_color_books(&mut self) {
-        if std::mem::replace(&mut self.color_books_read, true) {
+        if std::mem::replace(&mut self.colors.color_books_read, true) {
             return;
         }
-        self.color_books = std::sync::Arc::new(crate::ui::color_select::book::read_all());
+        self.colors.color_books = std::sync::Arc::new(crate::ui::color_select::book::read_all());
     }
 
     /// Colour the selected objects (or set the current colour when nothing
@@ -1613,7 +1644,7 @@ impl OpenCADStudio {
             self.refresh_properties();
             return task;
         }
-        self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+        self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                 crate::scene::view::dispatch::apply_named_color(entity, color, name.clone());
             }

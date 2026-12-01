@@ -25,7 +25,6 @@ const ATTACH_FILTERS: &[(&str, &[&str])] = &[
     ("Point Cloud (*.rcp; *.rcs)", &["rcp", "rcs"]),
     ("Drawing", &["dwg", "dxf", "ifccad", "ifcx", "cbor"]),
     ("All files (*.*)", &["*"]),
-    #[cfg(not(target_arch = "wasm32"))]
     ("IFC (*.ifc)", &["ifc"]),
 ];
 const ALL_DGN_FILTER: u32 = 4;
@@ -51,6 +50,14 @@ fn read_attach_file(path: &str) -> AttachFileRead {
 #[cfg(target_arch = "wasm32")]
 fn read_attach_file(_path: &str) -> AttachFileRead {
     (None, 0)
+}
+
+/// ATTACH's picker result as the messages that carry it on.
+fn attach_picked(result: Result<(std::path::PathBuf, u32), String>) -> Message {
+    match result {
+        Ok((path, filter)) => Message::AttachFile(AttachFileMsg::AttachPicked(path, filter)),
+        Err(error) => Message::AttachFile(AttachFileMsg::AttachPickResult(Err(error))),
+    }
 }
 
 impl OpenCADStudio {
@@ -249,7 +256,6 @@ impl OpenCADStudio {
         placement: XrefPlacement,
         label: &'static str,
     ) -> Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
         if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path)) {
             return self.read_ifc_slice(std::path::Path::new(&request.path));
         }
@@ -509,7 +515,6 @@ impl OpenCADStudio {
         }
         let pending = self.begin_undo(i, "XATTACH", 1, false);
         let stem = path_to_block_name(&request.path);
-        #[cfg(not(target_arch = "wasm32"))]
         let stem = if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path)) {
             let doc = &mut self.tabs[i].scene.session.document;
             crate::io::xref::ifc_slice::ensure_app(doc);
@@ -589,7 +594,6 @@ impl OpenCADStudio {
         self.refresh_xref_report(i);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn place_ifc_slice(
         &mut self,
         i: usize,
@@ -602,7 +606,11 @@ impl OpenCADStudio {
         let request = XrefAttachRequest {
             path: path.to_string_lossy().into_owned(),
             overlay: false,
-            path_type: Pathtype::Relative,
+            path_type: if cfg!(target_arch = "wasm32") {
+                Pathtype::None
+            } else {
+                Pathtype::Relative
+            },
         };
         self.place_xref_attach(i, request, document::EntityType::Insert(insert), Some(read));
         self.post_ref_op(i);
@@ -614,7 +622,6 @@ impl OpenCADStudio {
         &mut self,
         path: std::path::PathBuf,
     ) -> Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
         if crate::io::xref::ifc_slice::is_ifc(&path) {
             return self.read_ifc_slice(&path);
         }
@@ -745,27 +752,47 @@ impl OpenCADStudio {
                 |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
             ),
             Message::AttachFile(AttachFileMsg::AttachPick) => {
-                let filters = ATTACH_FILTERS
+                let filters: Vec<_> = ATTACH_FILTERS
                     .iter()
                     .map(|(label, extensions)| (crate::t!(label).to_string(), *extensions))
                     .collect();
                 let title = crate::t!("Select Reference File").to_string();
-                let index = crate::sys::attach_filter();
+                let index = self.prefs.attach_filter;
+                #[cfg(target_arch = "wasm32")]
+                return Task::perform(
+                    async move {
+                        let mut dialog = crate::sys::file_dialog().set_title(title);
+                        for (label, extensions) in filters {
+                            dialog = dialog.add_filter(label, extensions);
+                        }
+                        let handle = dialog.pick_file().await.ok_or("Cancelled".to_string())?;
+                        let path = crate::sys::handle_path(&handle);
+                        if crate::io::xref::ifc_slice::is_ifc(&path) {
+                            crate::io::xref::register_source(
+                                &handle.file_name(),
+                                std::sync::Arc::new(handle.read().await),
+                            );
+                        }
+                        Ok((path, index))
+                    },
+                    attach_picked,
+                );
+                #[cfg(not(target_arch = "wasm32"))]
                 Task::perform(
                     async move {
-                        match crate::sys::pick_file_with_filter(title, filters, index).await {
-                            Some((path, index)) => {
-                                crate::sys::set_attach_filter(index);
-                                Ok(path)
-                            }
-                            None => Err("Cancelled".to_string()),
-                        }
+                        crate::sys::pick_file_with_filter(title, filters, index)
+                            .await
+                            .ok_or_else(|| "Cancelled".to_string())
                     },
-                    |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
+                    attach_picked,
                 )
             }
-            Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))) => {
+            Message::AttachFile(AttachFileMsg::AttachPicked(path, filter)) => {
                 // The file type the picker was left on is a profile setting.
+                self.prefs.attach_filter = filter;
+                self.update_xref_attach(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))))
+            }
+            Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))) => {
                 self.save_config();
                 let mut ext = path
                     .extension()
@@ -776,7 +803,7 @@ impl OpenCADStudio {
                     "dwg", "dxf", "ifccad", "ifcx", "cbor", "pdf", "dwf", "dwfx", "dgn", "rcp",
                     "rcs", "ifc",
                 ];
-                if crate::sys::attach_filter() == ALL_DGN_FILTER
+                if self.prefs.attach_filter == ALL_DGN_FILTER
                     && !known.contains(&ext.as_str())
                     && !IMAGE_EXTENSIONS.contains(&ext.as_str())
                 {
@@ -813,6 +840,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::AttachBrowseResult(Ok(path))) => {
+                if crate::io::xref::ifc_slice::is_ifc(&path) {
+                    return self.open_xref_attach_dialog(path);
+                }
                 let Some(mut state) = self.xref_ui.xref_attach.take() else {
                     return Task::none();
                 };
@@ -870,10 +900,21 @@ impl OpenCADStudio {
                                 crate::t!("Drawing").as_ref(),
                                 &["dwg", "dxf", "ifccad", "ifcx", "cbor"],
                             )
+                            .add_filter("IFC (*.ifc)", &["ifc", "IFC"])
                             .pick_file()
                             .await;
                         match handle {
-                            Some(h) => Ok(crate::sys::handle_path(&h)),
+                            Some(h) => {
+                                let path = crate::sys::handle_path(&h);
+                                #[cfg(target_arch = "wasm32")]
+                                if crate::io::xref::ifc_slice::is_ifc(&path) {
+                                    crate::io::xref::register_source(
+                                        &h.file_name(),
+                                        std::sync::Arc::new(h.read().await),
+                                    );
+                                }
+                                Ok(path)
+                            }
                             None => Err("Cancelled".to_string()),
                         }
                     },
@@ -1129,14 +1170,14 @@ mod xref_attach_read_tests {
         let before = references(app, app.active_tab);
         let task = app.dispatch_xref_attach(&format!("XATTACH \"{}\"", path.display()), app.active_tab).unwrap();
         app.drive_headless_task(task).unwrap();
-        let state = app.import_dialogs.ifc_plan.as_ref().expect("IFC slice settings");
+        let state = app.dialogs.import_dialogs.ifc_plan.as_ref().expect("IFC slice settings");
         assert!(state.error.is_none(), "{:?}", state.error);
         let choice = state.choices[storey].clone();
         let level = choice.label.clone();
         let _ = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Storey(choice))));
         let task = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Import)));
         app.drive_headless_task(task).unwrap();
-        if let Some(state) = app.import_dialogs.ifc_plan.as_ref() {
+        if let Some(state) = app.dialogs.import_dialogs.ifc_plan.as_ref() {
             assert!(state.error.is_none(), "{:?}", state.error);
         }
         let doc = &app.tabs[app.active_tab].scene.session.document;
@@ -1194,7 +1235,7 @@ mod xref_attach_read_tests {
         let task = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(
             IfcPlanMsg::Import,
         )));
-        assert!(app.import_dialogs.ifc_plan.as_ref().unwrap().pending);
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().pending);
         let _ = app.update(Message::Tab(TabMsg::Switch(other)));
         assert_eq!(app.active_tab, other);
         app.drive_headless_task(task).unwrap();

@@ -53,7 +53,7 @@ fn conversion_loss_short_list_keeps_compact_dialog_and_existing_actions() {
     with_ui_test(|| {
         let mut app = OpenCADStudio::new_for_test();
         app.active_modal = Some(ModalKind::ConversionLoss);
-        app.conversion_losses = vec!["First diagnostic".into()];
+        app.save_warnings.conversion_losses = vec!["First diagnostic".into()];
         let mut ui =
             Simulator::with_size(iced::Settings::default(), (1024.0, 768.0), warning(&app));
         let first = visible(&mut ui, "• First diagnostic");
@@ -77,7 +77,7 @@ fn conversion_loss_long_list_scrolls_without_moving_actions() {
     with_ui_test(|| {
         let mut app = OpenCADStudio::new_for_test();
         app.active_modal = Some(ModalKind::ConversionLoss);
-        app.conversion_losses = (1..=90).map(|i| format!("Diagnostic {i}")).collect();
+        app.save_warnings.conversion_losses = (1..=90).map(|i| format!("Diagnostic {i}")).collect();
         for (name, size, extra) in [
             ("many", (1024.0, 768.0), Vector::ZERO),
             ("small", (640.0, 480.0), Vector::ZERO),
@@ -122,7 +122,7 @@ fn conversion_loss_wrapped_and_unbroken_messages_remain_readable() {
     with_ui_test(|| {
         let mut app = OpenCADStudio::new_for_test();
         app.active_modal = Some(ModalKind::ConversionLoss);
-        app.conversion_losses = vec![
+        app.save_warnings.conversion_losses = vec![
             "A long diagnostic with multiple words that must wrap inside the available dialog width. ".repeat(6),
             "UnbrokenDiagnostic".repeat(50),
             "Final diagnostic".into(),
@@ -131,12 +131,12 @@ fn conversion_loss_wrapped_and_unbroken_messages_remain_readable() {
         visible(&mut ui, t!("Save anyway").as_ref());
         visible(&mut ui, t!("Back").as_ref());
         let first = ui
-            .find(format!("• {}", app.conversion_losses[0]).as_str())
+            .find(format!("• {}", app.save_warnings.conversion_losses[0]).as_str())
             .expect("wrapped diagnostic");
         assert!(first.bounds().height > 30.0);
         assert!(first.bounds().x >= 0.0 && first.bounds().x + first.bounds().width <= 420.0);
         let unbroken = ui
-            .find(format!("• {}", app.conversion_losses[1]).as_str())
+            .find(format!("• {}", app.save_warnings.conversion_losses[1]).as_str())
             .expect("unbroken diagnostic");
         assert!(unbroken.bounds().height > 30.0);
         assert!(
@@ -244,7 +244,7 @@ mod drawing_properties_loss {
         assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
         assert!(!path.exists(), "nothing is written before the answer");
         assert_eq!(
-            app.conversion_losses,
+            app.save_warnings.conversion_losses,
             vec![crate::tr!(
                 "dwgprops-dialog",
                 "save-loss",
@@ -264,7 +264,7 @@ mod drawing_properties_loss {
         assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
         assert!(!path.exists());
         assert_eq!(
-            app.conversion_losses,
+            app.save_warnings.conversion_losses,
             vec![crate::tr!(
                 "dwgprops-dialog",
                 "save-loss",

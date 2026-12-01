@@ -93,15 +93,9 @@ pub struct CenterLineSourceIndex {
 
 impl Scene {
     fn centerline_settings_owner(&self) -> Option<Handle> {
-        self.session.document
-            .objects
-            .iter()
-            .find_map(|(handle, object)| match object {
-                ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case("Model") => {
-                    Some(*handle)
-                }
-                _ => None,
-            })
+        self.session
+            .find_layout(|name| name.eq_ignore_ascii_case("Model"))
+            .map(|(handle, _)| handle)
             .or_else(|| self.session.current_layout_object_handle())
     }
 

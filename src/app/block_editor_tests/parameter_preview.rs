@@ -1445,13 +1445,13 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
                 },
             )
             .unwrap();
-        app.shift_down = shift;
+        app.keys.shift_down = shift;
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             screen.x + tile.x,
             screen.y + tile.y,
         ))));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-        app.shift_down = false;
+        app.keys.shift_down = false;
     };
     let _ = app.dispatch_command("BACTION MOVE");
     feed(&mut app, &root.name);
@@ -1529,9 +1529,9 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             .unwrap()
             .name;
         begin(&mut app, insert);
-        app.pick_add = pick_add;
+        app.prefs.pick_add = pick_add;
         app.pick_drag_mode = if method == 2 { 1 } else { 2 };
-        app.pick_auto = if method == 2 { 1 } else { 5 };
+        app.prefs.pick_auto = if method == 2 { 1 } else { 5 };
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
         app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
@@ -1605,7 +1605,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             corners[0].y.max(corners[1].y),
         );
         let select = |app: &mut OpenCADStudio, shift: bool| {
-            app.shift_down = shift;
+            app.keys.shift_down = shift;
             if lasso {
                 let mut selection = app.tabs[i].scene.selection.borrow_mut();
                 selection.input.left_down = true;
@@ -1625,7 +1625,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                 let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(lo)));
                 // A slow earlier pass (a loaded CI runner) must not withhold
                 // this move: the drag starts on it.
-                app.move_pass_due = None;
+                app.pointer_pulses.move_pass_due = None;
                 let _ = app.update(Message::Viewport(ViewportMsg::Move(hi)));
                 assert!(app.tabs[i].scene.selection.borrow().input.left_dragging);
                 let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
@@ -1635,7 +1635,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
                 }
             }
-            app.shift_down = false;
+            app.keys.shift_down = false;
         };
         let _ = app.dispatch_command("BACTION MOVE");
         feed(&mut app, &root.name);
@@ -1718,7 +1718,7 @@ fn block_move_marker_click_respects_pickadd_replacement() {
     )
     .unwrap();
     begin(&mut app, insert);
-    app.pick_add = false;
+    app.prefs.pick_add = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
     app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         DVec3::new(-2., -2., 0.),
@@ -1919,7 +1919,7 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
 
     app.tabs[i].selected_authoring = Some(action);
     app.pick_drag_mode = 1;
-    app.pick_auto = 1;
+    app.prefs.pick_auto = 1;
     let _ = app.dispatch_command("BACTIONSET");
     feed(&mut app, "Add");
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(

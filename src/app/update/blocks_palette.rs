@@ -14,6 +14,7 @@ use crate::ui::window::block_palette::{
 };
 use glam::DVec3;
 use iced::Task;
+use crate::ui::messages::DocumentFileMsg;
 
 /// A one-line prompt for a palette block's new name. The answer runs
 /// through the shared `RENAME` dispatcher, so the palette, the command
@@ -508,7 +509,7 @@ impl OpenCADStudio {
             Item::Ref(r) if r.drawing => self.block_from_drawing(PathBuf::from(&r.source)),
             Item::Ref(r) => {
                 let elsewhere = !r.source.is_empty() && r.source != self.current_drawing_path();
-                if self.block_exists(&r.name) && !(elsewhere && self.block_dialogs.block_redefine_mode == 2) {
+                if self.block_exists(&r.name) && !(elsewhere && self.prefs.block_redefine_mode == 2) {
                     return Ok((r.name.clone(), false));
                 }
                 if !elsewhere {
@@ -530,7 +531,7 @@ impl OpenCADStudio {
     /// Whether it was imported comes with the name.
     fn block_from_drawing(&mut self, path: PathBuf) -> Result<(String, bool), String> {
         let stem = file_stem(&path);
-        let (name, imported) = if self.block_exists(&stem) && self.block_dialogs.block_redefine_mode != 2 {
+        let (name, imported) = if self.block_exists(&stem) && self.prefs.block_redefine_mode != 2 {
             (stem, false)
         } else {
             (self.import_drawing_block(path.clone(), true)?, true)
@@ -621,7 +622,7 @@ impl OpenCADStudio {
             // showing it comes to the front.
             MenuAction::OpenDrawing => {
                 if let Some(path) = item.drawing() {
-                    return self.update(Message::FileDropped(path));
+                    return self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)));
                 }
             }
             MenuAction::ShowBlocks => {
@@ -805,7 +806,7 @@ impl OpenCADStudio {
     pub(crate) fn trim_recent_blocks(&mut self) {
         self.block_dialogs.block_palette
             .recent
-            .truncate(self.block_dialogs.block_mru_list as usize);
+            .truncate(self.prefs.block_mru_list as usize);
     }
 
     /// Rebuild the Current Drawing list, and the previews kept for blocks

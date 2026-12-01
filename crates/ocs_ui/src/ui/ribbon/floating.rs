@@ -772,6 +772,22 @@ impl Ribbon {
         out
     }
 
+    /// The tabs whose panels can show as toolbars (contextual tabs and the
+    /// layout tab aside), the user's own My Tools included: id and the
+    /// title the tab row shows.
+    pub fn toolbar_tabs(&self) -> Vec<(&'static str, String)> {
+        self.modules
+            .iter()
+            .filter(|module| module.id() != "layout" && !self.is_contextual(module.id()))
+            .map(|module| {
+                (
+                    module.id(),
+                    crate::i18n::ribbon_module_title(module.id(), module.title()).to_string(),
+                )
+            })
+            .collect()
+    }
+
     /// The toolbar `name` names: `tab/panel` or a panel title, in English or
     /// as shown, case aside.
     pub fn find_toolbar(&self, name: &str) -> Option<(&'static str, &'static str)> {
@@ -2191,7 +2207,7 @@ mod tests {
             .unwrap();
         ribbon.select(insert);
         ribbon.toggle_dropdown("CIRCLE");
-        let list = ribbon.dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], &[]);
+        let list = ribbon.dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[]);
         assert!(list.is_some());
     }
 }

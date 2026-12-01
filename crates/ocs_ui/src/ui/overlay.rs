@@ -4437,15 +4437,21 @@ impl GridProjection {
                 self.grid_clip_axis1,
             )
         };
-        let screen_h = |clip: glam::Vec4| {
-            glam::Vec3::new(
-                (clip.x + clip.w) * 0.5 * self.bounds.width,
-                (-clip.y + clip.w) * 0.5 * self.bounds.height,
+        // In f64: the two homogeneous points of a line are nearly parallel
+        // (`direction` is one world unit, a fraction of a pixel when zoomed
+        // out), so an f32 cross product cancels and moves each line by
+        // several pixels, leaving the grid unevenly spaced (#3929).
+        let (width, height) = (f64::from(self.bounds.width), f64::from(self.bounds.height));
+        let screen_h = |clip: glam::DVec4| {
+            glam::DVec3::new(
+                (clip.x + clip.w) * 0.5 * width,
+                (-clip.y + clip.w) * 0.5 * height,
                 clip.w,
             )
         };
-        let line = screen_h(base).cross(screen_h(base + direction));
-        if !line.is_finite() || line.x.abs() + line.y.abs() < 1e-8 {
+        let base = base.as_dvec4();
+        let line = screen_h(base).cross(screen_h(base + direction.as_dvec4()));
+        if !line.is_finite() || line.x.abs() + line.y.abs() < 1e-12 {
             return None;
         }
 
@@ -4476,17 +4482,17 @@ impl GridProjection {
                 point_count += 1;
             }
         };
-        if line.y.abs() > 1e-8 {
-            add_point(glam::Vec2::new(0.0, -line.z / line.y));
+        if line.y.abs() > 1e-12 {
+            add_point(glam::Vec2::new(0.0, (-line.z / line.y) as f32));
             add_point(glam::Vec2::new(
                 self.bounds.width,
-                -(line.x * self.bounds.width + line.z) / line.y,
+                (-(line.x * width + line.z) / line.y) as f32,
             ));
         }
-        if line.x.abs() > 1e-8 {
-            add_point(glam::Vec2::new(-line.z / line.x, 0.0));
+        if line.x.abs() > 1e-12 {
+            add_point(glam::Vec2::new((-line.z / line.x) as f32, 0.0));
             add_point(glam::Vec2::new(
-                -(line.y * self.bounds.height + line.z) / line.x,
+                (-(line.y * height + line.z) / line.x) as f32,
                 self.bounds.height,
             ));
         }

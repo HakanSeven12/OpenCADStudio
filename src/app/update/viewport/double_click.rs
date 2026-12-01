@@ -23,7 +23,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
         );
         let candidate_handles = self.tabs[i]
             .scene
@@ -40,7 +40,7 @@ impl OpenCADStudio {
             eye,
             bounds,
             self.tabs[i].scene.session.document.header.lineweight_display,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             &self.tabs[i].scene.draw_depth_map(),
         )
         .and_then(Scene::handle_from_wire_name)
@@ -54,7 +54,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             )
@@ -66,7 +66,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             )
@@ -79,7 +79,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 candidate_handles.as_ref(),
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )
         })
         // Inside an empty table cell nothing is drawn to hit: the
@@ -200,11 +200,11 @@ impl OpenCADStudio {
             return;
         }
         self.tabs[i].scene.set_hover_highlight(None);
-        self.hover_dwell = None;
+        self.pointer_pulses.hover_dwell = None;
         self.snap_ui.snap_dwell = None;
-        self.constraint_glyph_tooltip = None;
+        self.constraint_ui.constraint_glyph_tooltip = None;
         self.grip_edit.grip_hover = None;
-        self.ucs_icon_hover = false;
+        self.ucs_icon_ui.ucs_icon_hover = false;
     }
 
     /// Queue a fresh rollover pick at the stationary cursor after camera motion
@@ -216,7 +216,7 @@ impl OpenCADStudio {
         let point_pick_pending = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             !command.needs_entity_pick()
                 && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
-                && !command.needs_tangent_pick()
+                && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
                 && !command.is_selection_gathering()
         });
         if point_pick_pending {

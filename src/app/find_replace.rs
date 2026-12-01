@@ -18,11 +18,11 @@ impl OpenCADStudio {
     /// Open the window. The texts, history and options stay from the last
     /// time; where to look starts again from the whole drawing.
     pub(super) fn open_find_replace(&mut self) -> Task<Message> {
-        let state = &mut self.find_replace;
+        let state = &mut self.dialogs.find_replace;
         state.scope = FindScope::Drawing;
         state.selection.clear();
         self.reset_find_search();
-        self.find_replace.undo_pushed = false;
+        self.dialogs.find_replace.undo_pushed = false;
         self.active_modal = Some(super::ModalKind::FindReplace);
         self.modal_frame.modal_offset = iced::Vector::ZERO;
         self.modal_frame.modal_resize = iced::Vector::ZERO;
@@ -34,18 +34,18 @@ impl OpenCADStudio {
     /// The ribbon's Find text box: the window opens on the current space and
     /// searches at once.
     pub(super) fn find_text_from_ribbon(&mut self, search: String) -> Task<Message> {
-        self.find_replace.search = search;
+        self.dialogs.find_replace.search = search;
         let task = self.open_find_replace();
-        self.find_replace.scope = FindScope::Space;
+        self.dialogs.find_replace.scope = FindScope::Space;
         let found = self.find_replace_find();
         Task::batch([task, found])
     }
 
     fn reset_find_search(&mut self) {
-        if self.find_replace.current_match.is_some() {
+        if self.dialogs.find_replace.current_match.is_some() {
             self.clear_find_highlight();
         }
-        let state = &mut self.find_replace;
+        let state = &mut self.dialogs.find_replace;
         state.current_match = None;
         state.matches.clear();
         state.results.clear();
@@ -63,12 +63,12 @@ impl OpenCADStudio {
     pub(super) fn on_find_message(&mut self, message: FindMsg) -> Task<Message> {
         match message {
             FindMsg::Search(value) => {
-                self.find_replace.search = value;
+                self.dialogs.find_replace.search = value;
                 self.reset_find_search();
             }
-            FindMsg::Replacement(value) => self.find_replace.replacement = value,
+            FindMsg::Replacement(value) => self.dialogs.find_replace.replacement = value,
             FindMsg::Scope(scope) => {
-                self.find_replace.scope = scope;
+                self.dialogs.find_replace.scope = scope;
                 self.reset_find_search();
             }
             FindMsg::SelectObjects => {
@@ -81,12 +81,12 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
             FindMsg::ListResults(on) => {
-                self.find_replace.list_results = on;
+                self.dialogs.find_replace.list_results = on;
                 self.reset_find_search();
             }
-            FindMsg::MoreOptions(on) => self.find_replace.more_options = on,
+            FindMsg::MoreOptions(on) => self.dialogs.find_replace.more_options = on,
             FindMsg::Option(opt, on) => {
-                *opt.slot(&mut self.find_replace.options) = on;
+                *opt.slot(&mut self.dialogs.find_replace.options) = on;
                 self.reset_find_search();
             }
             FindMsg::Find => return self.find_replace_find(),
@@ -102,11 +102,11 @@ impl OpenCADStudio {
                 .command_line
                 .push_info(crate::tr!("find", "help").as_str()),
             FindMsg::Row(index, keys) => {
-                let (ctrl, shift) = keys.unwrap_or((self.ctrl_down, self.shift_down));
-                let Some(result) = self.find_replace.results.get(index).cloned() else {
+                let (ctrl, shift) = keys.unwrap_or((self.keys.ctrl_down, self.keys.shift_down));
+                let Some(result) = self.dialogs.find_replace.results.get(index).cloned() else {
                     return Task::none();
                 };
-                let state = &mut self.find_replace;
+                let state = &mut self.dialogs.find_replace;
                 if shift {
                     let from = state.anchor.unwrap_or(index);
                     let (a, b) = (from.min(index), from.max(index));
@@ -131,12 +131,12 @@ impl OpenCADStudio {
             }
             FindMsg::ZoomToResult => {
                 // One highlighted row only, as the button allows.
-                let current = match self.find_replace.highlighted.as_slice() {
+                let current = match self.dialogs.find_replace.highlighted.as_slice() {
                     [one] => Some(*one),
                     _ => return Task::none(),
                 };
                 if let Some(result) = self
-                    .find_replace
+                    .dialogs.find_replace
                     .results
                     .iter()
                     .find(|r| Some(r.key) == current)
@@ -147,20 +147,21 @@ impl OpenCADStudio {
             }
             FindMsg::SelectHighlighted => {
                 let picked: Vec<FindResult> = self
-                    .find_replace
+                    .dialogs.find_replace
                     .results
                     .iter()
-                    .filter(|r| self.find_replace.highlighted.contains(&r.key))
+                    .filter(|r| self.dialogs.find_replace.highlighted.contains(&r.key))
                     .cloned()
                     .collect();
                 return self.find_select_results(picked);
             }
             FindMsg::SelectAll => {
-                let all = self.find_replace.results.clone();
+                let all = self.dialogs.find_replace.results.clone();
                 return self.find_select_results(all);
             }
-            FindMsg::Dismiss => self.find_replace.notice = None,
+            FindMsg::Dismiss => self.dialogs.find_replace.notice = None,
             FindMsg::Answer(answer) => return self.find_answer(answer),
+            FindMsg::Open => return self.open_find_replace(),
         }
         Task::none()
     }
@@ -174,14 +175,14 @@ impl OpenCADStudio {
             .map(|(h, _)| h)
             .collect();
         self.tabs[i].active_cmd = None;
-        self.find_replace.selection = handles;
-        self.find_replace.scope = FindScope::Selection;
+        self.dialogs.find_replace.selection = handles;
+        self.dialogs.find_replace.scope = FindScope::Selection;
         self.reset_find_search();
         self.active_modal = Some(super::ModalKind::FindReplace);
     }
 
     fn remember_find_texts(&mut self) {
-        let state = &mut self.find_replace;
+        let state = &mut self.dialogs.find_replace;
         for (value, history) in [
             (state.search.clone(), &mut state.search_history),
             (state.replacement.clone(), &mut state.replace_history),
@@ -198,32 +199,32 @@ impl OpenCADStudio {
     /// Find: with List results every match at once, else the next match;
     /// past the last one the search reports it has finished.
     pub(super) fn find_replace_find(&mut self) -> Task<Message> {
-        if self.find_replace.search.trim().is_empty() {
+        if self.dialogs.find_replace.search.trim().is_empty() {
             return Task::none();
         }
         self.remember_find_texts();
         let i = self.active_tab;
-        if self.find_replace.list_results {
+        if self.dialogs.find_replace.list_results {
             let matches = self.collect_find_matches(i);
-            self.find_replace.matches = matches.clone();
-            self.find_replace.results = matches;
-            self.find_replace.notice = Some(FindNotice::Finished {
-                found: self.find_replace.results.len(),
-                changed: self.find_replace.changed.len(),
+            self.dialogs.find_replace.matches = matches.clone();
+            self.dialogs.find_replace.results = matches;
+            self.dialogs.find_replace.notice = Some(FindNotice::Finished {
+                found: self.dialogs.find_replace.results.len(),
+                changed: self.dialogs.find_replace.changed.len(),
             });
-            let first = self.find_replace.results.first().cloned();
-            self.find_replace.current_match = first.as_ref().map(|r| r.key);
-            self.find_replace.highlighted = first.iter().map(|r| r.key).collect();
-            self.find_replace.anchor = first.is_some().then_some(0);
+            let first = self.dialogs.find_replace.results.first().cloned();
+            self.dialogs.find_replace.current_match = first.as_ref().map(|r| r.key);
+            self.dialogs.find_replace.highlighted = first.iter().map(|r| r.key).collect();
+            self.dialogs.find_replace.anchor = first.is_some().then_some(0);
             return first.map_or_else(Task::none, |r| self.visit_find_result(&r));
         }
-        let next = match self.find_replace.current_match {
+        let next = match self.dialogs.find_replace.current_match {
             None => {
-                self.find_replace.matches = self.collect_find_matches(i);
+                self.dialogs.find_replace.matches = self.collect_find_matches(i);
                 0
             }
             Some(current) => self
-                .find_replace
+                .dialogs.find_replace
                 .matches
                 .iter()
                 .position(|r| r.key == current)
@@ -234,17 +235,17 @@ impl OpenCADStudio {
 
     /// Show match `index` of the running search, or end the search.
     fn show_find_match(&mut self, index: usize) -> Task<Message> {
-        match self.find_replace.matches.get(index).cloned() {
+        match self.dialogs.find_replace.matches.get(index).cloned() {
             Some(result) => {
-                self.find_replace.current_match = Some(result.key);
+                self.dialogs.find_replace.current_match = Some(result.key);
                 self.visit_find_result(&result)
             }
             None => {
-                self.find_replace.notice = Some(FindNotice::Finished {
-                    found: self.find_replace.matches.len(),
-                    changed: self.find_replace.changed.len(),
+                self.dialogs.find_replace.notice = Some(FindNotice::Finished {
+                    found: self.dialogs.find_replace.matches.len(),
+                    changed: self.dialogs.find_replace.changed.len(),
                 });
-                self.find_replace.current_match = None;
+                self.dialogs.find_replace.current_match = None;
                 self.clear_find_highlight();
                 Task::none()
             }
@@ -284,8 +285,8 @@ impl OpenCADStudio {
         let quads = match_quads(
             &scene.session.document,
             key,
-            &self.find_replace.search,
-            &self.find_replace.options.matching(),
+            &self.dialogs.find_replace.search,
+            &self.dialogs.find_replace.options.matching(),
         );
         // A text shows its match marked; other matches show their object
         // selected.
@@ -318,7 +319,7 @@ impl OpenCADStudio {
             .iter()
             .any(|r| !r.location.eq_ignore_ascii_case(&first))
         {
-            self.find_replace.notice = Some(FindNotice::CannotSelect);
+            self.dialogs.find_replace.notice = Some(FindNotice::CannotSelect);
             return Task::none();
         }
         let mut owners: Vec<Handle> = Vec::new();
@@ -344,7 +345,7 @@ impl OpenCADStudio {
                 "find",
                 "selected",
                 count = owners.len().to_string(),
-                text = self.find_replace.search.clone()
+                text = self.dialogs.find_replace.search.clone()
             ))
             .as_str(),
         );
@@ -356,45 +357,45 @@ impl OpenCADStudio {
 
     /// Replace the match on show, then show the next one.
     pub(super) fn find_replace_one(&mut self) -> Task<Message> {
-        let Some(current) = self.find_replace.current_match else {
+        let Some(current) = self.dialogs.find_replace.current_match else {
             return Task::none();
         };
         let Some(result) = self
-            .find_replace
+            .dialogs.find_replace
             .matches
             .iter()
-            .chain(self.find_replace.results.iter())
+            .chain(self.dialogs.find_replace.results.iter())
             .find(|r| r.key == current)
             .cloned()
         else {
             return Task::none();
         };
         self.remember_find_texts();
-        self.find_replace.run = Some(new_run(vec![result], true));
+        self.dialogs.find_replace.run = Some(new_run(vec![result], true));
         self.continue_replace_run()
     }
 
     /// Replace every match.
     pub(super) fn find_replace_all(&mut self) -> Task<Message> {
-        if self.find_replace.search.trim().is_empty() {
+        if self.dialogs.find_replace.search.trim().is_empty() {
             return Task::none();
         }
         self.remember_find_texts();
         let i = self.active_tab;
         let matches = self.collect_find_matches(i);
-        self.find_replace.matches = matches.clone();
-        self.find_replace.run = Some(new_run(matches, false));
+        self.dialogs.find_replace.matches = matches.clone();
+        self.dialogs.find_replace.run = Some(new_run(matches, false));
         self.continue_replace_run()
     }
 
     fn find_answer(&mut self, answer: FindAnswer) -> Task<Message> {
-        let Some(run) = self.find_replace.run.as_mut() else {
+        let Some(run) = self.dialogs.find_replace.run.as_mut() else {
             return Task::none();
         };
         let prompt = run.prompt.take();
         match (answer, prompt) {
             (FindAnswer::Cancel, _) | (_, None) => {
-                self.find_replace.run = None;
+                self.dialogs.find_replace.run = None;
                 self.after_find_changes();
                 return Task::none();
             }
@@ -417,12 +418,12 @@ impl OpenCADStudio {
     /// Go on with the replacement until it needs an answer or is done.
     fn continue_replace_run(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let Some(mut run) = self.find_replace.run.take() else {
+        let Some(mut run) = self.dialogs.find_replace.run.take() else {
             return Task::none();
         };
-        let pattern = self.find_replace.search.clone();
-        let with = self.find_replace.replacement.clone();
-        let opts = self.find_replace.options.matching();
+        let pattern = self.dialogs.find_replace.search.clone();
+        let with = self.dialogs.find_replace.replacement.clone();
+        let opts = self.dialogs.find_replace.options.matching();
         // Each external reference's file is written once, after the run.
         let mut xref_writes: Vec<String> = Vec::new();
         while run.next < run.matches.len() {
@@ -438,7 +439,7 @@ impl OpenCADStudio {
                 match run.locked {
                     None => {
                         run.prompt = Some(FindPrompt::Locked);
-                        self.find_replace.run = Some(run);
+                        self.dialogs.find_replace.run = Some(run);
                         return Task::none();
                     }
                     Some(LockChoice::Skip) => {
@@ -461,12 +462,12 @@ impl OpenCADStudio {
                                 if l.flags.locked {
                                     l.flags.locked = false;
                                     if !self
-                                        .find_replace
+                                        .dialogs.find_replace
                                         .pending_unlocked_layers
                                         .iter()
                                         .any(|n| n.eq_ignore_ascii_case(name))
                                     {
-                                        self.find_replace
+                                        self.dialogs.find_replace
                                             .pending_unlocked_layers
                                             .push(name.clone());
                                     }
@@ -508,7 +509,7 @@ impl OpenCADStudio {
                     }
                     (false, None) => {
                         run.prompt = Some(prompt);
-                        self.find_replace.run = Some(run);
+                        self.dialogs.find_replace.run = Some(run);
                         return Task::none();
                     }
                 }
@@ -530,11 +531,11 @@ impl OpenCADStudio {
                                 _ => None,
                             },
                         );
-                        if !self.find_replace.changed.contains(&counted) {
-                            self.find_replace.changed.push(counted);
+                        if !self.dialogs.find_replace.changed.contains(&counted) {
+                            self.dialogs.find_replace.changed.push(counted);
                         }
-                        if !self.find_replace.pending_entities.contains(&key.target) {
-                            self.find_replace.pending_entities.push(key.target);
+                        if !self.dialogs.find_replace.pending_entities.contains(&key.target) {
+                            self.dialogs.find_replace.pending_entities.push(key.target);
                         }
                         if result.kind == FindKind::Dimension {
                             self.tabs[i].scene.invalidate_dim_block_recorded(key.target);
@@ -550,12 +551,12 @@ impl OpenCADStudio {
                             }
                         } else if let Some(name) = definition {
                             if !self
-                                .find_replace
+                                .dialogs.find_replace
                                 .pending_blocks
                                 .iter()
                                 .any(|n| n.eq_ignore_ascii_case(&name))
                             {
-                                self.find_replace.pending_blocks.push(name);
+                                self.dialogs.find_replace.pending_blocks.push(name);
                             }
                         }
                     }
@@ -567,20 +568,20 @@ impl OpenCADStudio {
             self.write_back_find_xref(i, name, &pattern, &with);
         }
         if !xref_writes.is_empty() {
-            self.find_replace.pending_xref_reload = true;
+            self.dialogs.find_replace.pending_xref_reload = true;
         }
         self.after_find_changes();
         if run.single {
             // The next match after the one replaced.
             let at = self
-                .find_replace
+                .dialogs.find_replace
                 .matches
                 .iter()
                 .position(|r| r.key == run.matches[0].key)
                 .unwrap_or(0);
-            self.find_replace.matches = self.collect_find_matches(i);
+            self.dialogs.find_replace.matches = self.collect_find_matches(i);
             let still = self
-                .find_replace
+                .dialogs.find_replace
                 .matches
                 .iter()
                 .position(|r| r.key == run.matches[0].key);
@@ -589,33 +590,33 @@ impl OpenCADStudio {
         }
         // The list keeps its rows and shows their new texts.
         let doc = &self.tabs[i].scene.session.document;
-        for row in &mut self.find_replace.results {
+        for row in &mut self.dialogs.find_replace.results {
             if let Some(value) = field_text(doc, row.key) {
                 row.text = one_line(&shown_text(doc, row.key.target, row.key.part, &value));
             }
         }
-        self.find_replace.current_match = None;
-        self.find_replace.notice = Some(FindNotice::Finished {
+        self.dialogs.find_replace.current_match = None;
+        self.dialogs.find_replace.notice = Some(FindNotice::Finished {
             found: run.matches.len(),
-            changed: self.find_replace.changed.len(),
+            changed: self.dialogs.find_replace.changed.len(),
         });
         Task::none()
     }
 
     /// The window is one undo step.
     fn ensure_find_undo(&mut self, i: usize) {
-        if !self.find_replace.undo_pushed {
+        if !self.dialogs.find_replace.undo_pushed {
             self.push_undo_snapshot(i, "FIND");
-            self.find_replace.undo_pushed = true;
+            self.dialogs.find_replace.undo_pushed = true;
         }
     }
 
     fn after_find_changes(&mut self) {
-        let pending_entities = std::mem::take(&mut self.find_replace.pending_entities);
-        let pending_blocks = std::mem::take(&mut self.find_replace.pending_blocks);
-        let pending_unlocked = std::mem::take(&mut self.find_replace.pending_unlocked_layers);
-        let xref_reload = std::mem::take(&mut self.find_replace.pending_xref_reload);
-        if self.find_replace.changed.is_empty()
+        let pending_entities = std::mem::take(&mut self.dialogs.find_replace.pending_entities);
+        let pending_blocks = std::mem::take(&mut self.dialogs.find_replace.pending_blocks);
+        let pending_unlocked = std::mem::take(&mut self.dialogs.find_replace.pending_unlocked_layers);
+        let xref_reload = std::mem::take(&mut self.dialogs.find_replace.pending_xref_reload);
+        if self.dialogs.find_replace.changed.is_empty()
             && pending_entities.is_empty()
             && pending_unlocked.is_empty()
             && !xref_reload
@@ -674,7 +675,7 @@ impl OpenCADStudio {
         let Ok(mut source) = crate::io::load_file(&path) else {
             return;
         };
-        let opts = self.find_replace.options.matching();
+        let opts = self.dialogs.find_replace.options.matching();
         // Only the texts that change are taken mutably: a mutable pass over
         // every entity drops their raw records and re-encodes the whole file.
         let edits: Vec<(Handle, String)> = source
@@ -735,7 +736,7 @@ impl OpenCADStudio {
     /// then an insert's attributes and the texts of its definition.
     pub(super) fn collect_find_matches(&self, i: usize) -> Vec<FindResult> {
         let scene = &self.tabs[i].scene;
-        let state = &self.find_replace;
+        let state = &self.dialogs.find_replace;
         let pattern = state.search.trim();
         if pattern.is_empty() {
             return Vec::new();

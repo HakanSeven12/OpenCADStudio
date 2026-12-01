@@ -62,7 +62,7 @@ impl OpenCADStudio {
             self.tabs[i].dirty = true;
             self.ribbon.active_color = color;
         } else {
-            self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+            self.apply_appearance_property_op(i, &handles, |app, handle| {
                 if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                     crate::scene::view::dispatch::apply_color(entity, color);
                 }
@@ -92,7 +92,7 @@ impl OpenCADStudio {
             // Lineweight is baked into the cached wire geometry —
             // re-tessellate so the change shows immediately (issue #231
             // class).
-            self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+            self.apply_appearance_property_op(i, &handles, |app, handle| {
                 if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                     crate::scene::view::dispatch::apply_line_weight(entity, lw);
                 }

@@ -417,7 +417,6 @@ impl OpenCADStudio {
             sections.extend(object_sections);
         }
 
-        #[cfg(not(target_arch = "wasm32"))]
         if matches!(entity, document::EntityType::Dimension(_)) {
             let document = &self.tabs[i].scene.session.document;
             let count = crate::io::xref::ifc_slice::unresolved(document, Some(handle), None);
@@ -1524,10 +1523,13 @@ impl OpenCADStudio {
                             })
                             .unwrap_or_else(|| "Standard".to_string());
                         update_row_text(&mut sections, "tbl_cell_text_style", text_style_name);
-                        let text_height = local(CellStylePropertyFlags::TEXT_HEIGHT)
-                            .map(|style| style.text_height)
-                            .or_else(|| document_row_style.map(|style| style.text_height))
-                            .unwrap_or(0.18);
+                        let text_height = crate::entities::table::panel_cell_text_height(
+                            table,
+                            row,
+                            column_index,
+                            cell,
+                            document_row_style.map(|style| style.text_height),
+                        );
                         update_row_text(
                             &mut sections,
                             "tbl_cell_text_height",
@@ -2318,7 +2320,7 @@ impl OpenCADStudio {
         // drawing, the label never does.
         let title = crate::plugin::entity_labels::display_type_title(
             crate::plugin::entity_labels::custom_entity_class_label(
-                &self.disabled_plugins,
+                &self.plugin_ui.disabled_plugins,
                 source_entity,
             ),
             title,
@@ -2394,7 +2396,7 @@ impl OpenCADStudio {
     /// release is not blocked behind it.
     pub(super) fn queue_properties_refresh(&mut self, i: usize) {
         if self.tabs[i].scene.session.selection_set.selected.len() > MAX_PROP_AGGREGATE {
-            self.properties_refresh_pending = Some(i);
+            self.pointer_pulses.properties_refresh_pending = Some(i);
             return;
         }
         self.refresh_properties();
@@ -2403,7 +2405,7 @@ impl OpenCADStudio {
     /// Runs the deferred Properties rebuild queued by
     /// [`Self::queue_properties_refresh`].
     pub(super) fn on_properties_refresh_tick(&mut self) -> iced::Task<super::Message> {
-        if let Some(i) = self.properties_refresh_pending.take() {
+        if let Some(i) = self.pointer_pulses.properties_refresh_pending.take() {
             if i < self.tabs.len() {
                 self.refresh_properties();
             }
@@ -2412,6 +2414,9 @@ impl OpenCADStudio {
     }
 
     pub(super) fn refresh_properties(&mut self) {
+        if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+            self.pointer_pulses.properties_refresh_pending = None;
+        }
         // A 186 468-entity selection spends ~112 ms in here. Split it into the
         // three phases that can own that: resolving the selected handles,
         // building the panel, and syncing the ribbon.
@@ -3810,7 +3815,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             new_panel.open_choice = old_panel.open_choice;
         }
 
-        self.tabs[i].properties = new_panel;
+        *self.tabs[i].properties = new_panel;
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         let t_ribbon = crate::perf::enabled().then(iced::time::Instant::now);
@@ -3992,7 +3997,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         let wo = if is_paper { [0.0f64; 3] } else { [0.0_f64; 3] };
         let group_boxes;
         let (new_handle, new_grips, new_grip_handles) = {
-            let limit = self.grip_edit.grip_object_limit;
+            let limit = self.prefs.grip_object_limit;
             // The limit is based on live entities, not raw handles. Count only
             // up to the threshold before allocating or ordering the full set.
             let over_limit = limit > 0
@@ -4532,19 +4537,77 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         i: usize,
         label: impl Into<String>,
         handles: &[Handle],
+        apply: impl FnMut(&mut Self, Handle),
+    ) {
+        self.apply_property_batch(i, label.into(), handles, false, false, apply);
+    }
+
+    pub(super) fn apply_appearance_property_op(
+        &mut self,
+        i: usize,
+        handles: &[Handle],
+        apply: impl FnMut(&mut Self, Handle),
+    ) {
+        let simple = self.property_targets_allow_entity_undo(i, handles);
+        self.apply_property_batch(i, "CHPROP".into(), handles, simple, simple, apply);
+    }
+
+    pub(super) fn property_targets_allow_entity_undo(&self, i: usize, handles: &[Handle]) -> bool {
+        let doc = &self.tabs[i].scene.session.document;
+        handles.iter().all(|&handle| {
+            doc.get_entity(handle).is_some_and(|entity| {
+                matches!(
+                    entity,
+                    document::EntityType::Line(_)
+                        | document::EntityType::Arc(_)
+                        | document::EntityType::Circle(_)
+                        | document::EntityType::Point(_)
+                ) && entity.common().reactors.is_empty()
+                    && document::entities::CenterLineAssociation::read(&entity.common().extended_data).is_none()
+                    && document::entities::CenterMarkAssociation::read(&entity.common().extended_data).is_none()
+                    && doc.extension_dictionary_handle(handle).is_none()
+            })
+        })
+    }
+
+    pub(super) fn apply_property_batch(
+        &mut self,
+        i: usize,
+        label: String,
+        handles: &[Handle],
+        entity_undo: bool,
+        appearance_only: bool,
         mut apply: impl FnMut(&mut Self, Handle),
     ) {
         if handles.is_empty() {
             return;
         }
-        let label: String = label.into();
-        self.push_undo_snapshot(i, label);
+        let pending = if entity_undo {
+            self.begin_undo(i, label, handles.len(), true)
+        } else {
+            self.push_undo_snapshot(i, label);
+            None
+        };
         for &handle in handles {
+            if entity_undo {
+                let scene = &mut self.tabs[i].scene;
+                if let Some(before) = scene.session.document.get_entity_arc(handle) {
+                    scene.record_undo_before(handle, Some(before));
+                }
+            }
             apply(self, handle);
         }
-        self.invalidate_property_targets(i, handles);
+        if appearance_only {
+            let changes: Vec<_> = handles.iter().map(|&h| (h, crate::scene::ChangeKind::Modified)).collect();
+            self.tabs[i].scene.bump_entities_restyled_with_block_deps(&changes, &[], &[]);
+        } else {
+            self.invalidate_property_targets(i, handles);
+        }
         self.tabs[i].dirty = true;
-        self.refresh_properties();
+        if let Some(pending) = pending {
+            self.commit_undo_delta(i, pending);
+        }
+        self.queue_properties_refresh(i);
     }
 
     /// Add an entity to the correct space (model or paper space layout).
@@ -6885,7 +6948,7 @@ mod grip_limit_tests {
             let mut app = OpenCADStudio::new_for_test();
             app.automation_op(r#"{"op":"new"}"#);
             if let Some(limit) = limit {
-                app.grip_edit.grip_object_limit = limit;
+                app.prefs.grip_object_limit = limit;
             }
             let i = app.active_tab;
             let handles: Vec<_> = (0..n)
@@ -6953,22 +7016,22 @@ mod grip_limit_tests {
     #[test]
     fn the_selection_settings_survive_a_save_and_load() {
         let mut app = OpenCADStudio::new_for_test();
-        app.pick_add = false;
+        app.prefs.pick_add = false;
         app.pick_drag_mode = 1;
-        app.pick_auto = 1;
-        app.pick_box = 11;
-        app.grip_edit.grip_object_limit = 0;
+        app.prefs.pick_auto = 1;
+        app.prefs.pick_box = 11;
+        app.prefs.grip_object_limit = 0;
 
         let saved = app.current_settings();
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&saved);
 
-        assert!(!restored.pick_add);
+        assert!(!restored.prefs.pick_add);
         assert_eq!(restored.pick_drag_mode, 1);
-        assert_eq!(restored.pick_auto, 1);
-        assert_eq!(restored.pick_box, 11);
+        assert_eq!(restored.prefs.pick_auto, 1);
+        assert_eq!(restored.prefs.pick_box, 11);
         assert_eq!(
-            restored.grip_edit.grip_object_limit, 0,
+            restored.prefs.grip_object_limit, 0,
             "zero is a real value here, not an unset field",
         );
     }
@@ -6983,7 +7046,7 @@ mod grip_limit_tests {
 
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.grip_edit.grip_object_limit = 0;
+        app.prefs.grip_object_limit = 0;
         let i = app.active_tab;
         let over = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT as usize * 3;
         let handles: Vec<_> = (0..over)
@@ -7130,8 +7193,8 @@ mod arrow_tip_grips_tests {
         let grips = &app.tabs[i].selected_grips;
         assert_eq!(
             grips.len(),
-            6,
-            "selected dimension must retain both arrow-tip grips"
+            5,
+            "selected dimension must retain both arrow-tip grips (one middle grip: the text)"
         );
         let text_grip = grips.iter().find(|g| g.id == 3).unwrap();
         assert!(text_grip.world.distance(DVec3::new(text.x, text.y, text.z)) < 1e-9);

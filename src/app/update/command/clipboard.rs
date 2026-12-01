@@ -129,7 +129,7 @@ impl OpenCADStudio {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            if self.clipboard.is_empty() {
+            if self.copied.clipboard.is_empty() {
                 self.read_system_clipboard_for_paste()
             } else {
                 Task::done(Message::Command("PASTECLIP".to_string()))

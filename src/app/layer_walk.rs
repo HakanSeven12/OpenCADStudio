@@ -89,7 +89,6 @@ impl OpenCADStudio {
     /// ribbon highlight and the pallet only follow when it is.
     pub(super) fn abandon_layer_walk_on(&mut self, tab: usize) {
         self.reset_layer_walk_for(tab);
-        self.tabs[tab].scene.bump_geometry_no_blocks();
         if tab == self.active_tab {
             self.ribbon.deactivate_tool_if("LAYWALK");
             self.dock_unpeek(PanelId::Laywalk);
@@ -103,7 +102,7 @@ impl OpenCADStudio {
         tab.layer_walk = None;
         tab.layer_walk_rows = Vec::new();
         tab.layer_walk_picking = false;
-        tab.scene.session.clear_all_layer_walks();
+        tab.scene.clear_layer_walk();
     }
 
     // ── View ──────────────────────────────────────────────────────────────
@@ -123,8 +122,8 @@ impl OpenCADStudio {
             &tab.layer_walk_combo,
             &tab.layer_walk_filters,
             tab.layer_walk_rows.len(),
-            self.ctrl_down,
-            self.shift_down,
+            self.keys.ctrl_down,
+            self.keys.shift_down,
             self.layer_manager.layer_walk_col_w,
             width,
             chrome,
@@ -263,19 +262,10 @@ impl OpenCADStudio {
             visible.insert(l.handle);
         }
         let tab = &mut self.tabs[i];
-        tab.scene.session.clear_other_space_layer_walks(space);
-        tab.scene.session.set_space_layer_walk(
-            space,
-            if covers_every_row {
-                None
-            } else {
-                Some(visible)
-            },
-        );
+        tab.scene.set_active_layer_walk((!covers_every_row).then_some(visible));
         if let Some(session) = tab.layer_walk.as_mut() {
             session.space = Some(space);
         }
-        tab.scene.bump_geometry_no_blocks();
     }
 
     // ── Message handling ──────────────────────────────────────────────────

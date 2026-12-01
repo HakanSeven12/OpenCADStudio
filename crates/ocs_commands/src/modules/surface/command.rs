@@ -456,6 +456,10 @@ impl CadCommand for SurfaceCommand {
         self.asking.is_none() && matches!(self.step(), Some(Step::Objects { .. }))
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if let Some(Step::Objects { filter, slot, .. }) = self.step() {
             let keeps = filter.keeps();
@@ -473,18 +477,6 @@ impl CadCommand for SurfaceCommand {
 
     fn needs_entity_pick(&self) -> bool {
         self.asking.is_none() && matches!(self.step(), Some(Step::Picks { .. }))
-    }
-
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
@@ -524,6 +516,26 @@ impl CadCommand for SurfaceCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for SurfaceCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

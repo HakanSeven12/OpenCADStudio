@@ -455,18 +455,6 @@ impl CadCommand for SolidEdgeCommand {
         matches!(self.step, EdgeStep::Selecting | EdgeStep::PickingLoop)
     }
 
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if !self.pick_allowed(handle) {
             return CmdResult::NeedPoint;
@@ -760,12 +748,42 @@ impl CadCommand for SolidEdgeCommand {
         wires
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for SolidEdgeCommand {
     fn preview_hidden_handles(&self) -> &[Handle] {
         &self.preview_hidden
     }
+}
 
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
+impl crate::command::EntityPickOptions for SolidEdgeCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

@@ -822,10 +822,6 @@ impl CadCommand for ScaleTextCommand {
         self.step == ScaleStep::Match
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.step == ScaleStep::Match
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if self.step != ScaleStep::Match || handle.is_null() {
             return CmdResult::NeedPoint;
@@ -961,6 +957,20 @@ impl CadCommand for ScaleTextCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for ScaleTextCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.step == ScaleStep::Match
     }
 }
 
@@ -1218,10 +1228,6 @@ impl CadCommand for TextAlignCommand {
         self.step == AlignStep::Target
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.step == AlignStep::Target
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if self.step != AlignStep::Target || handle.is_null() {
             return CmdResult::NeedPoint;
@@ -1329,6 +1335,20 @@ impl CadCommand for TextAlignCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for TextAlignCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.step == AlignStep::Target
     }
 }
 

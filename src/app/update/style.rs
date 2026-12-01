@@ -33,7 +33,7 @@ impl OpenCADStudio {
         tab: usize,
     ) -> Option<&mut document::objects::MLineStyle> {
         use document::objects::ObjectType;
-        let name = self.mlstyle_selected.clone();
+        let name = self.style_dialogs.mlstyle_selected.clone();
         self.tabs[tab]
             .scene
             .session.document
@@ -47,7 +47,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn load_mlstyle_bufs(&mut self, tab: usize) {
         use document::objects::ObjectType;
-        let name = self.mlstyle_selected.clone();
+        let name = self.style_dialogs.mlstyle_selected.clone();
         let Some((description, start_angle, end_angle, fill_color, elements)) = self.tabs[tab]
             .scene
             .session.document
@@ -917,7 +917,7 @@ impl OpenCADStudio {
             .objects
             .values()
             .any(|o| matches!(o, ObjectType::MLineStyle(s) if s.name == cur));
-        self.mlstyle_selected = if exists {
+        self.style_dialogs.mlstyle_selected = if exists {
             cur
         } else {
             self.tabs[i]
@@ -946,11 +946,11 @@ impl OpenCADStudio {
         name: Option<String>,
     ) -> Task<Message> {
         if let Some(crate::app::ColorPickTarget::Interface(target)) = self
-            .color_picker
+            .colors.color_picker
             .as_ref()
             .map(|picker| picker.target.clone())
         {
-            self.color_picker = None;
+            self.colors.color_picker = None;
             let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) else {
                 return Task::none();
             };
@@ -972,10 +972,10 @@ impl OpenCADStudio {
             });
         }
         if matches!(
-            self.color_picker.as_ref().map(|picker| &picker.target),
+            self.colors.color_picker.as_ref().map(|picker| &picker.target),
             Some(crate::app::ColorPickTarget::PlotStyle)
         ) {
-            self.color_picker = None;
+            self.colors.color_picker = None;
 
             // White/black (index 7) plots on white paper, so it is black.
             let color = match color {
@@ -983,13 +983,13 @@ impl OpenCADStudio {
                 color => color,
             };
             if let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) {
-                self.ps_color_buf = crate::ui::color_select::math::hex_string(r, g, b);
+                self.plot_style_panel.ps_color_buf = crate::ui::color_select::math::hex_string(r, g, b);
             }
 
             return self.on_plot_style_panel_apply();
         }
         let s = crate::ui::color_select::color_to_aci_string(color);
-        let edit = match self.color_picker.take().map(|picker| picker.target) {
+        let edit = match self.colors.color_picker.take().map(|picker| picker.target) {
             Some(crate::app::ColorPickTarget::Gradient(index)) => {
                 Some(Message::GraphicAttributes(GraphicAttributesMsg::Gradient(
                     crate::ui::window::gradient_editor::GradientMsg::Color(index, color),

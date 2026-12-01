@@ -1589,7 +1589,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_print_all_options(&mut self) -> Task<Message> {
         let previous = self.plot_ui.plot_dialog.clone();
-        let previous_style = self.active_plot_style.clone();
+        let previous_style = self.plot_style_panel.active_plot_style.clone();
         let previous_window = self.plot_ui.plot_window;
 
         // Refresh runtime-only data such as printers, available media,
@@ -1611,7 +1611,7 @@ impl OpenCADStudio {
 
         // Preserve the parsed CTB when it matches the restored selection.
         // If it is absent/stale, dialog_plot_style() can resolve it by name.
-        self.active_plot_style = previous_style.clone();
+        self.plot_style_panel.active_plot_style = previous_style.clone();
         self.plot_ui.plot_window = previous_window;
 
         self.print_all.print_all_options_prev = Some(previous);
@@ -1675,7 +1675,7 @@ impl OpenCADStudio {
             .paper_space_linetype_scaling;
         let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
         let original_dialog = self.plot_ui.plot_dialog.clone();
-        let original_style = self.active_plot_style.clone();
+        let original_style = self.plot_style_panel.active_plot_style.clone();
         let original_window = self.plot_ui.plot_window;
         let original_setup = self.plot_ui.plot_setup_template.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
@@ -1703,7 +1703,7 @@ impl OpenCADStudio {
                 }
                 if let Some(dialog) = &override_dialog {
                     self.plot_ui.plot_dialog = dialog.clone();
-                    self.active_plot_style = override_style.clone().flatten();
+                    self.plot_style_panel.active_plot_style = override_style.clone().flatten();
                     self.plot_ui.plot_window = original_window;
                 } else {
                     // A sheet list can name model space.
@@ -1753,7 +1753,7 @@ impl OpenCADStudio {
             .paper_space_linetype_scaling = original_psltscale;
         self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
         self.plot_ui.plot_dialog = original_dialog;
-        self.active_plot_style = original_style;
+        self.plot_style_panel.active_plot_style = original_style;
         self.plot_ui.plot_window = original_window;
         self.plot_ui.plot_setup_template = original_setup;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
@@ -2514,7 +2514,7 @@ impl OpenCADStudio {
         }
         .into();
         d.style_name = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .map(|t| t.name.clone())
             .unwrap_or_default();
@@ -3135,7 +3135,7 @@ impl OpenCADStudio {
             M::SaveStyle => Task::done(Message::Plot(PlotMsg::StylePanelSave)),
             M::Style(name) => {
                 if name == STYLE_NONE {
-                    self.active_plot_style = None;
+                    self.plot_style_panel.active_plot_style = None;
                     self.plot_ui.plot_dialog.style_name.clear();
                     self.plot_ui.plot_dialog.apply_plot_styles = false;
                     self.plot_ui.plot_dialog.show_plot_styles = false;
@@ -3149,7 +3149,7 @@ impl OpenCADStudio {
                             self.plot_ui.plot_dialog.style_missing = false;
                             self.plot_ui.plot_dialog.style_error = None;
                             self.report_plot_style_warnings(&table);
-                            self.active_plot_style = Some(table);
+                            self.plot_style_panel.active_plot_style = Some(table);
                         }
                         Err(error) => {
                             self.plot_ui.plot_dialog.style_name = name;
@@ -3486,16 +3486,16 @@ impl OpenCADStudio {
             match self.load_layout_plot_style(&ps.current_style_sheet) {
                 Ok(table) => {
                     self.report_plot_style_warnings(&table);
-                    self.active_plot_style = Some(table);
+                    self.plot_style_panel.active_plot_style = Some(table);
                 }
                 Err(error) => {
-                    self.active_plot_style = None;
+                    self.plot_style_panel.active_plot_style = None;
                     style_error = Some(error);
                 }
             }
         }
         let active_style_name = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .map(|table| table.name.clone());
         let style_name = if ps.current_style_sheet.is_empty() {
@@ -3926,7 +3926,7 @@ impl OpenCADStudio {
 
         // Fast path: the selected table is already active.
         if let Some(table) = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .filter(|table| table.name.eq_ignore_ascii_case(&d.style_name))
         {
@@ -4362,8 +4362,8 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn commit_plotstyle_panel_baseline(&mut self) {
-        if self.plotstyle_panel_baseline.is_some() {
-            self.plotstyle_panel_baseline = Some(self.active_plot_style.clone());
+        if self.plot_style_panel.plotstyle_panel_baseline.is_some() {
+            self.plot_style_panel.plotstyle_panel_baseline = Some(self.plot_style_panel.active_plot_style.clone());
         }
     }
 
@@ -4375,10 +4375,10 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         // The list shows ACI 1 to 255: row 0 is ACI 1.
         const ROWS: usize = 255;
-        if !self.plotstyle_keys_active {
+        if !self.plot_style_panel.plotstyle_keys_active {
             return Task::none();
         }
-        let at = usize::from(self.plotstyle_panel_aci).checked_sub(1);
+        let at = usize::from(self.plot_style_panel.plotstyle_panel_aci).checked_sub(1);
         let Some(row) = crate::ui::list_keys::step(at, ROWS, 1, direction) else {
             return Task::none();
         };
@@ -4386,7 +4386,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let selected = self.update(Message::Plot(PlotMsg::StylePanelSelectAci(aci)));
-        let Some(view) = self.plotstyle_list_view.as_mut() else {
+        let Some(view) = self.plot_style_panel.plotstyle_list_view.as_mut() else {
             return selected;
         };
         let Some(offset) = view.offset_for_row(row, ROWS) else {
@@ -4404,7 +4404,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_plot_style_panel_apply(&mut self) -> Task<Message> {
-        let color_text = self.ps_color_buf.trim();
+        let color_text = self.plot_style_panel.ps_color_buf.trim();
         let color = if color_text.is_empty() {
             None
         } else {
@@ -4429,7 +4429,7 @@ impl OpenCADStudio {
             ])
         };
 
-        let Ok(lineweight) = self.ps_lineweight_buf.trim().parse::<u8>() else {
+        let Ok(lineweight) = self.plot_style_panel.ps_lineweight_buf.trim().parse::<u8>() else {
             self.command_line
                 .push_error(crate::t!("Choose a valid plot lineweight.").as_ref());
             return Task::none();
@@ -4440,7 +4440,7 @@ impl OpenCADStudio {
             return Task::none();
         }
 
-        let Ok(screening) = self.ps_screening_buf.trim().parse::<u8>() else {
+        let Ok(screening) = self.plot_style_panel.ps_screening_buf.trim().parse::<u8>() else {
             self.command_line
                 .push_error(crate::t!("Screening must be a whole number from 0 to 100.").as_ref());
             return Task::none();
@@ -4451,21 +4451,21 @@ impl OpenCADStudio {
             return Task::none();
         }
 
-        let aci = self.plotstyle_panel_aci as usize;
+        let aci = self.plot_style_panel.plotstyle_panel_aci as usize;
         if aci == 0 {
             self.command_line
                 .push_error(crate::t!("Select a plot style color index from 1 to 255.").as_ref());
             return Task::none();
         }
 
-        let created = self.active_plot_style.is_none();
+        let created = self.plot_style_panel.active_plot_style.is_none();
         if created {
-            self.active_plot_style = Some(crate::io::plot_style::PlotStyleTable::identity(
+            self.plot_style_panel.active_plot_style = Some(crate::io::plot_style::PlotStyleTable::identity(
                 "Custom.ctb",
             ));
         }
         if let Some(entry) = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_mut()
             .and_then(|table| table.aci_entries.get_mut(aci))
         {
@@ -4481,14 +4481,14 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_plot_style_panel_save(&mut self) -> Task<Message> {
-        if self.active_plot_style.is_none() {
+        if self.plot_style_panel.active_plot_style.is_none() {
             self.command_line.push_error(
                 crate::t!("No plot style table loaded. Load or create one first.").as_ref(),
             );
             return Task::none();
         }
         let default_name = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .map(|t| t.name.clone())
             .unwrap_or("export.ctb".into());

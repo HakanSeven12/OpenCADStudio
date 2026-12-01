@@ -9,20 +9,24 @@ use std::{
 };
 
 /// A private working directory removed when the conversion finishes.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct TempRenderDir(PathBuf);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for TempRenderDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl TempRenderDir {
     pub(super) fn path(&self) -> &Path {
         &self.0
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn create_render_dir(prefix: &str) -> Result<TempRenderDir, String> {
     let base = std::env::temp_dir();
     for _ in 0..32 {
@@ -98,13 +102,27 @@ pub fn convert_docx_to_pdf(executable: &Path, path: &Path) -> Result<Vec<u8>, St
         return Err("Select a DOCX file.".into());
     }
     let temp = create_render_dir("ocs-docx-import")?;
+    let bytes = convert_to(executable, &source, "pdf", &temp)?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err("LibreOffice did not produce a valid PDF.".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn convert_to(
+    executable: &Path,
+    source: &Path,
+    extension: &str,
+    temp: &TempRenderDir,
+) -> Result<Vec<u8>, String> {
     let profile = url::Url::from_directory_path(temp.path().join("profile"))
         .map_err(|_| "Cannot create the temporary LibreOffice profile.")?;
     let mut child = Command::new(executable)
         .arg(format!("-env:UserInstallation={profile}"))
-        .args(["--headless", "--convert-to", "pdf", "--outdir"])
+        .args(["--headless", "--convert-to", extension, "--outdir"])
         .arg(temp.path())
-        .arg(&source)
+        .arg(source)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -126,13 +144,11 @@ pub fn convert_docx_to_pdf(executable: &Path, path: &Path) -> Result<Vec<u8>, St
             }
         }
     }
-    let name = source.file_name().ok_or("The DOCX has no file name.")?;
+    let name = source.file_name().ok_or("The document has no file name.")?;
     let mut output = temp.path().join(name);
-    output.set_extension("pdf");
-    let bytes = std::fs::read(output)
-        .map_err(|err| format!("LibreOffice did not produce a readable PDF ({err})."))?;
-    if !bytes.starts_with(b"%PDF-") {
-        return Err("LibreOffice did not produce a valid PDF.".into());
-    }
-    Ok(bytes)
+    output.set_extension(extension);
+    std::fs::read(output).map_err(|err| {
+        let format = extension.to_ascii_uppercase();
+        format!("LibreOffice did not produce a readable {format} ({err}).")
+    })
 }

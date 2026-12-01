@@ -8,6 +8,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::app::update::qselect::QSelectMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.
@@ -136,7 +137,7 @@ mod delobj_tests {
                     Vector3::new(0.0, 0.0, 0.0),
                     Vector3::new(0.0, 0.0, 5.0),
                 )));
-        app.delete_objects = value;
+        app.prefs.delete_objects = value;
 
         let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::SweepEntities {
             handles: vec![profile],
@@ -178,7 +179,7 @@ mod delobj_tests {
         // A swept surface is associative by default (SURFACEASSOCIATIVITY 1)
         // and keeps the profile and path it follows, whatever DELOBJ says;
         // DELOBJ reaches surfaces only with associativity off.
-        assert!(OpenCADStudio::new_for_test().surface_associativity);
+        assert!(OpenCADStudio::new_for_test().prefs.surface_associativity);
         for value in [2, 3] {
             assert_eq!(
                 sweep_source_presence(value, crate::command::ExtrudeMode::Surface),
@@ -639,7 +640,7 @@ mod dynamic_options_tests {
     fn down_lists_the_options_and_enter_picks_one() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = true;
+        app.prefs.dyn_input = true;
         let _ = app.run_command_line("CIRCLE");
         let _ = app.update(down());
         assert!(app.context_menu_open(), "Down opens the options");
@@ -658,7 +659,7 @@ mod dynamic_options_tests {
     fn down_without_dynamic_input_or_options_does_nothing() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = false;
+        app.prefs.dyn_input = false;
         let _ = app.run_command_line("CIRCLE");
         let _ = app.update(down());
         assert!(!app.context_menu_open());
@@ -725,7 +726,7 @@ mod menu_keyboard_tests {
         assert!(rows.iter().any(|row| row.action == MenuAction::MenuLine("NEW".into())
             || matches!(&row.action, MenuAction::MenuLine(line) if line.starts_with("NEW") || line.starts_with("QNEW"))));
         let _ = app.close_context_menu();
-        assert!(app.menu_bar_popup.is_none());
+        assert!(app.menus.menu_bar_popup.is_none());
     }
 
     #[test]
@@ -1162,7 +1163,7 @@ mod viewport_annotation_sync_tests {
             handle
         };
 
-        let _ = app.update(crate::app::Message::SyncViewportAnnotationScale);
+        let _ = app.update(crate::app::Message::Viewport(crate::ui::messages::ViewportMsg::SyncViewportAnnotationScale));
 
         let scene = &mut app.tabs[app.active_tab].scene;
         let stored = scene.session.document.viewport_annotation_scale(handle);
@@ -1769,7 +1770,7 @@ mod dim_inspect_window_tests {
         let _ = app.run_command_line("DIMINSPECT");
 
         assert!(
-            app.dim_inspect_dialog.is_some(),
+            app.dialogs.dim_inspect_dialog.is_some(),
             "the window opened on the selected dimension"
         );
 
@@ -1788,13 +1789,13 @@ mod dim_inspect_window_tests {
             .expect("the inspection was written");
         assert_eq!(inspection.label.as_deref(), Some("QCS"));
         assert_eq!(inspection.rate.as_deref(), Some("100%"));
-        assert!(app.dim_inspect_dialog.is_none(), "the window closed on Ok");
+        assert!(app.dialogs.dim_inspect_dialog.is_none(), "the window closed on Ok");
 
         // The window reads its current values back from the dimension.
         app.tabs[i].scene.select_entities(&[dim]);
         let _ = app.run_command_line("DIMINSPECT");
         let state = app
-            .dim_inspect_dialog
+            .dialogs.dim_inspect_dialog
             .as_ref()
             .expect("the window reopened");
         assert_eq!(state.label, "QCS", "the stored label is shown");
@@ -2971,7 +2972,7 @@ mod attdef_dialog_automation_tests {
             let reply = field(&mut app, value);
             assert_eq!(reply["ok"], true, "{value}: {reply}");
         }
-        let state = app.attdef_dialog.as_ref().expect("the dialog state is live");
+        let state = app.attribute_dialogs.attdef_dialog.as_ref().expect("the dialog state is live");
         assert_eq!(state.tag, "DRAWING_NO");
         assert_eq!(state.prompt, "Drawing number");
         assert_eq!(state.default, "A-101");
@@ -2981,7 +2982,7 @@ mod attdef_dialog_automation_tests {
         let mut ok_req = serde_json::json!({"op":"action","name":"dialog_ok"});
         let applied = apply_control_request(&mut app, &mut ok_req);
         assert_ne!(applied["code"], "no_dialog", "{applied}");
-        assert!(app.attdef_dialog.is_none(), "Ok closes the dialog state");
+        assert!(app.attribute_dialogs.attdef_dialog.is_none(), "Ok closes the dialog state");
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::AttDef));
 
         let definition = app.tabs[i]
@@ -3666,11 +3667,11 @@ mod plotstyle_command_tests {
             text.contains("Plot style: review.ctb"),
             "STATUS reports the active table: {text}"
         );
-        assert!(app.active_plot_style.is_some());
+        assert!(app.plot_style_panel.active_plot_style.is_some());
 
         let clear = app.run_command_line("PLOTSTYLE CLEAR");
         app.drive_headless_task(clear).unwrap();
-        assert!(app.active_plot_style.is_none(), "CLEAR removes the table");
+        assert!(app.plot_style_panel.active_plot_style.is_none(), "CLEAR removes the table");
         let _ = app.run_command_line("PLOTSTYLE STATUS");
         assert!(
             app.command_line.history_plain_text().contains("No plot style table loaded."),
@@ -4177,14 +4178,14 @@ mod transparent_qselect_tests {
             "MOVE is asking for objects"
         );
         let _ = app.run_command_line("'QSELECT");
-        assert!(app.qselect.is_some(), "Quick Select opened transparently");
+        assert!(app.dialogs.qselect.is_some(), "Quick Select opened transparently");
         assert!(app.transparent_select.is_some(), "MOVE was parked");
 
         let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
         let task = app.update(Message::QSelect(QSelectMsg::Apply));
         app.drive_headless_task(task).unwrap();
 
-        assert!(app.qselect.is_none(), "Quick Select closed");
+        assert!(app.dialogs.qselect.is_none(), "Quick Select closed");
         assert!(app.transparent_select.is_none(), "the parked command resumed");
         assert!(
             app.tabs[i]

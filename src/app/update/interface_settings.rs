@@ -46,6 +46,7 @@ impl OpenCADStudio {
                 }
             }
             InterfaceMsg::List(list) => self.interface_settings.open_list = list,
+            InterfaceMsg::ToolbarTab(id) => self.interface_settings.toolbar_tab = Some(id),
             InterfaceMsg::Layout(toolbar) => self.set_interface_layout(toolbar),
             InterfaceMsg::Theme(name) => {
                 return self.update(Message::Options(OptionsMsg::ThemeChanged(name)))
@@ -70,7 +71,7 @@ impl OpenCADStudio {
                 }
             }
             InterfaceMsg::FileTabsAbove(above) => {
-                self.file_tabs_above_docks = above;
+                self.doc_tabs_ui.file_tabs_above_docks = above;
                 self.save_config();
             }
             InterfaceMsg::CommandLineShown(shown) => {
@@ -163,31 +164,39 @@ impl OpenCADStudio {
             && !self
                 .ribbon
                 .menus_fit_title_bar(self.prefs.ribbon_closed || self.clean_screen, is_start);
-        // The Home tab's panels, then any other toolbar shown.
+        // The panels of the tab picked above them (Home at first).
+        let toolbar_tabs = self.ribbon.toolbar_tabs();
+        let toolbar_tab = self
+            .interface_settings
+            .toolbar_tab
+            .filter(|id| toolbar_tabs.iter().any(|(tab, _)| tab == id))
+            .unwrap_or("draw");
         let toolbars = self
             .ribbon
             .toolbars()
             .into_iter()
-            .filter(|(module, _, shown)| *module == "draw" || *shown)
+            .filter(|(module, _, _)| *module == toolbar_tab)
             .collect();
         let floating = &layout.floating;
         Snapshot {
             toolbar_layout,
             themes: theme_names().to_vec(),
-            theme: self.ui_theme.name.clone(),
+            theme: self.theme.ui_theme.name.clone(),
             qat_shown: !layout.qat_hidden,
             qat_position: layout.qat_position,
             menu_bar_shown: self.prefs.show_menu_bar,
             menu_bar_position: self.prefs.menu_bar_position,
             menus_fall_back,
             file_tabs_shown: self.panels_shown.show_file_tabs,
-            file_tabs_above: self.file_tabs_above_docks,
+            file_tabs_above: self.doc_tabs_ui.file_tabs_above_docks,
             command_line_shown: !self.prefs.command_line_hidden,
             status_bar_shown: !self.prefs.status_bar_hidden,
             minimize_pref: layout.minimize_pref,
             panel_titles: layout.show_panel_titles,
             centered: layout.centered,
             wheel_tabs: layout.wheel_switches_tabs,
+            toolbar_tabs,
+            toolbar_tab,
             toolbars,
             toolbar_titles_side: !floating.is_empty()
                 && floating.iter().all(|panel| panel.extras_right),
@@ -212,6 +221,22 @@ mod tests {
             .filter(|(_, _, shown)| *shown)
             .map(|(_, title, _)| title)
             .collect()
+    }
+
+    /// Toolbars lists the panels of the tab picked above them, Home first.
+    #[test]
+    fn toolbars_list_the_panels_of_the_picked_tab() {
+        let mut app = app();
+        let tabs = |snap: &Snapshot| -> Vec<&'static str> {
+            snap.toolbars.iter().map(|(module, _, _)| *module).collect()
+        };
+        let snap = app.interface_snapshot();
+        assert!(snap.toolbar_tabs.iter().any(|(id, _)| *id == "annotate"));
+        assert!(!tabs(&snap).is_empty() && tabs(&snap).iter().all(|m| *m == "draw"));
+        let _ = app.update(Message::Interface(M::ToolbarTab("annotate")));
+        let snap = app.interface_snapshot();
+        assert_eq!(snap.toolbar_tab, "annotate");
+        assert!(!tabs(&snap).is_empty() && tabs(&snap).iter().all(|m| *m == "annotate"));
     }
 
     #[test]

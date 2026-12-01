@@ -139,7 +139,7 @@ impl OpenCADStudio {
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
             RibbonMsg::CustomizeOpen => {
                 let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
-                self.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
+                self.menus.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
                     selected,
                     ..Default::default()
                 });
@@ -165,6 +165,7 @@ impl OpenCADStudio {
                 self.ribbon.layer_filter = f;
                 Task::none()
             }
+            RibbonMsg::KeyTip(input) => self.on_keytip(input),
         }
     }
 }

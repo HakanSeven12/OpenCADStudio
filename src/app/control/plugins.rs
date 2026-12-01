@@ -23,10 +23,10 @@ impl OpenCADStudio {
             release_compatible, repository_is_installed, InstalledStatus,
         };
 
-        self.external_plugins = crate::plugin::external::discover();
+        self.plugin_ui.external_plugins = crate::plugin::external::discover();
         self.refresh_plugin_tools();
         let installed: Vec<Value> = self
-            .external_plugins
+            .plugin_ui.external_plugins
             .iter()
             .map(|p| {
                 let error = self.plugins.plugin_load_errors.get(&p.id);
@@ -42,8 +42,8 @@ impl OpenCADStudio {
                 };
                 let mut status = InstalledStatus::of(
                     p,
-                    self.loaded_plugin_ids.contains(&p.id),
-                    self.disabled_plugins.contains(&p.id),
+                    self.plugin_ui.loaded_plugin_ids.contains(&p.id),
+                    self.plugin_ui.disabled_plugins.contains(&p.id),
                     error.map(String::as_str),
                 );
                 if status == InstalledStatus::RestartToLoad {
@@ -88,7 +88,7 @@ impl OpenCADStudio {
             .prefs.plugin_repos
             .iter()
             .filter(|repo| {
-                !self.repo_release_tags.contains_key(*repo)
+                !self.plugin_ui.repo_release_tags.contains_key(*repo)
                     && !self.plugins.plugin_releases_loading.contains(*repo)
             })
             .cloned()
@@ -116,12 +116,12 @@ impl OpenCADStudio {
             );
         let available: Vec<Value> = entries
             .map(|(repo, name, description, source)| {
-                let releases = self.repo_release_tags.get(repo);
+                let releases = self.plugin_ui.repo_release_tags.get(repo);
                 let status = if self.plugins.plugin_installing.contains(repo) {
                     "installing"
                 } else if self.plugins.plugin_installed_now.contains_key(repo) {
                     "restart_to_load"
-                } else if repository_is_installed(repo, name, &self.external_plugins) {
+                } else if repository_is_installed(repo, name, &self.plugin_ui.external_plugins) {
                     "installed"
                 } else if self.plugins.plugin_releases_loading.contains(repo) {
                     "checking_releases"
@@ -187,7 +187,7 @@ impl OpenCADStudio {
             Value::Object(_) => req["arguments"].clone(),
             _ => return Err(failure("invalid_request", "arguments must be an object")),
         };
-        if self.disabled_plugins.contains(&plugin) {
+        if self.plugin_ui.disabled_plugins.contains(&plugin) {
             return Err(failure("plugin_disabled", format!("Plugin '{plugin}' is disabled")));
         }
         let Some(process) =
@@ -243,6 +243,33 @@ impl OpenCADStudio {
             }
             Ok(Err(message)) => Err(failure("tool_failed", message)),
             Err(error) => Err(failure("plugin_error", error.to_string())),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn control_plugin_reload(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let plugin = super::string(req, "plugin")?.trim().to_string();
+        if plugin.is_empty() {
+            return Err(failure("plugin_required", "Supply a plugin id to reload"));
+        }
+        match crate::plugin::external::reload_plugin(&plugin, self) {
+            Ok(id) => {
+                self.plugins.plugin_load_errors.remove(&id);
+                self.plugin_ui.loaded_plugin_ids.insert(id.clone());
+                self.plugin_ui.external_plugins = crate::plugin::external::discover();
+                self.refresh_plugin_tools();
+                self.set_control_result(json!({
+                    "plugin": id,
+                    "reloaded": true,
+                }));
+                Ok(Task::none())
+            }
+            Err(error) => {
+                self.plugins
+                    .plugin_load_errors
+                    .insert(plugin.clone(), error.clone());
+                Err(failure("reload_failed", error))
+            }
         }
     }
 }

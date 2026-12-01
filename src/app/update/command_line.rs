@@ -65,7 +65,7 @@ impl OpenCADStudio {
                     // …or maybe the QuickCalc input, whose ↑/↓ step through
                     // its history.
                     let up = matches!(direction, ArrowKey::Up);
-                    if !self.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
+                    if !self.palettes.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
                     {
                         return Task::none();
                     }
@@ -141,7 +141,7 @@ impl OpenCADStudio {
             }
             CommandLineMsg::FadeChanged(ms) => {
                 let ms = crate::app::settings::clamp_commandline_fade_ms(ms);
-                self.commandline_fade_ms = ms;
+                self.prefs.commandline_fade_ms = ms;
                 self.command_line.set_commandline_fade_ms(ms.max(0) as u32);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -293,7 +293,7 @@ impl OpenCADStudio {
                 }
             }
             CommandLineMsg::PasteMarkup => {
-                if self.clipboard.is_empty() {
+                if self.copied.clipboard.is_empty() {
                     self.read_system_clipboard_for_paste()
                 } else {
                     Task::none()

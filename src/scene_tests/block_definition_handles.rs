@@ -106,6 +106,7 @@ fn the_block_command_path_also_ends_after_its_body() {
 fn a_copied_definition_also_ends_after_its_body() {
     let mut scene = Scene::new();
     let name = scene
+        .session
         .define_transformed_block(
             &[line(1.0), line(2.0)],
             &crate::entities::transform::EntityTransform::Translate(glam::DVec3::ZERO),

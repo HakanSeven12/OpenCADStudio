@@ -55,7 +55,7 @@ fn scan(app: &mut OpenCADStudio, objects: &[Handle]) -> Vec<Finding> {
 }
 
 fn findings(app: &OpenCADStudio) -> Vec<Finding> {
-    app.geometry_cleanup
+    app.palettes.geometry_cleanup
         .scan
         .as_ref()
         .map(|scan| scan.findings.clone())
@@ -89,10 +89,10 @@ fn errors_drawing(app: &mut OpenCADStudio) -> [Handle; 5] {
 fn open_and_close_show_and_hide_the_palette() {
     let (mut app, _) = app();
     let _ = app.dispatch_command("GEOMETRYCLEANUPOPEN");
-    assert!(app.geometry_cleanup.show);
+    assert!(app.palettes.geometry_cleanup.show);
     assert!(app.dock_panel_wanted(PanelId::GeometryCleanup));
     let _ = app.dispatch_command("GEOMETRYCLEANUPCLOSE");
-    assert!(!app.geometry_cleanup.show);
+    assert!(!app.palettes.geometry_cleanup.show);
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn a_scan_lists_each_end_error_of_the_selection() {
     let [_, over, under, left, right] = objects;
     let found = scan(&mut app, &objects);
     let tolerance = app
-        .geometry_cleanup
+        .palettes.geometry_cleanup
         .scan
         .as_ref()
         .unwrap()
@@ -306,7 +306,7 @@ fn picking_an_error_selects_its_objects() {
     let found = scan(&mut app, &objects);
     let gap = found.iter().position(|f| f.kind == ErrorType::Gap).unwrap();
     let _ = app.update(Message::GeometryCleanup(GeometryCleanupMsg::Pick(gap)));
-    assert_eq!(app.geometry_cleanup.picked, Some(gap));
+    assert_eq!(app.palettes.geometry_cleanup.picked, Some(gap));
     let selected = &app.tabs[i].scene.session.selection_set.selected;
     assert!(selected.contains(&objects[3]) && selected.contains(&objects[4]));
     assert_eq!(selected.len(), 2);
@@ -364,7 +364,7 @@ fn the_open_palette_scans_again_after_an_edit_and_keeps_the_picked_error() {
         !now.iter().any(|f| f.kind == ErrorType::Overshoot),
         "{now:?}"
     );
-    let index = app.geometry_cleanup.picked.expect("still picked");
+    let index = app.palettes.geometry_cleanup.picked.expect("still picked");
     assert!(now[index].same_error(&picked));
 }
 
@@ -396,7 +396,7 @@ fn a_closed_palette_does_not_scan_again() {
 }
 
 fn picked(app: &OpenCADStudio) -> Option<Finding> {
-    app.geometry_cleanup
+    app.palettes.geometry_cleanup
         .picked
         .map(|index| findings(app)[index])
 }
@@ -470,7 +470,7 @@ fn opening_the_palette_scans_the_selected_objects_only_when_there_are_some() {
     let (mut app, i) = app();
     let objects = errors_drawing(&mut app);
     let _ = app.dispatch_command("GEOMETRYCLEANUPOPEN");
-    assert!(app.geometry_cleanup.scan.is_none(), "nothing was selected");
+    assert!(app.palettes.geometry_cleanup.scan.is_none(), "nothing was selected");
     for &handle in &objects {
         app.tabs[i].scene.select_entity(handle, false);
     }
@@ -487,9 +487,9 @@ fn folding_a_type_again_unfolds_it() {
         )));
     };
     fold(&mut app);
-    assert_eq!(app.geometry_cleanup.folded, [ErrorType::Gap]);
+    assert_eq!(app.palettes.geometry_cleanup.folded, [ErrorType::Gap]);
     fold(&mut app);
-    assert!(app.geometry_cleanup.folded.is_empty());
+    assert!(app.palettes.geometry_cleanup.folded.is_empty());
 }
 
 #[test]
@@ -665,7 +665,7 @@ fn two_relative_angles_of_one_line_are_two_errors() {
 #[test]
 fn the_settings_are_kept_in_the_user_profile() {
     let (mut app, _) = app();
-    app.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
     let json = serde_json::to_string(&app.current_config()).unwrap();
     let loaded: crate::app::config::AppConfig = serde_json::from_str(&json).unwrap();
     assert_eq!(
@@ -675,7 +675,7 @@ fn the_settings_are_kept_in_the_user_profile() {
     let (mut other, _) = self::app();
     other.apply_config(loaded);
     assert_eq!(
-        other.geometry_cleanup.settings,
+        other.palettes.geometry_cleanup.settings,
         Some(CleanupSettings::proposed(0.4))
     );
 }
@@ -693,7 +693,7 @@ fn a_scan_uses_the_saved_tolerance_of_each_type() {
     let mut settings = CleanupSettings::proposed(0.5198);
     settings.set(EndErrorKind::Undershoot, None);
     settings.set(EndErrorKind::Gap, Some(0.1));
-    app.geometry_cleanup.settings = Some(settings);
+    app.palettes.geometry_cleanup.settings = Some(settings);
     let kinds: Vec<ErrorType> = scan(&mut app, &objects).iter().map(|f| f.kind).collect();
     assert_eq!(kinds, [ErrorType::Overshoot]);
 }
@@ -703,7 +703,7 @@ fn without_saved_settings_each_type_uses_the_proposed_tolerance() {
     let (mut app, _) = app();
     let objects = errors_drawing(&mut app);
     scan(&mut app, &objects);
-    let tolerances = app.geometry_cleanup.scan.as_ref().unwrap().tolerances;
+    let tolerances = app.palettes.geometry_cleanup.scan.as_ref().unwrap().tolerances;
     assert!(
         (tolerances.gap.unwrap() - 0.5198).abs() < 1e-9,
         "{tolerances:?}"
@@ -724,7 +724,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn shown_kinds(app: &OpenCADStudio) -> Vec<EndErrorKind> {
-    let dialog = app.geometry_cleanup.dialog.as_ref().expect("the dialog");
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().expect("the dialog");
     dialog.rows.iter().map(|(kind, _)| *kind).collect()
 }
 
@@ -737,7 +737,7 @@ fn the_settings_dialog_opens_with_the_proposed_tolerances() {
         app.active_modal,
         Some(crate::app::ModalKind::GeometryCleanupSettings)
     );
-    let dialog = app.geometry_cleanup.dialog.as_ref().expect("the dialog");
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().expect("the dialog");
     assert_eq!(dialog.rows.len(), 3);
     assert!((dialog.proposed - 0.5198).abs() < 1e-9);
     assert_eq!(
@@ -758,9 +758,9 @@ fn scan_saves_the_settings_and_scans_the_drawing() {
         GeometryCleanupMsg::SettingsRemove(EndErrorKind::Undershoot),
     );
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    assert!(app.geometry_cleanup.dialog.is_none() && app.active_modal.is_none());
-    assert!(app.geometry_cleanup.show, "the palette shows the result");
-    let saved = app.geometry_cleanup.settings.as_ref().expect("saved");
+    assert!(app.palettes.geometry_cleanup.dialog.is_none() && app.active_modal.is_none());
+    assert!(app.palettes.geometry_cleanup.show, "the palette shows the result");
+    let saved = app.palettes.geometry_cleanup.settings.as_ref().expect("saved");
     assert_eq!(saved.tolerance(EndErrorKind::Undershoot), None);
     let mut kinds: Vec<ErrorType> = findings(&app).iter().map(|f| f.kind).collect();
     kinds.sort();
@@ -794,8 +794,8 @@ fn scan_waits_for_tolerances_that_are_numbers() {
         GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, "abc".into()),
     );
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    assert!(app.geometry_cleanup.dialog.is_some());
-    assert!(app.geometry_cleanup.settings.is_none());
+    assert!(app.palettes.geometry_cleanup.dialog.is_some());
+    assert!(app.palettes.geometry_cleanup.settings.is_none());
 }
 
 #[test]
@@ -808,9 +808,9 @@ fn cancel_changes_nothing() {
         GeometryCleanupMsg::SettingsRemove(EndErrorKind::Gap),
     );
     settings_msg(&mut app, GeometryCleanupMsg::SettingsCancel);
-    assert!(app.geometry_cleanup.dialog.is_none() && app.active_modal.is_none());
-    assert!(app.geometry_cleanup.settings.is_none());
-    assert!(app.geometry_cleanup.scan.is_none());
+    assert!(app.palettes.geometry_cleanup.dialog.is_none() && app.active_modal.is_none());
+    assert!(app.palettes.geometry_cleanup.settings.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none());
 }
 
 #[test]
@@ -827,7 +827,7 @@ fn the_proposed_tolerance_is_put_in_the_box_and_a_removed_type_can_be_added_back
         GeometryCleanupMsg::SettingsUseProposed(EndErrorKind::Gap),
     );
     let gap = |app: &OpenCADStudio| {
-        let dialog = app.geometry_cleanup.dialog.as_ref().unwrap();
+        let dialog = app.palettes.geometry_cleanup.dialog.as_ref().unwrap();
         dialog.parsed().unwrap().tolerance(EndErrorKind::Gap)
     };
     assert_eq!(gap(&app), Some(0.5198));
@@ -836,7 +836,7 @@ fn the_proposed_tolerance_is_put_in_the_box_and_a_removed_type_can_be_added_back
         GeometryCleanupMsg::SettingsRemove(EndErrorKind::Overshoot),
     );
     assert_eq!(
-        app.geometry_cleanup.dialog.as_ref().unwrap().removed(),
+        app.palettes.geometry_cleanup.dialog.as_ref().unwrap().removed(),
         [EndErrorKind::Overshoot]
     );
     assert_eq!(
@@ -855,7 +855,7 @@ fn the_proposed_tolerance_is_put_in_the_box_and_a_removed_type_can_be_added_back
             EndErrorKind::Undershoot
         ]
     );
-    let dialog = app.geometry_cleanup.dialog.as_ref().unwrap();
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().unwrap();
     assert_eq!(
         dialog.parsed().unwrap().tolerance(EndErrorKind::Overshoot),
         Some(0.5198)
@@ -874,7 +874,7 @@ fn import_reads_a_full_file_and_export_writes_its_angle_rows_back() {
         &mut app,
         GeometryCleanupMsg::SettingsImported(source.clone()),
     );
-    let dialog = app.geometry_cleanup.dialog.as_ref().unwrap();
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().unwrap();
     assert_eq!(dialog.rows[0].1, "0.4");
     let angles = dialog.opened.angle_tolerances();
     assert_eq!(angles.absolute.len() + angles.relative.len(), 4);
@@ -903,12 +903,12 @@ fn a_file_that_cannot_be_read_changes_nothing() {
     let (mut app, _) = app();
     errors_drawing(&mut app);
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
-    let before = app.geometry_cleanup.dialog.as_ref().unwrap().parsed();
+    let before = app.palettes.geometry_cleanup.dialog.as_ref().unwrap().parsed();
     for path in [dir.join("missing.gcs"), broken] {
         let errors = app.command_line.history.len();
         settings_msg(&mut app, GeometryCleanupMsg::SettingsImported(path));
         assert_eq!(
-            app.geometry_cleanup.dialog.as_ref().unwrap().parsed(),
+            app.palettes.geometry_cleanup.dialog.as_ref().unwrap().parsed(),
             before
         );
         assert!(app.command_line.history.len() > errors, "an error is shown");
@@ -929,7 +929,7 @@ fn scan_with_no_types_finds_nothing() {
         settings_msg(&mut app, GeometryCleanupMsg::SettingsRemove(kind));
     }
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    assert!(app.geometry_cleanup.scan.is_some());
+    assert!(app.palettes.geometry_cleanup.scan.is_some());
     assert!(findings(&app).is_empty());
 }
 
@@ -945,7 +945,7 @@ fn scan_from_another_tab_scans_the_current_drawing() {
     errors_drawing(&mut app);
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    let scan = app.geometry_cleanup.scan.as_ref().unwrap();
+    let scan = app.palettes.geometry_cleanup.scan.as_ref().unwrap();
     assert_eq!(scan.tab, app.tabs[i].id);
     assert_eq!(scan.findings.len(), 3);
 }
@@ -959,9 +959,9 @@ fn a_tolerance_too_large_to_keep_disables_scan() {
         &mut app,
         GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, "1e303".into()),
     );
-    assert_eq!(app.geometry_cleanup.dialog.as_ref().unwrap().parsed(), None);
+    assert_eq!(app.palettes.geometry_cleanup.dialog.as_ref().unwrap().parsed(), None);
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    assert!(app.geometry_cleanup.settings.is_none());
+    assert!(app.palettes.geometry_cleanup.settings.is_none());
 }
 
 #[test]
@@ -984,7 +984,7 @@ fn the_proposed_tolerance_has_at_most_six_decimals() {
     let b = line(&mut app, [0.0, 5.0], [1.0, 5.0]);
     let c = line(&mut app, [0.0, 9.0], [2.0, 9.0]);
     scan(&mut app, &[a, b, c]);
-    let tolerances = app.geometry_cleanup.scan.as_ref().unwrap().tolerances;
+    let tolerances = app.palettes.geometry_cleanup.scan.as_ref().unwrap().tolerances;
     assert_eq!(tolerances.gap, Some(0.013333));
 }
 
@@ -998,7 +998,7 @@ fn a_typed_tolerance_changes_only_its_own_type() {
         GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, "0.25".into()),
     );
     let parsed = app
-        .geometry_cleanup
+        .palettes.geometry_cleanup
         .dialog
         .as_ref()
         .unwrap()
@@ -1172,7 +1172,7 @@ fn saved_settings_without_angle_rows_find_no_angle_errors() {
     let leaning = at(&mut app, [3.2, -1.7], 91.7, 12.4);
     let mut settings = CleanupSettings::default();
     settings.set(EndErrorKind::Gap, Some(0.5));
-    app.geometry_cleanup.settings = Some(settings);
+    app.palettes.geometry_cleanup.settings = Some(settings);
     assert!(scan(&mut app, &[leaning]).is_empty());
 }
 
@@ -1184,9 +1184,9 @@ fn the_palette_lists_the_angle_types_after_the_length_types() {
     objects.push(at(&mut app, [3.2, -31.7], 91.7, 12.4));
     // The tolerance of the length drawing alone: the short lines would
     // lower the proposed one below the overshoot.
-    app.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.5198));
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.5198));
     scan(&mut app, &objects);
-    let scan = app.geometry_cleanup.scan.as_ref().unwrap();
+    let scan = app.palettes.geometry_cleanup.scan.as_ref().unwrap();
     let kinds: Vec<ErrorType> = crate::ui::window::geometry_cleanup::groups(scan)
         .into_iter()
         .map(|(kind, _)| kind)
@@ -1197,14 +1197,14 @@ fn the_palette_lists_the_angle_types_after_the_length_types() {
 #[test]
 fn the_imported_file_name_is_kept_in_the_user_profile() {
     let (mut app, _) = app();
-    app.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
-    app.geometry_cleanup.settings_file = Some("drawings/cleanup.gcs".to_string());
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
+    app.palettes.geometry_cleanup.settings_file = Some("drawings/cleanup.gcs".to_string());
     let json = serde_json::to_string(&app.current_config()).unwrap();
     let loaded: crate::app::config::AppConfig = serde_json::from_str(&json).unwrap();
     let (mut other, _) = self::app();
     other.apply_config(loaded);
     assert_eq!(
-        other.geometry_cleanup.settings_file.as_deref(),
+        other.palettes.geometry_cleanup.settings_file.as_deref(),
         Some("drawings/cleanup.gcs")
     );
 }
@@ -1223,14 +1223,14 @@ fn the_dialog_writes_back_the_fields_that_ocs_does_not_know() {
         .unwrap();
     gap.extra
         .insert("enabled".to_string(), serde_json::json!(true));
-    app.geometry_cleanup.settings = Some(settings);
+    app.palettes.geometry_cleanup.settings = Some(settings);
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     settings_msg(
         &mut app,
         GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, "0.7".to_string()),
     );
     let parsed = app
-        .geometry_cleanup
+        .palettes.geometry_cleanup
         .dialog
         .as_ref()
         .unwrap()
@@ -1257,12 +1257,12 @@ fn the_title_bar_close_of_the_settings_dialog_drops_its_changes() {
     let _ = app.update(Message::CloseModal);
     assert!(app.active_modal.is_none());
     assert!(
-        app.geometry_cleanup.dialog.is_none(),
+        app.palettes.geometry_cleanup.dialog.is_none(),
         "the changes are dropped"
     );
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     assert_ne!(
-        app.geometry_cleanup.dialog.as_ref().unwrap().rows[0].1,
+        app.palettes.geometry_cleanup.dialog.as_ref().unwrap().rows[0].1,
         "0.7",
         "the dialog opens with the saved settings"
     );
@@ -1270,7 +1270,7 @@ fn the_title_bar_close_of_the_settings_dialog_drops_its_changes() {
 
 /// The dialog's settings, which must be complete.
 fn dialog_settings(app: &OpenCADStudio) -> CleanupSettings {
-    app.geometry_cleanup
+    app.palettes.geometry_cleanup
         .dialog
         .as_ref()
         .unwrap()
@@ -1293,7 +1293,7 @@ fn standards(settings: &CleanupSettings, kind: AngleErrorKind) -> Vec<(f64, f64)
 fn the_dialog_shows_the_angle_rows_of_the_settings() {
     let (mut app, _) = app();
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
-    let dialog = app.geometry_cleanup.dialog.as_ref().unwrap();
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().unwrap();
     let rows: Vec<_> = dialog
         .angles
         .iter()
@@ -1324,7 +1324,7 @@ fn a_changed_angle_row_is_saved_and_scanned() {
         GeometryCleanupMsg::SettingsAngleTolerance(1, "2.5".to_string()),
     );
     settings_msg(&mut app, GeometryCleanupMsg::SettingsScan);
-    let saved = app.geometry_cleanup.settings.as_ref().expect("saved");
+    let saved = app.palettes.geometry_cleanup.settings.as_ref().expect("saved");
     assert_eq!(standards(saved, Absolute), [(0.0, 5.0), (45.0, 2.5)]);
     let found = findings(&app);
     assert!(
@@ -1352,7 +1352,7 @@ fn an_angle_from_0_up_to_180_is_taken_and_any_other_keeps_scan_off() {
             &mut app,
             GeometryCleanupMsg::SettingsAngle(0, typed.to_string()),
         );
-        let parsed = app.geometry_cleanup.dialog.as_ref().unwrap().parsed();
+        let parsed = app.palettes.geometry_cleanup.dialog.as_ref().unwrap().parsed();
         assert_eq!(parsed.is_some(), taken, "{typed:?}");
     }
 }
@@ -1366,7 +1366,7 @@ fn an_angle_tolerance_below_zero_keeps_scan_off_and_zero_becomes_the_minimum() {
         GeometryCleanupMsg::SettingsAngleTolerance(0, "-1".to_string()),
     );
     assert!(app
-        .geometry_cleanup
+        .palettes.geometry_cleanup
         .dialog
         .as_ref()
         .unwrap()
@@ -1399,13 +1399,13 @@ fn a_removed_angle_row_is_not_saved() {
 fn removing_an_angle_row_that_is_gone_changes_nothing() {
     let (mut app, _) = app();
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
-    let before = app.geometry_cleanup.dialog.as_ref().unwrap().angles.clone();
+    let before = app.palettes.geometry_cleanup.dialog.as_ref().unwrap().angles.clone();
     // A second click on the ✕ of the last row, after the row is gone.
     settings_msg(
         &mut app,
         GeometryCleanupMsg::SettingsRemoveAngle(before.len()),
     );
-    assert_eq!(app.geometry_cleanup.dialog.as_ref().unwrap().angles, before);
+    assert_eq!(app.palettes.geometry_cleanup.dialog.as_ref().unwrap().angles, before);
 }
 
 #[test]
@@ -1413,7 +1413,7 @@ fn an_added_angle_row_waits_for_its_angle() {
     let (mut app, _) = app();
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     settings_msg(&mut app, GeometryCleanupMsg::SettingsAddAngle(Relative));
-    let dialog = app.geometry_cleanup.dialog.as_ref().unwrap();
+    let dialog = app.palettes.geometry_cleanup.dialog.as_ref().unwrap();
     let added = dialog.angles.last().unwrap();
     assert_eq!(
         (added.kind, added.angle.as_str(), added.tolerance.as_str()),
@@ -1437,10 +1437,10 @@ fn settings_with_no_angle_rows_open_with_none_and_get_none() {
     settings
         .tolerances
         .retain(|row| !row.name.ends_with("-angle"));
-    app.geometry_cleanup.settings = Some(settings);
+    app.palettes.geometry_cleanup.settings = Some(settings);
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     assert!(app
-        .geometry_cleanup
+        .palettes.geometry_cleanup
         .dialog
         .as_ref()
         .unwrap()
@@ -1462,7 +1462,7 @@ fn a_changed_angle_row_keeps_the_fields_that_ocs_does_not_know() {
         .unwrap();
     row.extra
         .insert("enabled".to_string(), serde_json::json!(true));
-    app.geometry_cleanup.settings = Some(settings);
+    app.palettes.geometry_cleanup.settings = Some(settings);
     settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
     settings_msg(
         &mut app,
@@ -1781,7 +1781,7 @@ fn cleanup_msg(app: &mut OpenCADStudio, m: GeometryCleanupMsg) {
 }
 
 fn kept(app: &OpenCADStudio) -> Vec<Finding> {
-    app.geometry_cleanup
+    app.palettes.geometry_cleanup
         .scan
         .as_ref()
         .map(|scan| scan.kept.clone())
@@ -1832,13 +1832,13 @@ fn keep_picks_the_next_error() {
     scan(&mut app, &objects);
     // The first two rows of the palette, top to bottom.
     let rows = crate::ui::window::geometry_cleanup::rows(
-        &app.geometry_cleanup,
-        app.geometry_cleanup.scan.as_ref().unwrap(),
+        &app.palettes.geometry_cleanup,
+        app.palettes.geometry_cleanup.scan.as_ref().unwrap(),
     );
     let (index, next) = (rows[0], findings(&app)[rows[1]]);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
-    let picked = app.geometry_cleanup.picked.expect("an error is picked");
+    let picked = app.palettes.geometry_cleanup.picked.expect("an error is picked");
     assert!(findings(&app)[picked].same_error(&next));
 }
 
@@ -1857,7 +1857,7 @@ fn keep_gives_a_drawing_with_no_fingerprint_one() {
         app.tabs[i].dirty,
         "the new fingerprint is saved with the drawing"
     );
-    assert_eq!(app.geometry_cleanup.kept[&id].len(), 1);
+    assert_eq!(app.palettes.geometry_cleanup.kept[&id].len(), 1);
 }
 
 #[test]
@@ -1913,16 +1913,16 @@ fn restore_all_lists_every_kept_error_of_the_drawing_again() {
         let index = index_of(&app, kind);
         cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
     }
-    app.geometry_cleanup
+    app.palettes.geometry_cleanup
         .kept
         .insert("{OTHER DRAWING}".into(), vec![kept(&app)[0].identity()]);
     cleanup_msg(&mut app, GeometryCleanupMsg::RestoreAll);
     assert_eq!(findings(&app).len(), listed);
     assert!(kept(&app).is_empty());
     let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
-    assert!(!app.geometry_cleanup.kept.contains_key(id));
+    assert!(!app.palettes.geometry_cleanup.kept.contains_key(id));
     assert!(
-        app.geometry_cleanup.kept.contains_key("{OTHER DRAWING}"),
+        app.palettes.geometry_cleanup.kept.contains_key("{OTHER DRAWING}"),
         "the marks of other drawings stay"
     );
 }
@@ -1934,11 +1934,11 @@ fn the_kept_category_opens_and_folds() {
     scan(&mut app, &objects);
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
-    let folded = app.geometry_cleanup.kept_open;
+    let folded = app.palettes.geometry_cleanup.kept_open;
     cleanup_msg(&mut app, GeometryCleanupMsg::FoldKept);
-    assert_eq!(app.geometry_cleanup.kept_open, !folded);
+    assert_eq!(app.palettes.geometry_cleanup.kept_open, !folded);
     cleanup_msg(&mut app, GeometryCleanupMsg::FoldKept);
-    assert_eq!(app.geometry_cleanup.kept_open, folded);
+    assert_eq!(app.palettes.geometry_cleanup.kept_open, folded);
 }
 
 #[test]
@@ -1952,7 +1952,7 @@ fn the_mark_of_an_erased_object_is_dropped_at_the_next_scan() {
     app.tabs[i].scene.erase_entities(&[over]);
     scan(&mut app, &objects);
     let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
-    assert!(!app.geometry_cleanup.kept.contains_key(id));
+    assert!(!app.palettes.geometry_cleanup.kept.contains_key(id));
 }
 
 #[test]
@@ -2099,10 +2099,10 @@ fn the_pointer_on_a_marker_opens_its_menu_and_off_it_closes_the_menu() {
     let (index, at) = marker_of(&app, ErrorType::Overshoot);
     let near = iced::Point::new(at.x + 5.0, at.y - 3.0);
     app.geometry_cleanup_pointer(i, near);
-    assert_eq!(app.geometry_cleanup.menu, Some(index));
+    assert_eq!(app.palettes.geometry_cleanup.menu, Some(index));
     assert!(app.geometry_cleanup_marker_menu(i).is_some());
     app.geometry_cleanup_pointer(i, iced::Point::new(at.x + 40.0, at.y));
-    assert_eq!(app.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
 }
 
 #[test]
@@ -2113,10 +2113,10 @@ fn the_menu_stays_open_while_the_pointer_is_on_it() {
     app.geometry_cleanup_pointer(i, at);
     cleanup_msg(&mut app, GeometryCleanupMsg::MenuHover(true));
     app.geometry_cleanup_pointer(i, iced::Point::new(at.x + 60.0, at.y + 30.0));
-    assert_eq!(app.geometry_cleanup.menu, Some(index));
+    assert_eq!(app.palettes.geometry_cleanup.menu, Some(index));
     cleanup_msg(&mut app, GeometryCleanupMsg::MenuHover(false));
     app.geometry_cleanup_pointer(i, iced::Point::new(at.x + 200.0, at.y + 30.0));
-    assert_eq!(app.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
 }
 
 #[test]
@@ -2126,7 +2126,7 @@ fn the_pointer_out_of_reach_of_a_marker_opens_no_menu() {
     let (_, at) = marker_of(&app, ErrorType::Overshoot);
     let reach = crate::ui::window::geometry_cleanup::MARKER_REACH;
     app.geometry_cleanup_pointer(i, iced::Point::new(at.x + reach + 2.0, at.y));
-    assert_eq!(app.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
 }
 
 #[test]
@@ -2137,7 +2137,7 @@ fn the_menu_opens_at_its_own_marker() {
     assert!(markers.len() > 1);
     for (index, at) in markers {
         app.geometry_cleanup_pointer(i, at);
-        assert_eq!(app.geometry_cleanup.menu, Some(index));
+        assert_eq!(app.palettes.geometry_cleanup.menu, Some(index));
         let (place, _) = app.geometry_cleanup_marker_menu(i).expect("the menu");
         assert_eq!(place, at);
     }
@@ -2164,7 +2164,7 @@ fn of_markers_near_each_other_the_pointer_opens_the_nearest() {
         .expect("two markers in reach of each other");
     for (index, at) in [a, b] {
         app.geometry_cleanup_pointer(i, *at);
-        let open = app.geometry_cleanup.menu.expect("a menu");
+        let open = app.palettes.geometry_cleanup.menu.expect("a menu");
         let open_at = markers.iter().find(|(m, _)| *m == open).unwrap().1;
         assert_eq!(open_at, *at, "marker {index}");
     }
@@ -2181,8 +2181,8 @@ fn the_pointer_moving_on_the_open_marker_keeps_the_preview() {
         GeometryCleanupMsg::Preview(Some((index, Fix::Trim))),
     );
     app.geometry_cleanup_pointer(i, iced::Point::new(at.x + 1.0, at.y + 1.0));
-    assert_eq!(app.geometry_cleanup.menu, Some(index));
-    assert_eq!(app.geometry_cleanup.preview, Some((index, Fix::Trim)));
+    assert_eq!(app.palettes.geometry_cleanup.menu, Some(index));
+    assert_eq!(app.palettes.geometry_cleanup.preview, Some((index, Fix::Trim)));
 }
 
 #[test]
@@ -2233,8 +2233,8 @@ fn a_repair_from_the_menu_ends_the_menu_and_the_preview() {
         near(ends(&app, over)[1], [10.0, 50.0]),
         "the repair is made"
     );
-    assert_eq!(app.geometry_cleanup.menu, None);
-    assert_eq!(app.geometry_cleanup.preview, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.preview, None);
     let scene = &app.tabs[i].scene;
     assert!(!scene.entity_temporarily_hidden(over));
     assert!(scene.previews.preview_wires.is_empty());
@@ -2247,7 +2247,7 @@ fn keep_from_the_menu_ends_the_menu() {
     let (index, at) = marker_of(&app, ErrorType::Gap);
     app.geometry_cleanup_pointer(i, at);
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
-    assert_eq!(app.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
     assert!(findings(&app).iter().all(|f| f.kind != ErrorType::Gap));
 }
 
@@ -2257,9 +2257,9 @@ fn a_new_scan_ends_the_menu_of_the_old_list() {
     markers_drawing(&mut app);
     let (_, at) = marker_of(&app, ErrorType::Gap);
     app.geometry_cleanup_pointer(i, at);
-    assert!(app.geometry_cleanup.menu.is_some());
+    assert!(app.palettes.geometry_cleanup.menu.is_some());
     cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
-    assert_eq!(app.geometry_cleanup.menu, None);
+    assert_eq!(app.palettes.geometry_cleanup.menu, None);
 }
 
 #[test]
@@ -2305,7 +2305,7 @@ fn geometrycleanupstate_tells_whether_the_palette_is_open() {
 fn geometrycleanupstate_cannot_be_set() {
     let (mut app, _) = app();
     let _ = app.dispatch_command("SETVAR GEOMETRYCLEANUPSTATE 1");
-    assert!(!app.geometry_cleanup.show);
+    assert!(!app.palettes.geometry_cleanup.show);
     assert!(app
         .command_line
         .history_plain_text()
@@ -2315,17 +2315,17 @@ fn geometrycleanupstate_cannot_be_set() {
 #[test]
 fn geometrycleanupzoompan_is_on_at_first_and_takes_0_or_1() {
     let (mut app, _) = app();
-    assert!(!app.geometry_cleanup.auto_zoom_off);
+    assert!(!app.palettes.geometry_cleanup.auto_zoom_off);
     let _ = app.dispatch_command("SETVAR GEOMETRYCLEANUPZOOMPAN 0");
-    assert!(app.geometry_cleanup.auto_zoom_off);
+    assert!(app.palettes.geometry_cleanup.auto_zoom_off);
     let _ = app.dispatch_command("SETVAR GEOMETRYCLEANUPZOOMPAN 2");
-    assert!(app.geometry_cleanup.auto_zoom_off, "2 is refused");
+    assert!(app.palettes.geometry_cleanup.auto_zoom_off, "2 is refused");
     assert!(app
         .command_line
         .history_plain_text()
         .contains("Requires 0 or 1 only."));
     let _ = app.dispatch_command("SETVAR GEOMETRYCLEANUPZOOMPAN 1");
-    assert!(!app.geometry_cleanup.auto_zoom_off);
+    assert!(!app.palettes.geometry_cleanup.auto_zoom_off);
 }
 
 #[test]
@@ -2337,7 +2337,7 @@ fn geometrycleanupzoompan_tells_its_value_and_takes_one_after_its_name() {
         .history_plain_text()
         .contains("GEOMETRYCLEANUPZOOMPAN <1>"));
     let _ = app.dispatch_command("GEOMETRYCLEANUPZOOMPAN 0");
-    assert!(app.geometry_cleanup.auto_zoom_off);
+    assert!(app.palettes.geometry_cleanup.auto_zoom_off);
     let _ = app.dispatch_command("GEOMETRYCLEANUPZOOMPAN");
     assert!(app
         .command_line
@@ -2371,7 +2371,7 @@ fn the_review_display_needs_no_new_scan() {
     let _ = app.on_geometry_cleanup(GeometryCleanupMsg::Pick(index));
     let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     assert_ne!(epoch, before, "the review display moves the epoch");
-    let scan = app.geometry_cleanup.scan.as_ref().expect("the scan");
+    let scan = app.palettes.geometry_cleanup.scan.as_ref().expect("the scan");
     assert_eq!(scan.epoch, epoch, "the colours change, not the geometry");
 }
 
@@ -2384,7 +2384,7 @@ fn geometrycleanupzoompan_is_kept_in_the_user_profile() {
     assert!(!loaded.settings.geometry_cleanup_zoom_pan);
     let (mut other, _) = self::app();
     other.apply_config(loaded);
-    assert!(other.geometry_cleanup.auto_zoom_off);
+    assert!(other.palettes.geometry_cleanup.auto_zoom_off);
     let fresh: crate::app::config::AppConfig = serde_json::from_str("{}").unwrap();
     assert!(
         fresh.settings.geometry_cleanup_zoom_pan,
@@ -2407,7 +2407,7 @@ fn with_auto_zoom_off_a_pick_of_an_error_in_view_keeps_the_view_and_on_it_zooms(
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     assert!(same_view(before, view_of(&app)));
     assert_eq!(
-        app.geometry_cleanup.picked,
+        app.palettes.geometry_cleanup.picked,
         Some(index),
         "the error is picked"
     );
@@ -2436,9 +2436,9 @@ fn with_auto_zoom_off_a_pick_of_an_error_out_of_view_zooms_to_it() {
 fn the_review_toolbar_sets_auto_zoom() {
     let (mut app, _) = app();
     cleanup_msg(&mut app, GeometryCleanupMsg::ToggleAutoZoom);
-    assert!(app.geometry_cleanup.auto_zoom_off);
+    assert!(app.palettes.geometry_cleanup.auto_zoom_off);
     cleanup_msg(&mut app, GeometryCleanupMsg::ToggleAutoZoom);
-    assert!(!app.geometry_cleanup.auto_zoom_off);
+    assert!(!app.palettes.geometry_cleanup.auto_zoom_off);
 }
 
 #[test]
@@ -2449,7 +2449,7 @@ fn a_pick_starts_review_mode_with_the_error_objects_bright() {
     assert!(app.tabs[i].scene.highlights.count_display.is_none());
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
-    assert!(app.geometry_cleanup.review && app.geometry_cleanup.review_shown);
+    assert!(app.palettes.geometry_cleanup.review && app.palettes.geometry_cleanup.review_shown);
     let display = app.tabs[i]
         .scene
         .highlights.count_display
@@ -2467,7 +2467,7 @@ fn the_review_display_follows_the_pick_after_a_repair() {
     let index = index_of(&app, ErrorType::Overshoot);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     cleanup_msg(&mut app, GeometryCleanupMsg::Fix(index, Fix::Trim));
-    let picked = findings(&app)[app.geometry_cleanup.picked.expect("the next error")];
+    let picked = findings(&app)[app.palettes.geometry_cleanup.picked.expect("the next error")];
     let display = app.tabs[i]
         .scene
         .highlights.count_display
@@ -2483,9 +2483,9 @@ fn geometryerrorreviewclose_ends_review_mode() {
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     let _ = app.dispatch_command("GEOMETRYERRORREVIEWCLOSE");
-    assert!(!app.geometry_cleanup.review && !app.geometry_cleanup.review_shown);
+    assert!(!app.palettes.geometry_cleanup.review && !app.palettes.geometry_cleanup.review_shown);
     assert!(app.tabs[i].scene.highlights.count_display.is_none());
-    assert!(app.geometry_cleanup.show, "the palette stays open");
+    assert!(app.palettes.geometry_cleanup.show, "the palette stays open");
 }
 
 #[test]
@@ -2505,7 +2505,7 @@ fn closing_the_palette_ends_review_mode() {
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     let _ = app.dispatch_command("GEOMETRYCLEANUPCLOSE");
-    assert!(!app.geometry_cleanup.review);
+    assert!(!app.palettes.geometry_cleanup.review);
     assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
@@ -2516,7 +2516,7 @@ fn a_new_selection_ends_review_mode() {
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     scan(&mut app, &objects);
-    assert!(!app.geometry_cleanup.review);
+    assert!(!app.palettes.geometry_cleanup.review);
     assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
@@ -2527,7 +2527,7 @@ fn review_mode_leaves_the_display_of_count_mode_alone() {
     let index = index_of(&app, ErrorType::Gap);
     app.tabs[i].count = Some(Default::default());
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
-    assert!(!app.geometry_cleanup.review_shown);
+    assert!(!app.palettes.geometry_cleanup.review_shown);
     assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
@@ -2646,7 +2646,7 @@ fn an_edit_of_an_object_that_was_not_scanned_does_not_scan_again() {
     });
     assert_eq!(n, 0);
     assert_eq!(findings(&app), before);
-    let scan = app.geometry_cleanup.scan.as_ref().unwrap();
+    let scan = app.palettes.geometry_cleanup.scan.as_ref().unwrap();
     assert_eq!(scan.epoch, app.tabs[i].scene.epochs.geometry_epoch);
 }
 
@@ -2676,13 +2676,13 @@ fn a_change_the_scene_cannot_name_scans_again() {
 
 /// Make every scan of `app` run as a background job.
 fn in_background(app: &mut OpenCADStudio) {
-    app.geometry_cleanup.background_always = true;
+    app.palettes.geometry_cleanup.background_always = true;
 }
 
 /// The message that the running scan job sends when it ends, worked out
 /// here at once.
 fn job_result(app: &OpenCADStudio) -> GeometryCleanupMsg {
-    let job = app.geometry_cleanup.job.as_ref().expect("a scan job");
+    let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
     let found = super::geometry_cleanup::scan_of(&job.input, &job.stop);
     GeometryCleanupMsg::Scanned(job.id, std::sync::Arc::new(found))
 }
@@ -2704,14 +2704,14 @@ fn a_background_scan_lists_its_errors_when_it_ends() {
     let objects = errors_drawing(&mut app);
     in_background(&mut app);
     open_and_scan(&mut app, &objects);
-    assert!(app.geometry_cleanup.job.is_some());
-    assert!(app.geometry_cleanup.scan.is_none(), "nothing is listed yet");
+    assert!(app.palettes.geometry_cleanup.job.is_some());
+    assert!(app.palettes.geometry_cleanup.scan.is_none(), "nothing is listed yet");
     let n = scans_in(&mut app, |app| {
         let done = job_result(app);
         cleanup_msg(app, done);
     });
     assert_eq!(n, 1, "the job's own scan");
-    assert!(app.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.job.is_none());
     assert_eq!(findings(&app).len(), 3);
 }
 
@@ -2722,7 +2722,7 @@ fn a_background_scan_does_not_list_the_old_errors_while_it_runs() {
     assert!(!app.geometry_cleanup_markers(i).is_empty(), "in view");
     in_background(&mut app);
     cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
-    assert!(app.geometry_cleanup.job.is_some());
+    assert!(app.palettes.geometry_cleanup.job.is_some());
     assert!(
         app.geometry_cleanup_markers(i).is_empty(),
         "no markers of the old list"
@@ -2737,7 +2737,7 @@ fn closing_the_palette_stops_the_scan_and_leaves_the_drawing_as_it_is() {
     let before = drawing_state(&app, &objects);
     in_background(&mut app);
     cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
-    let job = app.geometry_cleanup.job.as_ref().unwrap();
+    let job = app.palettes.geometry_cleanup.job.as_ref().unwrap();
     let (input, stop) = (
         std::sync::Arc::clone(&job.input),
         std::sync::Arc::clone(&job.stop),
@@ -2752,12 +2752,12 @@ fn closing_the_palette_stops_the_scan_and_leaves_the_drawing_as_it_is() {
         super::geometry_cleanup::scan_of(&input, &stop).is_none(),
         "a stopped scan ends with nothing"
     );
-    assert!(app.geometry_cleanup.job.is_none());
-    assert!(app.geometry_cleanup.scan.is_none(), "the list is cleared");
+    assert!(app.palettes.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none(), "the list is cleared");
     // The result of the stopped scan arrives after all.
     cleanup_msg(&mut app, late);
     assert!(
-        app.geometry_cleanup.scan.is_none(),
+        app.palettes.geometry_cleanup.scan.is_none(),
         "a stopped scan lists nothing"
     );
     assert_eq!(drawing_state(&app, &objects), before);
@@ -2773,11 +2773,11 @@ fn cancel_stops_the_scan_and_clears_the_list() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
     let late = job_result(&app);
     cleanup_msg(&mut app, GeometryCleanupMsg::CancelScan);
-    assert!(app.geometry_cleanup.job.is_none());
-    assert!(app.geometry_cleanup.scan.is_none());
-    assert!(app.geometry_cleanup.show, "the palette stays open");
+    assert!(app.palettes.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none());
+    assert!(app.palettes.geometry_cleanup.show, "the palette stays open");
     cleanup_msg(&mut app, late);
-    assert!(app.geometry_cleanup.scan.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none());
     assert_eq!(drawing_state(&app, &objects), before);
 }
 
@@ -2805,15 +2805,15 @@ fn escape_stops_the_scan_as_cancel_does_and_keeps_the_selection() {
     let late = job_result(&app);
     app.tabs[i].scene.select_entity(objects[0], true);
     escape(&mut app);
-    assert!(app.geometry_cleanup.job.is_none(), "the scan is stopped");
-    assert!(app.geometry_cleanup.scan.is_none(), "the list is cleared");
-    assert!(app.geometry_cleanup.show, "the palette stays open");
+    assert!(app.palettes.geometry_cleanup.job.is_none(), "the scan is stopped");
+    assert!(app.palettes.geometry_cleanup.scan.is_none(), "the list is cleared");
+    assert!(app.palettes.geometry_cleanup.show, "the palette stays open");
     assert!(
         is_selected(&app, objects[0]),
         "this Escape only stops the scan"
     );
     cleanup_msg(&mut app, late);
-    assert!(app.geometry_cleanup.scan.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none());
     assert_eq!(drawing_state(&app, &objects), before);
     escape(&mut app);
     assert!(!is_selected(&app, objects[0]), "the next Escape deselects");
@@ -2830,7 +2830,7 @@ fn escape_ends_a_running_command_first_and_the_scan_goes_on() {
     assert!(app.tabs[i].active_cmd.is_some());
     escape(&mut app);
     assert!(app.tabs[i].active_cmd.is_none(), "the command ends");
-    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+    assert!(app.palettes.geometry_cleanup.job.is_some(), "the scan goes on");
 }
 
 #[test]
@@ -2843,7 +2843,7 @@ fn escape_clears_typed_text_first_and_the_scan_goes_on() {
     app.command_line.input = "LIN".into();
     escape(&mut app);
     assert!(app.command_line.input.is_empty());
-    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+    assert!(app.palettes.geometry_cleanup.job.is_some(), "the scan goes on");
 }
 
 #[test]
@@ -2864,7 +2864,7 @@ fn escape_in_another_drawing_deselects_there_and_the_scan_goes_on() {
         "Escape deselects in this drawing"
     );
     assert!(
-        app.geometry_cleanup.job.is_some(),
+        app.palettes.geometry_cleanup.job.is_some(),
         "the scan of the other drawing, not shown here, goes on"
     );
 }
@@ -2879,7 +2879,7 @@ fn escape_after_the_palette_is_closed_by_its_x_deselects() {
     let _ = app.update(Message::Dock(crate::ui::dock::DockMsg::Close(
         PanelId::GeometryCleanup,
     )));
-    assert!(!app.geometry_cleanup.show, "the palette is closed");
+    assert!(!app.palettes.geometry_cleanup.show, "the palette is closed");
     app.tabs[i].scene.select_entity(objects[0], true);
     escape(&mut app);
     assert!(
@@ -2908,10 +2908,10 @@ fn escape_drops_a_selection_window_first() {
             .is_none(),
         "the window is dropped"
     );
-    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+    assert!(app.palettes.geometry_cleanup.job.is_some(), "the scan goes on");
     escape(&mut app);
     assert!(
-        app.geometry_cleanup.job.is_none(),
+        app.palettes.geometry_cleanup.job.is_none(),
         "the next Escape stops it"
     );
 }
@@ -2921,7 +2921,7 @@ fn escape_with_no_scan_running_deselects_and_keeps_the_list() {
     let (mut app, i) = app();
     let objects = errors_drawing(&mut app);
     open_and_scan(&mut app, &objects);
-    assert!(app.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.job.is_none());
     let listed = findings(&app).len();
     app.tabs[i].scene.select_entity(objects[0], true);
     escape(&mut app);
@@ -2936,14 +2936,14 @@ fn a_newer_scan_replaces_one_that_runs() {
     in_background(&mut app);
     open_and_scan(&mut app, &objects);
     let first = job_result(&app);
-    let first_stop = std::sync::Arc::clone(&app.geometry_cleanup.job.as_ref().unwrap().stop);
+    let first_stop = std::sync::Arc::clone(&app.palettes.geometry_cleanup.job.as_ref().unwrap().stop);
     // Only the wall and the overshooting line this time.
     scan(&mut app, &objects[..2]);
     assert!(first_stop.load(std::sync::atomic::Ordering::Relaxed));
     let second = job_result(&app);
     cleanup_msg(&mut app, first);
     assert!(
-        app.geometry_cleanup.scan.is_none(),
+        app.palettes.geometry_cleanup.scan.is_none(),
         "the replaced scan lists nothing"
     );
     cleanup_msg(&mut app, second);
@@ -2961,10 +2961,10 @@ fn a_scan_of_objects_that_changed_while_it_ran_is_made_again() {
     // The overshooting line moves off the wall while the scan runs.
     shift(&mut app, objects[1], -50.0);
     cleanup_msg(&mut app, done);
-    assert!(app.geometry_cleanup.job.is_some(), "a new scan runs");
+    assert!(app.palettes.geometry_cleanup.job.is_some(), "a new scan runs");
     let again = job_result(&app);
     cleanup_msg(&mut app, again);
-    assert!(app.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.job.is_none());
     assert!(findings(&app)
         .iter()
         .all(|f| f.kind != ErrorType::Overshoot));
@@ -2984,7 +2984,7 @@ fn a_repair_or_a_keep_while_a_scan_runs_does_nothing() {
     assert_eq!(drawing_state(&app, &objects), before);
     let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
     assert!(
-        !app.geometry_cleanup.kept.contains_key(id),
+        !app.palettes.geometry_cleanup.kept.contains_key(id),
         "nothing is kept"
     );
 }
@@ -2995,14 +2995,14 @@ fn the_next_error_is_picked_when_the_scan_after_a_repair_ends() {
     let objects = errors_drawing(&mut app);
     open_and_scan(&mut app, &objects);
     let rows = crate::ui::window::geometry_cleanup::rows(
-        &app.geometry_cleanup,
-        app.geometry_cleanup.scan.as_ref().unwrap(),
+        &app.palettes.geometry_cleanup,
+        app.palettes.geometry_cleanup.scan.as_ref().unwrap(),
     );
     let (index, next) = (rows[0], findings(&app)[rows[1]]);
     let fix = findings(&app)[index].fixes()[0];
     in_background(&mut app);
     cleanup_msg(&mut app, GeometryCleanupMsg::Fix(index, fix));
-    assert!(app.geometry_cleanup.job.is_some());
+    assert!(app.palettes.geometry_cleanup.job.is_some());
     assert!(
         !selected(&app).contains(&next.handle),
         "nothing is picked from the old list"
@@ -3024,8 +3024,8 @@ fn a_failed_background_scan_clears_the_list() {
         context: super::GEOMETRY_CLEANUP_SCAN_TASK.to_string(),
         detail: "worker panicked".to_string(),
     }));
-    assert!(app.geometry_cleanup.job.is_none());
-    assert!(app.geometry_cleanup.scan.is_none());
+    assert!(app.palettes.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.scan.is_none());
 }
 
 #[test]
@@ -3033,7 +3033,7 @@ fn a_scan_of_a_few_objects_is_made_at_once() {
     let (mut app, _) = app();
     let objects = errors_drawing(&mut app);
     open_and_scan(&mut app, &objects);
-    assert!(app.geometry_cleanup.job.is_none());
+    assert!(app.palettes.geometry_cleanup.job.is_none());
     assert_eq!(findings(&app).len(), 3);
 }
 
@@ -3046,14 +3046,14 @@ fn a_running_scan_starts_once_and_is_not_made_again_by_each_message() {
     // The list is out of date while the scan runs.
     shift(&mut app, objects[1], -50.0);
     cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
-    let job = app.geometry_cleanup.job.as_ref().expect("a scan job");
+    let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
     assert!(job.started, "its thread starts after the message");
     let id = job.id;
     for _ in 0..3 {
         let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(300.0, 200.0))));
     }
     assert_eq!(
-        app.geometry_cleanup.job.as_ref().map(|job| job.id),
+        app.palettes.geometry_cleanup.job.as_ref().map(|job| job.id),
         Some(id)
     );
 }
@@ -3064,7 +3064,7 @@ fn a_background_scan_with_no_saved_settings_proposes_the_tolerances_itself() {
     let objects = errors_drawing(&mut app);
     in_background(&mut app);
     open_and_scan(&mut app, &objects);
-    let job = app.geometry_cleanup.job.as_ref().expect("a scan job");
+    let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
     match &job.input.tolerances {
         crate::ui::window::geometry_cleanup::ScanTolerances::Proposed(drawing) => {
             assert_eq!(
@@ -3077,7 +3077,7 @@ fn a_background_scan_with_no_saved_settings_proposes_the_tolerances_itself() {
     }
     let done = job_result(&app);
     cleanup_msg(&mut app, done);
-    let gap = app.geometry_cleanup.scan.as_ref().unwrap().tolerances.gap;
+    let gap = app.palettes.geometry_cleanup.scan.as_ref().unwrap().tolerances.gap;
     assert!(gap.is_some_and(|t| (t - 0.5198).abs() < 1e-9), "{gap:?}");
 }
 
@@ -3087,7 +3087,7 @@ fn a_scan_that_proposes_its_tolerances_reads_only_the_selected_objects() {
     let objects = errors_drawing(&mut app);
     in_background(&mut app);
     open_and_scan(&mut app, &objects[..2]);
-    let job = app.geometry_cleanup.job.as_ref().expect("a scan job");
+    let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
     let read: Vec<Handle> = job.input.curves.iter().map(|(h, _)| *h).collect();
     assert_eq!(read, objects[..2]);
 }
@@ -3106,7 +3106,7 @@ fn only_the_tab_of_the_running_scan_shows_it() {
     };
     let tab = app.tabs[i].id;
     let view =
-        |tab| crate::ui::window::geometry_cleanup::view(&app.geometry_cleanup, tab, 280.0, chrome);
+        |tab| crate::ui::window::geometry_cleanup::view(&app.palettes.geometry_cleanup, tab, 280.0, chrome);
     let mut here = iced_test::simulator(view(tab));
     assert!(here.find("Scanning 5 objects…").is_ok());
     assert!(
@@ -3155,8 +3155,8 @@ fn each_line_of_the_list_is_as_tall_as_the_list_counts_it() {
     scan(&mut app, &objects);
     let gap = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(gap));
-    app.geometry_cleanup.kept_open = true;
-    let palette = &app.geometry_cleanup;
+    app.palettes.geometry_cleanup.kept_open = true;
+    let palette = &app.palettes.geometry_cleanup;
     let scan = palette.scan.as_ref().unwrap();
     let error = (0..scan.findings.len())
         .find(|&n| scan.findings[n].kind == ErrorType::Overshoot)
@@ -3246,7 +3246,7 @@ fn the_list_keeps_its_scroll_offset() {
             height: 240.0,
         },
     );
-    assert_eq!(app.geometry_cleanup.scroll, (360.0, 240.0));
+    assert_eq!(app.palettes.geometry_cleanup.scroll, (360.0, 240.0));
 }
 
 #[test]
@@ -3271,7 +3271,7 @@ fn the_list_is_as_tall_as_all_its_lines_and_builds_only_those_in_view() {
             height: 300.0,
         },
     );
-    let palette = &app.geometry_cleanup;
+    let palette = &app.palettes.geometry_cleanup;
     let scan = palette.scan.as_ref().unwrap();
     let total: f32 = lines(palette, scan).iter().map(|line| line.height()).sum();
     let (height, children) = laid_out(list_view(palette, scan), 280.0);

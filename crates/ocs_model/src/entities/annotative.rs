@@ -341,17 +341,48 @@ thread_local! {
         const { std::cell::Cell::new(0) };
 }
 
+thread_local! {
+    /// Scale handles last found by name. Only a hint: a remembered handle is
+    /// used after re-checking that, in the document asked, it is still a
+    /// non-temporary scale of that name; otherwise the objects are walked.
+    /// Render and update ask every frame, and the walk costs milliseconds on
+    /// drawings with hundreds of thousands of objects (#3992).
+    static SCALE_BY_NAME: std::cell::RefCell<Vec<(String, Handle)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub fn scale_handle_by_name(doc: &Document, name: &str) -> Option<Handle> {
-    doc.objects
+    let is_scale_named = |object: &ObjectType| {
+        matches!(object, ObjectType::Scale(scale)
+            if !scale.is_temporary && scale.name.eq_ignore_ascii_case(name))
+    };
+    let remembered = SCALE_BY_NAME.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, handle)| *handle)
+    });
+    if let Some(handle) = remembered {
+        if doc.objects.get(&handle).is_some_and(is_scale_named) {
+            return Some(handle);
+        }
+    }
+    let found = doc
+        .objects
         .iter()
-        .find_map(|(handle, object)| match object {
-            ObjectType::Scale(scale)
-                if !scale.is_temporary && scale.name.eq_ignore_ascii_case(name) =>
-            {
-                Some(*handle)
+        .find_map(|(handle, object)| is_scale_named(object).then_some(*handle));
+    if let Some(handle) = found {
+        SCALE_BY_NAME.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.retain(|(key, _)| !key.eq_ignore_ascii_case(name));
+            if cache.len() >= 64 {
+                cache.remove(0);
             }
-            _ => None,
-        })
+            cache.push((name.to_string(), handle));
+        });
+    }
+    found
 }
 
 /// The annotation scales an object currently carries a per-object context for,

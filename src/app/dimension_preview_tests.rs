@@ -165,7 +165,7 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
     app.tabs[i].scene.session.document.header.current_dimstyle_name = default_style;
 
     // DIMCONTINUEMODE=1 keeps the base dimension's style in the preview.
-    app.dimension_continue_mode = 1;
+    app.prefs.dimension_continue_mode = 1;
     app.tabs[i].scene.annotation_edits.last_created_dimension = Some(base);
     let _ = app.dispatch_command("DIMCONTINUE");
     let inherited = commit_and_compare(&mut app, i, DVec3::new(250.0, 0.0, 0.0));
@@ -174,12 +174,12 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
 
     // DIMCONTINUEMODE=0 runs the current creation defaults over the built
     // dimension instead; preview and commit must still agree.
-    app.dimension_continue_mode = 0;
+    app.prefs.dimension_continue_mode = 0;
     app.tabs[i].scene.annotation_edits.last_created_dimension = Some(inherited.common().handle);
     let _ = app.dispatch_command("DIMCONTINUE");
     commit_and_compare(&mut app, i, DVec3::new(350.0, 0.0, 0.0));
 
-    app.dimension_continue_mode = 1;
+    app.prefs.dimension_continue_mode = 1;
     app.tabs[i].scene.annotation_edits.last_created_dimension = Some(base);
     let _ = app.dispatch_command("DIMBASELINE");
     let baseline = commit_and_compare(&mut app, i, DVec3::new(300.0, 0.0, 0.0));
@@ -246,13 +246,13 @@ fn annotative_dimension_text_follows_the_scale_once() {
     // drew its text at the square of that scale.
     let (mut app, i) = app();
     let _ = app.dispatch_command("CANNOSCALE 1:1");
-    app.dimstyle_selected = app.tabs[i]
+    app.style_dialogs.dimstyle_selected = app.tabs[i]
         .scene
         .session.document
         .header
         .current_dimstyle_name
         .clone();
-    let name = app.dimstyle_selected.clone();
+    let name = app.style_dialogs.dimstyle_selected.clone();
     if let Some(style) = app.tabs[i].scene.session.document.dim_styles.get_mut(&name) {
         style.annotative = true;
         style.dimscale = 0.0;
@@ -701,7 +701,7 @@ fn annotative_dimension_follows_the_scale_after_metres_become_millimetres() {
     let (mut app, i) = app();
     let _ = app.dispatch_command("INSUNITS 4");
     app.tabs[i].scene.session.document.header.current_dimstyle_name = "Annotative".into();
-    app.dimstyle_selected = "Annotative".into();
+    app.style_dialogs.dimstyle_selected = "Annotative".into();
     let _ = app.dispatch_command("CANNOSCALE 1:50");
     let dimension = place_linear(
         &mut app,

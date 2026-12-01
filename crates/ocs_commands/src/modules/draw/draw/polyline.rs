@@ -1197,10 +1197,6 @@ impl CadCommand for PlineCommand {
         self.push_vertex(pt)
     }
 
-    fn set_live_handle(&mut self, handle: Handle) {
-        self.live_handle = Some(handle);
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         match self.sub {
             // Enter keeps the offered default width.
@@ -1419,6 +1415,16 @@ impl CadCommand for PlineCommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for PlineCommand {
+    fn set_live_handle(&mut self, handle: Handle) {
+        self.live_handle = Some(handle);
+    }
 }
 
 inventory::submit!(crate::command::CommandStart {
@@ -1493,7 +1499,7 @@ mod tests {
         }
 
         let handle = Handle::new(42);
-        command.set_live_handle(handle);
+        command.document_feedback_mut().map(|c| c.set_live_handle(handle));
         match command.on_point(DVec3::new(10.0, 5.0, 0.0)) {
             CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 handle: updated,
@@ -1532,7 +1538,7 @@ mod tests {
         for &(x, y) in points {
             cmd.on_point(DVec3::new(x, y, 0.0));
         }
-        cmd.set_live_handle(Handle::new(1));
+        cmd.document_feedback_mut().map(|c| c.set_live_handle(Handle::new(1)));
         cmd
     }
 
@@ -1783,7 +1789,7 @@ mod tests {
         cmd.on_point(DVec3::new(0.0, 0.0, 0.0));
         let res = cmd.on_point(DVec3::new(10.0, 0.0, 0.0));
         assert!(matches!(res, CmdResult::Edit(DocumentEdit::CommitLiveEntity(_))));
-        cmd.set_live_handle(Handle::new(1));
+        cmd.document_feedback_mut().map(|c| c.set_live_handle(Handle::new(1)));
         cmd.on_text_input("A");
         let wire = cmd
             .on_mouse_move(DVec3::new(10.0, 5.0, 0.0))

@@ -7,6 +7,7 @@ use iced_test::runtime::user_interface::{Cache, UserInterface};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 fn apply_focus_task(
     app: &OpenCADStudio,
@@ -147,7 +148,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         assert!(!messages
             .iter()
             .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))));
-        assert!(app.clipboard.is_empty());
+        assert!(app.copied.clipboard.is_empty());
         let task = app.update(start);
         let _ = apply_focus_task(&app, &mut renderer, &mut cache, task);
     }
@@ -166,7 +167,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         expected,
         "COPYCLIP must copy the committed selection"
     );
@@ -175,9 +176,9 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
 #[test]
 fn context_menu_select_similar_copies_via_iced_keyboard() {
     check_copy_after(
-        Some(Message::ContextMenuPick(
+        Some(Message::ContextMenu(ContextMenuMsg::Pick(
             crate::ui::popup::context_menu::MenuAction::SelectSimilar,
-        )),
+        ))),
         "",
         2,
     );
@@ -187,9 +188,9 @@ fn context_menu_select_similar_copies_via_iced_keyboard() {
 fn context_menu_invert_selection_copies_via_iced_keyboard() {
     // One of the two lines is selected; inverting leaves the other one.
     check_copy_after(
-        Some(Message::ContextMenuPick(
+        Some(Message::ContextMenu(ContextMenuMsg::Pick(
             crate::ui::popup::context_menu::MenuAction::InvertSelection,
-        )),
+        ))),
         "",
         1,
     );
@@ -265,8 +266,8 @@ fn copied_blocks_follow_cursor_when_pasted_via_iced_keyboard() {
             pending.extend(apply_focus_task(&app, &mut renderer, &mut cache, task));
         }
     }
-    assert_eq!(app.clipboard.len(), 2);
-    let base = app.clipboard_base;
+    assert_eq!(app.copied.clipboard.len(), 2);
+    let base = app.copied.clipboard_base;
     let command = app.tabs[i]
         .active_cmd
         .as_mut()
@@ -404,7 +405,7 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         1,
         "COPYCLIP must copy what the polygon selected"
     );
@@ -459,7 +460,7 @@ fn objects_gathered_by_select_copy_via_iced_keyboard() {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         2,
         "COPYCLIP must copy what SELECT gathered"
     );

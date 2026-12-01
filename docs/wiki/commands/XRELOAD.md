@@ -8,5 +8,6 @@ related: XREF, XATTACH, EXTERNALREFERENCES
 
 ## Notes
 - Relative paths are resolved from the drawing's folder. In the desktop app, save a new drawing first; otherwise you see `XREF  Save the drawing first to resolve relative XREF paths.`
+- In the web app, drop an updated reference file (including IFC) with the matching filename on the page first. `XRELOAD` reads the files supplied in the current browser session.
 - The reload can be undone.
-- To reload only some references, use `-XREF` with the **Reload** option or the External References palette.
+- In the desktop app, use `-XREF` with the **Reload** option or the External References palette to reload only some references.

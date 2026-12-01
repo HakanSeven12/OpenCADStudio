@@ -156,6 +156,7 @@ pub fn to_render_at_scale(
             strokes,
             origin: p.origin,
             color: None,
+            by_layer: false,
             fill_tris,
             // Text out of the XY plane lies in its own object coordinate plane.
             plane: crate::display::render_entity::ocs_text_plane(

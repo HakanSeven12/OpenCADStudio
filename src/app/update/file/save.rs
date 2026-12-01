@@ -19,7 +19,7 @@ impl OpenCADStudio {
         path: std::path::PathBuf,
         unit: i16,
     ) -> Task<Message> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
@@ -175,7 +175,7 @@ impl OpenCADStudio {
         block_name: String,
         path: std::path::PathBuf,
     ) -> Task<Message> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
@@ -281,7 +281,7 @@ impl OpenCADStudio {
     /// writer ran.
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn saveall_web(&mut self) -> Task<Message> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
@@ -691,7 +691,7 @@ impl OpenCADStudio {
             self.thumbnail_capture_clean = false;
             return Task::none();
         };
-        self.conversion_loss_allowed = pending.allow_conversion_loss;
+        self.save_warnings.conversion_loss_allowed = pending.allow_conversion_loss;
         self.queue_native_save(
             i,
             pending.path,
@@ -718,7 +718,7 @@ impl OpenCADStudio {
             // The tab closed while its capture was queued: the save is over
             // (no serialization follows), so release the in-flight slot.
             crate::io::fs_access::end_web_save(tab_id);
-            self.conversion_loss_allowed = false;
+            self.save_warnings.conversion_loss_allowed = false;
             return Task::none();
         };
         // A canvas showing revealed hidden members is not what the drawing
@@ -753,7 +753,7 @@ impl OpenCADStudio {
         // `on_web_save_serialized`.
         let prepared =
             crate::io::prepare_document_for_save(self.tabs[i].document_for_save(), version);
-        let allow_loss = std::mem::take(&mut self.conversion_loss_allowed);
+        let allow_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
         let ifccad_session = self.tabs[i].ifccad_session.clone();
         Task::perform(
             async move {
@@ -1077,13 +1077,13 @@ impl OpenCADStudio {
         // Every native write funnels here, including the close / quit
         // prompts' Save; a read-only session (possibly opened without the
         // DWG's round-trip data) must not rewrite any file.
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
             return Task::none();
         }
-        let allow_conversion_loss = std::mem::take(&mut self.conversion_loss_allowed);
+        let allow_conversion_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
         if !allow_conversion_loss && purpose != crate::app::SavePurpose::Autosave {
             let ext = path
                 .extension()
@@ -1138,10 +1138,10 @@ impl OpenCADStudio {
         }
         let capture_ready =
             self.thumbnail_capture_clean && self.pending.pending_native_thumbnail_save.is_none();
-        if self.active_save_jobs.contains_key(&tab_id) {
+        if self.file_jobs.active_save_jobs.contains_key(&tab_id) {
             if purpose != crate::app::SavePurpose::Autosave && self.autosave_is_running(tab_id) {
                 // The autosave writes only the recovery copy.
-                self.saves_after_autosave.insert(
+                self.file_jobs.saves_after_autosave.insert(
                     tab_id,
                     crate::app::PendingNativeThumbnailSave {
                         tab_id,
@@ -1215,7 +1215,7 @@ impl OpenCADStudio {
         if purpose != crate::app::SavePurpose::Autosave
             && i == self.active_tab
             && !self.thumbnail_capture_clean
-            && self.main_window.is_some()
+            && self.windows.main_window.is_some()
             && crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
                 .is_some()
         {
@@ -1320,9 +1320,9 @@ impl OpenCADStudio {
 
         self.save_dialog.save_job_serial = self.save_dialog.save_job_serial.wrapping_add(1);
         let job_id = self.save_dialog.save_job_serial;
-        self.active_save_jobs.insert(tab_id, job_id);
+        self.file_jobs.active_save_jobs.insert(tab_id, job_id);
         if purpose == crate::app::SavePurpose::Autosave {
-            self.autosave_jobs.insert(job_id);
+            self.file_jobs.autosave_jobs.insert(job_id);
         }
         let previous_autosave =
             (purpose != crate::app::SavePurpose::Autosave).then(|| self.autosave_target(i));
@@ -1384,7 +1384,7 @@ impl OpenCADStudio {
         } else {
             path.clone()
         };
-        let capture_window = thumbnail.and(capture_bounds).and(self.main_window);
+        let capture_window = thumbnail.and(capture_bounds).and(self.windows.main_window);
         let ifccad_session = self.tabs[i].ifccad_session.clone();
         let mut work = Some((
             snapshot,
@@ -1513,9 +1513,9 @@ impl OpenCADStudio {
     /// Whether the running save job of tab `tab_id` is an autosave.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn autosave_is_running(&self, tab_id: u64) -> bool {
-        self.active_save_jobs
+        self.file_jobs.active_save_jobs
             .get(&tab_id)
-            .is_some_and(|job| self.autosave_jobs.contains(job))
+            .is_some_and(|job| self.file_jobs.autosave_jobs.contains(job))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1524,7 +1524,7 @@ impl OpenCADStudio {
         outcome: crate::app::SaveOutcome,
     ) -> Task<Message> {
         let tab_id = outcome.tab_id;
-        let autosave = self.autosave_jobs.remove(&outcome.job_id);
+        let autosave = self.file_jobs.autosave_jobs.remove(&outcome.job_id);
         let task = self.apply_save_outcome(outcome);
         if !autosave {
             return task;
@@ -1535,13 +1535,13 @@ impl OpenCADStudio {
     /// Starts the save that waited for the autosave of tab `tab_id`.
     #[cfg(not(target_arch = "wasm32"))]
     fn start_save_after_autosave(&mut self, tab_id: u64) -> Task<Message> {
-        let Some(save) = self.saves_after_autosave.remove(&tab_id) else {
+        let Some(save) = self.file_jobs.saves_after_autosave.remove(&tab_id) else {
             return Task::none();
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
             return Task::none();
         };
-        self.conversion_loss_allowed = save.allow_conversion_loss;
+        self.save_warnings.conversion_loss_allowed = save.allow_conversion_loss;
         self.queue_native_save(
             i,
             save.path,
@@ -1555,9 +1555,9 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn apply_save_outcome(&mut self, mut outcome: crate::app::SaveOutcome) -> Task<Message> {
-        let latest = self.active_save_jobs.get(&outcome.tab_id).copied() == Some(outcome.job_id);
+        let latest = self.file_jobs.active_save_jobs.get(&outcome.tab_id).copied() == Some(outcome.job_id);
         if latest {
-            self.active_save_jobs.remove(&outcome.tab_id);
+            self.file_jobs.active_save_jobs.remove(&outcome.tab_id);
         }
         let destination_lease = self.pending.pending_save_leases.remove(&outcome.tab_id);
 
@@ -1931,7 +1931,7 @@ impl OpenCADStudio {
         if self.refuse_block_test_save(self.active_tab) {
             return Task::none();
         }
-        if self.read_only {
+        if self.lifecycle.read_only {
             #[cfg(target_arch = "wasm32")]
             if crate::io::host_bridge::is_embed_mode() {
                 crate::io::host_bridge::emit_error(
@@ -2030,7 +2030,7 @@ impl OpenCADStudio {
             // the configured default is for new drawings (#2215).
             format
         } else {
-            self.default_save_format.clone()
+            self.prefs.default_save_format.clone()
         };
         let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         self.save_dialog.save_dialog_filename = self.tabs[tab_idx]
@@ -2047,7 +2047,7 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| "drawing".to_string());
             self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
-        self.aec_drop_acknowledged = false;
+        self.save_warnings.aec_drop_acknowledged = false;
         self.on_save_dialog_confirm()
     }
 
@@ -2067,7 +2067,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_save_dialog_confirm(&mut self) -> Task<Message> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
@@ -2085,7 +2085,7 @@ impl OpenCADStudio {
         // (AEC / application) objects kept only as verbatim
         // source-version bytes — let the user keep them by saving in the
         // source version, or proceed and drop them.
-        if !self.aec_drop_acknowledged && ocs_save::external_format(ext).is_none() {
+        if !self.save_warnings.aec_drop_acknowledged && ocs_save::external_format(ext).is_none() {
             let is_dxf = ext.eq_ignore_ascii_case("dxf");
             let n = crate::io::dropped_on_save_count(
                 &self.tabs[self.active_tab].scene.session.document,
@@ -2093,7 +2093,7 @@ impl OpenCADStudio {
                 is_dxf,
             );
             if n > 0 {
-                self.aec_drop_count = n;
+                self.save_warnings.aec_drop_count = n;
                 self.active_modal = Some(crate::app::ModalKind::AecDropWarning);
                 return Task::none();
             }
@@ -2142,7 +2142,7 @@ impl OpenCADStudio {
             // closes loses the key window and dismisses itself (#3055);
             // attach it to the main window as a sheet instead.
             #[cfg(target_os = "macos")]
-            if let Some(window_id) = self.main_window {
+            if let Some(window_id) = self.windows.main_window {
                 let title = crate::t!("Save Drawing As").to_string();
                 let filter_label = filter_label.to_string();
                 let filter_ext = filter_ext.to_string();
@@ -2265,7 +2265,7 @@ impl OpenCADStudio {
         ext: String,
         version: document::DxfVersion,
     ) -> Task<Message> {
-        if !self.conversion_loss_allowed {
+        if !self.save_warnings.conversion_loss_allowed {
             let tab = self.tabs.iter().position(|tab| tab.id == tab_id);
             if let Some(losses) =
                 tab.and_then(|i| self.conversion_losses_to_confirm(i, &ext, version))
@@ -2479,9 +2479,9 @@ impl OpenCADStudio {
         losses: Vec<String>,
         pending: crate::app::PendingConversionSave,
     ) -> Task<Message> {
-        self.conversion_losses = losses;
+        self.save_warnings.conversion_losses = losses;
         let ifccad = pending.format_name() == "IFCCAD"
-            && (cfg!(target_arch = "wasm32") || self.main_window.is_some());
+            && (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some());
         self.pending.pending_conversion_save = Some(pending);
         self.active_modal = Some(if ifccad {
             crate::app::ModalKind::IfccadAlphaWarning
@@ -2495,16 +2495,16 @@ impl OpenCADStudio {
     /// allowed to lose what the warning listed.
     pub(in crate::app) fn on_conversion_loss_proceed(&mut self) -> Task<Message> {
         self.active_modal = None;
-        self.conversion_losses.clear();
+        self.save_warnings.conversion_losses.clear();
         let Some(pending) = self.pending.pending_conversion_save.take() else {
             return Task::none();
         };
-        self.conversion_loss_allowed = true;
+        self.save_warnings.conversion_loss_allowed = true;
         self.resume_format_save(pending)
     }
 
     pub(in crate::app) fn needs_ifccad_alpha_consent(&self, i: usize, ext: &str) -> bool {
-        (cfg!(target_arch = "wasm32") || self.main_window.is_some())
+        (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some())
             && (ext.eq_ignore_ascii_case("ifccad") || ext.eq_ignore_ascii_case("ifcx"))
             && !self.tabs[i].ifccad_alpha_acknowledged
     }
@@ -2519,7 +2519,7 @@ impl OpenCADStudio {
         let Some(pending) = pending else {
             return Task::none();
         };
-        self.conversion_losses.clear();
+        self.save_warnings.conversion_losses.clear();
         let tab_id = match &pending {
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::PendingConversionSave::Native(save) => save.tab_id,
@@ -2528,18 +2528,18 @@ impl OpenCADStudio {
             | crate::app::PendingConversionSave::WebSaveAll { tab_id } => *tab_id,
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-            self.conversion_loss_allowed = false;
+            self.save_warnings.conversion_loss_allowed = false;
             return Task::none();
         };
         self.tabs[i].ifccad_alpha_acknowledged = true;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let crate::app::PendingConversionSave::Native(save) = &pending;
-            self.conversion_loss_allowed = accepted_losses || save.allow_conversion_loss;
+            self.save_warnings.conversion_loss_allowed = accepted_losses || save.allow_conversion_loss;
         }
         #[cfg(target_arch = "wasm32")]
         if accepted_losses {
-            self.conversion_loss_allowed = true;
+            self.save_warnings.conversion_loss_allowed = true;
         }
         self.resume_format_save(pending)
     }
@@ -2551,7 +2551,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::PendingConversionSave::Native(save) => {
                 let Some(i) = self.tabs.iter().position(|tab| tab.id == save.tab_id) else {
-                    self.conversion_loss_allowed = false;
+                    self.save_warnings.conversion_loss_allowed = false;
                     return Task::none();
                 };
                 self.queue_native_save(
@@ -2577,7 +2577,7 @@ impl OpenCADStudio {
     /// AEC-drop warning → "Save anyway": accept the loss and proceed with the
     /// format the user already chose.
     pub(in crate::app) fn on_aec_drop_proceed(&mut self) -> Task<Message> {
-        self.aec_drop_acknowledged = true;
+        self.save_warnings.aec_drop_acknowledged = true;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         self.on_save_dialog_confirm()
     }
@@ -2600,7 +2600,7 @@ impl OpenCADStudio {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.save_dialog.save_dialog_filename.clone());
         self.save_dialog.save_dialog_filename = stem;
-        self.aec_drop_acknowledged = true;
+        self.save_warnings.aec_drop_acknowledged = true;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         self.on_save_dialog_confirm()
     }

@@ -7,6 +7,8 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 fn viewport_tooltip<'a>(
     control: impl Into<Element<'a, Message>>,
@@ -284,8 +286,8 @@ pub(super) fn viewport_controls<'a>(
         choices = choices.push(
             mouse_area(option)
                 .interaction(iced::mouse::Interaction::Pointer)
-                .on_enter(Message::PreviewRenderMode(choice.0))
-                .on_press(Message::SetRenderMode(choice.0)),
+                .on_enter(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(choice.0)))
+                .on_press(Message::RenderMenu(RenderMenuMsg::SetRenderMode(choice.0))),
         );
     }
     let popup = container(choices)
@@ -303,13 +305,13 @@ pub(super) fn viewport_controls<'a>(
         });
     // Leaving the list drops the hover preview: the drawing shows its own
     // style again while the menu stays open (#3135).
-    let popup = mouse_area(popup).on_exit(Message::PreviewRenderMode(render_mode));
+    let popup = mouse_area(popup).on_exit(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(render_mode)));
     let picker: Element<'a, Message> =
         iced_aw::DropDown::new(picker_head, popup, render_mode_menu_open)
             .width(Length::Fixed(dropdown_w))
             .alignment(iced_aw::drop_down::Alignment::Bottom)
             .offset(VP_MENU_OFFSET)
-            .on_dismiss(Message::DismissRenderModeMenu)
+            .on_dismiss(Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu))
             .into();
 
     // No separators: the gap alone parts the items.
@@ -337,14 +339,14 @@ pub(super) fn viewport_controls<'a>(
             .push(icon_btn(
                 crate::ui::icons::SPLIT_V,
                 false,
-                Message::SplitModelViewport(false),
+                Message::Space(SpaceMsg::SplitModelViewport(false)),
                 crate::tr!("viewport", "split-vertical"),
                 "VPORTS 2V",
             ))
             .push(icon_btn(
                 crate::ui::icons::SPLIT_H,
                 false,
-                Message::SplitModelViewport(true),
+                Message::Space(SpaceMsg::SplitModelViewport(true)),
                 crate::tr!("viewport", "split-horizontal"),
                 "VPORTS 2H",
             ));
@@ -375,7 +377,7 @@ pub(super) fn viewport_controls<'a>(
             );
             bar = bar.push(outline).push(drag).push(danger_btn(
                 crate::ui::icons::CLOSE,
-                Message::CloseModelViewport,
+                Message::Space(SpaceMsg::CloseModelViewport),
                 crate::tr!("viewport", "close"),
                 "VPORTS SINGLE",
             ));

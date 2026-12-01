@@ -640,7 +640,7 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::Properties => tab.properties.view(width, chrome),
             crate::ui::dock::PanelId::GraphicAttributes => {
                 crate::ui::window::graphic_attributes::view(
-                    &self.graphic_attributes,
+                    &self.palettes.graphic_attributes,
                     &tab.scene,
                     &tab.properties,
                     width,
@@ -649,14 +649,14 @@ impl OpenCADStudio {
                         .location(id)
                         .map_or(crate::app::config::DockSide::Right, |(side, _)| side),
                     matches!(
-                        self.color_picker.as_ref().map(|picker| &picker.target),
+                        self.colors.color_picker.as_ref().map(|picker| &picker.target),
                         Some(crate::app::ColorPickTarget::Gradient(_))
                     ),
                 )
             }
             crate::ui::dock::PanelId::AuthoringPalettes => {
                 crate::ui::window::authoring_palettes::view(
-                    self.authoring_palette_tab,
+                    self.palettes.authoring_palette_tab,
                     width,
                     chrome,
                     self.visibility_placement_error(),
@@ -723,13 +723,13 @@ impl OpenCADStudio {
                 tab.graph.panel(width, chrome, self.prefs.node_graph_links)
             }
             crate::ui::dock::PanelId::BricscadVisibility => crate::ui::window::bricscad_visibility::view(
-                &self.bricscad_visibility,
+                &self.palettes.bricscad_visibility,
                 self.bricscad_visibility_model(tab),
                 width,
                 chrome,
             ),
             crate::ui::dock::PanelId::Count => crate::ui::window::count_palette::view(
-                &self.count_palette,
+                &self.palettes.count_palette,
                 tab.count.as_ref(),
                 &tab.scene.session.document,
                 tab.id,
@@ -738,26 +738,26 @@ impl OpenCADStudio {
                 chrome,
             ),
             crate::ui::dock::PanelId::GeometryCleanup => crate::ui::window::geometry_cleanup::view(
-                &self.geometry_cleanup,
+                &self.palettes.geometry_cleanup,
                 tab.id,
                 width,
                 chrome,
             ),
             crate::ui::dock::PanelId::NamedSelections => {
-                crate::ui::window::named_selections::view(&self.named_selections, width, chrome)
+                crate::ui::window::named_selections::view(&self.palettes.named_selections, width, chrome)
             }
             crate::ui::dock::PanelId::PointCloudManager => crate::ui::window::pc_manager::view(
-                &self.pc_manager,
+                &self.palettes.pc_manager,
                 &tab.scene.session.document,
                 &tab.scene.selected_handles_in_order(),
                 width,
                 chrome,
             ),
             crate::ui::dock::PanelId::SheetSetManager => {
-                crate::ui::window::sheet_set::view(&self.sheet_set, width, chrome)
+                crate::ui::window::sheet_set::view(&self.sheet_sets.sheet_set, width, chrome)
             }
             crate::ui::dock::PanelId::Files => {
-                crate::ui::window::files_palette::view(&self.files_palette, width, chrome)
+                crate::ui::window::files_palette::view(&self.palettes.files_palette, width, chrome)
             }
             crate::ui::dock::PanelId::Layers => {
                 let active_vp = tab
@@ -775,6 +775,13 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::Laywalk => self.layer_walk_view(tab, width, chrome),
             crate::ui::dock::PanelId::QuickCalc => self.quick_calc_view(tab, width, chrome),
             crate::ui::dock::PanelId::Assistant => self.assistant_view(width, chrome),
+            crate::ui::dock::PanelId::CreatePoints => {
+                let groups: Vec<(String, usize)> = crate::app::commands::point_tools::point_groups(&tab.scene.session.document)
+                    .into_iter()
+                    .map(|g| (g.0, g.2.len()))
+                    .collect();
+                crate::ui::points_menu::view(&self.palettes.points_menu, &groups, width, chrome)
+            }
             crate::ui::dock::PanelId::CommandHistory => {
                 self.command_line
                     .history_panel(&self.history_content, width, chrome)
@@ -790,7 +797,7 @@ impl OpenCADStudio {
                         // by side (finding F1): the widget view wins the
                         // body when present, then the scene canvas, then
                         // the exact legacy tree.
-                        let widget_ui = self.panel_widget_ui.get(panel_id);
+                        let widget_ui = self.plugin_ui.panel_widget_ui.get(panel_id);
                         if let (Some(owner), Some(table)) = (
                             state.owner_plugin_id.as_deref(),
                             state
@@ -798,7 +805,7 @@ impl OpenCADStudio {
                                 .as_deref()
                                 .and_then(|owner| self.panel_surfaces.table(owner, panel_id)),
                         ) {
-                            let table_ui = self.panel_table_ui.get(panel_id);
+                            let table_ui = self.plugin_ui.panel_table_ui.get(panel_id);
                             crate::ui::window::plugin_tables::table_view(
                                 owner, panel_id, table, table_ui,
                             )

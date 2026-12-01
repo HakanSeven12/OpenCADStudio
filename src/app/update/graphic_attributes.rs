@@ -226,11 +226,11 @@ impl OpenCADStudio {
                 | M::LineLinetypeScaleInput(_)
                 | M::Gradient(_)
         ) {
-            self.graphic_attributes.open_menu = None;
+            self.palettes.graphic_attributes.open_menu = None;
         }
         match message {
             M::ToggleMenu(menu) => {
-                let state = &mut self.graphic_attributes;
+                let state = &mut self.palettes.graphic_attributes;
                 state.open_menu = (state.open_menu != Some(menu)).then_some(menu);
                 Task::none()
             }
@@ -239,7 +239,7 @@ impl OpenCADStudio {
             M::SetAllByBlock => self.on_graphic_attributes_set_all(false),
             M::RemoveReferences => self.on_graphic_attributes_remove_references(),
             M::ToggleFillOnCurrentLayer => {
-                self.graphic_attributes.fill_on_current_layer ^= true;
+                self.palettes.graphic_attributes.fill_on_current_layer ^= true;
                 self.save_config();
                 Task::none()
             }
@@ -259,11 +259,11 @@ impl OpenCADStudio {
             M::LineLineweight(lineweight) => self.on_line_lineweight(lineweight),
             M::LineLinetypeScale(scale) => self.on_line_linetype_scale(scale),
             M::LineLinetypeScaleInput(value) => {
-                self.graphic_attributes.linetype_scale_input = Some(value);
+                self.palettes.graphic_attributes.linetype_scale_input = Some(value);
                 Task::none()
             }
             M::LineLinetypeScaleSubmit => {
-                match self.graphic_attributes.linetype_scale_input.take() {
+                match self.palettes.graphic_attributes.linetype_scale_input.take() {
                     Some(typed) => {
                         let value = crate::app::expr_eval::eval_number(&typed.replace(',', "."));
                         value.map_or_else(Task::none, |scale| self.on_line_linetype_scale(scale))
@@ -276,18 +276,18 @@ impl OpenCADStudio {
             M::FillTransparency(transparency) => self.on_fill_transparency(transparency),
             M::HatchEditorOpen => self.open_hatch_editor(),
             M::HatchEditorClose => {
-                self.graphic_attributes.hatch_editor = None;
+                self.palettes.graphic_attributes.hatch_editor = None;
                 Task::none()
             }
             M::HatchPatternSearch(search) => {
-                if let Some(editor) = &mut self.graphic_attributes.hatch_editor {
+                if let Some(editor) = &mut self.palettes.graphic_attributes.hatch_editor {
                     editor.search = search;
                     editor.focus = 0;
                 }
                 Task::none()
             }
             M::HatchPatternFocus(index) => {
-                if let Some(editor) = &mut self.graphic_attributes.hatch_editor {
+                if let Some(editor) = &mut self.palettes.graphic_attributes.hatch_editor {
                     if index < crate::ui::properties::filtered_hatch_patterns(&editor.search).len()
                     {
                         editor.focus = index;
@@ -298,7 +298,7 @@ impl OpenCADStudio {
             M::HatchPattern(name) => self.apply_graphic_hatch_pattern(name),
             M::HatchPatternConfirm => {
                 let name = self
-                    .graphic_attributes
+                    .palettes.graphic_attributes
                     .hatch_editor
                     .as_ref()
                     .and_then(|editor| {
@@ -317,7 +317,7 @@ impl OpenCADStudio {
 
     /// Prompt answers belong to the fill question only while no command runs.
     pub(super) fn awaiting_fill_close_answer(&self) -> bool {
-        self.graphic_attributes.pending_fill_close.is_some()
+        self.palettes.graphic_attributes.pending_fill_close.is_some()
             && self.tabs[self.active_tab].active_cmd.is_none()
     }
 
@@ -586,7 +586,7 @@ impl OpenCADStudio {
     }
 
     fn open_hatch_editor(&mut self) -> Task<Message> {
-        self.graphic_attributes.gradient_editor = None;
+        self.palettes.graphic_attributes.gradient_editor = None;
         let i = self.active_tab;
         let document = &self.tabs[i].scene.session.document;
         let selected = self.tabs[i].scene.selected_handles_in_order();
@@ -603,7 +603,7 @@ impl OpenCADStudio {
                     .position(|entry| entry.name.eq_ignore_ascii_case(current))
             })
             .unwrap_or(0);
-        self.graphic_attributes.hatch_editor = Some(HatchEditorState {
+        self.palettes.graphic_attributes.hatch_editor = Some(HatchEditorState {
             handles: selected,
             search: String::new(),
             focus,
@@ -612,7 +612,7 @@ impl OpenCADStudio {
     }
 
     fn apply_graphic_hatch_pattern(&mut self, name: String) -> Task<Message> {
-        self.graphic_attributes.hatch_editor = None;
+        self.palettes.graphic_attributes.hatch_editor = None;
         let i = self.active_tab;
         let handles = self.graphic_handles(i, Part::Fill);
         self.apply_hatch_pattern(i, &handles, name)
@@ -621,13 +621,13 @@ impl OpenCADStudio {
     fn on_gradient_editor(&mut self, message: GradientMsg) -> Task<Message> {
         match message {
             GradientMsg::Open => {
-                self.graphic_attributes.hatch_editor = None;
+                self.palettes.graphic_attributes.hatch_editor = None;
                 self.open_gradient_editor();
             }
-            GradientMsg::Cancel => self.graphic_attributes.gradient_editor = None,
+            GradientMsg::Cancel => self.palettes.graphic_attributes.gradient_editor = None,
             GradientMsg::Apply => return self.apply_gradient_editor(),
             message => {
-                if let Some(editor) = &mut self.graphic_attributes.gradient_editor {
+                if let Some(editor) = &mut self.palettes.graphic_attributes.gradient_editor {
                     editor.update(message);
                 }
             }
@@ -646,13 +646,13 @@ impl OpenCADStudio {
                 _ => None,
             });
         if let Some(hatch) = gradient {
-            self.graphic_attributes.gradient_editor =
+            self.palettes.graphic_attributes.gradient_editor =
                 Some(GradientEditorState::from_hatch(selected, hatch));
         }
     }
 
     pub(super) fn apply_gradient_editor(&mut self) -> Task<Message> {
-        let Some(state) = self.graphic_attributes.gradient_editor.take() else {
+        let Some(state) = self.palettes.graphic_attributes.gradient_editor.take() else {
             return Task::none();
         };
         let i = self.active_tab;
@@ -673,7 +673,7 @@ impl OpenCADStudio {
         {
             self.command_line
                 .push_error(crate::t!("Gradient Fill: the fill is on a locked layer.").as_ref());
-            self.graphic_attributes.gradient_editor = Some(state);
+            self.palettes.graphic_attributes.gradient_editor = Some(state);
             return Task::none();
         }
         let angle = state.angle_radians();
@@ -721,8 +721,8 @@ impl OpenCADStudio {
     /// Give every selected object the chosen fill. Open polylines first ask
     /// whether they should be closed.
     pub(super) fn on_graphic_attribute(&mut self, value: GraphicAttribute) -> Task<Message> {
-        self.graphic_attributes.close_popups();
-        self.graphic_attributes.pending_fill_close = None;
+        self.palettes.graphic_attributes.close_popups();
+        self.palettes.graphic_attributes.pending_fill_close = None;
         if value == GraphicAttribute::Varies {
             return Task::none();
         }
@@ -747,7 +747,7 @@ impl OpenCADStudio {
                 })
                 .collect();
             if !open_boundaries.is_empty() {
-                self.graphic_attributes.pending_fill_close = Some(PendingFillClose {
+                self.palettes.graphic_attributes.pending_fill_close = Some(PendingFillClose {
                     fill: value,
                     open_boundaries,
                     selection: selected,
@@ -759,7 +759,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_graphic_fill_close_response(&mut self, close: bool) -> Task<Message> {
-        let Some(pending) = self.graphic_attributes.pending_fill_close.take() else {
+        let Some(pending) = self.palettes.graphic_attributes.pending_fill_close.take() else {
             return Task::none();
         };
         let i = self.active_tab;
@@ -903,7 +903,7 @@ impl OpenCADStudio {
                 .with_origin(origin)
                 .with_pattern(name.clone(), pattern.clone());
                 if let crate::command::CmdResult::Edit(DocumentEdit::CommitHatch(hatch)) = command.finish_selected() {
-                    let layer = if self.graphic_attributes.fill_on_current_layer {
+                    let layer = if self.palettes.graphic_attributes.fill_on_current_layer {
                         self.tabs[i].active_layer.clone()
                     } else {
                         entity.common().layer.clone()
@@ -1188,7 +1188,7 @@ mod tests {
 
         app.open_gradient_editor();
         let editor = app
-            .graphic_attributes
+            .palettes.graphic_attributes
             .gradient_editor
             .as_mut()
             .expect("gradient editor");
@@ -1215,11 +1215,11 @@ mod tests {
         let mut app = fresh();
         filled_square(&mut app, GraphicAttribute::Gradient);
         app.open_gradient_editor();
-        assert!(app.graphic_attributes.gradient_editor.is_some());
+        assert!(app.palettes.graphic_attributes.gradient_editor.is_some());
 
         app.tabs[app.active_tab].scene.session.deselect_all();
         let _ = app.update(ga(GraphicAttributesMsg::CloseMenu));
-        assert!(app.graphic_attributes.gradient_editor.is_none());
+        assert!(app.palettes.graphic_attributes.gradient_editor.is_none());
     }
 
     #[test]
@@ -1285,15 +1285,15 @@ mod tests {
         let mut app = fresh();
         filled_square(&mut app, GraphicAttribute::Gradient);
         app.open_gradient_editor();
-        assert!(app.graphic_attributes.gradient_editor.is_some());
+        assert!(app.palettes.graphic_attributes.gradient_editor.is_some());
         let _ = app.on_graphic_attribute(GraphicAttribute::Hatch);
-        assert!(app.graphic_attributes.gradient_editor.is_none());
+        assert!(app.palettes.graphic_attributes.gradient_editor.is_none());
 
         let _ = app.update(ga(GraphicAttributesMsg::HatchEditorOpen));
-        assert!(app.graphic_attributes.hatch_editor.is_some());
+        assert!(app.palettes.graphic_attributes.hatch_editor.is_some());
         let _ = app.on_graphic_attribute(GraphicAttribute::Gradient);
-        assert!(app.graphic_attributes.hatch_editor.is_none());
-        assert!(app.graphic_attributes.gradient_editor.is_none());
+        assert!(app.palettes.graphic_attributes.hatch_editor.is_none());
+        assert!(app.palettes.graphic_attributes.gradient_editor.is_none());
     }
 
     #[test]
@@ -1321,7 +1321,7 @@ mod tests {
         app.tabs[i].scene.select_entity(boundary, false);
 
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
-        assert!(app.graphic_attributes.pending_fill_close.is_some());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_some());
         assert!(!app.tabs[i]
             .scene
             .session.document
@@ -1329,7 +1329,7 @@ mod tests {
             .any(|entity| { matches!(entity, EntityType::Hatch(_)) }));
 
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::OptionPick("Y".to_string())));
-        assert!(app.graphic_attributes.pending_fill_close.is_none());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_none());
         assert!(matches!(
             app.tabs[i].scene.session.document.get_entity(boundary),
             Some(EntityType::LwPolyline(polyline)) if polyline.is_closed
@@ -1515,7 +1515,7 @@ mod tests {
         let boundary = open_square(&mut app);
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
         type_and_enter(&mut app, "y");
-        assert!(app.graphic_attributes.pending_fill_close.is_none());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_none());
         assert!(is_closed(&app, boundary) && has_hatch(&app));
 
         // No leaves the object open and unfilled.
@@ -1523,7 +1523,7 @@ mod tests {
         let boundary = open_square(&mut app);
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
         type_and_enter(&mut app, "No");
-        assert!(app.graphic_attributes.pending_fill_close.is_none());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_none());
         assert!(!is_closed(&app, boundary) && !has_hatch(&app));
 
         // Anything else keeps asking; a bare Enter takes the default Yes.
@@ -1531,7 +1531,7 @@ mod tests {
         let boundary = open_square(&mut app);
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
         type_and_enter(&mut app, "maybe");
-        assert!(app.graphic_attributes.pending_fill_close.is_some());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_some());
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         assert!(is_closed(&app, boundary) && has_hatch(&app));
@@ -1541,7 +1541,7 @@ mod tests {
         let boundary = open_square(&mut app);
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
-        assert!(app.graphic_attributes.pending_fill_close.is_none());
+        assert!(app.palettes.graphic_attributes.pending_fill_close.is_none());
         assert!(!is_closed(&app, boundary) && !has_hatch(&app));
     }
 
@@ -1671,12 +1671,12 @@ mod tests {
         let i = app.active_tab;
         let boundary = closed_square_on(&mut app, "0");
         let selected = vec![boundary];
-        let (fills, kind) = app.graphic_attributes.fills(&app.tabs[i].scene, &selected);
+        let (fills, kind) = app.palettes.graphic_attributes.fills(&app.tabs[i].scene, &selected);
         assert!(fills.is_empty());
         assert_eq!(kind, GraphicAttribute::None);
 
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
-        let (fills, kind) = app.graphic_attributes.fills(&app.tabs[i].scene, &selected);
+        let (fills, kind) = app.palettes.graphic_attributes.fills(&app.tabs[i].scene, &selected);
         assert_eq!(fills.len(), 1);
         assert_eq!(kind, GraphicAttribute::Solid);
     }
@@ -1753,7 +1753,7 @@ mod tests {
         assert_eq!(common(&app, line).linetype_scale, 1.0);
         let _ = app.update(ga(GraphicAttributesMsg::LineLinetypeScaleSubmit));
         assert_eq!(common(&app, line).linetype_scale, 0.35);
-        assert!(app.graphic_attributes.linetype_scale_input.is_none());
+        assert!(app.palettes.graphic_attributes.linetype_scale_input.is_none());
 
         // Invalid or non-positive input is dropped.
         for typed in ["abc", "0", "-2"] {
@@ -1770,12 +1770,12 @@ mod tests {
         let mut app = fresh();
         let field = iced::widget::Id::new(palette::LINETYPE_SCALE_FIELD);
         let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(field.clone()))));
-        assert!(app.graphic_attributes.linetype_scale_focused);
+        assert!(app.palettes.graphic_attributes.linetype_scale_focused);
 
         // Focus elsewhere drops unsubmitted text.
-        app.graphic_attributes.linetype_scale_input = Some("3".into());
+        app.palettes.graphic_attributes.linetype_scale_input = Some("3".into());
         let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
-        assert!(!app.graphic_attributes.linetype_scale_focused);
-        assert!(app.graphic_attributes.linetype_scale_input.is_none());
+        assert!(!app.palettes.graphic_attributes.linetype_scale_focused);
+        assert!(app.palettes.graphic_attributes.linetype_scale_input.is_none());
     }
 }

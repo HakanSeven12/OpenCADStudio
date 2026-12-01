@@ -590,7 +590,11 @@ impl Scene {
 
     pub fn creation_annotation_scale_handle(&mut self) -> Option<Handle> {
         if self.session.current_layout == "Model" {
-            return self.current_annotation_scale_handle();
+            // An annotative object needs a scale: with no CANNOSCALE it would
+            // have none and stay hidden.
+            return self
+                .current_annotation_scale_handle()
+                .or_else(|| self.scale_handle_ensuring("1:1"));
         }
         if let Some(viewport) = self.session.active_viewport {
             if let Some(scale) = self.viewport_scale_handle(viewport) {

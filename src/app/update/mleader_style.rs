@@ -132,7 +132,7 @@ pub(crate) fn user_blocks(doc: &document::Document) -> Vec<String> {
 impl OpenCADStudio {
     /// Mutable access to the currently selected multileader style.
     pub(in crate::app) fn mleaderstyle_mut(&mut self, tab: usize) -> Option<&mut MultiLeaderStyle> {
-        let name = self.mleaderstyle_selected.clone();
+        let name = self.style_dialogs.mleaderstyle_selected.clone();
         self.tabs[tab]
             .scene
             .session.document
@@ -145,7 +145,7 @@ impl OpenCADStudio {
     }
 
     fn mleaderstyle_ref(&self, tab: usize) -> Option<&MultiLeaderStyle> {
-        let name = &self.mleaderstyle_selected;
+        let name = &self.style_dialogs.mleaderstyle_selected;
         self.tabs[tab]
             .scene
             .session.document
@@ -199,13 +199,13 @@ impl OpenCADStudio {
                 _ => None,
             })
             .collect();
-        self.mleaderstyle_selected = names
+        self.style_dialogs.mleaderstyle_selected = names
             .iter()
             .find(|n| n.eq_ignore_ascii_case(&cur))
             .or_else(|| names.iter().min_by_key(|n| n.to_lowercase()))
             .cloned()
             .unwrap_or_else(|| "Standard".to_string());
-        self.mls = Default::default();
+        self.style_dialogs.mls = Default::default();
         self.mleader_style_dialog.mls_color_open = None;
         self.load_mleaderstyle_bufs(i);
         self.active_modal = Some(ModalKind::MLeaderStyle);
@@ -217,7 +217,7 @@ impl OpenCADStudio {
 
     fn mleader_style_set_current(&mut self) {
         let i = self.active_tab;
-        let name = self.mleaderstyle_selected.clone();
+        let name = self.style_dialogs.mleaderstyle_selected.clone();
         if self.mleaderstyle_ref(i).is_none() {
             return;
         }
@@ -332,7 +332,7 @@ impl OpenCADStudio {
         if value == OTHER {
             let doc = &self.tabs[i].scene.session.document;
             let style = self.mleaderstyle_ref(i);
-            self.mls.pick = Some(match field {
+            self.style_dialogs.mls.pick = Some(match field {
                 "line_type_handle" => Pick::Linetype(
                     style
                         .and_then(|s| s.line_type_handle)
@@ -378,7 +378,7 @@ impl OpenCADStudio {
     /// it: a word, or a negative size.
     fn mleader_style_stage_bufs(&mut self) -> Result<(), &'static str> {
         let i = self.active_tab;
-        let Some(m) = self.mls.modify.clone() else {
+        let Some(m) = self.style_dialogs.mls.modify.clone() else {
             return Ok(());
         };
         let annotative = self.mleaderstyle_ref(i).is_some_and(|s| s.is_annotative);
@@ -449,10 +449,10 @@ impl OpenCADStudio {
     /// Modify's Cancel: the style as it was when Modify opened, or a style
     /// New made taken out again.
     fn mleader_style_cancel_modify(&mut self) {
-        let Some(m) = self.mls.modify.take() else {
+        let Some(m) = self.style_dialogs.mls.modify.take() else {
             return;
         };
-        self.mls.pick = None;
+        self.style_dialogs.mls.pick = None;
         self.mleader_style_dialog.mls_color_open = None;
         let i = self.active_tab;
         let doc = &mut self.tabs[i].scene.session.document;
@@ -462,7 +462,7 @@ impl OpenCADStudio {
             }
             None => {
                 crate::app::style_ops::remove_object(doc, m.handle);
-                self.mleaderstyle_selected = m.previous_selected;
+                self.style_dialogs.mleaderstyle_selected = m.previous_selected;
             }
         }
         self.after_style_change(StyleKind::MLeader);
@@ -472,15 +472,15 @@ impl OpenCADStudio {
     /// The ✕ of the window closes its topmost face first; `false` when only
     /// the manager is open.
     pub(super) fn mleader_style_close_face(&mut self) -> bool {
-        if self.mls.reload_ask.take().is_some() {
-            self.mls.load = None;
+        if self.style_dialogs.mls.reload_ask.take().is_some() {
+            self.style_dialogs.mls.load = None;
             return true;
         }
-        if self.mls.notice.take().is_some()
-            || self.mls.delete_ask.take().is_some()
-            || self.mls.load.take().is_some()
-            || self.mls.pick.take().is_some()
-            || self.mls.create.take().is_some()
+        if self.style_dialogs.mls.notice.take().is_some()
+            || self.style_dialogs.mls.delete_ask.take().is_some()
+            || self.style_dialogs.mls.load.take().is_some()
+            || self.style_dialogs.mls.pick.take().is_some()
+            || self.style_dialogs.mls.create.take().is_some()
         {
             return true;
         }
@@ -491,7 +491,7 @@ impl OpenCADStudio {
     /// changes become one undo step.
     pub(super) fn mleader_style_close(&mut self) {
         self.mleader_style_cancel_modify();
-        self.mls = Default::default();
+        self.style_dialogs.mls = Default::default();
         self.mleader_style_dialog.mls_color_open = None;
         self.after_style_change(StyleKind::MLeader);
         self.style_stage_commit();
@@ -511,7 +511,7 @@ impl OpenCADStudio {
         if let Some(value) = EDITOR_TEXT.with(|value| *value).lock().ok().and_then(|mut t| t.take()) {
             self.mleader_style_dialog.mls_default_text = value;
         }
-        if self.mls.modify.is_some() {
+        if self.style_dialogs.mls.modify.is_some() {
             self.active_modal = Some(ModalKind::MLeaderStyle);
         }
         Task::none()
@@ -524,27 +524,27 @@ impl OpenCADStudio {
     /// The settings under the preview always belong to the selected style:
     /// a face on another style is dropped and the selected one's opened.
     pub(super) fn mls_sync_modify(&mut self) {
-        if self.mls.create.is_some() {
+        if self.style_dialogs.mls.create.is_some() {
             return;
         }
         let i = self.active_tab;
         let selected = self.mleaderstyle_ref(i).map(|s| s.handle);
-        if let Some(m) = self.mls.modify.as_ref() {
+        if let Some(m) = self.style_dialogs.mls.modify.as_ref() {
             if Some(m.handle) == selected {
                 return;
             }
-            self.mls.modify = None;
+            self.style_dialogs.mls.modify = None;
         }
-        let tab = self.mls.last_tab;
+        let tab = self.style_dialogs.mls.last_tab;
         let _ = self.on_mleader_style_dlg_inner(MlsMsg::Modify);
-        if let Some(m) = self.mls.modify.as_mut() {
+        if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
             m.tab = tab;
         }
     }
 
     /// Any change to the selected style's settings gives Apply work.
     pub(super) fn mls_mark_dirty(&mut self) {
-        if let Some(m) = self.mls.modify.as_mut() {
+        if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
             m.dirty = true;
         }
     }
@@ -553,16 +553,16 @@ impl OpenCADStudio {
     /// when a value is refused and the selection must stay.
     fn mls_apply_before_leaving(&mut self) -> Option<Task<Message>> {
         let pending = self
-            .mls
+            .style_dialogs.mls
             .modify
             .as_ref()
             .is_some_and(|m| m.dirty || m.backup.is_none());
         if !pending {
-            self.mls.modify = None;
+            self.style_dialogs.mls.modify = None;
             return None;
         }
         let task = self.mleader_style_ok();
-        self.mls.modify.is_some().then_some(task)
+        self.style_dialogs.mls.modify.is_some().then_some(task)
     }
 
     pub(super) fn on_mleader_style_dlg(&mut self, message: MlsMsg) -> Task<Message> {
@@ -574,9 +574,9 @@ impl OpenCADStudio {
                 | MlsMsg::DefaultText
         );
         let task = self.on_mleader_style_dlg_inner(message);
-        if let Some(m) = self.mls.modify.as_mut() {
+        if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
             m.dirty |= changes_value;
-            self.mls.last_tab = m.tab;
+            self.style_dialogs.mls.last_tab = m.tab;
         }
         self.mls_sync_modify();
         task
@@ -589,18 +589,18 @@ impl OpenCADStudio {
                 if let Some(refused) = self.mls_apply_before_leaving() {
                     return refused;
                 }
-                self.mleaderstyle_selected = name;
+                self.style_dialogs.mleaderstyle_selected = name;
                 self.load_mleaderstyle_bufs(i);
             }
-            MlsMsg::ListFilter(in_use) => self.mls.in_use_only = in_use,
+            MlsMsg::ListFilter(in_use) => self.style_dialogs.mls.in_use_only = in_use,
             MlsMsg::SetCurrent => self.mleader_style_set_current(),
             MlsMsg::New => {
                 if let Some(refused) = self.mls_apply_before_leaving() {
                     return refused;
                 }
-                let start = self.mleaderstyle_selected.clone();
+                let start = self.style_dialogs.mleaderstyle_selected.clone();
                 let annotative = self.mleaderstyle_ref(i).is_some_and(|s| s.is_annotative);
-                self.mls.create = Some(CreateDraft {
+                self.style_dialogs.mls.create = Some(CreateDraft {
                     name: crate::i18n::plain(crate::tr!("mleader-style", "copy-of", name = start.clone())),
                     start_with: start,
                     annotative,
@@ -613,7 +613,7 @@ impl OpenCADStudio {
                 ]);
             }
             MlsMsg::CreateName(name) => {
-                if let Some(draft) = self.mls.create.as_mut() {
+                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
                     draft.name = name;
                     draft.name_edited = true;
                 }
@@ -623,7 +623,7 @@ impl OpenCADStudio {
                     matches!(o, ObjectType::MultiLeaderStyle(s)
                         if s.name.eq_ignore_ascii_case(&start) && s.is_annotative)
                 });
-                if let Some(draft) = self.mls.create.as_mut() {
+                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
                     // Until the name is typed, the copy follows the style it
                     // starts from: its name and its annotative setting.
                     if !draft.name_edited {
@@ -634,15 +634,15 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::CreateAnnotative(on) => {
-                if let Some(draft) = self.mls.create.as_mut() {
+                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
                     draft.annotative = on;
                 }
             }
-            MlsMsg::CreateCancel => self.mls.create = None,
+            MlsMsg::CreateCancel => self.style_dialogs.mls.create = None,
             MlsMsg::CreateContinue => return self.mleader_style_create(),
             MlsMsg::NoticeClose => {
-                self.mls.notice = None;
-                if self.mls.create.is_some() {
+                self.style_dialogs.mls.notice = None;
+                if self.style_dialogs.mls.create.is_some() {
                     let id = iced::widget::Id::new("mls-new-name");
                     return Task::batch([
                         iced::widget::operation::focus(id.clone()),
@@ -652,7 +652,7 @@ impl OpenCADStudio {
             }
             MlsMsg::Modify => {
                 if let Some(style) = self.mleaderstyle_ref(i).cloned() {
-                    self.mls.modify = Some(Modify {
+                    self.style_dialogs.mls.modify = Some(Modify {
                         handle: style.handle,
                         previous_selected: style.name.clone(),
                         tab: 0,
@@ -667,20 +667,20 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::Delete => {
-                let name = self.mleaderstyle_selected.clone();
+                let name = self.style_dialogs.mleaderstyle_selected.clone();
                 let doc = &self.tabs[i].scene.session.document;
                 let current = &self.tabs[i].active_mleader_style;
                 let used = crate::app::style_ops::style_in_use(doc, StyleKind::MLeader, &name, current);
                 if !name.eq_ignore_ascii_case("Standard") && !used {
-                    self.mls.delete_ask = Some(name);
+                    self.style_dialogs.mls.delete_ask = Some(name);
                 }
             }
             MlsMsg::DeleteAnswer(yes) => {
-                if let Some(name) = self.mls.delete_ask.take() {
+                if let Some(name) = self.style_dialogs.mls.delete_ask.take() {
                     if yes && self.remove_style_storage(StyleKind::MLeader, &name) {
                         let mut names = self.mleader_style_names();
                         names.sort_by_key(|n| n.to_lowercase());
-                        self.mleaderstyle_selected = names
+                        self.style_dialogs.mleaderstyle_selected = names
                             .into_iter()
                             .next()
                             .unwrap_or_else(|| "Standard".to_string());
@@ -690,9 +690,9 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::Help => {
-                let help = if self.mls.modify.is_some() {
+                let help = if self.style_dialogs.mls.modify.is_some() {
                     crate::tr!("mleader-style", "help-modify")
-                } else if self.mls.create.is_some() {
+                } else if self.style_dialogs.mls.create.is_some() {
                     crate::tr!("mleader-style", "help-create")
                 } else {
                     crate::tr!("mleader-style", "help-manager")
@@ -701,12 +701,12 @@ impl OpenCADStudio {
             }
             MlsMsg::Tab(tab) => {
                 self.mleader_style_dialog.mls_color_open = None;
-                if let Some(m) = self.mls.modify.as_mut() {
+                if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
                     m.tab = tab;
                 }
             }
             MlsMsg::Constraint(key, on) => {
-                if let Some(m) = self.mls.modify.as_mut() {
+                if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
                     match key {
                         "max_points" => m.max_points_on = on,
                         "first_angle" => m.first_angle_on = on,
@@ -715,7 +715,7 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::ScaleToLayout(on) => {
-                if let Some(m) = self.mls.modify.as_mut() {
+                if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
                     // Back to a specified scale it starts again from 1.
                     if m.scale_to_layout && !on {
                         self.mleader_style_dialog.mls_scale_factor = "1".to_string();
@@ -723,7 +723,7 @@ impl OpenCADStudio {
                     m.scale_to_layout = on;
                 }
             }
-            MlsMsg::PickChoice(value) => match self.mls.pick.as_mut() {
+            MlsMsg::PickChoice(value) => match self.style_dialogs.mls.pick.as_mut() {
                 Some(Pick::Linetype(name) | Pick::UserArrow(name) | Pick::UserBlock(name)) => {
                     *name = value;
                 }
@@ -733,7 +733,7 @@ impl OpenCADStudio {
             // `.lin` file instead.
             MlsMsg::PickLoad => {
                 let source = crate::io::linetypes::catalog_source();
-                self.mls.load = Some(LoadDraft {
+                self.style_dialogs.mls.load = Some(LoadDraft {
                     file: String::new(),
                     dir: None,
                     entries: crate::io::linetypes::source_entries(&source),
@@ -747,7 +747,7 @@ impl OpenCADStudio {
                 });
             }
             MlsMsg::LoadFileChosen(Some(file)) => {
-                if let Some(load) = self.mls.load.as_mut() {
+                if let Some(load) = self.style_dialogs.mls.load.as_mut() {
                     load.entries = crate::io::linetypes::source_entries(&file.source);
                     load.file = file.name;
                     load.source = file.source;
@@ -757,7 +757,7 @@ impl OpenCADStudio {
             }
             MlsMsg::LoadFileChosen(None) => {}
             MlsMsg::LoadToggle(name) => {
-                if let Some(load) = self.mls.load.as_mut() {
+                if let Some(load) = self.style_dialogs.mls.load.as_mut() {
                     if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
                         load.picked.remove(at);
                     } else {
@@ -765,31 +765,31 @@ impl OpenCADStudio {
                     }
                 }
             }
-            MlsMsg::LoadCancel => self.mls.load = None,
+            MlsMsg::LoadCancel => self.style_dialogs.mls.load = None,
             // OK asks about the ticked linetypes the drawing already has,
             // one by one, before loading anything.
             MlsMsg::LoadOk => {
-                if let Some(load) = self.mls.load.as_ref() {
+                if let Some(load) = self.style_dialogs.mls.load.as_ref() {
                     match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
-                        Some(ask) => self.mls.reload_ask = Some(ask),
+                        Some(ask) => self.style_dialogs.mls.reload_ask = Some(ask),
                         None => self.mleader_style_finish_load(Vec::new()),
                     }
                 }
             }
             MlsMsg::ReloadAnswer(answer) => {
-                let Some(mut ask) = self.mls.reload_ask.take() else {
+                let Some(mut ask) = self.style_dialogs.mls.reload_ask.take() else {
                     return Task::none();
                 };
                 match ask.answer(answer) {
                     Some(Ok(reload)) => self.mleader_style_finish_load(reload),
                     // Nothing is loaded and Load Linetypes closes.
-                    Some(Err(())) => self.mls.load = None,
-                    None => self.mls.reload_ask = Some(ask),
+                    Some(Err(())) => self.style_dialogs.mls.load = None,
+                    None => self.style_dialogs.mls.reload_ask = Some(ask),
                 }
             }
-            MlsMsg::PickCancel => self.mls.pick = None,
+            MlsMsg::PickCancel => self.style_dialogs.mls.pick = None,
             MlsMsg::PickOk => {
-                let field = match self.mls.pick.take() {
+                let field = match self.style_dialogs.mls.pick.take() {
                     Some(Pick::Linetype(name)) => Some(("line_type_handle", name)),
                     Some(Pick::UserArrow(name)) => Some(("arrowhead_handle", name)),
                     Some(Pick::UserBlock(name)) => Some(("block_content_handle", name)),
@@ -828,7 +828,7 @@ impl OpenCADStudio {
     /// Load Linetypes ends: the ticked linetypes the drawing lacks are
     /// added, `reload` are read again; Select Linetype keeps its choice.
     fn mleader_style_finish_load(&mut self, reload: Vec<String>) {
-        let Some(load) = self.mls.load.take() else {
+        let Some(load) = self.style_dialogs.mls.load.take() else {
             return;
         };
         let doc = &mut self.tabs[self.active_tab].scene.session.document;
@@ -854,7 +854,7 @@ impl OpenCADStudio {
 
     fn mleader_style_create(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let Some(draft) = self.mls.create.clone() else {
+        let Some(draft) = self.style_dialogs.mls.create.clone() else {
             return Task::none();
         };
         let notice = if draft.name.is_empty() {
@@ -867,7 +867,7 @@ impl OpenCADStudio {
             None
         };
         if notice.is_some() {
-            self.mls.notice = notice;
+            self.style_dialogs.mls.notice = notice;
             return Task::none();
         }
         let handle = self.tabs[i].scene.session.document.allocate_handle();
@@ -879,13 +879,13 @@ impl OpenCADStudio {
         {
             style.is_annotative = draft.annotative;
         }
-        let previous = self.mleaderstyle_selected.clone();
-        self.mleaderstyle_selected = draft.name.clone();
+        let previous = self.style_dialogs.mleaderstyle_selected.clone();
+        self.style_dialogs.mleaderstyle_selected = draft.name.clone();
         self.after_style_change(StyleKind::MLeader);
-        self.mls.create = None;
+        self.style_dialogs.mls.create = None;
         let style = self.mleaderstyle_ref(i).cloned();
         if let Some(style) = style {
-            self.mls.modify = Some(Modify {
+            self.style_dialogs.mls.modify = Some(Modify {
                 handle,
                 backup: None,
                 previous_selected: previous,
@@ -917,7 +917,7 @@ impl OpenCADStudio {
         if let Err(field) = self.mleader_style_stage_bufs() {
             // OK is refused without a message: the field shows its value
             // selected.
-            if let Some(m) = self.mls.modify.as_mut() {
+            if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
                 m.tab = field_tab(field);
             }
             let id = field_id(field);
@@ -941,10 +941,10 @@ impl OpenCADStudio {
                 s.block_content_handle = block;
             }
         }
-        let Some(m) = self.mls.modify.take() else {
+        let Some(m) = self.style_dialogs.mls.modify.take() else {
             return Task::none();
         };
-        self.mls.pick = None;
+        self.style_dialogs.mls.pick = None;
         self.mleader_style_dialog.mls_color_open = None;
         // A new style becomes the current one.
         if m.backup.is_none() {
@@ -958,7 +958,7 @@ impl OpenCADStudio {
     /// Text style "…": the Text Style manager opens as a child of this
     /// window's transaction, so the whole session stays one undo step.
     fn mleader_style_open_text_styles(&mut self) -> Task<Message> {
-        if self.mls.modify.is_none() {
+        if self.style_dialogs.mls.modify.is_none() {
             return Task::none();
         }
         self.mleader_style_dialog.mls_color_open = None;

@@ -430,11 +430,12 @@ pub async fn pick_and_register_xref_web() -> Result<PathBuf, String> {
     let Some(handle) = crate::sys::file_dialog()
         .set_title(crate::t!("Select External Reference File").as_ref())
         .add_filter(
-            crate::t!("CAD Files").as_ref(),
-            &["dwg", "dxf", "bak", "DWG", "DXF", "BAK"],
+            crate::tr!("ifc2plan", "reference-files"),
+            &["dwg", "dxf", "bak", "ifc", "DWG", "DXF", "BAK", "IFC"],
         )
         .add_filter(crate::t!("DWG Files").as_ref(), &["dwg", "DWG"])
         .add_filter(crate::t!("DXF Files").as_ref(), &["dxf", "DXF"])
+        .add_filter("IFC (*.ifc)", &["ifc", "IFC"])
         .add_filter(crate::t!("Backup Files").as_ref(), &["bak", "BAK"])
         .pick_file()
         .await
@@ -442,10 +443,13 @@ pub async fn pick_and_register_xref_web() -> Result<PathBuf, String> {
         return Err("Cancelled".to_string());
     };
     let name = handle.file_name();
-    let bytes = handle.read().await;
-    crate::io::xref::register_source(&name, Arc::new(bytes.clone()));
-    if let Ok((outcome, _)) = web_worker::parse_document(&name, &bytes, false, "").await {
-        crate::io::xref::register_parsed(&name, outcome);
+    let bytes = Arc::new(handle.read().await);
+    crate::io::xref::register_source(&name, Arc::clone(&bytes));
+    // An IFC is decoded by the IFC plan dialog, not the CAD reader.
+    if !xref::ifc_slice::is_ifc(Path::new(&name)) {
+        if let Ok((outcome, _)) = web_worker::parse_document(&name, &bytes, false, "").await {
+            crate::io::xref::register_parsed(&name, outcome);
+        }
     }
     Ok(PathBuf::from(name))
 }
@@ -848,12 +852,12 @@ fn read_dwg_path(
                 Err(_) => {}
             }
         }
-        let bytes = read_drawing_snapshot(path).map_err(|error| {
+        let snapshot = read_drawing_snapshot(path).map_err(|error| {
             ReaderFailure::terminal(format!(
                 "failed to open drawing (is it in use by another program?): {error}"
             ))
         })?;
-        let mut reader = DwgReader::from_stream_with_options(std::io::Cursor::new(bytes), options);
+        let mut reader = DwgReader::from_stream_with_options(snapshot, options);
         if let Some(progress) = progress {
             reader.set_progress_callback(progress);
         }
@@ -899,33 +903,72 @@ fn cloud_placeholder(_path: &Path) -> bool {
     false
 }
 
-/// Read the whole drawing through the most permissive share mode the platform
-/// offers. On Windows `std::fs::read` opens without `FILE_SHARE_DELETE`, so a
-/// concurrent atomic-save replace makes the read fail even though every byte
-/// was readable. A snapshot can never fault: a writer shrinking the file
-/// mid-read just ends the read early.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_drawing_snapshot(path: &Path) -> std::io::Result<Vec<u8>> {
+enum DwgSnapshot {
+    Memory(std::io::Cursor<Vec<u8>>),
+    File(std::io::BufReader<std::fs::File>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::io::Read for DwgSnapshot {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Memory(buffer) => buffer.read(output),
+            Self::File(file) => file.read(output),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::io::Seek for DwgSnapshot {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Self::Memory(buffer) => buffer.seek(pos),
+            Self::File(file) => file.seek(pos),
+        }
+    }
+}
+
+/// Copy the drawing using a share mode that permits an atomic-save replacement
+/// by another editor. A private disk snapshot keeps large fallback reads off
+/// the heap and stays valid if the original file is replaced during decode.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_drawing_snapshot(path: &Path) -> std::io::Result<DwgSnapshot> {
+    use std::io::{Read, Seek};
+
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
     #[cfg(target_os = "windows")]
     {
-        use std::io::Read;
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         };
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+    }
 
-        let mut file = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .open(path)?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        Ok(bytes)
-    }
-    #[cfg(not(target_os = "windows"))]
+    let mut source = options.open(path)?;
+    const MAX_HEAP_SNAPSHOT_BYTES: u64 = 32 << 20;
+    if source
+        .metadata()
+        .is_ok_and(|metadata| metadata.len() > MAX_HEAP_SNAPSHOT_BYTES)
     {
-        std::fs::read(path)
+        // A temporary-volume failure should still allow the ordinary read.
+        let snapshot = (|| -> std::io::Result<_> {
+            let mut file = tempfile::tempfile()?;
+            std::io::copy(&mut source, &mut file)?;
+            file.rewind()?;
+            Ok(file)
+        })();
+        match snapshot {
+            Ok(file) => return Ok(DwgSnapshot::File(std::io::BufReader::new(file))),
+            Err(_) => source.rewind()?,
+        }
     }
+
+    let mut bytes = Vec::new();
+    source.read_to_end(&mut bytes)?;
+    Ok(DwgSnapshot::Memory(std::io::Cursor::new(bytes)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

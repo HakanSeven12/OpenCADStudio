@@ -98,7 +98,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let pre_move: Vec<(Handle, EntityType)> = match (anchor, moved) {
             (Some(datum), Some(moved)) => self
@@ -364,7 +364,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.note_parametric_constraint_applied(
                 scope,
                 id,
-                self.constraint_bar_display,
+                self.prefs.constraint_bar_display,
             );
         }
         let changes = touched
@@ -549,7 +549,7 @@ impl OpenCADStudio {
         };
         // DCFORM Annotational: an ordinary plotted dimension on the
         // current layer that shows the value at dimension precision.
-        let annotational = self.constraint_form_annotational;
+        let annotational = self.constraint_ui.constraint_form_annotational;
         let text = dynamic_dimension_text(
             &name,
             value,
@@ -623,7 +623,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         self.tabs[i]
             .scene
@@ -741,7 +741,7 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
         };
-        let annotational = self.constraint_form_annotational;
+        let annotational = self.constraint_ui.constraint_form_annotational;
         let text = dynamic_dimension_text(
             &name,
             value,
@@ -810,7 +810,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         self.tabs[i]
             .scene
@@ -921,7 +921,7 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
         };
-        let annotational = self.constraint_form_annotational;
+        let annotational = self.constraint_ui.constraint_form_annotational;
         let decimals = angle_decimals(&self.tabs[i].scene.session.document, None);
         let text = dynamic_dimension_text(
             &name,
@@ -1023,7 +1023,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         self.tabs[i]
             .scene
@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.note_parametric_constraint_applied(
                     scope,
                     id,
-                    self.constraint_bar_display,
+                    self.prefs.constraint_bar_display,
                 );
             }
             // Both lines' ends hold the placement; the solve only
@@ -1486,7 +1486,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes = touched
             .into_iter()
@@ -1612,7 +1612,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes = touched
             .into_iter()
@@ -1686,7 +1686,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes = touched
             .into_iter()
@@ -1756,7 +1756,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes = touched
             .into_iter()
@@ -1913,7 +1913,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes = touched
             .into_iter()
@@ -2029,7 +2029,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.note_parametric_constraint_applied(
             scope,
             id,
-            self.constraint_bar_display,
+            self.prefs.constraint_bar_display,
         );
         let changes: Vec<_> = touched
             .iter()
@@ -2102,7 +2102,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.note_parametric_constraint_applied(
                     scope,
                     id,
-                    self.constraint_bar_display,
+                    self.prefs.constraint_bar_display,
                 );
             }
             let changes: Vec<_> = handles

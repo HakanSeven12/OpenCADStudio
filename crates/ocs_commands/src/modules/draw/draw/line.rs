@@ -6,6 +6,7 @@
 //      (start→end) to the document; end becomes the new start point
 //   3. Enter / Escape → ends the command
 
+use crate::command::TangentInput;
 use crate::t;
 use document::types::Vector3;
 use document::{EntityType, Line};
@@ -174,15 +175,6 @@ impl CadCommand for LineCommand {
         }
     }
 
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        tangent: Option<TangentObject>,
-    ) -> Option<CmdResult> {
-        let deferred = tangent.and_then(|target| Self::deferred_from_tangent(target, pt));
-        self.on_point_with_deferred(pt, tangent, deferred)
-    }
-
     fn on_point_with_deferred(
         &mut self,
         pt: DVec3,
@@ -335,15 +327,6 @@ impl CadCommand for LineCommand {
             .next()
     }
 
-    fn on_preview_wires_with_tangent(
-        &mut self,
-        pt: DVec3,
-        tangent: Option<TangentObject>,
-    ) -> Vec<WireModel> {
-        let deferred = tangent.and_then(|target| Self::deferred_from_tangent(target, pt));
-        self.on_preview_wires_with_deferred(pt, tangent, deferred)
-    }
-
     fn on_preview_wires_with_deferred(
         &mut self,
         pt: DVec3,
@@ -372,6 +355,33 @@ impl CadCommand for LineCommand {
             WireModel::CYAN,
             false,
         )]
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for LineCommand {
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        tangent: Option<TangentObject>,
+    ) -> Option<CmdResult> {
+        let deferred = tangent.and_then(|target| Self::deferred_from_tangent(target, pt));
+        self.on_point_with_deferred(pt, tangent, deferred)
+    }
+    fn on_preview_wires_with_tangent(
+        &mut self,
+        pt: DVec3,
+        tangent: Option<TangentObject>,
+    ) -> Vec<WireModel> {
+        let deferred = tangent.and_then(|target| Self::deferred_from_tangent(target, pt));
+        self.on_preview_wires_with_deferred(pt, tangent, deferred)
     }
 }
 
@@ -880,7 +890,7 @@ mod tangent_tests {
         };
 
         // Pick 1: Tangent on Ellipse 1 (top vertex area)
-        let r1 = cmd.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
+        let r1 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1)));
         assert!(matches!(r1, Some(CmdResult::NeedPoint)));
 
         // Live preview with tangent on circle 2
@@ -888,13 +898,13 @@ mod tangent_tests {
         assert_eq!(preview.len(), 1);
 
         // Pick 2: Tangent on Circle 2
-        let r2 = cmd.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
+        let r2 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2)));
         assert!(matches!(r2, Some(CmdResult::Edit(DocumentEdit::CommitEntity(_)))));
 
         // Start a new line: Pick 1 as normal point, Pick 2 as tangent to ellipse
         let mut cmd2 = LineCommand::new();
         cmd2.on_point(DVec3::new(0.0, 30.0, 0.0));
-        let r_second = cmd2.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
+        let r_second = cmd2.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1)));
         assert!(matches!(r_second, Some(CmdResult::Edit(DocumentEdit::CommitEntity(_)))));
     }
 }

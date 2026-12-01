@@ -32,6 +32,7 @@ pub enum List {
     MenuBarPosition,
     FileTabs,
     MinimizeTo,
+    ToolbarTab,
     ToolbarTitle,
 }
 
@@ -62,6 +63,8 @@ pub enum InterfaceMsg {
     PanelTitles(bool),
     Centered(bool),
     WheelTabs(bool),
+    /// List the panels of tab `id` (its id) under Toolbars.
+    ToolbarTab(&'static str),
     /// Show the panel `title` of tab `module` as a floating toolbar, or not.
     Toolbar {
         module: &'static str,
@@ -75,10 +78,12 @@ pub enum InterfaceMsg {
     Options,
 }
 
-/// The popover's own state: which of its lists is open.
+/// The popover's own state: which of its lists is open, and the tab whose
+/// panels Toolbars lists (`None`: Home).
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub open_list: Option<List>,
+    pub toolbar_tab: Option<&'static str>,
 }
 
 /// What the popover shows, read from the app as it stands.
@@ -103,7 +108,11 @@ pub struct Snapshot {
     pub panel_titles: bool,
     pub centered: bool,
     pub wheel_tabs: bool,
-    /// The toolbars to offer: tab id, panel title, shown.
+    /// The tabs Toolbars can list (id, title) and the one it lists.
+    pub toolbar_tabs: Vec<(&'static str, String)>,
+    pub toolbar_tab: &'static str,
+    /// The toolbars to offer, those of `toolbar_tab`: tab id, panel title,
+    /// shown.
     pub toolbars: Vec<(&'static str, &'static str, bool)>,
     /// Every floating toolbar has its title at the side.
     pub toolbar_titles_side: bool,
@@ -342,6 +351,26 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
     if snap.toolbar_layout {
         // ── Toolbars ──────────────────────────────────────────────────────
         bands = bands.push(form::section(crate::tr!("interface-settings", "toolbars")));
+        // Any tab's panels, the user's My Tools included.
+        let current_tab = snap
+            .toolbar_tabs
+            .iter()
+            .find(|(id, _)| *id == snap.toolbar_tab)
+            .map(|(_, title)| title.clone())
+            .unwrap_or_default();
+        bands = bands.push(form::row(
+            crate::tr!("interface-settings", "toolbar-tab"),
+            choice(
+                state,
+                List::ToolbarTab,
+                snap.toolbar_tabs
+                    .iter()
+                    .map(|(id, title)| (title.clone(), InterfaceMsg::ToolbarTab(id)))
+                    .collect(),
+                &current_tab,
+                true,
+            ),
+        ));
         // Two columns, so the list stays short.
         let toolbars = snap
             .toolbars

@@ -120,6 +120,7 @@ impl OpenCADStudio {
     pub(super) fn apply_cmd_result(&mut self, result: CmdResult) -> Task<Message> {
         let task = self.apply_cmd_result_outer(result);
         if self.result_depth == 0 {
+            self.absorb_command_settings();
             self.ask_annotation_scale_after_first_point();
             self.open_surface_list_if_asked();
         }
@@ -151,7 +152,7 @@ impl OpenCADStudio {
         if let CmdResult::ReturnPoint(pt) = result {
             self.tabs[i].scene.clear_preview_wire();
             if let Some(mut suspended) = self.tabs[i].suspended_cmd.take() {
-                self.last_point = Some(pt);
+                self.point_input.last_point = Some(pt);
                 let next_res = suspended.on_point(pt);
                 self.tabs[i].active_cmd = Some(suspended);
                 result = next_res;
@@ -162,7 +163,7 @@ impl OpenCADStudio {
                 // MTP / M2P started from a hot grip: its midpoint places
                 // the grip, through the same path as a typed point.
                 if self.tabs[i].active_grip.is_some() {
-                    self.last_point = Some(pt);
+                    self.point_input.last_point = Some(pt);
                     self.grip_edit.grip_point_override = Some(pt);
                     self.command_line.input.clear();
                     return self.on_command_submit();
@@ -281,7 +282,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         // A typed `<angle` does not outlive the command it was typed in.
         if self.tabs[i].active_cmd.is_none() {
-            self.angle_override = None;
+            self.keys.angle_override = None;
         }
         // A transparent zoom that just finished hands control back to the
         // command it interrupted before the "command ended" bookkeeping below.
@@ -304,7 +305,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_some()
+            && self.field_dialogs.field_dialog.is_some()
             && self.tabs[i].active_cmd.is_none()
         {
             self.refresh_table_cell_picture();
@@ -312,7 +313,7 @@ impl OpenCADStudio {
         let mut preview_hidden = self.tabs[i]
             .active_cmd
             .as_ref()
-            .map(|command| command.preview_hidden_handles().to_vec())
+            .map(|command| command.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
             .unwrap_or_default();
         if let Some(cell) = self
             .table_edit_ui.table_cell_editor
@@ -427,7 +428,7 @@ impl OpenCADStudio {
         if hit.locked {
             return TableCellEditStart::LockedCell;
         }
-        if !self.script_running && !self.table_edit_ui.table_edit_command_line {
+        if !self.scripts.script_running && !self.table_edit_ui.table_edit_command_line {
             return if self.open_table_cell_editor(handle, hit.row, hit.column) {
                 TableCellEditStart::Started
             } else {
@@ -511,7 +512,7 @@ impl OpenCADStudio {
         let parent = self.tabs[i].active_cmd.take();
         self.tabs[i].suspended_cmd = parent;
         self.tabs[i].scene.clear_preview_wire();
-        let cmd = crate::command::FromPointCommand::new(self.last_point);
+        let cmd = crate::command::FromPointCommand::new(self.point_input.last_point);
         let prompt = crate::command::CadCommand::prompt(&cmd);
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         self.command_line.push_info(&prompt);
@@ -531,7 +532,7 @@ impl OpenCADStudio {
         let parent = self.tabs[i].active_cmd.take();
         self.tabs[i].suspended_cmd = parent;
         self.tabs[i].scene.clear_preview_wire();
-        let cmd = crate::command::PointFilterCommand::new(filter, self.last_point);
+        let cmd = crate::command::PointFilterCommand::new(filter, self.point_input.last_point);
         let prompt = crate::command::CadCommand::prompt(&cmd);
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         self.push_ucs_to_cmd(i);
@@ -548,7 +549,7 @@ impl OpenCADStudio {
         let parent = self.tabs[i].active_cmd.take();
         self.tabs[i].suspended_cmd = parent;
         self.tabs[i].scene.clear_preview_wire();
-        let cmd = crate::command::TrackingCommand::new(self.last_point);
+        let cmd = crate::command::TrackingCommand::new(self.point_input.last_point);
         let prompt = crate::command::CadCommand::prompt(&cmd);
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         self.push_ucs_to_cmd(i);
@@ -582,7 +583,7 @@ impl OpenCADStudio {
             .as_ref()
             .filter(|c| matches!(c.name(), "FROM" | "TRACKING"))
             .and_then(|c| c.resolved_anchor())
-            .or(self.last_point)
+            .or(self.point_input.last_point)
     }
 
     /// Apply a command replacement without deleting a one-to-one entity edit.
@@ -658,11 +659,11 @@ impl OpenCADStudio {
         let preserve_commit_style = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.preserve_commit_style());
+            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_style()));
         let preserve_commit_layer = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.preserve_commit_layer());
+            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         // Task produced by a command the arm dispatches; it must reach the
         // runtime or messages such as a chosen render mode are dropped.
         let mut dispatched = Task::none();
@@ -795,7 +796,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|c| c.resolved_anchor())
                 {
-                    self.last_point = Some(base);
+                    self.point_input.last_point = Some(base);
                 }
                 if let Some(task) = self.handle_copy_selected(handles, transform) {
                     return task;
@@ -1745,7 +1746,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.entity_pick_highlights_hover())
+            .is_some_and(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover()))
         {
             self.tabs[i].scene.set_hover_highlight(None);
         }
@@ -1807,9 +1808,10 @@ impl OpenCADStudio {
     /// does not author a second copy.
     pub(super) fn rollback_cancelled_parameter_set(&mut self) {
         let i = self.active_tab;
-        let Some((document, dirty)) = self.tabs[i].pending_set_snapshot.take() else {
+        let Some(snapshot) = self.tabs[i].pending_set_snapshot.take() else {
             return;
         };
+        let (document, dirty) = *snapshot;
         self.tabs[i]
             .scene
             .session.document
@@ -1843,7 +1845,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|c| c.modifier_restore_point())
             {
-                self.last_point = point;
+                self.point_input.last_point = point;
                 self.reset_tracking_after_point();
             }
             self.tabs[i].active_cmd = self.tabs[i].suspended_cmd.take();
@@ -1946,7 +1948,7 @@ impl OpenCADStudio {
         let (mut handles, _) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
         handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
         self.filter_handles_reject_locked(i, &mut handles);
-        self.last_pick = Some((handles.clone(), self.select_remove_mode));
+        self.point_input.last_pick = Some((handles.clone(), self.select_remove_mode));
         if self.select_remove_mode {
             self.tabs[i].scene.deselect_entities(&handles);
         } else {
@@ -1996,6 +1998,11 @@ impl OpenCADStudio {
                 )
             })
             .collect();
+        let all_wires = if screen.iter().all(|point| bounds.contains(*point)) {
+            all_wires
+        } else {
+            self.tabs[i].scene.whole_hit_test_wires()
+        };
         self.tabs[i].scene.path_hit_handles(
             &screen,
             crossing,
@@ -2024,7 +2031,7 @@ impl OpenCADStudio {
         let mut points = path.points;
         points.push([cursor.x, cursor.y]);
         let enough = if path.closed { 3 } else { 2 };
-        if self.model_space.selection_preview & bit == 0 || navigating || points.len() < enough {
+        if self.theme.model_space.selection_preview & bit == 0 || navigating || points.len() < enough {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
             return;
         }
@@ -2036,7 +2043,7 @@ impl OpenCADStudio {
         self.filter_handles_reject_locked(i, &mut handles);
         self.tabs[i].scene.set_box_hover_highlights_limited(
             &handles,
-            self.model_space.selection_preview_limit as usize,
+            self.theme.model_space.selection_preview_limit as usize,
         );
     }
 
@@ -2049,7 +2056,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].scene.set_box_hover_highlights(&[]);
         let handles = self.path_pick_handles(i, &path, closed, crossing);
-        self.last_pick = Some((handles.clone(), self.select_remove_mode));
+        self.point_input.last_pick = Some((handles.clone(), self.select_remove_mode));
         if self.select_remove_mode {
             for h in &handles {
                 self.tabs[i].scene.deselect_entity(*h);
@@ -2160,9 +2167,9 @@ impl OpenCADStudio {
             .is_some_and(|command| command.name() == "DIMCONSTRAINT");
         if from_menu {
             match cmd.as_str() {
-                "DCRADIUS" => self.dim_constraint_last = "Radius",
-                "DCDIAMETER" => self.dim_constraint_last = "Diameter",
-                "DCCONVERT" => self.dim_constraint_last = "Convert",
+                "DCRADIUS" => self.constraint_ui.dim_constraint_last = "Radius",
+                "DCDIAMETER" => self.constraint_ui.dim_constraint_last = "Diameter",
+                "DCCONVERT" => self.constraint_ui.dim_constraint_last = "Convert",
                 _ => {}
             }
         }
@@ -2307,7 +2314,7 @@ impl OpenCADStudio {
         {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                command.on_document_undone(&tab.scene.session.document);
+                command.document_feedback_mut().map(|c| c.on_document_undone(&tab.scene.session.document));
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
@@ -2448,7 +2455,7 @@ impl OpenCADStudio {
 
     fn handle_set_quick_dimension_snap_priority(&mut self, priority: u8) {
         let i = self.active_tab;
-        self.quick_dimension_snap_priority = priority.min(1);
+        self.prefs.quick_dimension_snap_priority = priority.min(1);
         self.persist_settings_if_changed();
         let prompt = self.tabs[i]
             .active_cmd
@@ -2553,7 +2560,7 @@ impl OpenCADStudio {
     // --- C2d handlers: dim_edit (thin-router targets, bodies moved verbatim) ---
 
     pub(super) fn restore_pre_cmd_tangent(&mut self) {
-        if let Some(was_on) = self.pre_cmd_tangent.take() {
+        if let Some(was_on) = self.point_input.pre_cmd_tangent.take() {
             if !was_on {
                 self.snapper.enabled.remove(&crate::snap::SnapType::Tangent);
             }

@@ -11,6 +11,8 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::messages::StyleRenameMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ScriptMsg;
+use crate::ui::style::linetype::LinetypeMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -148,7 +150,7 @@ fn a_script_keeps_the_prompts() {
     let mut app = fresh();
     add_simple(&mut app, "FENCE", &[8.0, -2.0]);
     for line in ["LINETYPE", "SET", "FENCE"] {
-        let _ = app.update(Message::ScriptLine(line.into()));
+        let _ = app.update(Message::Script(ScriptMsg::Line(line.into())));
     }
     assert!(!is_open(&app));
     assert_eq!(doc(&app).header.current_linetype_name, "FENCE");
@@ -189,7 +191,7 @@ fn only_a_window_of_its_own_is_raised() {
         app.raise_tool_window(kind).is_none(),
         "no window of its own"
     );
-    app.os_windows.push(tool_windows::OsWindow {
+    app.windows.os_windows.push(tool_windows::OsWindow {
         id: iced::window::Id::unique(),
         content: tool_windows::Detached::Tool(kind),
         placement: tool_windows::WindowPlacement {
@@ -939,7 +941,7 @@ fn a_bad_scale_blocks_apply() {
 fn an_import_is_staged_with_the_other_changes() {
     let source = "*ZZ-IMPORTED,Loaded\nA,6,-3,1,-2\n".to_string();
     let load = |app: &mut OpenCADStudio| {
-        let _ = app.update(Message::LinetypeLoaded(Some((None, source.clone()))));
+        let _ = app.update(Message::Linetype(LinetypeMsg::Loaded(Some((None, source.clone())))));
     };
     let mut app = open_on_fence();
     load(&mut app);
@@ -967,7 +969,7 @@ fn a_load_with_the_manager_closed_is_its_own_undo_step() {
     let mut app = fresh();
     let depth = undo_depth(&app);
     let source = "*ZZ-CLOSED,Loaded\nA,6,-3\n".to_string();
-    let _ = app.update(Message::LinetypeLoaded(Some((None, source))));
+    let _ = app.update(Message::Linetype(LinetypeMsg::Loaded(Some((None, source)))));
     app.finish_pending_history(app.active_tab);
     assert!(doc(&app).line_types.contains("ZZ-CLOSED"));
     assert_eq!(undo_depth(&app), depth + 1);

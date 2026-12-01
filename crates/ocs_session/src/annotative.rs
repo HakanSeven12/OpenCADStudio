@@ -129,14 +129,11 @@ pub fn annotative_offscale_for(
     scale_handle: Option<Handle>,
     all_visible: bool,
 ) -> bool {
-    if all_visible {
-        return false;
+    let has_xdictionary = common.xdictionary_handle.is_some_and(|h| !h.is_null());
+    if !has_xdictionary {
+        return annotative_reference_without_scale(doc, common);
     }
-    if !common
-        .xdictionary_handle
-        .map(|h| !h.is_null())
-        .unwrap_or(false)
-    {
+    if all_visible {
         return false;
     }
     if explicit_annotation_flag(doc, common) == Some(false) {
@@ -158,6 +155,22 @@ pub fn annotative_offscale_for(
             .any(|(name, _)| name.eq_ignore_ascii_case(&doc.header.current_annotation_scale)),
     }
 }
+/// A model-space reference to an annotative block that supports no annotation
+/// scale at all (no context chain, as some writers leave it). It has no
+/// representation to draw, so it stays hidden even with ANNOALLVISIBLE on and
+/// stays out of the extents (#3923). References placed here always get the
+/// current scale.
+fn annotative_reference_without_scale(doc: &Document, common: &EntityCommon) -> bool {
+    if common.owner_handle.is_null() || common.owner_handle != doc.header.model_space_block_handle {
+        return false;
+    }
+    let Some(EntityType::Insert(insert)) = doc.get_entity(common.handle) else {
+        return false;
+    };
+    crate::entities::annotative::annotation_flag(&common.extended_data) != Some(false)
+        && block_annotation_flag(doc, &insert.block_name) == Some(true)
+}
+
 fn owned_by_paper_layout(doc: &Document, common: &EntityCommon) -> bool {
     doc.block_records
         .iter()

@@ -41,12 +41,12 @@ fn quick_select_keeps_the_target_and_the_set_name() {
     let mut app = new_app();
     add_lines(&mut app, 2);
     qselect(&mut app, QSelectMsg::Open);
-    let state = app.qselect.as_ref().expect("Quick Select is open");
+    let state = app.dialogs.qselect.as_ref().expect("Quick Select is open");
     assert_eq!(state.target, QSelectTarget::Selection);
     assert_eq!(state.set_name, "");
     qselect(&mut app, QSelectMsg::SetTarget(QSelectTarget::Set));
     qselect(&mut app, QSelectMsg::SetSetName("Doors".into()));
-    let state = app.qselect.as_ref().unwrap();
+    let state = app.dialogs.qselect.as_ref().unwrap();
     assert_eq!(state.target, QSelectTarget::Set);
     assert_eq!(state.set_name, "Doors");
 }
@@ -56,11 +56,11 @@ fn filter_keeps_the_target_and_the_set_name() {
     let mut app = new_app();
     add_lines(&mut app, 2);
     filter(&mut app, FilterMsg::Open(None));
-    let state = app.filter_dialog.as_ref().expect("FILTER is open");
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER is open");
     assert_eq!(state.target, QSelectTarget::Selection);
     filter(&mut app, FilterMsg::Target(QSelectTarget::Set));
     filter(&mut app, FilterMsg::SetName("Doors".into()));
-    let state = app.filter_dialog.as_ref().unwrap();
+    let state = app.dialogs.filter_dialog.as_ref().unwrap();
     assert_eq!(state.target, QSelectTarget::Set);
     assert_eq!(state.set_name, "Doors");
 }
@@ -74,7 +74,7 @@ fn advanced_carries_the_target_into_filter() {
     qselect(&mut app, QSelectMsg::SetSetName("Doors".into()));
     qselect(&mut app, QSelectMsg::SetResult(QSelectResult::Add));
     qselect(&mut app, QSelectMsg::Advanced);
-    let state = app.filter_dialog.as_ref().expect("FILTER took over");
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER took over");
     assert_eq!(state.target, QSelectTarget::Set);
     assert_eq!(state.set_name, "Doors");
     assert_eq!(state.result, QSelectResult::Add);
@@ -89,7 +89,7 @@ fn each_open_starts_with_the_selection_as_target() {
     qselect(&mut app, QSelectMsg::SetSetName("Doors".into()));
     qselect(&mut app, QSelectMsg::Close);
     qselect(&mut app, QSelectMsg::Open);
-    let state = app.qselect.as_ref().unwrap();
+    let state = app.dialogs.qselect.as_ref().unwrap();
     assert_eq!(state.target, QSelectTarget::Selection);
     assert_eq!(state.set_name, "");
 }
@@ -166,7 +166,7 @@ fn quick_select_new_saves_the_matches_as_a_set_and_keeps_the_selection() {
     quick_select_lines_to(&mut app, "S", QSelectResult::New);
     assert_eq!(members(&app, "S"), Some(lines));
     assert_eq!(selected(&app), vec![circle]);
-    assert!(app.qselect.is_none(), "the dialog closes");
+    assert!(app.dialogs.qselect.is_none(), "the dialog closes");
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn filter_new_saves_the_matches_as_a_set_and_keeps_the_selection() {
     filter_lines_to(&mut app, "S", QSelectResult::New);
     assert_eq!(members(&app, "S"), Some(lines));
     assert_eq!(selected(&app), vec![circle]);
-    assert!(app.filter_dialog.is_none(), "the dialog closes");
+    assert!(app.dialogs.filter_dialog.is_none(), "the dialog closes");
 }
 
 #[test]
@@ -228,12 +228,12 @@ fn add_or_remove_to_a_set_that_does_not_exist_is_refused() {
     for result in [QSelectResult::Add, QSelectResult::Remove] {
         quick_select_lines_to(&mut app, "GHOST", result);
         assert!(members(&app, "GHOST").is_none(), "no set is made");
-        let state = app.qselect.as_ref().expect("the dialog stays open");
+        let state = app.dialogs.qselect.as_ref().expect("the dialog stays open");
         assert!(state.error.is_some(), "and says why");
         qselect(&mut app, QSelectMsg::Close);
         filter_lines_to(&mut app, "GHOST", result);
         assert!(members(&app, "GHOST").is_none());
-        assert!(app.filter_dialog.is_some(), "FILTER stays open");
+        assert!(app.dialogs.filter_dialog.is_some(), "FILTER stays open");
         filter(&mut app, FilterMsg::Close);
     }
 }
@@ -259,7 +259,7 @@ fn a_name_that_is_missing_spaced_or_invalid_is_refused() {
     for name in ["", "A B", "A*B"] {
         quick_select_lines_to(&mut app, name, QSelectResult::New);
         assert!(
-            app.qselect
+            app.dialogs.qselect
                 .as_ref()
                 .is_some_and(|state| state.error.is_some()),
             "{name:?}"
@@ -308,7 +308,7 @@ fn the_palette_lists_the_set_saved_from_quick_select() {
     quick_select_lines_to(&mut app, "S", QSelectResult::New);
     let _ = app.update(Message::Noop);
     assert!(app
-        .named_selections
+        .palettes.named_selections
         .rows()
         .iter()
         .any(|row| row.name == "S"));
@@ -332,8 +332,8 @@ fn quick_select_shows(app: &OpenCADStudio, text: &str) -> bool {
 
 fn filter_shows(app: &OpenCADStudio, text: &str) -> bool {
     let _one = crate::headless_ui_lock();
-    let state = app.filter_dialog.as_ref().expect("FILTER is open");
-    let mut ui = iced_test::simulator(app.filter_overlay(state));
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER is open");
+    let mut ui = iced_test::simulator(app.filter_tool_content(state, iced::Vector::ZERO));
     ui.find(text).is_ok()
 }
 
@@ -454,8 +454,8 @@ fn no_target_row_for_a_block_dialog() {
 
 fn filter_view_messages(app: &OpenCADStudio, click: &str) -> Vec<Message> {
     let _one = crate::headless_ui_lock();
-    let state = app.filter_dialog.as_ref().expect("FILTER is open");
-    let mut ui = iced_test::simulator(app.filter_overlay(state));
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER is open");
+    let mut ui = iced_test::simulator(app.filter_tool_content(state, iced::Vector::ZERO));
     ui.click(click)
         .unwrap_or_else(|_| panic!("{click:?} is shown"));
     ui.into_messages().collect()
@@ -526,7 +526,7 @@ fn quick_select_asks_for_a_value_before_naming_the_set() {
     qselect(&mut app, QSelectMsg::Open);
     qselect(&mut app, QSelectMsg::SetType(Some("Line".into())));
     let layer = app
-        .qselect
+        .dialogs.qselect
         .as_ref()
         .unwrap()
         .available_properties
@@ -577,7 +577,7 @@ fn filter_for_a_layer_filter_shows_no_target_row() {
     filter(&mut app, FilterMsg::Target(QSelectTarget::Set));
     filter(&mut app, FilterMsg::SetName("S".into()));
     assert!(app
-        .filter_dialog
+        .dialogs.filter_dialog
         .as_ref()
         .is_some_and(|state| state.layer_filter.is_some()));
     assert!(!filter_shows(&app, "Target"));

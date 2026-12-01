@@ -73,7 +73,7 @@ impl OpenCADStudio {
             .map(|lt| lt.name.clone())
             .filter(|n| !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock"))
             .collect();
-        self.attman = Some(AttManState {
+        self.attribute_dialogs.attman = Some(AttManState {
             blocks,
             block: start,
             rows: Vec::new(),
@@ -99,7 +99,7 @@ impl OpenCADStudio {
     /// Read the shown block's attribute definitions, in block order.
     fn attman_load(&mut self, i: usize) {
         let document = &self.tabs[i].scene.session.document;
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return;
         };
         let Some(name) = state.current_block().map(|b| b.name.clone()) else {
@@ -131,7 +131,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_attman(&mut self, m: AttManMsg) -> Task<Message> {
         let i = self.active_tab;
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return Task::none();
         };
         // Edits of the selected row.
@@ -146,7 +146,7 @@ impl OpenCADStudio {
                 if state.dirty && !self.attman_commit(i, true, false) {
                     return Task::none();
                 }
-                if let Some(state) = self.attman.as_mut() {
+                if let Some(state) = self.attribute_dialogs.attman.as_mut() {
                     state.block = index;
                 }
                 self.attman_load(i);
@@ -251,14 +251,14 @@ impl OpenCADStudio {
             }
             AttManMsg::Ok => {
                 if self.attman_commit(i, true, false) {
-                    self.attman = None;
+                    self.attribute_dialogs.attman = None;
                     self.close_active_modal();
                 }
                 return Task::none();
             }
             AttManMsg::Cancel => {
                 self.attman_withdraw_live();
-                self.attman = None;
+                self.attribute_dialogs.attman = None;
                 self.close_active_modal();
                 return Task::none();
             }
@@ -356,7 +356,7 @@ impl OpenCADStudio {
             Some(EntityType::Insert(insert)) => insert.block_name.clone(),
             _ => return Task::none(),
         };
-        let index = self.attman.as_ref().and_then(|state| {
+        let index = self.attribute_dialogs.attman.as_ref().and_then(|state| {
             state
                 .blocks
                 .iter()
@@ -365,7 +365,7 @@ impl OpenCADStudio {
         match index {
             Some(index) => self.on_attman(AttManMsg::Block(index)),
             None => {
-                if let Some(state) = self.attman.as_mut() {
+                if let Some(state) = self.attribute_dialogs.attman.as_mut() {
                     state.error = Some(
                         crate::tf!("Block table contains no attributed block named {}.", name)
                             .into_owned(),
@@ -378,7 +378,7 @@ impl OpenCADStudio {
 
     /// Take back the changes written live since the last Apply, quietly.
     fn attman_withdraw_live(&mut self) {
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return;
         };
         let steps = std::mem::take(&mut state.live_steps);
@@ -397,7 +397,7 @@ impl OpenCADStudio {
     /// attributes even when "apply to existing references" is off. Returns
     /// false when a field is invalid.
     fn attman_commit(&mut self, i: usize, finish: bool, sync: bool) -> bool {
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return false;
         };
         if finish {
@@ -416,7 +416,7 @@ impl OpenCADStudio {
             state.error = None;
             self.attman_withdraw_live();
         }
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return false;
         };
         let Some(name) = state.current_block().map(|b| b.name.clone()) else {
@@ -441,7 +441,7 @@ impl OpenCADStudio {
         if finish && write {
             self.finish_pending_history(i);
         }
-        let Some(state) = self.attman.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return false;
         };
         if finish {

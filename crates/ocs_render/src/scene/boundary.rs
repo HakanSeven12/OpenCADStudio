@@ -1751,6 +1751,39 @@ impl Scene {
         plane: WorkingPlane,
         tolerance: f64,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
+        self.boundary_sources_for_screen(plane, tolerance, None)
+    }
+
+    pub fn boundary_sources_for_selection(
+        &self,
+        plane: WorkingPlane,
+        tolerance: f64,
+        handles: &[Handle],
+    ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
+        if handles.is_empty() {
+            return Default::default();
+        }
+        let document = &self.session.document;
+        if handles.iter().any(|&handle| matches!(
+            document.get_entity(handle),
+            Some(EntityType::Ray(_) | EntityType::XLine(_))
+        )) {
+            // Unbounded curves use the extents of the screen's other sources.
+            let mut sources = self.boundary_sources_on_screen(plane, tolerance);
+            let wanted: rustc_hash::FxHashSet<_> = handles.iter().copied().collect();
+            sources.retain(|handle, _| wanted.contains(handle));
+            return sources;
+        }
+        let wanted = handles.iter().copied().collect();
+        self.boundary_sources_for_screen(plane, tolerance, Some(&wanted))
+    }
+
+    fn boundary_sources_for_screen(
+        &self,
+        plane: WorkingPlane,
+        tolerance: f64,
+        only: Option<&rustc_hash::FxHashSet<Handle>>,
+    ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
         // The view's region on the plane is the quad of its corners; its
         // world XY box holds every point of the plane that is on screen.
         let near = self.view_corners_on_plane(plane).map(|corners| {
@@ -1759,7 +1792,7 @@ impl Scene {
                 |[x0, y0, x1, y1], c| [x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y)],
             )
         });
-        let mut sources = self.boundary_sources_near(plane, tolerance, near);
+        let mut sources = self.boundary_sources_near(plane, tolerance, near, only);
         self.retain_sources_on_screen(&mut sources, plane);
         sources
     }
@@ -1771,7 +1804,7 @@ impl Scene {
         plane: WorkingPlane,
         tolerance: f64,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
-        self.boundary_sources_near(plane, tolerance, None)
+        self.boundary_sources_near(plane, tolerance, None, None)
     }
 
     /// Boundary candidates whose world XY box meets `near` (all of them for
@@ -1781,6 +1814,7 @@ impl Scene {
         plane: WorkingPlane,
         tolerance: f64,
         near: Option<[f64; 4]>,
+        only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
         use crate::scene::model::instance_model::{expand_stub_near_into, expand_stubs};
         let all = if let Some(viewport) = self.session.active_viewport {
@@ -1791,10 +1825,19 @@ impl Scene {
         } else {
             self.paper_sheet_wires_arc()
         };
+        let wanted = |wire: &WireModel| only.is_none_or(|handles| {
+            Self::handle_from_wire_name(&wire.name).is_some_and(|handle| handles.contains(&handle))
+        });
         let expanded;
         let wires: Vec<&WireModel> = match near {
             None => {
-                expanded = expand_stubs(&all);
+                expanded = match only {
+                    None => expand_stubs(&all),
+                    Some(_) => {
+                        let selected: Vec<_> = all.iter().filter(|wire| wanted(wire)).cloned().collect();
+                        std::borrow::Cow::Owned(expand_stubs(&selected).into_owned())
+                    }
+                };
                 expanded.iter().collect()
             }
             Some(near) => {
@@ -1806,12 +1849,12 @@ impl Scene {
                             && aabb[3] as f64 >= near[1])
                 };
                 let mut copies = Vec::new();
-                for wire in all.iter().filter(|wire| wire.stub.is_some()) {
+                for wire in all.iter().filter(|wire| wire.stub.is_some() && wanted(wire)) {
                     expand_stub_near_into(wire, Some(near), &mut copies);
                 }
                 expanded = std::borrow::Cow::Owned(copies);
                 all.iter()
-                    .filter(|wire| wire.stub.is_none() && meets(wire.aabb))
+                    .filter(|wire| wire.stub.is_none() && wanted(wire) && meets(wire.aabb))
                     .chain(expanded.iter())
                     .collect()
             }
@@ -1850,7 +1893,7 @@ impl Scene {
             self.current_layout_block_handle()
         };
         // A pick among what is on screen drops them again at once.
-        let hidden_layer_sources = near.is_none();
+        let hidden_layer_sources = near.is_none() && only.is_none();
         for entity in self.session.document.entities().filter(|_| hidden_layer_sources) {
             let common = entity.common();
             if common.owner_handle != space || sources.contains_key(&common.handle) {

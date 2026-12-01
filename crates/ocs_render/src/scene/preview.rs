@@ -435,20 +435,34 @@ impl Scene {
         let context = std::cell::OnceCell::new();
         let wires = handles
             .iter()
-            .flat_map(|h| {
-                match self.session.document.get_entity(*h) {
-                    // Hatches carry no outline in the normal wire set, but an
-                    // edit preview (move / copy / array / grip-drag) needs to
-                    // show the shape following the cursor. Build a live boundary
-                    // from the current HatchModel — `apply_grip` keeps it in
-                    // step, so the preview tracks a dragged grip in real time.
-                    Some(EntityType::Hatch(_)) => self.hatch_outline_wire(*h).into_iter().collect(),
-                    Some(e) => self.tessellate_one_in(&context, e),
-                    None => Vec::new(),
-                }
-            })
+            .flat_map(|&handle| self.preview_wires_for_entity(&context, handle))
             .collect();
         transform_preview_wires(wires)
+    }
+
+    /// Generate each entity's preview with one shared tessellation context
+    /// while keeping the owner available for per-entity grip checks.
+    pub fn wire_models_with_handles<'a>(
+        &'a self,
+        handles: &'a [Handle],
+    ) -> impl Iterator<Item = (Handle, Vec<WireModel>)> + 'a {
+        let context = std::cell::OnceCell::new();
+        handles.iter().map(move |&handle| {
+            (handle, transform_preview_wires(self.preview_wires_for_entity(&context, handle)))
+        })
+    }
+
+    fn preview_wires_for_entity(
+        &self,
+        context: &std::cell::OnceCell<TessellationContext>,
+        handle: Handle,
+    ) -> Vec<WireModel> {
+        match self.session.document.get_entity(handle) {
+            // An edit preview follows the live hatch boundary updated by grip edits.
+            Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
+            Some(entity) => self.tessellate_one_in(context, entity),
+            None => Vec::new(),
+        }
     }
 
     /// Current candidate geometry for a hot grip. Solid-history candidates
@@ -575,7 +589,40 @@ impl Scene {
         // Hatch fills and nested insert fills have no resident outline wire,
         // so include their transient boundary geometry as well.
         wires.extend(self.fill_hover_preview_wires(handle));
-        Self::matchprop_glow_with_layers(&wires, [(10.0, 0.11), (6.0, 0.22), (2.5, 0.48)])
+        // A hatch also glows over its fill, so its outline only needs the
+        // faint layers; the full-strength ones would make it the loudest part.
+        let layers = if self.models.hatches.contains_key(&handle) {
+            [(8.0, 0.05), (5.0, 0.10), (2.5, 0.22)]
+        } else {
+            [(10.0, 0.11), (6.0, 0.22), (2.5, 0.48)]
+        };
+        Self::matchprop_glow_with_layers(&wires, layers)
+    }
+
+    /// The MATCHPROP source's own fill in the highlight blue, so a picked
+    /// hatch glows as a whole and not only along its outline. Pattern lines
+    /// get a wide faint halo under a thin lighter stroke; solid and gradient
+    /// fills become one light wash.
+    pub fn matchprop_source_highlight_hatches(&self, handle: Handle) -> Vec<HatchModel> {
+        let Some(model) = self.models.hatches.get(&handle) else {
+            return Vec::new();
+        };
+        let mut line = model.clone();
+        match &model.pattern {
+            HatchPattern::Pattern(_) => {
+                let mut halo = model.clone();
+                halo.color = [0.22, 0.60, 1.0, 0.16];
+                halo.line_weight_px = model.line_weight_px.max(4.0);
+                line.color = [0.22, 0.60, 1.0, 0.45];
+                line.line_weight_px = model.line_weight_px.max(1.5);
+                vec![halo, line]
+            }
+            _ => {
+                line.pattern = HatchPattern::Solid;
+                line.color = [0.22, 0.60, 1.0, 0.30];
+                vec![line]
+            }
+        }
     }
 
     /// Add a faint aura behind the property preview, leaving its matched style
@@ -631,6 +678,14 @@ impl Scene {
             &mut target_entity,
             &opts,
         );
+        if let Some(matched) = crate::entities::match_props::match_annotation_onto_mleader(
+            &source_entity,
+            &target_entity,
+            &self.session.document,
+            &opts,
+        ) {
+            target_entity = matched;
+        }
 
         // The interactive handler also transfers this hatch-specific xdata
         // outside the shared entity kernel. Mirror it on the preview clone so

@@ -243,19 +243,19 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
             }
             PcManagerMsg::Expand(key) => {
-                if !self.pc_manager.collapsed.remove(&key) {
-                    self.pc_manager.collapsed.insert(key);
+                if !self.palettes.pc_manager.collapsed.remove(&key) {
+                    self.palettes.pc_manager.collapsed.insert(key);
                 }
             }
-            PcManagerMsg::Select(key) => self.pc_manager.selected = Some(key),
-            PcManagerMsg::Search(text) => self.pc_manager.search = text,
+            PcManagerMsg::Select(key) => self.palettes.pc_manager.selected = Some(key),
+            PcManagerMsg::Search(text) => self.palettes.pc_manager.search = text,
             PcManagerMsg::CollapseAll => {
                 let clouds = pc_manager::clouds(&self.tabs[i].scene.session.document, &[]);
-                self.pc_manager
+                self.palettes.pc_manager
                     .collapsed
                     .extend(pc_manager::folding_keys(&clouds));
             }
-            PcManagerMsg::ExpandAll => self.pc_manager.collapsed.clear(),
+            PcManagerMsg::ExpandAll => self.palettes.pc_manager.collapsed.clear(),
         }
         Task::none()
     }
@@ -290,202 +290,327 @@ impl OpenCADStudio {
     }
 
     /// The right-edge tools (host-only command names).
-    pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "_PDFULMONO" => {
-                let on = !self
-                    .selected_pdf_underlays(i)
-                    .first()
-                    .is_some_and(|(_, u)| u.flags.contains(UnderlayDisplayFlags::MONOCHROME));
-                self.edit_selected_underlays(i, "PDFADJUST", |u| u.set_monochrome(on));
-            }
-            "_PDFULSHOW" => {
-                let on = !self
-                    .selected_pdf_underlays(i)
-                    .first()
-                    .is_some_and(|(_, u)| u.flags.contains(UnderlayDisplayFlags::ON));
-                self.edit_selected_underlays(i, "PDFUNDERLAY", |u| u.set_on(on));
-            }
-            // Enable Snap switches PDFOSNAP, DWFOSNAP or DGNOSNAP.
-            "_PDFULSNAP" => {
-                let Some((_, underlay)) = self.selected_pdf_underlays(i).into_iter().next() else {
-                    return Some(Task::none());
-                };
-                let kind = underlay.underlay_type;
-                let on = !crate::scene::model::pdf_vector::underlay_osnap(kind);
-                crate::scene::model::pdf_vector::set_underlay_osnap(kind, on);
-                self.tabs[i].scene.reseed_underlays();
-                self.sync_underlay_tab();
-            }
-            // External Reference tab: the selected xrefs.
-            "_XREFEDIT" | "_XREFOPEN" => {
-                let Some(&handle) = self.selected_xrefs(i).first() else {
-                    return Some(Task::none());
-                };
-                self.tabs[i].scene.session.deselect_all();
-                self.tabs[i].scene.select_entity(handle, true);
-                let command = if cmd == "_XREFEDIT" {
-                    "REFEDIT"
-                } else {
-                    "XOPEN"
-                };
-                return Some(self.dispatch_command(command));
-            }
-            "_XREFCLIP" => {
-                use crate::command::CadCommand;
-                let inserts = self.selected_xrefs(i);
-                if inserts.is_empty() {
-                    return Some(Task::none());
-                }
-                let clipped = inserts.iter().any(|h| {
-                    crate::scene::pick::xclip::filter_handle(&self.tabs[i].scene.session.document, *h)
-                        .is_some()
-                });
-                let (command, first) =
-                    crate::modules::insert::xclip::XclipCommand::start_new_boundary(
-                        inserts, clipped,
-                    );
-                if let crate::command::CmdResult::ReportMeasurement(text) = first {
-                    for line in text.lines() {
-                        self.command_line.push_output(line);
-                    }
-                }
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "_XREFUNCLIP" => {
-                let inserts = self.selected_xrefs(i);
-                if !inserts.is_empty() {
-                    self.apply_xclip(
-                        i,
-                        inserts,
-                        crate::modules::insert::xclip::XclipAction::Delete,
-                    );
-                }
-            }
-            // Point cloud tools: a crop of the first selected cloud, or the
-            // crops of every selected one.
-            "_PCCROPRECT" | "_PCCROPPOLY" | "_PCCROPCIRC" => {
-                use crate::command::CadCommand;
-                let Some(&(handle, _)) = self.selected_point_clouds(i).first() else {
-                    return Some(Task::none());
-                };
-                if self.tabs[i].scene.is_layer_locked(handle) {
-                    return Some(Task::none());
-                }
-                let Some(document::EntityType::Extended(cloud)) =
-                    self.tabs[i].scene.session.document.get_entity(handle).cloned()
-                else {
-                    return Some(Task::none());
-                };
-                let option = match cmd {
-                    "_PCCROPPOLY" => "P",
-                    "_PCCROPCIRC" => "C",
-                    _ => "",
-                };
-                let command = crate::modules::insert::pc_crop::PointCloudCropCommand::for_cloud(
-                    handle, *cloud, option,
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            // The chosen objects' point clouds, then the option.
-            "_PCSTYLIZE" => {
-                use crate::command::CadCommand;
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, entity)| crate::scene::is_point_cloud(entity))
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    return Some(self.finish_dispatch(cmd));
-                }
-                let command =
-                    crate::modules::insert::pc_stylize::PointCloudStylizeCommand::new(handles);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            c if c.starts_with("_PCSTYLIZEAPPLY ") => {
-                let mut parts = c.split_whitespace().skip(1);
-                let stylization: i16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
-                let handles: Vec<document::Handle> = parts
-                    .filter_map(|h| u64::from_str_radix(h, 16).ok())
-                    .map(document::Handle::new)
-                    .collect();
-                self.stylize_point_clouds(i, &handles, stylization);
-            }
-            "_PCCROPSHOW" => {
-                let on = !self
-                    .selected_point_clouds(i)
-                    .first()
-                    .is_some_and(|(_, data)| data.show_cropping);
-                self.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
-                    data.show_cropping = on
-                });
-            }
-            "_PCCROPINVERT" => self.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
-                for crop in &mut data.croppings {
-                    crop.inverted = !crop.inverted;
-                }
-            }),
-            // The Point Cloud Manager docks on the right like External
-            // References and opens expanded.
-            "POINTCLOUDMANAGER" => {
-                let id = crate::ui::dock::PanelId::PointCloudManager;
-                self.float_on_first_open(id);
-                self.pc_manager.show = true;
-                self.dock_open_at_default(id);
-            }
-            "POINTCLOUDMANAGERCLOSE" => {
-                self.pc_manager.show = false;
-                self.dock_unpeek(crate::ui::dock::PanelId::PointCloudManager);
-            }
-            "_PCUNCROP" => self
-                .edit_selected_point_clouds(i, "POINTCLOUDUNCROP", |data| data.croppings.clear()),
-            "_PDFULUNCLIP" => {
-                self.edit_selected_underlays(i, "PDFCLIP", |u| {
-                    u.clip_boundary_vertices.clear();
-                    u.clip_inverted = false;
-                    u.flags -= UnderlayDisplayFlags::CLIPPING;
-                });
-            }
-            "_PDFULCLIP" => {
-                use crate::command::CadCommand;
-                let Some((handle, underlay)) = self.selected_pdf_underlays(i).into_iter().next()
-                else {
-                    return Some(Task::none());
-                };
-                let (command, first) =
-                    crate::modules::insert::pdf_clip::PdfClipCommand::new_boundary(
-                        handle, underlay,
-                    );
-                if let crate::command::CmdResult::ReportMeasurement(text) = first {
-                    for line in text.lines() {
-                        self.command_line.push_output(line);
-                    }
-                }
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "_PDFULIMPORT" => {
-                use crate::command::CadCommand;
-                let Some((handle, _)) = self.selected_pdf_underlays(i).into_iter().next() else {
-                    return Some(Task::none());
-                };
-                let command =
-                    crate::modules::insert::pdf_import::PdfImportCommand::for_underlay(handle);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 }
 
 inventory::submit!(crate::command::CommandStart {
     names: &["POINTCLOUDSTYLIZE"],
     start: || Box::new(crate::modules::draw::select::SelectObjectsCommand::with_prompt("POINTCLOUDSTYLIZE", "_PCSTYLIZE", "Select point cloud objects:")),
+});
+
+fn start_pdfulmono(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let on = !app
+        .selected_pdf_underlays(i)
+        .first()
+        .is_some_and(|(_, u)| u.flags.contains(UnderlayDisplayFlags::MONOCHROME));
+    app.edit_selected_underlays(i, "PDFADJUST", |u| u.set_monochrome(on));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULMONO"],
+    start: start_pdfulmono,
+});
+
+fn start_pdfulshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let on = !app
+        .selected_pdf_underlays(i)
+        .first()
+        .is_some_and(|(_, u)| u.flags.contains(UnderlayDisplayFlags::ON));
+    app.edit_selected_underlays(i, "PDFUNDERLAY", |u| u.set_on(on));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULSHOW"],
+    start: start_pdfulshow,
+});
+
+/// Enable Snap switches PDFOSNAP, DWFOSNAP or DGNOSNAP.
+fn start_pdfulsnap(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let Some((_, underlay)) = app.selected_pdf_underlays(i).into_iter().next() else {
+        return Some(Task::none());
+    };
+    let kind = underlay.underlay_type;
+    let on = !crate::scene::model::pdf_vector::underlay_osnap(kind);
+    crate::scene::model::pdf_vector::set_underlay_osnap(kind, on);
+    app.tabs[i].scene.reseed_underlays();
+    app.sync_underlay_tab();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULSNAP"],
+    start: start_pdfulsnap,
+});
+
+/// External Reference tab: the selected xrefs.
+fn start_xrefedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let Some(&handle) = app.selected_xrefs(i).first() else {
+        return Some(Task::none());
+    };
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(handle, true);
+    let command = if cmd == "_XREFEDIT" {
+        "REFEDIT"
+    } else {
+        "XOPEN"
+    };
+    Some(app.dispatch_command(command))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_XREFEDIT", "_XREFOPEN"],
+    start: start_xrefedit,
+});
+
+fn start_xrefclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let inserts = app.selected_xrefs(i);
+    if inserts.is_empty() {
+        return Some(Task::none());
+    }
+    let clipped = inserts.iter().any(|h| {
+        crate::scene::pick::xclip::filter_handle(&app.tabs[i].scene.session.document, *h)
+            .is_some()
+    });
+    let (command, first) =
+        crate::modules::insert::xclip::XclipCommand::start_new_boundary(
+            inserts, clipped,
+        );
+    if let crate::command::CmdResult::ReportMeasurement(text) = first {
+        for line in text.lines() {
+            app.command_line.push_output(line);
+        }
+    }
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_XREFCLIP"],
+    start: start_xrefclip,
+});
+
+fn start_xrefunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let inserts = app.selected_xrefs(i);
+    if !inserts.is_empty() {
+        app.apply_xclip(
+            i,
+            inserts,
+            crate::modules::insert::xclip::XclipAction::Delete,
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_XREFUNCLIP"],
+    start: start_xrefunclip,
+});
+
+/// The chosen objects' point clouds, then the option.
+fn start_pcstylize(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::CadCommand;
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, entity)| crate::scene::is_point_cloud(entity))
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        return Some(app.finish_dispatch(cmd));
+    }
+    let command =
+        crate::modules::insert::pc_stylize::PointCloudStylizeCommand::new(handles);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCSTYLIZE"],
+    start: start_pcstylize,
+});
+
+fn start_pccropshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let on = !app
+        .selected_point_clouds(i)
+        .first()
+        .is_some_and(|(_, data)| data.show_cropping);
+    app.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
+        data.show_cropping = on
+    });
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCCROPSHOW"],
+    start: start_pccropshow,
+});
+
+/// The Point Cloud Manager docks on the right like External
+/// References and opens expanded.
+fn start_pointcloudmanager(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let id = crate::ui::dock::PanelId::PointCloudManager;
+    app.float_on_first_open(id);
+    app.palettes.pc_manager.show = true;
+    app.dock_open_at_default(id);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["POINTCLOUDMANAGER"],
+    start: start_pointcloudmanager,
+});
+
+fn start_pointcloudmanagerclose(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.palettes.pc_manager.show = false;
+    app.dock_unpeek(crate::ui::dock::PanelId::PointCloudManager);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["POINTCLOUDMANAGERCLOSE"],
+    start: start_pointcloudmanagerclose,
+});
+
+fn start_pdfulunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.edit_selected_underlays(i, "PDFCLIP", |u| {
+        u.clip_boundary_vertices.clear();
+        u.clip_inverted = false;
+        u.flags -= UnderlayDisplayFlags::CLIPPING;
+    });
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULUNCLIP"],
+    start: start_pdfulunclip,
+});
+
+fn start_pdfulclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let Some((handle, underlay)) = app.selected_pdf_underlays(i).into_iter().next()
+    else {
+        return Some(Task::none());
+    };
+    let (command, first) =
+        crate::modules::insert::pdf_clip::PdfClipCommand::new_boundary(
+            handle, underlay,
+        );
+    if let crate::command::CmdResult::ReportMeasurement(text) = first {
+        for line in text.lines() {
+            app.command_line.push_output(line);
+        }
+    }
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULCLIP"],
+    start: start_pdfulclip,
+});
+
+fn start_pdfulimport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let Some((handle, _)) = app.selected_pdf_underlays(i).into_iter().next() else {
+        return Some(Task::none());
+    };
+    let command =
+        crate::modules::insert::pdf_import::PdfImportCommand::for_underlay(handle);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFULIMPORT"],
+    start: start_pdfulimport,
+});
+
+fn start_pcstylizeapply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = command_text;
+    let mut parts = c.split_whitespace().skip(1);
+    let stylization: i16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let handles: Vec<document::Handle> = parts
+        .filter_map(|h| u64::from_str_radix(h, 16).ok())
+        .map(document::Handle::new)
+        .collect();
+    app.stylize_point_clouds(i, &handles, stylization);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_PCSTYLIZEAPPLY ",
+    start: start_pcstylizeapply_args,
+});
+
+/// Point cloud tools: a crop of the first selected cloud, or the
+/// crops of every selected one.
+fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::CadCommand;
+    let Some(&(handle, _)) = app.selected_point_clouds(i).first() else {
+        return Some(Task::none());
+    };
+    if app.tabs[i].scene.is_layer_locked(handle) {
+        return Some(Task::none());
+    }
+    let Some(document::EntityType::Extended(cloud)) =
+        app.tabs[i].scene.session.document.get_entity(handle).cloned()
+    else {
+        return Some(Task::none());
+    };
+    let option = match cmd {
+        "_PCCROPPOLY" => "P",
+        "_PCCROPCIRC" => "C",
+        _ => "",
+    };
+    let command = crate::modules::insert::pc_crop::PointCloudCropCommand::for_cloud(
+        handle, *cloud, option,
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
+    start: start_pccroprect,
+});
+
+fn start_pccropinvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
+    for crop in &mut data.croppings {
+        crop.inverted = !crop.inverted;
+    }
+});
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCCROPINVERT"],
+    start: start_pccropinvert,
+});
+
+fn start_pcuncrop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app
+    .edit_selected_point_clouds(i, "POINTCLOUDUNCROP", |data| data.croppings.clear());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCUNCROP"],
+    start: start_pcuncrop,
 });

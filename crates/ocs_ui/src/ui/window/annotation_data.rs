@@ -1899,6 +1899,8 @@ pub enum DataExtractionMsg {
     Save(String),
     /// Path chosen (or None = cancelled).
     SaveResult(String, Option<std::path::PathBuf>),
+    /// The answer to the outdated extraction table window.
+    ExtractionOutdated(crate::ui::window::extraction_outdated::OutdatedChoice),
 }
 
 /// The Data Link Manager: the messages it sends the application.

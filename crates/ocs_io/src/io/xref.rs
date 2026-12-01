@@ -502,7 +502,7 @@ pub fn unresolved_xref_names(infos: &[XrefInfo]) -> Vec<String> {
 // ── In-session xref byte registry (web) ────────────────────────────────
 //
 // The browser exposes no filesystem behind the path a drawing's XREF block
-// carries, so the web build keeps the bytes of every DWG/DXF the user picked
+// carries, so the web build keeps the bytes of every DWG/DXF or IFC the user picked
 // or dropped, keyed by file name — the xref counterpart of
 // `image_model::register_source`. Resolution matches a block-record's
 // `xref_path` against the registry by trailing file name (case-insensitive),
@@ -676,10 +676,7 @@ fn xref_inserts(doc: &Document, br_handle: Handle) -> HashSet<Handle> {
 /// own drawing (`xref_paths`). A file does not hold the copies, and their
 /// handles last one session; [`link_stored_references`] is the way back.
 fn store_references_by_source(doc: &mut Document, br_handle: Handle) {
-    #[cfg(not(target_arch = "wasm32"))]
     let ifc_keys = ifc_slice::source_keys(doc, br_handle);
-    #[cfg(target_arch = "wasm32")]
-    let ifc_keys = None;
     let sources: HashMap<Handle, Handle> = if let Some(keys) = ifc_keys {
         keys
     } else {
@@ -824,6 +821,11 @@ pub fn register_source(name: &str, bytes: Arc<Vec<u8>>) {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (map, order) = &mut *cache;
+        // A differently-cased name is still the same browser source.
+        // Keep only the newest spelling/bytes so lookup cannot return a
+        // previous revision from a hash-map iteration in arbitrary order.
+        map.retain(|key, _| key == name || !same_file_name(key, name));
+        order.retain(|key| key == name || !same_file_name(key, name));
         if !map.contains_key(name) {
             order.push_back(name.to_string());
             while order.len() > SOURCE_CAP {
@@ -1034,8 +1036,42 @@ fn resolve_xrefs_with_filter(
     honor_unloaded: bool,
     session: Option<&ocs_save::IfccadSession>,
 ) -> Vec<XrefInfo> {
+    resolve_xrefs_with_ifc_batch(
+        doc,
+        base_dir,
+        progress,
+        only,
+        honor_unloaded,
+        session,
+        ifc_slice::ReadBatch::default(),
+    )
+}
+
+/// Exercise the browser's registered-source reader and the same resolver
+/// and merge on the native test host.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn resolve_xrefs_from_registered_ifc(doc: &mut Document) -> Vec<XrefInfo> {
+    resolve_xrefs_with_ifc_batch(
+        doc,
+        Path::new(""),
+        None,
+        None,
+        false,
+        None,
+        ifc_slice::ReadBatch::from_registry(),
+    )
+}
+
+fn resolve_xrefs_with_ifc_batch(
+    doc: &mut Document,
+    base_dir: &Path,
+    progress: Option<std::sync::Arc<dyn Fn(usize, usize) + Send + Sync>>,
+    only: Option<&HashSet<Handle>>,
+    honor_unloaded: bool,
+    session: Option<&ocs_save::IfccadSession>,
+    ifc_sources: ifc_slice::ReadBatch,
+) -> Vec<XrefInfo> {
     let mut result = Vec::new();
-    #[cfg(not(target_arch = "wasm32"))]
     let ifc_views = ifc_slice::views(doc);
     // Auto-resolve every xref — frustum + LOD culling keep GPU cost bounded.
     let mut xref_entries: Vec<(String, String, Handle)> = Vec::new();
@@ -1077,8 +1113,6 @@ fn resolve_xrefs_with_filter(
             .map(|_| std::sync::atomic::AtomicU16::new(0))
             .collect(),
     );
-    #[cfg(not(target_arch = "wasm32"))]
-    let ifc_sources = ifc_slice::ReadBatch::default();
     let parsed: Vec<(String, String, Handle, XrefRead)> = xref_entries
         .into_par_iter()
         .enumerate()
@@ -1109,12 +1143,9 @@ fn resolve_xrefs_with_filter(
             let format = session
                 .and_then(|s| s.external_source(br_handle))
                 .map(|source| source.source.format());
-            #[cfg(not(target_arch = "wasm32"))]
             let ifc_read = ifc_views
                 .get(&br_handle)
                 .map(|view| ifc_sources.read(&raw_path, base_dir, view));
-            #[cfg(target_arch = "wasm32")]
-            let ifc_read = None;
             let mut read = if let Some(read) = ifc_read {
                 read
             } else if let Some(bytes) =
@@ -1181,10 +1212,7 @@ fn resolve_xrefs_with_filter(
             (block_name, raw_path, br_handle, read)
         })
         .collect();
-    #[cfg(not(target_arch = "wasm32"))]
     drop(ifc_sources);
-
-    #[cfg(not(target_arch = "wasm32"))]
     let updated_ifc: Vec<_> = parsed
         .iter()
         .filter(|(_, _, handle, read)| {
@@ -1192,17 +1220,14 @@ fn resolve_xrefs_with_filter(
         })
         .map(|(name, _, handle, _)| (name.clone(), *handle))
         .collect();
-    #[cfg(not(target_arch = "wasm32"))]
     for (_, handle) in &updated_ifc {
         store_references_by_source(doc, *handle);
     }
     merge_xref_reads_in_session(doc, parsed, &mut result, progress.as_ref(), session);
-    #[cfg(not(target_arch = "wasm32"))]
     ifc_slice::warn_unresolved(doc, &updated_ifc, &mut result);
     result
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod ifc_slice;
 
 /// What the read of one referenced drawing found, before the merge: the
@@ -6281,16 +6306,42 @@ mod web_registry_tests {
     fn register_source_supersedes_a_cached_parse_of_the_same_file() {
         let _registry = registry_guard();
         let name = "Registry-Supersede-Plan.dwg";
+        register_source(name, Arc::new(vec![1]));
         register_parsed(name, outcome());
         // Re-registering the same file under a differently-cased path name
         // must drop the stale parse so a reload re-reads the new bytes.
         register_source("registry-supersede-plan.DWG", Arc::new(vec![9]));
         assert!(take_parsed(name).is_none());
+        assert!(registered_bytes(name).is_none());
         // And the fresh bytes are what the registry hands back.
         assert_eq!(
             find_registered_source(name).as_deref(),
             Some("registry-supersede-plan.DWG")
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn registered_ifc_slices_share_one_model_per_reload_batch() {
+        let _registry = registry_guard();
+        let file = "Registry-Shared-Model.ifc";
+        let alias = "registry-shared-model.IFC";
+        let original = crate::ifc_plan::TWO_WALLS_FIXTURE;
+        register_source(file, Arc::new(original.to_vec()));
+        let model = crate::ifc_plan::load_model(original).unwrap();
+        let cut = ifc_slice::View::new(&model, 0, 1.2, 1.5).unwrap();
+        let lower_cut = ifc_slice::View::new(&model, 0, 1.0, 1.5).unwrap();
+        let batch = ifc_slice::ReadBatch::from_registry();
+        let first = batch.read(file, Path::new(""), &cut);
+        assert!(matches!(first.outcome, Some(Ok(_))));
+
+        register_source(alias, Arc::new(b"not an IFC file".to_vec()));
+        // A second slice of the source in the same operation uses its
+        // first snapshot, even if a source is registered in the meantime.
+        let second = batch.read(alias, Path::new(""), &lower_cut);
+        assert!(matches!(second.outcome, Some(Ok(_))));
+        let fresh = ifc_slice::ReadBatch::from_registry().read(file, Path::new(""), &cut);
+        assert!(matches!(fresh.outcome, Some(Err(ref error)) if error.contains("STEP content")));
     }
 
     #[test]

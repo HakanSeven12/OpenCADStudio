@@ -30,6 +30,7 @@ use crate::ui::messages::TableMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -2026,7 +2027,7 @@ pub(super) fn viewport_context_menu_overlay(
                         context_menu_row_style(theme, status, is_hl)
                     });
                 if enabled {
-                    btn = btn.on_press(Message::ContextMenuSubmenuToggle(*id));
+                    btn = btn.on_press(Message::ContextMenu(ContextMenuMsg::SubmenuToggle(*id)));
                 }
                 items.push(btn.into());
                 sel_idx += 1;
@@ -2260,7 +2261,7 @@ fn context_menu_row(item: &MenuItem, indent: f32, highlighted: bool) -> Element<
         .height(Length::Fixed(MENU_ROW_H))
         .style(move |theme: &Theme, status| context_menu_row_style(theme, status, highlighted));
     if enabled {
-        btn = btn.on_press(Message::ContextMenuPick(item.action.clone()));
+        btn = btn.on_press(Message::ContextMenu(ContextMenuMsg::Pick(item.action.clone())));
     }
     btn.into()
 }
@@ -2489,11 +2490,11 @@ const QSELECT_ANY_PROP: &str = "(Any property)";
 /// Quick Select uses the application's shared movable modal frame. Its form
 /// groups scope, filter, and result behavior while reusing the same compact
 /// field and button styles as the other workspace dialogs.
-pub(super) fn qselect_overlay<'a>(
+/// Quick Select's content in its tool window.
+pub(super) fn qselect_tool_content<'a>(
     state: &'a crate::app::QSelectState,
     transparent_for: Option<&'a str>,
     set_target: Option<crate::app::commands::SetTargetRow>,
-    modal_offset: iced::Vector,
     modal_resize: iced::Vector,
 ) -> Element<'a, Message> {
     let types = &state.available_types;
@@ -2518,24 +2519,20 @@ pub(super) fn qselect_overlay<'a>(
         crate::ui::modal::ModalSizing::FILL,
     );
     // Long imported values must not make the natural dialog span the viewport.
-    let content = crate::ui::modal::intrinsic(
+    crate::ui::modal::intrinsic(
         measurement,
         content,
         iced::Size::new(480.0, f32::INFINITY),
         modal_resize,
-    );
-
-    crate::ui::modal::modal(
-        Space::new().width(Fill).height(Fill),
-        match transparent_for {
-            Some(command) => crate::tf!("Quick Select · for {}", command),
-            None => t!("Quick Select"),
-        },
-        content,
-        Message::QSelect(QSelectMsg::Close),
-        modal_offset,
-        crate::ui::modal::ModalOptions::STANDARD,
     )
+}
+
+/// Quick Select's window title: who it works for.
+pub(super) fn qselect_tool_title(transparent_for: Option<&str>) -> String {
+    match transparent_for {
+        Some(command) => crate::tf!("Quick Select · for {}", command).to_string(),
+        None => t!("Quick Select").into_owned(),
+    }
 }
 
 /// Object type label for the selection filter; INSERT reads as a block reference.
@@ -2735,7 +2732,7 @@ fn qselect_content<'a>(
                 };
                 let mut input = text_input("", &state.value).size(12).width(width);
                 if value_enabled {
-                    input = input.on_input(|v0| Message::QSelect(QSelectMsg::SetValue(v0)));
+                    input = input.on_input(|v0| Message::QSelect(QSelectMsg::InputValue(v0)));
                 }
                 input.into()
             }

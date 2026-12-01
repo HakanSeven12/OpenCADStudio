@@ -486,14 +486,6 @@ impl CadCommand for PlanesCommand {
         .to_string()
     }
 
-    fn wants_point_pick_context(&self) -> bool {
-        true
-    }
-
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         let Some(context) = self.context else {
             return CmdResult::NeedPoint;
@@ -537,6 +529,23 @@ impl CadCommand for PlanesCommand {
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::ReportError(INVALID_POINT.to_string())
     }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for PlanesCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        true
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
+    }
 }
 
 // ── PCEXTRACTCENTERLINE ────────────────────────────────────────────────────
@@ -564,14 +573,6 @@ impl CadCommand for CenterlineCommand {
         "Select a cylindrical segment:".to_string()
     }
 
-    fn wants_point_pick_context(&self) -> bool {
-        true
-    }
-
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         let Some(context) = self.context else {
             return CmdResult::NeedPoint;
@@ -592,6 +593,23 @@ impl CadCommand for CenterlineCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::ReportError(INVALID_POINT.to_string())
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for CenterlineCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        true
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }
 
@@ -1222,10 +1240,6 @@ impl CadCommand for SectionCommand {
         }
     }
 
-    fn preserve_commit_style(&self) -> bool {
-        true
-    }
-
     fn input_kind(&self) -> InputKind {
         match self.step {
             SectionStep::Select => InputKind::Point,
@@ -1321,6 +1335,16 @@ impl CadCommand for SectionCommand {
 
     fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
         None
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for SectionCommand {
+    fn preserve_commit_style(&self) -> bool {
+        true
     }
 }
 

@@ -1,5 +1,6 @@
 // Arc creation commands.
 
+use crate::command::TangentInput;
 use crate::t;
 use document::types::Vector3;
 use document::{Arc as CadArc, EntityType};
@@ -1913,69 +1914,8 @@ impl CadCommand for ArcCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        self.on_point_with_tangent(pt, None)
+        self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, None))
             .unwrap_or(CmdResult::NeedPoint)
-    }
-
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        tangent: Option<TangentObject>,
-    ) -> Option<CmdResult> {
-        let pick = match tangent {
-            Some(target) => ArcPick::Tangent { target, hit: pt },
-            None => ArcPick::Point(pt),
-        };
-        match self.step {
-            ArcStep::Start => {
-                self.step = ArcStep::Second { s: pick };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::Second { s } => {
-                self.step = ArcStep::End3 { s, m: pick };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::End3 { s, m } => match solve_arc_3_inputs(s, m, pick, self.plane) {
-                Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
-                None => Some(CmdResult::NeedPoint),
-            },
-            ArcStep::CenterFirst => {
-                self.step = ArcStep::StartAfterCenter { c: pt };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::StartAfterCenter { c } => {
-                self.step = ArcStep::EndSC { s: pt, c };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::CenterAfterStart { s } => {
-                self.step = ArcStep::EndSC { s, c: pt };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::EndSC { c, .. } if c.distance(pt) < 1e-9 => Some(invalid()),
-            ArcStep::EndSC { s, c } => Some(self.commit(self.sc_end(s, c, pt))),
-            // At a typed prompt a pick reads as commercial solutions do: the cursor's
-            // direction from the centre (angle) or its distance (length,
-            // radius), the cursor itself for a direction / sagitta.
-            ArcStep::AngleSC { s, c } => {
-                let span = self.cursor_span(s, c, pt);
-                Some(self.commit(self.sc_angle(s, c, span)))
-            }
-            ArcStep::LengthSC { s, c } => Some(self.commit(self.sc_length(s, c, s.distance(pt)))),
-            ArcStep::EndAfterStart { s } => {
-                self.step = ArcStep::CenterSE { s, e: pt };
-                Some(CmdResult::NeedPoint)
-            }
-            ArcStep::CenterSE { s, e } => Some(self.commit(self.sc_end(s, pt, e))),
-            ArcStep::AngleSE { s, e } => {
-                Some(self.commit(arc_from_sagitta(s, e, pt, self.cw, self.plane)))
-            }
-            ArcStep::DirectionSE { s, e } => {
-                Some(self.commit(arc_continue(s, pt - s, e, self.cw, self.plane)))
-            }
-            ArcStep::RadiusSE { s, e } => {
-                Some(self.commit(arc_from_se_radius(s, e, pt, self.cw, self.plane)))
-            }
-        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -2107,6 +2047,80 @@ impl CadCommand for ArcCommand {
             .next()
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for ArcCommand {
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        tangent: Option<TangentObject>,
+    ) -> Option<CmdResult> {
+        let pick = match tangent {
+            Some(target) => ArcPick::Tangent { target, hit: pt },
+            None => ArcPick::Point(pt),
+        };
+        match self.step {
+            ArcStep::Start => {
+                self.step = ArcStep::Second { s: pick };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::Second { s } => {
+                self.step = ArcStep::End3 { s, m: pick };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::End3 { s, m } => match solve_arc_3_inputs(s, m, pick, self.plane) {
+                Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
+                None => Some(CmdResult::NeedPoint),
+            },
+            ArcStep::CenterFirst => {
+                self.step = ArcStep::StartAfterCenter { c: pt };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::StartAfterCenter { c } => {
+                self.step = ArcStep::EndSC { s: pt, c };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::CenterAfterStart { s } => {
+                self.step = ArcStep::EndSC { s, c: pt };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::EndSC { c, .. } if c.distance(pt) < 1e-9 => Some(invalid()),
+            ArcStep::EndSC { s, c } => Some(self.commit(self.sc_end(s, c, pt))),
+            // At a typed prompt a pick reads as commercial solutions do: the cursor's
+            // direction from the centre (angle) or its distance (length,
+            // radius), the cursor itself for a direction / sagitta.
+            ArcStep::AngleSC { s, c } => {
+                let span = self.cursor_span(s, c, pt);
+                Some(self.commit(self.sc_angle(s, c, span)))
+            }
+            ArcStep::LengthSC { s, c } => Some(self.commit(self.sc_length(s, c, s.distance(pt)))),
+            ArcStep::EndAfterStart { s } => {
+                self.step = ArcStep::CenterSE { s, e: pt };
+                Some(CmdResult::NeedPoint)
+            }
+            ArcStep::CenterSE { s, e } => Some(self.commit(self.sc_end(s, pt, e))),
+            ArcStep::AngleSE { s, e } => {
+                Some(self.commit(arc_from_sagitta(s, e, pt, self.cw, self.plane)))
+            }
+            ArcStep::DirectionSE { s, e } => {
+                Some(self.commit(arc_continue(s, pt - s, e, self.cw, self.plane)))
+            }
+            ArcStep::RadiusSE { s, e } => {
+                Some(self.commit(arc_from_se_radius(s, e, pt, self.cw, self.plane)))
+            }
+        }
+    }
     fn on_preview_wires_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2183,10 +2197,6 @@ impl CadCommand for ArcCommand {
                 .into_iter()
                 .collect(),
         }
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
     }
 }
 
@@ -2299,10 +2309,43 @@ impl CadCommand for Arc3PCommand {
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        self.on_point_with_tangent(pt, None)
+        self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, None))
             .unwrap_or(CmdResult::NeedPoint)
     }
 
+    fn on_enter(&mut self) -> CmdResult {
+        if self.picks.is_empty() {
+            CmdResult::Dispatch("ARC_CONT".into())
+        } else {
+            CmdResult::Cancel
+        }
+    }
+    fn enter_accepts_default_start(&self) -> bool {
+        false
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        self.on_preview_wires_with_tangent(pt, None)
+            .into_iter()
+            .next()
+    }
+
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.picks.last().map(|p| p.point())
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for Arc3PCommand {
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2327,26 +2370,6 @@ impl CadCommand for Arc3PCommand {
             }
         }
     }
-
-    fn on_enter(&mut self) -> CmdResult {
-        if self.picks.is_empty() {
-            CmdResult::Dispatch("ARC_CONT".into())
-        } else {
-            CmdResult::Cancel
-        }
-    }
-    fn enter_accepts_default_start(&self) -> bool {
-        false
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        self.on_preview_wires_with_tangent(pt, None)
-            .into_iter()
-            .next()
-    }
-
     fn on_preview_wires_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2384,10 +2407,6 @@ impl CadCommand for Arc3PCommand {
                 }
             }
         }
-    }
-
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.picks.last().map(|p| p.point())
     }
 }
 
@@ -3708,9 +3727,34 @@ impl CadCommand for ArcContCommand {
         self.ctrl = ctrl;
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        self.on_point_with_tangent(pt, None)
+        self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, None))
             .unwrap_or(CmdResult::NeedPoint)
     }
+    fn on_enter(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        self.on_preview_wires_with_tangent(pt, None)
+            .into_iter()
+            .next()
+    }
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.resolved_end
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for ArcContCommand {
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -3732,17 +3776,6 @@ impl CadCommand for ArcContCommand {
             None => Some(CmdResult::NeedPoint),
         }
     }
-    fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        self.on_preview_wires_with_tangent(pt, None)
-            .into_iter()
-            .next()
-    }
     fn on_preview_wires_with_tangent(
         &mut self,
         pt: DVec3,
@@ -3763,9 +3796,6 @@ impl CadCommand for ArcContCommand {
                 .collect(),
             None => vec![line_wire(self.s, pt)],
         }
-    }
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.resolved_end
     }
 }
 
@@ -3938,11 +3968,11 @@ mod acad_flow_tests {
             radius: 10.0,
         };
         // Pick 1: Tangent on circle 1
-        let r1 = cmd.on_point_with_tangent(DVec3::new(-20.0, 10.0, 0.0), Some(c1));
+        let r1 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-20.0, 10.0, 0.0), Some(c1)));
         assert!(matches!(r1, Some(CmdResult::NeedPoint)));
 
         // Pick 2: Middle pass-through point
-        let r2 = cmd.on_point_with_tangent(DVec3::new(0.0, 10.0, 0.0), None);
+        let r2 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 10.0, 0.0), None));
         assert!(matches!(r2, Some(CmdResult::NeedPoint)));
 
         // Live preview with tangent on circle 2
@@ -3950,7 +3980,7 @@ mod acad_flow_tests {
         assert!(!preview.is_empty(), "Live preview should generate arc wire");
 
         // Pick 3: Tangent on circle 2
-        let r3 = cmd.on_point_with_tangent(DVec3::new(20.0, 10.0, 0.0), Some(c2));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(20.0, 10.0, 0.0), Some(c2)));
         let arc = committed_arc(r3.expect("command completed"));
         // The arc must pass through (0, 10)
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
@@ -3972,11 +4002,11 @@ mod acad_flow_tests {
             radius: 10.0,
         };
         // Pick 1: Point 1
-        cmd.on_point_with_tangent(DVec3::new(0.0, 20.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 20.0, 0.0), None));
         // Pick 2: Point 2
-        cmd.on_point_with_tangent(DVec3::new(20.0, 20.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(20.0, 20.0, 0.0), None));
         // Pick 3: Tangent on circle 1
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, 10.0, 0.0), Some(c1));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 10.0, 0.0), Some(c1)));
         let arc = committed_arc(r3.expect("command completed"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
         // Passes through p1 and p2
@@ -3999,14 +4029,14 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on Ellipse 1
-        cmd.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1)));
         // Pick 2: Middle point
-        cmd.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None));
         // Live preview with tangent on circle 2
         let preview = cmd.on_preview_wires_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
         assert!(!preview.is_empty());
         // Pick 3: Tangent on circle 2
-        let r3 = cmd.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2)));
         let arc = committed_arc(r3.expect("command completed"));
 
         // Verify the arc's start point lies exactly on the ellipse!
@@ -4045,12 +4075,12 @@ mod acad_flow_tests {
             minor_axis_ratio: 0.5,
         };
         // Point 1 and Point 2
-        cmd.on_point_with_tangent(DVec3::new(-30.0, 30.0, 0.0), None);
-        cmd.on_point_with_tangent(DVec3::new(30.0, 30.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 30.0, 0.0), None));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 30.0, 0.0), None));
 
         // Pick 3: Tangent on Ellipse 1 at the "wrong" place (e.g. bottom vertex (0, -10))
         // The real tangent solution closest to the points is near the top (0, 10).
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, -10.0, 0.0), Some(e1));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, -10.0, 0.0), Some(e1)));
         let arc = committed_arc(r3.expect("command should find valid tangent arc"));
 
         // Verify the arc endpoints or contact point is tangent to the ellipse
@@ -4095,11 +4125,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: User clicks on the FAR side of the ellipse (-50, 0)
-        cmd.on_point_with_tangent(DVec3::new(-50.0, 0.0, 0.0), Some(e1));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-50.0, 0.0, 0.0), Some(e1)));
         // Pick 2: Middle point (0, 15)
-        cmd.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None));
         // Pick 3: Circle (30, 10)
-        let r3 = cmd.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2)));
         let arc = committed_arc(r3.expect("must find closest valid tangent arc"));
 
         let arc_start = DVec3::new(
@@ -4140,11 +4170,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on Ellipse 1
-        cmd.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1)));
         // Pick 2: Tangent on Circle 2
-        cmd.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2)));
         // Pick 3: Point in between (0, 15)
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None);
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None));
         let arc = committed_arc(r3.expect("command completed"));
 
         let arc_start = DVec3::new(
@@ -4194,11 +4224,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on Ellipse 1
-        cmd.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1)));
         // Pick 2: Tangent on Ellipse 2
-        cmd.on_point_with_tangent(DVec3::new(30.0, 9.0, 0.0), Some(e2));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(30.0, 9.0, 0.0), Some(e2)));
         // Pick 3: Point in between (0, 15)
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None);
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 15.0, 0.0), None));
         let arc = committed_arc(r3.expect("command completed for two ellipses"));
 
         let arc_start = DVec3::new(
@@ -4246,7 +4276,7 @@ mod acad_flow_tests {
         };
 
         let hit = DVec3::new(10.0, 6.0, 0.0);
-        let result = cmd.on_point_with_tangent(hit, Some(circle));
+        let result = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(hit, Some(circle)));
         let arc = committed_arc(result.expect("arc cont command completed with tangent circle"));
 
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
@@ -4291,7 +4321,7 @@ mod acad_flow_tests {
         };
 
         let hit = DVec3::new(10.0, 10.0, 0.0);
-        let result = cmd.on_point_with_tangent(hit, Some(line));
+        let result = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(hit, Some(line)));
         let arc = committed_arc(result.expect("arc cont completed with tangent line"));
 
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
@@ -4318,7 +4348,7 @@ mod acad_flow_tests {
         };
 
         let hit = DVec3::new(15.0, 10.0, 0.0);
-        let result = cmd.on_point_with_tangent(hit, Some(ell));
+        let result = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(hit, Some(ell)));
         let _arc = committed_arc(result.expect("arc cont completed with tangent ellipse"));
 
         let resolved = cmd.resolved_anchor().expect("resolved anchor must exist");
@@ -4339,11 +4369,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on line y = 0
-        let r1 = cmd.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
+        let r1 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line)));
         assert!(matches!(r1, Some(CmdResult::NeedPoint)));
 
         // Pick 2: Pass-through point
-        let r2 = cmd.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None);
+        let r2 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None));
         assert!(matches!(r2, Some(CmdResult::NeedPoint)));
 
         // Live preview at (2, 2, 0)
@@ -4358,7 +4388,7 @@ mod acad_flow_tests {
         );
 
         // Pick 3: Second pass-through point
-        let r3 = cmd.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None);
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None));
         let arc = committed_arc(r3.expect("command completed"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
 
@@ -4383,9 +4413,9 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Point 1
-        cmd.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None));
         // Pick 2: Point 2
-        cmd.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None));
 
         // Preview with tangent snap on line
         let preview = cmd.on_preview_wires_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
@@ -4399,7 +4429,7 @@ mod acad_flow_tests {
         );
 
         // Pick 3: Tangent on line
-        let r3 = cmd.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line)));
         let arc = committed_arc(r3.expect("command completed"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
 
@@ -4417,11 +4447,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent snap to line
-        let r1 = cmd.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
+        let r1 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line)));
         assert!(matches!(r1, Some(CmdResult::NeedPoint)));
 
         // Pick 2: Point
-        let r2 = cmd.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None);
+        let r2 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None));
         assert!(matches!(r2, Some(CmdResult::NeedPoint)));
 
         // Move to Pick 3: Live preview should show curved arc wire, NOT fallback straight line
@@ -4436,7 +4466,7 @@ mod acad_flow_tests {
         );
 
         // Pick 3: Point -> Must commit CadArc!
-        let r3 = cmd.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None);
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None));
         let arc = committed_arc(r3.expect("arc command must commit"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
         assert!((center.y.abs() - arc.radius).abs() < 1e-3);
@@ -4451,9 +4481,9 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Point
-        cmd.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), None));
         // Pick 2: Point
-        cmd.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(2.0, 2.0, 0.0), None));
 
         // Preview with tangent on line
         let preview = cmd.on_preview_wires_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
@@ -4467,7 +4497,7 @@ mod acad_flow_tests {
         );
 
         // Pick 3: Tangent on line -> commits CadArc!
-        let r3 = cmd.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(1.0, 0.0, 0.0), Some(line)));
         let arc = committed_arc(r3.expect("arc command must commit"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
         assert!((center.y.abs() - arc.radius).abs() < 1e-3);
@@ -4486,14 +4516,14 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on Line 1 (y = 0)
-        cmd.on_point_with_tangent(DVec3::new(2.0, 0.0, 0.0), Some(line1));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(2.0, 0.0, 0.0), Some(line1)));
         // Pick 2: Point in first quadrant
-        cmd.on_point_with_tangent(
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(
             DVec3::new(1.0 - (0.5_f64).sqrt(), 1.0 - (0.5_f64).sqrt(), 0.0),
             None,
-        );
+        ));
         // Pick 3: Tangent on Line 2 (x = 0)
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), Some(line2));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 2.0, 0.0), Some(line2)));
         let arc = committed_arc(r3.expect("two-line arc command must commit"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
 
@@ -4515,11 +4545,11 @@ mod acad_flow_tests {
         };
 
         // Pick 1: Tangent on line
-        cmd.on_point_with_tangent(DVec3::new(0.0, 0.0, 0.0), Some(line));
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 0.0, 0.0), Some(line)));
         // Pick 2: Middle point
-        cmd.on_point_with_tangent(DVec3::new(3.0, 4.0, 0.0), None);
+        cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(3.0, 4.0, 0.0), None));
         // Pick 3: Tangent on circle
-        let r3 = cmd.on_point_with_tangent(DVec3::new(0.0, 8.0, 0.0), Some(circle));
+        let r3 = cmd.tangent_input_mut().and_then(|c| c.on_point_with_tangent(DVec3::new(0.0, 8.0, 0.0), Some(circle)));
         let arc = committed_arc(r3.expect("line and circle arc must commit"));
         let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
 

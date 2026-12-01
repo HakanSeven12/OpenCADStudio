@@ -43,5 +43,10 @@
     "repo": "AwayZz20/Property-Lines",
     "name": "Property Lines",
     "description": "Property boundaries from survey distances, quadrant bearings, arcs, and sketching, with segment tags, area labels, North block, and Rumbos y Distancias tables."
+  },
+  {
+    "repo": "jespinolao/steerline",
+    "name": "Steerline",
+    "description": "Vehicle swept paths: drive a bus, truck or machine over the plan with clicks and draw the area it sweeps, from about 70 vehicles with sourced dimensions (AASHTO, REDEVU, DG-2018 and manufacturers' data), trailers, articulated and rear-steered machines, simulation at speed, speed profile and 3D. English and Spanish."
   }
 ]

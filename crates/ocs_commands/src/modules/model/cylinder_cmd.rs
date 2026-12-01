@@ -479,23 +479,6 @@ impl CadCommand for CylinderCommand {
         self.plane = plane;
     }
 
-    /// The radius step reads the cursor on the base plane through the
-    /// centre, so a base started on a raised face follows the mouse.
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        if !matches!(self.step, Step::BaseRadius | Step::BaseDiameter) {
-            return None;
-        }
-        let frame = self.frame?;
-        Some((frame.z.normalize_or_zero(), frame.origin))
-    }
-
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        matches!(self.step, Step::Height).then(|| {
-            let frame = self.frame.unwrap_or(self.plane);
-            (frame.origin, frame.z.normalize_or_zero())
-        })
-    }
-
     fn name(&self) -> &'static str {
         "CYLINDER"
     }
@@ -740,14 +723,6 @@ impl CadCommand for CylinderCommand {
         }
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        matches!(self.step, Step::TtrFirst | Step::TtrSecond { .. })
-    }
-
-    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
-        self.on_tangent(object, hit)
-    }
-
     fn wants_text_input(&self) -> bool {
         matches!(
             self.step,
@@ -778,6 +753,45 @@ impl CadCommand for CylinderCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for CylinderCommand {
+    /// The radius step reads the cursor on the base plane through the
+    /// centre, so a base started on a raised face follows the mouse.
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        if !matches!(self.step, Step::BaseRadius | Step::BaseDiameter) {
+            return None;
+        }
+        let frame = self.frame?;
+        Some((frame.z.normalize_or_zero(), frame.origin))
+    }
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        matches!(self.step, Step::Height).then(|| {
+            let frame = self.frame.unwrap_or(self.plane);
+            (frame.origin, frame.z.normalize_or_zero())
+        })
+    }
+}
+
+impl crate::command::TangentInput for CylinderCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        matches!(self.step, Step::TtrFirst | Step::TtrSecond { .. })
+    }
+    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
+        self.on_tangent(object, hit)
     }
 }
 

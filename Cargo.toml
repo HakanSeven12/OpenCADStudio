@@ -70,7 +70,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ca0913f3d7fd57c2ad2e9d6c477b673a8aeb2738", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "f1a3b680237697bb71ef0873b8ec2f147f5971a5", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -121,7 +121,7 @@ lopdf = { version = "0.47.0", default-features = false }
 allsorts = { package = "allsorts-azul", version = "0.17.4", default-features = false, features = ["flate2_rust"] }
 # Rasterises SVG assets and off-screen captures via tiny-skia, including embedded
 # raster images (`gif`, `image-webp`, `zune-jpeg`, and PNG via `tiny-skia`).
-resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+resvg = { version = "0.45", default-features = false, features = ["raster-images", "text"] }
 i18n-embed = { version = "0.16", features = ["fluent-system"] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"

@@ -27,12 +27,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
     fn name(&self) -> &'static str {
         "PLUGIN"
     }
-    fn preserve_commit_style(&self) -> bool {
-        true
-    }
-    fn preserve_commit_layer(&self) -> bool {
-        true
-    }
     // Every call into the plugin runs under a panic guard (#145): a buggy plugin
     // that panics mid-command leaves the host running — the command just ends.
     fn prompt(&self) -> String {
@@ -94,34 +88,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         .map(plugin_step_to_result)
         .unwrap_or(crate::command::CmdResult::Cancel)
     }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick() || self.is_selection_gathering()
-    }
-    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
-        crate::plugin::guard("InteractiveCommand::modal_dialog", || {
-            self.inner.modal_dialog()
-        })
-        .unwrap_or(None)
-    }
-    fn on_dialog_response(
-        &mut self,
-        response: ocs_plugin_api::dialog::DialogResponse,
-    ) -> crate::command::CmdResult {
-        crate::plugin::guard("InteractiveCommand::on_dialog_response", || {
-            self.inner.on_dialog_response(response)
-        })
-        .map(plugin_step_to_result)
-        .unwrap_or(crate::command::CmdResult::Cancel)
-    }
-    fn on_dialog_action(
-        &mut self,
-        event: ocs_plugin_api::dialog::DialogEvent,
-    ) -> ocs_plugin_api::dialog::DialogActionResponse {
-        crate::plugin::guard("InteractiveCommand::on_dialog_action", || {
-            self.inner.on_dialog_action(event)
-        })
-        .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
-    }
     fn input_kind(&self) -> crate::command::InputKind {
         crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
             .map(plugin_input_kind_to_host)
@@ -162,6 +128,70 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
 
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+        Some(self)
+    }
+
+    fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+        Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for PluginInteractiveAdapter {
+    fn preserve_commit_style(&self) -> bool {
+        true
+    }
+    fn preserve_commit_layer(&self) -> bool {
+        true
+    }
+}
+
+impl crate::command::DialogCommand for PluginInteractiveAdapter {
+    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+        crate::plugin::guard("InteractiveCommand::modal_dialog", || {
+            self.inner.modal_dialog()
+        })
+        .unwrap_or(None)
+    }
+    fn on_dialog_response(
+        &mut self,
+        response: ocs_plugin_api::dialog::DialogResponse,
+    ) -> crate::command::CmdResult {
+        crate::plugin::guard("InteractiveCommand::on_dialog_response", || {
+            self.inner.on_dialog_response(response)
+        })
+        .map(plugin_step_to_result)
+        .unwrap_or(crate::command::CmdResult::Cancel)
+    }
+    fn on_dialog_action(
+        &mut self,
+        event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> ocs_plugin_api::dialog::DialogActionResponse {
+        crate::plugin::guard("InteractiveCommand::on_dialog_action", || {
+            self.inner.on_dialog_action(event)
+        })
+        .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
+    }
+}
+
+impl crate::command::EntityPickOptions for PluginInteractiveAdapter {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        crate::command::CadCommand::needs_entity_pick(self)
+            || crate::command::CadCommand::is_selection_gathering(self)
     }
 }
 
@@ -280,12 +310,6 @@ impl Drop for PluginProcessInteractiveAdapter {
 impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     fn name(&self) -> &'static str {
         "PLUGIN"
-    }
-    fn preserve_commit_style(&self) -> bool {
-        true
-    }
-    fn preserve_commit_layer(&self) -> bool {
-        true
     }
     fn prompt(&self) -> String {
         self.prompt.clone().unwrap_or_default()
@@ -425,49 +449,6 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
         }
         result
     }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick.unwrap_or(false) || self.is_selection_gathering.unwrap_or(false)
-    }
-    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
-        self.process
-            .get_modal_dialog(self.command_id)
-            .ok()
-            .flatten()
-    }
-    fn on_dialog_action(
-        &mut self,
-        event: ocs_plugin_api::dialog::DialogEvent,
-    ) -> ocs_plugin_api::dialog::DialogActionResponse {
-        // A runner without `DialogAction` answers with an error; the host
-        // then falls back to the panel-action notification.
-        self.process
-            .dialog_action(self.command_id, event)
-            .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
-    }
-    fn on_dialog_response(
-        &mut self,
-        response: ocs_plugin_api::dialog::DialogResponse,
-    ) -> crate::command::CmdResult {
-        use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(self.command_id, InteractiveEvent::DialogResponse(response))
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
-    }
     fn input_kind(&self) -> crate::command::InputKind {
         plugin_input_kind_to_host(self.input_kind)
     }
@@ -521,6 +502,84 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
 
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+        Some(self)
+    }
+
+    fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+        Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for PluginProcessInteractiveAdapter {
+    fn preserve_commit_style(&self) -> bool {
+        true
+    }
+    fn preserve_commit_layer(&self) -> bool {
+        true
+    }
+}
+
+impl crate::command::DialogCommand for PluginProcessInteractiveAdapter {
+    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+        self.process
+            .get_modal_dialog(self.command_id)
+            .ok()
+            .flatten()
+    }
+    fn on_dialog_action(
+        &mut self,
+        event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> ocs_plugin_api::dialog::DialogActionResponse {
+        // A runner without `DialogAction` answers with an error; the host
+        // then falls back to the panel-action notification.
+        self.process
+            .dialog_action(self.command_id, event)
+            .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
+    }
+    fn on_dialog_response(
+        &mut self,
+        response: ocs_plugin_api::dialog::DialogResponse,
+    ) -> crate::command::CmdResult {
+        use ocs_plugin_api::ipc::protocol::InteractiveEvent;
+        let result = self
+            .process
+            .interactive_event(self.command_id, InteractiveEvent::DialogResponse(response))
+            .map(plugin_step_to_result)
+            .unwrap_or(crate::command::CmdResult::Cancel);
+        if matches!(
+            result,
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                | crate::command::CmdResult::Done
+                | crate::command::CmdResult::Script(_)
+                | crate::command::CmdResult::Cancel
+        ) {
+            self.is_done = true;
+        } else {
+            self.refresh();
+        }
+        result
+    }
+}
+
+impl crate::command::EntityPickOptions for PluginProcessInteractiveAdapter {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick.unwrap_or(false) || self.is_selection_gathering.unwrap_or(false)
     }
 }
 

@@ -171,12 +171,6 @@ impl CadCommand for NcopyCommand {
             _ => Vec::new(),
         }
     }
-    fn preserve_commit_style(&self) -> bool {
-        true
-    }
-    fn preserve_commit_layer(&self) -> bool {
-        true
-    }
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::Select)
     }
@@ -331,6 +325,19 @@ impl CadCommand for NcopyCommand {
 
     fn nested_copy(&self) -> Option<&dyn crate::command::NestedCopy> {
         Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for NcopyCommand {
+    fn preserve_commit_style(&self) -> bool {
+        true
+    }
+    fn preserve_commit_layer(&self) -> bool {
+        true
     }
 }
 

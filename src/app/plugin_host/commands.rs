@@ -50,9 +50,9 @@ impl<'a> HostSession<'a> {
                 if active {
                     return Err("a command is already active; cancel it first".to_owned());
                 }
-                self.app.suppress_plugin_dispatch = true;
+                self.app.plugin_ui.suppress_plugin_dispatch = true;
                 let task = self.app.run_script_command_line(&line, true, true);
-                self.app.suppress_plugin_dispatch = false;
+                self.app.plugin_ui.suppress_plugin_dispatch = false;
                 task
             }
             R::Start { name } => {
@@ -63,9 +63,9 @@ impl<'a> HostSession<'a> {
                 if active {
                     return Err("a command is already active; cancel it first".to_owned());
                 }
-                self.app.suppress_plugin_dispatch = true;
+                self.app.plugin_ui.suppress_plugin_dispatch = true;
                 let task = self.app.dispatch_command(name.trim());
-                self.app.suppress_plugin_dispatch = false;
+                self.app.plugin_ui.suppress_plugin_dispatch = false;
                 task
             }
             R::Cancel => {
@@ -308,7 +308,7 @@ impl<'a> HostSession<'a> {
         //    scripted line and a typed one on the same path.
         let tab = self.tab;
         self.app.script_command_rejected = None;
-        self.app.suppress_plugin_dispatch = true;
+        self.app.plugin_ui.suppress_plugin_dispatch = true;
         let task = if self.app.tabs[tab].active_cmd.is_some() {
             // A running command owns these tokens: they answer its prompts.
             let mut queue: Vec<String> = trimmed.split_whitespace().map(str::to_string).collect();
@@ -321,7 +321,7 @@ impl<'a> HostSession<'a> {
             self.app.run_script_command_line(trimmed, has_newline, true)
         };
         let _ = self.app.drive_headless_task(task);
-        self.app.suppress_plugin_dispatch = false;
+        self.app.plugin_ui.suppress_plugin_dispatch = false;
         let rejected = self.app.script_command_rejected.take().is_some();
 
         self.app.refresh_layer_panel();

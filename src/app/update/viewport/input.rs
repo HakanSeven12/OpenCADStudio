@@ -29,7 +29,7 @@ impl OpenCADStudio {
                     .scene
                     .active_model_tile_bounds(canvas_size.0, canvas_size.1)
             });
-        self.hover_dwell = Some(crate::app::HoverDwell {
+        self.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
             last_move_at: Instant::now(),
             point: Point::new(cursor.x - tile.x, cursor.y - tile.y),
             tile_size: (tile.width, tile.height),
@@ -101,10 +101,10 @@ impl OpenCADStudio {
 
     /// Apply the user's scroll navigation preference to either delta unit.
     pub(in crate::app) fn on_viewport_scroll(&mut self, delta: mouse::ScrollDelta) -> Task<Message> {
-        match scroll_intent(delta, self.prefs.touchpad_pan, self.ctrl_down, self.shift_down) {
+        match scroll_intent(delta, self.prefs.touchpad_pan, self.keys.ctrl_down, self.keys.shift_down) {
             ScrollIntent::Zoom { notches } => {
                 crate::perf::note_scroll_zoom();
-                let mut s = notches * crate::app::settings::zoom_notch_steps(self.zoom_factor);
+                let mut s = notches * crate::app::settings::zoom_notch_steps(self.prefs.zoom_factor);
                 if self.prefs.zoom_wheel_reversed {
                     s = -s;
                 }
@@ -157,7 +157,7 @@ impl OpenCADStudio {
                         .selection
                         .borrow_mut()
                         .clear_left_selection_gesture();
-                    self.drag_move = None;
+                    self.point_input.drag_move = None;
                     self.tabs[i].scene.remember_current_view();
                     self.clear_navigation_hover(i);
                 }
@@ -352,7 +352,7 @@ impl OpenCADStudio {
                 (1.0 - ndc.y) * 0.5 * bounds.height + tile_b.y,
             )
         };
-        let anchor = self.tabs[i].dyn_anchor.or(self.last_point);
+        let anchor = self.tabs[i].dyn_anchor.or(self.point_input.last_point);
         let dyn_ref = self.tabs[i].dyn_ref;
         self.tabs[i].last_point_screen = anchor.map(&proj);
         self.tabs[i].dyn_ref_screen = dyn_ref.map(&proj);
@@ -482,7 +482,7 @@ impl OpenCADStudio {
         let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
         let task = self.snap_view_region(region, r_ucs);
         // Alt+click on a face also sets the UCS to that view (#2272).
-        if self.alt_down
+        if self.keys.alt_down
             && matches!(region, CubeRegion::Face(_))
             && self.tabs[i].active_cmd.is_none()
         {
@@ -561,13 +561,13 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_hover_dwell_tick(&mut self) -> Task<Message> {
-        let Some(dwell) = self.hover_dwell.clone() else {
+        let Some(dwell) = self.pointer_pulses.hover_dwell.clone() else {
             return Task::none();
         };
         let dwell_ms = crate::app::HOVER_DWELL_MS;
         let now = Instant::now();
         if now.duration_since(dwell.last_move_at).as_millis() < dwell_ms
-            && now < self.hover_pick_due
+            && now < self.pointer_pulses.hover_pick_due
         {
             return Task::none();
         }
@@ -577,7 +577,7 @@ impl OpenCADStudio {
         // Re-check the gate — drag / command may have started
         // between the move that armed the dwell and this tick.
         if i >= self.tabs.len() || i != self.active_tab {
-            self.hover_dwell = None;
+            self.pointer_pulses.hover_dwell = None;
             return Task::none();
         }
         // A wheel zoom keeps the cursor still, so a dwell armed before the
@@ -586,7 +586,7 @@ impl OpenCADStudio {
         // came to rest: restart the rest clock on the new view and pick
         // only once that has settled too (#3339).
         if self.tabs[i].scene.epochs.camera_generation != dwell.camera_generation {
-            self.hover_dwell = Some(crate::app::HoverDwell {
+            self.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
                 last_move_at: Instant::now(),
                 point: dwell.point,
                 tile_size: dwell.tile_size,
@@ -606,11 +606,11 @@ impl OpenCADStudio {
             let unchanged = self.quad_menu.quad_dwell_pick.as_ref().is_some_and(|pick| {
                 pick.tab == i
                     && pick.point == dwell.point
-                    && pick.move_seq == self.hover_move_seq
+                    && pick.move_seq == self.pointer_pulses.hover_move_seq
                     && pick.geometry_epoch == self.tabs[i].scene.epochs.geometry_epoch
                     && pick.camera_generation == self.tabs[i].scene.epochs.camera_generation
-                    && pick.selection_preview == self.model_space.selection_preview
-                    && pick.pick_box == self.pick_box
+                    && pick.selection_preview == self.theme.model_space.selection_preview
+                    && pick.pick_box == self.prefs.pick_box
             });
             if unchanged {
                 let rest = dwell.last_move_at.elapsed().as_millis() as u64;
@@ -620,7 +620,7 @@ impl OpenCADStudio {
                 // rollover cadence until the quad opened or the rest
                 // disqualified (a further move re-arms from the move).
                 if self.quad_hover_counting() {
-                    self.hover_dwell = Some(crate::app::HoverDwell {
+                    self.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
                         last_move_at: Instant::now(),
                         point: dwell.point,
                         tile_size: dwell.tile_size,
@@ -628,15 +628,15 @@ impl OpenCADStudio {
                         camera_generation: self.tabs[dwell.tab].scene.epochs.camera_generation,
                     });
                 } else {
-                    self.hover_dwell = None;
+                    self.pointer_pulses.hover_dwell = None;
                 }
                 return Task::none();
             }
         }
         self.push_ucs_to_cmd(i);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
         }
         let deferred_command = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
@@ -651,7 +651,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let cursor = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-        self.constraint_glyph_tooltip =
+        self.constraint_ui.constraint_glyph_tooltip =
             cursor.and_then(|point| self.constraint_glyph_under(i, point).map(|(kind, _)| kind));
         let bounds = iced::Rectangle {
             x: 0.0,
@@ -685,7 +685,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
         );
         let candidate_ms = candidate_started.elapsed().as_secs_f64() * 1000.0;
         let candidate_count = hover_candidates.len();
@@ -703,7 +703,7 @@ impl OpenCADStudio {
         // skip the wire test rather than stall the UI thread (#3339). Click
         // picks keep their full sweep — a deliberate user action earns it.
         let over_candidate_cap = candidate_count > crate::app::HOVER_CANDIDATE_CAP;
-        self.cycle_badge = if self.selection_ui.selection_cycling > 0
+        self.status_ui.cycle_badge = if self.selection_ui.selection_cycling > 0
             && !over_candidate_cap
             && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first))
         {
@@ -715,7 +715,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )
             .into_iter()
             .filter_map(Scene::handle_from_wire_name)
@@ -738,7 +738,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -763,7 +763,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             );
@@ -777,7 +777,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             );
@@ -796,7 +796,7 @@ impl OpenCADStudio {
                             eye,
                             bounds,
                             candidate_handles.as_ref(),
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         )
                     })
             } else {
@@ -807,7 +807,7 @@ impl OpenCADStudio {
                     eye,
                     bounds,
                     candidate_handles.as_ref(),
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 )
             };
             solid_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -829,7 +829,7 @@ impl OpenCADStudio {
             if is_solid && surface_point.is_none() {
                 self.tabs[i].scene.set_hover_highlight(None);
                 self.tabs[i].scene.clear_preview_wire();
-                self.hover_dwell = None;
+                self.pointer_pulses.hover_dwell = None;
                 return Task::none();
             }
             let handles = self.tabs[i]
@@ -842,7 +842,7 @@ impl OpenCADStudio {
                 })
                 .collect::<Vec<_>>();
             self.tabs[i].scene.restore_solid_models(&handles);
-            let show = (self.model_space.selection_preview & 2) != 0;
+            let show = (self.theme.model_space.selection_preview & 2) != 0;
             let previews = if show {
                 let tab = &mut self.tabs[i];
                 tab.active_cmd
@@ -854,16 +854,16 @@ impl OpenCADStudio {
             };
             self.tabs[i].scene.set_hover_highlight(None);
             self.tabs[i].scene.set_preview_wires(previews);
-            self.hover_dwell = None;
+            self.pointer_pulses.hover_dwell = None;
             return Task::none();
         }
         // A click drops what the selection filter (or PICKLOCKED) leaves out, so
         // the rollover must not light it either.
         hovered = hovered.filter(|&h| self.tabs[i].scene.passes_selection_filter(h));
         let preview_enabled = if self.tabs[i].active_cmd.is_none() {
-            (self.model_space.selection_preview & 1) != 0
+            (self.theme.model_space.selection_preview & 1) != 0
         } else {
-            (self.model_space.selection_preview & 2) != 0
+            (self.theme.model_space.selection_preview & 2) != 0
         };
         if self.tabs[i]
             .active_cmd
@@ -887,11 +887,11 @@ impl OpenCADStudio {
         self.quad_menu.quad_dwell_pick = Some(crate::app::QuadDwellPick {
             tab: i,
             point: p,
-            move_seq: self.hover_move_seq,
+            move_seq: self.pointer_pulses.hover_move_seq,
             geometry_epoch: self.tabs[i].scene.epochs.geometry_epoch,
             camera_generation: self.tabs[i].scene.epochs.camera_generation,
-            selection_preview: self.model_space.selection_preview,
-            pick_box: self.pick_box,
+            selection_preview: self.theme.model_space.selection_preview,
+            pick_box: self.prefs.pick_box,
         });
         // The quad cursor menu's hover dwell (docs/quad-menu.md §3.4) feeds
         // off this authoritative settled pick: `rest_ms` is how long the
@@ -905,7 +905,7 @@ impl OpenCADStudio {
             // Restart the dwell clock so polling happens at the original
             // rollover cadence (a tick every HOVER_DWELL_MS), not every
             // frame; a cancellation on the next move re-arms from the move.
-            self.hover_dwell = Some(crate::app::HoverDwell {
+            self.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
                 last_move_at: Instant::now(),
                 point: dwell.point,
                 tile_size: dwell.tile_size,
@@ -913,11 +913,11 @@ impl OpenCADStudio {
                 camera_generation: self.tabs[i].scene.epochs.camera_generation,
             });
         } else {
-            self.hover_dwell = None;
+            self.pointer_pulses.hover_dwell = None;
         }
         let gap = std::time::Duration::from_millis(crate::app::SNAP_MOVING_MS)
             .max(hover_started.elapsed() * 4);
-        self.hover_pick_due = Instant::now() + gap;
+        self.pointer_pulses.hover_pick_due = Instant::now() + gap;
         let hover_ms = hover_started.elapsed().as_secs_f64() * 1000.0;
         if perf && hover_ms >= 5.0 {
             crate::perf_record!(
@@ -988,20 +988,20 @@ impl OpenCADStudio {
             .interaction_index_build_key(&wires, screen_height_px)?;
         let tab_id = self.tabs[i].id;
         let key = (tab_id, epoch, source);
-        if let Some(active) = self.active_interaction_index {
+        if let Some(active) = self.interaction_index.active_interaction_index {
             if active != key {
                 if let Some(position) = self
-                    .queued_interaction_indices
+                    .interaction_index.queued_interaction_indices
                     .iter()
                     .position(|(queued_tab, ..)| *queued_tab == tab_id)
                 {
-                    self.queued_interaction_indices.remove(position);
+                    self.interaction_index.queued_interaction_indices.remove(position);
                 }
-                self.queued_interaction_indices.push_back((
+                self.interaction_index.queued_interaction_indices.push_back((
                     tab_id,
                     epoch,
                     source,
-                    wires,
+                    Arc::downgrade(&wires),
                     screen_height_px,
                 ));
             }
@@ -1010,8 +1010,10 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .mark_interaction_index_pending(epoch, source);
-        self.active_interaction_index = Some(key);
+        self.interaction_index.active_interaction_index = Some(key);
         let weak = Arc::downgrade(&wires);
+        let document_generation = self.tabs[i].document_generation;
+        let model_space = self.tabs[i].scene.interaction_base_space_for(&wires);
         #[cfg(not(target_arch = "wasm32"))]
         let projected = self.tabs[i].scene.view_needs_projected_interaction();
         Some(Task::perform(
@@ -1025,6 +1027,8 @@ impl OpenCADStudio {
                     index.prepare_screen_in_background();
                 }
                 Message::Background(BackgroundMsg::InteractionIndexReady {
+                    document_generation,
+                    model_space,
                     tab_id,
                     epoch,
                     source,

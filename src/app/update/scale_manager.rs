@@ -49,14 +49,14 @@ impl OpenCADStudio {
                 let order = self.tabs[i].scene.scale_names_in_list_order();
                 let at = |n: &str| order.iter().position(|o| o.eq_ignore_ascii_case(n));
                 let anchor = self.scale_list.scale_manager_selected.clone();
-                if self.shift_down && !anchor.is_empty() {
+                if self.keys.shift_down && !anchor.is_empty() {
                     if let (Some(a), Some(b)) = (at(&anchor), at(&name)) {
                         let (a, b) = if a <= b { (a, b) } else { (b, a) };
                         self.scale_list.scale_manager_multi = order[a..=b].to_vec();
                     }
                     return Task::none();
                 }
-                if self.ctrl_down {
+                if self.keys.ctrl_down {
                     if let Some(pos) = self
                         .scale_list.scale_manager_multi
                         .iter()

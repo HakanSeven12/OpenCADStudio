@@ -899,4 +899,9 @@ pub enum DraftingMsg {
     SettingsClose,
     SettingsCloseDiscard,
     SettingsCloseKeep,
+    /// Reset SNAPANG and return the active drafting coordinate system to World.
+    ResetDraftingRotation,
+    /// Open Drafting Settings (or bring it up) on `tab`: a status pill's
+    /// "… Settings..." entry.
+    OpenDraftingSettings(DraftingSettingsTab),
 }

@@ -335,7 +335,7 @@ fn synthetic_linear_grip_accepts_an_absolute_length_with_or_without_dynamic_inpu
         let (mut app, _, rotated, id) = swing_door();
         let i = app.active_tab;
         let start = grip(&mut app, rotated, id, 1);
-        app.dyn_input = dynamic_input;
+        app.prefs.dyn_input = dynamic_input;
         app.tabs[i].last_cursor_world = start.world + DVec3::new(30., 20., 0.);
         assert!(app.start_test_action_grip(rotated, start.id));
         app.sync_dyn_fields();

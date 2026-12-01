@@ -64,6 +64,9 @@ pub enum LinetypeMsg {
     ExportPicked { all: bool, path: Option<String> },
     SaveToLibrary,
     ReloadLibrary,
+    /// LINETYPE Load: the picked `.lin` file's text, `None` when cancelled.
+    /// A picked `.lin`: its folder (native only) and text.
+    Loaded(Option<(Option<std::path::PathBuf>, String)>),
 }
 
 /// The list's scroll position; shared with the other dialog lists.

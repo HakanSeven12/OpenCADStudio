@@ -99,7 +99,7 @@ fn toggle_button<'a>(id: &str, disabled: bool) -> Element<'a, Message> {
     let id_owned = id.to_string();
     button(text(label).size(12))
         .padding([3, 12])
-        .on_press(Message::SetPluginEnabled(id_owned, want_enabled))
+        .on_press(Message::Plugin(PluginMsg::SetPluginEnabled(id_owned, want_enabled)))
         .style(if disabled {
             button::success
         } else {

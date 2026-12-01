@@ -23,6 +23,8 @@ pub use crate::ui::messages::QuadOptionMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -100,7 +102,7 @@ impl OpenCADStudio {
                 .take(crate::ui::popup::context_menu::RECENT_LIMIT)
                 .cloned()
                 .collect(),
-            clipboard_nonempty: !self.clipboard.is_empty(),
+            clipboard_nonempty: !self.copied.clipboard.is_empty(),
             undo_label: tab
                 .history
                 .undo_stack
@@ -125,13 +127,13 @@ impl OpenCADStudio {
             .menu
             .ui
             .open_submenu;
-        if let Some(menu) = self.menu_bar_popup.and_then(|index| {
+        if let Some(menu) = self.menus.menu_bar_popup.and_then(|index| {
             crate::ui::menu_bar::keyboard_menu(index, &self.command_aliases, open)
         }) {
             return menu;
         }
         if self.tabs[self.active_tab].scene.selection.borrow().menu.user {
-            let mut rows = crate::ui::popup::context_menu::user_rows(&self.context_menu_custom);
+            let mut rows = crate::ui::popup::context_menu::user_rows(&self.menus.context_menu_custom);
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             return ContextMenu::from_rows(rows);
         }
@@ -143,7 +145,7 @@ impl OpenCADStudio {
         ) {
             let mut rows = crate::ui::popup::context_menu::customize_rows(
                 menu.rows,
-                &self.context_menu_custom,
+                &self.menus.context_menu_custom,
             );
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             menu = ContextMenu::from_rows(rows);
@@ -164,7 +166,7 @@ impl OpenCADStudio {
         use crate::app::ContextMenuEditMsg as M;
         // A typed command is named as the ribbon names it.
         let typed = self
-            .context_menu_editing
+            .menus.context_menu_editing
             .clone()
             .unwrap_or_default()
             .trim()
@@ -174,7 +176,7 @@ impl OpenCADStudio {
             .get(&resolved)
             .map(|(label, _)| crate::t!(*label).into_owned())
             .unwrap_or_else(|| typed.clone());
-        let custom = &mut self.context_menu_custom;
+        let custom = &mut self.menus.context_menu_custom;
         match msg {
             M::Toggle(key) => {
                 if let Some(at) = custom.hidden.iter().position(|hidden| *hidden == key) {
@@ -184,7 +186,7 @@ impl OpenCADStudio {
                 }
             }
             M::Draft(text) => {
-                self.context_menu_editing = Some(text);
+                self.menus.context_menu_editing = Some(text);
                 return Task::none();
             }
             M::Add => {
@@ -194,7 +196,7 @@ impl OpenCADStudio {
                 } else if !typed.is_empty() {
                     custom.custom.push((label, typed));
                 }
-                self.context_menu_editing = Some(String::new());
+                self.menus.context_menu_editing = Some(String::new());
             }
             M::Remove(index) => {
                 if index < custom.custom.len() {
@@ -212,7 +214,7 @@ impl OpenCADStudio {
                 }
             }
             M::Done => {
-                self.context_menu_editing = None;
+                self.menus.context_menu_editing = None;
                 self.save_config();
                 return self.close_context_menu();
             }
@@ -229,8 +231,8 @@ impl OpenCADStudio {
             return None;
         }
         let (index, x) = crate::ui::menu_bar::menu_for_letter(letter, self.tabs[i].is_start)?;
-        self.menu_bar_popup = Some(index);
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = Some(index);
+        self.menus.context_menu_editing = None;
         // The menu opens at the top of the drawing, under its title: the
         // menus may start after the logo, in the title bar or a row of their
         // own, and the drawing after a pallet docked on the left.
@@ -256,8 +258,8 @@ impl OpenCADStudio {
         }
         sel.menu.close();
         drop(sel);
-        self.menu_bar_popup = None;
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = None;
+        self.menus.context_menu_editing = None;
         self.focus_cmd_input()
     }
 
@@ -294,7 +296,7 @@ impl OpenCADStudio {
         }
         // The menu stays open, turned into its editor.
         if action == MenuAction::Customize {
-            self.context_menu_editing = Some(String::new());
+            self.menus.context_menu_editing = Some(String::new());
             return Task::none();
         }
         let i = self.active_tab;
@@ -331,16 +333,16 @@ impl OpenCADStudio {
             }
             MenuAction::Command(cmd) => self.update(Message::Command(cmd)),
             MenuAction::MenuLine(line) => {
-                self.menu_bar_popup = None;
+                self.menus.menu_bar_popup = None;
                 self.update(Message::MenuCommand(line))
             }
             MenuAction::Mtp => self.update(Message::Snap(SnapMsg::OverrideMtp)),
             MenuAction::From => self.update(Message::Snap(SnapMsg::OverrideFrom)),
             MenuAction::SnapOverride(t) => self.update(Message::Snap(SnapMsg::OverridePick(t))),
             MenuAction::SnapOverrideNone => self.update(Message::Snap(SnapMsg::OverrideNone)),
-            MenuAction::DeleteSelected => self.update(Message::DeleteSelected),
-            MenuAction::SelectSimilar => self.update(Message::SelectSimilar),
-            MenuAction::InvertSelection => self.update(Message::InvertSelection),
+            MenuAction::DeleteSelected => self.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected)),
+            MenuAction::SelectSimilar => self.update(Message::SelectionEdit(SelectionEditMsg::SelectSimilar)),
+            MenuAction::InvertSelection => self.update(Message::SelectionEdit(SelectionEditMsg::InvertSelection)),
             MenuAction::DeselectAll => {
                 self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
@@ -351,7 +353,7 @@ impl OpenCADStudio {
             MenuAction::Options => self.update(Message::Options(OptionsMsg::Open)),
             MenuAction::Undo => self.update(Message::History(HistoryMsg::Undo)),
             MenuAction::Redo => self.update(Message::History(HistoryMsg::Redo)),
-            MenuAction::DrawOrderPickRef(above) => self.update(Message::DrawOrderPickRef(above)),
+            MenuAction::DrawOrderPickRef(above) => self.update(Message::SelectionEdit(SelectionEditMsg::DrawOrderPickRef(above))),
             MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),
             MenuAction::ToggleSubmenu(_) | MenuAction::Customize => Task::none(),
@@ -455,11 +457,11 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|command| command.options().iter().any(|o| !o.keyword.is_empty()));
-        if !self.dyn_input || !has_options || !self.command_line.input.trim().is_empty() {
+        if !self.prefs.dyn_input || !has_options || !self.command_line.input.trim().is_empty() {
             return None;
         }
-        self.menu_bar_popup = None;
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = None;
+        self.menus.context_menu_editing = None;
         let first = {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
             // Beside the cursor; before the pointer has moved, the corner.
@@ -668,7 +670,7 @@ impl OpenCADStudio {
                 }
                 // The grip is the base point, so the command opens directly
                 // at its second prompt.
-                self.last_point = Some(base);
+                self.point_input.last_point = Some(base);
                 let fed = self.feed_command(StepInput::Point(base));
                 Task::batch(vec![start, fed])
             }
@@ -797,7 +799,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let plugin_panels: Vec<crate::ui::popup::quad_menu::QuadPanel> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
-        let plugin_panels = crate::app::plugin_host::plugin_quad_panels(&self.disabled_plugins);
+        let plugin_panels = crate::app::plugin_host::plugin_quad_panels(&self.plugin_ui.disabled_plugins);
         let mut panels = quad_panels_for_target(
             &target,
             &self.quad_menu.quad_mru,
@@ -1077,7 +1079,7 @@ impl OpenCADStudio {
         // Selection quad — quick right-click launches, hold displays.
         if self.prefs.quad_command_launch {
             if let QuadTarget::Hovered { handle, type_key } = &target {
-                if held_ms >= self.right_click_hold_ms {
+                if held_ms >= self.prefs.right_click_hold_ms {
                     if self.open_quad(QuadMode::NoSelection, at) {
                         return Some(self.unfocus_widgets());
                     }
@@ -1521,12 +1523,12 @@ mod tests {
             right_click(&mut app);
             assert!(menu_open(&app));
             let _ = app.on_context_menu_pick(MenuAction::Customize);
-            assert!(app.context_menu_editing.is_some());
+            assert!(app.menus.context_menu_editing.is_some());
             // A click elsewhere closes the menu without leaving the editor.
             app.tabs[0].scene.selection.borrow_mut().menu.close();
             right_click(&mut app);
             assert!(menu_open(&app));
-            assert!(app.context_menu_editing.is_none(), "#2619");
+            assert!(app.menus.context_menu_editing.is_none(), "#2619");
         });
     }
 
@@ -1576,7 +1578,7 @@ mod tests {
         with_stack(|| {
             let mut app = app();
             app.prefs.right_click_mode = RightClickMode::TimeSensitive;
-            app.right_click_hold_ms = 250;
+            app.prefs.right_click_hold_ms = 250;
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             // Held: opens the menu, PLINE keeps running.
             let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
@@ -1627,7 +1629,7 @@ mod tests {
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Option("C".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Option("C".into()))));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
             let closed = app.tabs[0].scene.session.document.entities().any(|e| {
@@ -1646,7 +1648,7 @@ mod tests {
             right_click(&mut app); // Enter → LINE ends
             right_click(&mut app); // idle → menu
             assert!(menu_open(&app));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Command("LINE".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Command("LINE".into()))));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), Some("LINE"));
             assert!(
@@ -1678,13 +1680,13 @@ mod tests {
             let mut app = app();
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Down)); // Enter row
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Down))); // Enter row
             assert_eq!(
                 app.tabs[0].scene.selection.borrow().menu.ui.highlighted,
                 Some(0)
             );
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Down)); // Cancel
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Enter));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Down))); // Cancel
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Enter)));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
         });
@@ -1712,7 +1714,7 @@ mod tests {
     fn menu_unmatched_char_closes_menu_and_types() {
         with_stack(|| {
             let mut app = app();
-            app.dyn_input = false;
+            app.prefs.dyn_input = false;
             start(&mut app, "LINE", &[(0.0, 0.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
@@ -1736,12 +1738,12 @@ mod tests {
             assert_eq!(app.command_line.recent_inputs, vec!["10,10".to_string()]);
             let _ = app.feed_active_cmd("20,0");
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuSubmenuToggle(SubmenuId::RecentInput));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::SubmenuToggle(SubmenuId::RecentInput)));
             let acts = menu_actions(&app);
             assert!(acts.contains(&MenuAction::FeedInput("10,10".into())));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::FeedInput(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::FeedInput(
                 "10,10".into(),
-            )));
+            ))));
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
@@ -1773,7 +1775,7 @@ mod tests {
             let acts = menu_actions(&app);
             assert!(acts.contains(&MenuAction::DeleteSelected));
             assert!(acts.contains(&MenuAction::Command("ROTATE".into())));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::DeleteSelected));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::DeleteSelected)));
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
@@ -1855,9 +1857,9 @@ mod tests {
         with_stack(|| {
             let (mut app, _) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Move,
-            )));
+            ))));
             assert!(!menu_open(&app));
             assert!(app.tabs[0].active_grip.is_none());
             assert_eq!(active(&app), Some("MOVE"));
@@ -1868,7 +1870,7 @@ mod tests {
                 .unwrap_or_default();
             let base_prompt = crate::tr!("command-move", "base", count = 1i64);
             assert_ne!(prompt, base_prompt, "base already consumed");
-            assert_eq!(app.last_point, Some(DVec3::ZERO));
+            assert_eq!(app.point_input.last_point, Some(DVec3::ZERO));
         });
     }
 
@@ -1883,9 +1885,9 @@ mod tests {
                 "drag applied"
             );
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Exit,
-            )));
+            ))));
             assert!(app.tabs[0].active_grip.is_none());
             let (x, y) = line_start(&app, handle);
             assert!(
@@ -1901,9 +1903,9 @@ mod tests {
             let (mut app, handle) = grip_app();
             move_cursor_to(&mut app, DVec3::new(3.0, 4.0, 0.0));
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Undo,
-            )));
+            ))));
             let (x, y) = line_start(&app, handle);
             assert!(x.abs() < 1e-9 && y.abs() < 1e-9);
             let grip = app.tabs[0].active_grip.as_ref().expect("grip still hot");
@@ -1916,9 +1918,9 @@ mod tests {
         with_stack(|| {
             let (mut app, handle) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::CopyToggle,
-            )));
+            ))));
             assert!(app.tabs[0].grip_copy);
             move_cursor_to(&mut app, DVec3::new(3.0, 4.0, 0.0));
             let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
@@ -1958,9 +1960,9 @@ mod tests {
         with_stack(|| {
             let (mut app, handle) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::BasePoint,
-            )));
+            ))));
             assert!(app.tabs[0].grip_base_pending);
             move_cursor_to(&mut app, DVec3::new(1.0, 1.0, 0.0));
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
@@ -2006,7 +2008,7 @@ mod transparent_tests {
     fn transparent_pan_keeps_the_command_running() {
         with_stack(|| {
             let mut app = line_app();
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Command("'PAN".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Command("'PAN".into()))));
             assert!(app.tabs[0].pan_mode);
             assert_eq!(active(&app), Some("LINE"));
             // Esc leaves pan mode; the line is still being drawn.
@@ -2073,7 +2075,7 @@ mod transparent_tests {
         with_stack(|| {
             let mut app = line_app();
             app.snapper.snap_enabled = true;
-            let _ = app.update(Message::ContextMenuPick(MenuAction::SnapOverrideNone));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::SnapOverrideNone)));
             assert!(!app.snapper.snap_enabled);
             app.snapper.clear_override();
             assert!(app.snapper.snap_enabled);
@@ -2084,7 +2086,7 @@ mod transparent_tests {
     fn direct_distance_entry_dyn_off() {
         with_stack(|| {
             let mut app = line_app();
-            app.dyn_input = false;
+            app.prefs.dyn_input = false;
             assert_eq!(active(&app), Some("LINE"));
 
             // Point cursor in +X direction from origin

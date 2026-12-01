@@ -1,5 +1,33 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+enum GeometryReplay {
+    All,
+    Spatial,
+    Interaction,
+}
+
+impl GeometryReplay {
+    fn changes(self, delta: &GeometryDelta) -> impl Iterator<Item = (Handle, ChangeKind)> + '_ {
+        let handles = match self {
+            Self::Spatial if delta.visibility_only => Some(&[][..]),
+            Self::Interaction => delta.hide_pick_replacements.as_deref(),
+            _ => None,
+        };
+        let changes = if handles.is_some() {
+            &[]
+        } else {
+            delta.changes.as_slice()
+        };
+        handles
+            .into_iter()
+            .flatten()
+            .copied()
+            .map(|handle| (handle, ChangeKind::Modified))
+            .chain(changes.iter().copied())
+    }
+}
+
 impl Scene {
     /// Push one delta onto the journal, evicting the oldest past the cap and
     /// raising the floor so a consumer that fell behind falls back to a full
@@ -31,7 +59,8 @@ impl Scene {
             changes,
             removed_categories,
             full,
-            layer_visibility_only: false,
+            visibility_only: false,
+            hide_pick_replacements: None,
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
             if let Some(ev) = ring.pop_front() {
@@ -46,20 +75,73 @@ impl Scene {
     /// in which case the consumer must rebuild from scratch. Added+Removed of the
     /// same handle cancel; otherwise the last change wins.
     pub fn replay_since(&self, last_epoch: u64) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::All)
+    }
+
+    pub(super) fn replay_spatial_changes_since(
+        &self,
+        last_epoch: u64,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::Spatial)
+    }
+
+    pub(super) fn replay_interaction_changes_since(
+        &self,
+        last_epoch: u64,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::Interaction)
+    }
+
+    pub(super) fn visibility_changes_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas
+                .borrow()
+                .iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| !delta.full && delta.visibility_only)
+    }
+
+    pub(super) fn view_masks_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas.borrow().iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| !delta.full && delta.visibility_only && delta.changes.is_empty())
+    }
+
+    pub(super) fn direct_visibility_hides_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas
+                .borrow()
+                .iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| {
+                    delta.hide_pick_replacements.as_ref().is_some_and(Vec::is_empty)
+                })
+    }
+
+    fn replay_changes_since(
+        &self,
+        last_epoch: u64,
+        mode: GeometryReplay,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
         // Anything at or below the floor was evicted — can't catch up.
         if last_epoch < self.tessellation.geometry_journal_floor.get() {
             return None;
         }
         let ring = self.tessellation.geometry_deltas.borrow();
         let mut state: HashMap<Handle, ChangeKind> = HashMap::default();
-        for d in ring.iter() {
-            if d.epoch <= last_epoch {
-                continue;
+        let mut deltas = ring.iter().filter(|d| d.epoch > last_epoch).peekable();
+        if let Some(d) = deltas.peek() {
+            if d.visibility_only && !d.full && d.epoch == self.epochs.geometry_epoch {
+                // Visibility records already contain unique handles.
+                return Some(mode.changes(d).collect());
             }
+        }
+        for d in deltas {
             if d.full {
                 return None;
             }
-            for &(h, k) in &d.changes {
+            for (h, k) in mode.changes(d) {
                 use ChangeKind::*;
                 match (state.get(&h).copied(), k) {
                     (None, k) => {
@@ -290,12 +372,7 @@ impl Scene {
     /// entirely on the common (no-recording) path.
     #[doc(hidden)]
     pub fn record_undo_before(&mut self, handle: Handle, before: Option<Arc<EntityType>>) {
-        if let Some(rec) = self.session.undo_recording.as_mut() {
-            if !rec.before.contains_key(&handle) {
-                rec.order.push(handle);
-                rec.before.insert(handle, before);
-            }
-        }
+        self.session.record_undo_before(handle, before);
     }
 
     /// Record one parametric-constraint scope's whole-set image before its first
@@ -438,6 +515,20 @@ impl Scene {
     }
 
     /// Fast check for whether any Underlay entities exist in the document.
+    /// `point_cloud::any_definition`, remembered until the geometry epoch
+    /// or the object count changes.
+    pub(crate) fn has_point_cloud_definition(&self) -> bool {
+        let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
+        if let Some((epoch, len, any)) = self.content_hints.point_cloud_definition.get() {
+            if (epoch, len) == key {
+                return any;
+            }
+        }
+        let any = crate::scene::model::point_cloud::any_definition(&self.session.document);
+        self.content_hints.point_cloud_definition.set(Some((key.0, key.1, any)));
+        any
+    }
+
     pub fn has_underlays(&self) -> bool {
         if let Some(known) = self.content_hints.has_underlays.get() {
             return known;

@@ -19,7 +19,6 @@ pub enum IfcPlanMsg {
     Depth(String),
     Import,
     Generated(ReadTicket, Result<Arc<Vec<document::EntityType>>, String>),
-    #[cfg(not(target_arch = "wasm32"))]
     XrefGenerated(
         ReadTicket,
         Result<Arc<crate::io::xref::ifc_slice::Ready>, String>,

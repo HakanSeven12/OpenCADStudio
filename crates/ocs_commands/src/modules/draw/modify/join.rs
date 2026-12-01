@@ -138,6 +138,10 @@ impl CadCommand for JoinCommand {
     fn is_selection_gathering(&self) -> bool {
         true
     }
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         self.entities = entities.into_iter().map(|e| (e.handle, e.entity)).collect();
     }

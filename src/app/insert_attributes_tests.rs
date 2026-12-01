@@ -102,7 +102,7 @@ fn the_form_asks_every_attribute_at_once_and_the_answers_place_the_block() {
         "the insertion form opens instead of the prompt chain"
     );
     let rows = app
-        .insert_attr_dialog
+        .attribute_dialogs.insert_attr_dialog
         .clone()
         .expect("the form holds the attributes it is asking for")
         .rows;
@@ -156,7 +156,7 @@ fn cancelling_the_form_drops_the_placement() {
 
     assert_eq!(app.active_modal, None, "the form is gone");
     assert!(
-        app.insert_attr_dialog.is_none(),
+        app.attribute_dialogs.insert_attr_dialog.is_none(),
         "the answers are taken with the form"
     );
     assert!(
@@ -185,7 +185,7 @@ fn a_constant_attribute_keeps_its_place_outside_the_form() {
 
     park_insert(&mut app, i, "ATTDIA_MIXED");
     let rows = app
-        .insert_attr_dialog
+        .attribute_dialogs.insert_attr_dialog
         .clone()
         .expect("the mixed definition still asks for its one answerable attribute")
         .rows;
@@ -230,7 +230,7 @@ fn with_the_form_off_the_placement_prompts_on_the_command_line() {
         "the form is only in front of the chain when the switch is on"
     );
     assert!(
-        app.insert_attr_dialog.is_none(),
+        app.attribute_dialogs.insert_attr_dialog.is_none(),
         "no form is prepared for the placement"
     );
     let result = app.tabs[i]
@@ -330,7 +330,7 @@ fn an_attribute_without_a_prompt_is_asked_for_by_its_tag() {
 
     park_insert(&mut app, i, "ATTDIA_NOTAG");
     let rows = app
-        .insert_attr_dialog
+        .attribute_dialogs.insert_attr_dialog
         .clone()
         .expect("the attribute is still asked for")
         .rows;

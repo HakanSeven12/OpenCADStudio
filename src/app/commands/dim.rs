@@ -135,1871 +135,11 @@ fn solid_edge_sources(
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_dim(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_dim(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "DIMJOGGED" | "DIMJOG" => {
-                use crate::modules::annotate::jogged_radius_dim::JoggedRadiusDimensionCommand;
-                let defaults = crate::scene::creation_style::current_dimension_defaults(
-                    &self.tabs[i].scene.session.document,
-                );
-                let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
-                let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            // LEADER draws a leader line with an annotation; QLEADER is the same
-            // quick leader-plus-annotation operation.
-            "LEADER" | "QLEADER" => {
-                use crate::modules::annotate::leader_cmd::LeaderCommand;
-                let defaults = crate::scene::creation_style::current_dimension_defaults(
-                    &self.tabs[i].scene.session.document,
-                );
-                let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
-                let new_cmd = LeaderCommand::with_defaults(defaults, multiplier);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            // TCASE <Upper|Lower|Sentence|Title> — change the case of the text in
-            // selected text and multiline-text objects.
-            "TCASE" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "TCASE",
-                    "TCASE  [Upper / Lower / Sentence / Title]:",
-                    vec![
-                        ("Upper", "UPPER", None),
-                        ("Lower", "LOWER", None),
-                        ("Sentence", "SENTENCE", None),
-                        ("Title", "TITLE", None),
-                    ],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("TCASE ") => {
-                let opt = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCASE: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                if !matches!(
-                    opt.as_str(),
-                    "U" | "UPPER"
-                        | "UPPERCASE"
-                        | "L"
-                        | "LOWER"
-                        | "LOWERCASE"
-                        | "S"
-                        | "SENTENCE"
-                        | "T"
-                        | "TITLE"
-                ) {
-                    self.command_line
-                        .push_info(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
-                    return Some(Task::none());
-                }
-                let conv = move |s: &str| -> String {
-                    match opt.as_str() {
-                        "U" | "UPPER" | "UPPERCASE" => s.to_uppercase(),
-                        "L" | "LOWER" | "LOWERCASE" => s.to_lowercase(),
-                        "S" | "SENTENCE" => sentence_case(s),
-                        _ => title_case(s),
-                    }
-                };
-                self.push_undo_snapshot(i, "TCASE");
-                let mut n = 0usize;
-                for h in &handles {
-                    if let Some(e) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        match e {
-                            document::EntityType::Text(t) => {
-                                t.value = conv(&t.value);
-                                n += 1;
-                            }
-                            document::EntityType::MText(m) => {
-                                m.value = conv(&m.value);
-                                n += 1;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                self.tabs[i].dirty = true;
-                let changes: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i].scene.bump_entities(&changes);
-                self.command_line
-                    .push_output(crate::tf!("TCASE: updated {n} text object(s).").as_ref());
-            }
-
-            // TEXTMASK — place a wipeout mask sized to each selected text object's
-            // extent and bring the text in front, so the mask hides whatever is
-            // underneath while the text stays readable. (Same world-XY coordinate
-            // space the WIPEOUT command uses.)
-            //   TEXTMASK                 mask the selection with the current offset
-            //   TEXTMASK OFFSET <n>      set the mask offset (drawing units)
-            //   TEXTMASK OFF             remove the masks from the selection (or all)
-            "TEXTMASK" | "-TEXTMASK" => {
-                use crate::command::SelectThenValueCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenValueCommand::new(
-                    "TEXTMASK",
-                    "TEXTMASK  press Enter to mask, or OFFSET <n> / OFF:",
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("TEXTMASK ") || cmd.starts_with("-TEXTMASK ") => {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .trim_start_matches("TEXTMASK")
-                    .trim();
-                let mut tokens = rest.split_whitespace();
-                let first = tokens.next().unwrap_or("");
-                if first.eq_ignore_ascii_case("OFF") || first.eq_ignore_ascii_case("REMOVE") {
-                    let handles: Vec<document::Handle> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .iter()
-                        .filter(|(_, e)| {
-                            matches!(
-                                e,
-                                document::EntityType::Text(_) | document::EntityType::MText(_)
-                            )
-                        })
-                        .map(|(h, _)| *h)
-                        .collect();
-                    let scope = (!handles.is_empty()).then_some(handles);
-                    let removed = self.remove_textmasks(i, scope);
-                    self.command_line
-                        .push_output(crate::tf!("TEXTMASK: removed {removed} mask(s).").as_ref());
-                    return Some(Task::none());
-                }
-                if first.eq_ignore_ascii_case("OFFSET") {
-                    match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
-                        Some(value) if value >= 0.0 && value.is_finite() => {
-                            crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.session.document,
-                                TEXTMASK_OFFSET_VAR,
-                                &value.to_string(),
-                            );
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("TEXTMASK offset = {value}").as_ref());
-                        }
-                        Some(_) => self.command_line.push_error(
-                            crate::t!("TEXTMASK OFFSET: use a positive distance.").as_ref(),
-                        ),
-                        None => {
-                            let current = self
-                                .textmask_offset(i)
-                                .map(|v| v.to_string())
-                                .unwrap_or_else(|| "auto".to_string());
-                            self.command_line
-                                .push_output(crate::tf!("TEXTMASK offset = {current}").as_ref());
-                        }
-                    }
-                    return Some(Task::none());
-                }
-
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| {
-                        matches!(
-                            e,
-                            document::EntityType::Text(_) | document::EntityType::MText(_)
-                        )
-                    })
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TEXTMASK");
-                let n = self.apply_textmasks(i, &handles);
-                self.tabs[i]
-                    .scene
-                    .replace_selection(handles.iter().cloned().collect());
-                self.tabs[i].dirty = true;
-                self.command_line
-                    .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-                return self.dispatch_view("DRAWORDER FRONT", i);
-            }
-
-            // TCIRCLE — enclose the selected text with circles, slots or
-            // rectangles. Options in any order on one line:
-            //   TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
-            // Enter alone takes Circles, 0.35 × the text height, Variable.
-            "TCIRCLE" => {
-                use crate::command::SelectThenValueCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenValueCommand::new(
-                    "TCIRCLE",
-                    "TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:",
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("TCIRCLE ") => {
-                let mut shape = TCircleShape::Circle;
-                let mut factor = 0.35;
-                let mut constant = false;
-                for token in cmd["TCIRCLE ".len()..].split_whitespace() {
-                    match token.to_ascii_uppercase().as_str() {
-                        "C" | "CIRCLE" | "CIRCLES" => shape = TCircleShape::Circle,
-                        "S" | "SLOT" | "SLOTS" => shape = TCircleShape::Slot,
-                        "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
-                        "CO" | "CONSTANT" => constant = true,
-                        "V" | "VARIABLE" => constant = false,
-                        other => match other.parse::<f64>() {
-                            Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
-                            _ => {
-                                self.command_line.push_info(
-                                    crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                        },
-                    }
-                }
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| {
-                        matches!(
-                            e,
-                            document::EntityType::Text(_) | document::EntityType::MText(_)
-                        )
-                    })
-                    .map(|(h, _)| *h)
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCIRCLE: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TCIRCLE");
-                let n = self.tcircle_enclose(&handles, shape, factor, constant);
-                self.tabs[i].dirty = true;
-                self.command_line
-                    .push_output(crate::tf!("TCIRCLE: enclosed {n} text object(s).").as_ref());
-            }
-
-            // (text width fit)
-            // TEXTFIT <width> — adjust the width factor of selected single-line
-            // text so its rendered width matches the target.
-            "TEXTFIT" => {
-                use crate::command::SelectThenValueCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenValueCommand::new("TEXTFIT", "TEXTFIT  target width:", has_sel);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("TEXTFIT ") => {
-                let target: f64 = match cmd.split_whitespace().nth(1).and_then(|s| s.parse().ok()) {
-                    Some(v) if v > 0.0 => v,
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: TEXTFIT <target width>   (fits selected text to that width)").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| matches!(e, document::EntityType::Text(_)))
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TEXTFIT: select single-line text first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TEXTFIT");
-                let mut n = 0usize;
-                for h in &handles {
-                    let wires = self.tabs[i].scene.wire_models_for(&[*h]);
-                    let (mut minx, mut maxx) = (f32::MAX, f32::MIN);
-                    for w in &wires {
-                        for p in &w.points {
-                            minx = minx.min(p[0]);
-                            maxx = maxx.max(p[0]);
-                        }
-                    }
-                    let cur_w = (maxx - minx) as f64;
-                    if cur_w <= 1e-9 {
-                        continue;
-                    }
-                    if let Some(document::EntityType::Text(t)) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        let old = if t.width_factor.abs() > 1e-9 {
-                            t.width_factor
-                        } else {
-                            1.0
-                        };
-                        t.width_factor = old * target / cur_w;
-                        n += 1;
-                    }
-                }
-                self.tabs[i].dirty = true;
-                let changes: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i].scene.bump_entities(&changes);
-                self.command_line.push_output(
-                    crate::tf!("TEXTFIT: fitted {n} text object(s) to width {target}.").as_ref(),
-                );
-            }
-
-            // (text sequential numbering)
-            // TCOUNT [start] — prefix selected single-line text with sequential
-            // numbers in reading order (top-to-bottom, then left-to-right).
-            "TCOUNT" => {
-                use crate::command::TCountCommand;
-
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = TCountCommand::new(has_sel);
-
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("TCOUNT ") => {
-                let mut args = cmd.split_whitespace().skip(1);
-
-                let start: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
-
-                let increment: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
-
-                let placement = args.next().unwrap_or("O").to_uppercase();
-
-                let placement = match placement.as_str() {
-                    "O" | "OVERWRITE" => "O",
-                    "P" | "PREFIX" => "P",
-                    "S" | "SUFFIX" => "S",
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("TCOUNT: placement must be Overwrite, Prefix, or Suffix.")
-                                .as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-
-                let mut texts: Vec<(document::Handle, f64, f64)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter_map(|(h, e)| match e {
-                        document::EntityType::Text(t)
-                            if !self.tabs[i].scene.is_layer_locked(*h) =>
-                        {
-                            Some((*h, t.insertion_point.x, t.insertion_point.y))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-
-                if texts.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCOUNT: select single-line text first.").as_ref());
-                    return Some(Task::none());
-                }
-
-                // Keep the existing reading order:
-                // higher Y first, then smaller X.
-                texts.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.total_cmp(&b.1)));
-
-                self.push_undo_snapshot(i, "TCOUNT");
-
-                let mut num = start;
-
-                for (h, _, _) in &texts {
-                    if let Some(document::EntityType::Text(t)) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        t.value = match placement {
-                            "P" => format!("{num} {}", t.value),
-                            "S" => format!("{} {num}", t.value),
-                            _ => num.to_string(),
-                        };
-
-                        num += increment;
-                    }
-                }
-
-                self.tabs[i].dirty = true;
-
-                let changes: Vec<_> = texts
-                    .iter()
-                    .map(|(handle, _, _)| (*handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-
-                self.tabs[i].scene.bump_entities(&changes);
-
-                let placement_name = crate::t!(match placement {
-                    "P" => "Prefix",
-                    "S" => "Suffix",
-                    _ => "Overwrite",
-                });
-                let n = texts.len();
-                self.command_line.push_output(
-                    crate::tf!(
-                        "TCOUNT: numbered {n} text object(s) from {start} by {increment} ({placement_name})."
-                    )
-                    .as_ref(),
-                );
-            }
-
-            "MLEADER" => {
-                use crate::modules::annotate::mleader_cmd::MLeaderCommand;
-                let name = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_mleader_style_name
-                    .clone();
-                let style =
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .objects
-                        .iter()
-                        .find_map(|(handle, object)| match object {
-                            document::objects::ObjectType::MultiLeaderStyle(style)
-                                if style.name.eq_ignore_ascii_case(&name) =>
-                            {
-                                let mut style = style.clone();
-                                style.handle = *handle;
-                                Some(style)
-                            }
-                            _ => None,
-                        });
-                let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
-                let block_sources = self.tabs[i]
-                    .scene
-                    .session.document
-                    .block_records
-                    .iter()
-                    .filter(|block| !block.name.is_empty() && !block.name.starts_with('*'))
-                    .map(|block| (block.name.clone(), block.handle))
-                    .collect();
-                let layers = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .map(|layer| layer.name.clone())
-                    .collect();
-                let text_styles = self.tabs[i]
-                    .scene
-                    .session.document
-                    .text_styles
-                    .iter()
-                    .map(|style| (style.name.clone(), style.handle))
-                    .collect();
-                let new_cmd = style
-                    .map_or_else(MLeaderCommand::new, |style| {
-                        MLeaderCommand::with_style(style, multiplier)
-                    })
-                    .with_drawing_resources(block_sources, layers, text_styles)
-                    .with_layer(self.mleader_layer(i));
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "TOLERANCE" => {
-                self.open_tolerance_dialog(None);
-            }
-
-            "TABLE" => {
-                self.open_table_insert();
-            }
-
-            "-TABLE" => {
-                self.start_command_line_table();
-            }
-
-            cmd if cmd.starts_with("-TABLE _LINK ") => {
-                self.place_command_line_link_table(&cmd["-TABLE _LINK ".len()..]);
-            }
-
-            "TABLEDIT" | "-TABLEDIT" => {
-                self.table_edit_ui.table_edit_command_line = cmd == "-TABLEDIT" || self.script_running;
-                use crate::modules::annotate::table_cmd::TableditCommand;
-                let cmd = TableditCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMCONTINUE" => {
-                let cmd = self.dim_continue_command(i, false);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMBASELINE" => {
-                let cmd = self.dim_baseline_command(i, false);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "QDIM" => {
-                use crate::modules::annotate::qdim::QdimCommand;
-                let document = &self.tabs[i].scene.session.document;
-                let dim_spacing = document
-                    .dim_styles
-                    .iter()
-                    .find(|style| {
-                        style
-                            .name
-                            .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
-                    })
-                    .map(|style| style.dimdli)
-                    .unwrap_or_else(|| {
-                        if document.header.measurement == 1 {
-                            3.75
-                        } else {
-                            0.38
-                        }
-                    });
-                let selection = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, entity)| crate::command::SelectionEntity {
-                        handle,
-                        entity: entity.clone(),
-                        surface_area: None,
-                    })
-                    .collect();
-                let cmd =
-                    QdimCommand::new(selection, dim_spacing, self.quick_dimension_snap_priority);
-                let priority = if self.quick_dimension_snap_priority == 1 {
-                    crate::t!("Associative dimension priority = Intersection")
-                } else {
-                    crate::t!("Associative dimension priority = Endpoint")
-                };
-                self.command_line.push_output(&priority);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // The Dimensions panel's text buttons: pick, then the option.
-            "DIMTEDIT_ANGLE" | "DIMTEDIT_LEFT" | "DIMTEDIT_CENTER" | "DIMTEDIT_RIGHT" => {
-                use crate::modules::annotate::dimtedit::DimTeditCommand;
-                let option = match cmd {
-                    "DIMTEDIT_ANGLE" => "A",
-                    "DIMTEDIT_LEFT" => "L",
-                    "DIMTEDIT_CENTER" => "C",
-                    _ => "R",
-                };
-                let cmd = DimTeditCommand::with_option(option);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "MLEADEREDIT" | "AIMLEADEREDITADD" | "AIMLEADEREDITREMOVE" => {
-                use crate::modules::annotate::mleader_edit::MLeaderEditCommand;
-                let name = match cmd {
-                    "AIMLEADEREDITADD" => "AIMLEADEREDITADD",
-                    "AIMLEADEREDITREMOVE" => "AIMLEADEREDITREMOVE",
-                    _ => "MLEADEREDIT",
-                };
-                let mut cmd = MLeaderEditCommand::new(name);
-                // A single preselected multileader is the one edited.
-                let selected = self.tabs[i].scene.selected_entities();
-                if let [(handle, document::EntityType::MultiLeader(ml))] = selected.as_slice() {
-                    cmd = cmd.with_target(*handle, (**ml).clone());
-                    self.tabs[i].scene.replace_selection(Default::default());
-                }
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "ZOOM EXTENTS ALL" | "ZOOM EXTENTS ALL VIEWPORTS" | "ZOOM EA" | "ZEA" => {
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i].scene.fit_all_model_viewports();
-                self.command_line
-                    .push_output(crate::t!("Zoom Extents — All Viewports").as_ref());
-            }
-
-            "ZOOM EXTENTS" | "ZOOM E" | "ZOOMEXTENTS" | "ZE" => {
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i].scene.fit_all();
-                self.command_line
-                    .push_output(crate::t!("Zoom Extents").as_ref());
-            }
-
-            "ZOOM IN" | "ZOOM I" | "ZI" => {
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i].scene.zoom_camera(1.0 / 1.5);
-                self.command_line.push_output(crate::t!("Zoom In").as_ref());
-            }
-
-            "ZOOM OUT" | "ZO" => {
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i].scene.zoom_camera(1.5);
-                self.command_line
-                    .push_output(crate::t!("Zoom Out").as_ref());
-            }
-
-            // ZOOM ALL — fit the configured drawing limits.
-            "ZOOM ALL" | "ZOOM A" | "ZA" => {
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i].scene.fit_all_with_limits();
-                self.command_line
-                    .push_output(crate::t!("Zoom All").as_ref());
-            }
-
-            "ZOOM PREVIOUS" | "ZOOM P" | "ZP" => {
-                if self.tabs[i].scene.restore_previous_view() {
-                    self.command_line
-                        .push_output(crate::t!("Zoom Previous").as_ref());
-                } else {
-                    self.command_line
-                        .push_error(crate::t!("ZOOM: no previous view.").as_ref());
-                }
-            }
-
-            "ZOOM OBJECT" | "ZOOM O" | "ZOBJ" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, _)| handle)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let command = SelectObjectsCommand::new("ZOOM OBJECT");
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else {
-                    self.tabs[i].scene.remember_current_view();
-                    if self.tabs[i].scene.zoom_to_entities(&handles) {
-                        self.command_line
-                            .push_output(crate::t!("Zoom Object").as_ref());
-                    } else {
-                        self.command_line.push_error(
-                            crate::t!("ZOOM: selected objects have no visible bounds.").as_ref(),
-                        );
-                    }
-                }
-            }
-
-            "ZOOM DYNAMIC" | "ZOOM D" | "ZD" => {
-                self.tabs[i].zoom_dynamic_mode = true;
-                self.clear_navigation_hover(i);
-                self.command_line.push_output(
-                    crate::t!(
-                        "ZOOM Dynamic: drag horizontally to pan and vertically to zoom. Press Esc to exit."
-                    )
-                    .as_ref(),
-                );
-            }
-
-            // ZOOM SCALE — set zoom factor (e.g. "ZOOM SCALE 2" or "ZS 0.5")
-            cmd if cmd.starts_with("ZOOM SCALE ")
-                || cmd.starts_with("ZOOM S ")
-                || cmd.starts_with("ZS ") =>
-            {
-                let rest = cmd
-                    .strip_prefix("ZOOM SCALE ")
-                    .or_else(|| cmd.strip_prefix("ZOOM S "))
-                    .or_else(|| cmd.strip_prefix("ZS "))
-                    .unwrap_or("1");
-                // nXP scales the active viewport against paper space, nX (or
-                // a bare n) the current view (#1465). n may be an expression
-                // such as 1/50.
-                let rest = rest.trim().to_ascii_uppercase();
-                let (number, xp) = match rest.strip_suffix("XP") {
-                    Some(n) => (n, true),
-                    None => (rest.strip_suffix('X').unwrap_or(&rest), false),
-                };
-                let factor = crate::app::expr_eval::eval_number(number.trim())
-                    .filter(|f| f.is_finite() && *f > 0.0);
-                match factor {
-                    Some(factor) if xp && self.tabs[i].scene.set_viewport_scale_factor(factor) => {
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
-                    }
-                    Some(factor) => {
-                        self.tabs[i].scene.remember_current_view();
-                        self.tabs[i].scene.zoom_camera(1.0 / factor as f32);
-                        self.command_line
-                            .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
-                    }
-                    None => {}
-                }
-            }
-
-            // ZOOM CENTER x y z <nX | height>: the view centred on the point,
-            // magnified by n or showing `height` drawing units top to bottom.
-            cmd if cmd.starts_with("ZOOM CENTER ") => {
-                let words: Vec<&str> = cmd["ZOOM CENTER ".len()..].split_whitespace().collect();
-                let coord = |k: usize| words.get(k).and_then(|w| w.parse::<f32>().ok());
-                let (Some(x), Some(y), Some(z), Some(value)) =
-                    (coord(0), coord(1), coord(2), words.get(3))
-                else {
-                    return Some(Task::none());
-                };
-                let current = 2.0 * self.tabs[i].scene.navigation_camera().ortho_size();
-                let value = value.to_ascii_uppercase();
-                let height = match value.strip_suffix('X') {
-                    Some(n) => crate::app::expr_eval::eval_number(n.trim())
-                        .map(|n| current / n as f32),
-                    None => crate::app::expr_eval::eval_number(&value).map(|h| h as f32),
-                }
-                .filter(|h| h.is_finite() && *h > 0.0);
-                if let Some(h) = height {
-                    let half = glam::Vec3::new(h, h, 0.0) * 0.5;
-                    let c = glam::Vec3::new(x, y, z);
-                    self.tabs[i].scene.remember_current_view();
-                    self.tabs[i].scene.zoom_to_window(c - half, c + half);
-                }
-            }
-
-            "PLOTWINDOW" => {
-                use crate::modules::view::plot_window::PlotWindowCommand;
-                let mut cmd = PlotWindowCommand::new();
-                cmd.twist = self.model_plot_twist();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DVIEW" => {
-                use crate::modules::view::dview::DviewCommand;
-                let twist = {
-                    let scene = &self.tabs[i].scene;
-                    let roll = match scene.session.active_viewport {
-                        Some(_) => scene.navigation_camera().roll(),
-                        None => scene.view_state.camera.borrow().roll(),
-                    };
-                    -(roll as f64)
-                };
-                let cmd = DviewCommand::new(twist.rem_euclid(std::f64::consts::TAU));
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "ZOOM" | "ZOOM WINDOW" | "ZOOM W" | "ZW" => {
-                use crate::modules::view::zoom_window::ZoomWindowCommand;
-                let new_cmd = ZoomWindowCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "STRETCH" => {
-                // With a prior selection the command goes directly to the base point
-                // prompt, as it should behave. If selected by a crossing window, only
-                // vertices within that window stretch (wholly enclosed objects move).
-                // If selected without a crossing window (e.g. clicked or normal window),
-                // the preselected objects move rigidly.
-                // With no selection, the crossing window itself selects the objects (#338).
-                use crate::modules::draw::modify::stretch::StretchCommand;
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .filter(|h| !self.tabs[i].scene.is_layer_locked(*h))
-                    .collect();
-                let wires = if handles.is_empty() {
-                    Vec::new()
-                } else {
-                    self.tabs[i].scene.wire_models_for(&handles)
-                };
-
-                let new_cmd = if handles.is_empty() {
-                    StretchCommand::new(handles, wires)
-                } else {
-                    let mut windows = Vec::new();
-                    if let Some((lo, hi)) = self.tabs[i].last_crossing_window {
-                        let min_x = lo[0].min(hi[0]);
-                        let min_y = lo[1].min(hi[1]);
-                        let max_x = lo[0].max(hi[0]);
-                        let max_y = lo[1].max(hi[1]);
-                        let win_min = glam::DVec3::new(min_x, min_y, f64::NEG_INFINITY);
-                        let win_max = glam::DVec3::new(max_x, max_y, f64::INFINITY);
-
-                        let touches = |h: document::Handle| -> bool {
-                            let entity_wires = self.tabs[i].scene.wire_models_for(&[h]);
-                            entity_wires.iter().any(|wire| {
-                                let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
-                                x0 <= max_x && x1 >= min_x && y0 <= max_y && y1 >= min_y
-                            })
-                        };
-
-                        if handles.iter().any(|h| touches(*h)) {
-                            windows.push((win_min, win_max));
-                            // Any handle that does not touch the crossing window was selected
-                            // outside it (e.g. individually picked), so it moves as a whole.
-                            for h in &handles {
-                                if !touches(*h) {
-                                    let entity_wires = self.tabs[i].scene.wire_models_for(&[*h]);
-                                    for w in &entity_wires {
-                                        let [x0, y0, x1, y1] = w.aabb.map(f64::from);
-                                        if x0.is_finite()
-                                            && y0.is_finite()
-                                            && x1.is_finite()
-                                            && y1.is_finite()
-                                        {
-                                            windows.push((
-                                                glam::DVec3::new(
-                                                    x0 - 1e-4,
-                                                    y0 - 1e-4,
-                                                    f64::NEG_INFINITY,
-                                                ),
-                                                glam::DVec3::new(
-                                                    x1 + 1e-4,
-                                                    y1 + 1e-4,
-                                                    f64::INFINITY,
-                                                ),
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    StretchCommand::preselected_with_windows(handles, wires, windows)
-                };
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "FILLETEDGE" | "SOLIDFILLET" => {
-                use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
-                let target = selected_edge_body(self, i);
-                let bodies = solid_edge_sources(self, i);
-                let command = SolidEdgeCommand::new(
-                    EdgeOperation::Fillet,
-                    target,
-                    bodies,
-                    crate::scene::WireModel::SELECTED,
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "FILLET" if selected_edge_body(self, i).is_some() => {
-                use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
-                let target = selected_edge_body(self, i);
-                let bodies = solid_edge_sources(self, i);
-                let command = SolidEdgeCommand::new(
-                    EdgeOperation::Fillet,
-                    target,
-                    bodies,
-                    crate::scene::WireModel::SELECTED,
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "FILLET" => {
-                use crate::modules::draw::modify::fillet::FilletCommand;
-                let entities: Vec<_> = self.tabs[i].scene.visible_entities_for_edit(|_| true);
-                let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-                let new_cmd = FilletCommand::new(
-                    crate::modules::draw::defaults::get_fillet_radius(),
-                    all_entities,
-                );
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "BLEND" | "BLE" => {
-                use crate::modules::draw::modify::blend::BlendCommand;
-                let all_entities: Vec<_> = self.tabs[i]
-                    .scene
-                    .visible_entities_for_edit(|_| true)
-                    .into_iter()
-                    .map(|(_, e)| e)
-                    .collect();
-                let new_cmd = BlendCommand::new(all_entities);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "ARRAY" | "ARRAYRECT" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("ARRAYRECT");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::array::ArrayRectCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = ArrayRectCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "ARRAYPOLAR" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("ARRAYPOLAR");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::array::ArrayPolarCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = ArrayPolarCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "ARRAYPATH" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("ARRAYPATH");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::array::ArrayPathCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let all_entities: Vec<_> = self.tabs[i]
-                        .scene
-                        .visible_entities_for_edit(|_| true)
-                        .into_iter()
-                        .map(|(_, e)| e)
-                        .collect();
-                    let new_cmd = ArrayPathCommand::new(handles, wires, all_entities);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "ARRAY3D" | "3DARRAY" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("ARRAY3D");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::array::Array3DCommand;
-                    let new_cmd = Array3DCommand::new(handles);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "CHAMFEREDGE" | "SOLIDCHAMFER" => {
-                use crate::modules::model::edge_cmd::SolidEdgeCommand;
-                let target = selected_edge_body(self, i);
-                let header = &self.tabs[i].scene.session.document.header;
-                let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
-                let bodies = solid_edge_sources(self, i);
-                let command = SolidEdgeCommand::new_chamfer(
-                    target,
-                    bodies,
-                    crate::scene::WireModel::SELECTED,
-                    distances,
-                );
-                let distances = command.chamfer_distances();
-                self.command_line.push_output(
-                    crate::tf!(
-                        "Distance1 = {:.4}, Distance2 = {:.4}",
-                        distances.0,
-                        distances.1
-                    )
-                    .as_ref(),
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "CHAMFER" if selected_edge_body(self, i).is_some() => {
-                use crate::modules::model::edge_cmd::SolidEdgeCommand;
-                let target = selected_edge_body(self, i);
-                let header = &self.tabs[i].scene.session.document.header;
-                let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
-                let bodies = solid_edge_sources(self, i);
-                let command = SolidEdgeCommand::new_chamfer(
-                    target,
-                    bodies,
-                    crate::scene::WireModel::SELECTED,
-                    distances,
-                );
-                let distances = command.chamfer_distances();
-                self.command_line.push_output(
-                    crate::tf!(
-                        "Distance1 = {:.4}, Distance2 = {:.4}",
-                        distances.0,
-                        distances.1
-                    )
-                    .as_ref(),
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "CHAMFER" => {
-                use crate::modules::draw::modify::fillet::ChamferCommand;
-                let entities: Vec<_> = self.tabs[i].scene.visible_entities_for_edit(|_| true);
-                let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-                let new_cmd = ChamferCommand::new(
-                    crate::modules::draw::defaults::get_chamfer_dist1(),
-                    all_entities,
-                );
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "EXPLODE" | "BURST" => {
-                self.explode_selection(i, cmd == "BURST");
-            }
-
-            // XPLODE — explode, then give every resulting object the
-            // properties named on the command line.
-            "XPLODE" => {
-                self.xplode_selection(i, &XplodeOverrides::default());
-            }
-            cmd if cmd.starts_with("XPLODE ") => {
-                match XplodeOverrides::parse(&cmd["XPLODE ".len()..]) {
-                    Ok(overrides) => self.xplode_selection(i, &overrides),
-                    Err(message) => self.command_line.push_error(&message),
-                }
-            }
-
-            // TXTEXP — text becomes the polylines of its character outlines.
-            "TXTEXP" => {
-                let selected: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(handle, _)| {
-                        !self.tabs[i].scene.is_layer_locked(*handle)
-                            && !self.tabs[i].scene.native_edit_disabled(*handle)
-                    })
-                    .collect();
-                if selected.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("TXTEXP");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::explode::apply_explode_replacements;
-                    use crate::modules::draw::modify::txtexp::plan_text_explode;
-                    let replacements = plan_text_explode(&selected, &self.tabs[i].scene.session.document);
-                    let exploded = replacements.len();
-                    if exploded > 0 {
-                        self.push_undo_snapshot(i, "TXTEXP");
-                        apply_explode_replacements(&mut self.tabs[i].scene, replacements);
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(crate::tf!("{exploded} object(s) exploded.").as_ref());
-                    } else {
-                        self.command_line
-                            .push_info(crate::t!("TXTEXP: no text selected.").as_ref());
-                    }
-                }
-            }
-
-            // TXT2MTXT — TEXT / MTEXT combined into MTEXT. A preselection is
-            // used at once; otherwise the selection prompt with SEttings.
-            "TXT2MTXT" => {
-                if !self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    return Some(self.dispatch_command("_TXT2MTXTSEL"));
-                }
-                use crate::modules::draw::select::SelectObjectsCommand;
-                self.command_line
-                    .push_output(crate::t!("Select text objects to combine ...").as_ref());
-                let command = SelectObjectsCommand::with_settings(
-                    "TXT2MTXT",
-                    "_TXT2MTXTSEL",
-                    "Select objects or [SEttings]:",
-                    || crate::command::CmdResult::Request(HostRequest::OpenTxt2MtxtSettings),
-                );
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "_TXT2MTXTSEL" => {
-                self.apply_txt2mtxt(i);
-                return Some(self.finish_dispatch("TXT2MTXT"));
-            }
-
-            "OFFSET" => {
-                use crate::modules::draw::modify::offset::{is_offsettable, OffsetCommand};
-                let all_entities: Vec<_> = self.tabs[i]
-                    .scene
-                    .visible_entities_for_edit(|_| true)
-                    .into_iter()
-                    .map(|(_, e)| e)
-                    .collect();
-                // Pick-first (#422): with offsettable objects already selected,
-                // skip the distance and pick steps and open on the live side
-                // preview.
-                let preselected: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(_, e)| e.clone())
-                    .filter(is_offsettable)
-                    .collect();
-                let new_cmd = if preselected.is_empty() {
-                    OffsetCommand::new(all_entities)
-                } else {
-                    OffsetCommand::with_selection(all_entities, preselected)
-                };
-                self.command_line
-                    .push_info(&crate::modules::draw::modify::offset::current_settings_line());
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "TRIM" => {
-                use crate::modules::draw::modify::trim::{is_trim_boundary_entity, TrimCommand};
-                // Only curves cut or get cut: text and the like stay out of
-                // the working copy (#1978), and a block reference cuts only
-                // through its contents, added below (#2192). HATCH fills have
-                // their own renderer, so visible top-level hatches are added
-                // for the hatch trim solver. A multiline is trimmed but never
-                // cuts (#2068).
-                let mut entities = self.tabs[i].scene.visible_entities_for_edit(|entity| {
-                    is_trim_boundary_entity(entity)
-                        || matches!(entity, document::EntityType::MLine(_))
-                });
-                let mut seen: std::collections::HashSet<document::Handle> =
-                    entities.iter().map(|(handle, _)| *handle).collect();
-                for handle in self.tabs[i].scene.visible_hatch_handles_for_edit() {
-                    if seen.insert(handle) {
-                        if let Some(entity) =
-                            self.tabs[i].scene.session.document.get_entity(handle).cloned()
-                        {
-                            entities.push((handle, entity));
-                        }
-                    }
-                }
-                let initial_edges: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, entity)| {
-                        is_trim_boundary_entity(entity)
-                            || matches!(entity, document::EntityType::Insert(_))
-                    })
-                    .map(|(handle, _)| handle)
-                    .collect();
-                let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-                let visible_inserts = self.tabs[i].scene.visible_entities_for_edit(|entity| {
-                    matches!(entity, document::EntityType::Insert(_))
-                });
-                let document = &self.tabs[i].scene.session.document;
-                let block_boundaries = visible_inserts
-                    .into_iter()
-                    .filter_map(|entity| {
-                        let (handle, entity) = entity;
-                        let document::EntityType::Insert(insert) = entity else {
-                            return None;
-                        };
-                        let children = insert.block_entities_from_document(document)?;
-                        let pieces = insert
-                            .explode(&children)
-                            .into_iter()
-                            // Only what can cut (and nested blocks): text,
-                            // fills and dimensions would only cost memory.
-                            .filter(|child| {
-                                (is_trim_boundary_entity(child)
-                                    || matches!(child, document::EntityType::Insert(_)))
-                                    && !crate::scene::block_construction::is_construction(
-                                        child.common(),
-                                    )
-                            })
-                            .collect();
-                        Some((handle, pieces))
-                    })
-                    .collect();
-                let new_cmd = TrimCommand::with_block_boundaries(
-                    all_entities,
-                    block_boundaries,
-                    initial_edges,
-                );
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "EXTRIM" => {
-                use crate::modules::draw::modify::trim::{is_trim_boundary_entity, ExtrimCommand};
-                let all = self.tabs[i]
-                    .scene
-                    .visible_entities_for_edit(is_trim_boundary_entity);
-                let new_cmd = ExtrimCommand::new(all);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "EXTEND" => {
-                use crate::modules::draw::modify::trim::{is_trim_boundary_entity, ExtendCommand};
-                let entities = self.tabs[i]
-                    .scene
-                    .visible_entities_for_edit(is_trim_boundary_entity);
-                let initial_edges: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, entity)| is_trim_boundary_entity(entity))
-                    .map(|(handle, _)| handle)
-                    .collect();
-                let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
-                let new_cmd = ExtendCommand::with_boundary_edges(all_entities, initial_edges);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            // ARCTEXT <text> — lay the text out as one Text entity per character
-            // along the selected arc, each rotated to follow the tangent.
-            "ARCTEXT" => {
-                use crate::command::SelectThenValueCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenValueCommand::new(
-                    "ARCTEXT",
-                    "ARCTEXT  text to place along the arc:",
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("ARCTEXT ") => {
-                use document::entities::Text;
-                use document::types::Vector3;
-                let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
-                if text.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "Usage: ARCTEXT <text>   (select an arc first; the text follows it)"
-                        )
-                        .as_ref(),
-                    );
-                    return None;
-                }
-                let arc =
-                    self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .iter()
-                        .find_map(|(_, e)| match e {
-                            document::EntityType::Arc(a) => Some(a.clone()),
-                            _ => None,
-                        });
-                let Some(arc) = arc else {
-                    self.command_line
-                        .push_error(crate::t!("ARCTEXT: select an arc first.").as_ref());
-                    return None;
-                };
-                let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
-                if chars.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("ARCTEXT: no printable text.").as_ref());
-                    return None;
-                }
-                let n = chars.len();
-                let mut span = arc.end_angle - arc.start_angle;
-                if span <= 0.0 {
-                    span += std::f64::consts::TAU;
-                }
-                let height = (arc.radius * 0.12).max(0.1);
-                self.push_undo_snapshot(i, "ARCTEXT");
-                for (k, ch) in chars.iter().enumerate() {
-                    let ang = arc.start_angle + span * (k as f64 + 0.5) / n as f64;
-                    let pos = Vector3::new(
-                        arc.center.x + arc.radius * ang.cos(),
-                        arc.center.y + arc.radius * ang.sin(),
-                        arc.center.z,
-                    );
-                    let t = Text::with_value(ch.to_string(), pos)
-                        .with_height(height)
-                        .with_rotation(ang + std::f64::consts::FRAC_PI_2);
-                    self.tabs[i].scene.add_entity(document::EntityType::Text(t));
-                }
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!("ARCTEXT: placed {n} character(s) along the arc.").as_ref(),
-                );
-            }
-
-            // Apply the current dimension style to the selected dimensions.
-            // Overrides are cleared by default, as the reference asks; KEEP
-            // leaves them in place.
-            cmd if cmd == "DIMUPDATE" || cmd.starts_with("DIMUPDATE ") => {
-                let argument = cmd
-                    .strip_prefix("DIMUPDATE")
-                    .unwrap_or("")
-                    .trim()
-                    .to_ascii_uppercase();
-                let keep = matches!(argument.as_str(), "KEEP" | "YES" | "Y");
-                let handles = self.selected_editable_dimensions(i);
-                if self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::routed("DIMUPDATE", cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("DIMUPDATE: no editable dimensions were selected.").as_ref(),
-                    );
-                } else {
-                    use crate::entities::dim_override as dov;
-                    let style = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_dimstyle_name
-                        .clone();
-                    self.push_undo_snapshot(i, "DIMUPDATE");
-                    let mut updated = 0usize;
-                    let mut current = 0usize;
-                    for handle in &handles {
-                        if !keep {
-                            dov::replace(&mut self.tabs[i].scene.session.document, *handle, Vec::new());
-                        }
-                        let already = matches!(
-                            self.tabs[i].scene.session.document.get_entity(*handle),
-                            Some(document::EntityType::Dimension(dimension))
-                                if dimension.base().style_name.eq_ignore_ascii_case(&style)
-                        );
-                        if let Some(document::EntityType::Dimension(dimension)) =
-                            self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                        {
-                            dimension.base_mut().style_name = style.clone();
-                            crate::entities::dimension::reset_automatic_text_position(
-                                dimension.base_mut(),
-                            );
-                        }
-                        self.tabs[i].scene.invalidate_dim_block_recorded(*handle);
-                        if already {
-                            current += 1;
-                        } else {
-                            updated += 1;
-                        }
-                    }
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "DIMUPDATE: applied '{}' to {} dimension(s), {} already current; overrides {}.",
-                            style,
-                            updated,
-                            current,
-                            if keep { "kept" } else { "cleared" }
-                        )
-                        .as_ref(),
-                    );
-                }
-            }
-
-            "DIMOVERRIDE" => {
-                use crate::modules::annotate::dimoverride::DimOverrideCommand;
-                let document = &self.tabs[i].scene.session.document;
-                let style = document
-                    .dim_styles
-                    .iter()
-                    .find(|style| {
-                        style
-                            .name
-                            .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
-                    })
-                    .cloned();
-                let named = crate::modules::annotate::dimoverride::NamedValues {
-                    defaults: style
-                        .as_ref()
-                        .map(|style| {
-                            let block = |handle: document::Handle| {
-                                document
-                                    .block_records
-                                    .iter()
-                                    .find(|record| !handle.is_null() && record.handle == handle)
-                                    .map_or_else(
-                                        || "ClosedFilled".to_string(),
-                                        |record| record.name.clone(),
-                                    )
-                            };
-                            vec![
-                                ("DIMBLK".to_string(), block(style.dimblk)),
-                                ("DIMBLK1".to_string(), block(style.dimblk1)),
-                                ("DIMBLK2".to_string(), block(style.dimblk2)),
-                                ("DIMLDRBLK".to_string(), block(style.dimldrblk)),
-                                ("DIMTXSTY".to_string(), style.dimtxsty.clone()),
-                            ]
-                        })
-                        .unwrap_or_default(),
-                    blocks: document
-                        .block_records
-                        .iter()
-                        .map(|record| record.name.clone())
-                        .collect(),
-                    text_styles: document
-                        .text_styles
-                        .iter()
-                        .map(|style| style.name.clone())
-                        .collect(),
-                };
-                let cmd = DimOverrideCommand::new(style, named);
-                self.command_line.push_info(&cmd.prompt());
-                self.command_line.set_step_options(cmd.options());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // DIMOVERRIDELIST: print every dimension variable that the
-            // selected dimensions override, one `DIMTXT = 4.0000` line per
-            // variable, or "No overrides." when none is overridden.
-            "DIMOVERRIDELIST" => {
-                let handles = self.selected_editable_dimensions(i);
-                if handles.is_empty() {
-                    self.command_line
-                        .push_output(crate::t!("No dimensions selected.").as_ref());
-                    return Some(self.finish_dispatch(cmd));
-                }
-                use crate::entities::dim_override as dov;
-                let doc = &self.tabs[i].scene.session.document;
-                let block_name = |handle: document::Handle| {
-                    doc.block_records
-                        .iter()
-                        .find(|record| record.handle == handle)
-                        .map(|record| record.name.clone())
-                        .unwrap_or_else(|| "?".to_string())
-                };
-                let style_name = |handle: document::Handle| {
-                    doc.text_styles
-                        .iter()
-                        .find(|style| style.handle == handle)
-                        .map(|style| style.name.clone())
-                        .unwrap_or_else(|| "?".to_string())
-                };
-                let format_value = |code: i16, value: &document::xdata::XDataValue| {
-                    use document::xdata::XDataValue as V;
-                    match value {
-                        V::Real(v) => format!("{v:.4}"),
-                        V::Integer16(v) => v.to_string(),
-                        V::Integer32(v) => v.to_string(),
-                        V::String(s) => s.clone(),
-                        V::Handle(handle) => {
-                            if code == dov::DIMTXSTY {
-                                style_name(*handle)
-                            } else if matches!(code, dov::DIMBLK | dov::DIMBLK1 | dov::DIMBLK2 | dov::DIMLDRBLK) {
-                                block_name(*handle)
-                            } else {
-                                handle.to_string()
-                            }
-                        }
-                        other => format!("{other:?}"),
-                    }
-                };
-                let mut any = false;
-                for handle in &handles {
-                    let Some(entity) = doc.get_entity(*handle) else {
-                        continue;
-                    };
-                    let common = match &entity {
-                        document::EntityType::Dimension(dimension) => &dimension.base().common,
-                        _ => continue,
-                    };
-                    let pairs = dov::pairs(&common.extended_data);
-                    if pairs.is_empty() {
-                        continue;
-                    }
-                    any = true;
-                    self.command_line
-                        .push_output(&crate::tf!("Dimension {handle}:").as_ref());
-                    for (code, value) in pairs {
-                        let Some((name, _kind)) = dov::variable_for_code(code) else {
-                            continue;
-                        };
-                        self.command_line.push_output(
-                            crate::tf!("{} = {}", name, format_value(code, &value)).as_ref(),
-                        );
-                    }
-                }
-                if !any {
-                    self.command_line
-                        .push_output(crate::t!("No overrides.").as_ref());
-                }
-                return Some(self.finish_dispatch(cmd));
-            }
-
-            cmd if cmd.starts_with("DIMOVERRIDE_APPLY ") => {
-                let spec = cmd.trim_start_matches("DIMOVERRIDE_APPLY ").trim();
-                // Arrowhead blocks and the text style are written as handles,
-                // resolved (a standard arrowhead's block made) once here.
-                use crate::modules::annotate::dimoverride::NAMED_VALUE_VARS;
-                let mut handle_values = Vec::new();
-                let spec: String = spec
-                    .split(';')
-                    .filter(|entry| {
-                        let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
-                        let name = name.trim().to_ascii_uppercase();
-                        if !NAMED_VALUE_VARS.contains(&name.as_str()) {
-                            return true;
-                        }
-                        handle_values.push((name, value.trim().to_string()));
-                        false
-                    })
-                    .collect::<Vec<_>>()
-                    .join(";");
-                let spec = spec.as_str();
-                let mut resolved_handles = Vec::new();
-                for (name, value) in handle_values {
-                    use crate::entities::dim_override as dov;
-                    let doc = &mut self.tabs[i].scene.session.document;
-                    let (code, handle) = if name == "DIMTXSTY" {
-                        let found = doc
-                            .text_styles
-                            .iter()
-                            .find(|style| style.name.eq_ignore_ascii_case(&value))
-                            .map(|style| style.handle);
-                        (dov::DIMTXSTY, found)
-                    } else {
-                        let code = match name.as_str() {
-                            "DIMBLK" => dov::DIMBLK,
-                            "DIMBLK1" => dov::DIMBLK1,
-                            "DIMBLK2" => dov::DIMBLK2,
-                            _ => dov::DIMLDRBLK,
-                        };
-                        let block = crate::entities::arrowheads::typed_standard_block(&value)
-                            .map(str::to_string)
-                            .unwrap_or(value.clone());
-                        (code, crate::entities::arrowheads::resolve(doc, &block))
-                    };
-                    if let Some(handle) = handle {
-                        resolved_handles.push((code, document::xdata::XDataValue::Handle(handle)));
-                    }
-                }
-                let values = if spec.eq_ignore_ascii_case("CLEAR") {
-                    Vec::new()
-                } else if spec.trim().is_empty() {
-                    resolved_handles.clone()
-                } else {
-                    match crate::modules::annotate::dimoverride::parse_spec(spec) {
-                        Ok(mut values) if !values.is_empty() || !resolved_handles.is_empty() => {
-                            values.extend(resolved_handles.iter().cloned());
-                            values
-                        }
-                        Ok(_) => return Some(self.finish_dispatch(cmd)),
-                        Err(entry) => {
-                            self.command_line.push_error(
-                                crate::tf!("DIMOVERRIDE: invalid override \"{entry}\".").as_ref(),
-                            );
-                            return Some(self.finish_dispatch(cmd));
-                        }
-                    }
-                };
-                let handles = self.selected_editable_dimensions(i);
-                if self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::routed("DIMOVERRIDE", cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("DIMOVERRIDE: no editable dimensions were selected.").as_ref(),
-                    );
-                } else {
-                    use crate::entities::dim_override as dov;
-                    self.push_undo_snapshot(i, "DIMOVERRIDE");
-                    for &handle in &handles {
-                        let doc = &mut self.tabs[i].scene.session.document;
-                        if values.is_empty() {
-                            dov::replace(doc, handle, Vec::new());
-                        }
-                        for (code, value) in &values {
-                            dov::set(doc, handle, *code, Some(value.clone()));
-                        }
-                    }
-                    self.invalidate_property_targets(i, &handles);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!("DIMOVERRIDE: updated {} dimension(s).", handles.len()).as_ref(),
-                    );
-                }
-            }
-
-            // DIMREASSOCIATE's Disassociated: every dimension of the space
-            // without associations.
-            "_DIMREASSOCIATE_DISASSOCIATED" => {
-                let scene = &self.tabs[i].scene;
-                let handles: Vec<document::Handle> = scene
-                    .session.document
-                    .entities()
-                    .filter_map(|entity| match entity {
-                        document::EntityType::Dimension(dimension) => {
-                            Some(dimension.base().common.handle)
-                        }
-                        _ => None,
-                    })
-                    .filter(|&handle| {
-                        scene.session.document.get_entity(handle).is_some_and(|entity| {
-                            entity.common().owner_handle == scene.current_layout_block_handle_pub()
-                        }) && scene.session.dimension_association(handle).is_none()
-                            && !scene.is_layer_locked(handle)
-                    })
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                if handles.is_empty() {
-                    return Some(self.finish_dispatch(cmd));
-                }
-                let found = handles.len();
-                self.command_line.push_output(&crate::tf!("{found} found"));
-                self.tabs[i].scene.select_entities(&handles);
-                return Some(self.dispatch_command("DIMREASSOCIATE"));
-            }
-
-            // DIMREGEN: solve every association against the current geometry,
-            // drop each generated picture, and report what could not be solved.
-            "DIMREGEN" => {
-                use crate::scene::ChangeKind;
-                let (refreshed, broken, pictures, total, associated) = {
-                    let scene = &mut self.tabs[i].scene;
-                    let dimensions: Vec<document::Handle> = scene
-                        .session.document
-                        .entities()
-                        .filter_map(|entity| match entity {
-                            document::EntityType::Dimension(dimension) => {
-                                Some(dimension.base().common.handle)
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    let associated: Vec<document::Handle> = dimensions
-                        .iter()
-                        .copied()
-                        .filter(|handle| scene.session.dimension_association(*handle).is_some())
-                        .collect();
-                    // Every entity counts as changed: DIMREGEN is the explicit
-                    // "solve the associations again" pass. Entities live in
-                    // their own table, not in `objects` (which holds the
-                    // association records themselves), so walking objects
-                    // would never match a source handle.
-                    let changes: Vec<(document::Handle, ChangeKind)> = scene
-                        .session.document
-                        .entities()
-                        .map(|entity| (entity.common().handle, ChangeKind::Modified))
-                        .collect();
-                    let refreshed = scene.refresh_associative_dimensions(&changes);
-                    let mut broken = Vec::new();
-                    for handle in &associated {
-                        let status = scene.dimension_association_status(*handle);
-                        if status.iter().any(|(_, state)| {
-                            !matches!(state, crate::scene::ReferenceStatus::Resolved)
-                        }) {
-                            broken.push(*handle);
-                        }
-                    }
-                    // Pictures saved with a dimension bypass generated
-                    // rendering, so they are dropped after a resolved solve.
-                    let pictures: Vec<document::Handle> = scene
-                        .session.document
-                        .entities()
-                        .filter(|entity| {
-                            matches!(entity, document::EntityType::Dimension(d)
-                                if !d.base().block_name.is_empty())
-                        })
-                        .map(|entity| entity.common().handle)
-                        .collect();
-                    (
-                        refreshed,
-                        broken,
-                        pictures,
-                        dimensions.len(),
-                        associated.len(),
-                    )
-                };
-                if !refreshed.is_empty() || !pictures.is_empty() {
-                    self.push_undo_snapshot(i, "DIMREGEN");
-                    for &handle in &pictures {
-                        self.tabs[i].scene.invalidate_dim_block_recorded(handle);
-                    }
-                    self.tabs[i].scene.bump_entities(&refreshed);
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(
-                    crate::tf!(
-                        "DIMREGEN: {} updated, {} broken, {} without association.",
-                        refreshed.len(),
-                        broken.len(),
-                        total.saturating_sub(associated)
-                    )
-                    .as_ref(),
-                );
-                for handle in broken {
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "  Dimension {:X} has a reference that no longer resolves.",
-                            handle.value()
-                        )
-                        .as_ref(),
-                    );
-                }
-                self.refresh_properties();
-            }
-
-            "DIMDISASSOCIATE" | "DIMREASSOCIATE" => {
-                let handles = self.selected_editable_dimensions(i);
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    self.tabs[i].scene.session.deselect_all();
-                    let sel = if cmd == "DIMDISASSOCIATE" {
-                        self.command_line
-                            .push_info(&crate::t!("Select dimensions to disassociate ..."));
-                        SelectObjectsCommand::associative_dimensions(cmd, cmd, "Select objects:")
-                    } else {
-                        self.command_line
-                            .push_info(&crate::t!("Select dimensions to reassociate ..."));
-                        SelectObjectsCommand::with_keyword(
-                            cmd,
-                            cmd,
-                            "Select objects or [Disassociated]:",
-                            "Disassociated",
-                            "D",
-                            || {
-                                crate::command::CmdResult::Dispatch(
-                                    "_DIMREASSOCIATE_DISASSOCIATED".into(),
-                                )
-                            },
-                        )
-                    };
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if cmd == "DIMDISASSOCIATE" {
-                    self.push_undo_snapshot(i, "DIMDISASSOCIATE");
-                    let count = handles
-                        .iter()
-                        .filter(|&&handle| self.tabs[i].scene.detach_dimension_association(handle))
-                        .count();
-                    self.invalidate_property_targets(i, &handles);
-                    self.tabs[i].dirty |= count > 0;
-                    self.command_line
-                        .push_output(crate::tf!("{count} disassociated.").as_ref());
-                } else {
-                    // Each dimension's definition points are asked in turn.
-                    use crate::modules::annotate::dimreassociate::{
-                        DimReassociateCommand, ReassociateKind,
-                    };
-                    let scene = &self.tabs[i].scene;
-                    let v = |p: document::types::Vector3| glam::DVec3::new(p.x, p.y, p.z);
-                    let (items, points): (Vec<_>, Vec<_>) = handles
-                        .iter()
-                        .filter_map(|&handle| {
-                            let dimension = scene
-                                .session.document
-                                .get_entity(handle)
-                                .and_then(crate::entities::dimension::as_dimension)?;
-                            let points = match dimension {
-                                document::entities::Dimension::Linear(d) => {
-                                    vec![v(d.first_point), v(d.second_point)]
-                                }
-                                document::entities::Dimension::Aligned(d) => {
-                                    vec![v(d.first_point), v(d.second_point)]
-                                }
-                                document::entities::Dimension::Angular3Pt(d) => {
-                                    vec![v(d.angle_vertex), v(d.first_point), v(d.second_point)]
-                                }
-                                document::entities::Dimension::Ordinate(d) => {
-                                    vec![v(d.feature_location)]
-                                }
-                                _ => Vec::new(),
-                            };
-                            let kind = match dimension {
-                                document::entities::Dimension::Linear(_)
-                                | document::entities::Dimension::Aligned(_) => {
-                                    ReassociateKind::Linear
-                                }
-                                document::entities::Dimension::Angular3Pt(_) => {
-                                    ReassociateKind::Angular3
-                                }
-                                document::entities::Dimension::Angular2Ln(_) => {
-                                    ReassociateKind::Angular2
-                                }
-                                document::entities::Dimension::Radius(_)
-                                | document::entities::Dimension::Diameter(_) => {
-                                    ReassociateKind::Radial
-                                }
-                                document::entities::Dimension::Ordinate(_) => {
-                                    ReassociateKind::Ordinate
-                                }
-                                _ => return None,
-                            };
-                            Some(((handle, kind), points))
-                        })
-                        .unzip();
-                    self.tabs[i].scene.session.deselect_all();
-                    if !items.is_empty() {
-                        let command = DimReassociateCommand::new(items, points);
-                        self.command_line.push_info(&command.prompt());
-                        self.command_line.set_step_options(command.options());
-                        self.tabs[i].active_cmd = Some(Box::new(command));
-                    }
-                }
-            }
 
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// EXPLODE and BURST: break the selection into simple entities. BURST
@@ -2554,3 +694,2293 @@ impl OpenCADStudio {
         masks.len()
     }
 }
+
+fn start_dimjogged(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::jogged_radius_dim::JoggedRadiusDimensionCommand;
+    let defaults = crate::scene::creation_style::current_dimension_defaults(
+        &app.tabs[i].scene.session.document,
+    );
+    let multiplier = app.tabs[i].scene.creation_annotation_multiplier();
+    let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMJOGGED", "DIMJOG"],
+    start: start_dimjogged,
+});
+
+/// LEADER draws a leader line with an annotation; QLEADER is the same
+/// quick leader-plus-annotation operation.
+fn start_leader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::leader_cmd::LeaderCommand;
+    let defaults = crate::scene::creation_style::current_dimension_defaults(
+        &app.tabs[i].scene.session.document,
+    );
+    let multiplier = app.tabs[i].scene.creation_annotation_multiplier();
+    let new_cmd = LeaderCommand::with_defaults(defaults, multiplier);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LEADER", "QLEADER"],
+    start: start_leader,
+});
+
+fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::mleader_cmd::MLeaderCommand;
+    let name = app.tabs[i]
+        .scene
+        .session.document
+        .header
+        .current_mleader_style_name
+        .clone();
+    let style =
+        app.tabs[i]
+            .scene
+            .session.document
+            .objects
+            .iter()
+            .find_map(|(handle, object)| match object {
+                document::objects::ObjectType::MultiLeaderStyle(style)
+                    if style.name.eq_ignore_ascii_case(&name) =>
+                {
+                    let mut style = style.clone();
+                    style.handle = *handle;
+                    Some(style)
+                }
+                _ => None,
+            });
+    let multiplier = app.tabs[i].scene.creation_annotation_multiplier();
+    let block_sources = app.tabs[i]
+        .scene
+        .session.document
+        .block_records
+        .iter()
+        .filter(|block| !block.name.is_empty() && !block.name.starts_with('*'))
+        .map(|block| (block.name.clone(), block.handle))
+        .collect();
+    let layers = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .iter()
+        .map(|layer| layer.name.clone())
+        .collect();
+    let text_styles = app.tabs[i]
+        .scene
+        .session.document
+        .text_styles
+        .iter()
+        .map(|style| (style.name.clone(), style.handle))
+        .collect();
+    let new_cmd = style
+        .map_or_else(MLeaderCommand::new, |style| {
+            MLeaderCommand::with_style(style, multiplier)
+        })
+        .with_drawing_resources(block_sources, layers, text_styles)
+        .with_layer(app.mleader_layer(i));
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLEADER"],
+    start: start_mleader,
+});
+
+fn start_tolerance(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_tolerance_dialog(None);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TOLERANCE"],
+    start: start_tolerance,
+});
+
+fn start_table(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_command_line_table();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-TABLE"],
+    start: start_table,
+});
+
+fn start_tabledit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.table_edit_ui.table_edit_command_line = cmd == "-TABLEDIT" || app.scripts.script_running;
+    use crate::modules::annotate::table_cmd::TableditCommand;
+    let cmd = TableditCommand::new();
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TABLEDIT", "-TABLEDIT"],
+    start: start_tabledit,
+});
+
+fn start_dimcontinue(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = app.dim_continue_command(i, false);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMCONTINUE"],
+    start: start_dimcontinue,
+});
+
+fn start_dimbaseline(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = app.dim_baseline_command(i, false);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMBASELINE"],
+    start: start_dimbaseline,
+});
+
+fn start_qdim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::qdim::QdimCommand;
+    let document = &app.tabs[i].scene.session.document;
+    let dim_spacing = document
+        .dim_styles
+        .iter()
+        .find(|style| {
+            style
+                .name
+                .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
+        })
+        .map(|style| style.dimdli)
+        .unwrap_or_else(|| {
+            if document.header.measurement == 1 {
+                3.75
+            } else {
+                0.38
+            }
+        });
+    let selection = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, entity)| crate::command::SelectionEntity {
+            handle,
+            entity: entity.clone(),
+            surface_area: None,
+        })
+        .collect();
+    let cmd =
+        QdimCommand::new(selection, dim_spacing, app.prefs.quick_dimension_snap_priority);
+    let priority = if app.prefs.quick_dimension_snap_priority == 1 {
+        crate::t!("Associative dimension priority = Intersection")
+    } else {
+        crate::t!("Associative dimension priority = Endpoint")
+    };
+    app.command_line.push_output(&priority);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QDIM"],
+    start: start_qdim,
+});
+
+fn start_plotwindow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::plot_window::PlotWindowCommand;
+    let mut cmd = PlotWindowCommand::new();
+    cmd.twist = app.model_plot_twist();
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLOTWINDOW"],
+    start: start_plotwindow,
+});
+
+fn start_dview(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::dview::DviewCommand;
+    let twist = {
+        let scene = &app.tabs[i].scene;
+        let roll = match scene.session.active_viewport {
+            Some(_) => scene.navigation_camera().roll(),
+            None => scene.view_state.camera.borrow().roll(),
+        };
+        -(roll as f64)
+    };
+    let cmd = DviewCommand::new(twist.rem_euclid(std::f64::consts::TAU));
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DVIEW"],
+    start: start_dview,
+});
+
+fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    // With a prior selection the command goes directly to the base point
+    // prompt, as it should behave. If selected by a crossing window, only
+    // vertices within that window stretch (wholly enclosed objects move).
+    // If selected without a crossing window (e.g. clicked or normal window),
+    // the preselected objects move rigidly.
+    // With no selection, the crossing window itself selects the objects (#338).
+    use crate::modules::draw::modify::stretch::StretchCommand;
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .filter(|h| !app.tabs[i].scene.is_layer_locked(*h))
+        .collect();
+    let wires = if handles.is_empty() {
+        Vec::new()
+    } else {
+        app.tabs[i].scene.wire_models_for(&handles)
+    };
+
+    let new_cmd = if handles.is_empty() {
+        StretchCommand::new(handles, wires)
+    } else {
+        let mut windows = Vec::new();
+        if let Some((lo, hi)) = app.tabs[i].last_crossing_window {
+            let min_x = lo[0].min(hi[0]);
+            let min_y = lo[1].min(hi[1]);
+            let max_x = lo[0].max(hi[0]);
+            let max_y = lo[1].max(hi[1]);
+            let win_min = glam::DVec3::new(min_x, min_y, f64::NEG_INFINITY);
+            let win_max = glam::DVec3::new(max_x, max_y, f64::INFINITY);
+
+            let touches = |h: document::Handle| -> bool {
+                let entity_wires = app.tabs[i].scene.wire_models_for(&[h]);
+                entity_wires.iter().any(|wire| {
+                    let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
+                    x0 <= max_x && x1 >= min_x && y0 <= max_y && y1 >= min_y
+                })
+            };
+
+            if handles.iter().any(|h| touches(*h)) {
+                windows.push((win_min, win_max));
+                // Any handle that does not touch the crossing window was selected
+                // outside it (e.g. individually picked), so it moves as a whole.
+                for h in &handles {
+                    if !touches(*h) {
+                        let entity_wires = app.tabs[i].scene.wire_models_for(&[*h]);
+                        for w in &entity_wires {
+                            let [x0, y0, x1, y1] = w.aabb.map(f64::from);
+                            if x0.is_finite()
+                                && y0.is_finite()
+                                && x1.is_finite()
+                                && y1.is_finite()
+                            {
+                                windows.push((
+                                    glam::DVec3::new(
+                                        x0 - 1e-4,
+                                        y0 - 1e-4,
+                                        f64::NEG_INFINITY,
+                                    ),
+                                    glam::DVec3::new(
+                                        x1 + 1e-4,
+                                        y1 + 1e-4,
+                                        f64::INFINITY,
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        StretchCommand::preselected_with_windows(handles, wires, windows)
+    };
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["STRETCH"],
+    start: start_stretch,
+});
+
+fn start_filletedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
+    let target = selected_edge_body(app, i);
+    let bodies = solid_edge_sources(app, i);
+    let command = SolidEdgeCommand::new(
+        EdgeOperation::Fillet,
+        target,
+        bodies,
+        crate::scene::WireModel::SELECTED,
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FILLETEDGE", "SOLIDFILLET"],
+    start: start_filletedge,
+});
+
+fn start_blend(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::blend::BlendCommand;
+    let all_entities: Vec<_> = app.tabs[i]
+        .scene
+        .visible_entities_for_edit(|_| true)
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect();
+    let new_cmd = BlendCommand::new(all_entities);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLEND", "BLE"],
+    start: start_blend,
+});
+
+fn start_array(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAYRECT");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::array::ArrayRectCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = ArrayRectCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARRAY", "ARRAYRECT"],
+    start: start_array,
+});
+
+fn start_arraypolar(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAYPOLAR");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::array::ArrayPolarCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = ArrayPolarCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARRAYPOLAR"],
+    start: start_arraypolar,
+});
+
+fn start_arraypath(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAYPATH");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::array::ArrayPathCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let all_entities: Vec<_> = app.tabs[i]
+            .scene
+            .visible_entities_for_edit(|_| true)
+            .into_iter()
+            .map(|(_, e)| e)
+            .collect();
+        let new_cmd = ArrayPathCommand::new(handles, wires, all_entities);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARRAYPATH"],
+    start: start_arraypath,
+});
+
+fn start_array3d(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAY3D");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::array::Array3DCommand;
+        let new_cmd = Array3DCommand::new(handles);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARRAY3D", "3DARRAY"],
+    start: start_array3d,
+});
+
+fn start_chamferedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::model::edge_cmd::SolidEdgeCommand;
+    let target = selected_edge_body(app, i);
+    let header = &app.tabs[i].scene.session.document.header;
+    let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
+    let bodies = solid_edge_sources(app, i);
+    let command = SolidEdgeCommand::new_chamfer(
+        target,
+        bodies,
+        crate::scene::WireModel::SELECTED,
+        distances,
+    );
+    let distances = command.chamfer_distances();
+    app.command_line.push_output(
+        crate::tf!(
+            "Distance1 = {:.4}, Distance2 = {:.4}",
+            distances.0,
+            distances.1
+        )
+        .as_ref(),
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CHAMFEREDGE", "SOLIDCHAMFER"],
+    start: start_chamferedge,
+});
+
+fn start_explode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.explode_selection(i, cmd == "BURST");
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPLODE", "BURST"],
+    start: start_explode,
+});
+
+/// TXTEXP — text becomes the polylines of its character outlines.
+fn start_txtexp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let selected: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(handle, _)| {
+            !app.tabs[i].scene.is_layer_locked(*handle)
+                && !app.tabs[i].scene.native_edit_disabled(*handle)
+        })
+        .collect();
+    if selected.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("TXTEXP");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::explode::apply_explode_replacements;
+        use crate::modules::draw::modify::txtexp::plan_text_explode;
+        let replacements = plan_text_explode(&selected, &app.tabs[i].scene.session.document);
+        let exploded = replacements.len();
+        if exploded > 0 {
+            app.push_undo_snapshot(i, "TXTEXP");
+            apply_explode_replacements(&mut app.tabs[i].scene, replacements);
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+            app.command_line
+                .push_output(crate::tf!("{exploded} object(s) exploded.").as_ref());
+        } else {
+            app.command_line
+                .push_info(crate::t!("TXTEXP: no text selected.").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TXTEXP"],
+    start: start_txtexp,
+});
+
+/// TXT2MTXT — TEXT / MTEXT combined into MTEXT. A preselection is
+/// used at once; otherwise the selection prompt with SEttings.
+fn start_txt2mtxt(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if !app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        return Some(app.dispatch_command("_TXT2MTXTSEL"));
+    }
+    use crate::modules::draw::select::SelectObjectsCommand;
+    app.command_line
+        .push_output(crate::t!("Select text objects to combine ...").as_ref());
+    let command = SelectObjectsCommand::with_settings(
+        "TXT2MTXT",
+        "_TXT2MTXTSEL",
+        "Select objects or [SEttings]:",
+        || crate::command::CmdResult::Request(HostRequest::OpenTxt2MtxtSettings),
+    );
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TXT2MTXT"],
+    start: start_txt2mtxt,
+});
+
+fn start_txt2mtxtsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.apply_txt2mtxt(i);
+    Some(app.finish_dispatch("TXT2MTXT"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_TXT2MTXTSEL"],
+    start: start_txt2mtxtsel,
+});
+
+fn start_offset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::offset::{is_offsettable, OffsetCommand};
+    let all_entities: Vec<_> = app.tabs[i]
+        .scene
+        .visible_entities_for_edit(|_| true)
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect();
+    // Pick-first (#422): with offsettable objects already selected,
+    // skip the distance and pick steps and open on the live side
+    // preview.
+    let preselected: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(_, e)| e.clone())
+        .filter(is_offsettable)
+        .collect();
+    let new_cmd = if preselected.is_empty() {
+        OffsetCommand::new(all_entities)
+    } else {
+        OffsetCommand::with_selection(all_entities, preselected)
+    };
+    app.command_line
+        .push_info(&crate::modules::draw::modify::offset::current_settings_line());
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OFFSET"],
+    start: start_offset,
+});
+
+fn start_extrim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::trim::{is_trim_boundary_entity, ExtrimCommand};
+    let all = app.tabs[i]
+        .scene
+        .visible_entities_for_edit(is_trim_boundary_entity);
+    let new_cmd = ExtrimCommand::new(all);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXTRIM"],
+    start: start_extrim,
+});
+
+fn start_extend(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::trim::{is_trim_boundary_entity, ExtendCommand};
+    let entities = app.tabs[i]
+        .scene
+        .visible_entities_for_edit(is_trim_boundary_entity);
+    let initial_edges: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, entity)| is_trim_boundary_entity(entity))
+        .map(|(handle, _)| handle)
+        .collect();
+    let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
+    let new_cmd = ExtendCommand::with_boundary_edges(all_entities, initial_edges);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXTEND"],
+    start: start_extend,
+});
+
+fn start_dimoverride(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::dimoverride::DimOverrideCommand;
+    let document = &app.tabs[i].scene.session.document;
+    let style = document
+        .dim_styles
+        .iter()
+        .find(|style| {
+            style
+                .name
+                .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
+        })
+        .cloned();
+    let named = crate::modules::annotate::dimoverride::NamedValues {
+        defaults: style
+            .as_ref()
+            .map(|style| {
+                let block = |handle: document::Handle| {
+                    document
+                        .block_records
+                        .iter()
+                        .find(|record| !handle.is_null() && record.handle == handle)
+                        .map_or_else(
+                            || "ClosedFilled".to_string(),
+                            |record| record.name.clone(),
+                        )
+                };
+                vec![
+                    ("DIMBLK".to_string(), block(style.dimblk)),
+                    ("DIMBLK1".to_string(), block(style.dimblk1)),
+                    ("DIMBLK2".to_string(), block(style.dimblk2)),
+                    ("DIMLDRBLK".to_string(), block(style.dimldrblk)),
+                    ("DIMTXSTY".to_string(), style.dimtxsty.clone()),
+                ]
+            })
+            .unwrap_or_default(),
+        blocks: document
+            .block_records
+            .iter()
+            .map(|record| record.name.clone())
+            .collect(),
+        text_styles: document
+            .text_styles
+            .iter()
+            .map(|style| style.name.clone())
+            .collect(),
+    };
+    let cmd = DimOverrideCommand::new(style, named);
+    app.command_line.push_info(&cmd.prompt());
+    app.command_line.set_step_options(cmd.options());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMOVERRIDE"],
+    start: start_dimoverride,
+});
+
+/// DIMREASSOCIATE's Disassociated: every dimension of the space
+/// without associations.
+fn start_dimreassociate_disassociated(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let scene = &app.tabs[i].scene;
+    let handles: Vec<document::Handle> = scene
+        .session.document
+        .entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Dimension(dimension) => {
+                Some(dimension.base().common.handle)
+            }
+            _ => None,
+        })
+        .filter(|&handle| {
+            scene.session.document.get_entity(handle).is_some_and(|entity| {
+                entity.common().owner_handle == scene.current_layout_block_handle_pub()
+            }) && scene.session.dimension_association(handle).is_none()
+                && !scene.is_layer_locked(handle)
+        })
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    if handles.is_empty() {
+        return Some(app.finish_dispatch(cmd));
+    }
+    let found = handles.len();
+    app.command_line.push_output(&crate::tf!("{found} found"));
+    app.tabs[i].scene.select_entities(&handles);
+    Some(app.dispatch_command("DIMREASSOCIATE"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_DIMREASSOCIATE_DISASSOCIATED"],
+    start: start_dimreassociate_disassociated,
+});
+
+/// DIMREGEN: solve every association against the current geometry,
+/// drop each generated picture, and report what could not be solved.
+fn start_dimregen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::scene::ChangeKind;
+    let (refreshed, broken, pictures, total, associated) = {
+        let scene = &mut app.tabs[i].scene;
+        let dimensions: Vec<document::Handle> = scene
+            .session.document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Dimension(dimension) => {
+                    Some(dimension.base().common.handle)
+                }
+                _ => None,
+            })
+            .collect();
+        let associated: Vec<document::Handle> = dimensions
+            .iter()
+            .copied()
+            .filter(|handle| scene.session.dimension_association(*handle).is_some())
+            .collect();
+        // Every entity counts as changed: DIMREGEN is the explicit
+        // "solve the associations again" pass. Entities live in
+        // their own table, not in `objects` (which holds the
+        // association records themselves), so walking objects
+        // would never match a source handle.
+        let changes: Vec<(document::Handle, ChangeKind)> = scene
+            .session.document
+            .entities()
+            .map(|entity| (entity.common().handle, ChangeKind::Modified))
+            .collect();
+        let refreshed = scene.refresh_associative_dimensions(&changes);
+        let mut broken = Vec::new();
+        for handle in &associated {
+            let status = scene.dimension_association_status(*handle);
+            if status.iter().any(|(_, state)| {
+                !matches!(state, crate::scene::ReferenceStatus::Resolved)
+            }) {
+                broken.push(*handle);
+            }
+        }
+        // Pictures saved with a dimension bypass generated
+        // rendering, so they are dropped after a resolved solve.
+        let pictures: Vec<document::Handle> = scene
+            .session.document
+            .entities()
+            .filter(|entity| {
+                matches!(entity, document::EntityType::Dimension(d)
+                    if !d.base().block_name.is_empty())
+            })
+            .map(|entity| entity.common().handle)
+            .collect();
+        (
+            refreshed,
+            broken,
+            pictures,
+            dimensions.len(),
+            associated.len(),
+        )
+    };
+    if !refreshed.is_empty() || !pictures.is_empty() {
+        app.push_undo_snapshot(i, "DIMREGEN");
+        for &handle in &pictures {
+            app.tabs[i].scene.invalidate_dim_block_recorded(handle);
+        }
+        app.tabs[i].scene.bump_entities(&refreshed);
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(
+        crate::tf!(
+            "DIMREGEN: {} updated, {} broken, {} without association.",
+            refreshed.len(),
+            broken.len(),
+            total.saturating_sub(associated)
+        )
+        .as_ref(),
+    );
+    for handle in broken {
+        app.command_line.push_output(
+            crate::tf!(
+                "  Dimension {:X} has a reference that no longer resolves.",
+                handle.value()
+            )
+            .as_ref(),
+        );
+    }
+    app.refresh_properties();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMREGEN"],
+    start: start_dimregen,
+});
+
+fn start_tcase_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let opt = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCASE: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    if !matches!(
+        opt.as_str(),
+        "U" | "UPPER"
+            | "UPPERCASE"
+            | "L"
+            | "LOWER"
+            | "LOWERCASE"
+            | "S"
+            | "SENTENCE"
+            | "T"
+            | "TITLE"
+    ) {
+        app.command_line
+            .push_info(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
+        return Some(Task::none());
+    }
+    let conv = move |s: &str| -> String {
+        match opt.as_str() {
+            "U" | "UPPER" | "UPPERCASE" => s.to_uppercase(),
+            "L" | "LOWER" | "LOWERCASE" => s.to_lowercase(),
+            "S" | "SENTENCE" => sentence_case(s),
+            _ => title_case(s),
+        }
+    };
+    app.push_undo_snapshot(i, "TCASE");
+    let mut n = 0usize;
+    for h in &handles {
+        if let Some(e) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            match e {
+                document::EntityType::Text(t) => {
+                    t.value = conv(&t.value);
+                    n += 1;
+                }
+                document::EntityType::MText(m) => {
+                    m.value = conv(&m.value);
+                    n += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    app.tabs[i].dirty = true;
+    let changes: Vec<_> = handles
+        .into_iter()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i].scene.bump_entities(&changes);
+    app.command_line
+        .push_output(crate::tf!("TCASE: updated {n} text object(s).").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCASE ",
+    start: start_tcase_args,
+});
+
+fn start_tcircle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut shape = TCircleShape::Circle;
+    let mut factor = 0.35;
+    let mut constant = false;
+    for token in cmd["TCIRCLE ".len()..].split_whitespace() {
+        match token.to_ascii_uppercase().as_str() {
+            "C" | "CIRCLE" | "CIRCLES" => shape = TCircleShape::Circle,
+            "S" | "SLOT" | "SLOTS" => shape = TCircleShape::Slot,
+            "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
+            "CO" | "CONSTANT" => constant = true,
+            "V" | "VARIABLE" => constant = false,
+            other => match other.parse::<f64>() {
+                Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
+                _ => {
+                    app.command_line.push_info(
+                        crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+            },
+        }
+    }
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                document::EntityType::Text(_) | document::EntityType::MText(_)
+            )
+        })
+        .map(|(h, _)| *h)
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCIRCLE: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TCIRCLE");
+    let n = app.tcircle_enclose(&handles, shape, factor, constant);
+    app.tabs[i].dirty = true;
+    app.command_line
+        .push_output(crate::tf!("TCIRCLE: enclosed {n} text object(s).").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCIRCLE ",
+    start: start_tcircle_args,
+});
+
+fn start_tcount_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut args = cmd.split_whitespace().skip(1);
+
+    let start: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+
+    let increment: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+
+    let placement = args.next().unwrap_or("O").to_uppercase();
+
+    let placement = match placement.as_str() {
+        "O" | "OVERWRITE" => "O",
+        "P" | "PREFIX" => "P",
+        "S" | "SUFFIX" => "S",
+        _ => {
+            app.command_line.push_error(
+                crate::t!("TCOUNT: placement must be Overwrite, Prefix, or Suffix.")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+
+    let mut texts: Vec<(document::Handle, f64, f64)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter_map(|(h, e)| match e {
+            document::EntityType::Text(t)
+                if !app.tabs[i].scene.is_layer_locked(*h) =>
+            {
+                Some((*h, t.insertion_point.x, t.insertion_point.y))
+            }
+            _ => None,
+        })
+        .collect();
+
+    if texts.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCOUNT: select single-line text first.").as_ref());
+        return Some(Task::none());
+    }
+
+    // Keep the existing reading order:
+    // higher Y first, then smaller X.
+    texts.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.total_cmp(&b.1)));
+
+    app.push_undo_snapshot(i, "TCOUNT");
+
+    let mut num = start;
+
+    for (h, _, _) in &texts {
+        if let Some(document::EntityType::Text(t)) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            t.value = match placement {
+                "P" => format!("{num} {}", t.value),
+                "S" => format!("{} {num}", t.value),
+                _ => num.to_string(),
+            };
+
+            num += increment;
+        }
+    }
+
+    app.tabs[i].dirty = true;
+
+    let changes: Vec<_> = texts
+        .iter()
+        .map(|(handle, _, _)| (*handle, crate::scene::ChangeKind::Modified))
+        .collect();
+
+    app.tabs[i].scene.bump_entities(&changes);
+
+    let placement_name = crate::t!(match placement {
+        "P" => "Prefix",
+        "S" => "Suffix",
+        _ => "Overwrite",
+    });
+    let n = texts.len();
+    app.command_line.push_output(
+        crate::tf!(
+            "TCOUNT: numbered {n} text object(s) from {start} by {increment} ({placement_name})."
+        )
+        .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCOUNT ",
+    start: start_tcount_args,
+});
+
+fn start_table_link_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.place_command_line_link_table(&cmd["-TABLE _LINK ".len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-TABLE _LINK ",
+    start: start_table_link_args,
+});
+
+/// ZOOM CENTER x y z <nX | height>: the view centred on the point,
+/// magnified by n or showing `height` drawing units top to bottom.
+fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let words: Vec<&str> = cmd["ZOOM CENTER ".len()..].split_whitespace().collect();
+    let coord = |k: usize| words.get(k).and_then(|w| w.parse::<f32>().ok());
+    let (Some(x), Some(y), Some(z), Some(value)) =
+        (coord(0), coord(1), coord(2), words.get(3))
+    else {
+        return Some(Task::none());
+    };
+    let current = 2.0 * app.tabs[i].scene.navigation_camera().ortho_size();
+    let value = value.to_ascii_uppercase();
+    let height = match value.strip_suffix('X') {
+        Some(n) => crate::app::expr_eval::eval_number(n.trim())
+            .map(|n| current / n as f32),
+        None => crate::app::expr_eval::eval_number(&value).map(|h| h as f32),
+    }
+    .filter(|h| h.is_finite() && *h > 0.0);
+    if let Some(h) = height {
+        let half = glam::Vec3::new(h, h, 0.0) * 0.5;
+        let c = glam::Vec3::new(x, y, z);
+        app.tabs[i].scene.remember_current_view();
+        app.tabs[i].scene.zoom_to_window(c - half, c + half);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM CENTER ",
+    start: start_zoom_center_args,
+});
+
+fn start_xplode_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    match XplodeOverrides::parse(&cmd["XPLODE ".len()..]) {
+        Ok(overrides) => app.xplode_selection(i, &overrides),
+        Err(message) => app.command_line.push_error(&message),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "XPLODE ",
+    start: start_xplode_args,
+});
+
+fn start_arctext_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::entities::Text;
+    use document::types::Vector3;
+    let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
+    if text.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "Usage: ARCTEXT <text>   (select an arc first; the text follows it)"
+            )
+            .as_ref(),
+        );
+        return None;
+    }
+    let arc =
+        app.tabs[i]
+            .scene
+            .selected_entities()
+            .iter()
+            .find_map(|(_, e)| match e {
+                document::EntityType::Arc(a) => Some(a.clone()),
+                _ => None,
+            });
+    let Some(arc) = arc else {
+        app.command_line
+            .push_error(crate::t!("ARCTEXT: select an arc first.").as_ref());
+        return None;
+    };
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
+    if chars.is_empty() {
+        app.command_line
+            .push_error(crate::t!("ARCTEXT: no printable text.").as_ref());
+        return None;
+    }
+    let n = chars.len();
+    let mut span = arc.end_angle - arc.start_angle;
+    if span <= 0.0 {
+        span += std::f64::consts::TAU;
+    }
+    let height = (arc.radius * 0.12).max(0.1);
+    app.push_undo_snapshot(i, "ARCTEXT");
+    for (k, ch) in chars.iter().enumerate() {
+        let ang = arc.start_angle + span * (k as f64 + 0.5) / n as f64;
+        let pos = Vector3::new(
+            arc.center.x + arc.radius * ang.cos(),
+            arc.center.y + arc.radius * ang.sin(),
+            arc.center.z,
+        );
+        let t = Text::with_value(ch.to_string(), pos)
+            .with_height(height)
+            .with_rotation(ang + std::f64::consts::FRAC_PI_2);
+        app.tabs[i].scene.add_entity(document::EntityType::Text(t));
+    }
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!("ARCTEXT: placed {n} character(s) along the arc.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ARCTEXT ",
+    start: start_arctext_args,
+});
+
+fn start_dimoverride_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let spec = cmd.trim_start_matches("DIMOVERRIDE_APPLY ").trim();
+    // Arrowhead blocks and the text style are written as handles,
+    // resolved (a standard arrowhead's block made) once here.
+    use crate::modules::annotate::dimoverride::NAMED_VALUE_VARS;
+    let mut handle_values = Vec::new();
+    let spec: String = spec
+        .split(';')
+        .filter(|entry| {
+            let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+            let name = name.trim().to_ascii_uppercase();
+            if !NAMED_VALUE_VARS.contains(&name.as_str()) {
+                return true;
+            }
+            handle_values.push((name, value.trim().to_string()));
+            false
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    let spec = spec.as_str();
+    let mut resolved_handles = Vec::new();
+    for (name, value) in handle_values {
+        use crate::entities::dim_override as dov;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let (code, handle) = if name == "DIMTXSTY" {
+            let found = doc
+                .text_styles
+                .iter()
+                .find(|style| style.name.eq_ignore_ascii_case(&value))
+                .map(|style| style.handle);
+            (dov::DIMTXSTY, found)
+        } else {
+            let code = match name.as_str() {
+                "DIMBLK" => dov::DIMBLK,
+                "DIMBLK1" => dov::DIMBLK1,
+                "DIMBLK2" => dov::DIMBLK2,
+                _ => dov::DIMLDRBLK,
+            };
+            let block = crate::entities::arrowheads::typed_standard_block(&value)
+                .map(str::to_string)
+                .unwrap_or(value.clone());
+            (code, crate::entities::arrowheads::resolve(doc, &block))
+        };
+        if let Some(handle) = handle {
+            resolved_handles.push((code, document::xdata::XDataValue::Handle(handle)));
+        }
+    }
+    let values = if spec.eq_ignore_ascii_case("CLEAR") {
+        Vec::new()
+    } else if spec.trim().is_empty() {
+        resolved_handles.clone()
+    } else {
+        match crate::modules::annotate::dimoverride::parse_spec(spec) {
+            Ok(mut values) if !values.is_empty() || !resolved_handles.is_empty() => {
+                values.extend(resolved_handles.iter().cloned());
+                values
+            }
+            Ok(_) => return Some(app.finish_dispatch(cmd)),
+            Err(entry) => {
+                app.command_line.push_error(
+                    crate::tf!("DIMOVERRIDE: invalid override \"{entry}\".").as_ref(),
+                );
+                return Some(app.finish_dispatch(cmd));
+            }
+        }
+    };
+    let handles = app.selected_editable_dimensions(i);
+    if app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::routed("DIMOVERRIDE", cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.is_empty() {
+        app.command_line.push_error(
+            crate::t!("DIMOVERRIDE: no editable dimensions were selected.").as_ref(),
+        );
+    } else {
+        use crate::entities::dim_override as dov;
+        app.push_undo_snapshot(i, "DIMOVERRIDE");
+        for &handle in &handles {
+            let doc = &mut app.tabs[i].scene.session.document;
+            if values.is_empty() {
+                dov::replace(doc, handle, Vec::new());
+            }
+            for (code, value) in &values {
+                dov::set(doc, handle, *code, Some(value.clone()));
+            }
+        }
+        app.invalidate_property_targets(i, &handles);
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!("DIMOVERRIDE: updated {} dimension(s).", handles.len()).as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMOVERRIDE_APPLY ",
+    start: start_dimoverride_apply_args,
+});
+
+fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .trim_start_matches("TEXTMASK")
+        .trim();
+    let mut tokens = rest.split_whitespace();
+    let first = tokens.next().unwrap_or("");
+    if first.eq_ignore_ascii_case("OFF") || first.eq_ignore_ascii_case("REMOVE") {
+        let handles: Vec<document::Handle> = app.tabs[i]
+            .scene
+            .selected_entities()
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    document::EntityType::Text(_) | document::EntityType::MText(_)
+                )
+            })
+            .map(|(h, _)| *h)
+            .collect();
+        let scope = (!handles.is_empty()).then_some(handles);
+        let removed = app.remove_textmasks(i, scope);
+        app.command_line
+            .push_output(crate::tf!("TEXTMASK: removed {removed} mask(s).").as_ref());
+        return Some(Task::none());
+    }
+    if first.eq_ignore_ascii_case("OFFSET") {
+        match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
+            Some(value) if value >= 0.0 && value.is_finite() => {
+                crate::io::set_drawing_variable(
+                    &mut app.tabs[i].scene.session.document,
+                    TEXTMASK_OFFSET_VAR,
+                    &value.to_string(),
+                );
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("TEXTMASK offset = {value}").as_ref());
+            }
+            Some(_) => app.command_line.push_error(
+                crate::t!("TEXTMASK OFFSET: use a positive distance.").as_ref(),
+            ),
+            None => {
+                let current = app
+                    .textmask_offset(i)
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "auto".to_string());
+                app.command_line
+                    .push_output(crate::tf!("TEXTMASK offset = {current}").as_ref());
+            }
+        }
+        return Some(Task::none());
+    }
+
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                document::EntityType::Text(_) | document::EntityType::MText(_)
+            )
+        })
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TEXTMASK");
+    let n = app.apply_textmasks(i, &handles);
+    app.tabs[i]
+        .scene
+        .replace_selection(handles.iter().cloned().collect());
+    app.tabs[i].dirty = true;
+    app.command_line
+        .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
+    app.dispatch_view("DRAWORDER FRONT", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTMASK ",
+    start: start_textmask_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-TEXTMASK ",
+    start: start_textmask_args,
+});
+
+/// Apply the current dimension style to the selected dimensions.
+/// Overrides are cleared by default, as the reference asks; KEEP
+/// leaves them in place.
+fn start_dimupdate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let argument = cmd
+        .strip_prefix("DIMUPDATE")
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let keep = matches!(argument.as_str(), "KEEP" | "YES" | "Y");
+    let handles = app.selected_editable_dimensions(i);
+    if app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::routed("DIMUPDATE", cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.is_empty() {
+        app.command_line.push_error(
+            crate::t!("DIMUPDATE: no editable dimensions were selected.").as_ref(),
+        );
+    } else {
+        use crate::entities::dim_override as dov;
+        let style = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_dimstyle_name
+            .clone();
+        app.push_undo_snapshot(i, "DIMUPDATE");
+        let mut updated = 0usize;
+        let mut current = 0usize;
+        for handle in &handles {
+            if !keep {
+                dov::replace(&mut app.tabs[i].scene.session.document, *handle, Vec::new());
+            }
+            let already = matches!(
+                app.tabs[i].scene.session.document.get_entity(*handle),
+                Some(document::EntityType::Dimension(dimension))
+                    if dimension.base().style_name.eq_ignore_ascii_case(&style)
+            );
+            if let Some(document::EntityType::Dimension(dimension)) =
+                app.tabs[i].scene.session.document.get_entity_mut(*handle)
+            {
+                dimension.base_mut().style_name = style.clone();
+                crate::entities::dimension::reset_automatic_text_position(
+                    dimension.base_mut(),
+                );
+            }
+            app.tabs[i].scene.invalidate_dim_block_recorded(*handle);
+            if already {
+                current += 1;
+            } else {
+                updated += 1;
+            }
+        }
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!(
+                "DIMUPDATE: applied '{}' to {} dimension(s), {} already current; overrides {}.",
+                style,
+                updated,
+                current,
+                if keep { "kept" } else { "cleared" }
+            )
+            .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMUPDATE"],
+    start: start_dimupdate_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMUPDATE ",
+    start: start_dimupdate_args,
+});
+
+fn start_textfit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let target: f64 = match cmd.split_whitespace().nth(1).and_then(|s| s.parse().ok()) {
+        Some(v) if v > 0.0 => v,
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: TEXTFIT <target width>   (fits selected text to that width)").as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| matches!(e, document::EntityType::Text(_)))
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TEXTFIT: select single-line text first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TEXTFIT");
+    let mut n = 0usize;
+    for h in &handles {
+        let wires = app.tabs[i].scene.wire_models_for(&[*h]);
+        let (mut minx, mut maxx) = (f32::MAX, f32::MIN);
+        for w in &wires {
+            for p in &w.points {
+                minx = minx.min(p[0]);
+                maxx = maxx.max(p[0]);
+            }
+        }
+        let cur_w = (maxx - minx) as f64;
+        if cur_w <= 1e-9 {
+            continue;
+        }
+        if let Some(document::EntityType::Text(t)) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            let old = if t.width_factor.abs() > 1e-9 {
+                t.width_factor
+            } else {
+                1.0
+            };
+            t.width_factor = old * target / cur_w;
+            n += 1;
+        }
+    }
+    app.tabs[i].dirty = true;
+    let changes: Vec<_> = handles
+        .into_iter()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i].scene.bump_entities(&changes);
+    app.command_line.push_output(
+        crate::tf!("TEXTFIT: fitted {n} text object(s) to width {target}.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTFIT ",
+    start: start_textfit_args,
+});
+
+/// TCASE <Upper|Lower|Sentence|Title> — change the case of the text in
+/// selected text and multiline-text objects.
+fn start_tcase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "TCASE",
+        "TCASE  [Upper / Lower / Sentence / Title]:",
+        vec![
+            ("Upper", "UPPER", None),
+            ("Lower", "LOWER", None),
+            ("Sentence", "SENTENCE", None),
+            ("Title", "TITLE", None),
+        ],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TCASE"],
+    start: start_tcase,
+});
+
+/// TEXTMASK — place a wipeout mask sized to each selected text object's
+/// extent and bring the text in front, so the mask hides whatever is
+/// underneath while the text stays readable. (Same world-XY coordinate
+/// space the WIPEOUT command uses.)
+/// TEXTMASK                 mask the selection with the current offset
+/// TEXTMASK OFFSET <n>      set the mask offset (drawing units)
+/// TEXTMASK OFF             remove the masks from the selection (or all)
+fn start_textmask(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenValueCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenValueCommand::new(
+        "TEXTMASK",
+        "TEXTMASK  press Enter to mask, or OFFSET <n> / OFF:",
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TEXTMASK", "-TEXTMASK"],
+    start: start_textmask,
+});
+
+/// TCIRCLE — enclose the selected text with circles, slots or
+/// rectangles. Options in any order on one line:
+/// TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
+/// Enter alone takes Circles, 0.35 × the text height, Variable.
+fn start_tcircle(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenValueCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenValueCommand::new(
+        "TCIRCLE",
+        "TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:",
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TCIRCLE"],
+    start: start_tcircle,
+});
+
+/// (text width fit)
+/// TEXTFIT <width> — adjust the width factor of selected single-line
+/// text so its rendered width matches the target.
+fn start_textfit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenValueCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenValueCommand::new("TEXTFIT", "TEXTFIT  target width:", has_sel);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TEXTFIT"],
+    start: start_textfit,
+});
+
+/// (text sequential numbering)
+/// TCOUNT [start] — prefix selected single-line text with sequential
+/// numbers in reading order (top-to-bottom, then left-to-right).
+fn start_tcount(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::TCountCommand;
+
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = TCountCommand::new(has_sel);
+
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TCOUNT"],
+    start: start_tcount,
+});
+
+fn start_table_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_table_insert();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TABLE"],
+    start: start_table_2,
+});
+
+fn start_zoom_extents_all(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.remember_current_view();
+    app.tabs[i].scene.fit_all_model_viewports();
+    app.command_line
+        .push_output(crate::t!("Zoom Extents — All Viewports").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM EXTENTS ALL", "ZOOM EXTENTS ALL VIEWPORTS", "ZOOM EA", "ZEA"],
+    start: start_zoom_extents_all,
+});
+
+fn start_zoom_extents(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.remember_current_view();
+    app.tabs[i].scene.fit_all();
+    app.command_line
+        .push_output(crate::t!("Zoom Extents").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM EXTENTS", "ZOOM E", "ZOOMEXTENTS", "ZE"],
+    start: start_zoom_extents,
+});
+
+fn start_zoom_in(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.remember_current_view();
+    app.tabs[i].scene.zoom_camera(1.0 / 1.5);
+    app.command_line.push_output(crate::t!("Zoom In").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM IN", "ZOOM I", "ZI"],
+    start: start_zoom_in,
+});
+
+fn start_zoom_out(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.remember_current_view();
+    app.tabs[i].scene.zoom_camera(1.5);
+    app.command_line
+        .push_output(crate::t!("Zoom Out").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM OUT", "ZO"],
+    start: start_zoom_out,
+});
+
+/// ZOOM ALL — fit the configured drawing limits.
+fn start_zoom_all(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.remember_current_view();
+    app.tabs[i].scene.fit_all_with_limits();
+    app.command_line
+        .push_output(crate::t!("Zoom All").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM ALL", "ZOOM A", "ZA"],
+    start: start_zoom_all,
+});
+
+fn start_zoom_previous(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.restore_previous_view() {
+        app.command_line
+            .push_output(crate::t!("Zoom Previous").as_ref());
+    } else {
+        app.command_line
+            .push_error(crate::t!("ZOOM: no previous view.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM PREVIOUS", "ZOOM P", "ZP"],
+    start: start_zoom_previous,
+});
+
+fn start_zoom_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let command = SelectObjectsCommand::new("ZOOM OBJECT");
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        app.tabs[i].scene.remember_current_view();
+        if app.tabs[i].scene.zoom_to_entities(&handles) {
+            app.command_line
+                .push_output(crate::t!("Zoom Object").as_ref());
+        } else {
+            app.command_line.push_error(
+                crate::t!("ZOOM: selected objects have no visible bounds.").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM OBJECT", "ZOOM O", "ZOBJ"],
+    start: start_zoom_object,
+});
+
+fn start_zoom_dynamic(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].zoom_dynamic_mode = true;
+    app.clear_navigation_hover(i);
+    app.command_line.push_output(
+        crate::t!(
+            "ZOOM Dynamic: drag horizontally to pan and vertically to zoom. Press Esc to exit."
+        )
+        .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM DYNAMIC", "ZOOM D", "ZD"],
+    start: start_zoom_dynamic,
+});
+
+fn start_fillet(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if selected_edge_body(app, i).is_some() {
+        use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
+        let target = selected_edge_body(app, i);
+        let bodies = solid_edge_sources(app, i);
+        let command = SolidEdgeCommand::new(
+            EdgeOperation::Fillet,
+            target,
+            bodies,
+            crate::scene::WireModel::SELECTED,
+        );
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        use crate::modules::draw::modify::fillet::FilletCommand;
+        let entities: Vec<_> = app.tabs[i].scene.visible_entities_for_edit(|_| true);
+        let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
+        let new_cmd = FilletCommand::new(
+            crate::modules::draw::defaults::get_fillet_radius(),
+            all_entities,
+        );
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FILLET"],
+    start: start_fillet,
+});
+
+fn start_chamfer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if selected_edge_body(app, i).is_some() {
+        use crate::modules::model::edge_cmd::SolidEdgeCommand;
+        let target = selected_edge_body(app, i);
+        let header = &app.tabs[i].scene.session.document.header;
+        let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
+        let bodies = solid_edge_sources(app, i);
+        let command = SolidEdgeCommand::new_chamfer(
+            target,
+            bodies,
+            crate::scene::WireModel::SELECTED,
+            distances,
+        );
+        let distances = command.chamfer_distances();
+        app.command_line.push_output(
+            crate::tf!(
+                "Distance1 = {:.4}, Distance2 = {:.4}",
+                distances.0,
+                distances.1
+            )
+            .as_ref(),
+        );
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        use crate::modules::draw::modify::fillet::ChamferCommand;
+        let entities: Vec<_> = app.tabs[i].scene.visible_entities_for_edit(|_| true);
+        let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
+        let new_cmd = ChamferCommand::new(
+            crate::modules::draw::defaults::get_chamfer_dist1(),
+            all_entities,
+        );
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CHAMFER"],
+    start: start_chamfer,
+});
+
+/// XPLODE — explode, then give every resulting object the
+/// properties named on the command line.
+fn start_xplode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.xplode_selection(i, &XplodeOverrides::default());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["XPLODE"],
+    start: start_xplode,
+});
+
+fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::trim::{is_trim_boundary_entity, TrimCommand};
+    // Only curves cut or get cut: text and the like stay out of
+    // the working copy (#1978), and a block reference cuts only
+    // through its contents, added below (#2192). HATCH fills have
+    // their own renderer, so visible top-level hatches are added
+    // for the hatch trim solver. A multiline is trimmed but never
+    // cuts (#2068).
+    let mut entities = app.tabs[i].scene.visible_entities_for_edit(|entity| {
+        is_trim_boundary_entity(entity)
+            || matches!(entity, document::EntityType::MLine(_))
+    });
+    let mut seen: std::collections::HashSet<document::Handle> =
+        entities.iter().map(|(handle, _)| *handle).collect();
+    for handle in app.tabs[i].scene.visible_hatch_handles_for_edit() {
+        if seen.insert(handle) {
+            if let Some(entity) =
+                app.tabs[i].scene.session.document.get_entity(handle).cloned()
+            {
+                entities.push((handle, entity));
+            }
+        }
+    }
+    let initial_edges: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, entity)| {
+            is_trim_boundary_entity(entity)
+                || matches!(entity, document::EntityType::Insert(_))
+        })
+        .map(|(handle, _)| handle)
+        .collect();
+    let all_entities: Vec<_> = entities.into_iter().map(|(_, e)| e).collect();
+    let visible_inserts = app.tabs[i].scene.visible_entities_for_edit(|entity| {
+        matches!(entity, document::EntityType::Insert(_))
+    });
+    let document = &app.tabs[i].scene.session.document;
+    let block_boundaries = visible_inserts
+        .into_iter()
+        .filter_map(|entity| {
+            let (handle, entity) = entity;
+            let document::EntityType::Insert(insert) = entity else {
+                return None;
+            };
+            let children = insert.block_entities_from_document(document)?;
+            let pieces = insert
+                .explode(&children)
+                .into_iter()
+                // Only what can cut (and nested blocks): text,
+                // fills and dimensions would only cost memory.
+                .filter(|child| {
+                    (is_trim_boundary_entity(child)
+                        || matches!(child, document::EntityType::Insert(_)))
+                        && !crate::scene::block_construction::is_construction(
+                            child.common(),
+                        )
+                })
+                .collect();
+            Some((handle, pieces))
+        })
+        .collect();
+    let new_cmd = TrimCommand::with_block_boundaries(
+        all_entities,
+        block_boundaries,
+        initial_edges,
+    );
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRIM"],
+    start: start_trim,
+});
+
+/// ARCTEXT <text> — lay the text out as one Text entity per character
+/// along the selected arc, each rotated to follow the tangent.
+fn start_arctext(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenValueCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenValueCommand::new(
+        "ARCTEXT",
+        "ARCTEXT  text to place along the arc:",
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARCTEXT"],
+    start: start_arctext,
+});
+
+/// DIMOVERRIDELIST: print every dimension variable that the
+/// selected dimensions override, one `DIMTXT = 4.0000` line per
+/// variable, or "No overrides." when none is overridden.
+fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handles = app.selected_editable_dimensions(i);
+    if handles.is_empty() {
+        app.command_line
+            .push_output(crate::t!("No dimensions selected.").as_ref());
+        return Some(app.finish_dispatch(cmd));
+    }
+    use crate::entities::dim_override as dov;
+    let doc = &app.tabs[i].scene.session.document;
+    let block_name = |handle: document::Handle| {
+        doc.block_records
+            .iter()
+            .find(|record| record.handle == handle)
+            .map(|record| record.name.clone())
+            .unwrap_or_else(|| "?".to_string())
+    };
+    let style_name = |handle: document::Handle| {
+        doc.text_styles
+            .iter()
+            .find(|style| style.handle == handle)
+            .map(|style| style.name.clone())
+            .unwrap_or_else(|| "?".to_string())
+    };
+    let format_value = |code: i16, value: &document::xdata::XDataValue| {
+        use document::xdata::XDataValue as V;
+        match value {
+            V::Real(v) => format!("{v:.4}"),
+            V::Integer16(v) => v.to_string(),
+            V::Integer32(v) => v.to_string(),
+            V::String(s) => s.clone(),
+            V::Handle(handle) => {
+                if code == dov::DIMTXSTY {
+                    style_name(*handle)
+                } else if matches!(code, dov::DIMBLK | dov::DIMBLK1 | dov::DIMBLK2 | dov::DIMLDRBLK) {
+                    block_name(*handle)
+                } else {
+                    handle.to_string()
+                }
+            }
+            other => format!("{other:?}"),
+        }
+    };
+    let mut any = false;
+    for handle in &handles {
+        let Some(entity) = doc.get_entity(*handle) else {
+            continue;
+        };
+        let common = match &entity {
+            document::EntityType::Dimension(dimension) => &dimension.base().common,
+            _ => continue,
+        };
+        let pairs = dov::pairs(&common.extended_data);
+        if pairs.is_empty() {
+            continue;
+        }
+        any = true;
+        app.command_line
+            .push_output(&crate::tf!("Dimension {handle}:").as_ref());
+        for (code, value) in pairs {
+            let Some((name, _kind)) = dov::variable_for_code(code) else {
+                continue;
+            };
+            app.command_line.push_output(
+                crate::tf!("{} = {}", name, format_value(code, &value)).as_ref(),
+            );
+        }
+    }
+    if !any {
+        app.command_line
+            .push_output(crate::t!("No overrides.").as_ref());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMOVERRIDELIST"],
+    start: start_dimoverridelist,
+});
+
+fn start_dimdisassociate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handles = app.selected_editable_dimensions(i);
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        app.tabs[i].scene.session.deselect_all();
+        let sel = if cmd == "DIMDISASSOCIATE" {
+            app.command_line
+                .push_info(&crate::t!("Select dimensions to disassociate ..."));
+            SelectObjectsCommand::associative_dimensions(cmd, cmd, "Select objects:")
+        } else {
+            app.command_line
+                .push_info(&crate::t!("Select dimensions to reassociate ..."));
+            SelectObjectsCommand::with_keyword(
+                cmd,
+                cmd,
+                "Select objects or [Disassociated]:",
+                "Disassociated",
+                "D",
+                || {
+                    crate::command::CmdResult::Dispatch(
+                        "_DIMREASSOCIATE_DISASSOCIATED".into(),
+                    )
+                },
+            )
+        };
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if cmd == "DIMDISASSOCIATE" {
+        app.push_undo_snapshot(i, "DIMDISASSOCIATE");
+        let count = handles
+            .iter()
+            .filter(|&&handle| app.tabs[i].scene.detach_dimension_association(handle))
+            .count();
+        app.invalidate_property_targets(i, &handles);
+        app.tabs[i].dirty |= count > 0;
+        app.command_line
+            .push_output(crate::tf!("{count} disassociated.").as_ref());
+    } else {
+        // Each dimension's definition points are asked in turn.
+        use crate::modules::annotate::dimreassociate::{
+            DimReassociateCommand, ReassociateKind,
+        };
+        let scene = &app.tabs[i].scene;
+        let v = |p: document::types::Vector3| glam::DVec3::new(p.x, p.y, p.z);
+        let (items, points): (Vec<_>, Vec<_>) = handles
+            .iter()
+            .filter_map(|&handle| {
+                let dimension = scene
+                    .session.document
+                    .get_entity(handle)
+                    .and_then(crate::entities::dimension::as_dimension)?;
+                let points = match dimension {
+                    document::entities::Dimension::Linear(d) => {
+                        vec![v(d.first_point), v(d.second_point)]
+                    }
+                    document::entities::Dimension::Aligned(d) => {
+                        vec![v(d.first_point), v(d.second_point)]
+                    }
+                    document::entities::Dimension::Angular3Pt(d) => {
+                        vec![v(d.angle_vertex), v(d.first_point), v(d.second_point)]
+                    }
+                    document::entities::Dimension::Ordinate(d) => {
+                        vec![v(d.feature_location)]
+                    }
+                    _ => Vec::new(),
+                };
+                let kind = match dimension {
+                    document::entities::Dimension::Linear(_)
+                    | document::entities::Dimension::Aligned(_) => {
+                        ReassociateKind::Linear
+                    }
+                    document::entities::Dimension::Angular3Pt(_) => {
+                        ReassociateKind::Angular3
+                    }
+                    document::entities::Dimension::Angular2Ln(_) => {
+                        ReassociateKind::Angular2
+                    }
+                    document::entities::Dimension::Radius(_)
+                    | document::entities::Dimension::Diameter(_) => {
+                        ReassociateKind::Radial
+                    }
+                    document::entities::Dimension::Ordinate(_) => {
+                        ReassociateKind::Ordinate
+                    }
+                    _ => return None,
+                };
+                Some(((handle, kind), points))
+            })
+            .unzip();
+        app.tabs[i].scene.session.deselect_all();
+        if !items.is_empty() {
+            let command = DimReassociateCommand::new(items, points);
+            app.command_line.push_info(&command.prompt());
+            app.command_line.set_step_options(command.options());
+            app.tabs[i].active_cmd = Some(Box::new(command));
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMDISASSOCIATE", "DIMREASSOCIATE"],
+    start: start_dimdisassociate,
+});
+
+/// The Dimensions panel's text buttons: pick, then the option.
+fn start_dimtedit_angle(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::annotate::dimtedit::DimTeditCommand;
+    let option = match cmd {
+        "DIMTEDIT_ANGLE" => "A",
+        "DIMTEDIT_LEFT" => "L",
+        "DIMTEDIT_CENTER" => "C",
+        _ => "R",
+    };
+    let cmd = DimTeditCommand::with_option(option);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMTEDIT_ANGLE", "DIMTEDIT_LEFT", "DIMTEDIT_CENTER", "DIMTEDIT_RIGHT"],
+    start: start_dimtedit_angle,
+});
+
+fn start_mleaderedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::annotate::mleader_edit::MLeaderEditCommand;
+    let name = match cmd {
+        "AIMLEADEREDITADD" => "AIMLEADEREDITADD",
+        "AIMLEADEREDITREMOVE" => "AIMLEADEREDITREMOVE",
+        _ => "MLEADEREDIT",
+    };
+    let mut cmd = MLeaderEditCommand::new(name);
+    // A single preselected multileader is the one edited.
+    let selected = app.tabs[i].scene.selected_entities();
+    if let [(handle, document::EntityType::MultiLeader(ml))] = selected.as_slice() {
+        cmd = cmd.with_target(*handle, (**ml).clone());
+        app.tabs[i].scene.replace_selection(Default::default());
+    }
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLEADEREDIT", "AIMLEADEREDITADD", "AIMLEADEREDITREMOVE"],
+    start: start_mleaderedit,
+});
+
+fn start_zoom(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::zoom_window::ZoomWindowCommand;
+    let new_cmd = ZoomWindowCommand::new();
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM", "ZOOM WINDOW", "ZOOM W", "ZW"],
+    start: start_zoom,
+});
+
+/// ZOOM SCALE — set zoom factor (e.g. "ZOOM SCALE 2" or "ZS 0.5")
+fn start_zoom_scale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .strip_prefix("ZOOM SCALE ")
+        .or_else(|| cmd.strip_prefix("ZOOM S "))
+        .or_else(|| cmd.strip_prefix("ZS "))
+        .unwrap_or("1");
+    // nXP scales the active viewport against paper space, nX (or
+    // a bare n) the current view (#1465). n may be an expression
+    // such as 1/50.
+    let rest = rest.trim().to_ascii_uppercase();
+    let (number, xp) = match rest.strip_suffix("XP") {
+        Some(n) => (n, true),
+        None => (rest.strip_suffix('X').unwrap_or(&rest), false),
+    };
+    let factor = crate::app::expr_eval::eval_number(number.trim())
+        .filter(|f| f.is_finite() && *f > 0.0);
+    match factor {
+        Some(factor) if xp && app.tabs[i].scene.set_viewport_scale_factor(factor) => {
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
+        }
+        Some(factor) => {
+            app.tabs[i].scene.remember_current_view();
+            app.tabs[i].scene.zoom_camera(1.0 / factor as f32);
+            app.command_line
+                .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
+        }
+        None => {}
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM SCALE ",
+    start: start_zoom_scale_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM S ",
+    start: start_zoom_scale_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZS ",
+    start: start_zoom_scale_args,
+});

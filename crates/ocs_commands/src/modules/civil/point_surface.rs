@@ -468,14 +468,6 @@ impl CadCommand for SurfacePointCommand {
         (self.step == Step::SurfaceName).then(|| (self.surfaces.iter().map(|s| s.name.clone()).collect(), self.list_pick))
     }
 
-    fn wants_point_pick_context(&self) -> bool {
-        matches!(self.step, Step::Surface | Step::SurfacePick | Step::Polyline)
-    }
-
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pick: DVec3) -> CmdResult {
         let picked = self.picked.take();
         match self.step {
@@ -706,6 +698,23 @@ impl CadCommand for SurfacePointCommand {
             }
             _ => CmdResult::Cancel,
         }
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for SurfacePointCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        matches!(self.step, Step::Surface | Step::SurfacePick | Step::Polyline)
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }
 

@@ -88,7 +88,7 @@ impl OpenCADStudio {
         {
             if !frame_drawn
                 || self.plugins.plugin_frame_pass
-                || self.main_window.is_none()
+                || self.windows.main_window.is_none()
                 || self.plugins.plugin_run.is_some()
                 || line.trim_start().starts_with('(')
             {
@@ -286,9 +286,9 @@ impl OpenCADStudio {
             // Not the plugin's after all: the built-in way, as a waiting
             // dispatch that went unhandled falls through to it.
             Some(false) => {
-                let suppress = std::mem::replace(&mut self.suppress_plugin_dispatch, true);
+                let suppress = std::mem::replace(&mut self.plugin_ui.suppress_plugin_dispatch, true);
                 let task = self.run_command_line(&run.line);
-                self.suppress_plugin_dispatch = suppress;
+                self.plugin_ui.suppress_plugin_dispatch = suppress;
                 task
             }
             None => Task::none(),
@@ -423,7 +423,7 @@ mod tests {
             app.begin_plugin_run(tab, "EX_RUN", true).is_none(),
             "no window"
         );
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert!(
             app.begin_plugin_run(tab, "EX_RUN", true).is_none(),
             "no plugin advertises it"

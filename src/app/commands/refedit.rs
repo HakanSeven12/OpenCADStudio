@@ -23,64 +23,8 @@ fn already_checked_out(name: &str) -> String {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_refedit(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_refedit(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "REFEDIT" | "-REFEDIT" => Some(self.start_refedit(i, cmd == "-REFEDIT")),
-            "REFSET" | "REFSET_ADD" | "REFSET_REMOVE" => {
-                if self.tabs[i].refedit_session.is_none() {
-                    self.command_line
-                        .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
-                    return Some(Task::none());
-                }
-                self.command_line.push_info(
-                    crate::t!(
-                        "Transfer objects between the RefEdit working set and host drawing..."
-                    )
-                    .as_ref(),
-                );
-                // The side toolbar's Add / Remove go straight to the selection.
-                let command = match cmd {
-                    "REFSET_ADD" => RefSetCommand::selecting(true),
-                    "REFSET_REMOVE" => RefSetCommand::selecting(false),
-                    _ => RefSetCommand::new(),
-                };
-                use crate::command::CadCommand;
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            "REFCLOSE" => {
-                if self.tabs[i].refedit_session.is_none() {
-                    self.command_line
-                        .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
-                    return Some(Task::none());
-                }
-                let command = RefCloseCommand::new();
-                use crate::command::CadCommand;
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            "REFCLOSE_SAVE" => {
-                self.close_refedit(i, true);
-                Some(Task::none())
-            }
-            "REFCLOSE_DISCARD" => {
-                self.close_refedit(i, false);
-                Some(Task::none())
-            }
-            _ if cmd.starts_with("REFEDIT_PICKED:") => {
-                self.refedit_picked(i, &cmd["REFEDIT_PICKED:".len()..]);
-                Some(Task::none())
-            }
-            _ if cmd.starts_with("REFEDIT_BEGIN:") => {
-                self.begin_refedit(i, &cmd["REFEDIT_BEGIN:".len()..]);
-                Some(Task::none())
-            }
-            _ if cmd.starts_with("REFSET_APPLY:") => {
-                self.apply_refset(i, cmd.ends_with("ADD"));
-                Some(Task::none())
-            }
             _ => None,
         }
     }
@@ -201,7 +145,7 @@ impl OpenCADStudio {
             })
             .collect::<Vec<_>>();
         let options = &self.prefs.refedit;
-        self.refedit_dialog = Some(RefEditDialogState {
+        self.dialogs.refedit_dialog = Some(RefEditDialogState {
             top,
             level: levels.len().saturating_sub(1),
             levels,
@@ -218,7 +162,7 @@ impl OpenCADStudio {
         &mut self,
         message: RefEditDialogMsg,
     ) -> Task<Message> {
-        let Some(state) = self.refedit_dialog.as_mut() else {
+        let Some(state) = self.dialogs.refedit_dialog.as_mut() else {
             return Task::none();
         };
         match message {
@@ -234,7 +178,7 @@ impl OpenCADStudio {
                     .push_info(&crate::tr!("ref-edit", "dialog-help"));
             }
             RefEditDialogMsg::Ok => {
-                let Some(state) = self.refedit_dialog.take() else {
+                let Some(state) = self.dialogs.refedit_dialog.take() else {
                     return Task::none();
                 };
                 self.close_active_modal();
@@ -1001,3 +945,114 @@ impl OpenCADStudio {
         }
     }
 }
+
+fn start_refedit_picked_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.refedit_picked(i, &cmd["REFEDIT_PICKED:".len()..]);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFEDIT_PICKED:",
+    start: start_refedit_picked_args,
+});
+
+fn start_refedit_begin_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.begin_refedit(i, &cmd["REFEDIT_BEGIN:".len()..]);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFEDIT_BEGIN:",
+    start: start_refedit_begin_args,
+});
+
+fn start_refset_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.apply_refset(i, cmd.ends_with("ADD"));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFSET_APPLY:",
+    start: start_refset_apply_args,
+});
+
+fn start_refclose(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].refedit_session.is_none() {
+        app.command_line
+            .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
+        return Some(Task::none());
+    }
+    let command = RefCloseCommand::new();
+    use crate::command::CadCommand;
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE"],
+    start: start_refclose,
+});
+
+fn start_refclose_save(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.close_refedit(i, true);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE_SAVE"],
+    start: start_refclose_save,
+});
+
+fn start_refclose_discard(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.close_refedit(i, false);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE_DISCARD"],
+    start: start_refclose_discard,
+});
+
+fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.tabs[i].refedit_session.is_none() {
+        app.command_line
+            .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
+        return Some(Task::none());
+    }
+    app.command_line.push_info(
+        crate::t!(
+            "Transfer objects between the RefEdit working set and host drawing..."
+        )
+        .as_ref(),
+    );
+    // The side toolbar's Add / Remove go straight to the selection.
+    let command = match cmd {
+        "REFSET_ADD" => RefSetCommand::selecting(true),
+        "REFSET_REMOVE" => RefSetCommand::selecting(false),
+        _ => RefSetCommand::new(),
+    };
+    use crate::command::CadCommand;
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFSET", "REFSET_ADD", "REFSET_REMOVE"],
+    start: start_refset,
+});
+
+fn start_refedit_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.start_refedit(i, cmd == "-REFEDIT"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFEDIT", "-REFEDIT"],
+    start: start_refedit_2,
+});

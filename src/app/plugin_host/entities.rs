@@ -506,7 +506,7 @@ impl<'a> HostSession<'a> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if self.tab == self.app.active_tab {
-                self.app.last_plugin_selection = Some((
+                self.app.plugin_ui.last_plugin_selection = Some((
                     self.tab_id(),
                     self.app.tabs[self.tab].scene.selection_fingerprint(),
                 ));

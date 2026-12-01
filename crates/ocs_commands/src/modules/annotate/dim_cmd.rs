@@ -381,18 +381,6 @@ impl CadCommand for DimCommand {
         }
     }
 
-    fn entity_pick_accepts_points(&self) -> bool {
-        match self.inner() {
-            Some(command) => command.entity_pick_accepts_points(),
-            None => true,
-        }
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.inner()
-            .is_none_or(|command| command.entity_pick_highlights_hover())
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         self.inner()
             .is_none_or(|command| command.inject_before_entity_pick())
@@ -640,6 +628,27 @@ impl CadCommand for DimCommand {
 
     fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for DimCommand {
+    fn entity_pick_accepts_points(&self) -> bool {
+        match self.inner() {
+            Some(command) => command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()),
+            None => true,
+        }
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.inner()
+            .is_none_or(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover()))
     }
 }
 

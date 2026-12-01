@@ -1064,6 +1064,12 @@ struct Occluders {
     tris: Vec<([[f64; 3]; 3], [f64; 4], f64)>,
     axes: [glam::DVec3; 3],
     eps: f64,
+    /// The triangles whose extent touches each cell of a `cells` × `cells`
+    /// grid over `bounds` (`[min_u, min_v, max_u, max_v]`), so a sample only
+    /// tests the faces around it.
+    grid: Vec<Vec<u32>>,
+    cells: usize,
+    bounds: [f64; 4],
 }
 
 impl Occluders {
@@ -1113,36 +1119,86 @@ impl Occluders {
         } else {
             (hi - lo).length() * 1e-7
         };
-        Self { tris, axes, eps }
+        let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (_, e, _) in &tris {
+            bounds = [
+                bounds[0].min(e[0]),
+                bounds[1].min(e[1]),
+                bounds[2].max(e[2]),
+                bounds[3].max(e[3]),
+            ];
+        }
+        let cells = ((tris.len() as f64).sqrt().ceil() as usize).clamp(1, 256);
+        let mut occluders = Self {
+            tris: Vec::new(),
+            axes,
+            eps,
+            grid: vec![Vec::new(); cells * cells],
+            cells,
+            bounds,
+        };
+        for (index, (_, e, _)) in tris.iter().enumerate() {
+            let (c0, r0) = occluders.cell(e[0], e[1]);
+            let (c1, r1) = occluders.cell(e[2], e[3]);
+            for row in r0..=r1 {
+                for col in c0..=c1 {
+                    occluders.grid[row * cells + col].push(index as u32);
+                }
+            }
+        }
+        // Nearest first: a sample stops at the first face behind it.
+        for cell in &mut occluders.grid {
+            cell.sort_unstable_by(|a, b| tris[*b as usize].2.total_cmp(&tris[*a as usize].2));
+        }
+        occluders.tris = tris;
+        occluders
+    }
+
+    /// The grid cell `(column, row)` holding view coordinates `(pu, pv)`,
+    /// clamped to the grid.
+    fn cell(&self, pu: f64, pv: f64) -> (usize, usize) {
+        let [u0, v0, u1, v1] = self.bounds;
+        let at = |p: f64, lo: f64, hi: f64| {
+            let t = if hi > lo { (p - lo) / (hi - lo) } else { 0.0 };
+            ((t * self.cells as f64) as usize).min(self.cells - 1)
+        };
+        (at(pu, u0, u1), at(pv, v0, v1))
     }
 
     /// Whether a face lies between `p` and the viewer.
-    // ponytail: linear scan of every face per sample; bin the extents in a
-    // grid if hidden-line plots of large models get slow.
     fn hidden(&self, p: glam::DVec3) -> bool {
         let [u, v, w] = self.axes;
         let (pu, pv, pw) = (p.dot(u), p.dot(v), p.dot(w));
-        self.tris.iter().any(|(c, e, near)| {
-            if *near <= pw + self.eps || pu < e[0] || pu > e[2] || pv < e[1] || pv > e[3] {
-                return false;
-            }
-            // Ray from `p` toward the viewer against the triangle.
-            let [a, b, c] = c.map(glam::DVec3::from);
-            let (e1, e2) = (b - a, c - a);
-            let h = w.cross(e2);
-            let det = e1.dot(h);
-            if det.abs() < 1e-18 {
-                return false;
-            }
-            let s = p - a;
-            let bu = s.dot(h) / det;
-            if !(0.0..=1.0).contains(&bu) {
-                return false;
-            }
-            let q = s.cross(e1);
-            let bv = w.dot(q) / det;
-            bv >= 0.0 && bu + bv <= 1.0 && e2.dot(q) / det > self.eps
-        })
+        let [u0, v0, u1, v1] = self.bounds;
+        if self.tris.is_empty() || pu < u0 || pu > u1 || pv < v0 || pv > v1 {
+            return false;
+        }
+        let (col, row) = self.cell(pu, pv);
+        self.grid[row * self.cells + col]
+            .iter()
+            .map(|&index| &self.tris[index as usize])
+            .take_while(|(_, _, near)| *near > pw + self.eps)
+            .any(|(c, e, _)| {
+                if pu < e[0] || pu > e[2] || pv < e[1] || pv > e[3] {
+                    return false;
+                }
+                // Ray from `p` toward the viewer against the triangle.
+                let [a, b, c] = c.map(glam::DVec3::from);
+                let (e1, e2) = (b - a, c - a);
+                let h = w.cross(e2);
+                let det = e1.dot(h);
+                if det.abs() < 1e-18 {
+                    return false;
+                }
+                let s = p - a;
+                let bu = s.dot(h) / det;
+                if !(0.0..=1.0).contains(&bu) {
+                    return false;
+                }
+                let q = s.cross(e1);
+                let bv = w.dot(q) / det;
+                bv >= 0.0 && bu + bv <= 1.0 && e2.dot(q) / det > self.eps
+            })
     }
 
     /// The pieces of `a`–`b` no face hides, as `[start, end, NaN]` triples.

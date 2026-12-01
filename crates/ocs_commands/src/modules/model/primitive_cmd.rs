@@ -2155,136 +2155,8 @@ impl CadCommand for PrimitiveCommand {
         self.plane = plane;
     }
 
-    /// Base steps after the first base point read the cursor on the base
-    /// plane through that point, so a base started on a raised face follows
-    /// the mouse instead of the ray's hit on the working plane below.
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        let origin = if self.shape == Shape::Cone {
-            matches!(
-                self.cone_step,
-                ConeStep::BaseRadius | ConeStep::BaseDiameter
-            )
-            .then_some(self.cone_frame?.origin)
-        } else if self.shape == Shape::Pyramid {
-            (self.pyramid_step == PyramidStep::BaseRadius).then_some(self.pyramid_frame?.origin)
-        } else if self.shape.rectangular() {
-            matches!(self.box_step, BoxStep::OppositeCorner | BoxStep::CubeSize)
-                .then(|| self.pts.first().map(|&first| self.plane.to_world(first)))
-                .flatten()
-        } else {
-            None
-        }?;
-        Some((self.plane.z.normalize_or_zero(), origin))
-    }
-
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        if self.shape == Shape::Cone {
-            return matches!(
-                self.cone_step,
-                ConeStep::Height | ConeStep::HeightAfterTopRadius
-            )
-            .then(|| {
-                let frame = self.cone_frame.unwrap_or(self.plane);
-                (frame.origin, frame.z.normalize_or_zero())
-            });
-        }
-
-        if self.shape == Shape::Pyramid {
-            return matches!(
-                self.pyramid_step,
-                PyramidStep::Height | PyramidStep::HeightAfterTopRadius
-            )
-            .then(|| {
-                let frame = self.pyramid_frame.unwrap_or(self.plane);
-                (frame.origin, frame.z.normalize_or_zero())
-            });
-        }
-        let constrained = if self.shape.rectangular() {
-            self.box_step == BoxStep::Height
-        } else {
-            self.height_step
-        };
-        constrained.then(|| {
-            (
-                self.plane.to_world(self.pts[0]),
-                self.plane.z.normalize_or_zero(),
-            )
-        })
-    }
-
     fn name(&self) -> &'static str {
         self.shape.name()
-    }
-
-    fn needs_tangent_pick(&self) -> bool {
-        (self.shape == Shape::Sphere
-            && matches!(
-                self.sphere_step,
-                SphereStep::TtrFirst | SphereStep::TtrSecond { .. }
-            ))
-            || (self.shape == Shape::Cone
-                && matches!(
-                    self.cone_step,
-                    ConeStep::TtrFirst | ConeStep::TtrSecond { .. }
-                ))
-            || (self.shape == Shape::Torus
-                && matches!(
-                    self.torus_step,
-                    TorusStep::TtrFirst | TorusStep::TtrSecond { .. }
-                ))
-    }
-
-    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
-        if self.shape == Shape::Cone {
-            return self.on_cone_tangent(object, hit);
-        }
-        if self.shape == Shape::Torus {
-            let object = sphere_tangent_local(object, self.plane);
-            let hit = self.plane.to_local(hit);
-            return match self.torus_step {
-                TorusStep::TtrFirst => {
-                    self.torus_step = TorusStep::TtrSecond { object, hit };
-                    CmdResult::NeedPoint
-                }
-                TorusStep::TtrSecond {
-                    object: first,
-                    hit: first_hit,
-                } => {
-                    self.torus_step = TorusStep::TtrRadius {
-                        first,
-                        second: object,
-                        first_hit,
-                        second_hit: hit,
-                    };
-                    CmdResult::NeedPoint
-                }
-                _ => CmdResult::NeedPoint,
-            };
-        }
-        if self.shape != Shape::Sphere {
-            return self.on_point(hit);
-        }
-        let object = sphere_tangent_local(object, self.plane);
-        let hit = self.plane.to_local(hit);
-        match self.sphere_step {
-            SphereStep::TtrFirst => {
-                self.sphere_step = SphereStep::TtrSecond { object, hit };
-                CmdResult::NeedPoint
-            }
-            SphereStep::TtrSecond {
-                object: first,
-                hit: first_hit,
-            } => {
-                self.sphere_step = SphereStep::TtrRadius {
-                    first,
-                    second: object,
-                    first_hit,
-                    second_hit: hit,
-                };
-                CmdResult::NeedPoint
-            }
-            _ => CmdResult::NeedPoint,
-        }
     }
 
     fn prompt(&self) -> String {
@@ -3244,6 +3116,148 @@ impl CadCommand for PrimitiveCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for PrimitiveCommand {
+    /// Base steps after the first base point read the cursor on the base
+    /// plane through that point, so a base started on a raised face follows
+    /// the mouse instead of the ray's hit on the working plane below.
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        let origin = if self.shape == Shape::Cone {
+            matches!(
+                self.cone_step,
+                ConeStep::BaseRadius | ConeStep::BaseDiameter
+            )
+            .then_some(self.cone_frame?.origin)
+        } else if self.shape == Shape::Pyramid {
+            (self.pyramid_step == PyramidStep::BaseRadius).then_some(self.pyramid_frame?.origin)
+        } else if self.shape.rectangular() {
+            matches!(self.box_step, BoxStep::OppositeCorner | BoxStep::CubeSize)
+                .then(|| self.pts.first().map(|&first| self.plane.to_world(first)))
+                .flatten()
+        } else {
+            None
+        }?;
+        Some((self.plane.z.normalize_or_zero(), origin))
+    }
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        if self.shape == Shape::Cone {
+            return matches!(
+                self.cone_step,
+                ConeStep::Height | ConeStep::HeightAfterTopRadius
+            )
+            .then(|| {
+                let frame = self.cone_frame.unwrap_or(self.plane);
+                (frame.origin, frame.z.normalize_or_zero())
+            });
+        }
+
+        if self.shape == Shape::Pyramid {
+            return matches!(
+                self.pyramid_step,
+                PyramidStep::Height | PyramidStep::HeightAfterTopRadius
+            )
+            .then(|| {
+                let frame = self.pyramid_frame.unwrap_or(self.plane);
+                (frame.origin, frame.z.normalize_or_zero())
+            });
+        }
+        let constrained = if self.shape.rectangular() {
+            self.box_step == BoxStep::Height
+        } else {
+            self.height_step
+        };
+        constrained.then(|| {
+            (
+                self.plane.to_world(self.pts[0]),
+                self.plane.z.normalize_or_zero(),
+            )
+        })
+    }
+}
+
+impl crate::command::TangentInput for PrimitiveCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        (self.shape == Shape::Sphere
+            && matches!(
+                self.sphere_step,
+                SphereStep::TtrFirst | SphereStep::TtrSecond { .. }
+            ))
+            || (self.shape == Shape::Cone
+                && matches!(
+                    self.cone_step,
+                    ConeStep::TtrFirst | ConeStep::TtrSecond { .. }
+                ))
+            || (self.shape == Shape::Torus
+                && matches!(
+                    self.torus_step,
+                    TorusStep::TtrFirst | TorusStep::TtrSecond { .. }
+                ))
+    }
+    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
+        if self.shape == Shape::Cone {
+            return self.on_cone_tangent(object, hit);
+        }
+        if self.shape == Shape::Torus {
+            let object = sphere_tangent_local(object, self.plane);
+            let hit = self.plane.to_local(hit);
+            return match self.torus_step {
+                TorusStep::TtrFirst => {
+                    self.torus_step = TorusStep::TtrSecond { object, hit };
+                    CmdResult::NeedPoint
+                }
+                TorusStep::TtrSecond {
+                    object: first,
+                    hit: first_hit,
+                } => {
+                    self.torus_step = TorusStep::TtrRadius {
+                        first,
+                        second: object,
+                        first_hit,
+                        second_hit: hit,
+                    };
+                    CmdResult::NeedPoint
+                }
+                _ => CmdResult::NeedPoint,
+            };
+        }
+        if self.shape != Shape::Sphere {
+            return self.on_point(hit);
+        }
+        let object = sphere_tangent_local(object, self.plane);
+        let hit = self.plane.to_local(hit);
+        match self.sphere_step {
+            SphereStep::TtrFirst => {
+                self.sphere_step = SphereStep::TtrSecond { object, hit };
+                CmdResult::NeedPoint
+            }
+            SphereStep::TtrSecond {
+                object: first,
+                hit: first_hit,
+            } => {
+                self.sphere_step = SphereStep::TtrRadius {
+                    first,
+                    second: object,
+                    first_hit,
+                    second_hit: hit,
+                };
+                CmdResult::NeedPoint
+            }
+            _ => CmdResult::NeedPoint,
+        }
     }
 }
 

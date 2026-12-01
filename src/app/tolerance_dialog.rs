@@ -13,7 +13,7 @@ impl super::OpenCADStudio {
                 _ => None,
             })
             .unwrap_or_default();
-        self.geometric_tolerance = Some(crate::ui::window::geometric_tolerance::State::from_text(
+        self.dialogs.geometric_tolerance = Some(crate::ui::window::geometric_tolerance::State::from_text(
             editing, text,
         ));
         self.active_modal = Some(super::ModalKind::GeometricTolerance);
@@ -26,7 +26,7 @@ impl super::OpenCADStudio {
     }
 
     pub(super) fn apply_tolerance_dialog_edit(&mut self) -> bool {
-        let Some(state) = self.geometric_tolerance.as_ref() else {
+        let Some(state) = self.dialogs.geometric_tolerance.as_ref() else {
             return false;
         };
         let Some(handle) = state.editing else {
@@ -59,11 +59,11 @@ impl super::OpenCADStudio {
     }
 
     pub(super) fn begin_tolerance_placement(&mut self) -> bool {
-        let Some(state) = self.geometric_tolerance.take() else {
+        let Some(state) = self.dialogs.geometric_tolerance.take() else {
             return false;
         };
         if !state.is_valid() || state.editing.is_some() {
-            self.geometric_tolerance = Some(state);
+            self.dialogs.geometric_tolerance = Some(state);
             return false;
         }
         let i = self.active_tab;

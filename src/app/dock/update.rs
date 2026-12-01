@@ -486,7 +486,7 @@ impl OpenCADStudio {
                     // A floating panel that may not dock only floats.
                     // Ctrl held, or docking off for the pallet: it only
                     // floats.
-                    let found = if self.dock.docking(panel) && !self.ctrl_down {
+                    let found = if self.dock.docking(panel) && !self.keys.ctrl_down {
                         self.dock_drop_target(panel, point, grab, bar)
                     } else {
                         self.dock_float_target(panel, point, grab, bar)
@@ -654,7 +654,7 @@ impl OpenCADStudio {
             || tab.properties.edit_choice_open.is_some()
             || tab.properties.open_block_picker.is_some()
             || tab.properties.open_choice.is_some()
-            || self.color_picker.is_some()
+            || self.colors.color_picker.is_some()
     }
 
     /// Drop any pending delayed reveal / hide.
@@ -737,14 +737,14 @@ impl OpenCADStudio {
                     PanelId::NodeGraph => {
                         task = self.on_graph(crate::ui::node_graph::GraphMsg::Toggle);
                     }
-                    PanelId::PointCloudManager => self.pc_manager.show = true,
+                    PanelId::PointCloudManager => self.palettes.pc_manager.show = true,
                     PanelId::Count => self.set_count_palette(true),
-                    PanelId::GeometryCleanup => self.geometry_cleanup.show = true,
+                    PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                     PanelId::NamedSelections => {
-                        if !self.named_selections.show {
-                            self.named_selections.show_hidden = false;
+                        if !self.palettes.named_selections.show {
+                            self.palettes.named_selections.show_hidden = false;
                         }
-                        self.named_selections.show = true;
+                        self.palettes.named_selections.show = true;
                     }
                     PanelId::BricscadVisibility => self.set_bricscad_visibility_panel(true),
                     PanelId::SheetSetManager => self.show_sheet_set_manager(true),
@@ -761,8 +761,9 @@ impl OpenCADStudio {
                             self.open_layer_walk();
                         }
                     }
-                    PanelId::QuickCalc => self.quick_calc.show = true,
-                    PanelId::Assistant => self.assistant.opened(),
+                    PanelId::QuickCalc => self.palettes.quick_calc.show = true,
+                    PanelId::Assistant => self.palettes.assistant.opened(),
+                    PanelId::CreatePoints => self.palettes.points_menu.open = true,
                     PanelId::CommandHistory => {
                         self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
@@ -840,24 +841,24 @@ impl OpenCADStudio {
             PanelId::ExternalReferences => self.panels_shown.show_external_references = false,
             PanelId::Browser => self.panels_shown.show_browser = false,
             PanelId::NodeGraph => self.panels_shown.show_node_graph = false,
-            PanelId::PointCloudManager => self.pc_manager.show = false,
+            PanelId::PointCloudManager => self.palettes.pc_manager.show = false,
             PanelId::Count => {
-                self.count_palette.show = false;
+                self.palettes.count_palette.show = false;
                 self.ribbon.set_count_palette(false);
             }
-            PanelId::GeometryCleanup => self.geometry_cleanup.show = false,
+            PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
             PanelId::NamedSelections => {
-                self.named_selections.show = false;
-                self.named_selections.close_boxes();
+                self.palettes.named_selections.show = false;
+                self.palettes.named_selections.close_boxes();
                 self.apply_named_selection_reveal();
             }
-            PanelId::BricscadVisibility => self.bricscad_visibility.show = false,
+            PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show = false,
             PanelId::SheetSetManager => {
-                self.sheet_set.show = false;
+                self.sheet_sets.sheet_set.show = false;
                 self.ribbon.set_sheet_set(false);
             }
             PanelId::Files => {
-                self.files_palette.show = false;
+                self.palettes.files_palette.show = false;
                 self.persist_settings_if_changed();
             }
             PanelId::Properties => {
@@ -874,8 +875,9 @@ impl OpenCADStudio {
                 self.save_config();
             }
             PanelId::Laywalk => self.close_layer_walk(false),
-            PanelId::QuickCalc => self.quick_calc.show = false,
-            PanelId::Assistant => self.assistant.show = false,
+            PanelId::QuickCalc => self.palettes.quick_calc.show = false,
+            PanelId::Assistant => self.palettes.assistant.show = false,
+            PanelId::CreatePoints => self.palettes.points_menu.open = false,
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -883,7 +885,7 @@ impl OpenCADStudio {
             PanelId::GraphicAttributes => {
                 self.panels_shown.show_graphic_attributes = false;
                 self.ribbon.set_graphic_attributes(false);
-                self.graphic_attributes.close_popups();
+                self.palettes.graphic_attributes.close_popups();
                 self.save_config();
             }
             PanelId::Plugin(num) => {
@@ -1001,13 +1003,13 @@ impl OpenCADStudio {
             PanelId::ExternalReferences => self.panels_shown.show_external_references,
             PanelId::Browser => self.panels_shown.show_browser,
             PanelId::NodeGraph => self.panels_shown.show_node_graph,
-            PanelId::PointCloudManager => self.pc_manager.show,
-            PanelId::Count => self.count_palette.show,
-            PanelId::GeometryCleanup => self.geometry_cleanup.show,
-            PanelId::NamedSelections => self.named_selections.show,
-            PanelId::BricscadVisibility => self.bricscad_visibility.show,
-            PanelId::SheetSetManager => self.sheet_set.show,
-            PanelId::Files => self.files_palette.show,
+            PanelId::PointCloudManager => self.palettes.pc_manager.show,
+            PanelId::Count => self.palettes.count_palette.show,
+            PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
+            PanelId::NamedSelections => self.palettes.named_selections.show,
+            PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show,
+            PanelId::SheetSetManager => self.sheet_sets.sheet_set.show,
+            PanelId::Files => self.palettes.files_palette.show,
             PanelId::Layers => self.panels_shown.show_layers,
             // The walk session is the pallet's state. While the Select Objects
             // prompt owns the pointer the pallet steps out of the way, and
@@ -1016,8 +1018,9 @@ impl OpenCADStudio {
                 let tab = &self.tabs[self.active_tab];
                 tab.layer_walk.is_some() && !(tab.layer_walk_picking && tab.active_cmd.is_some())
             }
-            PanelId::QuickCalc => self.quick_calc.show,
-            PanelId::Assistant => self.assistant.show,
+            PanelId::QuickCalc => self.palettes.quick_calc.show,
+            PanelId::Assistant => self.palettes.assistant.show,
+            PanelId::CreatePoints => self.palettes.points_menu.open,
             PanelId::CommandHistory => self.panels_shown.show_command_history,
             PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {
@@ -1058,7 +1061,7 @@ impl OpenCADStudio {
     /// Whether the drawing-tab bar sits over the drawing, between the
     /// docks, rather than across the window above them.
     pub(crate) fn doc_tabs_in_center(&self) -> bool {
-        self.panels_shown.show_file_tabs && !self.file_tabs_above_docks
+        self.panels_shown.show_file_tabs && !self.doc_tabs_ui.file_tabs_above_docks
     }
 
     /// The open pallets of group `gi` on `side`, top → bottom. Closed
@@ -1280,7 +1283,7 @@ impl OpenCADStudio {
         // it floats at once it comes back (the drop preview places that).
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = self
-            .os_windows
+            .windows.os_windows
             .iter()
             .find(|w| w.content == crate::app::tool_windows::Detached::Panel(id))
         {
@@ -1391,7 +1394,7 @@ impl OpenCADStudio {
         let y = (p.y - grab.y).clamp(0.0, (wh - 30.0).max(0.0));
         let (w, _) = self.dock_float_size(panel);
         let right = x + w + crate::ui::dock::DOCK_FLOAT_BAR_W;
-        let docking = self.dock.docking(panel) && !self.ctrl_down;
+        let docking = self.dock.docking(panel) && !self.keys.ctrl_down;
         // How far in from the workspace edge `side` the frame has to come to
         // touch it: the docked pallets there, else the edge itself.
         let reach = |side: DockSide| -> f32 {

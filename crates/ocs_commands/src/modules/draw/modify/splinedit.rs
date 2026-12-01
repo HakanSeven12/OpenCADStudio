@@ -515,6 +515,10 @@ impl CadCommand for SplineditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Join)
     }
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         if matches!(self.step, Step::Join) {
             self.join_candidates = entities;
@@ -544,16 +548,6 @@ impl CadCommand for SplineditCommand {
         self.handle = handle;
         self.step = Step::Options;
         CmdResult::NeedPoint
-    }
-    fn on_entity_replaced(&mut self, old: document::Handle, new: &[document::Handle]) {
-        if old == self.handle {
-            if let (Some(&handle), Some(replacement)) = (new.first(), self.pending.take()) {
-                if let Some(previous) = self.spline.replace(replacement) {
-                    self.history.push((old, previous));
-                }
-                self.handle = handle;
-            }
-        }
     }
     fn wants_text_input(&self) -> bool {
         !matches!(
@@ -770,19 +764,6 @@ impl CadCommand for SplineditCommand {
             _ => {}
         }
         Some(CmdResult::NeedPoint)
-    }
-    fn wants_point_pick_context(&self) -> bool {
-        matches!(
-            self.step,
-            Step::Delete
-                | Step::SelectVertex { .. }
-                | Step::FitDelete
-                | Step::FitSelectMove
-                | Step::FitAddPick
-        )
-    }
-    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
-        self.pick_context = context;
     }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if !point.is_finite() {
@@ -1015,6 +996,47 @@ impl CadCommand for SplineditCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for SplineditCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        matches!(
+            self.step,
+            Step::Delete
+                | Step::SelectVertex { .. }
+                | Step::FitDelete
+                | Step::FitSelectMove
+                | Step::FitAddPick
+        )
+    }
+    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
+        self.pick_context = context;
+    }
+}
+
+impl crate::command::DocumentFeedback for SplineditCommand {
+    fn on_entity_replaced(&mut self, old: document::Handle, new: &[document::Handle]) {
+        if old == self.handle {
+            if let (Some(&handle), Some(replacement)) = (new.first(), self.pending.take()) {
+                if let Some(previous) = self.spline.replace(replacement) {
+                    self.history.push((old, previous));
+                }
+                self.handle = handle;
+            }
+        }
     }
 }
 

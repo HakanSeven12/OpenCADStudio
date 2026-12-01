@@ -23,6 +23,10 @@ pub struct TextStroke {
     pub strokes: Vec<Vec<[f32; 2]>>,
     pub origin: [f64; 2],
     pub color: Option<[f32; 3]>,
+    /// The group is a `\C256;` (ByLayer) run: `color` is the entity layer's
+    /// colour. Inside a block, a member on layer 0 takes the colour of the
+    /// block reference's layer instead, which the block cache gives it.
+    pub by_layer: bool,
     pub fill_tris: Vec<[f32; 2]>,
     pub plane: Option<TextPlane>,
     /// Layout inputs to rebuild this run as per-glyph SDF quads (see

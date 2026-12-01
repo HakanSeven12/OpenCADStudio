@@ -9,6 +9,7 @@ use document::objects::ObjectType;
 use document::types::{Handle, Vector3};
 use iced::Task;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::SpaceMsg;
 
 /// The xrecord in a view's extension dictionary holding its category and
 /// layer snapshot, as the reference keeps them.
@@ -90,7 +91,7 @@ impl OpenCADStudio {
             sheet_pick_tolerance: {
                 let height = scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
                 let (_, pixels) = scene.selection.borrow().view.vp_size;
-                f64::from(self.pick_box) * height / f64::from(pixels).max(1.0)
+                f64::from(self.prefs.pick_box) * height / f64::from(pixels).max(1.0)
             },
         }
     }
@@ -129,7 +130,7 @@ impl OpenCADStudio {
                     .expect("the cube has corners")
             }
         };
-        if view_cmd::ucs_ortho() && self.tabs[i].active_block_edit.is_none() {
+        if self.prefs.ucs_ortho && self.tabs[i].active_block_edit.is_none() {
             if let Some((name, x, y, ortho)) = view_cmd::orthographic_ucs(preset) {
                 // The top view's UCS is the world one.
                 self.tabs[i].active_ucs = (ortho != 1).then(|| {
@@ -200,7 +201,7 @@ impl OpenCADStudio {
                 };
                 // The reference enters the selected viewport and restores the
                 // view in it.
-                let task = self.update(Message::EnterViewport(handle));
+                let task = self.update(Message::Space(SpaceMsg::EnterViewport(handle)));
                 self.restore_view_in_active_viewport(i, &view);
                 return task;
             }
@@ -296,6 +297,7 @@ impl OpenCADStudio {
                 settings_again = true;
             }
             "UCSVIEW" => {
+                self.prefs.ucs_view = arg == "1";
                 view_cmd::set_ucs_view(arg == "1");
                 self.save_config();
                 settings_again = true;
@@ -559,7 +561,7 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
-        self.view_background = Some(state);
+        self.dialogs.view_background = Some(state);
         self.active_modal = Some(crate::app::ModalKind::ViewBackground);
     }
 
@@ -572,7 +574,7 @@ impl OpenCADStudio {
             ClassObjectData as D, GradientBackground, ImageBackground, SolidBackground,
         };
         let i = self.active_tab;
-        let Some(state) = self.view_background.as_mut() else {
+        let Some(state) = self.dialogs.view_background.as_mut() else {
             return Task::none();
         };
         match message {
@@ -745,7 +747,7 @@ impl OpenCADStudio {
                     }
                 };
                 let name = state.view.clone();
-                self.view_background = None;
+                self.dialogs.view_background = None;
                 self.close_active_modal();
                 if self.tabs[i].scene.session.document.views.get(&name).is_some() {
                     self.push_undo_snapshot(i, "-VIEW");

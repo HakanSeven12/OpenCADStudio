@@ -333,7 +333,7 @@ impl OpenCADStudio {
             LinetypeMsg::Copy => return self.style_copy(StyleKind::Linetype),
             LinetypeMsg::Delete => self.style_delete(StyleKind::Linetype),
             LinetypeMsg::Import => {
-                return Task::perform(crate::io::pick_linetype_file(), Message::LinetypeLoaded);
+                return Task::perform(crate::io::pick_linetype_file(), |v0| Message::Linetype(LinetypeMsg::Loaded(v0)));
             }
             LinetypeMsg::SetCurrent => {
                 if !self.style_editor_blocked(StyleKind::Linetype) {
@@ -442,6 +442,51 @@ impl OpenCADStudio {
                 self.dash_linetype_reload();
                 self.remember_library_status();
             }
+            LinetypeMsg::Loaded(Some((lin_dir, source))) => {
+                let i = self.active_tab;
+                // In the open Linetype Manager a load is staged like its
+                // other changes: Apply keeps it, Close drops it.
+                let staged = self.linetypes_are_staged();
+                let before_names: rustc_hash::FxHashSet<String> = if staged {
+                    rustc_hash::FxHashSet::default()
+                } else {
+                    self.tabs[i]
+                        .scene
+                        .session.document
+                        .line_types
+                        .iter()
+                        .map(|lt| lt.name.to_ascii_uppercase())
+                        .collect()
+                };
+                if !staged {
+                    self.push_undo_snapshot(i, "LINETYPE");
+                }
+                let added = crate::io::linetypes::populate_document_from_source(
+                    &mut self.tabs[i].scene.session.document,
+                    &source,
+                    lin_dir.as_deref(),
+                );
+                if staged {
+                    self.load_linetype_bufs(i);
+                } else if added > 0 {
+                    let added_names: Vec<String> = self.tabs[i]
+                        .scene
+                        .session.document
+                        .line_types
+                        .iter()
+                        .filter(|lt| !before_names.contains(&lt.name.to_ascii_uppercase()))
+                        .map(|lt| lt.name.clone())
+                        .collect();
+                    self.tabs[i].dirty = true;
+                    self.tabs[i]
+                        .scene
+                        .invalidate_linetype_dependencies(&added_names);
+                }
+                self.command_line
+                    .push_output(crate::tf!("{added} linetype(s) loaded.").as_ref());
+                return Task::none();
+            }
+            LinetypeMsg::Loaded(None) => return Task::none(),
         }
         Task::none()
     }

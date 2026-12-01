@@ -200,13 +200,15 @@ pub enum PanelId {
     CommandHistory,
     /// The Assistant: a chat with an external AI agent that drives the drawing (ASSISTANT).
     Assistant,
+    /// The civil point creation commands and point groups (Create Points).
+    CreatePoints,
     /// Dynamic plugin dockable side panel / palette (identified by unique numeric ID).
     Plugin(u32),
 }
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 21] = [
+    pub const ALL: [PanelId; 22] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -228,6 +230,7 @@ impl PanelId {
         PanelId::QuickCalc,
         PanelId::CommandHistory,
         PanelId::Assistant,
+        PanelId::CreatePoints,
     ];
 
     /// Localized-friendly display name used by the collapsed/edge chrome.
@@ -254,6 +257,7 @@ impl PanelId {
             PanelId::QuickCalc => "QuickCalc",
             PanelId::CommandHistory => "Command History",
             PanelId::Assistant => "Assistant",
+            PanelId::CreatePoints => "Create Points",
             PanelId::Plugin(_) => "Plugin",
         }
     }
@@ -286,6 +290,7 @@ impl PanelId {
             PanelId::QuickCalc => crate::ui::window::quick_calc::ICON,
             PanelId::CommandHistory => include_bytes!("../../../../assets/icons/ui/list.svg"),
             PanelId::Assistant => crate::ui::window::assistant::ICON,
+            PanelId::CreatePoints => include_bytes!("../../../../assets/icons/civil/points.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,
         }
     }
@@ -314,6 +319,7 @@ impl PanelId {
             PanelId::QuickCalc => 320.0,
             PanelId::CommandHistory => 420.0,
             PanelId::Assistant => 380.0,
+            PanelId::CreatePoints => 280.0,
             PanelId::Plugin(_) => 280.0,
         }
     }

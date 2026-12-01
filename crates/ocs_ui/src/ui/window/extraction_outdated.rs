@@ -8,6 +8,7 @@ use iced::{Background, Border, Element, Fill, Theme};
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::dialog_button_styled_opt;
+use crate::ui::window::annotation_data::DataExtractionMsg;
 
 const AMBER: iced::Color = iced::Color::from_rgb8(0xd9, 0xa4, 0x00);
 const EXTRACT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/data_extract.svg");
@@ -92,7 +93,7 @@ pub fn view<'a>(
     let choice = |label: String, choice: OutdatedChoice, primary: bool| {
         dialog_button_styled_opt(
             std::borrow::Cow::Owned(label),
-            Some(Message::ExtractionOutdated(choice)),
+            Some(Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(choice))),
             if primary {
                 button::primary
             } else {

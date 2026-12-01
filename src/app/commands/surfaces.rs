@@ -10,7 +10,7 @@ use iced::Task;
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::scene::ChangeKind;
 use crate::ui::window::surface_dialogs::{
-    object_layer, template_name, CorridorSurfacesWindow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
+    object_layer, template_name, CorridorSurfacesWindow, LayerRow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
     ObjectLayerStep, Purpose, SurfaceDialogMsg as M, SurfaceKind, NEXT_COUNTER,
 };
 use crate::ui::messages::TabMsg;
@@ -22,9 +22,100 @@ pub struct SurfaceDialogs {
     pub grading: Option<GradingGroupWindow>,
     pub corridor: Option<CorridorSurfacesWindow>,
     pub crop: Option<CropSurfaceWindow>,
-    /// The cropped surface waiting for its new drawing: the definitions,
-    /// the name template, the description and the template file.
-    crop_pending: Option<(Vec<c3d::TinDefinition>, String, String, String)>,
+    /// The cropped surface waiting for its drawing to open.
+    crop_pending: Option<CropPending>,
+}
+
+/// A cropped surface waiting for the drawing it goes to: a new drawing
+/// (from `template` when given) or the existing drawing at `path`.
+#[derive(Debug)]
+struct CropPending {
+    definitions: Vec<c3d::TinDefinition>,
+    name: String,
+    description: String,
+    style: String,
+    layer: String,
+    template: String,
+    path: Option<std::path::PathBuf>,
+}
+
+/// A drawing's surface styles (by name), the style a cropped surface takes
+/// by default and its layers.
+fn crop_lists(doc: &document::Document) -> (Vec<String>, String, Vec<LayerRow>) {
+    let styles = surface_styles(doc);
+    // Measured: the style the surface style collection marks (its last soft
+    // pointer to a style; "Slope Banding (2D)" in one drawing, "Contours 5m
+    // and 25m (Background)" in the metric template), not the command's.
+    let is_style = |h: u64| styles.iter().any(|s| s.1 == h);
+    let default = doc
+        .objects
+        .values()
+        .filter_map(arch)
+        .find(|a| a.dxf_name == "AECC_SURFACE_STYLE" && !doc.objects.get(&a.owner).and_then(arch).is_some_and(|o| o.dxf_name == "AECC_SURFACE_STYLE"))
+        .and_then(|c| c.typed_handles().iter().rev().find(|r| r.1 == 4 && is_style(r.0)).map(|r| r.0))
+        .or_else(|| c3d::default_surface_style(doc).map(|h| h.value()))
+        .and_then(|h| styles.iter().find(|s| s.1 == h))
+        .map(|s| s.0.clone())
+        .unwrap_or_default();
+    (styles.into_iter().map(|s| s.0).collect(), default, layer_colours(doc))
+}
+
+/// The new layer typed in Layer Selection: added to the list and picked
+/// (an existing name is picked instead).
+fn new_layer(list: &mut LayerList) {
+    let name = list.new_name.trim().to_string();
+    let bad = name.is_empty() || name.contains(['<', '>', '/', '\\', '"',':', ';', '?', '*', '|', ',', '=', '`']);
+    if bad {
+        return;
+    }
+    match list.layers.iter().position(|l| l.0.eq_ignore_ascii_case(&name)) {
+        Some(k) => list.picked = k,
+        None => {
+            list.layers.push((name, iced::Color::WHITE, new_layer_columns()));
+            list.picked = list.layers.len() - 1;
+        }
+    }
+    list.new_name.clear();
+}
+
+/// A drawing's layers by name with their colours and the Layer Selection
+/// columns (colour, linetype, lineweight, plot style, plot).
+fn layer_colours(doc: &document::Document) -> Vec<LayerRow> {
+    use document::types::{Color, LineWeight};
+    let mut layers: Vec<LayerRow> = doc
+        .layers
+        .iter()
+        .map(|l| {
+            let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(&l.color);
+            // Measured: index 1-7 by name, others by number; the plot style
+            // of a colour-dependent drawing is Color_<index>.
+            let colour = match l.color {
+                Color::Index(i @ 1..=7) => ["red", "yellow", "green", "cyan", "blue", "magenta", "white"][usize::from(i) - 1].to_string(),
+                Color::Index(i) => i.to_string(),
+                Color::Rgb { r, g, b } => format!("{r},{g},{b}"),
+                _ => "white".to_string(),
+            };
+            let weight = match l.line_weight {
+                LineWeight::Value(v) => format!("{:.2} mm", f64::from(v) / 100.0),
+                _ => "Default".to_string(),
+            };
+            let style = match (&l.plot_style, l.color.index()) {
+                (s, _) if !s.is_empty() => s.clone(),
+                (_, Some(i)) => format!("Color_{i}"),
+                _ => "Color_7".to_string(),
+            };
+            let plot = if l.is_plottable { "Yes" } else { "No" }.to_string();
+            let linetype = if l.line_type.is_empty() { "Continuous".to_string() } else { l.line_type.clone() };
+            (l.name.clone(), iced::Color::from_rgb(r, g, b), [colour, linetype, weight, style, plot])
+        })
+        .collect();
+    layers.sort_by_key(|l| l.0.to_lowercase());
+    layers
+}
+
+/// The columns of a layer made new in Layer Selection.
+fn new_layer_columns() -> [String; 5] {
+    ["white", "Continuous", "Default", "Color_7", "Yes"].map(String::from)
 }
 
 /// The classes of surface entities.
@@ -80,14 +171,19 @@ fn numbered(base: &str, taken: &[String]) -> String {
     (1..).map(|n| format!("{base} ({n})")).find(|name| !taken.contains(name)).unwrap_or_default()
 }
 
-/// The site a grading group's parcel belongs to, "Site" when the group
-/// keeps none.
-fn site_of(doc: &document::Document, parcel: Option<u64>) -> String {
-    parcel
-        .and_then(|h| doc.get_entity(Handle::new(h)).and_then(arch_entity))
-        .and_then(|p| p.parcel_site())
-        .and_then(|s| doc.get_entity(Handle::new(s)).and_then(arch_entity).and_then(|a| a.decode().strings.into_iter().find(|t| !t.is_empty())))
-        .unwrap_or_else(|| "Site".into())
+/// The site a grading group grades on: its first reference, a site itself
+/// or a parcel of one; "Site" when the group keeps none.
+fn site_of(doc: &document::Document, parcel: Option<u64>) -> Option<String> {
+    let record = |h: u64| doc.get_entity(Handle::new(h)).and_then(arch_entity).filter(|a| a.dxf_name == "AECC_PARCEL");
+    parcel.and_then(record).and_then(|p| match p.parcel_site() {
+        Some(site) => record(site),
+        None => Some(p),
+    }).map(site_name)
+}
+
+fn site_name(a: &document::classes::arch::ArchEntityData) -> String {
+    // The record's strings start with its implementation class name.
+    a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp")).unwrap_or_else(|| "Site".into())
 }
 
 impl OpenCADStudio {
@@ -101,7 +197,13 @@ impl OpenCADStudio {
         if styles.is_empty() {
             styles.push(("Standard".into(), 0));
         }
-        let default = c3d::default_surface_style(doc).map(|h| h.value());
+        // Measured: the command's own settings give the style (Create
+        // Surface's, or Create Grading Group's for a grading's surface).
+        let command = match purpose {
+            Purpose::Create => "AeccCreateSurface",
+            Purpose::Detach(_) => "AeccCreateGradingGroup",
+        };
+        let default = c3d::command_surface_style(doc, command).or_else(|| c3d::default_surface_style(doc)).map(|h| h.value());
         let style = default.and_then(|d| styles.iter().position(|s| s.1 == d)).unwrap_or(0);
         let mut materials: Vec<(String, Option<u64>)> = vec![("ByLayer".into(), None), ("ByBlock".into(), None), ("Global".into(), None)];
         materials.extend(doc.objects.iter().filter_map(|(h, o)| match o {
@@ -112,7 +214,7 @@ impl OpenCADStudio {
             Purpose::Create => SurfaceKind::ALL.to_vec(),
             Purpose::Detach(_) => vec![SurfaceKind::Tin],
         };
-        self.surface_dialogs.create = Some(CreateSurfaceWindow {
+        self.dialogs.surface_dialogs.create = Some(CreateSurfaceWindow {
             purpose,
             kind: SurfaceKind::Tin,
             kinds,
@@ -149,20 +251,45 @@ impl OpenCADStudio {
     pub(in crate::app) fn start_detached_grading_surface(&mut self) {
         let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
-        let mut sites: Vec<(String, Vec<(String, u64)>)> = Vec::new();
-        for (h, o) in &doc.objects {
-            let Some(c3d::GradingGroupRecord::Group(g)) = arch(o).and_then(|a| a.grading_group()) else { continue };
-            let site = site_of(doc, g.parcel);
+        // Measured: every site of the drawing, by name; a group outside any
+        // site is not offered.
+        let mut first_site: Option<String> = None;
+        let mut sites: Vec<(String, Vec<(String, u64)>)> = doc
+            .entities()
+            .filter_map(arch_entity)
+            .filter(|a| a.dxf_name == "AECC_PARCEL" && a.parcel_site().is_none())
+            .map(|a| (site_name(a), Vec::new()))
+            .collect();
+        sites.sort_by_key(|s| s.0.to_lowercase());
+        sites.dedup_by(|a, b| a.0 == b.0);
+        // The groups in the order the group trees list their members
+        // (measured).
+        let members: Vec<u64> = doc
+            .objects
+            .values()
+            .filter_map(|o| match arch(o).and_then(|a| a.grading_group()) {
+                Some(c3d::GradingGroupRecord::Tree(t)) => Some(t.members),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        for h in members {
+            let Some(c3d::GradingGroupRecord::Group(g)) = doc.objects.get(&Handle::new(h)).and_then(arch).and_then(|a| a.grading_group()) else { continue };
+            let Some(site) = site_of(doc, g.parcel) else { continue };
+            first_site.get_or_insert_with(|| site.clone());
             match sites.iter_mut().find(|s| s.0 == site) {
-                Some(s) => s.1.push((g.name.clone(), h.value())),
-                None => sites.push((site, vec![(g.name.clone(), h.value())])),
+                Some(s) => s.1.push((g.name.clone(), h)),
+                None => sites.push((site, vec![(g.name.clone(), h)])),
             }
         }
-        if sites.is_empty() {
+        if sites.iter().all(|s| s.1.is_empty()) {
             self.command_line.push_error(&crate::t!("There are no grading groups in the current drawing."));
             return;
         }
-        self.surface_dialogs.grading = Some(GradingGroupWindow { sites, site: 0, group: 0, description: String::new(), error: None });
+        // Measured: the site of the first group listed is picked, not the
+        // first site by name.
+        let site = first_site.and_then(|f| sites.iter().position(|s| s.0 == f)).unwrap_or(0);
+        self.dialogs.surface_dialogs.grading = Some(GradingGroupWindow { sites, site, group: 0, description: String::new(), error: None });
         self.active_modal = Some(ModalKind::GradingGroupSelect);
     }
 
@@ -177,6 +304,13 @@ impl OpenCADStudio {
             return;
         }
         let styles = surface_styles(doc);
+        // The corridors' surface definitions: style and render material by
+        // the TIN surface each builds.
+        let defined: Vec<c3d::CorridorSurfaceDefinition> = doc
+            .entities()
+            .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_CORRIDOR").and_then(|a| a.corridor_definition()))
+            .flat_map(|d| d.surfaces)
+            .collect();
         let rows: Vec<(String, bool, String, String, u64)> = doc
             .entities()
             .filter_map(|e| {
@@ -184,16 +318,13 @@ impl OpenCADStudio {
                 let (defs, _) = a.tin_definitions()?;
                 let corridor = defs.iter().find(|d| matches!(d.operation, c3d::TinOperation::CorridorSurface(_)))?.sources.first().copied()?;
                 corridors.iter().any(|c| c.value() == corridor).then_some(())?;
-                let style = a.typed_handles().last().map(|r| r.0).and_then(|s| styles.iter().find(|x| x.1 == s)).map_or_else(String::new, |s| s.0.clone());
-                // The corridor surface's own render material: a drawing
-                // material by name when it points at one.
-                let material = match e.common().material_flags {
-                    1 => "ByBlock".to_string(),
-                    2 => "Global".to_string(),
-                    3 => match e.common().material_handle.and_then(|h| doc.objects.get(&h)) {
-                        Some(ObjectType::Material(m)) => m.name.clone(),
-                        _ => "ByLayer".to_string(),
-                    },
+                // Measured: the corridor surface's style and render material
+                // (its corridor's definition), not the TIN surface's own.
+                let def = defined.iter().find(|d| d.surface == e.common().handle.value());
+                let style = def.map(|d| d.style).filter(|h| *h != 0).or_else(|| a.typed_handles().last().map(|r| r.0));
+                let style = style.and_then(|s| styles.iter().find(|x| x.1 == s)).map_or_else(String::new, |s| s.0.clone());
+                let material = match def.map(|d| d.render_material).filter(|h| *h != 0).and_then(|h| doc.objects.get(&Handle::new(h))) {
+                    Some(ObjectType::Material(m)) => m.name.clone(),
                     _ => "ByLayer".to_string(),
                 };
                 Some((surface_name(a), true, style, material, e.common().handle.value()))
@@ -204,19 +335,64 @@ impl OpenCADStudio {
             return;
         }
         let corridor = corridors[0].value();
-        self.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, rows });
+        let corridor_name = doc
+            .get_entity(corridors[0])
+            .and_then(arch_entity)
+            .and_then(|a| a.corridor_definition().map(|d| d.name).filter(|n| !n.is_empty()).or_else(|| a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp"))))
+            .unwrap_or_default();
+        let mut materials: Vec<String> = doc.objects.values().filter_map(|o| match o {
+            ObjectType::Material(m) if !["ByBlock", "Global"].iter().any(|n| n.eq_ignore_ascii_case(&m.name)) => Some(m.name.clone()),
+            _ => None,
+        }).collect();
+        materials.sort_by_key(|m| m.to_lowercase());
+        if !materials.iter().any(|m| m.eq_ignore_ascii_case("ByLayer")) {
+            materials.insert(0, "ByLayer".into());
+        }
+        let styles = styles.into_iter().map(|s| s.0).collect();
+        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, corridor_name, rows, styles, materials, only_picked: false, search: String::new(), open_list: None });
         self.active_modal = Some(ModalKind::CorridorSurfaces);
     }
 
     pub(in crate::app) fn on_surface_dialog(&mut self, message: M) -> Task<Message> {
         let i = self.active_tab;
-        if let Some(w) = self.surface_dialogs.create.as_mut() {
+        if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
             w.error = None;
         }
-        if let Some(w) = self.surface_dialogs.grading.as_mut() {
+        if let Some(w) = self.dialogs.surface_dialogs.grading.as_mut() {
             w.error = None;
         }
-        let w = self.surface_dialogs.create.as_mut();
+        // A pick from one of the corridor window's lists closes it.
+        if matches!(message, M::CorridorStyle(..) | M::CorridorMaterial(..) | M::CorridorBulkStyle(_) | M::CorridorBulkMaterial(_)) {
+            self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.open_list = None);
+        }
+        // Layer Selection opened from Create Cropped Surface.
+        if let Some(list) = self.dialogs.surface_dialogs.crop.as_mut().and_then(|c| c.layer_list.as_mut()) {
+            match &message {
+                M::LayerPick(k) => {
+                    list.picked = *k;
+                    return Task::none();
+                }
+                M::LayerNewName(n) => {
+                    list.new_name = n.clone();
+                    return Task::none();
+                }
+                M::LayerNew => {
+                    new_layer(list);
+                    return Task::none();
+                }
+                M::LayerListOk | M::LayerListCancel => {
+                    let ok = matches!(message, M::LayerListOk);
+                    if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
+                        if let Some(l) = c.layer_list.take().and_then(|l| l.layers.get(l.picked).cloned()).filter(|_| ok) {
+                            c.layer = l.0;
+                        }
+                    }
+                    return Task::none();
+                }
+                _ => {}
+            }
+        }
+        let w = self.dialogs.surface_dialogs.create.as_mut();
         match message {
             M::Kind(k) => {
                 if let Some(w) = w {
@@ -280,17 +456,8 @@ impl OpenCADStudio {
             }
             M::LayerCancel => w.into_iter().for_each(|w| w.layer_step = None),
             M::OpenLayerList => {
-                let doc = &self.tabs[i].scene.session.document;
-                let mut layers: Vec<(String, iced::Color)> = doc
-                    .layers
-                    .iter()
-                    .map(|l| {
-                        let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(&l.color);
-                        (l.name.clone(), iced::Color::from_rgb(r, g, b))
-                    })
-                    .collect();
-                layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-                if let Some(step) = self.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
+                let layers = layer_colours(&self.tabs[i].scene.session.document);
+                if let Some(step) = self.dialogs.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
                     let picked = layers.iter().position(|l| l.0.eq_ignore_ascii_case(&step.base)).unwrap_or(0);
                     step.list = Some(LayerList { layers, picked, new_name: String::new() });
                 }
@@ -307,18 +474,7 @@ impl OpenCADStudio {
             }
             M::LayerNew => {
                 if let Some(list) = w.and_then(|w| w.layer_step.as_mut()).and_then(|s| s.list.as_mut()) {
-                    let name = list.new_name.trim().to_string();
-                    let bad = name.is_empty() || name.contains(['<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', ',', '=', '`']);
-                    if !bad {
-                        match list.layers.iter().position(|l| l.0.eq_ignore_ascii_case(&name)) {
-                            Some(k) => list.picked = k,
-                            None => {
-                                list.layers.push((name, iced::Color::WHITE));
-                                list.picked = list.layers.len() - 1;
-                            }
-                        }
-                        list.new_name.clear();
-                    }
+                    new_layer(list);
                 }
             }
             M::LayerListOk => {
@@ -383,36 +539,53 @@ impl OpenCADStudio {
             }
             M::NameCancel => w.into_iter().for_each(|w| w.name_step = None),
             M::GradingSite(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.site = g.sites.iter().position(|x| x.0 == s).unwrap_or(g.site);
                     g.group = 0;
                 }
             }
             M::GradingGroup(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.group = g.sites.get(g.site).and_then(|x| x.1.iter().position(|y| y.0 == s)).unwrap_or(g.group);
                 }
             }
             M::GradingDescription(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.description = s;
                 }
             }
             M::GradingOk => {
-                let group = self.surface_dialogs.grading.as_ref().and_then(|g| g.sites.get(g.site)).and_then(|s| s.1.get(self.surface_dialogs.grading.as_ref()?.group)).map(|x| x.1);
+                let group = self.dialogs.surface_dialogs.grading.as_ref().and_then(|g| g.sites.get(g.site)).and_then(|s| s.1.get(self.dialogs.surface_dialogs.grading.as_ref()?.group)).map(|x| x.1);
                 if let Some(group) = group {
-                    self.surface_dialogs.grading = None;
+                    self.dialogs.surface_dialogs.grading = None;
                     self.open_create_surface(Purpose::Detach(group));
                 }
             }
             M::CorridorPick(k, on) => {
-                if let Some(row) = self.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
                     row.1 = on;
+                }
+            }
+            M::CorridorAll(on) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).for_each(|r| r.1 = on),
+            M::CorridorFilter(only) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.only_picked = only),
+            M::CorridorSearch(text) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.search = text.clone()),
+            // The bulk lists change the checked rows only.
+            M::CorridorBulkStyle(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.2 = v.clone()),
+            M::CorridorBulkMaterial(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.3 = v.clone()),
+            M::CorridorList(open) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.open_list = open),
+            M::CorridorStyle(k, s) => {
+                if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                    row.2 = s;
+                }
+            }
+            M::CorridorMaterial(k, m) => {
+                if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                    row.3 = m;
                 }
             }
             M::CorridorOk => self.corridor_extract_ok(),
             M::CropSource(s) => {
-                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
                     c.source = c.surfaces.iter().position(|x| x.0 == s);
                 }
             }
@@ -423,16 +596,41 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            M::CropTarget(t) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.target = t),
-            M::CropTemplate(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.template = s.clone()),
-            M::CropExistingPath(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.existing_path = s.clone()),
+            M::CropTarget(t) => {
+                self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.target = t);
+                self.crop_refresh_target();
+            }
+            M::CropTemplate(s) => {
+                self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.template = s.clone());
+                self.crop_refresh_target();
+            }
+            M::CropExistingPath(s) => {
+                self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.existing_path = s.clone());
+                self.crop_refresh_target();
+            }
             M::CropOpen(s) => {
-                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
                     c.open_pick = c.open.iter().position(|o| o.0 == s).unwrap_or(c.open_pick);
                 }
+                self.crop_refresh_target();
             }
-            M::CropName(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.name = s.clone()),
-            M::CropDescription(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.description = s.clone()),
+            M::CropStyle(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.style = s.clone()),
+            M::CropLayer(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.layer = s.clone()),
+            M::CropLayerOpen | M::CropLayerSource(_) => {
+                if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
+                    if let M::CropLayerSource(from) = message {
+                        c.layer_from_source = from;
+                    }
+                    let layers = match c.layer_from_source {
+                        true => c.source_layers.clone(),
+                        false => c.layers.clone().unwrap_or_default(),
+                    };
+                    let picked = layers.iter().position(|l| l.0.eq_ignore_ascii_case(&c.layer)).unwrap_or(0);
+                    c.layer_list = Some(LayerList { layers, picked, new_name: String::new() });
+                }
+            }
+            M::CropName(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.name = s.clone()),
+            M::CropDescription(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.description = s.clone()),
             M::CropBrowseNew | M::CropBrowseExisting => {
                 let existing = matches!(message, M::CropBrowseExisting);
                 return Task::perform(
@@ -497,9 +695,9 @@ impl OpenCADStudio {
 
     fn create_surface_ok(&mut self) {
         let i = self.active_tab;
-        let Some(w) = self.surface_dialogs.create.clone() else { return };
+        let Some(w) = self.dialogs.surface_dialogs.create.clone() else { return };
         let fail = |s: &mut Self, e: String| {
-            if let Some(w) = s.surface_dialogs.create.as_mut() {
+            if let Some(w) = s.dialogs.surface_dialogs.create.as_mut() {
                 w.error = Some(e);
             }
         };
@@ -575,7 +773,7 @@ impl OpenCADStudio {
                         _ => common.material_flags = 0,
                     }
                 }
-                self.surface_dialogs.create = None;
+                self.dialogs.surface_dialogs.create = None;
                 self.close_active_modal();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
@@ -600,20 +798,58 @@ impl OpenCADStudio {
             .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").map(|a| (surface_name(a), e.common().handle.value())))
             .collect();
         let open: Vec<(String, usize)> = self.tabs.iter().enumerate().filter(|(k, t)| *k != i && !t.is_start).map(|(k, t)| (t.tab_display_name(), k)).collect();
-        self.surface_dialogs.crop = Some(CropSurfaceWindow {
+        self.dialogs.surface_dialogs.crop = Some(CropSurfaceWindow {
             surfaces,
             source: None,
             area: None,
-            target: CropTarget::ExistingDrawing,
+            target: CropTarget::ALL.get(usize::from(self.prefs.crop_surface_target)).copied().unwrap_or(CropTarget::NewDrawing),
             template: String::new(),
             existing_path: String::new(),
             open,
             open_pick: 0,
             name: format!("Surface{NEXT_COUNTER}"),
             description: String::new(),
+            styles: None,
+            style: String::new(),
+            layers: None,
+            source_layers: layer_colours(doc),
+            layer: "0".into(),
+            layer_list: None,
+            layer_from_source: false,
+            source_name: self.tabs[i].tab_display_name(),
             error: None,
         });
+        self.crop_refresh_target();
         self.active_modal = Some(ModalKind::CropSurface);
+    }
+
+    /// The target drawing's styles and layers once it is known: an open
+    /// drawing, an existing file, or the template of a new drawing.
+    fn crop_refresh_target(&mut self) {
+        let Some(c) = self.dialogs.surface_dialogs.crop.as_ref() else { return };
+        let from_file = |p: &str| {
+            let p = std::path::Path::new(p.trim());
+            match self.tab_showing(p) {
+                Some(k) => Some(crop_lists(&self.tabs[k].scene.session.document)),
+                None => p.is_file().then(|| crate::io::load_file(&p.to_path_buf()).ok()).flatten().map(|d| crop_lists(&d)),
+            }
+        };
+        let lists = match c.target {
+            CropTarget::OpenDrawing => c.open.get(c.open_pick).and_then(|o| self.tabs.get(o.1)).map(|t| crop_lists(&t.scene.session.document)),
+            CropTarget::ExistingDrawing => from_file(&c.existing_path),
+            CropTarget::NewDrawing => from_file(&c.template),
+        };
+        let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() else { return };
+        // Measured: left alone, the surface goes on layer 0.
+        c.layer = "0".into();
+        match lists {
+            Some((styles, default, layers)) => {
+                c.styles = (!styles.is_empty()).then_some(styles);
+                c.style = default;
+                c.layers = Some(layers);
+            }
+            None => (c.styles, c.style, c.layers) = (None, String::new(), None),
+        }
     }
 
     /// The crop area handed back by the pick (`<kind> x y ...`), or nothing
@@ -627,7 +863,7 @@ impl OpenCADStudio {
         if kind == Some("cancel") {
             self.command_line.push_output(&crate::t!("*Cancel*"));
         }
-        if let (Some(c), Some(kind)) = (self.surface_dialogs.crop.as_mut(), kind) {
+        if let (Some(c), Some(kind)) = (self.dialogs.surface_dialogs.crop.as_mut(), kind) {
             let kind: &'static str = match kind {
                 "Window" => "Window",
                 "Polygon" => "Polygon",
@@ -638,19 +874,19 @@ impl OpenCADStudio {
                 c.area = Some((values.chunks(2).map(|p| [p[0], p[1]]).collect(), kind));
             }
         }
-        if self.surface_dialogs.crop.is_some() {
+        if self.dialogs.surface_dialogs.crop.is_some() {
             self.active_modal = Some(ModalKind::CropSurface);
         }
     }
 
     fn crop_surface_ok(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let Some(w) = self.surface_dialogs.crop.clone() else { return Task::none() };
+        let Some(w) = self.dialogs.surface_dialogs.crop.clone() else { return Task::none() };
         if !w.ready() {
             return Task::none();
         }
         let fail = |s: &mut Self, e: String| {
-            if let Some(c) = s.surface_dialogs.crop.as_mut() {
+            if let Some(c) = s.dialogs.surface_dialogs.crop.as_mut() {
                 c.error = Some(e);
             }
         };
@@ -660,25 +896,42 @@ impl OpenCADStudio {
             return Task::none();
         };
         let points = crop_points(&tin, polygon);
-        if points.len() < 3 {
-            fail(self, crate::t!("The crop area holds no part of the surface.").into_owned());
-            return Task::none();
-        }
         let mut outline: Vec<document::types::Vector3> = polygon.iter().map(|p| document::types::Vector3::new(p[0], p[1], 0.0)).collect();
         outline.push(outline[0]);
-        let definitions = vec![
-            c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(points), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
-            c3d::TinDefinition {
-                operation: c3d::TinOperation::Boundary {
-                    boundary_type: c3d::TinBoundaryType::Outer,
-                    non_destructive: true,
-                    lines: c3d::TinLines { objects: 0, polylines: vec![outline], mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 },
+        // Measured: an area with no part of the surface still makes the
+        // surface, empty.
+        let definitions = match points.len() >= 3 {
+            false => Vec::new(),
+            true => vec![
+                c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(points), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
+                c3d::TinDefinition {
+                    operation: c3d::TinOperation::Boundary {
+                        boundary_type: c3d::TinBoundaryType::Outer,
+                        // Destructive: the points already stop at the outline,
+                        // so nothing is draped past it (measured: the result
+                        // is the outline's intersection with the surface).
+                        non_destructive: false,
+                        lines: c3d::TinLines { objects: 0, polylines: vec![outline], mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 },
+                    },
+                    id: [0; 16],
+                    texts: vec![crate::t!("Crop area").into_owned()],
+                    sources: Vec::new(),
                 },
-                id: [0; 16],
-                texts: vec![crate::t!("Crop area").into_owned()],
-                sources: Vec::new(),
-            },
-        ];
+            ],
+        };
+        let pending = CropPending {
+            definitions,
+            name: w.name.clone(),
+            description: w.description.clone(),
+            style: w.style.clone(),
+            layer: w.layer.clone(),
+            template: String::new(),
+            path: None,
+        };
+        if let Some(k) = CropTarget::ALL.iter().position(|t| *t == w.target) {
+            self.prefs.crop_surface_target = k as u8;
+            self.save_config();
+        }
         match w.target {
             CropTarget::OpenDrawing => {
                 let Some(&(_, j)) = w.open.get(w.open_pick) else { return Task::none() };
@@ -686,52 +939,61 @@ impl OpenCADStudio {
                     fail(self, crate::t!("The drawing is no longer open.").into_owned());
                     return Task::none();
                 }
-                self.push_undo_snapshot(j, "CREATECROPSURFACE");
-                match add_cropped(&mut self.tabs[j].scene.session.document, &w.name, &w.description, &definitions) {
-                    Ok(h) => {
-                        self.tabs[j].dirty = true;
-                        self.tabs[j].scene.bump_entities(&[(h, ChangeKind::Added)]);
-                    }
-                    Err(e) => {
-                        fail(self, e);
-                        return Task::none();
-                    }
+                if let Err(e) = self.crop_into(j, &pending) {
+                    fail(self, e);
+                    return Task::none();
                 }
             }
             CropTarget::ExistingDrawing => {
+                // Measured: the drawing opens, unsaved, with the surface.
                 let path = std::path::PathBuf::from(w.existing_path.trim());
-                let mut doc = match crate::io::load_file(&path) {
-                    Ok(d) => d,
-                    Err(e) => {
+                if let Some(j) = self.tab_showing(&path) {
+                    if let Err(e) = self.crop_into(j, &pending) {
                         fail(self, e);
                         return Task::none();
                     }
-                };
-                if let Err(e) = add_cropped(&mut doc, &w.name, &w.description, &definitions).and_then(|_| crate::io::save(&doc, &path)) {
-                    fail(self, e);
-                    return Task::none();
+                } else {
+                    let meta = match std::fs::metadata(&path) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            fail(self, e.to_string());
+                            return Task::none();
+                        }
+                    };
+                    self.dialogs.surface_dialogs.crop_pending = Some(CropPending { path: Some(path.clone()), ..pending });
+                    self.dialogs.surface_dialogs.crop = None;
+                    self.close_active_modal();
+                    return Task::done(Message::FileOpen(crate::ui::messages::FileOpenMsg::OpenPathPicked(Some((path, meta.len())))));
                 }
             }
             CropTarget::NewDrawing => {
                 // The new drawing opens first (from the template when one is
                 // given, as the application makes it), then takes the surface.
-                self.surface_dialogs.crop_pending = Some((definitions, w.name.clone(), w.description.clone(), w.template.trim().to_string()));
-                self.surface_dialogs.crop = None;
+                self.dialogs.surface_dialogs.crop_pending = Some(CropPending { template: w.template.trim().to_string(), ..pending });
+                self.dialogs.surface_dialogs.crop = None;
                 self.close_active_modal();
                 return Task::done(Message::Tab(TabMsg::New)).chain(Task::done(Message::SurfaceDialog(M::CropIntoNew)));
             }
         }
-        self.surface_dialogs.crop = None;
+        self.dialogs.surface_dialogs.crop = None;
         self.close_active_modal();
         Task::none()
     }
 
+    /// Adds the cropped surface to the drawing of tab `j`, one undo step.
+    fn crop_into(&mut self, j: usize, p: &CropPending) -> Result<(), String> {
+        self.push_undo_snapshot(j, "CREATECROPSURFACE");
+        let h = add_cropped(&mut self.tabs[j].scene.session.document, p)?;
+        self.tabs[j].dirty = true;
+        self.tabs[j].scene.bump_entities(&[(h, ChangeKind::Added)]);
+        Ok(())
+    }
+
     /// The new drawing Create Cropped Surface opened takes the surface.
     fn crop_into_new(&mut self) {
-        let Some((definitions, name, description, template)) = self.surface_dialogs.crop_pending.take() else { return };
-        let i = self.active_tab;
-        if !template.is_empty() {
-            match self.apply_template(&template) {
+        let Some(p) = self.dialogs.surface_dialogs.crop_pending.take_if(|p| p.path.is_none()) else { return };
+        if !p.template.is_empty() {
+            match self.apply_template(&p.template) {
                 Ok(_) => {
                     self.refresh_layer_panel();
                     self.sync_ribbon_styles();
@@ -739,19 +1001,24 @@ impl OpenCADStudio {
                 Err(e) => self.command_line.push_error(e["error"].as_str().unwrap_or("template")),
             }
         }
-        self.push_undo_snapshot(i, "CREATECROPSURFACE");
-        match add_cropped(&mut self.tabs[i].scene.session.document, &name, &description, &definitions) {
-            Ok(h) => {
-                self.tabs[i].dirty = true;
-                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
-            }
-            Err(e) => self.command_line.push_error(&e),
+        if let Err(e) = self.crop_into(self.active_tab, &p) {
+            self.command_line.push_error(&e);
+        }
+    }
+
+    /// The existing drawing Create Cropped Surface opened (tab `i`) takes
+    /// the surface.
+    pub(in crate::app) fn crop_into_opened(&mut self, i: usize) {
+        let same = |p: &CropPending| p.path.is_some() && p.path == self.tabs[i].current_path;
+        let Some(p) = self.dialogs.surface_dialogs.crop_pending.take_if(|p| same(p)) else { return };
+        if let Err(e) = self.crop_into(i, &p) {
+            self.command_line.push_error(&e);
         }
     }
 
     fn corridor_extract_ok(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.surface_dialogs.corridor.take() else { return };
+        let Some(state) = self.dialogs.surface_dialogs.corridor.take() else { return };
         self.close_active_modal();
         let picked: Vec<_> = state.rows.iter().filter(|r| r.1).cloned().collect();
         if picked.is_empty() {
@@ -759,13 +1026,17 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, "CORRIDOREXTRACTSURFACES");
         let mut changes = Vec::new();
-        for (name, _, style, _, source) in picked {
+        for (name, _, style, material, source) in picked {
             let doc = &self.tabs[i].scene.session.document;
             let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
             let new_name = numbered(&name, &taken);
             let tin = doc.get_entity(Handle::new(source)).and_then(arch_entity).and_then(|a| a.tin_surface()).filter(|t| !t.triangles.is_empty());
-            // The new surface keeps the corridor surface's render material.
-            let material = doc.get_entity(Handle::new(source)).map(|e| (e.common().material_flags, e.common().material_handle));
+            // The render material shown on the card (the corridor surface's
+            // own unless changed there); ByLayer leaves the surface's.
+            let material = doc.objects.iter().find_map(|(h, o)| match o {
+                ObjectType::Material(m) if m.name == material && !["ByLayer", "ByBlock", "Global"].iter().any(|n| n.eq_ignore_ascii_case(&m.name)) => Some(h.value()),
+                _ => None,
+            });
             let style = surface_styles(doc).into_iter().find(|s| s.0 == style).map(|s| Handle::new(s.1));
             let layer = SurfaceKind::Tin.layer();
             let Some(tin) = tin else {
@@ -779,9 +1050,9 @@ impl OpenCADStudio {
             let doc = &mut self.tabs[i].scene.session.document;
             match c3d::add_tin_surface_copy(doc, &props, &tin) {
                 Ok(h) => {
-                    if let (Some((flags, handle)), Some(e)) = (material, doc.get_entity_mut(h)) {
-                        e.common_mut().material_flags = flags;
-                        e.common_mut().material_handle = handle;
+                    if let (Some(m), Some(e)) = (material, doc.get_entity_mut(h)) {
+                        e.common_mut().material_flags = 3;
+                        e.common_mut().material_handle = Some(Handle::new(m));
                     }
                     changes.push((h, ChangeKind::Added));
                     self.command_line.push_output(&crate::tf!("Surface '{}' created.", new_name));
@@ -796,24 +1067,33 @@ impl OpenCADStudio {
     }
 }
 
-/// Adds a cropped surface to `doc`, named from `template` (the lowest free
-/// counter), on C-TOPO when the drawing has it and layer 0 otherwise, with
-/// the drawing's default style.
-fn add_cropped(doc: &mut document::Document, template: &str, description: &str, definitions: &[c3d::TinDefinition]) -> Result<Handle, String> {
+/// Adds a cropped surface to `doc`, named from the template (the lowest
+/// free counter), with the style and layer picked (layer 0 when the
+/// drawing lacks it).
+fn add_cropped(doc: &mut document::Document, p: &CropPending) -> Result<Handle, String> {
     let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
-    let name = match template.contains(NEXT_COUNTER) {
-        true => (1..).map(|n| template_name(template, 0, n)).find(|n| !taken.contains(n)).unwrap_or_default(),
-        false => template.to_string(),
+    let name = match p.name.contains(NEXT_COUNTER) {
+        true => (1..).map(|n| template_name(&p.name, 0, n)).find(|n| !taken.contains(n)).unwrap_or_default(),
+        false => p.name.clone(),
     };
-    let layer = if doc.layers.get(SurfaceKind::Tin.layer()).is_some() { SurfaceKind::Tin.layer() } else { "0" };
-    let props = c3d::SurfaceProperties { name, description: description.into(), style: None, layer: Some(layer.into()) };
-    c3d::add_tin_surface_with_properties(doc, &props, definitions, false).map_err(|e| e.to_string())
+    // A layer picked from the source drawing or made new is added.
+    if doc.layers.get(&p.layer).is_none() && !p.layer.trim().is_empty() {
+        let mut layer = document::tables::Layer::new(p.layer.as_str());
+        layer.handle = doc.allocate_handle();
+        let _ = doc.layers.add(layer);
+    }
+    let layer = if doc.layers.get(&p.layer).is_some() { p.layer.as_str() } else { "0" };
+    let style = surface_styles(doc).into_iter().find(|s| s.0 == p.style).map(|s| Handle::new(s.1));
+    let props = c3d::SurfaceProperties { name, description: p.description.clone(), style, layer: Some(layer.into()) };
+    c3d::add_tin_surface_with_properties(doc, &props, &p.definitions, false).map_err(|e| e.to_string())
 }
 
-/// The points a cropped surface is built from: every vertex of the visible
-/// triangles that reach into `polygon`, so the crop boundary drapes over
-/// the same triangles (once per plan position).
+/// The points a cropped surface is built from: the source vertices inside
+/// `polygon`, where the outline crosses the triangle edges and the outline
+/// corners on the surface (elevations from the triangles), so the crop
+/// boundary runs exactly along the outline (measured).
 fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::types::Vector3> {
+    use document::types::Vector3;
     let inside = |p: [f64; 2]| {
         let mut c = false;
         for k in 0..polygon.len() {
@@ -824,27 +1104,40 @@ fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::typ
         }
         c
     };
-    let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    let crosses = |p: [f64; 2], q: [f64; 2]| {
-        (0..polygon.len()).any(|k| {
-            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
-            side(p, q, a) * side(p, q, b) < 0.0 && side(a, b, p) * side(a, b, q) < 0.0
-        })
+    let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let mut out: Vec<Vector3> = Vec::new();
+    let mut push = |v: Vector3| {
+        if !out.iter().any(|p| (p.x - v.x).abs() < 1e-9 && (p.y - v.y).abs() < 1e-9) {
+            out.push(v);
+        }
     };
-    let mut out: Vec<document::types::Vector3> = Vec::new();
     for t in tin.visible_triangles() {
         let plan = t.map(|v| [v.x, v.y]);
-        // The triangle reaches in: a corner inside, an edge across the
-        // outline, or an outline corner inside the triangle.
-        let holds = |q: &[f64; 2]| {
-            let (d0, d1, d2) = (side(plan[0], plan[1], *q), side(plan[1], plan[2], *q), side(plan[2], plan[0], *q));
-            (d0 >= 0.0 && d1 >= 0.0 && d2 >= 0.0) || (d0 <= 0.0 && d1 <= 0.0 && d2 <= 0.0)
-        };
-        let reaches = plan.iter().any(|p| inside(*p)) || (0..3).any(|k| crosses(plan[k], plan[(k + 1) % 3])) || polygon.iter().any(holds);
-        if reaches {
-            for v in t {
-                if !out.iter().any(|p| p.x == v.x && p.y == v.y) {
-                    out.push(v);
+        for v in t {
+            if inside([v.x, v.y]) {
+                push(v);
+            }
+        }
+        // Where the outline crosses the triangle's edges.
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            for j in 0..polygon.len() {
+                let (a, b) = (polygon[j], polygon[(j + 1) % polygon.len()]);
+                let (d1, d2) = (cross(a, b, [p.x, p.y]), cross(a, b, [q.x, q.y]));
+                let (d3, d4) = (cross([p.x, p.y], [q.x, q.y], a), cross([p.x, p.y], [q.x, q.y], b));
+                if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
+                    let s = d1 / (d1 - d2);
+                    push(Vector3::new(p.x + s * (q.x - p.x), p.y + s * (q.y - p.y), p.z + s * (q.z - p.z)));
+                }
+            }
+        }
+        // The outline corners on this triangle.
+        let area = cross(plan[0], plan[1], plan[2]);
+        if area.abs() > 0.0 {
+            for c in polygon {
+                let (w0, w1, w2) = (cross(plan[1], plan[2], *c) / area, cross(plan[2], plan[0], *c) / area, cross(plan[0], plan[1], *c) / area);
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    push(Vector3::new(c[0], c[1], w0 * t[0].z + w1 * t[1].z + w2 * t[2].z));
                 }
             }
         }

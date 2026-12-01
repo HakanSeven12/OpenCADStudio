@@ -999,7 +999,7 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new_headless(read_only: bool) -> Self {
         let mut app = Self::new();
-        app.read_only = read_only;
+        app.lifecycle.read_only = read_only;
         app.control.enabled = true;
         app
     }
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
     /// The refusal every automation write of the drawing gives in a
     /// `--read-only` session, matching the GUI's SAVE / SAVEAS / SAVEALL.
     pub(super) fn read_only_save_refusal(&self) -> Option<Value> {
-        self.read_only.then(|| {
+        self.lifecycle.read_only.then(|| {
             json!({
                 "ok": false,
                 "status": "failed",
@@ -2106,6 +2106,18 @@ impl OpenCADStudio {
             }
         }
 
+        let layout_target = match crate::app::control::sheets::optional_layout_target(&tab.scene, req)
+        {
+            Ok(target) => target,
+            Err(error) => {
+                let msg = error["error"]
+                    .as_str()
+                    .unwrap_or("invalid layout")
+                    .to_string();
+                return err(msg);
+            }
+        };
+
         let space_names: rustc_hash::FxHashMap<document::Handle, String> = tab
             .scene
             .session.document
@@ -2115,6 +2127,11 @@ impl OpenCADStudio {
             .collect();
         let mut matched = Vec::new();
         for e in tab.scene.session.document.entities() {
+            if let Some((_, block_handle)) = &layout_target {
+                if e.common().owner_handle != *block_handle {
+                    continue;
+                }
+            }
             if handles
                 .as_ref()
                 .is_some_and(|handles| !handles.contains(&e.common().handle.value()))
@@ -2131,15 +2148,24 @@ impl OpenCADStudio {
                 continue;
             }
             let to_json = || {
-                entity_json(
+                let mut record = entity_json(
                     &tab.scene.session.document,
                     e,
                     detail,
                     crate::plugin::entity_labels::custom_entity_class_label(
-                        &self.disabled_plugins,
+                        &self.plugin_ui.disabled_plugins,
                         e,
                     ),
-                )
+                );
+                if let Some(obj) = record.as_object_mut() {
+                    obj.insert(
+                        "space".into(),
+                        space_names
+                            .get(&e.common().owner_handle)
+                            .map_or(Value::Null, |name| json!(name.clone())),
+                    );
+                }
+                record
             };
             let entity = req["where"].as_array().map(|_| to_json());
             if let Some(filters) = req["where"].as_array() {
@@ -2677,14 +2703,14 @@ mod tests {
     fn built_in_edits_advance_plugin_document_fingerprint_once() {
         let mut app = super::OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let before = app.last_plugin_document.expect("new drawing published");
+        let before = app.plugin_ui.last_plugin_document.expect("new drawing published");
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
-        let after = app.last_plugin_document.expect("line edit published");
+        let after = app.plugin_ui.last_plugin_document.expect("line edit published");
         assert_eq!(after.0, app.tabs[app.active_tab].id);
         assert_ne!(after, before);
         assert_eq!(after.1, app.tabs[app.active_tab].scene.epochs.geometry_epoch);
         app.automation_op(r#"{"op":"query","type":"Line"}"#);
-        assert_eq!(app.last_plugin_document, Some(after));
+        assert_eq!(app.plugin_ui.last_plugin_document, Some(after));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2698,9 +2724,9 @@ mod tests {
         let tab = app.active_tab;
         let mut host = super::super::plugin_host::HostSession::new(&mut app, tab);
         host.add_entity(EntityType::Point(Point::new()));
-        let published = app.last_plugin_document.expect("plugin write published");
+        let published = app.plugin_ui.last_plugin_document.expect("plugin write published");
         app.notify_plugins_document_changed();
-        assert_eq!(app.last_plugin_document, Some(published));
+        assert_eq!(app.plugin_ui.last_plugin_document, Some(published));
     }
 
     // ── Native-plugin notification dispatch (API v9) ─────────────────────
@@ -3039,7 +3065,7 @@ mod tests {
         crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path)
             .expect("save the open fixture");
 
-        app.opening = Some(crate::app::OpenProgress {
+        app.file_jobs.opening = Some(crate::app::OpenProgress {
             id: 7,
             name: "ocs_opened_dispatch.dxf".to_string(),
             source_path: Some(path.clone()),
@@ -3056,7 +3082,7 @@ mod tests {
         let document = crate::io::load_bytes_finalized(&path, bytes).expect("reparse the fixture");
         let caches = crate::scene::build_derived_caches_with_progress(&document, &|_| {}, None);
         let _ = plugin_dispatch_log();
-        let _ = app.update(crate::app::Message::FileOpened(
+        let _ = app.update(crate::app::Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
             7,
             Ok((
                 "ocs_opened_dispatch.dxf".to_string(),
@@ -3065,7 +3091,7 @@ mod tests {
                 caches,
                 None,
             )),
-        ));
+        )));
 
         let tab_id = app.tabs[app.active_tab].id;
         let log = plugin_dispatch_log();
@@ -6425,13 +6451,15 @@ DEAD
                  list, so it is refused on the welcome page"
             );
         }
-        // Every allowed command needs a dispatch arm.
+        // Every allowed command needs a dispatch arm or a registration.
         let view_src = include_str!("commands/view.rs");
         for cmd in standalone {
             assert!(
                 view_src.contains(&format!("\"{cmd}\" =>"))
-                    || view_src.contains(&format!("\"{cmd}\" |")),
-                "{cmd} has no dispatch arm"
+                    || view_src.contains(&format!("\"{cmd}\" |"))
+                    || view_src.contains(&format!("\"{cmd}\"]"))
+                    || view_src.contains(&format!("\"{cmd}\", ")),
+                "{cmd} has no dispatch arm or registration"
             );
         }
     }
@@ -6443,9 +6471,9 @@ DEAD
             let mut app = OpenCADStudio::new_for_test();
             app.automation_op(r#"{"op":"new"}"#);
             let i = app.active_tab;
-            app.pick_add = add;
+            app.prefs.pick_add = add;
             app.pick_drag_mode = if rect { 1 } else { 2 };
-            app.pick_auto = if rect { 1 } else { 5 };
+            app.prefs.pick_auto = if rect { 1 } else { 5 };
             let _ = app.run_command_line("LINE 0,0 10,10");
             app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
             let _ = app.run_command_line("ZOOM EXTENTS");
@@ -6564,12 +6592,12 @@ DEAD
         // The Start tab blocks drawing commands — open a drawing first.
         app.automation_op(r#"{"op":"new"}"#);
         // The boot path may have restored a persisted value — normalize.
-        app.pick_add = true;
+        app.prefs.pick_add = true;
         app.pick_drag_mode = 0;
         let _ = app.run_command_line("PICKADD 0");
-        assert!(!app.pick_add, "PICKADD 0 must switch to replace mode");
+        assert!(!app.prefs.pick_add, "PICKADD 0 must switch to replace mode");
         let _ = app.run_command_line("PICKADD 1");
-        assert!(app.pick_add);
+        assert!(app.prefs.pick_add);
         let _ = app.run_command_line("PICKDRAG");
         assert_eq!(app.pending.pending_setvar.as_deref(), Some("PICKDRAG"));
         app.command_line.input = "1".into();
@@ -6968,7 +6996,7 @@ DEAD
         let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(canon.clone())));
         assert_eq!(app.active_tab, target, "should have switched to the tab");
         assert!(
-            app.opening.is_none(),
+            app.file_jobs.opening.is_none(),
             "an already-open drawing must not start a load"
         );
         assert!(
@@ -6988,7 +7016,7 @@ DEAD
             app.active_tab, target,
             "an unresolved spelling of the same path must still match the tab"
         );
-        assert!(app.opening.is_none(), "still no second load");
+        assert!(app.file_jobs.opening.is_none(), "still no second load");
 
         let _ = std::fs::remove_file(&path);
     }
@@ -7008,7 +7036,7 @@ DEAD
         std::fs::write(&b, b"x").unwrap();
         let finish = |app: &mut OpenCADStudio, path: &std::path::Path| {
             let id = app
-                .opening
+                .file_jobs.opening
                 .as_ref()
                 .map(|o| o.id)
                 .expect("an open in flight");
@@ -7019,18 +7047,18 @@ DEAD
             doc.source_path = Some(path.to_string_lossy().into_owned());
             let doc: document::Document = doc.into();
             let caches = crate::scene::build_derived_caches_with_progress(&doc, &|_| {}, None);
-            app.update_root(Message::FileOpened(
+            app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
                 id,
                 Ok(("x".into(), path.to_path_buf(), doc, caches, None)),
-            ))
+            )))
         };
         let prompt_open = |app: &OpenCADStudio| {
             app.active_modal == Some(crate::app::ModalKind::MissingFonts)
                 || app.tool_open(crate::app::ModalKind::MissingFonts)
         };
 
-        let _ = app.update_root(Message::FileDropped(a.clone()));
-        let _ = app.update_root(Message::FileDropped(b.clone()));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(a.clone())));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(b.clone())));
         assert_eq!(app.pending.pending_opens.front(), Some(&b), "the second drop waits");
 
         let _ = finish(&mut app, &a);
@@ -7043,7 +7071,7 @@ DEAD
             prompt_open(&app),
             "the second drawing's prompt must still be up"
         );
-        assert!(app.missing_fonts.is_some());
+        assert!(app.missing_fonts_ui.missing_fonts.is_some());
 
         let _ = std::fs::remove_file(&a);
         let _ = std::fs::remove_file(&b);
@@ -7069,7 +7097,7 @@ DEAD
 
         let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(a.clone())));
         assert!(
-            app.opening.is_some(),
+            app.file_jobs.opening.is_some(),
             "first handoff should start an open, not queue"
         );
         assert!(app.pending.pending_opens.is_empty(), "nothing to queue yet");
@@ -7083,8 +7111,8 @@ DEAD
         assert_eq!(app.pending.pending_opens.front(), Some(&b));
 
         // A failed drawing pauses the queue while its recovery report is shown.
-        let open_id = app.opening.as_ref().map(|opening| opening.id).unwrap();
-        let _ = app.update(Message::FileOpened(open_id, Err("boom".into())));
+        let open_id = app.file_jobs.opening.as_ref().map(|opening| opening.id).unwrap();
+        let _ = app.update(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(open_id, Err("boom".into()))));
         assert!(
             app.active_modal == Some(crate::app::ModalKind::Recovery),
             "failed open should show its recovery report"
@@ -7263,7 +7291,7 @@ DEAD
             Some("LINE")
         );
         assert!(app.tabs[0].suspended_cmd.is_none());
-        assert_eq!(app.last_point, Some(glam::DVec3::new(5.0, 10.0, 0.0)));
+        assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(5.0, 10.0, 0.0)));
 
         // Cancel LINE
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
@@ -7331,7 +7359,7 @@ DEAD
         use crate::app::Message;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = true;
+        app.prefs.dyn_input = true;
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));
@@ -7371,7 +7399,7 @@ DEAD
             app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
             Some(glam::DVec3::new(15.0, 10.0, 0.0))
         );
-        assert_eq!(app.last_point, Some(glam::DVec3::new(15.0, 10.0, 0.0)));
+        assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(15.0, 10.0, 0.0)));
         assert!(app.tabs[0].suspended_cmd.is_none());
     }
 
@@ -7400,7 +7428,7 @@ DEAD
             }
             app.tabs[0].last_cursor_world = glam::DVec3::new(20.0, 0.0, 0.0);
             if tracked {
-                app.otrack_active = Some((glam::DVec3::splat(100.0), glam::DVec3::Y));
+                app.otrack.otrack_active = Some((glam::DVec3::splat(100.0), glam::DVec3::Y));
             }
             from_submit(&mut app, "7");
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
@@ -7415,7 +7443,7 @@ DEAD
     fn from_escape_offset_restores_parent() {
         let mut app = from_line_test_app();
         for previous in [None, Some(glam::DVec3::new(3.0, 4.0, 0.0))] {
-            app.last_point = previous;
+            app.point_input.last_point = previous;
             let prompt = app.tabs[0].active_cmd.as_ref().unwrap().prompt();
             for token in ["FROM", "10,10"] {
                 from_submit(&mut app, token);
@@ -7434,7 +7462,7 @@ DEAD
                     .resolved_anchor()
                     .is_none()
             );
-            assert_eq!(app.last_point, previous);
+            assert_eq!(app.point_input.last_point, previous);
             assert!(app.tabs[0].suspended_cmd.is_none());
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }
@@ -7483,7 +7511,7 @@ DEAD
                     app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
                     Some(glam::DVec3::new(3.0, 4.0, 0.0))
                 );
-                assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
+                assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
                 assert!(app.tabs[0].scene.session.document.entities().next().is_none());
             }
         }
@@ -7508,7 +7536,7 @@ DEAD
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE", "{filter}");
             assert_eq!(line.resolved_anchor(), Some(expected), "{filter}");
-            assert_eq!(app.last_point, Some(expected), "{filter}");
+            assert_eq!(app.point_input.last_point, Some(expected), "{filter}");
             assert!(app.tabs[0].suspended_cmd.is_none(), "{filter}");
         }
     }
@@ -7550,7 +7578,7 @@ DEAD
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE");
             assert_eq!(line.prompt(), prompt);
-            assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
+            assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
             assert!(app.tabs[0].suspended_cmd.is_none());
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }

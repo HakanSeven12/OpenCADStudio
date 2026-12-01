@@ -64,7 +64,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             AnnoObjectMsg::ScaleSelect(name) => {
-                let (ctrl, shift) = (self.ctrl_down, self.shift_down);
+                let (ctrl, shift) = (self.keys.ctrl_down, self.keys.shift_down);
                 self.anno_scale.anno_object_scale.click(name, ctrl, shift);
                 Task::none()
             }

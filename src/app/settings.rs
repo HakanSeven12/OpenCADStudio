@@ -398,6 +398,10 @@ pub struct UserSettings {
     /// The annotation scale is asked for before a session's first annotative
     /// text ("Don't ask again" turns it off).
     pub annotation_scale_prompt: bool,
+    /// Create Cropped Surface: the drawing the last surface went to (0 a
+    /// new drawing, 1 an open drawing, 2 an existing drawing; measured:
+    /// kept between sessions).
+    pub crop_surface_target: u8,
     /// HYPERLINKOPTIONS: the hyperlink cursor, tooltip and shortcut menu.
     pub hyperlink_options: bool,
     /// XDWGFADECTL: how much referenced drawings fade (-90..=90; negative is off).
@@ -510,6 +514,9 @@ pub struct UserSettings {
     pub command_text_color: Option<[u8; 3]>,
     /// Model-space lineweight preview scale as a percentage.
     pub lineweight_display_scale: i32,
+    /// LINESMOOTHING: lines drawn with soft edges; off draws them with sharp
+    /// pixels, a thin line exactly one pixel wide.
+    pub line_smoothing: bool,
     /// Isometric drafting changes the grid and crosshair to the active axis
     /// pair. Session-only: a persisted On turned every drawing's crosshair
     /// into the isoplane pair (one vertical, one diagonal line) on every
@@ -987,6 +994,7 @@ impl Default for UserSettings {
             wblock_object_mode: 0,
             field_display: true,
             annotation_scale_prompt: true,
+            crop_surface_target: 0,
             hyperlink_options: true,
             xref_fade: 50,
             layer_lock_fade: 50,
@@ -1025,6 +1033,7 @@ impl Default for UserSettings {
             snap_marker_color: None,
             command_text_color: None,
             lineweight_display_scale: 100,
+            line_smoothing: true,
             isometric_drafting: false,
             iso_plane: IsoPlane::Left,
             snap_angle_deg: 0.0,

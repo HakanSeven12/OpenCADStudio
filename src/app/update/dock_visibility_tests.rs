@@ -25,9 +25,9 @@
         app.panels_shown.show_external_references = true;
         app.panels_shown.show_browser = true;
         app.panels_shown.show_node_graph = true;
-        app.pc_manager.show = true;
-        app.count_palette.show = true;
-        app.sheet_set.show = true;
+        app.palettes.pc_manager.show = true;
+        app.palettes.count_palette.show = true;
+        app.sheet_sets.sheet_set.show = true;
         for id in ALL {
             assert!(app.dock_panel_visible(id), "{id:?} must be visible");
         }

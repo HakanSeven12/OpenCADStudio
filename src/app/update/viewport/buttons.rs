@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::SpaceMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_left_press(&mut self) -> Task<Message> {
@@ -12,8 +13,8 @@ impl OpenCADStudio {
         self.tabs[i].measurement.dismiss_result();
         self.block_dialogs.block_palette.pressed = None;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
         }
         // A left-click during a command resets the right-click cycle, so
         // the next right-click acts as Enter again rather than opening
@@ -184,8 +185,8 @@ impl OpenCADStudio {
         let custom_grip_at_cursor =
             self.tabs[i].active_cmd.is_none() && self.custom_block_grip_at_cursor(i, p, vw, vh);
         if custom_grip_at_cursor {
-            self.ucs_icon_selected = false;
-            self.ucs_icon_hover = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_hover = false;
         }
 
         // UCS icon: click to select (grips appear), then drag a grip to
@@ -198,22 +199,22 @@ impl OpenCADStudio {
         {
             if let Some(hit) = self.ucs_icon_hit_info(i, vw, vh) {
                 // Already selected → a press on a grip starts the drag.
-                if self.ucs_icon_selected {
+                if self.ucs_icon_ui.ucs_icon_selected {
                     if let Some(kind) = ucs_grip_under(p, &hit) {
-                        self.ucs_grip_drag = Some(kind);
+                        self.ucs_icon_ui.ucs_grip_drag = Some(kind);
                         return Task::none();
                     }
                 }
                 // Press on the icon body selects it (and shows grips).
                 if over_ucs_icon(p, &hit) {
-                    self.ucs_icon_selected = true;
-                    self.ucs_icon_hover = true;
+                    self.ucs_icon_ui.ucs_icon_selected = true;
+                    self.ucs_icon_ui.ucs_icon_hover = true;
                     return Task::none();
                 }
             }
             // Press elsewhere drops the selection, then falls through to
             // the normal pick / box-select so the click still lands.
-            self.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
         }
 
         // Divider resize is handled natively by the input pane_grid
@@ -247,7 +248,7 @@ impl OpenCADStudio {
         // STRETCH: Shift+click an already selected vertex to subtract only
         // that vertex (not its entire entity). Use the same grip hit testing
         // as a normal click, including paper-space and viewport transforms.
-        if self.shift_down
+        if self.keys.shift_down
             && self.tabs[i].active_cmd.is_some()
             && !self.tabs[i].selected_grips.is_empty()
         {
@@ -302,7 +303,7 @@ impl OpenCADStudio {
         // STRETCH: Shift+click on an object (away from its grips) takes the
         // whole object out, which also works where vertices of several
         // objects coincide and a Shift+window would catch them all.
-        if self.shift_down
+        if self.keys.shift_down
             && self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -323,7 +324,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name);
@@ -441,7 +442,7 @@ impl OpenCADStudio {
                     if self.start_array_grip(handle, grip_id) {
                         return Task::none();
                     }
-                    if self.shift_down {
+                    if self.keys.shift_down {
                         let key = (handle, grip_id);
                         if !self.tabs[i].hot_grips.remove(&key) {
                             self.tabs[i].hot_grips.insert(key);
@@ -525,7 +526,7 @@ impl OpenCADStudio {
         }
 
         // Navigation, overlays and grips retain priority over document hyperlinks.
-        if self.ctrl_down
+        if self.keys.ctrl_down
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].scene.session.current_layout == "Model"
         {
@@ -541,7 +542,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -556,7 +557,7 @@ impl OpenCADStudio {
                     .clear_left_selection_gesture();
                 self.command_line
                     .push_info(&format!("{}: {url}", crate::t!("Hyperlink")));
-                return crate::sys::open_url(&url, self.main_window);
+                return crate::sys::open_url(&url, self.windows.main_window);
             }
         }
 
@@ -564,7 +565,7 @@ impl OpenCADStudio {
         // edit commands then move just that part.
         // SUbobject at a selection prompt picks segments the same way.
         let subobject = self.subobject_mode();
-        if self.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject {
+        if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject {
             let (view_rot, eye) = {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
@@ -577,7 +578,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -628,14 +629,14 @@ impl OpenCADStudio {
                 .filter(|(handle, _)| self.tabs[i].selected_authoring == Some(*handle))
             {
                 let now = Instant::now();
-                let is_double = self.last_vp_click_time.is_some_and(|last| {
+                let is_double = self.point_input.last_vp_click_time.is_some_and(|last| {
                     now.duration_since(last).as_millis() < 400
-                        && self.last_vp_click_pos.is_some_and(|previous| {
+                        && self.point_input.last_vp_click_pos.is_some_and(|previous| {
                             (p.x - previous.x).hypot(p.y - previous.y) < 8.0
                         })
                 });
-                self.last_vp_click_time = Some(now);
-                self.last_vp_click_pos = Some(p);
+                self.point_input.last_vp_click_time = Some(now);
+                self.point_input.last_vp_click_pos = Some(p);
                 if is_double && self.authoring_name_is_editable(handle) {
                     use crate::scene::block_authoring::metadata::{self, Field};
                     let (field, name) = self.tabs[i]
@@ -673,7 +674,7 @@ impl OpenCADStudio {
 
         // Ctrl+click on a composite solid picks the solid of it under the
         // cursor — the one the Properties palette and grips then edit.
-        if self.ctrl_down
+        if self.keys.ctrl_down
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].scene.session.current_layout == "Model"
         {
@@ -708,11 +709,11 @@ impl OpenCADStudio {
         // Selection steps and drag-fence picks still wait for the release.
         let picks_on_press = self.command_picks_on_press();
         // A press on a selected object may become a drag of the selection.
-        self.drag_move = (self.tabs[i].active_cmd.is_none()
+        self.point_input.drag_move = (self.tabs[i].active_cmd.is_none()
             && self.prefs.pick_first
-            && (self.pick_drag_mode == 0 || self.pick_auto & 2 == 0)
+            && (self.pick_drag_mode == 0 || self.prefs.pick_auto & 2 == 0)
             && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
-            && !self.shift_down
+            && !self.keys.shift_down
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
             // A press inside a table cell drags out a cell range instead.
             && self.table_cell_under(i, p, bounds, &edit_cam, 0.0).is_none()
@@ -733,6 +734,7 @@ impl OpenCADStudio {
         sel.input.left_press_pos = Some(p_full);
         sel.input.left_press_time = Some(Instant::now());
         sel.input.left_dragging = false;
+        sel.input.click_window_first_press = false;
         sel.input.area_drag_blocked = false;
         drop(sel);
         if picks_on_press {
@@ -740,7 +742,67 @@ impl OpenCADStudio {
             // that follows finds nothing pressed and does nothing.
             return self.on_viewport_left_release();
         }
+        if self.pick_drag_mode == 0
+            && self.prefs.pick_auto & 1 != 0
+            && self.point_input.drag_move.is_none()
+            && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
+            && self.tabs[i].active_cmd.as_ref().map_or(self.prefs.pick_first, |command| {
+                command.is_selection_gathering()
+                    && !command.drag_selection().is_some_and(|drag| drag.accepts_drag_selection())
+                    && command.selection_markers().is_none()
+                    && command.selection_options().and_then(|options| options.selection_path()).is_none()
+            })
+        {
+            let scene = &self.tabs[i].scene;
+            let anchor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
+            let cell_hit = self.tabs[i].active_cmd.is_none() && {
+                let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+                let edge = self.cursor_model_point(i, &edit_cam, Point::new(p.x + aperture, p.y), bounds);
+                self.table_cell_under(i, p, bounds, &edit_cam, (edge - anchor_world).length()).is_some()
+            };
+            let glyph_hit = self.tabs[i].active_cmd.is_some()
+                && scene.session.current_layout == "Model"
+                && scene.constraint_glyph_hit(
+                    self.tabs[i].current_parametric_scope(),
+                    vp_size,
+                    self.prefs.show_constraint_values,
+                    self.prefs.constraint_bar_display,
+                    self.prefs.constraint_bar_mode,
+                    p_full,
+                ).is_some();
+            if !cell_hit && !glyph_hit && self.selection_object_under(i, p, bounds, &edit_cam).is_none() {
+                self.arm_click_selection_window(i, p_full, anchor_world);
+                self.tabs[i].scene.selection.borrow_mut().input.click_window_first_press = true;
+            }
+        }
         Task::none()
+    }
+
+    fn arm_click_selection_window(&mut self, i: usize, anchor: Point, world: glam::DVec3) {
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        // The overlay uses canvas coordinates, and the world anchor lets a
+        // pan or zoom reproject the first corner.
+        sel.gesture.box_anchor = Some(anchor);
+        sel.gesture.box_current = Some(anchor);
+        sel.gesture.box_anchor_world = Some(world);
+        if !sel.gesture.box_crossing_locked {
+            sel.gesture.box_crossing = false;
+        }
+        drop(sel);
+        self.push_box_corner_prompt();
+    }
+
+    fn prepare_empty_selection_click(&mut self, i: usize, selection_pick_add: bool) {
+        if selection_pick_add || self.keys.shift_down {
+            return;
+        }
+        // PICKADD 0 drops the old selection on an empty click.
+        if let Some(command) = self.tabs[i].active_cmd.as_mut() {
+            command.selection_markers_mut().map(|markers| markers.clear_selection_markers());
+        }
+        self.tabs[i].scene.session.deselect_all();
+        self.tabs[i].last_crossing_window = None;
+        self.queue_properties_refresh(i);
     }
 
     pub(in crate::app) fn on_viewport_left_release(&mut self) -> Task<Message> {
@@ -761,9 +823,14 @@ impl OpenCADStudio {
         // A click fires after the cursor has settled — clear any pending
         // deferred snap so the release's own snap runs at full fidelity.
         self.snap_ui.snap_dwell = None;
-        self.box_preview_pending = None;
-        self.box_preview_due = None;
-        self.box_preview_cache = None;
+        self.pointer_pulses.box_preview_pending = None;
+        self.pointer_pulses.box_preview_due = None;
+        let first_window_release = self.tabs[i].scene.selection.borrow().input.click_window_first_press;
+        let box_preview = if first_window_release {
+            None
+        } else {
+            self.pointer_pulses.box_preview_cache.take()
+        };
         // The release commits (or restarts) any box; its preview is done. A
         // Fence / polygon being picked keeps its own: the click only adds a
         // vertex where the cursor already stands.
@@ -771,7 +838,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some());
-        if !path {
+        if !path && !first_window_release {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
         // A block dragged from the Blocks palette lands here.
@@ -780,7 +847,7 @@ impl OpenCADStudio {
         }
         // A dragged selection drops where the button comes up: the release
         // is the MOVE / COPY destination click, and a COPY places one copy.
-        if let Some((_, true)) = self.drag_move.take() {
+        if let Some((_, true)) = self.point_input.drag_move.take() {
             {
                 // Starting the command reset the press; the drop reads as a
                 // click at the cursor.
@@ -799,8 +866,8 @@ impl OpenCADStudio {
             return Task::batch([placed, self.feed_command(crate::command::StepInput::Enter)]);
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
             if command.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()) {
                 self.tabs[i]
                     .scene
@@ -831,7 +898,7 @@ impl OpenCADStudio {
         // Commit a UCS icon grip drag: persist the new UCS so it
         // round-trips, and clear the lingering press state. In BEDIT this
         // rebases only the block; elsewhere it writes the model/viewport UCS.
-        if self.ucs_grip_drag.take().is_some() {
+        if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
             self.commit_active_ucs_change(i, "UCS");
             self.tabs[i].snap_result = None;
             self.snapper.from_point = None;
@@ -967,7 +1034,7 @@ impl OpenCADStudio {
             .gesture
             .box_anchor
             .is_some();
-        let selection_pick_add = self.pick_add
+        let selection_pick_add = self.prefs.pick_add
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -1040,7 +1107,7 @@ impl OpenCADStudio {
                     .filter(|c| c.needs_entity_pick());
                 let needs_entity_click = entity_pick.is_some();
                 let entity_click_takes_points =
-                    entity_pick.is_some_and(|command| command.entity_pick_accepts_points());
+                    entity_pick.is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
                 let is_gathering = self.tabs[i]
                     .active_cmd
                     .as_ref()
@@ -1077,7 +1144,7 @@ impl OpenCADStudio {
                 let needs_tan = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.needs_tangent_pick())
+                    .map(|c| c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
                     .unwrap_or(false);
                 // Probe the active OTRACK ray before snapping so its geometry
                 // intersection can be tested in the same candidate pass.
@@ -1086,7 +1153,7 @@ impl OpenCADStudio {
                         i,
                         raw,
                         None,
-                        self.last_point,
+                        self.point_input.last_point,
                         true,
                         view_rot,
                         eye,
@@ -1108,16 +1175,16 @@ impl OpenCADStudio {
                     )
                 } else {
                     let (go, gr) = self.drafting_grid_basis(i);
-                    self.snapper.from_point = self.last_point;
+                    self.snapper.from_point = self.point_input.last_point;
                     self.snapper.tangent_lines = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.tangent_to_lines());
+                        .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
 
                     let construction_ray = if free_point {
                         None
                     } else {
-                        self.last_point.and_then(|base| {
+                        self.point_input.last_point.and_then(|base| {
                             self.active_construction_ray(
                                 i,
                                 p,
@@ -1179,7 +1246,7 @@ impl OpenCADStudio {
                         eye,
                         bounds,
                         self.snapper.osnap_radius_px,
-                        self.last_point,
+                        self.point_input.last_point,
                         self.snapper
                             .is_on_3d(crate::snap::SnapType::FacePerpendicular),
                         self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
@@ -1224,7 +1291,7 @@ impl OpenCADStudio {
                 let uses_command_cursor_plane = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.cursor_plane())
+                    .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                     .is_some();
                 let clamp_world_xy = self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
@@ -1232,7 +1299,7 @@ impl OpenCADStudio {
                 if clamp_world_xy {
                     pt.z = 0.0;
                 }
-                let axis_lock = if let Some(base) = self.last_point {
+                let axis_lock = if let Some(base) = self.point_input.last_point {
                     self.active_axis_lock(
                         i,
                         raw,
@@ -1243,10 +1310,10 @@ impl OpenCADStudio {
                             && !uses_command_cursor_plane,
                     )
                 } else {
-                    self.axis_lock_dir = None;
+                    self.keys.axis_lock_dir = None;
                     None
                 };
-                if let (Some(dir), Some(base)) = (axis_lock, self.last_point) {
+                if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
                     pt = axis_lock_apply(pt, base, dir);
                     if clamp_world_xy {
                         pt.z = 0.0;
@@ -1259,7 +1326,7 @@ impl OpenCADStudio {
                         i,
                         raw,
                         snap_hit,
-                        self.last_point,
+                        self.point_input.last_point,
                         !free_point,
                         view_rot,
                         eye,
@@ -1293,7 +1360,7 @@ impl OpenCADStudio {
                     // Object snap wins over ortho/polar — a snapped point
                     // commits as-is. Grid snap still combines. (#132)
                     if let Some((point, _)) = self
-                        .last_point
+                        .point_input.last_point
                         .and_then(|base| self.drafting_point(i, p, pt, base, view_rot, eye, bounds))
                     {
                         pt = point;
@@ -1302,7 +1369,7 @@ impl OpenCADStudio {
                 pt = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.cursor_axis())
+                    .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_axis()))
                     .and_then(|(origin, direction)| {
                         command_axis_point(snap_hit, p, bounds, view_rot, eye, origin, direction)
                     })
@@ -1343,8 +1410,8 @@ impl OpenCADStudio {
             };
 
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                command.set_ctrl(self.ctrl_down);
-                command.set_shift(self.shift_down);
+                command.set_ctrl(self.keys.ctrl_down);
+                command.set_shift(self.keys.shift_down);
             }
             let result = if self.tabs[i]
                 .active_cmd
@@ -1372,7 +1439,7 @@ impl OpenCADStudio {
                 .map(|c| c.needs_entity_pick())
                 .unwrap_or(false)
             {
-                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                 let (view_rot2, eye2, all_wires2) = self.pick_view(i, &edit_cam, bounds);
                 let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                     all_wires2,
@@ -1385,7 +1452,7 @@ impl OpenCADStudio {
                 let include_fills = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.entity_pick_includes_fills())
+                    .map(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()))
                     .unwrap_or(false);
                 let candidate_handles = if include_fills {
                     self.tabs[i]
@@ -1417,7 +1484,7 @@ impl OpenCADStudio {
                         view_rot2,
                         eye2,
                         bounds,
-                        crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                        crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                         candidate_handles.as_ref(),
                     )
@@ -1430,7 +1497,7 @@ impl OpenCADStudio {
                             view_rot2,
                             eye2,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
                         )
@@ -1478,7 +1545,7 @@ impl OpenCADStudio {
                     let uses_surface_point = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|command| command.entity_pick_uses_surface_point());
+                        .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point()));
                     let entity_pick_point = if uses_surface_point {
                         self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot2, eye2)
                             .or_else(|| {
@@ -1592,11 +1659,11 @@ impl OpenCADStudio {
                         self.finish_command_click(i);
                         return Task::none();
                     }
-                    let shift = self.shift_down;
+                    let shift = self.keys.shift_down;
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
                         c.set_shift(shift);
-                        c.set_entity_pick_direction(entity_pick_direction);
+                        c.entity_pick_options_mut().map(|c| c.set_entity_pick_direction(entity_pick_direction));
                         c.on_entity_pick(handle, entity_pick_point)
                     });
                     self.record_dimension_entity_points(i, None, handle, block_path);
@@ -1679,7 +1746,7 @@ impl OpenCADStudio {
                         self.try_dimension_viewport_entity_pick(
                             i,
                             pick_wcs,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box) as f64 * per_px,
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) as f64 * per_px,
                         )
                     } else {
                         None
@@ -1689,7 +1756,7 @@ impl OpenCADStudio {
                 } else if self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.entity_pick_accepts_points())
+                    .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()))
                 {
                     let pending = self.pending.pending_click_snap.take();
                     if !self.record_accepted_snap(
@@ -1734,14 +1801,14 @@ impl OpenCADStudio {
             } else if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.needs_tangent_pick())
+                .map(|c| c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
                 .unwrap_or(false)
             {
                 if let Some(obj) = tangent_obj_at_click {
                     self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .map(|c| c.on_tangent_point(obj, pick_wcs))
+                        .map(|c| crate::command::tangent_point(&mut **c, obj, pick_wcs))
                 } else {
                     self.command_line
                         .push_info(crate::t!("Select a tangent object.").as_ref());
@@ -1794,13 +1861,13 @@ impl OpenCADStudio {
                     Some(on_face) if !snapped => on_face,
                     _ => world_pt,
                 };
-                self.last_point = Some(world_pt);
+                self.point_input.last_point = Some(world_pt);
                 // The one-shot snap override is spent by this pick —
                 // restore the running osnap configuration (#337).
                 self.snapper.clear_override();
-                self.dyn_user_reshaped = false;
-                self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-                self.dyn_coord_wcs = false;
+                self.dyn_ui.dyn_user_reshaped = false;
+                self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+                self.dyn_ui.dyn_coord_wcs = false;
                 self.sync_dyn_fields();
                 self.reset_tracking_after_point();
                 // A running Tangent snap may carry a tangent object; a
@@ -1822,10 +1889,11 @@ impl OpenCADStudio {
                         .as_ref()
                         .and_then(|c| c.resolved_anchor())
                     {
-                        self.last_point = Some(a);
+                        self.point_input.last_point = Some(a);
                     }
                     handled
                 } else {
+                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(world_pt));
                     self.tabs[i]
                         .active_cmd
                         .as_mut()
@@ -1886,6 +1954,8 @@ impl OpenCADStudio {
             )
         };
 
+        let selection = &self.tabs[i].scene.session.selection_set;
+        let selection_before = (selection.membership_generation, selection.selected.len());
         let mut selection_just_completed = false;
 
         // Active-tile-local selection: tile-sized bounds and the box
@@ -1897,7 +1967,12 @@ impl OpenCADStudio {
             y: a.y - tile_off.y,
         });
 
-        if is_down2 && !self.prefs.pick_first && self.tabs[i].active_cmd.is_none() {
+        if first_window_release {
+            // The first press set the anchor. Keep the box and its live corner
+            // armed across mouse-up; only the next click commits it in mode 0.
+            self.prepare_empty_selection_click(i, selection_pick_add);
+            self.tabs[i].scene.selection.borrow_mut().input.clear_left_buttons();
+        } else if is_down2 && !self.prefs.pick_first && self.tabs[i].active_cmd.is_none() {
             self.tabs[i]
                 .scene
                 .selection
@@ -1988,7 +2063,7 @@ impl OpenCADStudio {
                         });
                     }
                     let result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        command.set_shift(self.shift_down);
+                        command.set_shift(self.keys.shift_down);
                         command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &fence,
                             window,
@@ -2042,7 +2117,9 @@ impl OpenCADStudio {
                     if let Some(a) = box_anchor {
                         let crossing = box_crossing;
                         let (mut handles, timing) =
-                            self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                            self.box_selection_handles_for_commit(
+                                i, &edit_cam, bounds, a, p, crossing, box_preview.as_ref(),
+                            );
                         // The drag gesture applies the selection filter as the click one does.
                         handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
                         self.filter_handles_reject_locked(i, &mut handles);
@@ -2129,9 +2206,9 @@ properties={:.1}ms picked={}",
                             view,
                             eye,
                             bounds,
-                            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         };
-                        let remove = self.shift_down || self.select_remove_mode;
+                        let remove = self.keys.shift_down || self.select_remove_mode;
                         let tab = &mut self.tabs[i];
                         let hit = tab.active_cmd.as_mut().and_then(|command| {
                             command.selection_markers_mut().and_then(|c| c.on_selection_marker_click(
@@ -2172,8 +2249,8 @@ properties={:.1}ms picked={}",
                                 scope,
                                 canvas_sz,
                                 self.prefs.show_constraint_values,
-                                self.constraint_bar_display,
-                                self.constraint_bar_mode,
+                                self.prefs.constraint_bar_display,
+                                self.prefs.constraint_bar_mode,
                                 p_full,
                             )
                         })
@@ -2189,7 +2266,7 @@ properties={:.1}ms picked={}",
                     let mut cell_hit = false;
                     if glyph_hit.is_none() && self.tabs[i].active_cmd.is_none() {
                         let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-                        let aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                        let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                         let edge = self.cursor_model_point(
                             i,
                             &edit_cam,
@@ -2219,7 +2296,7 @@ properties={:.1}ms picked={}",
                             let cells = match self.tabs[i]
                                 .scene
                                 .session.selection_set.table_cells
-                                .filter(|c| self.shift_down && c.table == table)
+                                .filter(|c| self.keys.shift_down && c.table == table)
                             {
                                 _ if end.is_some() => crate::scene::TableCellSelection {
                                     table,
@@ -2244,7 +2321,7 @@ properties={:.1}ms picked={}",
                         let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
                         let t_arm = crate::perf::enabled().then(Instant::now);
                         let prior_selection = self.tabs[i].scene.session.selection_set.selected.len();
-                        let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                        let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                         let query_started = crate::perf::enabled().then(Instant::now);
                         let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                             all_wires,
@@ -2293,7 +2370,7 @@ properties={:.1}ms picked={}",
                                     tab_id: self.tabs[i].id,
                                     point: p_full,
                                     handles: cands,
-                                    modifiers: Some((self.shift_down, self.select_remove_mode)),
+                                    modifiers: Some((self.keys.shift_down, self.select_remove_mode)),
                                 });
                                 handled_by_cycling = true;
                             }
@@ -2322,7 +2399,7 @@ properties={:.1}ms picked={}",
                                 selection_just_completed = self.commit_point_selection(
                                     i,
                                     handle,
-                                    self.shift_down,
+                                    self.keys.shift_down,
                                     self.select_remove_mode,
                                 );
                             } else {
@@ -2331,17 +2408,8 @@ properties={:.1}ms picked={}",
                                 // add to it (issue #83). The box completion
                                 // (or Esc) decides what happens to the
                                 // selection.
-                                // PICKADD 0 (#226): OS convention — the
-                                // empty click also drops the selection.
-                                if !selection_pick_add && !self.shift_down {
-                                    if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                                        command.selection_markers_mut().map(|c| c.clear_selection_markers());
-                                    }
-                                    self.tabs[i].scene.session.deselect_all();
-                                    self.tabs[i].last_crossing_window = None;
-                                    self.queue_properties_refresh(i);
-                                }
-                                if self.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
+                                self.prepare_empty_selection_click(i, selection_pick_add);
+                                if self.prefs.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
                                     self.tabs[i]
                                         .scene
                                         .selection
@@ -2366,18 +2434,7 @@ was_selected={}",
                                         );
                                     }
                                 }
-                                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                                // Full-canvas space: ViewportMove updates
-                                // box_current in canvas coords and the overlay
-                                // draws there; release maps back into the tile.
-                                sel.gesture.box_anchor = Some(p_full);
-                                sel.gesture.box_current = Some(p_full);
-                                sel.gesture.box_anchor_world = Some(anchor_world);
-                                if !sel.gesture.box_crossing_locked {
-                                    sel.gesture.box_crossing = false;
-                                }
-                                drop(sel);
-                                self.push_box_corner_prompt();
+                                self.arm_click_selection_window(i, p_full, anchor_world);
                             }
                         }
                     }
@@ -2411,7 +2468,7 @@ was_selected={}",
                         },
                     );
                     let command_result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        command.set_shift(self.shift_down);
+                        command.set_shift(self.keys.shift_down);
                         command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &command_fence,
                             Some((command_min, command_max)),
@@ -2435,7 +2492,7 @@ was_selected={}",
 
                     let crossing = box_crossing;
                     if self.tabs[i].active_cmd.is_none()
-                        && !self.shift_down
+                        && !self.keys.shift_down
                         && !self.select_remove_mode
                     {
                         self.tabs[i].last_crossing_window = if crossing {
@@ -2445,7 +2502,9 @@ was_selected={}",
                         };
                     }
                     let (mut handles, timing) =
-                        self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                        self.box_selection_handles_for_commit(
+                                i, &edit_cam, bounds, a, p, crossing, box_preview.as_ref(),
+                            );
                     let (cand_ms, hit_ms) = (timing.candidates, timing.hit);
                     let (m_handles, m_wires, m_hatch) =
                         (Some(timing.handles), Some(timing.wires), Some(timing.hatch));
@@ -2456,7 +2515,7 @@ was_selected={}",
                     // Ctrl+window picks the polyline segments the box
                     // catches, as Ctrl+click picks one (sub-objects).
                     let mut sub_picked = false;
-                    if self.ctrl_down && self.tabs[i].active_cmd.is_none() && !is_gathering {
+                    if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() && !is_gathering {
                         let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
                         let to_screen = |world: glam::DVec3| {
                             let s = scene::pick::hit_test::world_to_screen(
@@ -2538,36 +2597,30 @@ properties={:.1}ms picked={}",
         }
 
         if is_gathering && selection_just_completed {
-            let handles: Vec<Handle> = self.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(h, _)| h)
-                .collect();
-            return self.feed_command(crate::command::StepInput::SelectionComplete(handles));
+            return self.feed_viewport_selection_complete(selection_before);
         }
 
         // ── Double-click in Model Space: DDEDIT for Text/MText ────
         if is_click
             && is_down
-            && box_anchor.is_none()
+            && (box_anchor.is_none() || first_window_release)
             && self.prefs.pick_first
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].scene.session.current_layout == "Model"
         {
             let now = Instant::now();
             let is_double_model = self
-                .last_vp_click_time
+                .point_input.last_vp_click_time
                 .map(|t| {
                     let dt = now.duration_since(t).as_millis();
-                    let last = self.last_vp_click_pos.unwrap_or(p);
+                    let last = self.point_input.last_vp_click_pos.unwrap_or(p);
                     let d = (p.x - last.x).hypot(p.y - last.y);
                     dt < 400 && d < 8.0
                 })
                 .unwrap_or(false);
 
-            self.last_vp_click_time = Some(now);
-            self.last_vp_click_pos = Some(p);
+            self.point_input.last_vp_click_time = Some(now);
+            self.point_input.last_vp_click_pos = Some(p);
 
             if is_double_model {
                 let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -2592,17 +2645,17 @@ properties={:.1}ms picked={}",
         {
             let now = Instant::now();
             let is_double = self
-                .last_vp_click_time
+                .point_input.last_vp_click_time
                 .map(|t| {
                     let dt = now.duration_since(t).as_millis();
-                    let last = self.last_vp_click_pos.unwrap_or(p);
+                    let last = self.point_input.last_vp_click_pos.unwrap_or(p);
                     let d = (p.x - last.x).hypot(p.y - last.y);
                     dt < 400 && d < 8.0
                 })
                 .unwrap_or(false);
 
-            self.last_vp_click_time = Some(now);
-            self.last_vp_click_pos = Some(p);
+            self.point_input.last_vp_click_time = Some(now);
+            self.point_input.last_vp_click_pos = Some(p);
 
             if is_double {
                 let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -2643,7 +2696,7 @@ properties={:.1}ms picked={}",
                     view_rot,
                     eye,
                     bounds,
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 );
 
                 let raw_wire_hit = scene::pick::hit_test::click_hit(
@@ -2653,7 +2706,7 @@ properties={:.1}ms picked={}",
                     eye,
                     bounds,
                     self.tabs[i].scene.session.document.header.lineweight_display,
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                     &self.tabs[i].scene.draw_depth_map(),
                 )
                 .and_then(Scene::handle_from_wire_name);
@@ -2704,10 +2757,10 @@ properties={:.1}ms picked={}",
                 let hit_vp = wire_in_visible.or(screen_hit);
 
                 if let Some(handle) = hit_vp {
-                    return Task::done(Message::EnterViewport(handle));
+                    return Task::done(Message::Space(SpaceMsg::EnterViewport(handle)));
                 } else if self.tabs[i].scene.session.active_viewport.is_some() {
                     // Double-clicked outside all viewports while in MSPACE → exit.
-                    return Task::done(Message::ExitViewport);
+                    return Task::done(Message::Space(SpaceMsg::ExitViewport));
                 }
             }
         }

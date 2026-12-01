@@ -257,6 +257,16 @@ impl CadCommand for SelectObjectsCommand {
 
     // Opt into the selection-gathering path; host routes clicks through
     // the normal selection system and calls on_selection_complete after each action.
+    fn can_defer_viewport_selection(&self) -> bool {
+        self.commit_on_enter
+            && self.pick.is_none()
+            && self.pending_cmd != IMPLIED_PATH_DONE
+            && !self.associative_dimensions_only
+            && self.keep.is_none()
+            && self.settings.is_none()
+            && self.keyword.is_none()
+    }
+
     fn is_selection_gathering(&self) -> bool {
         // A path being picked needs the clicks as points; handing them to the
         // selection system instead would pick objects under each vertex.
@@ -267,10 +277,6 @@ impl CadCommand for SelectObjectsCommand {
     /// them onto the objects being selected.
     fn wants_raw_point(&self) -> bool {
         self.pick.is_some()
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.pick.is_none()
     }
 
     // Clickable selection keywords (#426, #596). Window and Crossing fix the
@@ -445,9 +451,6 @@ impl CadCommand for SelectObjectsCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
-    }
 
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
         Some(self)
@@ -455,6 +458,34 @@ impl CadCommand for SelectObjectsCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for SelectObjectsCommand {
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+}
+
+impl crate::command::EntityPickOptions for SelectObjectsCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.pick.is_none()
     }
 }
 

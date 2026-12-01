@@ -67,12 +67,10 @@ pub(in crate::app) fn raster_page_rgba(
     height: u32,
 ) -> Result<image::RgbaImage, String> {
     let svg = crate::output::svg_export::build_svg(page, None)?;
-    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-    let mut options = resvg::usvg::Options::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        options.fontdb = crate::scene::text::sysfont::fontdb_snapshot();
-    }
+    let options = resvg::usvg::Options {
+        fontdb: crate::scene::text::sysfont::fontdb_snapshot(),
+        ..Default::default()
+    };
     let tree = resvg::usvg::Tree::from_str(&svg, &options).map_err(|e| e.to_string())?;
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(width, height).ok_or("image size out of range")?;
@@ -209,7 +207,7 @@ impl OpenCADStudio {
                 bytes,
                 read_only,
             } => {
-                if self.opening.is_some() {
+                if self.file_jobs.opening.is_some() {
                     host_bridge::requeue_front(HostCommand::Open {
                         name,
                         bytes,
@@ -231,12 +229,12 @@ impl OpenCADStudio {
                 }
                 self.active_tab = 0;
                 host_bridge::clear_pending_saves();
-                self.read_only = read_only;
+                self.lifecycle.read_only = read_only;
                 self.active_modal = None;
                 self.update(Message::Web(WebMsg::FileDropped(name, bytes, None, !read_only)))
             }
             HostCommand::RequestSave { format } => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     host_bridge::emit_error("read_only", "Read-only session: saving is disabled.");
                     return Task::none();
                 }
@@ -269,7 +267,7 @@ impl OpenCADStudio {
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| tab.tab_display_name());
                 self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
-                self.aec_drop_acknowledged = false;
+                self.save_warnings.aec_drop_acknowledged = false;
                 self.on_save_dialog_confirm()
             }
             HostCommand::SaveAck {
@@ -354,7 +352,7 @@ impl OpenCADStudio {
         let names = unresolved.join(", ");
         self.command_line.push_warning(
             crate::tf!(
-                "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF files on the page to register them, then reopen this drawing or run XRELOAD."
+                "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF/IFC files on the page to register them, then reopen this drawing or run XRELOAD."
             )
             .as_ref(),
         );

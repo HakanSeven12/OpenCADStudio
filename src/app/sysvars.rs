@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 /// What SETVAR says about a variable, and whether the value changed (or the
 /// refusal to show).
@@ -57,6 +58,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
     AppVar {
         names: &["CURSORSIZE"],
         run: setvar_cursorsize,
+    },
+    AppVar {
+        names: &["LINESMOOTHING"],
+        run: setvar_linesmoothing,
     },
     AppVar {
         names: &["PICKADD", "PICKAUTO", "PICKDRAG", "PICKFIRST"],
@@ -297,7 +302,7 @@ fn setvar_dynmode(
         Some(v) => match v.parse::<i16>() {
             Ok(mode) if (-3..=3).contains(&mode) => {
                 app.prefs.dyn_mode = mode;
-                app.dyn_input = mode > 0;
+                app.prefs.dyn_input = mode > 0;
                 Ok((format!("DYNMODE = {mode}"), true))
             }
             _ => Err("SETVAR: integer from -3 to 3 required.".into()),
@@ -327,8 +332,8 @@ fn setvar_dynpiformat(
             Some(v) => match v.trim() {
                 "0" | "1" => {
                     *flag = (v.trim() == "1") != inverted;
-                    app.dyn_coord_absolute = app.prefs.dyn_pointer_absolute;
-                    app.dyn_coord_wcs = false;
+                    app.dyn_ui.dyn_coord_absolute = app.prefs.dyn_pointer_absolute;
+                    app.dyn_ui.dyn_coord_wcs = false;
                     Ok((format!("{name} = {}", v.trim()), true))
                 }
                 _ => Err("SETVAR: 0 or 1 required.".into()),
@@ -381,7 +386,7 @@ fn setvar_zoomfactor(
                     ..=crate::app::settings::ZOOM_FACTOR_MAX)
                     .contains(&factor) =>
             {
-                app.zoom_factor = factor;
+                app.prefs.zoom_factor = factor;
                 Ok((format!("ZOOMFACTOR = {factor}"), true))
             }
             _ => Err(format!(
@@ -390,7 +395,7 @@ fn setvar_zoomfactor(
                 crate::app::settings::ZOOM_FACTOR_MAX
             )),
         },
-        None => Ok((format!("ZOOMFACTOR = {}", app.zoom_factor), false)),
+        None => Ok((format!("ZOOMFACTOR = {}", app.prefs.zoom_factor), false)),
     }
 }
 
@@ -450,13 +455,13 @@ fn setvar_shortcutmenuduration(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(ms) if (100..=1000).contains(&ms) => {
-                app.right_click_hold_ms = ms;
+                app.prefs.right_click_hold_ms = ms;
                 Ok((format!("SHORTCUTMENUDURATION = {ms}"), true))
             }
             _ => Err("SETVAR: integer from 100 to 1000 required.".into()),
         },
         None => Ok((
-            format!("SHORTCUTMENUDURATION = {}", app.right_click_hold_ms),
+            format!("SHORTCUTMENUDURATION = {}", app.prefs.right_click_hold_ms),
             false,
         )),
     }
@@ -549,12 +554,12 @@ fn setvar_cursorsize(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(size) if (1..=100).contains(&size) => {
-                app.cursor_size = size;
+                app.prefs.cursor_size = size;
                 Ok((format!("CURSORSIZE = {size}"), true))
             }
             _ => Err("SETVAR: integer from 1 to 100 required.".into()),
         },
-        None => Ok((format!("CURSORSIZE = {}", app.cursor_size), false)),
+        None => Ok((format!("CURSORSIZE = {}", app.prefs.cursor_size), false)),
     }
 }
 
@@ -568,14 +573,14 @@ fn setvar_pickadd(
     {
         let (current, max) = match name.as_str() {
             "PICKADD" => (
-                if app.pick_add {
-                    1 + u8::from(app.pick_add_retains)
+                if app.prefs.pick_add {
+                    1 + u8::from(app.prefs.pick_add_retains)
                 } else {
                     0
                 },
                 2,
             ),
-            "PICKAUTO" => (app.pick_auto, 7),
+            "PICKAUTO" => (app.prefs.pick_auto, 7),
             "PICKDRAG" => (app.pick_drag_mode, 2),
             _ => (u8::from(app.prefs.pick_first), 1),
         };
@@ -585,10 +590,10 @@ fn setvar_pickadd(
                 Ok(value) if value <= max => {
                     match name.as_str() {
                         "PICKADD" => {
-                            app.pick_add = value != 0;
-                            app.pick_add_retains = value == 2;
+                            app.prefs.pick_add = value != 0;
+                            app.prefs.pick_add_retains = value == 2;
                         }
-                        "PICKAUTO" => app.pick_auto = value,
+                        "PICKAUTO" => app.prefs.pick_auto = value,
                         "PICKDRAG" => app.pick_drag_mode = value,
                         _ => app.set_pick_first(value != 0),
                     }
@@ -605,7 +610,7 @@ fn setvar_pickadd(
 /// SCALEPICKMODE: 0 = a picked SCALE factor is the distance from the base
 /// point; 1 = that distance over half the larger side of the selection.
 fn setvar_scalepickmode(
-    _app: &mut OpenCADStudio,
+    app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
@@ -613,6 +618,7 @@ fn setvar_scalepickmode(
     match &value {
         Some(v) => match v.trim().parse::<u8>() {
             Ok(mode) if mode <= 1 => {
+                app.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
                 Ok((format!("SCALEPICKMODE = {mode}"), true))
             }
@@ -635,12 +641,12 @@ fn setvar_pickbox(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(size) if (0..=50).contains(&size) => {
-                app.pick_box = size;
+                app.prefs.pick_box = size;
                 Ok((format!("PICKBOX = {size}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 50 required.".into()),
         },
-        None => Ok((format!("PICKBOX = {}", app.pick_box), false)),
+        None => Ok((format!("PICKBOX = {}", app.prefs.pick_box), false)),
     }
 }
 
@@ -689,6 +695,30 @@ fn setvar_menubar(
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
             format!("MENUBAR = {}", u8::from(app.prefs.show_menu_bar)),
+            false,
+        )),
+    }
+}
+
+/// LINESMOOTHING: soft line edges (1) or sharp pixels (0), in every
+/// drawing.
+fn setvar_linesmoothing(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v @ ("0" | "1")) => {
+            app.prefs.line_smoothing = v == "1";
+            for tab in &mut app.tabs {
+                tab.scene.display_settings.line_smoothing = app.prefs.line_smoothing;
+            }
+            Ok((format!("LINESMOOTHING = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!("LINESMOOTHING = {}", u8::from(app.prefs.line_smoothing)),
             false,
         )),
     }
@@ -803,45 +833,45 @@ fn setvar_colortheme(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                if app.ui_theme.name == "Custom" {
-                    app.saved_custom_palette = Some(app.ui_theme.palette);
+                if app.theme.ui_theme.name == "Custom" {
+                    app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
                 }
-                app.ui_theme.name = iced::Theme::Dark.to_string();
-                app.ui_theme.palette =
+                app.theme.ui_theme.name = iced::Theme::Dark.to_string();
+                app.theme.ui_theme.palette =
                     crate::app::config::UiThemePalette::from_iced(
                         iced::Theme::Dark.seed(),
                     );
-                app.theme_color_inputs =
-                    app.ui_theme.palette.hex_values();
-                app.active_theme = iced::Theme::Dark;
+                app.theme.theme_color_inputs =
+                    app.theme.ui_theme.palette.hex_values();
+                app.theme.active_theme = iced::Theme::Dark;
                 app.sync_model_space_theme(true);
                 Ok(("COLORTHEME = 0 (Dark)".to_string(), true))
             }
             "1" => {
-                if app.ui_theme.name == "Custom" {
-                    app.saved_custom_palette = Some(app.ui_theme.palette);
+                if app.theme.ui_theme.name == "Custom" {
+                    app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
                 }
-                app.ui_theme.name = iced::Theme::Light.to_string();
-                app.ui_theme.palette =
+                app.theme.ui_theme.name = iced::Theme::Light.to_string();
+                app.theme.ui_theme.palette =
                     crate::app::config::UiThemePalette::from_iced(
                         iced::Theme::Light.seed(),
                     );
-                app.theme_color_inputs =
-                    app.ui_theme.palette.hex_values();
-                app.active_theme = iced::Theme::Light;
+                app.theme.theme_color_inputs =
+                    app.theme.ui_theme.palette.hex_values();
+                app.theme.active_theme = iced::Theme::Light;
                 app.sync_model_space_theme(true);
                 Ok(("COLORTHEME = 1 (Light)".to_string(), true))
             }
             _ => Err("SETVAR: 0 (Dark) or 1 (Light) required.".into()),
         },
         None => {
-            let bg = app.ui_theme.palette.background;
+            let bg = app.theme.ui_theme.palette.background;
             let lum = 0.299 * (bg[0] as f32)
                 + 0.587 * (bg[1] as f32)
                 + 0.114 * (bg[2] as f32);
             let code = if lum > 128.0 { 1 } else { 0 };
             Ok((
-                format!("COLORTHEME = {code} ({})", app.ui_theme.name),
+                format!("COLORTHEME = {code} ({})", app.theme.ui_theme.name),
                 false,
             ))
         }
@@ -858,12 +888,12 @@ fn setvar_selectionarea(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                app.model_space.selection_area = false;
+                app.theme.model_space.selection_area = false;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONAREA = 0".to_string(), true))
             }
             "1" => {
-                app.model_space.selection_area = true;
+                app.theme.model_space.selection_area = true;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONAREA = 1".to_string(), true))
             }
@@ -872,7 +902,7 @@ fn setvar_selectionarea(
         None => Ok((
             format!(
                 "SELECTIONAREA = {}",
-                if app.model_space.selection_area {
+                if app.theme.model_space.selection_area {
                     1
                 } else {
                     0
@@ -893,7 +923,7 @@ fn setvar_selectionareaopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(op) if op <= 100 => {
-                app.model_space.selection_opacity = op;
+                app.theme.model_space.selection_opacity = op;
                 app.sync_model_space_theme(false);
                 Ok((format!("SELECTIONAREAOPACITY = {op}"), true))
             }
@@ -902,7 +932,7 @@ fn setvar_selectionareaopacity(
         None => Ok((
             format!(
                 "SELECTIONAREAOPACITY = {}",
-                app.model_space.selection_opacity
+                app.theme.model_space.selection_opacity
             ),
             false,
         )),
@@ -922,13 +952,13 @@ fn setvar_vphighlight(
                 "0" | "OFF" => Some(false),
                 "1" | "ON" => Some(true),
                 "T" | "TOGGLE" => {
-                    Some(!app.model_space.viewport_hover_highlight)
+                    Some(!app.theme.model_space.viewport_hover_highlight)
                 }
                 _ => None,
             };
             match on {
                 Some(on) => {
-                    app.model_space.viewport_hover_highlight = on;
+                    app.theme.model_space.viewport_hover_highlight = on;
                     Ok((format!("VPHIGHLIGHT = {}", on as u8), true))
                 }
                 None => Err("SETVAR: 0 or 1 required.".into()),
@@ -937,7 +967,7 @@ fn setvar_vphighlight(
         None => Ok((
             format!(
                 "VPHIGHLIGHT = {}",
-                app.model_space.viewport_hover_highlight as u8
+                app.theme.model_space.viewport_hover_highlight as u8
             ),
             false,
         )),
@@ -954,7 +984,7 @@ fn setvar_vphighlightopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(op) if op <= 100 => {
-                app.model_space.viewport_hover_opacity = op;
+                app.theme.model_space.viewport_hover_opacity = op;
                 Ok((format!("VPHIGHLIGHTOPACITY = {op}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 100 required.".into()),
@@ -962,7 +992,7 @@ fn setvar_vphighlightopacity(
         None => Ok((
             format!(
                 "VPHIGHLIGHTOPACITY = {}",
-                app.model_space.viewport_hover_opacity
+                app.theme.model_space.viewport_hover_opacity
             ),
             false,
         )),
@@ -979,12 +1009,12 @@ fn setvar_selectioneffect(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                app.model_space.selection_effect = false;
+                app.theme.model_space.selection_effect = false;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONEFFECT = 0".to_string(), true))
             }
             "1" => {
-                app.model_space.selection_effect = true;
+                app.theme.model_space.selection_effect = true;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONEFFECT = 1".to_string(), true))
             }
@@ -993,7 +1023,7 @@ fn setvar_selectioneffect(
         None => Ok((
             format!(
                 "SELECTIONEFFECT = {}",
-                if app.model_space.selection_effect {
+                if app.theme.model_space.selection_effect {
                     1
                 } else {
                     0
@@ -1015,7 +1045,7 @@ fn setvar_selectioneffectcolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_highlight_color = color;
+                    app.theme.model_space.selection_highlight_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("SELECTIONEFFECTCOLOR = {color}"), true))
                 }
@@ -1025,7 +1055,7 @@ fn setvar_selectioneffectcolor(
             None => Ok((
                 format!(
                     "SELECTIONEFFECTCOLOR = {}",
-                    app.model_space.selection_highlight_color
+                    app.theme.model_space.selection_highlight_color
                 ),
                 false,
             )),
@@ -1049,7 +1079,7 @@ fn setvar_vsedgecolor(
         match &value {
             Some(v) => match parse_edge_color(v) {
                 Some(rgb) => {
-                    app.model_space.edge_color = rgb;
+                    app.theme.model_space.edge_color = rgb;
                     app.sync_model_space_theme(false);
                     Ok((format!("VSEDGECOLOR = {}", shown(rgb)), true))
                 }
@@ -1061,7 +1091,7 @@ fn setvar_vsedgecolor(
             None => Ok((
                 format!(
                     "VSEDGECOLOR = {}",
-                    shown(app.model_space.edge_color)
+                    shown(app.theme.model_space.edge_color)
                 ),
                 false,
             )),
@@ -1080,14 +1110,14 @@ fn setvar_vsedgesmooth(
     match &value {
         Some(v) => match v.trim().parse::<f32>() {
             Ok(angle) if (0.0..=180.0).contains(&angle) => {
-                app.model_space.edge_smooth = angle;
+                app.theme.model_space.edge_smooth = angle;
                 app.sync_model_space_theme(false);
                 Ok((format!("VSEDGESMOOTH = {angle}"), true))
             }
             _ => Err("SETVAR: a value from 0 to 180 required.".into()),
         },
         None => Ok((
-            format!("VSEDGESMOOTH = {}", app.model_space.edge_smooth),
+            format!("VSEDGESMOOTH = {}", app.theme.model_space.edge_smooth),
             false,
         )),
     }
@@ -1103,7 +1133,7 @@ fn setvar_vsoccludededges(
 ) -> Outcome {
     match value.as_deref().map(str::trim) {
         Some(v @ ("0" | "1")) => {
-            app.model_space.occluded_edges = v == "1";
+            app.theme.model_space.occluded_edges = v == "1";
             app.sync_model_space_theme(false);
             Ok((format!("VSOCCLUDEDEDGES = {v}"), true))
         }
@@ -1111,7 +1141,7 @@ fn setvar_vsoccludededges(
         None => Ok((
             format!(
                 "VSOCCLUDEDEDGES = {}",
-                u8::from(app.model_space.occluded_edges)
+                u8::from(app.theme.model_space.occluded_edges)
             ),
             false,
         )),
@@ -1128,13 +1158,13 @@ fn setvar_hpdlgmode(
     match &value {
         Some(v) => match v.trim().parse::<u8>() {
             Ok(mode) if mode <= 2 => {
-                app.model_space.hatch_dialog_mode = mode;
+                app.theme.model_space.hatch_dialog_mode = mode;
                 Ok((format!("HPDLGMODE = {mode}"), true))
             }
             _ => Err("SETVAR: 0, 1 or 2 required.".into()),
         },
         None => Ok((
-            format!("HPDLGMODE = {}", app.model_space.hatch_dialog_mode),
+            format!("HPDLGMODE = {}", app.theme.model_space.hatch_dialog_mode),
             false,
         )),
     }
@@ -1150,7 +1180,7 @@ fn setvar_comparetolerance(
     match &value {
         Some(v) => match v.trim().parse::<f64>() {
             Ok(tolerance) if tolerance > 0.0 && tolerance.is_finite() => {
-                app.model_space.compare_tolerance = tolerance;
+                app.theme.model_space.compare_tolerance = tolerance;
                 Ok((format!("COMPARETOLERANCE = {tolerance}"), true))
             }
             _ => Err("SETVAR: a positive number required.".into()),
@@ -1158,7 +1188,7 @@ fn setvar_comparetolerance(
         None => Ok((
             format!(
                 "COMPARETOLERANCE = {}",
-                app.model_space.compare_tolerance
+                app.theme.model_space.compare_tolerance
             ),
             false,
         )),
@@ -1176,7 +1206,7 @@ fn setvar_windowsareacolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_window_color = color;
+                    app.theme.model_space.selection_window_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("WINDOWSAREACOLOR = {color}"), true))
                 }
@@ -1186,7 +1216,7 @@ fn setvar_windowsareacolor(
             None => Ok((
                 format!(
                     "WINDOWSAREACOLOR = {}",
-                    app.model_space.selection_window_color
+                    app.theme.model_space.selection_window_color
                 ),
                 false,
             )),
@@ -1205,7 +1235,7 @@ fn setvar_crossingareacolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_crossing_color = color;
+                    app.theme.model_space.selection_crossing_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("CROSSINGAREACOLOR = {color}"), true))
                 }
@@ -1215,7 +1245,7 @@ fn setvar_crossingareacolor(
             None => Ok((
                 format!(
                     "CROSSINGAREACOLOR = {}",
-                    app.model_space.selection_crossing_color
+                    app.theme.model_space.selection_crossing_color
                 ),
                 false,
             )),
@@ -1233,7 +1263,7 @@ fn setvar_selectionpreview(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(mode @ 0..=3) => {
-                app.model_space.selection_preview = mode;
+                app.theme.model_space.selection_preview = mode;
                 Ok((format!("SELECTIONPREVIEW = {mode}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 3 required.".into()),
@@ -1241,7 +1271,7 @@ fn setvar_selectionpreview(
         None => Ok((
             format!(
                 "SELECTIONPREVIEW = {}",
-                app.model_space.selection_preview
+                app.theme.model_space.selection_preview
             ),
             false,
         )),
@@ -1258,13 +1288,13 @@ fn setvar_selectionpreviewlimit(
     match &value {
         Some(v) => match v.parse::<u32>() {
             Ok(limit) => {
-                app.model_space.selection_preview_limit = limit;
+                app.theme.model_space.selection_preview_limit = limit;
                 Ok((format!("SELECTIONPREVIEWLIMIT = {limit}"), true))
             }
             _ => Err("SETVAR: non-negative integer required.".into()),
         },
         None => Ok((
-            format!("SELECTIONPREVIEWLIMIT = {}", app.model_space.selection_preview_limit),
+            format!("SELECTIONPREVIEWLIMIT = {}", app.theme.model_space.selection_preview_limit),
             false,
         )),
     }
@@ -1280,14 +1310,14 @@ fn setvar_gripsize(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(size @ 1..=25) => {
-                app.model_space.grip_size = size;
+                app.theme.model_space.grip_size = size;
                 app.sync_model_space_theme(false);
                 Ok((format!("GRIPSIZE = {size}"), true))
             }
             _ => Err("SETVAR: integer from 1 to 25 required.".into()),
         },
         None => Ok((
-            format!("GRIPSIZE = {}", app.model_space.grip_size),
+            format!("GRIPSIZE = {}", app.theme.model_space.grip_size),
             false,
         )),
     }
@@ -1303,7 +1333,7 @@ fn setvar_gripobjlimit(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(limit @ 0..=32767) => {
-                app.grip_edit.grip_object_limit = limit;
+                app.prefs.grip_object_limit = limit;
                 Ok((format!("GRIPOBJLIMIT = {limit}"), true))
             }
             _ => Err(
@@ -1312,7 +1342,7 @@ fn setvar_gripobjlimit(
             ),
         },
         None => Ok((
-            format!("GRIPOBJLIMIT = {}", app.grip_edit.grip_object_limit),
+            format!("GRIPOBJLIMIT = {}", app.prefs.grip_object_limit),
             false,
         )),
     }
@@ -1329,7 +1359,7 @@ fn setvar_gripcolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_color = color;
+                    app.theme.model_space.grip_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPCOLOR = {color}"), true))
                 }
@@ -1337,7 +1367,7 @@ fn setvar_gripcolor(
                     .into()),
             },
             None => Ok((
-                format!("GRIPCOLOR = {}", app.model_space.grip_color),
+                format!("GRIPCOLOR = {}", app.theme.model_space.grip_color),
                 false,
             )),
         }
@@ -1355,7 +1385,7 @@ fn setvar_griphot(
         Some(v) => {
             match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_hot = color;
+                    app.theme.model_space.grip_hot = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOT = {color}"), true))
                 }
@@ -1364,7 +1394,7 @@ fn setvar_griphot(
             }
         }
         None => {
-            Ok((format!("GRIPHOT = {}", app.model_space.grip_hot), false))
+            Ok((format!("GRIPHOT = {}", app.theme.model_space.grip_hot), false))
         }
     }
 }
@@ -1380,7 +1410,7 @@ fn setvar_griphover(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_hover = color;
+                    app.theme.model_space.grip_hover = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOVER = {color}"), true))
                 }
@@ -1388,7 +1418,7 @@ fn setvar_griphover(
                     .into()),
             },
             None => Ok((
-                format!("GRIPHOVER = {}", app.model_space.grip_hover),
+                format!("GRIPHOVER = {}", app.theme.model_space.grip_hover),
                 false,
             )),
         }
@@ -1405,12 +1435,12 @@ fn setvar_snapang(
     match &value {
         Some(v) => match v.parse::<f32>() {
             Ok(angle) if angle.is_finite() => {
-                app.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
-                Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), true))
+                app.prefs.snap_angle_deg = angle.rem_euclid(360.0);
+                Ok((format!("SNAPANG = {}", app.prefs.snap_angle_deg), true))
             }
             _ => Err("SETVAR: finite numeric value required.".into()),
         },
-        None => Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), false)),
+        None => Ok((format!("SNAPANG = {}", app.prefs.snap_angle_deg), false)),
     }
 }
 
@@ -1424,14 +1454,14 @@ fn setvar_clipromptlines(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(n) if (0..=50).contains(&n) => {
-                app.cliprompt_lines = n;
+                app.prefs.cliprompt_lines = n;
                 app.command_line.set_cliprompt_lines(n as u8);
                 Ok((format!("CLIPROMPTLINES = {n}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 50 required.".into()),
         },
         None => Ok((
-            format!("CLIPROMPTLINES = {}", app.cliprompt_lines),
+            format!("CLIPROMPTLINES = {}", app.prefs.cliprompt_lines),
             false,
         )),
     }
@@ -1472,7 +1502,7 @@ fn setvar_navvcubeopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(n) if n <= 100 => {
-                app.navvcube_opacity = n;
+                app.prefs.navvcube_opacity = n;
                 for tab in &app.tabs {
                     tab.scene.view_state.viewcube_opacity.set(f32::from(n) / 100.0);
                 }
@@ -1481,7 +1511,7 @@ fn setvar_navvcubeopacity(
             _ => Err("SETVAR: integer from 0 to 100 required.".into()),
         },
         None => Ok((
-            format!("NAVVCUBEOPACITY = {}", app.navvcube_opacity),
+            format!("NAVVCUBEOPACITY = {}", app.prefs.navvcube_opacity),
             false,
         )),
     }
@@ -1497,14 +1527,14 @@ fn setvar_commandlinefadetime(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(n) if (0..=60000).contains(&n) => {
-                app.commandline_fade_ms = n;
+                app.prefs.commandline_fade_ms = n;
                 app.command_line.set_commandline_fade_ms(n as u32);
                 Ok((format!("COMMANDLINEFADETIME = {n}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 60000 required.".into()),
         },
         None => Ok((
-            format!("COMMANDLINEFADETIME = {}", app.commandline_fade_ms),
+            format!("COMMANDLINEFADETIME = {}", app.prefs.commandline_fade_ms),
             false,
         )),
     }
@@ -2082,6 +2112,7 @@ fn setvar_pdfshxlayer(
                     _ => s.show_settings = v,
                 }
                 set_settings(s);
+                app.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
                 app.save_config();
             }
         }
@@ -2114,7 +2145,7 @@ fn setvar_ucsortho(
 ) -> Option<Task<Message>> {
     use crate::modules::view::view_cmd;
     let current = i16::from(if name == "UCSORTHO" {
-        view_cmd::ucs_ortho()
+        app.prefs.ucs_ortho
     } else {
         view_cmd::ucs_view()
     });
@@ -2125,8 +2156,9 @@ fn setvar_ucsortho(
         Some(Some(mode)) => {
             if current != mode {
                 if name == "UCSORTHO" {
-                    view_cmd::set_ucs_ortho(mode == 1);
+                    app.prefs.ucs_ortho = mode == 1;
                 } else {
+                    app.prefs.ucs_view = mode == 1;
                     view_cmd::set_ucs_view(mode == 1);
                 }
                 app.save_config();
@@ -2172,6 +2204,7 @@ fn setvar_dgnimportmode(
             if current != mode {
                 s.mode = mode;
                 set_settings(s);
+                app.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
                 app.save_config();
             }
         }
@@ -2208,7 +2241,7 @@ fn setvar_surfaceassociativity(
     cmd: &str,
 ) -> Option<Task<Message>> {
     use crate::scene::model::sweep_model;
-    let current = i16::from(app.surface_associativity);
+    let current = i16::from(app.prefs.surface_associativity);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
@@ -2258,7 +2291,7 @@ fn setvar_fielddisplay(
     {
         Some(Some(mode)) => {
             if current != mode {
-                app.display_options.field_display = mode == 1;
+                app.prefs.field_display = mode == 1;
                 app.sync_display_options();
                 // A profile setting: redraw the fields of every open drawing.
                 for tab in &mut app.tabs {
@@ -2329,6 +2362,7 @@ fn setvar_trimextendmode(
         Some(Some(mode)) => {
             if current != mode {
                 trim::set_quick_mode(mode == 1);
+                app.prefs.trim_extend_quick = mode == 1;
                 app.save_config();
             }
         }
@@ -2386,7 +2420,7 @@ fn setvar_selectsimilarmode(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.select_similar_mode;
+    let current = app.prefs.select_similar_mode;
     let prompt =
         crate::ui::command_line::value_prompt("SELECTSIMILARMODE", &current);
     match value
@@ -2394,8 +2428,8 @@ fn setvar_selectsimilarmode(
         .map(|v| v.trim().parse::<u16>().ok().filter(|v| *v <= 255))
     {
         Some(Some(mode)) => {
-            if app.select_similar_mode != mode {
-                app.select_similar_mode = mode;
+            if app.prefs.select_similar_mode != mode {
+                app.prefs.select_similar_mode = mode;
                 app.persist_settings_if_changed();
             }
         }
@@ -2564,6 +2598,7 @@ fn setvar_filedia(
     {
         Some(Some(mode)) => {
             if current != mode {
+                app.prefs.file_dia = mode == 1;
                 crate::sys::set_file_dia(mode == 1);
                 app.save_config();
             }
@@ -2699,11 +2734,11 @@ fn setvar_dimcontinuemode(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.dimension_continue_mode;
+    let current = app.prefs.dimension_continue_mode;
     if let Some(value) = &value {
         match value.parse::<i16>() {
             Ok(mode @ 0..=1) => {
-                app.dimension_continue_mode = mode;
+                app.prefs.dimension_continue_mode = mode;
                 app.persist_settings_if_changed();
                 app.command_line
                     .push_output(&crate::tf!("DIMCONTINUEMODE = {mode}"));
@@ -2733,15 +2768,15 @@ fn setvar_constraintsolvemode(
     let current = match name.as_str() {
         "CONSTRAINTSOLVEMODE" => i16::from(app.prefs.constraint_solve_mode),
         "CONSTRAINTINFER" => i16::from(app.prefs.constraint_infer),
-        "CONSTRAINTBARDISPLAY" => app.constraint_bar_display,
-        "CONSTRAINTBARMODE" => app.constraint_bar_mode,
+        "CONSTRAINTBARDISPLAY" => app.prefs.constraint_bar_display,
+        "CONSTRAINTBARMODE" => app.prefs.constraint_bar_mode,
         "CONSTRAINTNAMEFORMAT" => {
             i16::from(app.tabs[i].scene.parametrics.constraint_name_format)
         }
         "DYNCONSTRAINTDISPLAY" => {
             i16::from(app.tabs[i].scene.parametrics.dynamic_constraint_display)
         }
-        "CCONSTRAINTFORM" => i16::from(app.constraint_form_annotational),
+        "CCONSTRAINTFORM" => i16::from(app.constraint_ui.constraint_form_annotational),
         _ => unreachable!(),
     };
     let maximum = match name.as_str() {
@@ -2763,9 +2798,9 @@ fn setvar_constraintsolvemode(
                     }
                     "CONSTRAINTINFER" => app.prefs.constraint_infer = mode != 0,
                     "CONSTRAINTBARDISPLAY" => {
-                        app.constraint_bar_display = mode
+                        app.prefs.constraint_bar_display = mode
                     }
-                    "CONSTRAINTBARMODE" => app.constraint_bar_mode = mode,
+                    "CONSTRAINTBARMODE" => app.prefs.constraint_bar_mode = mode,
                     "CONSTRAINTNAMEFORMAT" => {
                         app.tabs[i].scene.parametrics.constraint_name_format = mode as u8;
                         app.tabs[i].scene.refresh_dynamic_dimension_texts();
@@ -2779,7 +2814,7 @@ fn setvar_constraintsolvemode(
                     // The form new dimensional constraints take
                     // (0 dynamic, 1 annotational), as DCFORM sets.
                     "CCONSTRAINTFORM" => {
-                        app.constraint_form_annotational = mode != 0
+                        app.constraint_ui.constraint_form_annotational = mode != 0
                     }
                     _ => unreachable!(),
                 }
@@ -2951,7 +2986,7 @@ fn setvar_comparecoloradded(
     value: &Option<String>,
 ) -> Outcome {
     {
-        let theme = &mut app.model_space;
+        let theme = &mut app.theme.model_space;
         let slot = match name.as_str() {
             "COMPARECOLORADDED" => &mut theme.compare_added,
             "COMPARECOLORREMOVED" => &mut theme.compare_removed,
@@ -2980,7 +3015,7 @@ fn setvar_comparecoloradded(
 /// Global (not stored in the drawing): fill vs. hollow TrueType text.
 /// SETVAR re-tessellates the active tab after a change.
 fn setvar_textfill(
-    _app: &mut OpenCADStudio,
+    app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
@@ -2988,15 +3023,13 @@ fn setvar_textfill(
     match &value {
         Some(v) => parse_bool(v)
             .map(|b| {
+                app.prefs.textfill = b;
                 crate::scene::text::sdf_atlas::set_textfill(b);
                 (format!("TEXTFILL = {}", b as i32), true)
             })
             .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
         None => Ok((
-            format!(
-                "TEXTFILL = {}",
-                crate::scene::text::sdf_atlas::textfill() as i32
-            ),
+            format!("TEXTFILL = {}", app.prefs.textfill as i32),
             false,
         )),
     }
@@ -3058,12 +3091,12 @@ fn setvar_delobj(
     match value {
         Some(v) => match v.parse::<i16>().ok().filter(|value| (0..=3).contains(value)) {
             Some(value) => {
-                app.delete_objects = value;
+                app.prefs.delete_objects = value;
                 Ok((format!("DELOBJ = {value}"), true))
             }
             None => Err("SETVAR: integer from 0 to 3 required.".into()),
         },
-        None => Ok((format!("DELOBJ = {}", app.delete_objects), false)),
+        None => Ok((format!("DELOBJ = {}", app.prefs.delete_objects), false)),
     }
 }
 
@@ -3351,8 +3384,8 @@ fn setvar_frame(
 ) -> Option<Task<Message>> {
     let frame_kind = crate::scene::frame::kind_for_name(name);
         let current = frame_kind.map_or_else(
-            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document),
-            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind),
+            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document, app.prefs.image_frame),
+            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind, app.prefs.image_frame),
         );
         match &value {
             Some(value) => match value.parse::<i16>() {
@@ -3366,6 +3399,7 @@ fn setvar_frame(
                                         crate::scene::frame::mode(
                                             &app.tabs[i].scene.session.document,
                                             *kind,
+                                            app.prefs.image_frame,
                                         ) != mode
                                     })
                                     .collect()
@@ -3383,6 +3417,7 @@ fn setvar_frame(
                             crate::scene::frame::set_master_mode(
                                 &mut app.tabs[i].scene.session.document,
                                 mode,
+                                app.prefs.image_frame,
                             );
                         }
                         let changes: Vec<_> = app.tabs[i]
@@ -3405,7 +3440,12 @@ fn setvar_frame(
                             app.tabs[i].scene.bump_entities(&changes);
                         }
                         app.tabs[i].dirty = true;
-                        // IMAGEFRAME also lands in the profile.
+                        // IMAGEFRAME (and FRAME, which sets it) also lands in
+                        // the profile.
+                        if frame_kind.is_none_or(|kind| kind == crate::scene::frame::FrameKind::Image) {
+                            app.prefs.image_frame = mode;
+                            app.sync_display_options();
+                        }
                         app.save_config();
                     }
                     app.command_line
@@ -3546,9 +3586,9 @@ fn setvar_layout_switches(
     // A profile switch shown and taken as ON / OFF or 1 / 0.
     let pick_locked = name == "PICKLOCKED";
     let is_on = if pick_locked {
-        app.pick_locked
+        app.prefs.pick_locked
     } else {
-        app.layout_ui.layout_create_viewport
+        app.prefs.layout_create_viewport
     };
     let current = if is_on { "ON" } else { "OFF" };
     let parsed = value.as_deref().map(|v| {
@@ -3802,10 +3842,10 @@ fn setvar_view_grid(
         _ => format!(
             "{},{}",
             crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_x
+                app.prefs.grid_spacing_x
             ),
             crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_y
+                app.prefs.grid_spacing_y
             ),
         ),
     };
@@ -3817,7 +3857,7 @@ fn setvar_view_grid(
     };
     match (name.as_str(), value) {
         ("PERSPECTIVE", "0" | "1") => {
-            return Some(Task::done(Message::SetProjection(value == "0")));
+            return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(value == "0"))));
         }
         ("GRIDMODE", "0" | "1") => {
             if (value == "1") != app.panels_shown.show_grid {
@@ -3853,8 +3893,8 @@ fn setvar_view_grid(
                 );
                 return Some(Task::none());
             };
-            app.grid_spacing_x = x;
-            app.grid_spacing_y = y;
+            app.prefs.grid_spacing_x = x;
+            app.prefs.grid_spacing_y = y;
             app.sync_vport_display(i);
             app.persist_settings_if_changed();
         }

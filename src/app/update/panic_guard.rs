@@ -67,10 +67,10 @@ impl OpenCADStudio {
             Ok(task) => return task,
             Err(payload) => payload,
         };
-        if self.caught_panics >= CAUGHT_PANIC_LIMIT {
+        if self.lifecycle.caught_panics >= CAUGHT_PANIC_LIMIT {
             std::panic::resume_unwind(payload);
         }
-        self.caught_panics += 1;
+        self.lifecycle.caught_panics += 1;
         // A panic in the recovery must not come back here as a new one.
         let undone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.take_back_failed_command(before)

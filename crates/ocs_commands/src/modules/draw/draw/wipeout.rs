@@ -278,10 +278,6 @@ impl CadCommand for WipeoutCommand {
         self.mode == WipeoutMode::Polyline
     }
 
-    /// A typed point at "Select a closed polyline" picks what lies there.
-    fn typed_point_picks_entity(&self) -> bool {
-        self.mode == WipeoutMode::Polyline
-    }
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked_entity = Some(entity);
     }
@@ -413,6 +409,21 @@ impl CadCommand for WipeoutCommand {
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
     }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for WipeoutCommand {
+    /// A typed point at "Select a closed polyline" picks what lies there.
+    fn typed_point_picks_entity(&self) -> bool {
+        self.mode == WipeoutMode::Polyline
+    }
 }
 
 impl crate::command::DragSelection for WipeoutCommand {
@@ -476,7 +487,7 @@ fn straight_and_closed(entity: &EntityType) -> bool {
 }
 
 pub fn wipeout_frame_mode(document: &Document) -> i16 {
-    crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Wipeout)
+    crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Wipeout, crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME)
 }
 
 fn vector(value: [f64; 3]) -> Vector3 {

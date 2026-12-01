@@ -93,6 +93,11 @@ pub struct LocalWire {
     /// expand-time transform (`emit_wire`) maps each vertex to world exactly
     /// like `points`, so block-instance text lands at the right place/scale.
     pub text_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
+    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs of a
+    /// member on layer 0: like a `color_l0` wire, they take the colour of the
+    /// layer the block reference is on. Empty for members on other layers,
+    /// whose runs already carry their own layer's colour.
+    pub text_by_layer: Vec<std::ops::Range<usize>>,
     pub searchable_text: Vec<crate::display::wire_model::SearchableTextRun>,
     pub key_vertices: Vec<[f64; 3]>,
     pub snap_pts: Vec<(glam::DVec3, SnapHint)>,
@@ -832,16 +837,24 @@ impl BlockCache {
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         use crate::par::prelude::*;
+        let perf = crate::perf::enabled();
+        let t_owners = perf.then(iced::time::Instant::now);
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
+        let owners_ms = crate::perf::elapsed_ms(t_owners);
+        let t_defs = perf.then(iced::time::Instant::now);
         let mut cache = Self::new();
         cache.complex_possible = self.complex_possible;
         cache.viewport = self.viewport;
         cache.prototypes_enabled = self.prototypes_enabled;
         cache.defns = self.defns.clone();
+        let changed_upper: HashSet<String> = changed.iter().map(|name| name.to_ascii_uppercase()).collect();
         let mut touched: Vec<String> = cache
             .defns
             .keys()
-            .filter(|name| changed.iter().any(|c| c.eq_ignore_ascii_case(name)))
+            .filter(|name| {
+                changed_upper.contains(name.as_str())
+                    || changed_upper.contains(&name.to_ascii_uppercase())
+            })
             .cloned()
             .collect();
         let mut rebuilt = Vec::new();
@@ -889,31 +902,54 @@ impl BlockCache {
             })
             .collect();
         cache.defns.extend(defns);
-        // Every definition that reaches a rebuilt or removed one through its nesting.
-        let mut affected: HashSet<String> = rebuilt.into_iter().chain(removed).collect();
-        loop {
-            let more: Vec<String> = cache
-                .defns
-                .iter()
-                .filter(|(name, defn)| {
-                    !affected.contains(*name)
-                        && defn.subs.iter().any(|sub| {
-                            matches!(sub, LocalSub::Nested(nref) if affected.contains(&nref.block_name))
-                        })
-                })
-                .map(|(name, _)| name.clone())
-                .collect();
-            if more.is_empty() {
-                break;
+        let defns_ms = crate::perf::elapsed_ms(t_defs);
+        let t_parents = perf.then(iced::time::Instant::now);
+        let affected_nested: Vec<String> = {
+            // Index parent edges in one pass, then visit each affected
+            // ancestor once even in a deep or cyclic block graph.
+            let mut parents: HashMap<&str, Vec<&str>> = HashMap::default();
+            for (name, defn) in &cache.defns {
+                if defn.has_nested {
+                    for sub in &defn.subs {
+                        if let LocalSub::Nested(reference) = sub {
+                            parents
+                                .entry(reference.block_name.as_str())
+                                .or_default()
+                                .push(name.as_str());
+                        }
+                    }
+                }
             }
-            affected.extend(more);
-        }
-        let affected_nested: Vec<String> = affected
-            .into_iter()
-            .filter(|name| cache.defns.get(name).is_some_and(|defn| defn.has_nested))
-            .collect();
+            let mut queue: Vec<&str> = rebuilt.iter().chain(&removed).map(String::as_str).collect();
+            let mut affected: HashSet<&str> = queue.iter().copied().collect();
+            while let Some(name) = queue.pop() {
+                for &parent in parents.get(name).into_iter().flatten() {
+                    if affected.insert(parent) {
+                        queue.push(parent);
+                    }
+                }
+            }
+            affected
+                .into_iter()
+                .filter(|&name| cache.defns.get(name).is_some_and(|defn| defn.has_nested))
+                .map(str::to_owned)
+                .collect()
+        };
+        let parents_ms = crate::perf::elapsed_ms(t_parents);
+        let t_metrics = perf.then(iced::time::Instant::now);
         cache.compute_block_metrics(&affected_nested);
+        let metrics_ms = crate::perf::elapsed_ms(t_metrics);
+        let t_lookup = perf.then(iced::time::Instant::now);
         cache.rebuild_defns_upper();
+        if perf {
+            crate::perf_record!(
+                "[perf] blk_cache-detail owners={owners_ms:.1}ms definitions={defns_ms:.1}ms parents={parents_ms:.1}ms metrics={metrics_ms:.1}ms lookup={:.1}ms rebuilt={} removed={} nested={}",
+                crate::perf::elapsed_ms(t_lookup),
+                rebuilt.len(),
+                removed.len(),
+                affected_nested.len(),
+            );
+        }
         cache
     }
 
@@ -1016,14 +1052,23 @@ impl BlockCache {
         visited.push(block_name.to_string());
         let result = (|| {
             let mut cost = 0usize;
+            let mut nested_costs = HashMap::<&str, usize>::default();
             for sub in &defn.subs {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
                         if nested.clip_poly.is_none() && nested.attachments.is_empty() =>
                     {
-                        self.defn_inline_point_cost_recursive(&nested.block_name, visited)?
-                            .checked_mul(nested.instance_offsets.len())?
+                        let name = nested.block_name.as_str();
+                        let per_instance = match nested_costs.get(name) {
+                            Some(&cost) => cost,
+                            None => {
+                                let cost = self.defn_inline_point_cost_recursive(name, visited)?;
+                                nested_costs.insert(name, cost);
+                                cost
+                            }
+                        };
+                        per_instance.checked_mul(nested.instance_offsets.len())?
                     }
                     LocalSub::Nested(_) => return None,
                 };
@@ -1049,6 +1094,7 @@ impl BlockCache {
         };
         visited.push(block_name.to_string());
         let mut metrics = BlockMetrics::default();
+        let mut nested_metrics = HashMap::<&str, BlockMetrics>::default();
         for sub in &defn.subs {
             match sub {
                 LocalSub::Wire(wire) => {
@@ -1056,7 +1102,10 @@ impl BlockCache {
                     metrics.has_point_marker |= wire.point_marker.is_some();
                 }
                 LocalSub::Nested(nref) => {
-                    let nested = self.defn_metrics_recursive(&nref.block_name, visited);
+                    let name = nref.block_name.as_str();
+                    let nested = nested_metrics
+                        .entry(name)
+                        .or_insert_with(|| self.defn_metrics_recursive(name, visited));
                     metrics.has_point_marker |= nested.has_point_marker;
                     for offset in &nref.instance_offsets {
                         let transform = nested_instance_transform(nref, *offset);
@@ -1767,6 +1816,19 @@ fn build_nested_ref(
     }
 }
 
+/// An MLEADER whose content is text. One with block content draws that block
+/// as a nested reference instead.
+fn text_leader(entity: &EntityType) -> Option<&document::entities::MultiLeader> {
+    match entity {
+        EntityType::MultiLeader(leader)
+            if leader.content_type == document::entities::LeaderContentType::MText =>
+        {
+            Some(leader)
+        }
+        _ => None,
+    }
+}
+
 fn tessellate_sub_local(
     doc: &Document,
     sub: &EntityType,
@@ -1844,6 +1906,26 @@ fn tessellate_sub_local(
             &HashSet::default(),
             display_options,
         )
+    } else if let Some(leader) = text_leader(sub) {
+        // As at the top level: the leader's text in its text colour and its
+        // inline colours, as glyphs, not strokes in the entity colour.
+        use crate::scene::convert::multileader_tess::MultiLeaderTess;
+        leader.tessellate(
+            doc,
+            h,
+            false,
+            sub_color,
+            lw_px,
+            anno_scale,
+            viewport,
+            annotation_scale_handle,
+            None,
+            None,
+            None,
+            bg_color,
+            1.0,
+            display_options,
+        )
     } else {
         tessellate::tessellate(
             doc,
@@ -1867,7 +1949,8 @@ fn tessellate_sub_local(
     }
 
     let frame_mode =
-        crate::scene::frame::entity_kind(sub).map(|kind| crate::scene::frame::mode(doc, kind));
+        crate::scene::frame::entity_kind(sub)
+            .map(|kind| crate::scene::frame::mode(doc, kind, display_options.image_frame));
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
@@ -1996,11 +2079,15 @@ fn tessellate_sub_local(
             }
             None => (wire.color, aci, pat_len, pat),
         };
+        // The strokes of a `\C256;` run are in the member's layer colour,
+        // which on layer 0 inherits like a ByLayer colour.
+        let strokes_by_layer = geom.strokes_by_layer;
         let (wire_color_is_byblock, wire_color_l0) = match element {
             Some((color, _)) => (
                 color == AcadColor::ByBlock,
                 on_l0 && color == AcadColor::ByLayer,
             ),
+            None if strokes_by_layer => (false, on_l0),
             None => (
                 color_is_byblock && wire_on_base_color,
                 color_l0 && wire_on_base_color,
@@ -2050,6 +2137,11 @@ fn tessellate_sub_local(
             is_point: matches!(sub, EntityType::Point(_)),
             point_marker: wire.point_marker,
             text_verts: geom.text_verts,
+            text_by_layer: if on_l0 {
+                geom.text_by_layer
+            } else {
+                Vec::new()
+            },
             searchable_text: geom.searchable_text,
             key_vertices: geom.key_vertices,
             snap_pts: geom.snap_pts,
@@ -2727,11 +2819,17 @@ pub struct DisplayOptions {
     pub xref: i32,
     pub refedit: i32,
     pub field_display: bool,
+    /// OLEHIDE: which OLE objects the views leave out (see
+    /// `ole2frame::hidden`).
+    pub ole_hide: i16,
+    /// IMAGEFRAME of the user profile: the image frame a drawing without its
+    /// own image variables shows (`frame::mode`).
+    pub image_frame: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true }
+        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
     }
 }
 
@@ -3516,11 +3614,17 @@ fn expand_defn(
 /// layer-0 rule → insert-layer colour, else the cached colour; finally xref
 /// fade. Shared by the stroke, fill, and greeked-text emit paths.
 fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
+    resolve_color(lw, ctx, lw.color_is_byblock, lw.color_l0)
+}
+
+/// [`resolve_wire_color`] for a colour that is ByBlock (`byblock`) or the
+/// ByLayer of a layer-0 member (`l0`), whatever the wire's own flags say.
+fn resolve_color(lw: &LocalWire, ctx: &ExpandCtx, byblock: bool, l0: bool) -> [f32; 4] {
     let mut color = if ctx.selected {
         WireModel::SELECTED
-    } else if lw.color_is_byblock {
+    } else if byblock {
         ctx.ins_color
-    } else if lw.color_l0 {
+    } else if l0 {
         ctx.l0.color
     } else {
         lw.color
@@ -3540,7 +3644,7 @@ fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
     // ByBlock and layer-0 colours may already inherit the faded INSERT style.
     // Do not fade those a second time; an explicitly coloured child still
     // needs the current INSERT-layer fade applied here.
-    let inherited_color = lw.color_is_byblock || lw.color_l0;
+    let inherited_color = byblock || l0;
     if !ctx.selected && (lw.layer_locked || (ctx.insert_layer_locked && !inherited_color)) {
         color = fade_toward_bg(color, ctx.bg_color);
     }
@@ -4806,7 +4910,11 @@ fn emit_wire(
     // insert transform, re-split — same path as points/fills so block-instance
     // text lands at the right world place and scale. Colour resolves to the
     // batch's final colour (ByBlock / layer-0 block text follows the insert).
-    for tv in &lw.text_verts {
+    // Glyphs of a layer-0 member's `\C256;` runs take the colour layer 0
+    // inherits here, as the member's own ByLayer colour would.
+    let by_layer_color =
+        (!lw.text_by_layer.is_empty()).then(|| resolve_color(lw, ctx, false, true));
+    for (index, tv) in lw.text_verts.iter().enumerate() {
         let wx = tv.pos[0] as f64 + tv.pos_low[0] as f64;
         let wy = tv.pos[1] as f64 + tv.pos_low[1] as f64;
         let wz = tv.pos[2] as f64 + tv.pos_low[2] as f64;
@@ -4832,12 +4940,16 @@ fn emit_wire(
         // carrying an inline `\C` / `\c` override — colour differs from the
         // wire's base — keeps it, so block-nested colour-split MTEXT stays
         // multi-colour. Per-vertex analogue of PR #301's wire-level gate.
-        let rgb =
-            if [tv.color[0], tv.color[1], tv.color[2]] == [lw.color[0], lw.color[1], lw.color[2]] {
-                [final_color[0], final_color[1], final_color[2]]
-            } else {
-                [tv.color[0], tv.color[1], tv.color[2]]
-            };
+        let by_layer =
+            by_layer_color.filter(|_| lw.text_by_layer.iter().any(|run| run.contains(&index)));
+        let rgb = if let Some(color) = by_layer {
+            [color[0], color[1], color[2]]
+        } else if [tv.color[0], tv.color[1], tv.color[2]] == [lw.color[0], lw.color[1], lw.color[2]]
+        {
+            [final_color[0], final_color[1], final_color[2]]
+        } else {
+            [tv.color[0], tv.color[1], tv.color[2]]
+        };
         entry
             .text_verts
             .push(crate::scene::pipeline::text_gpu::TextVertex {

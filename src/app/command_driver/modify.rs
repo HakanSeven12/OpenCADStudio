@@ -962,13 +962,13 @@ impl OpenCADStudio {
                         self.tabs[tab].scene.update_entity(replacement.clone());
                         if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                             for old in consumed {
-                                command.on_entity_replaced(old, &[source]);
+                                command.document_feedback_mut().map(|c| c.on_entity_replaced(old, &[source]));
                             }
                             command.inject_picked_entity(replacement);
                         }
                     }
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                        command.on_pedit_applied();
+                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
                     }
                     self.tabs[tab].dirty = true;
                     self.refresh_properties();
@@ -1002,7 +1002,7 @@ impl OpenCADStudio {
                         self.tabs[tab].scene.erase_entities(&[handle]);
                         let new_handle = self.tabs[tab].scene.add_entity(replacement);
                         if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                            command.on_entity_replaced(handle, &[new_handle]);
+                            command.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &[new_handle]));
                         }
                         new_handle
                     } else {
@@ -1027,7 +1027,7 @@ impl OpenCADStudio {
                     }
                 }
                 if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                    command.on_pedit_applied();
+                    command.document_feedback_mut().map(|c| c.on_pedit_applied());
                 }
                 self.tabs[tab].dirty = true;
                 self.refresh_properties();
@@ -1055,7 +1055,7 @@ impl OpenCADStudio {
                         if let Some(entity) = updated {
                             command.inject_picked_entity(entity);
                         }
-                        command.on_pedit_applied();
+                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
                     }
                     self.tabs[tab].dirty = true;
                     self.refresh_properties();
@@ -1093,7 +1093,7 @@ impl OpenCADStudio {
                         if let Some(entity) = updated {
                             command.inject_picked_entity(entity);
                         }
-                        command.on_pedit_applied();
+                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
                     }
                     self.tabs[tab].dirty = true;
                     self.tabs[tab].scene.refresh_fill_model(handle);

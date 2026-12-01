@@ -29,7 +29,7 @@ fn pline_arc_switch_preview_and_render() {
     let mut cmd = crate::modules::draw::draw::polyline::PlineCommand::new();
     cmd.on_point(glam::DVec3::new(0.0, 0.0, 0.0));
     let _res = cmd.on_point(glam::DVec3::new(10.0, 0.0, 0.0));
-    cmd.set_live_handle(document::Handle::new(1));
+    cmd.document_feedback_mut().map(|c| c.set_live_handle(document::Handle::new(1)));
     cmd.on_text_input("A");
 
     let test_points = [

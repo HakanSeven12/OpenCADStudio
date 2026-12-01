@@ -8,6 +8,7 @@ use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PolarCustomMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
 
 /// Angle increments offered in the picker, in degrees. Matches the common
 /// drafting set and adds the fine 1° step requested in #264.
@@ -48,9 +49,9 @@ pub fn menu_entries<'a>(current: f32, custom: &'a str) -> Vec<Entry<'a>> {
     entries.push(Entry::close(crate::ui::kit::menu::entry(
         crate::ui::kit::menu::Item::new(
             t!("Tracking Settings..."),
-            Message::OpenDraftingSettings(
+            Message::Drafting(DraftingMsg::OpenDraftingSettings(
                 crate::ui::window::drafting_settings::DraftingSettingsTab::PolarTracking,
-            ),
+            )),
         ),
     )));
     entries

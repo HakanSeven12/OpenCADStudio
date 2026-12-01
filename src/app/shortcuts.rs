@@ -16,6 +16,8 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ClipboardMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -63,6 +65,8 @@ pub(super) fn default_bindings() -> BTreeMap<String, String> {
         // application mirrors), so the quad's master toggle rides the
         // nearest free seat beside it: Shift+F12.
         ("SHIFT+F12".to_string(), "QUADTOGGLE"),
+        // Right-click with a modifier, the CUI mouse buttons (#3955).
+        ("SHIFT+RIGHTCLICK".to_string(), "SNAPMENU"),
         // The next and the previous open drawing.
         ("CTRL+TAB".to_string(), "NEXTDRAWING"),
         ("CTRL+SHIFT+TAB".to_string(), "PREVDRAWING"),
@@ -120,8 +124,10 @@ pub(super) fn default_bindings() -> BTreeMap<String, String> {
 /// Bindings a platform expects of every application.
 #[cfg(target_os = "macos")]
 pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CMD+,", "OPTIONS")];
+/// Ctrl+click is the right-click of a one-button macOS mouse, so only the
+/// other platforms give Ctrl+right-click the snap menu.
 #[cfg(not(target_os = "macos"))]
-pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[];
+pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CTRL+RIGHTCLICK", "SNAPMENU")];
 
 /// Split one leading CSV field off `text`: either a quoted field (with `""`
 /// as an escaped quote) or a bare one running to the next comma. Returns the
@@ -391,6 +397,7 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
     "PASTECLIP",
     // The quad cursor menu's master toggle (docs/quad-menu.md §3.6).
     "QUADTOGGLE",
+    "SNAPMENU",
     "NEXTDRAWING",
     "PREVDRAWING",
     "NEXTLAYOUT",
@@ -538,7 +545,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.viewport_switch_keeps_command = true;
-        Task::done(Message::EnterViewport(next))
+        Task::done(Message::Space(SpaceMsg::EnterViewport(next)))
     }
 
     /// The layout tab after (`forward`) or before the current one, in tab
@@ -628,7 +635,7 @@ impl OpenCADStudio {
             "FINALIZE" => Message::CommandLine(CommandLineMsg::Finalize),
             "COMMANDSPACE" => Message::CommandLine(CommandLineMsg::Space),
             "CANCEL" => Message::CommandLine(CommandLineMsg::Escape),
-            "DELETESELECTED" => Message::DeleteSelected,
+            "DELETESELECTED" => Message::SelectionEdit(SelectionEditMsg::DeleteSelected),
             "BACKSPACE" => Message::CommandLine(CommandLineMsg::Backspace),
             "DYNTAB" => Message::CommandLine(CommandLineMsg::DynTabNext),
             "DYNTABPREV" => Message::CommandLine(CommandLineMsg::DynTabPrev),
@@ -656,6 +663,14 @@ impl OpenCADStudio {
             // status-bar field): the pure on/off flip, quad panel updates
             // included, lives in the quad router (docs/quad-menu.md §3.6).
             "QUADTOGGLE" => Message::Quad(crate::ui::popup::quad_menu::QuadMsg::Toggle),
+            // The one-shot snap override menu at the cursor (#337).
+            "SNAPMENU" => {
+                let pos = self.tabs[self.active_tab].scene.selection.borrow().input.last_move_pos;
+                if let Some(p) = pos {
+                    self.snap_ui.snap_override_popup = Some(p);
+                }
+                return Task::none();
+            }
             // Ctrl+R opens the text editor's Find and Replace.
             "NEXTVIEWPORT" if self.mtext_editor.is_some() => Message::Command("_MTED FIND".into()),
             "NEXTVIEWPORT" => return self.next_viewport(),
@@ -677,7 +692,7 @@ impl OpenCADStudio {
                 Some(name) => Message::Layout(LayoutMsg::Switch(name)),
                 None => return Task::none(),
             },
-            "SELECTALL" => Message::SelectAllShortcut,
+            "SELECTALL" => Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut),
             "PASTECLIP" => Message::Clipboard(ClipboardMsg::PasteShortcut),
 
             // The multiline text editor keeps its own history.
@@ -1160,9 +1175,9 @@ mod tests {
         cfg.shortcuts.known_defaults.clear();
         app.apply_config(cfg);
 
-        let dyn_before = app.dyn_input;
+        let dyn_before = app.prefs.dyn_input;
         let _ = app.run_shortcut("F12");
-        assert_eq!(app.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
+        assert_eq!(app.prefs.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
         assert!(!app.prefs.quad, "bare F12 must not touch the quad");
 
         let _ = app.run_shortcut("SHIFT+F12");

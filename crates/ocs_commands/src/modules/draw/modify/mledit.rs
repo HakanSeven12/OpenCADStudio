@@ -481,10 +481,6 @@ impl CadCommand for MlineEditCommand {
         matches!(self.mode, Mode::PickFirst(_) | Mode::PickSecond { .. })
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if !matches!(self.mode, Mode::Choose) {
             return None;
@@ -558,6 +554,20 @@ impl CadCommand for MlineEditCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for MlineEditCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick()
     }
 }
 

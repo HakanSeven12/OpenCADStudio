@@ -575,7 +575,7 @@ fn dynamic_tool_redefinition_is_refused_without_mutation() {
     let mut app = fresh();
     let name = fixture_dynamic_block(&mut app);
     assert!(app.add_block_to_tool_palette(&name));
-    app.block_dialogs.block_redefine_mode = 2;
+    app.prefs.block_redefine_mode = 2;
     let i = app.active_tab;
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();

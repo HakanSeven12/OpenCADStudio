@@ -300,6 +300,7 @@ pub fn view_window<'a>(
     command_text_color_input: &'a str,
     lineweight_display_scale: i32,
     lineweight_display: bool,
+    line_smoothing: bool,
     model_space: &'a crate::ui::prefs::ModelSpaceThemeConfig,
     model_bg_input: &'a str,
     paper_bg_input: &'a str,
@@ -1002,6 +1003,17 @@ pub fn view_window<'a>(
                     .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay))
                     .size(15),
                 text(crate::t!("Show Lineweight")).size(12),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        )
+        .push(Space::new().height(10))
+        .push(
+            row![
+                iced::widget::checkbox(line_smoothing)
+                    .on_toggle(|on| Message::Options(OptionsMsg::LineSmoothingChanged(on)))
+                    .size(15),
+                text(crate::t!("Smooth lines")).size(12),
             ]
             .spacing(8)
             .align_y(iced::Center),
@@ -2535,6 +2547,8 @@ pub enum OptionsMsg {
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.
     LineweightDisplayScaleChanged(i32),
+    /// Set LINESMOOTHING from Options.
+    LineSmoothingChanged(bool),
     /// Edit the optional crosshair RGB value; blank restores automatic contrast.
     CrosshairColorChanged(String),
     CommandTextColorChanged(String),

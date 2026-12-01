@@ -1079,7 +1079,7 @@ impl OpenCADStudio {
             .min_by(|a, b| a.0.total_cmp(&b.0));
         drop(camera);
         if let Some((_, handle, name)) = hit {
-            if self.shift_down && self.tabs[i].selected_authoring == Some(handle) {
+            if self.keys.shift_down && self.tabs[i].selected_authoring == Some(handle) {
                 self.tabs[i].selected_authoring = None;
             } else {
                 self.tabs[i].selected_authoring = Some(handle);

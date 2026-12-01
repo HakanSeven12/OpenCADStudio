@@ -450,6 +450,10 @@ impl CadCommand for ObjectPointCommand {
         matches!(self.step, Step::Object) && self.kind == Kind::Automatic
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.picked_set = entities.into_iter().map(|e| (e.handle, e.entity)).collect();
     }

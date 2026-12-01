@@ -238,20 +238,6 @@ impl CadCommand for UcsPickCommand {
         true
     }
 
-    fn entity_pick_includes_fills(&self) -> bool {
-        self.face
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        self.face
-    }
-
-    /// A face pick outlines the face under the cursor instead of the whole
-    /// solid (`refresh_ducs_face_highlight`).
-    fn entity_pick_highlights_hover(&self) -> bool {
-        !self.face
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -285,6 +271,28 @@ impl CadCommand for UcsPickCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for UcsPickCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        self.face
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        self.face
+    }
+    /// A face pick outlines the face under the cursor instead of the whole
+    /// solid (`refresh_ducs_face_highlight`).
+    fn entity_pick_highlights_hover(&self) -> bool {
+        !self.face
     }
 }
 
@@ -2195,10 +2203,11 @@ pub trait CadCommand: Send {
     fn table_cell(&self) -> Option<(Handle, usize, usize)> {
         None
     }
-    /// Preserve source appearance for commands that extract existing entities.
-    fn preserve_commit_style(&self) -> bool {
-        false
+    /// Whether what a command commits keeps its own style or layer instead of the current ones.
+    fn commit_preferences(&self) -> Option<&dyn CommitPreferences> {
+        None
     }
+
     /// NCOPY: the bind setting and the names of the symbol tables copied with nested objects.
     fn nested_copy(&self) -> Option<&dyn NestedCopy> {
         None
@@ -2213,11 +2222,6 @@ pub trait CadCommand: Send {
     /// window (its answer comes back as the typed name).
     fn surface_list(&self) -> Option<(Vec<String>, usize)> {
         None
-    }
-    /// Keep the layer already carried by entities committed by this command
-    /// instead of replacing it with the current drawing layer.
-    fn preserve_commit_layer(&self) -> bool {
-        false
     }
     /// Short name shown in the command line prompt, e.g. `"LINE"`.
     #[allow(dead_code)]
@@ -2277,14 +2281,8 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Constrain the cursor to a construction axis for this step.
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        None
-    }
-
-    /// Override the model-space plane onto which viewport cursor rays are
-    /// projected for this command step.
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+    /// An axis or plane a command holds the cursor to.
+    fn cursor_constraint(&self) -> Option<&dyn CursorConstraint> {
         None
     }
 
@@ -2299,13 +2297,15 @@ pub trait CadCommand: Send {
     /// Called when the user left-clicks in the viewport (point pick).
     fn on_point(&mut self, pt: DVec3) -> CmdResult;
 
-    /// Opt in only while a point input selects an existing point feature.
-    fn wants_point_pick_context(&self) -> bool {
-        false
+    /// Commands that place against the scene: whether they want the point-pick context and receive it.
+    fn scene_placement(&self) -> Option<&dyn ScenePlacement> {
+        None
     }
 
-    /// Refreshed for each point input so zoom and viewport changes are reflected.
-    fn set_point_pick_context(&mut self, _context: Option<PointPickContext>) {}
+    /// [`Self::scene_placement`], for the steps that change the command.
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn ScenePlacement> {
+        None
+    }
 
     /// Placing a block: the scene the placement measures against and the insertion anchor Ctrl cycles.
     fn insert_placement_mut(&mut self) -> Option<&mut dyn InsertPlacement> {
@@ -2353,49 +2353,19 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Accept typed coordinates while object picking.
-    fn entity_pick_accepts_points(&self) -> bool {
-        false
+    /// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
+    fn entity_pick_options(&self) -> Option<&dyn EntityPickOptions> {
+        None
     }
 
-    /// Take a typed coordinate at an object prompt as a pick at that point,
-    /// as a click there would; a step that reads points itself keeps them.
-    fn typed_point_picks_entity(&self) -> bool {
-        !self.entity_pick_accepts_points()
-    }
-
-    /// Take `L` / `LAST` at an object prompt as a pick of the most recently
-    /// created object.
-    fn entity_pick_accepts_last(&self) -> bool {
-        false
+    /// [`Self::entity_pick_options`], for the steps that change the command.
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn EntityPickOptions> {
+        None
     }
 
     /// Dimensional constraints: a point or a parallel line picked for the constraint.
     fn constraint_pick_mut(&mut self) -> Option<&mut dyn ConstraintPick> {
         None
-    }
-
-    /// Include filled hatch / DXF SOLID regions in the entity hit-test.
-    ///
-    /// Most entity-pick commands operate on curve geometry and intentionally
-    /// keep the cheaper wire-only path. Commands that accept fill entities
-    /// override this so clicking inside a fill resolves its entity handle.
-    fn entity_pick_includes_fills(&self) -> bool {
-        false
-    }
-
-    /// Supply the mesh surface hit instead of the working-plane projection.
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        false
-    }
-
-    /// Supply the picked surface or profile direction when available.
-    fn set_entity_pick_direction(&mut self, _direction: Option<DVec3>) {}
-
-    /// Render the entity under the cursor through the normal rollover
-    /// highlight while this command is waiting for an entity pick.
-    fn entity_pick_highlights_hover(&self) -> bool {
-        false
     }
 
     /// A solid edit's solid and the face picks made so far: the picked
@@ -2429,8 +2399,13 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Return modal dialog definition if this command requires a GUI dialog.
-    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+    /// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.
+    fn dialog_command(&self) -> Option<&dyn DialogCommand> {
+        None
+    }
+
+    /// [`Self::dialog_command`], for the steps that change the command.
+    fn dialog_command_mut(&mut self) -> Option<&mut dyn DialogCommand> {
         None
     }
 
@@ -2444,32 +2419,16 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Called when a modal dialog is submitted or cancelled.
-    fn on_dialog_response(
-        &mut self,
-        _response: ocs_plugin_api::dialog::DialogResponse,
-    ) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    /// Called when an interactive control event occurs inside an open modal dialog.
-    fn on_dialog_action(
-        &mut self,
-        _event: ocs_plugin_api::dialog::DialogEvent,
-    ) -> ocs_plugin_api::dialog::DialogActionResponse {
-        ocs_plugin_api::dialog::DialogActionResponse::None
-    }
-
     /// Called when the user clicks and `needs_entity_pick()` is true.
     /// `handle` is the nearest wire's entity handle (Handle::NULL if nothing found).
     fn on_entity_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
         CmdResult::Cancel
     }
 
-    /// Host callback after `|v0| CmdResult::Edit(DocumentEdit::CommitLiveEntity(v0))`: records the handle the
-    /// new live entity was assigned so later `UpdateLiveEntity` results can
-    /// target it.
-    fn set_live_handle(&mut self, _handle: Handle) {}
+    /// What the host tells a running command about its results once they are in the drawing: replaced and committed handles, a PEDIT applied, an undone step, a live entity's handle.
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn DocumentFeedback> {
+        None
+    }
 
     /// Picking a domain object by a point near it rather than by its wires (MEASUREGEOM's object mode).
     fn object_point_pick(&self) -> Option<&dyn ObjectPointPick> {
@@ -2481,34 +2440,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
-    fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
-        vec![]
-    }
-
-    /// Called after `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))` is applied to the document.
-    /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
-    /// Commands that stay active across replaces should update their internal snapshots here.
-    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {}
-
-    /// Called after `|v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0))` / `CommitEntities` added
-    /// entities while the command stays active, with the entities as stored
-    /// (fresh handles). Commands that pick from a snapshot add them here so
-    /// their own results can be hovered and picked next. (#673)
-    fn on_entities_committed(&mut self, _entities: &[document::EntityType]) {}
-
-    /// Batch counterpart of `on_entity_replaced` for `ReplaceManyContinue`.
-    /// The default forwards each pair; commands with derived caches override
-    /// it to rebuild once per batch.
-    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<Handle>)]) {
-        for (old, new_handles) in replacements {
-            self.on_entity_replaced(*old, new_handles);
-        }
-    }
-
-    /// Called after a PEDIT operation changed its target.
-    fn on_pedit_applied(&mut self) {}
-
     /// Selection boxes and windows a command draws itself: drag boxes, empty clicks and point-picked windows (TRIM, EXTEND, STRETCH).
     fn drag_selection(&self) -> Option<&dyn DragSelection> {
         None
@@ -2519,31 +2450,29 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Called on every mouse-move when `needs_entity_pick()` is true.
-    /// Return preview wires showing the operation result under the cursor.
-    /// Default: empty (no preview).
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
+    /// What a command does with the object under the cursor while it waits: previews from it and the hovered object handed in.
+    fn hover_entity(&self) -> Option<&dyn HoverEntity> {
+        None
     }
 
-    /// Request a source snapshot only when the hovered entity changes.
-    /// Commands can cache geometry across mouse moves without holding a scene.
-    fn wants_hover_entity(&self, _handle: Handle) -> bool {
-        false
+    /// [`Self::hover_entity`], for the steps that change the command.
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn HoverEntity> {
+        None
     }
-
-    fn inject_hover_entity(&mut self, _handle: Handle, _entity: EntityType) {}
 
     /// The step a QuickCalc pick is on (1-based), for the pallet's banner.
     fn quick_calc_step(&self) -> Option<u8> {
         None
     }
 
-    /// Preview wires that must survive generic command-preview refreshes such
-    /// as snap-dwell ticks. Transient hover candidates remain supplied by
-    /// `on_hover_entity` on viewport moves.
-    fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        vec![]
+    /// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.
+    fn preview_extras(&self) -> Option<&dyn PreviewExtras> {
+        None
+    }
+
+    /// [`Self::preview_extras`], for the steps that change the command.
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn PreviewExtras> {
+        None
     }
 
     /// Every change the command makes while it runs is one undo step: the
@@ -2583,14 +2512,14 @@ pub trait CadCommand: Send {
         self.on_mouse_move(pt).into_iter().collect()
     }
 
-    /// Called on every mouse-move with optional live tangent snap target under the cursor.
-    /// Default: forwards to `on_preview_wires(pt)`.
-    fn on_preview_wires_with_tangent(
-        &mut self,
-        pt: DVec3,
-        _tangent: Option<TangentObject>,
-    ) -> Vec<WireModel> {
-        self.on_preview_wires(pt)
+    /// Tangent and deferred-tangent input: a pick on a curve the point is tangent to, and the previews it drives.
+    fn tangent_input(&self) -> Option<&dyn TangentInput> {
+        None
+    }
+
+    /// [`Self::tangent_input`], for the steps that change the command.
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn TangentInput> {
+        None
     }
 
     /// Live preview with a deferred TAN/PER pick. Defaults to the tangent
@@ -2602,30 +2531,11 @@ pub trait CadCommand: Send {
         deferred: Option<DeferredPick>,
     ) -> Vec<WireModel> {
         if matches!(deferred, Some(d) if d.mode == crate::snap::DeferredMode::Tangent) {
-            self.on_preview_wires_with_tangent(pt, tangent)
-        } else {
-            self.on_preview_wires(pt)
+            if let Some(command) = self.tangent_input_mut() {
+                return command.on_preview_wires_with_tangent(pt, tangent);
+            }
         }
-    }
-
-    /// Entities the host draws as the live preview, tessellated like the
-    /// drawing's own (arcs, text, linetypes and all). Commands whose preview
-    /// changes an entity's shape return edited copies of it here.
-    fn preview_entities(&mut self, _document: &document::Document, _pt: DVec3) -> Vec<EntityType> {
-        Vec::new()
-    }
-
-    /// True when `on_preview_wires` already supplies the transformed geometry
-    /// for `preview_entities`, so the host can skip re-tessellating them.
-    fn preview_wires_replace_entities(&self) -> bool {
-        false
-    }
-
-    /// Source entities replaced by the current live preview. The host removes
-    /// these from the resident render until the command commits or cancels.
-    /// Commands such as COPY keep their sources visible and use the default.
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        &[]
+        self.on_preview_wires(pt)
     }
 
     /// What kind of input the current step expects from the command line.
@@ -2722,7 +2632,17 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        false
+    }
     fn inject_selection_entities(&mut self, _entities: Vec<SelectionEntity>) {}
+
+    /// The host can gather repeated viewport picks and deliver the ordered set
+    /// when the command needs it. Single-pick and custom stages still receive
+    /// each completed selection.
+    fn can_defer_viewport_selection(&self) -> bool {
+        false
+    }
 
     fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
         None
@@ -2759,11 +2679,6 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Returns `true` when the command wants object picks via Tangent snap.
-    fn needs_tangent_pick(&self) -> bool {
-        false
-    }
-
     /// XATTACH: the reference it attaches and its placement preview.
     fn xref_attach(&self) -> Option<&dyn XrefAttach> {
         None
@@ -2795,27 +2710,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Called instead of `on_point` when the command needs a tangent pick
-    /// and the snap system found a tangent object.
-    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
-        let _ = obj;
-        self.on_point(hit)
-    }
-
-    /// Commit a picked point that may carry a running Tangent-snap reference
-    /// (the object under the cursor when Tangent won). The default ignores the
-    /// tangent, so only commands that opt in see it — LINE uses it to resolve a
-    /// deferred tangent-to-tangent line between two circles, which needs both
-    /// objects and so can't be computed at a single pick. Returning `None`
-    /// means "not handled — fall back to `on_point`". (#274)
-    fn on_point_with_tangent(
-        &mut self,
-        _pt: DVec3,
-        _tangent: Option<TangentObject>,
-    ) -> Option<CmdResult> {
-        None
-    }
-
     /// Commit a picked point that may carry a deferred TAN/PER snap. The
     /// default forwards Tangent mode to `on_point_with_tangent`, so commands
     /// that only understand tangent picks keep working unchanged.
@@ -2827,9 +2721,9 @@ pub trait CadCommand: Send {
     ) -> Option<CmdResult> {
         if let Some(d) = deferred {
             if d.mode == crate::snap::DeferredMode::Tangent {
-                return self.on_point_with_tangent(pt, tangent.or_else(|| {
+                return self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, tangent.or_else(|| {
                     crate::snap::deferred::tangent_object_from_curve(&d.curve, d.at)
-                }));
+                })));
             }
         }
         None
@@ -2846,13 +2740,6 @@ pub trait CadCommand: Send {
         _dist: Option<f64>,
     ) -> Option<CmdResult> {
         None
-    }
-
-    /// Whether a Tangent snap lands on straight lines too: the command takes
-    /// the touched object of a pick (`on_point_with_tangent`), not only a
-    /// tangent point from the last one.
-    fn tangent_to_lines(&self) -> bool {
-        false
     }
 
     /// The command's current anchor (rubber-band origin) after a commit, so the
@@ -2886,17 +2773,258 @@ pub trait CadCommand: Send {
     /// it (a lot line's in its site). Default: no-op.
     fn inject_picked_from(&mut self, _document: &document::Document) {}
 
-    /// The host undid one document step on the command's behalf
-    /// (`CmdResult::UndoDocument`) and the command stays active. Commands
-    /// that cache document entities (FILLET, CHAMFER) refresh them here so
-    /// the next pick sees the restored geometry. Default: no-op.
-    fn on_document_undone(&mut self, _document: &document::Document) {}
-
     /// Dynamic input: what the boxes beside the cursor ask for and show at this step.
     fn dynamic_input(&self) -> Option<&dyn DynamicInput> {
         None
     }
 
+}
+
+/// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.
+/// A command without it answers `None` from [`CadCommand::preview_extras`].
+pub trait PreviewExtras {
+    /// Preview wires that must survive generic command-preview refreshes such
+    /// as snap-dwell ticks. Transient hover candidates remain supplied by
+    /// `on_hover_entity` on viewport moves.
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        vec![]
+    }
+    /// Entities the host draws as the live preview, tessellated like the
+    /// drawing's own (arcs, text, linetypes and all). Commands whose preview
+    /// changes an entity's shape return edited copies of it here.
+    fn preview_entities(&mut self, _document: &document::Document, _pt: DVec3) -> Vec<EntityType> {
+        Vec::new()
+    }
+    /// True when `on_preview_wires` already supplies the transformed geometry
+    /// for `preview_entities`, so the host can skip re-tessellating them.
+    fn preview_wires_replace_entities(&self) -> bool {
+        false
+    }
+    /// Source entities replaced by the current live preview. The host removes
+    /// these from the resident render until the command commits or cancels.
+    /// Commands such as COPY keep their sources visible and use the default.
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        &[]
+    }
+}
+
+/// An axis or plane a command holds the cursor to.
+/// A command without it answers `None` from [`CadCommand::cursor_constraint`].
+pub trait CursorConstraint {
+    /// Constrain the cursor to a construction axis for this step.
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        None
+    }
+    /// Override the model-space plane onto which viewport cursor rays are
+    /// projected for this command step.
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        None
+    }
+}
+
+/// Commands that place against the scene: whether they want the point-pick context and receive it.
+/// A command without it answers `None` from [`CadCommand::scene_placement`].
+pub trait ScenePlacement {
+    /// Opt in only while a point input selects an existing point feature.
+    fn wants_point_pick_context(&self) -> bool {
+        false
+    }
+    /// Refreshed for each point input so zoom and viewport changes are reflected.
+    fn set_point_pick_context(&mut self, _context: Option<PointPickContext>) {}
+}
+
+/// What the host tells a running command about its results once they are in the drawing: replaced and committed handles, a PEDIT applied, an undone step, a live entity's handle.
+/// A command without it answers `None` from [`CadCommand::document_feedback`].
+pub trait DocumentFeedback {
+    /// Host callback after `|v0| CmdResult::Edit(DocumentEdit::CommitLiveEntity(v0))`: records the handle the
+    /// new live entity was assigned so later `UpdateLiveEntity` results can
+    /// target it.
+    fn set_live_handle(&mut self, _handle: Handle) {}
+    /// Called after `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))` is applied to the document.
+    /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
+    /// Commands that stay active across replaces should update their internal snapshots here.
+    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {}
+    /// Called after `|v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0))` / `CommitEntities` added
+    /// entities while the command stays active, with the entities as stored
+    /// (fresh handles). Commands that pick from a snapshot add them here so
+    /// their own results can be hovered and picked next. (#673)
+    fn on_entities_committed(&mut self, _entities: &[document::EntityType]) {}
+    /// Batch counterpart of `on_entity_replaced` for `ReplaceManyContinue`.
+    /// The default forwards each pair; commands with derived caches override
+    /// it to rebuild once per batch.
+    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<Handle>)]) {
+        for (old, new_handles) in replacements {
+            self.on_entity_replaced(*old, new_handles);
+        }
+    }
+    /// Called after a PEDIT operation changed its target.
+    fn on_pedit_applied(&mut self) {}
+    /// The host undid one document step on the command's behalf
+    /// (`CmdResult::UndoDocument`) and the command stays active. Commands
+    /// that cache document entities (FILLET, CHAMFER) refresh them here so
+    /// the next pick sees the restored geometry. Default: no-op.
+    fn on_document_undone(&mut self, _document: &document::Document) {}
+}
+
+/// Tangent and deferred-tangent input: a pick on a curve the point is tangent to, and the previews it drives.
+/// A command without it answers `None` from [`CadCommand::tangent_input`].
+/// A tangent pick handed to any command: its [`TangentInput`] takes it, a
+/// command without one takes the point.
+pub fn tangent_point(command: &mut dyn CadCommand, object: TangentObject, hit: DVec3) -> CmdResult {
+    match command.tangent_input_mut() {
+        Some(tangent) => tangent.on_tangent_point(object, hit),
+        None => command.on_point(hit),
+    }
+}
+
+/// A command's preview with a tangent under the cursor: its
+/// [`TangentInput`]'s, or its plain preview.
+pub fn preview_with_tangent(
+    command: &mut dyn CadCommand,
+    pt: DVec3,
+    tangent: Option<TangentObject>,
+) -> Vec<WireModel> {
+    match command.tangent_input_mut() {
+        Some(input) => input.on_preview_wires_with_tangent(pt, tangent),
+        None => command.on_preview_wires(pt),
+    }
+}
+
+pub trait TangentInput: CadCommand {
+    /// Called on every mouse-move with optional live tangent snap target under the cursor.
+    /// Default: forwards to `on_preview_wires(pt)`.
+    fn on_preview_wires_with_tangent(
+        &mut self,
+        pt: DVec3,
+        _tangent: Option<TangentObject>,
+    ) -> Vec<WireModel> {
+        self.on_preview_wires(pt)
+    }
+    /// Returns `true` when the command wants object picks via Tangent snap.
+    fn needs_tangent_pick(&self) -> bool {
+        false
+    }
+    /// Called instead of `on_point` when the command needs a tangent pick
+    /// and the snap system found a tangent object.
+    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
+        let _ = obj;
+        self.on_point(hit)
+    }
+    /// Commit a picked point that may carry a running Tangent-snap reference
+    /// (the object under the cursor when Tangent won). The default ignores the
+    /// tangent, so only commands that opt in see it — LINE uses it to resolve a
+    /// deferred tangent-to-tangent line between two circles, which needs both
+    /// objects and so can't be computed at a single pick. Returning `None`
+    /// means "not handled — fall back to `on_point`". (#274)
+    fn on_point_with_tangent(
+        &mut self,
+        _pt: DVec3,
+        _tangent: Option<TangentObject>,
+    ) -> Option<CmdResult> {
+        None
+    }
+    /// Whether a Tangent snap lands on straight lines too: the command takes
+    /// the touched object of a pick (`on_point_with_tangent`), not only a
+    /// tangent point from the last one.
+    fn tangent_to_lines(&self) -> bool {
+        false
+    }
+}
+
+/// Whether what a command commits keeps its own style or layer instead of the current ones.
+/// A command without it answers `None` from [`CadCommand::commit_preferences`].
+pub trait CommitPreferences {
+    /// Preserve source appearance for commands that extract existing entities.
+    fn preserve_commit_style(&self) -> bool {
+        false
+    }
+    /// Keep the layer already carried by entities committed by this command
+    /// instead of replacing it with the current drawing layer.
+    fn preserve_commit_layer(&self) -> bool {
+        false
+    }
+}
+
+/// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.
+/// A command without it answers `None` from [`CadCommand::dialog_command`].
+pub trait DialogCommand {
+    /// Return modal dialog definition if this command requires a GUI dialog.
+    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+        None
+    }
+    /// Called when a modal dialog is submitted or cancelled.
+    fn on_dialog_response(
+        &mut self,
+        _response: ocs_plugin_api::dialog::DialogResponse,
+    ) -> CmdResult {
+        CmdResult::Cancel
+    }
+    /// Called when an interactive control event occurs inside an open modal dialog.
+    fn on_dialog_action(
+        &mut self,
+        _event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> ocs_plugin_api::dialog::DialogActionResponse {
+        ocs_plugin_api::dialog::DialogActionResponse::None
+    }
+}
+
+/// What a command does with the object under the cursor while it waits: previews from it and the hovered object handed in.
+/// A command without it answers `None` from [`CadCommand::hover_entity`].
+pub trait HoverEntity {
+    /// Called on every mouse-move when `needs_entity_pick()` is true.
+    /// Return preview wires showing the operation result under the cursor.
+    /// Default: empty (no preview).
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+    /// Request a source snapshot only when the hovered entity changes.
+    /// Commands can cache geometry across mouse moves without holding a scene.
+    fn wants_hover_entity(&self, _handle: Handle) -> bool {
+        false
+    }
+    fn inject_hover_entity(&mut self, _handle: Handle, _entity: EntityType) {}
+}
+
+/// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
+/// A command without it answers `None` from [`CadCommand::entity_pick_options`].
+pub trait EntityPickOptions {
+    /// Accept typed coordinates while object picking.
+    fn entity_pick_accepts_points(&self) -> bool {
+        false
+    }
+    /// Take a typed coordinate at an object prompt as a pick at that point,
+    /// as a click there would; a step that reads points itself keeps them.
+    fn typed_point_picks_entity(&self) -> bool {
+        !self.entity_pick_accepts_points()
+    }
+    /// Take `L` / `LAST` at an object prompt as a pick of the most recently
+    /// created object.
+    fn entity_pick_accepts_last(&self) -> bool {
+        false
+    }
+    /// Include filled hatch / DXF SOLID regions in the entity hit-test.
+    ///
+    /// Most entity-pick commands operate on curve geometry and intentionally
+    /// keep the cheaper wire-only path. Commands that accept fill entities
+    /// override this so clicking inside a fill resolves its entity handle.
+    fn entity_pick_includes_fills(&self) -> bool {
+        false
+    }
+    /// Supply the mesh surface hit instead of the working-plane projection.
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        false
+    }
+    /// Supply the picked surface or profile direction when available.
+    fn set_entity_pick_direction(&mut self, _direction: Option<DVec3>) {}
+    /// Render the entity under the cursor through the normal rollover
+    /// highlight while this command is waiting for an entity pick.
+    fn entity_pick_highlights_hover(&self) -> bool {
+        false
+    }
+    /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
+    fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
+        vec![]
+    }
 }
 
 /// The settings panel SKETCH and MLINE show while they run.
@@ -3307,6 +3435,11 @@ pub trait Presspull {
 /// STRETCH: points and objects taken out of the stretch, and the snap wires of the original geometry.
 /// A command without it answers `None` from [`CadCommand::stretch_edit`].
 pub trait StretchEdit {
+    /// Geometry epoch and edited space for the accumulated crossing windows.
+    fn stretch_window_source(&self) -> Option<(u64, u64)> {
+        None
+    }
+
     /// Remove one selected vertex in STRETCH's crossing-window collection stage.
     /// Other commands keep the normal Shift+grip behavior.
     fn remove_stretch_point(&mut self, _handle: Handle, _world: DVec3) -> bool {
@@ -3376,6 +3509,18 @@ pub trait PluginCommand {
 /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
 /// A command without it answers `None` from [`CadCommand::hatch_panel`].
 pub trait HatchPanel {
+    fn hatch_boundary_plane(&self, _input: &StepInput) -> Option<WorkingPlane> {
+        None
+    }
+    fn hatch_boundary_source_missing(&self, _handle: Handle) -> bool {
+        false
+    }
+    fn add_hatch_boundary_sources(
+        &mut self,
+        _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        _screen: bool,
+    ) {}
+
     fn hatch_preview_models(&self) -> Option<Vec<crate::scene::model::hatch_model::HatchModel>> {
         None
     }

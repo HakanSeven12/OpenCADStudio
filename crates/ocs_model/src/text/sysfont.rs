@@ -102,7 +102,6 @@ fn invalidate_fontdb_snapshot(sys: &SysFonts) {
 
 /// Returns a lazily cloned `Arc<fontdb::Database>` snapshot containing system,
 /// drawing, and runtime-registered fonts for consumers like `usvg`.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn fontdb_snapshot() -> std::sync::Arc<fontdb::Database> {
     let sys = fonts();
     if let Some(existing) = sys

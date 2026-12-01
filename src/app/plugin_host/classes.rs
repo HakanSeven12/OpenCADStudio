@@ -19,7 +19,7 @@ impl<'a> HostSession<'a> {
         plugin_id: &str,
         class: &ocs_plugin_api::host::PluginClassDeclaration,
     ) -> Result<(), String> {
-        let known = crate::plugin::grip_points::visibility(&self.app.disabled_plugins)(plugin_id);
+        let known = crate::plugin::grip_points::visibility(&self.app.plugin_ui.disabled_plugins)(plugin_id);
         if !known {
             return Err(format!(
                 "plugin {plugin_id:?} is not a loaded, alive plugin; classes must be declared \
@@ -86,7 +86,7 @@ impl<'a> HostSession<'a> {
         plugin_id: &str,
         instance: &ocs_plugin_api::host::PluginClassInstance,
     ) -> Result<Vec<Handle>, String> {
-        let known = crate::plugin::grip_points::visibility(&self.app.disabled_plugins)(plugin_id);
+        let known = crate::plugin::grip_points::visibility(&self.app.plugin_ui.disabled_plugins)(plugin_id);
         if !known {
             return Err(format!(
                 "plugin {plugin_id:?} is not a loaded, alive plugin; instances must be staged \

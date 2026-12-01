@@ -3,6 +3,7 @@ use crate::scene::model::object::{BlockParameterKey, PropValue};
 use crate::scene::{block_actions as actions, block_lookup as lookup};
 use crate::ui::window::block_lookup::Action as A;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::BlockWindowsMsg;
 
 fn choice(app: &OpenCADStudio) -> (BlockParameterKey, usize) {
     app.tabs[app.active_tab]
@@ -28,10 +29,10 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
     let literal = " =sqrt(9) + 1 ";
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 0, literal.into())));
-    let _ = app.update(Message::BlockLookup(A::Audit));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, literal.into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Audit)));
     assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_none());
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(app.block_dialogs.block_lookup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let authored = app.tabs[i].scene.session.document.clone();
@@ -61,10 +62,10 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
         );
     }
     let _ = app.dispatch_command("BLOOKUPTABLE");
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "Distance1+1".into())));
-    let _ = app.update(Message::BlockLookup(A::Audit));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, "Distance1+1".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Audit)));
     assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_some());
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(app.block_dialogs.block_lookup.is_some());
     assert!(app.tabs[i].scene.session.document == authored);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
@@ -78,22 +79,22 @@ fn block_lookup_dialog_names_an_empty_cell_without_blaming_control_characters() 
     let (mut app, _, _) = lookup_editor_fixture();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, String::new())));
-    let _ = app.update(Message::BlockLookup(A::Audit));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, String::new()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Audit)));
     assert_eq!(
         app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Each cell must be a finite number.",
         "an empty cell is reported as the cell it is"
     );
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "   ".into())));
-    let _ = app.update(Message::BlockLookup(A::Audit));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "   ".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Audit)));
     assert_eq!(
         app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Each cell must be a finite number.",
         "spaces are an empty cell too"
     );
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small\u{1}".into())));
-    let _ = app.update(Message::BlockLookup(A::Audit));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Small\u{1}".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Audit)));
     assert_eq!(
         app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Complete each cell without control characters.",
@@ -112,15 +113,15 @@ fn an_invalid_lookup_table_offers_to_discard_and_close() {
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, String::new())));
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, String::new()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     let state = app
         .block_dialogs.block_lookup
         .as_ref()
         .expect("an invalid table is not applied");
     assert!(state.error.is_some(), "the refusal still says why");
     assert!(state.confirm_close, "and offers a way out");
-    let _ = app.update(Message::BlockLookup(A::KeepEditing));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::KeepEditing)));
     let state = app
         .block_dialogs.block_lookup
         .as_ref()
@@ -131,14 +132,14 @@ fn an_invalid_lookup_table_offers_to_discard_and_close() {
         "the diagnosis stays where it was read"
     );
     assert_eq!(state.drafts[0].edited.expressions[1], "");
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(
         app.block_dialogs.block_lookup
             .as_ref()
             .expect("the refusal offers the way out again")
             .confirm_close
     );
-    let _ = app.update(Message::BlockLookup(A::DiscardClose));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::DiscardClose)));
     assert!(app.block_dialogs.block_lookup.is_none());
     assert!(app.active_modal.is_none(), "the dialog actually leaves");
     assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
@@ -172,12 +173,12 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
             .unwrap();
         let _ = app.dispatch_command("BLOOKUPTABLE");
         edit_lookup(&mut app);
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "[2,6)".into())));
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Range".into())));
-        let _ = app.update(Message::BlockLookup(A::AddRow));
-        let _ = app.update(Message::BlockLookup(A::Cell(1, 0, "=pow(2,3)".into())));
-        let _ = app.update(Message::BlockLookup(A::Cell(1, 1, "Formula".into())));
-        let _ = app.update(Message::BlockLookup(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, "[2,6)".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Range".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(1, 0, "=pow(2,3)".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(1, 1, "Formula".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
         assert!(app.block_dialogs.block_lookup.is_none());
         if testing {
             let _ = app.open_block_test(source);
@@ -251,10 +252,10 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
         .iter()
         .position(|p| p.label == "Distance2")
         .unwrap();
-    let _ = app.update(Message::BlockLookup(A::Property(second)));
-    let _ = app.update(Message::BlockLookup(A::AddProperty));
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Distance1 * 2".into())));
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Property(second))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::AddProperty)));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Distance1 * 2".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(app.block_dialogs.block_lookup.is_none());
     app.tabs[i].selected_authoring = Some(input);
     app.refresh_properties();

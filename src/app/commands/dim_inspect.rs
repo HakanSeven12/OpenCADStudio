@@ -142,7 +142,7 @@ impl OpenCADStudio {
                 state.rate = rate;
             }
         }
-        self.dim_inspect_dialog = Some(state);
+        self.dialogs.dim_inspect_dialog = Some(state);
         self.active_modal = Some(crate::app::ModalKind::DimInspect);
     }
 
@@ -206,7 +206,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn update_dim_inspect(&mut self, message: DimInspectMsg) -> Task<Message> {
         let i = self.active_tab;
-        let Some(state) = self.dim_inspect_dialog.as_mut() else {
+        let Some(state) = self.dialogs.dim_inspect_dialog.as_mut() else {
             return Task::none();
         };
         match message {
@@ -221,7 +221,7 @@ impl OpenCADStudio {
             }
             DimInspectMsg::Select => {
                 self.remember_dim_inspect();
-                self.dim_inspect_dialog = None;
+                self.dialogs.dim_inspect_dialog = None;
                 self.active_modal = None;
                 use crate::modules::draw::select::SelectObjectsCommand;
                 self.tabs[i].scene.session.deselect_all();
@@ -237,7 +237,7 @@ impl OpenCADStudio {
             }
             DimInspectMsg::Remove => {
                 let handles = state.handles.clone();
-                self.dim_inspect_dialog = None;
+                self.dialogs.dim_inspect_dialog = None;
                 self.active_modal = None;
                 self.remove_dim_inspection(i, &handles);
                 self.tabs[i].scene.session.deselect_all();
@@ -250,7 +250,7 @@ impl OpenCADStudio {
                 };
                 let handles = state.handles.clone();
                 self.remember_dim_inspect();
-                self.dim_inspect_dialog = None;
+                self.dialogs.dim_inspect_dialog = None;
                 self.active_modal = None;
                 self.apply_dim_inspection(i, &handles, &inspection);
                 self.tabs[i].scene.session.deselect_all();
@@ -261,7 +261,7 @@ impl OpenCADStudio {
 
     /// The window's values become the next time's.
     fn remember_dim_inspect(&mut self) {
-        let Some(state) = self.dim_inspect_dialog.as_ref() else {
+        let Some(state) = self.dialogs.dim_inspect_dialog.as_ref() else {
             return;
         };
         self.prefs.dim_inspect = crate::app::settings::DimInspectSettings {

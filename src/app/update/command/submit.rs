@@ -4,7 +4,7 @@ use super::super::util::*;
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
         if self.table_edit_ui.table_cell_editor.is_some() {
-            if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
+            if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
             return self.table_editor_step(1, 0, false);
@@ -249,7 +249,7 @@ impl OpenCADStudio {
                             // A typed `<angle` runs from the grip. If the
                             // cursor is following OTRACK or Extension,
                             // preserve the existing reference-ray behaviour.
-                            if let Some(dir) = self.angle_override {
+                            if let Some(dir) = self.keys.angle_override {
                                 grip.origin_world + dir * dist
                             } else if let Some((base, dir)) = self.active_distance_ray(i) {
                                 base + dir * dist
@@ -380,9 +380,9 @@ impl OpenCADStudio {
                             field.buffer = None;
                         }
                         self.tabs[i].dyn_active = 0;
-                        self.dyn_user_reshaped = false;
-                        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-                        self.dyn_coord_wcs = false;
+                        self.dyn_ui.dyn_user_reshaped = false;
+                        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+                        self.dyn_ui.dyn_coord_wcs = false;
 
                         self.tabs[i].dirty = true;
 
@@ -560,7 +560,7 @@ impl OpenCADStudio {
             // consume the token before any other interpretation (#426).
             // A typed window waiting for its opposite corner reads this
             // entry first, Enter included.
-            if self.typed_window_corner.is_some() {
+            if self.point_input.typed_window_corner.is_some() {
                 if let Some(task) = self.typed_object_pick(&text) {
                     return task;
                 }
@@ -570,7 +570,7 @@ impl OpenCADStudio {
             }
             // Under a typed `<angle` a bare number is the distance along it,
             // before the step reads it as a value of its own.
-            if self.angle_override.is_some() {
+            if self.keys.angle_override.is_some() {
                 if let Some(task) = self.try_direct_distance_entry(&text) {
                     return task;
                 }
@@ -646,10 +646,10 @@ impl OpenCADStudio {
                 if !self.record_accepted_snap(i, snapped, None, wcs_pt) {
                     return Task::none();
                 }
-                self.last_point = Some(wcs_pt);
-                self.dyn_user_reshaped = false;
-                self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-                self.dyn_coord_wcs = false;
+                self.point_input.last_point = Some(wcs_pt);
+                self.dyn_ui.dyn_user_reshaped = false;
+                self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+                self.dyn_ui.dyn_coord_wcs = false;
                 self.sync_dyn_fields();
                 self.reset_tracking_after_point();
                 self.snapper.clear_override();

@@ -679,9 +679,6 @@ impl OffsetCommand {
 }
 
 impl CadCommand for OffsetCommand {
-    fn preserve_commit_layer(&self) -> bool {
-        !self.layer_current
-    }
     fn name(&self) -> &'static str {
         "OFFSET"
     }
@@ -982,29 +979,6 @@ impl CadCommand for OffsetCommand {
         }
     }
 
-    fn on_entities_committed(&mut self, entities: &[EntityType]) {
-        self.all_entities.extend(entities.iter().cloned());
-        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
-    }
-
-    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        if handle.is_null() || !matches!(self.step, Step::SelectObject { .. }) {
-            return vec![];
-        }
-        if let Some(entity) = self.entity_index.get(&self.all_entities, handle) {
-            let pts = entity_wire_pts(entity);
-            if !pts.is_empty() {
-                return vec![WireModel::solid(
-                    "offset_hover".into(),
-                    pts,
-                    WireModel::CYAN,
-                    false,
-                )];
-            }
-        }
-        vec![]
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match &self.step {
             Step::Distance => {
@@ -1112,6 +1086,55 @@ impl CadCommand for OffsetCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for OffsetCommand {
+    fn on_entities_committed(&mut self, entities: &[EntityType]) {
+        self.all_entities.extend(entities.iter().cloned());
+        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
+    }
+}
+
+impl crate::command::CommitPreferences for OffsetCommand {
+    fn preserve_commit_layer(&self) -> bool {
+        !self.layer_current
+    }
+}
+
+impl crate::command::HoverEntity for OffsetCommand {
+    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        if handle.is_null() || !matches!(self.step, Step::SelectObject { .. }) {
+            return vec![];
+        }
+        if let Some(entity) = self.entity_index.get(&self.all_entities, handle) {
+            let pts = entity_wire_pts(entity);
+            if !pts.is_empty() {
+                return vec![WireModel::solid(
+                    "offset_hover".into(),
+                    pts,
+                    WireModel::CYAN,
+                    false,
+                )];
+            }
+        }
+        vec![]
     }
 }
 
@@ -1253,11 +1276,11 @@ mod option_tests {
     #[test]
     fn layer_current_drops_source_layer_preservation() {
         let mut cmd = OffsetCommand::new(vec![line(0.0, 0.0, 10.0, 0.0, 1)]);
-        assert!(cmd.preserve_commit_layer());
+        assert!(cmd.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         cmd.on_text_input("L");
         assert_eq!(keywords(&cmd), ["C", "S"]);
         cmd.on_text_input("C");
-        assert!(!cmd.preserve_commit_layer());
+        assert!(!cmd.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         assert!(matches!(cmd.step, Step::Distance));
         cmd.on_text_input("2");
         cmd.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));

@@ -366,9 +366,9 @@ fn a_name_typed_at_the_command_line_keeps_its_case() {
         Some("NAMEDSEL")
     );
     type_line(&mut app, "S");
-    app.shift_down = true;
+    app.keys.shift_down = true;
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("F".into())));
-    app.shift_down = false;
+    app.keys.shift_down = false;
     for glyph in ["r", "a", "m", "e"] {
         let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(glyph.into())));
     }

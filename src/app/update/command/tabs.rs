@@ -70,7 +70,7 @@ impl OpenCADStudio {
             }
             self.close_document_tools(None);
         }
-        self.queued_interaction_indices
+        self.interaction_index.queued_interaction_indices
             .retain(|(tab_id, ..)| *tab_id != closing_id);
         let pinned = self
             .control

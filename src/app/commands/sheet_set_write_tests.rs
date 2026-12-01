@@ -47,13 +47,13 @@ fn set_with_sheets(stem: &str, numbers: &[&str]) -> (OpenCADStudio, PathBuf) {
 }
 
 fn sheets(app: &OpenCADStudio) -> usize {
-    app.sheet_set.db().map_or(0, |db| db.sheets().len())
+    app.sheet_sets.sheet_set.db().map_or(0, |db| db.sheets().len())
 }
 
 /// The set's layout name for sheet `number`.
 fn layout_of(app: &OpenCADStudio, number: &str) -> String {
     let id = app.sheet_set_target(number).expect("the sheet");
-    let db = app.sheet_set.db().unwrap();
+    let db = app.sheet_sets.sheet_set.db().unwrap();
     db.layout_reference(&id, "Layout").unwrap_or_default().name
 }
 
@@ -67,7 +67,7 @@ fn layouts(path: &Path) -> Vec<String> {
 fn rename_form_of(app: &mut OpenCADStudio, number: &str) -> Form {
     let _ = sheet(app, &format!("menu=rename:{number}"));
     let _ = sheet(app, "layout_name=Ground Floor");
-    let Some(SsDialog::Form(f)) = app.sheet_set.dialog.take() else {
+    let Some(SsDialog::Form(f)) = app.sheet_sets.sheet_set.dialog.take() else {
         panic!("the Rename & Renumber form is open");
     };
     f
@@ -80,7 +80,7 @@ fn new_sheet_form(app: &mut OpenCADStudio, number: &str, dir: &Path) -> Form {
     let _ = sheet(app, "title=Plan");
     let folder = dir.display().to_string().replace('\\', "/");
     let _ = sheet(app, &format!("folder={folder}"));
-    let Some(SsDialog::Form(f)) = app.sheet_set.dialog.take() else {
+    let Some(SsDialog::Form(f)) = app.sheet_sets.sheet_set.dialog.take() else {
         panic!("the New Sheet form is open");
     };
     f
@@ -110,7 +110,7 @@ fn a_closed_sheet_layout_is_renamed_on_a_worker() {
     let _ = app.update(message);
     assert_eq!(layout_of(&app, "A-1"), "Ground Floor");
     assert_eq!(layouts(&dir.join("A-1 Plan.dwg")), ["Ground Floor"]);
-    assert!(app.sheet_set.dialog.is_none(), "the dialog is closed");
+    assert!(app.sheet_sets.sheet_set.dialog.is_none(), "the dialog is closed");
 }
 
 /// A writer panic is caught on the worker: the form comes back with it,
@@ -124,7 +124,7 @@ fn a_rename_writer_panic_brings_the_form_back() {
         panic!("writer panic in the rename")
     });
     let _ = app.update(OpenCADStudio::first_task_message(task));
-    let Some(SsDialog::Form(f)) = &app.sheet_set.dialog else {
+    let Some(SsDialog::Form(f)) = &app.sheet_sets.sheet_set.dialog else {
         panic!("the form is back");
     };
     let error = f.error.clone().unwrap_or_default();
@@ -144,7 +144,7 @@ fn a_rename_error_after_another_dialog_opened_keeps_that_dialog() {
     });
     let _ = sheet(&mut app, "menu=new_subset:set");
     let _ = app.update(OpenCADStudio::first_task_message(task));
-    let Some(SsDialog::Form(f)) = &app.sheet_set.dialog else {
+    let Some(SsDialog::Form(f)) = &app.sheet_sets.sheet_set.dialog else {
         panic!("a form is open");
     };
     assert_eq!(f.kind, FormKind::NewSubset, "the other dialog stays");
@@ -159,11 +159,11 @@ fn rename_next_goes_to_the_next_sheet_after_the_write() {
     let _sets = crate::entities::field::sheet_sets_one_at_a_time();
     let (mut app, _dir) = set_with_sheets("rename-next", &["A-1", "A-2"]);
     let f = rename_form_of(&mut app, "A-1");
-    app.sheet_set.dialog = Some(SsDialog::Form(f));
+    app.sheet_sets.sheet_set.dialog = Some(SsDialog::Form(f));
     let task = app.on_sheet_set(SheetSetMsg::Next);
-    assert!(app.sheet_set.dialog.is_none(), "no form during the write");
+    assert!(app.sheet_sets.sheet_set.dialog.is_none(), "no form during the write");
     let _ = app.update(OpenCADStudio::first_task_message(task));
-    let Some(SsDialog::Form(f)) = &app.sheet_set.dialog else {
+    let Some(SsDialog::Form(f)) = &app.sheet_sets.sheet_set.dialog else {
         panic!("the next sheet's form is open");
     };
     assert_eq!(Some(f.component.clone()), app.sheet_set_target("A-2"));
@@ -191,14 +191,14 @@ fn a_new_sheet_is_written_on_a_worker() {
     assert_eq!(sheets(&app), 1);
     assert_eq!(layout_of(&app, "B-1"), "B-1 Plan");
     assert_eq!(layouts(&dir.join("B-1 Plan.dwg")), ["B-1 Plan"]);
-    assert!(app.sheet_set.dialog.is_none(), "the dialog is closed");
+    assert!(app.sheet_sets.sheet_set.dialog.is_none(), "the dialog is closed");
     // The set records the layout's handle; the drawing's link records the
     // revision of the set's write.
     let doc = crate::io::load_file(&dir.join("B-1 Plan.dwg")).unwrap();
     let (_, handle) = paper_layouts(&doc).remove(0);
     assert!(!handle.is_empty());
     let id = app.sheet_set_target("B-1").unwrap();
-    let db = app.sheet_set.db().unwrap();
+    let db = app.sheet_sets.sheet_set.db().unwrap();
     assert_eq!(db.layout_reference(&id, "Layout").unwrap().handle, handle);
     let link = doc.sheet_set_data().expect("the sheet link");
     assert_eq!(link.sheet_set_version, db.file_revision());
@@ -213,7 +213,7 @@ fn a_new_sheet_writer_panic_brings_the_form_back() {
     let f = new_sheet_form(&mut app, "B-1", &dir);
     let task = app.create_sheet_with(f, |_| panic!("writer panic in the new sheet"));
     let _ = app.update(OpenCADStudio::first_task_message(task));
-    let Some(SsDialog::Form(f)) = &app.sheet_set.dialog else {
+    let Some(SsDialog::Form(f)) = &app.sheet_sets.sheet_set.dialog else {
         panic!("the form is back");
     };
     let error = f.error.clone().unwrap_or_default();

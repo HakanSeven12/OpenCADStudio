@@ -168,10 +168,6 @@ impl CadCommand for MLeaderEditCommand {
         true
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        self.target.is_none()
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = Some(entity);
     }
@@ -275,6 +271,24 @@ impl CadCommand for MLeaderEditCommand {
         ]))
     }
 
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for MLeaderEditCommand {
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
         // The edit so far: the added and the remaining leaders.
         let Some((_, ml)) = self.applied() else {
@@ -296,6 +310,12 @@ impl CadCommand for MLeaderEditCommand {
                 })
             })
             .collect()
+    }
+}
+
+impl crate::command::EntityPickOptions for MLeaderEditCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        self.target.is_none()
     }
 }
 
@@ -473,10 +493,6 @@ impl CadCommand for MLeaderAlignCommand {
         true
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = Some(entity);
     }
@@ -602,6 +618,20 @@ impl CadCommand for MLeaderAlignCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for MLeaderAlignCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        self.needs_entity_pick()
     }
 }
 

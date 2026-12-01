@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
             return;
         }
         let handles = self.tabs[i].scene.selected_handles_in_order();
-        let limit = self.grip_edit.grip_object_limit;
+        let limit = self.prefs.grip_object_limit;
         if limit > 0 && handles.len() > limit as usize {
             return;
         }
@@ -1437,7 +1437,7 @@ impl BlockBenchHarness {
         );
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         app.push_undo_snapshot(
             i,
@@ -1489,7 +1489,7 @@ impl BlockBenchHarness {
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         (Self(app), insert, def, stretch_param)
     }
@@ -1552,7 +1552,7 @@ impl BlockBenchHarness {
             .entity_handles[0];
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         (Self(app), edit_line)
     }
@@ -1611,7 +1611,7 @@ impl BlockBenchHarness {
         let mut ins = Insert::new("FindBenchBlock", Vector3::new(15.0, 25.0, 0.0));
         ins.common.handle = Handle::NULL;
         app.tabs[i].scene.add_entity(EntityType::Insert(ins));
-        app.find_replace.options.blocks = true;
+        app.dialogs.find_replace.options.blocks = true;
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
     }
@@ -1624,11 +1624,11 @@ impl BlockBenchHarness {
         } else {
             ("FIND_TOK_1", "FIND_TOK_0")
         };
-        self.0.find_replace.changed.clear();
-        self.0.find_replace.search = search.to_string();
-        self.0.find_replace.replacement = replace.to_string();
+        self.0.dialogs.find_replace.changed.clear();
+        self.0.dialogs.find_replace.search = search.to_string();
+        self.0.dialogs.find_replace.replacement = replace.to_string();
         let _ = self.0.find_replace_all();
-        if self.0.find_replace.run.is_some() {
+        if self.0.dialogs.find_replace.run.is_some() {
             let _ = self
                 .0
                 .on_find_message(FindMsg::Answer(FindAnswer::AllBlocks));
@@ -1719,7 +1719,7 @@ impl BlockBenchHarness {
         }
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
     }
@@ -1998,8 +1998,8 @@ impl BlockBenchHarness {
 
     pub fn paste_new_block_step(&mut self, snap: &BlockBenchClipboard, step: usize) -> usize {
         let i = self.0.active_tab;
-        self.0.clipboard = snap.entities.clone();
-        self.0.clipboard_deps = snap.deps.clone();
+        self.0.copied.clipboard = snap.entities.clone();
+        self.0.copied.clipboard_deps = snap.deps.clone();
         let _ = self.0.finalize_paste(
             i,
             Some(crate::command::EntityTransform::Translate(
@@ -2024,7 +2024,7 @@ impl BlockBenchHarness {
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         Self(app)
     }
 

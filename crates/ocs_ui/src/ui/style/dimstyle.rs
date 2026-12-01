@@ -240,6 +240,8 @@ pub enum DsMsg {
     CompareSecond(String),
     CompareCopy,
     CompareClose,
+    // ── DimStyle Dialog ───────────────────────────────────────────────────
+    Open,
 }
 
 fn msg(m: DsMsg) -> Message {

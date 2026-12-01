@@ -1485,7 +1485,7 @@ pub fn create(
                 );
             }
         }
-        scene.own_copied_xdicts(originals, copies);
+        scene.session.own_copied_xdicts(originals, copies);
     }
 
     let item = |offset: DMat4| {
@@ -1953,7 +1953,7 @@ pub fn clone_array_for_copy(
     let Some(new_source) = scene.session.document.block_records.get(&source_name).cloned() else {
         return false;
     };
-    scene.own_copied_xdicts(old_members.clone(), new_source.entity_handles.clone());
+    scene.session.own_copied_xdicts(old_members.clone(), new_source.entity_handles.clone());
     let member_map: rustc_hash::FxHashMap<Handle, Handle> = old_members
         .iter()
         .copied()

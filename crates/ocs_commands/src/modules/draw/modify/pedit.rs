@@ -556,59 +556,11 @@ impl CadCommand for PeditCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[Handle]) {
-        // A Yes-conversion (or Break) replaced the entity — adopt the first
-        // piece as the live target and carry its bookkeeping over.
-        if let Some(&nh) = new_handles.first() {
-            if self.multiple.is_empty() {
-                self.info.remove(&old.value());
-            }
-            for handle in &mut self.multiple {
-                if *handle == old {
-                    *handle = nh;
-                }
-            }
-            self.info.insert(
-                nh.value(),
-                PeditTarget {
-                    is_poly: true,
-                    convertible: false,
-                    mesh_size: None,
-                    mesh_closed: None,
-                },
-            );
-            let mut seen = std::collections::HashSet::new();
-            self.multiple.retain(|handle| seen.insert(*handle));
-            self.target = Some(nh);
-            self.mode = Mode::Options;
-        }
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.entities.insert(entity.common().handle.value(), entity);
         let count = self.vertex_count();
         if let Mode::PolyVertex(index) = &mut self.mode {
             *index = (*index).min(count.saturating_sub(1));
-        }
-    }
-
-    fn on_pedit_applied(&mut self) {
-        self.tangent_history.push(self.vertex_tangents.clone());
-        if let Some(mapped) = self.pending_tangents.take() {
-            self.vertex_tangents = mapped;
-        }
-        self.undo_count = self.undo_count.saturating_add(1);
-        self.multiple_history.push(
-            self.pending_multiple
-                .take()
-                .unwrap_or_else(|| self.multiple.clone()),
-        );
-        if let Some((m_direction, closed)) = self.pending_mesh_closed.take() {
-            let previous = self.mesh_closed();
-            self.mesh_closed_history.push(previous);
-            self.set_mesh_closed(m_direction, closed);
-        } else {
-            self.mesh_closed_history.push(None);
         }
     }
 
@@ -1150,6 +1102,59 @@ impl CadCommand for PeditCommand {
                 CmdResult::NeedPoint
             }
             _ => CmdResult::Cancel,
+        }
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for PeditCommand {
+    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[Handle]) {
+        // A Yes-conversion (or Break) replaced the entity — adopt the first
+        // piece as the live target and carry its bookkeeping over.
+        if let Some(&nh) = new_handles.first() {
+            if self.multiple.is_empty() {
+                self.info.remove(&old.value());
+            }
+            for handle in &mut self.multiple {
+                if *handle == old {
+                    *handle = nh;
+                }
+            }
+            self.info.insert(
+                nh.value(),
+                PeditTarget {
+                    is_poly: true,
+                    convertible: false,
+                    mesh_size: None,
+                    mesh_closed: None,
+                },
+            );
+            let mut seen = std::collections::HashSet::new();
+            self.multiple.retain(|handle| seen.insert(*handle));
+            self.target = Some(nh);
+            self.mode = Mode::Options;
+        }
+    }
+    fn on_pedit_applied(&mut self) {
+        self.tangent_history.push(self.vertex_tangents.clone());
+        if let Some(mapped) = self.pending_tangents.take() {
+            self.vertex_tangents = mapped;
+        }
+        self.undo_count = self.undo_count.saturating_add(1);
+        self.multiple_history.push(
+            self.pending_multiple
+                .take()
+                .unwrap_or_else(|| self.multiple.clone()),
+        );
+        if let Some((m_direction, closed)) = self.pending_mesh_closed.take() {
+            let previous = self.mesh_closed();
+            self.mesh_closed_history.push(previous);
+            self.set_mesh_closed(m_direction, closed);
+        } else {
+            self.mesh_closed_history.push(None);
         }
     }
 }

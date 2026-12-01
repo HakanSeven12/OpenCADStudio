@@ -128,6 +128,39 @@ mod xref_attach;
 pub(crate) use view::DrawOrderCommand;
 use crate::ui::messages::FileOpenMsg;
 
+/// An application command started by its name whose start needs the
+/// application: its panels, dialogs, undo or the active drawing. Registered
+/// next to its handler (`inventory::submit!`); `dispatch_families` starts any
+/// registered one after the command modules' own `CommandStart`s. `start`
+/// gets the application, the command text and the active tab, and ends by
+/// recording the command (`finish_dispatch`) unless it returns early.
+pub(crate) struct AppCommandStart {
+    pub names: &'static [&'static str],
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandStart);
+
+/// An application command written with its arguments on the line, such as
+/// `VSCURRENT FLAT` or `DRAWORDER FRONT`: registered by the text it starts
+/// with, and started like an [`AppCommandStart`] with the whole line.
+pub(crate) struct AppCommandPrefix {
+    pub prefix: &'static str,
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandPrefix);
+
+/// An application command recognised by a test of its own rather than a
+/// name or a prefix (a family of generated names, such as the civil point
+/// commands' `Kind::of`): tried after the names and prefixes.
+pub(crate) struct AppCommandMatch {
+    pub matches: fn(&str) -> bool,
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandMatch);
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
@@ -177,8 +210,8 @@ impl OpenCADStudio {
         self.tabs[i].zoom_dynamic_mode = false;
         // Reset the last committed point so the first click of the new command
         // is not constrained by ortho/polar relative to a previous command's endpoint.
-        if let Some(point) = self.last_point.take() {
-            self.last_entered_point = Some(point);
+        if let Some(point) = self.point_input.last_point.take() {
+            self.point_input.last_entered_point = Some(point);
         }
         // A new command collects its own points, so the previous command's
         // accepted snaps must not leak into it.
@@ -199,9 +232,9 @@ impl OpenCADStudio {
         // can commit that stale coordinate instead of accepting the command's
         // default (LIMITS then compares an unintended lower-left point with
         // the displayed default upper-right).
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.tabs[i].dyn_fields.clear();
         self.tabs[i].dyn_active = 0;
     }
@@ -368,7 +401,7 @@ impl OpenCADStudio {
                 // applies (`panels_for_visible`): a pick that raced a plugin
                 // teardown delivers nothing but the honest error.
                 let visible =
-                    crate::plugin::grip_points::visibility(&self.disabled_plugins)(&plugin_id);
+                    crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins)(&plugin_id);
                 if !visible {
                     return unknown(self);
                 }
@@ -426,7 +459,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_none()
+            && self.field_dialogs.field_dialog.is_none()
             && !self.commit_table_cell_editor()
         {
             return Some(Task::none());
@@ -733,7 +766,7 @@ impl OpenCADStudio {
         // A plugin command draws one frame first, naming it, then runs beside
         // the window where it can (#3650).
         let frame_drawn = self.plugins.plugin_frame_drawn;
-        if !self.suppress_plugin_dispatch {
+        if !self.plugin_ui.suppress_plugin_dispatch {
             if let Some(task) = self.defer_plugin_line(cmd, || {
                 super::plugin_frame::Resume::Command(cmd.to_string())
             }) {
@@ -745,7 +778,7 @@ impl OpenCADStudio {
                 return Some(task);
             }
         }
-        if !self.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
+        if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
             // try_dispatch returns true for both finished commands and interactive
             // commands that it just installed. If no command is now active, the
             // tool was a one-shot and we must turn the ribbon highlight off here —
@@ -861,6 +894,35 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(command);
             return Some(self.finish_dispatch(cmd));
         }
+        // Application commands registered by name (`AppCommandStart`). A
+        // start that answers `None` leaves the command to the families.
+        if let Some(start) = inventory::iter::<AppCommandStart>
+            .into_iter()
+            .find(|start| start.names.contains(&cmd))
+        {
+            if let Some(task) = (start.start)(self, cmd, i) {
+                return Some(task);
+            }
+        }
+        // Application commands that take their arguments on the line
+        // (`AppCommandPrefix`); the longest registered prefix wins.
+        if let Some(start) = inventory::iter::<AppCommandPrefix>
+            .into_iter()
+            .filter(|start| cmd.starts_with(start.prefix))
+            .max_by_key(|start| start.prefix.len())
+        {
+            if let Some(task) = (start.start)(self, cmd, i) {
+                return Some(task);
+            }
+        }
+        // Application commands recognised by a test of their own.
+        for start in inventory::iter::<AppCommandMatch> {
+            if (start.matches)(cmd) {
+                if let Some(task) = (start.start)(self, cmd, i) {
+                    return Some(task);
+                }
+            }
+        }
         if let Some(t) = self.dispatch_text_layer(cmd, i) {
             return Some(t);
         }
@@ -916,9 +978,6 @@ impl OpenCADStudio {
             return Some(t);
         }
         if let Some(t) = self.dispatch_model_import(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_bricscad_visibility(cmd, i) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_files_palette(cmd) {
@@ -1114,7 +1173,7 @@ pub fn start_allowed(cmd: &str) -> bool {
                 .trim_end()
                 .trim_end_matches('"')
                 .to_ascii_lowercase()
-                .ends_with(".dsd");
+                .ends_with(".style_dialogs.dsd");
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
@@ -1393,6 +1452,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QUADWIDTH",
         "QUADCOMMANDLAUNCH",
         "CURSORSIZE",
+        "LINESMOOTHING",
         "PICKBOX",
         "APERTURE",
         "CURSORTYPE",
@@ -2069,7 +2129,7 @@ mod marquee_cancel_tests {
 
         // The model feed: namespaced id, the title as tab label, and the
         // `quadplugin:` command on the item.
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         let registered = feed
             .iter()
             .find(|panel| panel.id == "plugin:quadtest.plugin:align")
@@ -2169,7 +2229,7 @@ mod marquee_cancel_tests {
                 vec![true, false]
             );
         }
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         assert!(feed
             .iter()
             .all(|panel| panel.id != "plugin:quadtest.plugin:align"));

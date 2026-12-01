@@ -12,6 +12,7 @@ pub mod block_metadata;
 pub mod clipboard;
 pub mod block_authoring;
 pub mod copy_fixups;
+pub mod copy_entities;
 pub mod attributes;
 mod block_visibility;
 mod blocks;
@@ -71,9 +72,41 @@ pub struct Session {
     /// What this session hides or shows apart from the drawing's own
     /// visibility (`Visibility`).
     pub visibility: Visibility,
+    /// Layout objects found by name lately (`find_layout`). Only a hint,
+    /// re-checked on every read.
+    layout_hints: std::cell::Cell<[Handle; 4]>,
 }
 
 impl Session {
+    /// The Layout object whose name `matches`. A remembered handle is used
+    /// only after checking it is still a Layout whose name matches; otherwise
+    /// every object is walked as before. Layout lookups run several times per
+    /// frame and per message, and the walk costs milliseconds on drawings with
+    /// hundreds of thousands of objects (#3992).
+    pub fn find_layout(
+        &self,
+        matches: impl Fn(&str) -> bool,
+    ) -> Option<(Handle, &document::objects::Layout)> {
+        let mut hints = self.layout_hints.get();
+        for handle in hints {
+            if let Some(ObjectType::Layout(layout)) = self.document.objects.get(&handle) {
+                if matches(&layout.name) {
+                    return Some((handle, layout));
+                }
+            }
+        }
+        let found = self.document.objects.iter().find_map(|(handle, object)| match object {
+            ObjectType::Layout(layout) if matches(&layout.name) => Some((*handle, layout)),
+            _ => None,
+        });
+        if let Some((handle, _)) = found {
+            hints.rotate_right(1);
+            hints[0] = handle;
+            self.layout_hints.set(hints);
+        }
+        found
+    }
+
     pub fn new() -> Self {
         Self {
             document: Document::new(),
@@ -85,6 +118,7 @@ impl Session {
             parametric_constraints: Vec::new(),
             named_parameters: named_parameters::ParameterTable::new(),
             visibility: Visibility::new(),
+            layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }
 }
@@ -123,6 +157,8 @@ pub struct SelectionSet {
     /// `geometry_epoch` and re-tessellating the whole model.
     pub selection_generation: u64,
     pub selection_fingerprint_dirty: bool,
+    /// Version of entity membership, independent of cursor hover.
+    pub membership_generation: u64,
 }
 
 impl SelectionSet {
@@ -137,6 +173,7 @@ impl SelectionSet {
             selection_filter: HashSet::default(),
             selection_generation: 0,
             selection_fingerprint_dirty: false,
+            membership_generation: 0,
         }
     }
 }

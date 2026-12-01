@@ -7,7 +7,7 @@ impl OpenCADStudio {
     pub(super) fn update_wblock(&mut self, msg: WblockMsg) -> Task<Message> {
         match msg {
             WblockMsg::Save(block_name) => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
@@ -52,19 +52,19 @@ impl OpenCADStudio {
                 Task::none()
             }
             WblockMsg::SourceMode(mode) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.source_mode = mode;
                 }
                 Task::none()
             }
             WblockMsg::BlockName(name) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.block_name = name;
                 }
                 Task::none()
             }
             WblockMsg::BlockSelect(name) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.block_name = name.clone();
                     let trimmed = name.trim();
                     if !trimmed.is_empty() {
@@ -100,19 +100,19 @@ impl OpenCADStudio {
                 Task::none()
             }
             WblockMsg::BaseX(val) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.base_point_x = val;
                 }
                 Task::none()
             }
             WblockMsg::BaseY(val) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.base_point_y = val;
                 }
                 Task::none()
             }
             WblockMsg::BaseZ(val) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.base_point_z = val;
                 }
                 Task::none()
@@ -130,19 +130,19 @@ impl OpenCADStudio {
                 self.on_qselect_open()
             }
             WblockMsg::ObjectMode(mode) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.object_mode = mode;
                 }
                 Task::none()
             }
             WblockMsg::FilePath(path) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.file_path = path;
                 }
                 Task::none()
             }
             WblockMsg::BrowsePath => {
-                let default_name = if let Some(state) = self.wblock.as_ref() {
+                let default_name = if let Some(state) = self.dialogs.wblock.as_ref() {
                     let p = std::path::Path::new(&state.file_path);
                     p.file_name()
                         .and_then(|f| f.to_str())
@@ -168,20 +168,20 @@ impl OpenCADStudio {
             }
             WblockMsg::BrowsePathResult(opt_path) => {
                 if let Some(path) = opt_path {
-                    if let Some(state) = self.wblock.as_mut() {
+                    if let Some(state) = self.dialogs.wblock.as_mut() {
                         state.file_path = path.to_string_lossy().to_string();
                     }
                 }
                 Task::none()
             }
             WblockMsg::Unit(unit) => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.unit = unit;
                 }
                 Task::none()
             }
             WblockMsg::DismissError => {
-                if let Some(state) = self.wblock.as_mut() {
+                if let Some(state) = self.dialogs.wblock.as_mut() {
                     state.error_message = None;
                 }
                 Task::none()
@@ -193,15 +193,15 @@ impl OpenCADStudio {
                 Task::none()
             }
             WblockMsg::Apply => {
-                if self.read_only {
-                    self.wblock = None;
+                if self.lifecycle.read_only {
+                    self.dialogs.wblock = None;
                     self.active_modal = None;
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
                     return Task::none();
                 }
-                let Some(state) = self.wblock.as_mut() else {
+                let Some(state) = self.dialogs.wblock.as_mut() else {
                     return Task::none();
                 };
                 use crate::ui::window::wblock::{WblockObjectMode, WblockSourceMode};
@@ -263,7 +263,7 @@ impl OpenCADStudio {
                     }
                 }
 
-                let state = self.wblock.take().unwrap();
+                let state = self.dialogs.wblock.take().unwrap();
                 self.active_modal = None;
                 use crate::modules::insert::block_cmdline::WblockSource;
                 use crate::ui::window::block_definition::BlockObjectMode;
@@ -273,6 +273,7 @@ impl OpenCADStudio {
                     WblockObjectMode::Delete => BlockObjectMode::Delete,
                 };
                 crate::modules::insert::block_cmdline::defaults().wblock_mode = mode;
+                self.absorb_command_settings();
                 self.persist_settings_if_changed();
                 let source = match state.source_mode {
                     WblockSourceMode::Block => {

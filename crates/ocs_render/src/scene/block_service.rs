@@ -206,7 +206,7 @@ fn protected_reason(
 
 /// A layout record: a named `*`-space container or one backed by a Layout
 /// object (paper space layouts and any orphaned layout record).
-fn is_layout_record(document: &Document, record: &BlockRecord) -> bool {
+pub(super) fn is_layout_record(document: &Document, record: &BlockRecord) -> bool {
     let upper = record.name.to_ascii_uppercase();
     upper.starts_with("*MODEL_SPACE")
         || upper.starts_with("*PAPER_SPACE")

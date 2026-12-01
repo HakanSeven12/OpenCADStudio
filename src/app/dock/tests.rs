@@ -618,7 +618,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
     app.dock.set_docking(PanelId::Count, false);
     app.dock
         .float(FloatPanel::new(PanelId::Count, 600.0, 100.0, 280.0, 300.0));
-    app.count_palette.show = true;
+    app.palettes.count_palette.show = true;
     // Against the docked Properties column it does not flip...
     drag_panel(
         &mut app,
@@ -1294,8 +1294,8 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockVisibility)
         );
-        let _ = app.update(Message::BlockVisibility(A::Name("Alternate".into())));
-        let _ = app.update(Message::BlockVisibility(A::New));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Visibility(A::Name("Alternate".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Visibility(A::New)));
         authoring_capture(&app, "visibility-states-dialog");
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
@@ -1313,7 +1313,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
             let bounds = target.visible_bounds().unwrap();
             authoring_snapshot(
                 &mut simulator,
-                &app.active_theme,
+                &app.theme.active_theme,
                 "visibility-state-dropdown",
             );
             // Native pick-list options are painted text, not Text widgets.
@@ -1640,7 +1640,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         assert_eq!(
             app.tabs[i].active_cmd.as_ref().map(|c|c.name()),
             Some("BTESTBLOCK"),
-            "viewport click routes the parameter grip to the test command: modal={:?}, active grip={:?}, selected={:?}, navigation={:?}, ucs={}",app.active_modal,app.tabs[i].active_grip,app.tabs[i].selected_handle,(app.tabs[i].orbit_mode,app.tabs[i].pan_mode,app.tabs[i].zoom_dynamic_mode),app.ucs_icon_selected
+            "viewport click routes the parameter grip to the test command: modal={:?}, active grip={:?}, selected={:?}, navigation={:?}, ucs={}",app.active_modal,app.tabs[i].active_grip,app.tabs[i].selected_handle,(app.tabs[i].orbit_mode,app.tabs[i].pan_mode,app.tabs[i].zoom_dynamic_mode),app.ucs_icon_ui.ucs_icon_selected
         );
         let _ = app.update(Message::CommandInput("2,0".into()));
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
@@ -1735,7 +1735,7 @@ fn block_actions_stretch_palette_requires_distance_parameter() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = authoring_control(&app, "authoring-tool-stretch-action");
         authoring_click(&mut app, point);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
@@ -1756,7 +1756,7 @@ fn block_actions_array_palette_requires_distance_parameter() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = authoring_control(&app, "authoring-tool-array-action");
         authoring_click(&mut app, point);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
@@ -1784,7 +1784,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
         use crate::ui::window::authoring_palettes::Tab;
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = Tab::Actions;
+        app.palettes.authoring_palette_tab = Tab::Actions;
         let _ = app.run_command_line("BPARAMETER LOOKUP 0,0");
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
@@ -1899,11 +1899,11 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             app.block_dialogs.block_properties_table.is_some(),
             "the dialog is open before the refusal"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddProperty));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "wide".into())));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddProperty)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Cell(0, 0, "wide".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         let state = app
             .block_dialogs.block_properties_table
             .as_ref()
@@ -1918,7 +1918,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             try_find_in_view(&app, "Discard & close").is_some(),
             "the offer is on screen, not only in the state"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::KeepEditing));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::KeepEditing)));
         let state = app
             .block_dialogs.block_properties_table
             .as_ref()
@@ -1933,14 +1933,14 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             try_find_in_view(&app, "Discard & close").is_none(),
             "and the screen agrees"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(
             app.block_dialogs.block_properties_table
                 .as_ref()
                 .expect("the refusal offers the way out again")
                 .confirm_close
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::DiscardClose));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::DiscardClose)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert!(app.active_modal.is_none(), "the dialog actually leaves");
         assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
@@ -1990,7 +1990,7 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         let _ = app.update(Message::CommandInput(name));
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockLookup));
-        let _ = app.update(Message::BlockLookup(A::Property(0)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Property(0))));
         let point = find_in_view(&app, "Add Property");
         authoring_click(&mut app, point);
         let point = find_in_view(&app, "Add Row");
@@ -2003,8 +2003,8 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         );
         find_in_view(&app, "<Unmatched>");
         find_in_view(&app, "Custom");
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "20".into())));
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small".into())));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, "20".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Small".into()))));
         let point = find_in_view(&app, "Audit");
         authoring_click(&mut app, point);
         assert!(
@@ -2045,13 +2045,13 @@ fn block_properties_table_palette_dialog_authors_rows() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockPropertiesTable)
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
         let point = find_in_view(&app, "Add Property");
         authoring_click(&mut app, point);
         let point = find_in_view(&app, "Add Row");
         authoring_click(&mut app, point);
         assert_eq!(app.block_dialogs.block_properties_table.as_ref().unwrap().rows.len(), 1);
-        let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "2.5".into())));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Cell(0, 0, "2.5".into()))));
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
         assert!(app.block_dialogs.block_properties_table.is_none());
@@ -2081,21 +2081,21 @@ fn block_properties_table_apply_writes_undo_once_and_stale_edits_stay_open() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockPropertiesTable)
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddProperty));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddProperty)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         assert!(app.block_dialogs.block_properties_table.is_some());
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         app.tabs[i].scene.bump_geometry();
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_some());
         assert!(app.block_dialogs.block_properties_table.as_ref().unwrap().error.is_some());
         let _ = app.update(Message::CloseModal);
@@ -2207,7 +2207,7 @@ fn authoring_palettes_unwired_move_action_does_not_start_a_command() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = find_in_view(&app, "Move");
         let before = app.tabs[app.active_tab].scene.session.document.clone();
         drive_view(
@@ -2313,7 +2313,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
         ] {
             let point = authoring_control(&app, tab.widget_id());
             authoring_click(&mut app, point);
-            assert_eq!(app.authoring_palette_tab, tab);
+            assert_eq!(app.palettes.authoring_palette_tab, tab);
             authoring_capture(&app, tab.widget_id());
             let point = find_in_view(&app, row);
             authoring_click(&mut app, point);
@@ -2330,7 +2330,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
                 simulator
                     .click("Lookup Set")
                     .expect("last set is reachable by scrolling");
-                authoring_snapshot(&mut simulator, &app.active_theme, "parameter-sets-bottom");
+                authoring_snapshot(&mut simulator, &app.theme.active_theme, "parameter-sets-bottom");
                 let messages = simulator.into_messages().collect::<Vec<_>>();
                 for message in messages {
                     let _ = app.update(message);
@@ -2362,7 +2362,7 @@ fn authoring_palettes_constraints_start_the_existing_commands_from_real_rows() {
         let _ = app.dispatch_command("BAUTHORPALETTE");
         let point = authoring_control(&app, Tab::Constraints.widget_id());
         authoring_click(&mut app, point);
-        assert_eq!(app.authoring_palette_tab, Tab::Constraints);
+        assert_eq!(app.palettes.authoring_palette_tab, Tab::Constraints);
         authoring_capture(&app, Tab::Constraints.widget_id());
         // The palette row is distinct from the ribbon's Coincident button.
         let point = authoring_control(&app, "authoring-tool-CCONSTRAINT");
@@ -2389,7 +2389,7 @@ fn authoring_palettes_constraints_start_the_existing_commands_from_real_rows() {
                     "authoring-tool-DCDIAMETER",
                 ))
                 .expect("last dimensional constraint is reachable by scrolling");
-            authoring_snapshot(&mut simulator, &app.active_theme, "constraints-bottom");
+            authoring_snapshot(&mut simulator, &app.theme.active_theme, "constraints-bottom");
             simulator.into_messages().collect::<Vec<_>>()
         };
         for message in messages {
@@ -2411,17 +2411,17 @@ fn authoring_palettes_selected_page_survives_test_block_and_close_and_ignores_hi
     use crate::ui::window::authoring_palettes::Tab;
     let mut app = authoring_app();
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::ParameterSets));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::ParameterSets)));
     let _ = app.dispatch_command("BTESTBLOCK");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Constraints));
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::Constraints)));
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Actions));
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::Actions)));
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
 }
 
 /// Optional rendered evidence when reviewing palette layout changes.
@@ -2431,7 +2431,7 @@ fn authoring_capture(app: &OpenCADStudio, name: &str) {
     }
     let mut simulator =
         iced_test::Simulator::with_size(iced::Settings::default(), VIEW_SIZE, app.view_main());
-    authoring_snapshot(&mut simulator, &app.active_theme, name);
+    authoring_snapshot(&mut simulator, &app.theme.active_theme, name);
 }
 
 fn authoring_snapshot(
@@ -2985,7 +2985,7 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
         assert!(left > 0.0 && right > 0.0);
         // By default the tabs sit over the drawing, between the docks, and
         // the docks are a tab bar taller than the drawing.
-        assert!(!app.file_tabs_above_docks);
+        assert!(!app.doc_tabs_ui.file_tabs_above_docks);
         // The viewport's height is measured whenever the view lays out.
         let vp_h = |app: &OpenCADStudio| {
             app.tabs[app.active_tab]
@@ -3002,8 +3002,8 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
         let title = find_in_view(&app, "PROPERTIES");
         assert!(title.y < tab.y + km::TAB_BAR_H, "{title:?} beside {tab:?}");
         // Above the palettes: the bar runs across the window, over the docks.
-        let _ = app.update(Message::DocTabsAboveDocks(true));
-        assert!(app.file_tabs_above_docks);
+        let _ = app.update(Message::Chrome(ChromeMsg::DocTabsAboveDocks(true)));
+        assert!(app.doc_tabs_ui.file_tabs_above_docks);
         assert_eq!(app.dock_workspace_size().1, vp_h(&app));
         let tab_above = find_tab_in_view(&app, &name);
         let title = find_in_view(&app, "PROPERTIES");
@@ -3285,6 +3285,8 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::WindowMsg;
+use crate::ui::messages::BlockWindowsMsg;
+use crate::ui::messages::ChromeMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical
@@ -3293,14 +3295,14 @@ use crate::ui::messages::WindowMsg;
 fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
     use crate::ui::dock::PanelId;
     let mut app = dock_app();
-    app.main_window = Some(iced::window::Id::unique());
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_ui.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
     let _ = app.dock_set_open(PanelId::QuickCalc, true);
     let _ = app.detach_panel(PanelId::QuickCalc);
     let _ = app.update_root(Message::Noop);
     let window = app
-        .os_windows
+        .windows.os_windows
         .iter_mut()
         .find(|w| w.content == crate::app::tool_windows::Detached::Panel(PanelId::QuickCalc))
         .expect("its own window");
@@ -3315,7 +3317,7 @@ fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
 /// Window `window` as the app knows it.
 #[cfg(not(target_arch = "wasm32"))]
 fn os_window(app: &OpenCADStudio, window: iced::window::Id) -> crate::app::tool_windows::OsWindow {
-    *app.os_windows
+    *app.windows.os_windows
         .iter()
         .find(|w| w.id == window)
         .expect("open")
@@ -3323,7 +3325,7 @@ fn os_window(app: &OpenCADStudio, window: iced::window::Id) -> crate::app::tool_
 
 #[cfg(not(target_arch = "wasm32"))]
 fn has_window(app: &OpenCADStudio, window: iced::window::Id) -> bool {
-    app.os_windows.iter().any(|w| w.id == window)
+    app.windows.os_windows.iter().any(|w| w.id == window)
 }
 
 /// The point in Quick Calc's window (its own logical space) over the main
@@ -3463,7 +3465,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 )));
                 assert_eq!(app.dock_ui.dock_window_menu, None, "{case}: the menu closed");
             }
-            Before::Ctrl => app.ctrl_down = true,
+            Before::Ctrl => app.keys.ctrl_down = true,
         }
         let target = drag_window_to(&mut app, window, to);
         match lands {
@@ -3525,7 +3527,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 }
             }
         }
-        assert_eq!(focus, vec![app.main_window.unwrap()], "{case}");
+        assert_eq!(focus, vec![app.windows.main_window.unwrap()], "{case}");
         assert!(!app.dock.is_separate(PanelId::QuickCalc), "{case}");
         assert!(!has_window(&app, window), "{case}: its window closed");
     }
@@ -3645,7 +3647,7 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
         PanelId::QuickCalc,
         DockSide::Left,
     )));
-    assert_eq!(focus_targets(focus), vec![app.main_window.unwrap()]);
+    assert_eq!(focus_targets(focus), vec![app.windows.main_window.unwrap()]);
     assert_eq!(
         app.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
         Some(DockSide::Left)
@@ -3731,7 +3733,7 @@ fn leaving_one_pallet_window_for_another_still_folds_it() {
     let _ = app.detach_panel(PanelId::Count);
     let _ = app.update_root(Message::Noop);
     let other = app
-        .os_windows
+        .windows.os_windows
         .iter()
         .find(|w| w.content == crate::app::tool_windows::Detached::Panel(PanelId::Count))
         .expect("its own window")
@@ -3781,8 +3783,8 @@ fn a_pallet_window_draws_its_title_bar_and_menu() {
 fn app_for_tear_out() -> (OpenCADStudio, iced::window::Id) {
     let mut app = dock_app();
     let main = iced::window::Id::unique();
-    app.main_window = Some(main);
-    app.main_window_at = Some(iced::Point::new(100.0, 50.0));
+    app.windows.main_window = Some(main);
+    app.windows.main_window_at = Some(iced::Point::new(100.0, 50.0));
     (app, main)
 }
 
@@ -3794,7 +3796,7 @@ fn drag_to_the_edge(app: &mut OpenCADStudio) -> iced::Vector {
     let _ = app.update_root(Message::Dock(DockMsg::DockGrab(PanelId::Properties)));
     assert_eq!(
         app.dock_pointer_feed(),
-        app.main_window,
+        app.windows.main_window,
         "the main window feeds the drag"
     );
     for x in [100.0, 300.0, 1590.0] {
@@ -3831,7 +3833,7 @@ fn pointer(window: iced::window::Id, x: f32, y: f32) -> Message {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn torn_window(app: &OpenCADStudio) -> Option<iced::window::Id> {
-    app.os_windows
+    app.windows.os_windows
         .iter()
         .find(|w| {
             w.content
@@ -3945,7 +3947,7 @@ fn a_group_or_an_unplaced_main_window_never_drags_out() {
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
     let main = iced::window::Id::unique();
-    app.main_window = Some(main);
+    app.windows.main_window = Some(main);
     let _ = app.update_root(Message::Dock(DockMsg::DockGrab(PanelId::Properties)));
     assert_eq!(
         app.dock_pointer_feed(),
@@ -3953,7 +3955,7 @@ fn a_group_or_an_unplaced_main_window_never_drags_out() {
         "where the main window is is unknown"
     );
     let _ = app.update_root(Message::Dock(DockMsg::DragRelease));
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     let _ = app.update_root(Message::Dock(DockMsg::GroupGrab(DockSide::Left, 0)));
     assert_eq!(app.dock_pointer_feed(), None);
     for y in [200.0, 260.0] {
@@ -3972,7 +3974,7 @@ fn ctrl_keeps_a_drag_in_the_main_window_from_docking() {
     use crate::ui::dock::{DropTarget, PanelId};
     let mut app = dock_app();
     let _ = app.on_dock(crate::ui::dock::DockMsg::FloatOut(PanelId::BlockPalette));
-    app.ctrl_down = true;
+    app.keys.ctrl_down = true;
     let target = drag_panel(
         &mut app,
         PanelId::BlockPalette,
@@ -4012,7 +4014,7 @@ fn a_tear_out_that_never_released_leaves_nothing_behind() {
 #[cfg(not(target_arch = "wasm32"))]
 fn system_moving(app: &mut OpenCADStudio, window: iced::window::Id) {
     use crate::ui::dock::{DockDrag, DragSource, PanelId};
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_ui.dock_drag = Some(DockDrag::Move {
         panel: PanelId::QuickCalc,
         group: None,
@@ -4152,7 +4154,7 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
 fn open_in_its_own_window_moves_a_floating_pallet_out() {
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
-    app.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window = Some(iced::window::Id::unique());
     let id = PanelId::QuickCalc;
     let _ = app.dock_set_open(id, true);
     let _ = app.update_root(Message::Dock(DockMsg::FloatOut(id)));
@@ -4161,7 +4163,7 @@ fn open_in_its_own_window_moves_a_floating_pallet_out() {
     let _ = app.update_root(Message::Noop);
     assert!(app.dock.is_separate(id) && !app.dock.is_placed(id));
     assert!(app
-        .os_windows
+        .windows.os_windows
         .iter()
         .any(|w| w.content == crate::app::tool_windows::Detached::Panel(id)));
 }

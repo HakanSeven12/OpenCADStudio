@@ -259,7 +259,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.session.document.header.paper_space_limit_check,
                 ) << 1);
                 let plot_style = self
-                    .active_plot_style
+                    .plot_style_panel.active_plot_style
                     .as_ref()
                     .map(|style| style.name.clone())
                     .unwrap_or_default();
@@ -280,7 +280,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.fit_all();
                 // Opened, it already has its first viewport unless
                 // LAYOUTCREATEVIEWPORT is off.
-                if self.layout_ui.layout_create_viewport {
+                if self.prefs.layout_create_viewport {
                     let name = new_name.clone();
                     self.command_line
                         .push_output(crate::tf!("Layout '{name}' created.").as_ref());
@@ -552,7 +552,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         // A typed `<angle` holds for this placement only.
-        self.angle_override = None;
+        self.keys.angle_override = None;
         if self.tabs[i].grip_copy {
             return self.commit_active_grip_edit_as_copy(grip);
         }

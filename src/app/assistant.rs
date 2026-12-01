@@ -14,11 +14,11 @@ impl OpenCADStudio {
         width: f32,
         chrome: crate::ui::dock::Chrome,
     ) -> Element<'a, Message> {
-        crate::ui::window::assistant::view(&self.assistant, &self.active_theme, width, chrome)
+        crate::ui::window::assistant::view(&self.palettes.assistant, &self.theme.active_theme, width, chrome)
     }
 
     pub(in crate::app) fn on_assistant(&mut self, msg: AssistantMsg) -> Task<Message> {
-        self.assistant.update(msg)
+        self.palettes.assistant.update(msg)
     }
 
     /// ASSISTANT: show the pallet (docked on the right the first time)
@@ -27,7 +27,7 @@ impl OpenCADStudio {
         if self.dock_panel_visible(PanelId::Assistant) {
             return self.on_dock(crate::ui::dock::DockMsg::Close(PanelId::Assistant));
         }
-        self.assistant.opened();
+        self.palettes.assistant.opened();
         self.dock_open_at_default(PanelId::Assistant);
         self.save_config();
         iced::widget::operation::focus(iced::widget::Id::new(INPUT_ID))

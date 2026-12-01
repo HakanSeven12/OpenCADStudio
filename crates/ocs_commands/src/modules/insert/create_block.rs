@@ -106,7 +106,9 @@ impl CadCommand for BlockOnScreenCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         if self.need_base {
-            return CmdResult::Cancel;
+            // No base point given: the one in the options, 0,0,0 unless the
+            // dialog had another.
+            return self.on_point(self.options.base_point);
         }
         if self.options.handles.is_empty() {
             return CmdResult::Cancel;
@@ -527,6 +529,37 @@ mod tests {
                 assert_eq!(options.block_to_world, ucs.to_wcs_transform_at(picked_pt));
             }
             _ => panic!("Expected CreateBlockWithOptions"),
+        }
+    }
+
+    /// Enter at the base point prompt takes 0,0,0.
+    #[test]
+    fn block_on_screen_without_a_base_point_uses_the_origin() {
+        let (_scene, line_h) = make_test_scene();
+        let options = CreateBlockOptions {
+            name: "NO_BASE".to_string(),
+            handles: vec![line_h],
+            base_point: DVec3::ZERO,
+            world_to_block: Transform::identity(),
+            block_to_world: Transform::identity(),
+            mode: BlockObjectMode::Convert,
+            annotative: false,
+            match_orientation: false,
+            scale_uniformly: false,
+            allow_exploding: true,
+            unit: 0,
+            description: "".to_string(),
+            hyperlink_url: "".to_string(),
+            hyperlink_desc: "".to_string(),
+            redefine: false,
+        };
+        let ucs = crate::entities::ucs_xform::UcsXform::identity();
+        let mut cmd = BlockOnScreenCommand::new(options, ucs, true, false);
+        match cmd.on_enter() {
+            CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) => {
+                assert_eq!(options.base_point, DVec3::ZERO);
+            }
+            _ => panic!("Enter at the base point prompt must create the block at 0,0,0"),
         }
     }
 

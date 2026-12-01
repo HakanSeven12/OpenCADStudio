@@ -351,14 +351,6 @@ impl CadCommand for CopyCommand {
         }
     }
 
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        if self.moving_layer_copies && matches!(self.step, Step::Placing(_)) {
-            &self.handles
-        } else {
-            &[]
-        }
-    }
-
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         let Step::Placing(base) = &self.step else {
             return vec![];
@@ -388,6 +380,24 @@ impl CadCommand for CopyCommand {
             false,
         ));
         out
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for CopyCommand {
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        if self.moving_layer_copies && matches!(self.step, Step::Placing(_)) {
+            &self.handles
+        } else {
+            &[]
+        }
     }
 }
 

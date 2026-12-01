@@ -788,17 +788,6 @@ pub fn take_pdf_import_pick() -> Option<std::path::PathBuf> {
         .take()
 }
 
-/// The file type ATTACH's picker was last left on (1-based; 7 = Drawing).
-static ATTACH_FILTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(7);
-
-pub fn attach_filter() -> u32 {
-    ATTACH_FILTER.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_attach_filter(index: u32) {
-    ATTACH_FILTER.store(index, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// A file type of [`pick_file_with_filter`]: its label and extensions
 /// (`"*"` for every file).
 pub type FileFilter = (String, &'static [&'static str]);

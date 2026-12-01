@@ -468,7 +468,7 @@ mod bedit_characterization_tests {
         app.tabs[tab].scene.select_entity(free, false);
 
         let _ = app.run_command_line("SETVAR PICKLOCKED 0");
-        assert!(!app.pick_locked);
+        assert!(!app.prefs.pick_locked);
         let scene = &mut app.tabs[tab].scene;
         assert!(scene.passes_selection_filter(free));
         assert!(!scene.passes_selection_filter(locked));

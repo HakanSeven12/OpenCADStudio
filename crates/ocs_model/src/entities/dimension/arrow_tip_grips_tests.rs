@@ -25,24 +25,24 @@ fn aligned() -> Dimension {
 
 fn assert_grips(mut dim: Dimension, second: DVec3, tips: [DVec3; 2]) {
     let grips = dim.grips();
-    assert_eq!(grips.len(), 6, "two arrow-tip grips must be appended");
+    // One middle grip (the text, id 3): no separate dimension-line grip.
+    assert_eq!(grips.len(), 5, "two arrow-tip grips must be appended");
     let expected = [
-        DVec3::new(2.0, 3.0, 0.0),
-        second,
-        (tips[0] + tips[1]) * 0.5,
-        DVec3::new(20.0, 25.0, 0.0),
-        tips[0],
-        tips[1],
+        (0, DVec3::new(2.0, 3.0, 0.0)),
+        (1, second),
+        (3, DVec3::new(20.0, 25.0, 0.0)),
+        (4, tips[0]),
+        (5, tips[1]),
     ];
-    for (id, point) in expected.into_iter().enumerate() {
-        assert_eq!(grips[id].id, id);
+    for (index, (id, point)) in expected.into_iter().enumerate() {
+        assert_eq!(grips[index].id, id);
         assert!(
-            grips[id].world.distance(point) < 1e-9,
+            grips[index].world.distance(point) < 1e-9,
             "grip {id}: {:?}",
-            grips[id]
+            grips[index]
         );
-        assert_eq!(grips[id].is_midpoint, id != 0);
-        assert_eq!(grips[id].shape, GripShape::Square);
+        assert_eq!(grips[index].is_midpoint, id != 0);
+        assert_eq!(grips[index].shape, GripShape::Square);
     }
     for id in [4, 5] {
         assert!(dim
@@ -89,23 +89,55 @@ fn dragging_either_tip_moves_the_line_through_the_target() {
                 "grip {id} did not move definition_point"
             );
             assert!(dv3(&moved.base().definition_point).distance(target) < 1e-9);
-            let tips = moved.grips();
-            let axis = (tips[5].world - tips[4].world).normalize();
-            assert!((target - tips[4].world).cross(axis).length() < 1e-9);
+            let (tip4, tip5) = tip_grips(&moved);
+            let axis = (tip5 - tip4).normalize();
+            assert!((target - tip4).cross(axis).length() < 1e-9);
             let mut middle = dim.clone();
             middle.apply_grip(2, GripApply::Absolute(target));
             assert_eq!(
                 moved.base().text_middle_point,
                 middle.base().text_middle_point
             );
-            let original_tip = dim.grips()[id].world;
+            let original_tip = grip_world(&dim, id);
             let mut translated = dim.clone();
             translated.apply_grip(id, GripApply::Translate(target - original_tip));
-            let tips = translated.grips();
-            let axis = (tips[5].world - tips[4].world).normalize();
-            assert!((target - tips[4].world).cross(axis).length() < 1e-9);
+            let (tip4, tip5) = tip_grips(&translated);
+            let axis = (tip5 - tip4).normalize();
+            assert!((target - tip4).cross(axis).length() < 1e-9);
             assert_eq!(translated.grips()[0].world, dim.grips()[0].world);
             assert_eq!(translated.grips()[1].world, dim.grips()[1].world);
         }
+    }
+}
+
+fn grip_world(dim: &Dimension, id: usize) -> DVec3 {
+    dim.grips().into_iter().find(|g| g.id == id).expect("grip id").world
+}
+
+fn tip_grips(dim: &Dimension) -> (DVec3, DVec3) {
+    (grip_world(dim, 4), grip_world(dim, 5))
+}
+
+#[test]
+fn text_drag_with_dimtmove_0_carries_the_dimension_line() {
+    // Reference CAD: one middle grip at the text; with "keep dimension line
+    // with text" the line moves across by the drag, the text stays on it.
+    for dim in [rotated(), aligned()] {
+        let before = tip_grips(&dim);
+        let axis = (before.1 - before.0).normalize();
+        let across = DVec3::new(-axis.y, axis.x, 0.0);
+        let old_text = DVec3::new(20.0, 25.0, 0.0);
+        let new_text = old_text + axis * 3.0 + across * 7.0;
+        let mut moved = dim.clone();
+        moved.apply_grip(3, GripApply::Absolute(new_text));
+        keep_dimension_line_with_text(&mut moved, old_text, new_text);
+        assert!(dv3(&moved.base().text_middle_point).distance(new_text) < 1e-9);
+        let after = tip_grips(&moved);
+        // The line moved across by 7, not along; extension origins unchanged.
+        assert!((after.0 - (before.0 + across * 7.0)).length() < 1e-9, "{after:?}");
+        assert!((after.1 - (before.1 + across * 7.0)).length() < 1e-9, "{after:?}");
+        assert_eq!(grip_world(&moved, 0), grip_world(&dim, 0));
+        assert_eq!(grip_world(&moved, 1), grip_world(&dim, 1));
+        assert!(dv3(&moved.base().definition_point).distance(dv3(&dimension_definition_point(&moved))) < 1e-9);
     }
 }

@@ -166,5 +166,5 @@ fn table_pick_releases_command_input_and_routes_real_keys_into_the_cell() {
         None,
         accel,
     );
-    assert!(app.field_dialog.is_some());
+    assert!(app.field_dialogs.field_dialog.is_some());
 }

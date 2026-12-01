@@ -18,24 +18,24 @@ fn keeps_latest_position_until_frame_and_respects_due_time() {
     app.queue_box_selection_preview(i, Point::new(20.0, 20.0));
     app.queue_box_selection_preview(i, Point::new(40.0, 50.0));
     assert_eq!(
-        app.box_preview_pending,
+        app.pointer_pulses.box_preview_pending,
         Some((Point::new(40.0, 50.0), i, app.tabs[i].id))
     );
     // A newer coalesced pointer move must run before this older preview.
-    app.move_owed = Some((Point::new(60.0, 70.0), i));
+    app.pointer_pulses.move_owed = Some((Point::new(60.0, 70.0), i));
     let _ = app.on_box_preview_tick();
-    assert!(app.box_preview_pending.is_some());
-    app.move_owed = None;
-    app.box_preview_due = Some(Instant::now() + std::time::Duration::from_secs(60));
+    assert!(app.pointer_pulses.box_preview_pending.is_some());
+    app.pointer_pulses.move_owed = None;
+    app.pointer_pulses.box_preview_due = Some(Instant::now() + std::time::Duration::from_secs(60));
     let _ = app.on_box_preview_tick();
     assert_eq!(
-        app.box_preview_pending,
+        app.pointer_pulses.box_preview_pending,
         Some((Point::new(40.0, 50.0), i, app.tabs[i].id))
     );
     app.tabs[i].scene.selection.borrow_mut().gesture.box_anchor = None;
     let _ = app.on_box_preview_tick();
-    assert!(app.box_preview_pending.is_none());
-    assert!(app.box_preview_due.is_none());
+    assert!(app.pointer_pulses.box_preview_pending.is_none());
+    assert!(app.pointer_pulses.box_preview_due.is_none());
 }
 
 #[test]
@@ -43,10 +43,10 @@ fn disabled_preview_never_queues_work() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.model_space.selection_preview = 0;
+    app.theme.model_space.selection_preview = 0;
     app.tabs[i].scene.selection.borrow_mut().gesture.box_anchor = Some(Point::new(10.0, 10.0));
     app.queue_box_selection_preview(i, Point::new(30.0, 30.0));
-    assert!(app.box_preview_pending.is_none());
+    assert!(app.pointer_pulses.box_preview_pending.is_none());
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn incremental_box_hits_match_full_pick_when_growing_shrinking_and_switching_mod
     for (point, expected_incremental) in points {
         app.refresh_box_selection_preview(i, point);
         let cache = app
-            .box_preview_cache
+            .pointer_pulses.box_preview_cache
             .as_ref()
             .expect("indexed flat preview");
         assert_eq!(cache.incremental, expected_incremental, "at {point:?}");
@@ -121,5 +121,5 @@ fn incremental_box_hits_match_full_pick_when_growing_shrinking_and_switching_mod
         .scene
         .add_entity(document::EntityType::Line(added));
     app.refresh_box_selection_preview(i, Point::new(672.0, 248.0));
-    assert!(app.box_preview_cache.is_none());
+    assert!(app.pointer_pulses.box_preview_cache.is_none());
 }

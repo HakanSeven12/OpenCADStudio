@@ -2211,6 +2211,7 @@ impl OpenCADStudio {
             saved.columns_fixed = state.columns_fixed;
             saved.rows_fixed = state.rows_fixed;
         }
+        self.prefs.table_insert = *crate::modules::annotate::table_cmd::session();
         let doc = &self.tabs[i].scene.session.document;
         let style = table_style_choices(doc)
             .into_iter()

@@ -8,6 +8,10 @@ use crate::ui::messages::StyleRenameMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_prop(&mut self, msg: PropMsg) -> Task<Message> {
+        // A property action arriving before the redraw must use the new selection.
+        if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+            self.refresh_properties();
+        }
         match msg {
             PropMsg::HyperlinkOpen => {
                 let i = self.active_tab;
@@ -60,7 +64,7 @@ impl OpenCADStudio {
                     self.refresh_properties();
                     return task;
                 }
-                self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+                self.apply_appearance_property_op(i, &handles, |app, handle| {
                     if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                         crate::scene::view::dispatch::apply_line_weight(entity, lw);
                     }
@@ -174,7 +178,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PropMsg::HatchPatternNavigate(delta) => {
-                if let Some(editor) = self.graphic_attributes.hatch_editor.as_mut() {
+                if let Some(editor) = self.palettes.graphic_attributes.hatch_editor.as_mut() {
                     let len = crate::ui::properties::filtered_hatch_patterns(&editor.search).len();
                     if len > 0 {
                         editor.focus = (editor.focus as isize + delta as isize)
@@ -564,7 +568,7 @@ impl OpenCADStudio {
             PropMsg::PointerPressed => {
                 // A press anywhere ends typing in QuickCalc; its own
                 // buttons set it again after their release.
-                self.quick_calc.typing = false;
+                self.palettes.quick_calc.typing = false;
                 let mut rename_blur = if self.tabs[self.active_tab].layers.editing.is_some() {
                     crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::RenameFocus(v0)))
                 } else {
@@ -628,7 +632,7 @@ impl OpenCADStudio {
                     crate::ui::window::graphic_attributes::LINETYPE_SCALE_FIELD,
                 );
                 if focused.as_ref() == Some(&scale_field) {
-                    if !std::mem::replace(&mut self.graphic_attributes.linetype_scale_focused, true)
+                    if !std::mem::replace(&mut self.palettes.graphic_attributes.linetype_scale_focused, true)
                     {
                         return Task::batch([
                             commit,
@@ -637,8 +641,8 @@ impl OpenCADStudio {
                     }
                     return commit;
                 }
-                self.graphic_attributes.linetype_scale_focused = false;
-                self.graphic_attributes.linetype_scale_input = None;
+                self.palettes.graphic_attributes.linetype_scale_focused = false;
+                self.palettes.graphic_attributes.linetype_scale_input = None;
                 let panel = &mut self.tabs[self.active_tab].properties;
                 if let Some(id) = focused.as_ref() {
                     if let Some(key) = panel.prop_field_key_for_id(id) {

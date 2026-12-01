@@ -82,8 +82,8 @@ impl OpenCADStudio {
             }
             _ => {
                 let (current, max) = match name.as_str() {
-                    "BLOCKMRULIST" => (self.block_dialogs.block_mru_list as i32, 100),
-                    "BLOCKREDEFINEMODE" => (self.block_dialogs.block_redefine_mode as i32, 2),
+                    "BLOCKMRULIST" => (self.prefs.block_mru_list as i32, 100),
+                    "BLOCKREDEFINEMODE" => (self.prefs.block_redefine_mode as i32, 2),
                     "XEDIT" => (self.tabs[i].scene.session.document.header.xedit as i32, 1),
                     "XFADECTL" => (self.display_options.refedit, 90),
                     _ => (explmode(&self.tabs[i].scene.session.document) as i32, 1),
@@ -111,12 +111,12 @@ impl OpenCADStudio {
                         }
                         Ok(n) => match name.as_str() {
                             "BLOCKMRULIST" => {
-                                self.block_dialogs.block_mru_list = n as u8;
+                                self.prefs.block_mru_list = n as u8;
                                 self.trim_recent_blocks();
                                 self.persist_settings_if_changed();
                             }
                             "BLOCKREDEFINEMODE" => {
-                                self.block_dialogs.block_redefine_mode = n as u8;
+                                self.prefs.block_redefine_mode = n as u8;
                                 self.persist_settings_if_changed();
                             }
                             "XEDIT" => {
@@ -127,7 +127,7 @@ impl OpenCADStudio {
                                 }
                             }
                             "XFADECTL" => {
-                                self.display_options.refedit = n.clamp(0, 90);
+                                self.prefs.xfadectl = n.clamp(0, 90) as u8;
                                 self.sync_display_options();
                                 self.persist_settings_if_changed();
                                 for tab in &mut self.tabs {

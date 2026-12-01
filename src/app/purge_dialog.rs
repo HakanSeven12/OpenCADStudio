@@ -43,8 +43,8 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn open_purge_dialog(&mut self) {
-        let nested = self.purge_dialog.as_ref().is_none_or(|state| state.nested);
-        self.purge_dialog = Some(State {
+        let nested = self.dialogs.purge_dialog.as_ref().is_none_or(|state| state.nested);
+        self.dialogs.purge_dialog = Some(State {
             items: self
                 .purge_lists()
                 .map(|names| names.into_iter().map(|n| (n, false)).collect()),
@@ -55,7 +55,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_purge_dialog(&mut self, msg: PurgeMsg) -> Task<Message> {
-        let Some(state) = self.purge_dialog.as_mut() else {
+        let Some(state) = self.dialogs.purge_dialog.as_mut() else {
             return Task::none();
         };
         let everything = match msg {
@@ -88,14 +88,14 @@ impl OpenCADStudio {
                     .collect::<FxHashSet<_>>()
             })
         };
-        self.purge_only = Some(PurgeOnly {
+        self.dialogs.purge_only = Some(PurgeOnly {
             ticked: names(!everything),
             listed: names(false),
             nested: state.nested,
         });
         // The dialog's own pass also takes the geometry it lists.
         let task = self.dispatch_command("PURGE DIALOG");
-        self.purge_only = None;
+        self.dialogs.purge_only = None;
         // What is left, as the dialog stays open.
         self.open_purge_dialog();
         task

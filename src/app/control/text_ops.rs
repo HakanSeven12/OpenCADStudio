@@ -753,10 +753,11 @@ impl OpenCADStudio {
     pub(crate) fn control_text_search(&self, req: &Value) -> Result<Value, Value> {
         let find = req["find"]
             .as_str()
+            .or_else(|| req["text"].as_str())
             .or_else(|| req["search"].as_str())
             .unwrap_or("");
         if find.is_empty() {
-            return Err(failure("missing_find", "Supply 'find' parameter"));
+            return Err(failure("missing_find", "Supply 'find' (or 'text') parameter"));
         }
 
         let match_case = req["match_case"].as_bool().unwrap_or(false);
@@ -780,6 +781,7 @@ impl OpenCADStudio {
         };
         let scene = &self.tabs[i].scene;
         let doc = &scene.session.document;
+        let layout_target = crate::app::control::sheets::optional_layout_target(scene, req)?;
 
         let mut matches = Vec::new();
 
@@ -787,12 +789,18 @@ impl OpenCADStudio {
             let common = entity.common();
             let handle = common.handle;
 
-            // Scope filter
+            // Layout or scope filter
             let in_active = scene.entity_belongs_to_active_space(handle);
-            match scope {
-                "active_space" | "model_space" if !in_active => continue,
-                "blocks" if in_active => continue,
-                _ => {}
+            if let Some((_, block_handle)) = &layout_target {
+                if common.owner_handle != *block_handle {
+                    continue;
+                }
+            } else {
+                match scope {
+                    "active_space" | "model_space" if !in_active => continue,
+                    "blocks" if in_active => continue,
+                    _ => {}
+                }
             }
 
             // Layer filter

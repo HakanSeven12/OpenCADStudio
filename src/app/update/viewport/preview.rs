@@ -96,9 +96,9 @@ impl OpenCADStudio {
     ) -> Option<crate::app::settings::NavAction> {
         self.prefs.navigation_style.action(
             held,
-            self.shift_down,
-            self.ctrl_down,
-            self.alt_down,
+            self.keys.shift_down,
+            self.keys.ctrl_down,
+            self.keys.alt_down,
             dragging,
         )
     }
@@ -362,7 +362,7 @@ impl OpenCADStudio {
     pub(crate) fn on_viewport_exit(&mut self) -> Task<Message> {
         let i = self.active_tab;
         self.tabs[i].measurement.live_visible = false;
-        self.hover_dwell = None;
+        self.pointer_pulses.hover_dwell = None;
         self.snap_ui.snap_dwell = None;
         if self.tabs[i]
             .active_cmd
@@ -419,9 +419,9 @@ impl OpenCADStudio {
         }
         drop(sel);
         if !left_drag {
-            self.box_preview_pending = None;
-            self.box_preview_due = None;
-            self.box_preview_cache = None;
+            self.pointer_pulses.box_preview_pending = None;
+            self.pointer_pulses.box_preview_due = None;
+            self.pointer_pulses.box_preview_cache = None;
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
         // Clear the rollover highlight when the cursor leaves the

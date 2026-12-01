@@ -167,6 +167,7 @@ pub(super) const NAMES: &[&str] = &[
     "mleader_style_dialog",
     "dimstyle_dialog",
     "anno_scale_prompt",
+    "points_pallet",
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
@@ -384,6 +385,7 @@ use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -493,6 +495,7 @@ impl OpenCADStudio {
 
         let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
         let lock_layer = req["lock_layer"].as_bool().unwrap_or(false);
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
 
         if req["linked"].as_bool().unwrap_or(false) {
             self.push_undo_snapshot(i, "IMAGEATTACH");
@@ -521,9 +524,14 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let handle = self.tabs[i]
-                    .scene
-                    .add_entity(document::EntityType::RasterImage(entity));
+                let entity = document::EntityType::RasterImage(entity);
+                let handle = if let Some((ref layout_name, _)) = target_layout {
+                    self.tabs[i]
+                        .scene
+                        .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+                } else {
+                    self.tabs[i].scene.add_entity(entity)
+                };
                 if handle.is_null() {
                     return Err(failure("embed_failed", "Could not add image"));
                 }
@@ -549,15 +557,14 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "IMAGEEMBED");
-        let handle = crate::io::ole_embed::add_embedded_image(
-            &mut self.tabs[i].scene.session.document,
-            image,
+        let (upper_left, lower_right) = crate::io::ole_embed::corners_from_placement(
             final_at,
             final_width,
-        )
-        .map_err(|e| failure("embed_failed", e))?;
-
+            image.aspect(),
+        );
+        let mut ole = crate::io::ole_embed::build_embedded_ole(image, upper_left, lower_right);
         if let Some(l_name) = layer_name {
+            ole.common.layer = l_name.to_string();
             let document = &mut self.tabs[i].scene.session.document;
             if !document.layers.contains(l_name) {
                 let mut layer_record = document::tables::Layer::new(l_name.to_string());
@@ -571,9 +578,19 @@ impl OpenCADStudio {
                     l.flags.locked = true;
                 }
             }
-            if let Some(ent) = document.get_entity_mut(handle) {
-                ent.common_mut().layer = l_name.to_string();
-            }
+        }
+        let entity = document::EntityType::Ole2Frame(Box::new(ole));
+        let handle = if let Some((ref layout_name, _)) = target_layout {
+            self.tabs[i]
+                .scene
+                .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+        } else {
+            self.tabs[i].scene.add_entity(entity)
+        };
+        if handle.is_null() {
+            return Err(failure("embed_failed", "Could not add embedded image"));
+        }
+        if layer_name.is_some() {
             self.refresh_layer_panel();
         }
 
@@ -730,20 +747,54 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let i = self.active_tab;
         let names = self.tabs[i].scene.layout_names();
-        let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-        let targets: Vec<String> = if requested.eq_ignore_ascii_case("all") {
-            names
-        } else {
-            vec![names
-                .iter()
-                .find(|name| name.eq_ignore_ascii_case(&requested))
-                .cloned()
+        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        {
+            if req.get("layout").is_some_and(|v| !v.is_null()) {
+                return Err(failure(
+                    "invalid_request",
+                    "Supply either layout or layouts, not both",
+                ));
+            }
+            let arr = raw_list
+                .as_array()
+                .filter(|a| !a.is_empty())
                 .ok_or_else(|| {
                     failure(
-                        "layout_missing",
-                        format!("Layout '{requested}' does not exist"),
+                        "invalid_request",
+                        "layouts must be a non-empty array of layout names",
                     )
-                })?]
+                })?;
+            let mut ordered = Vec::with_capacity(arr.len());
+            for item in arr {
+                let name = item.as_str().ok_or_else(|| {
+                    failure("invalid_request", "each entry in layouts must be a string")
+                })?;
+                let canonical = names
+                    .iter()
+                    .find(|existing| existing.eq_ignore_ascii_case(name))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure("layout_missing", format!("Layout '{name}' does not exist"))
+                    })?;
+                ordered.push(canonical);
+            }
+            ordered
+        } else {
+            let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
+            if requested.eq_ignore_ascii_case("all") {
+                names
+            } else {
+                vec![names
+                    .iter()
+                    .find(|name| name.eq_ignore_ascii_case(&requested))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure(
+                            "layout_missing",
+                            format!("Layout '{requested}' does not exist"),
+                        )
+                    })?]
+            }
         };
 
         // Optional plot style table: a CTB path or a folder-discovered name.
@@ -862,7 +913,7 @@ impl OpenCADStudio {
             }
         }
         if let Some(table) = &loaded_style {
-            self.active_plot_style = Some(table.clone());
+            self.plot_style_panel.active_plot_style = Some(table.clone());
             request.style_name = table.name.clone();
             // Selecting a table enables it by default, but an explicit false
             // still wins so callers can keep the table selected without using it.
@@ -909,7 +960,7 @@ impl OpenCADStudio {
         let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
         let original_dialog = self.plot_ui.plot_dialog.clone();
         let original_window = self.plot_ui.plot_window;
-        let original_style = self.active_plot_style.clone();
+        let original_style = self.plot_style_panel.active_plot_style.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // A requested table is only a fallback when the request enables it.
@@ -1017,7 +1068,7 @@ impl OpenCADStudio {
                     // The requested table wins over the layout's own, which
                     // the stored page setup just loaded (or failed to find).
                     if let Some(table) = &loaded_style {
-                        app.active_plot_style = Some(table.clone());
+                        app.plot_style_panel.active_plot_style = Some(table.clone());
                         page_dialog.style_name = table.name.clone();
                         page_dialog.apply_plot_styles =
                             req["apply_plot_styles"].as_bool().unwrap_or(true);
@@ -1026,7 +1077,7 @@ impl OpenCADStudio {
                     }
                 }
                 if let Some(files) = &external_tables {
-                    app.active_plot_style = None;
+                    app.plot_style_panel.active_plot_style = None;
                     if page_dialog.apply_plot_styles && !page_dialog.style_name.is_empty() {
                         let tab = &app.tabs[i];
                         let document = &tab.scene.session.document;
@@ -1047,7 +1098,7 @@ impl OpenCADStudio {
                         .map_err(|error| format!("Layout {name:?}: {error}"))?;
                         page_dialog.style_missing = false;
                         page_dialog.style_error = None;
-                        app.active_plot_style = Some(table);
+                        app.plot_style_panel.active_plot_style = Some(table);
                     }
                 }
                 app.plot_ui.plot_dialog = page_dialog;
@@ -1094,7 +1145,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
         self.plot_ui.plot_dialog = original_dialog;
         self.plot_ui.plot_window = original_window;
-        self.active_plot_style = original_style;
+        self.plot_style_panel.active_plot_style = original_style;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
@@ -1161,6 +1212,7 @@ impl OpenCADStudio {
         self.set_control_result(json!({
             "path": path,
             "pages": pages.len(),
+            "layouts": targets,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))
@@ -1198,7 +1250,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let plugin_grips: Vec<Value> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
-        let visible = crate::plugin::grip_points::visibility(&self.disabled_plugins);
+        let visible = crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins);
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_grips = tab
             .plugin_grips
@@ -1264,7 +1316,7 @@ impl OpenCADStudio {
         to: [f64; 3],
     ) -> Result<Task<Message>, Value> {
         let candidate = {
-            let visible = crate::plugin::grip_points::visibility(&self.disabled_plugins);
+            let visible = crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins);
             self.tabs[i]
                 .plugin_grips
                 .find(plugin, grip_id, &visible)
@@ -1416,15 +1468,15 @@ impl OpenCADStudio {
         let at = point(req)?;
         let modifiers = req["modifiers"].as_str().unwrap_or("").to_ascii_lowercase();
         let cursor = self.control_world_to_canvas(at)?;
-        let saved = (self.ctrl_down, self.shift_down);
-        self.ctrl_down = modifiers.contains("ctrl");
-        self.shift_down = modifiers.contains("shift");
+        let saved = (self.keys.ctrl_down, self.keys.shift_down);
+        self.keys.ctrl_down = modifiers.contains("ctrl");
+        self.keys.shift_down = modifiers.contains("shift");
         let tasks = [
             self.update(Message::Viewport(ViewportMsg::Move(cursor))),
             self.update(Message::Viewport(ViewportMsg::LeftPress)),
             self.update(Message::Viewport(ViewportMsg::LeftRelease)),
         ];
-        (self.ctrl_down, self.shift_down) = saved;
+        (self.keys.ctrl_down, self.keys.shift_down) = saved;
         Ok(Task::batch(tasks))
     }
 
@@ -1685,9 +1737,9 @@ impl OpenCADStudio {
             let values: Vec<f64> = value.as_array()?.iter().filter_map(Value::as_f64).collect();
             (values.len() == n && values.iter().all(|v| v.is_finite())).then_some(values)
         };
-        let saved = (self.ctrl_down, self.shift_down);
-        self.ctrl_down = modifiers.contains("ctrl");
-        self.shift_down = modifiers.contains("shift");
+        let saved = (self.keys.ctrl_down, self.keys.shift_down);
+        self.keys.ctrl_down = modifiers.contains("ctrl");
+        self.keys.shift_down = modifiers.contains("shift");
         let mut tasks = Vec::new();
         let mut steps = Vec::new();
         let mut outcome = Ok(());
@@ -1748,7 +1800,7 @@ impl OpenCADStudio {
                 "dragging_grip":tab.active_grip.is_some(),
             }));
         }
-        (self.ctrl_down, self.shift_down) = saved;
+        (self.keys.ctrl_down, self.keys.shift_down) = saved;
         outcome?;
         self.set_control_result(json!({"steps":steps}));
         Ok(Task::batch(tasks))
@@ -1927,7 +1979,7 @@ impl OpenCADStudio {
     pub(super) fn control_ui_action(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let name = string(req, "name")?;
         // The scale windows set Ctrl/Shift for one click only.
-        let modifiers = (self.ctrl_down, self.shift_down);
+        let modifiers = (self.keys.ctrl_down, self.keys.shift_down);
         // Without a prompt there is no failed open to retry.
         if name == "recovery_accept" && !self.focus_dialog(crate::app::ModalKind::RecoveryPrompt) {
             return Ok(Task::none());
@@ -2004,7 +2056,7 @@ impl OpenCADStudio {
             }
             // The open right-click menu turns into its editor.
             "context_menu_customize" => {
-                Message::ContextMenuPick(crate::ui::popup::context_menu::MenuAction::Customize)
+                Message::ContextMenu(ContextMenuMsg::Pick(crate::ui::popup::context_menu::MenuAction::Customize))
             }
             // The Plot dialog's Plot / Export button.
             "plot_commit" => {
@@ -2117,7 +2169,7 @@ impl OpenCADStudio {
                     "child" => {
                         let (name, n) = arg.rsplit_once(':').ok_or_else(bad)?;
                         let n: usize = n.parse().map_err(|_| bad())?;
-                        let [l, s, m] = self.count_palette.expansion(name).ok_or_else(bad)?;
+                        let [l, s, m] = self.palettes.count_palette.expansion(name).ok_or_else(bad)?;
                         let i = self.active_tab;
                         let area = self.tabs[i].count.as_ref().and_then(|c| c.area.clone());
                         let instances = document::count::block_instances(
@@ -2552,7 +2604,7 @@ impl OpenCADStudio {
                 }
             }
             "wblock_dialog" => {
-                if self.wblock.is_none() {
+                if self.dialogs.wblock.is_none() {
                     return Err(failure("no_dialog", "The Write Block dialog is not open"));
                 }
                 let value = string(req, "value")?;
@@ -2718,7 +2770,7 @@ impl OpenCADStudio {
             // `pick`, `sync`, `apply`, `ok`, `cancel`.
             "attman_dialog" => {
                 use crate::ui::window::attman_dialog::{AttManMsg as A, Column, EditTab};
-                let Some(state) = self.attman.as_ref() else {
+                let Some(state) = self.attribute_dialogs.attman.as_ref() else {
                     return Err(failure("no_dialog", "The attribute manager is not open"));
                 };
                 let value = string(req, "value")?;
@@ -2816,7 +2868,7 @@ impl OpenCADStudio {
                         .ok_or_else(|| failure("invalid_value", "index out of range"))
                 };
                 let named_len = self
-                    .field_dialog
+                    .field_dialogs.field_dialog
                     .as_ref()
                     .map_or(0, |d| d.named_names.len());
                 let known = |list: &[&'static str]| {
@@ -2868,7 +2920,7 @@ impl OpenCADStudio {
                     "ss_dst" => F::SsPicked(Some(std::path::PathBuf::from(v))),
                     "ss_node" => {
                         let state = self
-                            .field_dialog
+                            .field_dialogs.field_dialog
                             .as_ref()
                             .ok_or_else(|| failure("invalid_state", "No Field dialog"))?;
                         let db = state
@@ -2959,7 +3011,7 @@ impl OpenCADStudio {
                             }
                         };
                         if action == A::ImportLayout {
-                            self.sheet_set_import_parent = Some(target(self, spec)?);
+                            self.sheet_sets.sheet_set_import_parent = Some(target(self, spec)?);
                             return Ok(Task::none());
                         }
                         M::Menu(target(self, spec)?, action)
@@ -3032,7 +3084,7 @@ impl OpenCADStudio {
                     "new_category" => M::NewCategory,
                     "category" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .and_then(|db| {
                                 db.view_categories()
@@ -3045,7 +3097,7 @@ impl OpenCADStudio {
                     }
                     "remove_category" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .and_then(|db| {
                                 db.view_categories()
@@ -3063,7 +3115,7 @@ impl OpenCADStudio {
                     "add_location" => M::LocationPicked(Some(std::path::PathBuf::from(arg))),
                     "remove_location" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .locations
                             .iter()
                             .find(|(_, folder, _)| {
@@ -3091,7 +3143,7 @@ impl OpenCADStudio {
                             .rsplit_once(':')
                             .ok_or_else(|| failure("invalid_value", "view=<view>:<action>"))?;
                         let db = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .ok_or_else(|| failure("invalid_state", "No sheet set"))?;
                         let view = db
@@ -3681,11 +3733,17 @@ impl OpenCADStudio {
             // "orientation=", "base=<surface>", "comparison=<surface>",
             // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
-            // Surfaces: "pick=<k>:0|1", "ok". Create Cropped Surface:
+            // Surfaces: "pick=<k>:0|1", "select_all=on|off" (or "all="),
+            // "filter=all|selected", "search=", "style=<k>:<style>",
+            // "material=<k>:<material>", "bulk_style=", "bulk_material=",
+            // "ok". Create
+            // Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
-            // "new_name=", "new_description=", "ok". "cancel" closes any of
-            // them.
+            // "new_name=", "new_description=", "style=", "layer=",
+            // "layer_open", "layer_source=source|target", "layer_pick=",
+            // "layer_new=", "layer_list_ok", "layer_list_cancel", "ok".
+            // "cancel" closes any of them.
             "surface_dialog" => {
                 use crate::app::ModalKind as K;
                 use crate::ui::window::surface_dialogs::{Modifier, SurfaceDialogMsg as D, SurfaceKind};
@@ -3729,7 +3787,7 @@ impl OpenCADStudio {
                         (K::CreateSurface, "layer_list") => D::OpenLayerList,
                         (K::CreateSurface, "layer_pick") => {
                             let k = self
-                                .surface_dialogs
+                                .dialogs.surface_dialogs
                                 .create
                                 .as_ref()
                                 .and_then(|w| w.layer_step.as_ref())
@@ -3761,6 +3819,23 @@ impl OpenCADStudio {
                             let (k, on) = value.split_once(':').ok_or_else(bad)?;
                             D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
                         }
+                        (K::CorridorSurfaces, "all") | (K::CorridorSurfaces, "select_all") => D::CorridorAll(value != "off"),
+                        (K::CorridorSurfaces, "filter") => D::CorridorFilter(match value {
+                            "all" => false,
+                            "selected" => true,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CorridorSurfaces, "search") => D::CorridorSearch(value.into()),
+                        (K::CorridorSurfaces, "bulk_style") => D::CorridorBulkStyle(value.into()),
+                        (K::CorridorSurfaces, "bulk_material") => D::CorridorBulkMaterial(value.into()),
+                        (K::CorridorSurfaces, "style") | (K::CorridorSurfaces, "material") => {
+                            let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                            let k = k.parse().map_err(|_| bad())?;
+                            match key {
+                                "style" => D::CorridorStyle(k, v.into()),
+                                _ => D::CorridorMaterial(k, v.into()),
+                            }
+                        }
                         (K::CorridorSurfaces, "ok") => D::CorridorOk,
                         (K::CropSurface, "source") => D::CropSource(value.into()),
                         (K::CropSurface, "area") => D::CropArea,
@@ -3775,6 +3850,25 @@ impl OpenCADStudio {
                         (K::CropSurface, "open") => D::CropOpen(value.into()),
                         (K::CropSurface, "new_name") => D::CropName(value.into()),
                         (K::CropSurface, "new_description") => D::CropDescription(value.into()),
+                        (K::CropSurface, "style") => D::CropStyle(value.into()),
+                        (K::CropSurface, "layer") => D::CropLayer(value.into()),
+                        (K::CropSurface, "layer_open") => D::CropLayerOpen,
+                        (K::CropSurface, "layer_source") => D::CropLayerSource(value == "source"),
+                        (K::CropSurface, "layer_pick") => {
+                            let k = self
+                                .dialogs.surface_dialogs
+                                .crop
+                                .as_ref()
+                                .and_then(|c| c.layer_list.as_ref())
+                                .and_then(|l| l.layers.iter().position(|x| x.0.eq_ignore_ascii_case(value)));
+                            D::LayerPick(k.ok_or_else(bad)?)
+                        }
+                        (K::CropSurface, "layer_new") => {
+                            let _ = self.on_surface_dialog(D::LayerNewName(value.into()));
+                            D::LayerNew
+                        }
+                        (K::CropSurface, "layer_list_ok") => D::LayerListOk,
+                        (K::CropSurface, "layer_list_cancel") => D::LayerListCancel,
                         (K::CropSurface, "ok") => D::CropOk,
                         _ => return Err(bad()),
                     })
@@ -3799,6 +3893,37 @@ impl OpenCADStudio {
                     "pick_in_drawing" => Message::SurfaceList(S::FromDrawing),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
+                }
+            }
+            // The Create Points pallet: "expand=<n>" folds command group n
+            // open or shut, "groups" drops the point group list down or
+            // closes it, "close_groups" closes it, "select=<name>" picks a
+            // group, "properties" opens the picked group's Point Group
+            // Properties, "tools" folds the tools, "float" floats the docked
+            // pallet and "dock=left|right" docks it again.
+            "points_pallet" => {
+                use crate::ui::dock::{DockMsg, PanelId};
+                use crate::ui::points_menu::PointsMenuMsg as P;
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                match key {
+                    "expand" => Message::PointsMenu(P::Expand(value.parse().map_err(|_| bad())?)),
+                    "groups" => Message::PointsMenu(P::ToggleGroups),
+                    "close_groups" => Message::PointsMenu(P::CloseGroups),
+                    "select" => Message::PointsMenu(P::SelectGroup(value.to_string())),
+                    "properties" => Message::PointsMenu(P::GroupProperties),
+                    "tools" => Message::PointsMenu(P::ToggleTools),
+                    "float" => Message::Dock(DockMsg::FloatOut(PanelId::CreatePoints)),
+                    "dock" => Message::Dock(DockMsg::DockTo(
+                        PanelId::CreatePoints,
+                        match value {
+                            "left" => crate::app::config::DockSide::Left,
+                            "right" => crate::app::config::DockSide::Right,
+                            _ => return Err(bad()),
+                        },
+                    )),
+                    _ => return Err(bad()),
                 }
             }
             // The windows of the Create Points tools, one "key=value" per
@@ -4510,8 +4635,8 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
-                self.ctrl_down = key == "ctrl";
-                self.shift_down = key == "shift";
+                self.keys.ctrl_down = key == "ctrl";
+                self.keys.shift_down = key == "shift";
                 match key {
                     "select" | "ctrl" | "shift" => {
                         Message::AnnoObject(AnnoObjectMsg::ScaleSelect(value.to_string()))
@@ -4540,8 +4665,8 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
-                self.ctrl_down = key == "ctrl";
-                self.shift_down = key == "shift";
+                self.keys.ctrl_down = key == "ctrl";
+                self.keys.shift_down = key == "shift";
                 match key {
                     "select" | "ctrl" | "shift" => Message::ScaleManager(ScaleManagerMsg::Select(value.to_string())),
                     "add" => Message::ScaleManager(ScaleManagerMsg::New),
@@ -4840,7 +4965,7 @@ impl OpenCADStudio {
                     "clear" => I::TdsClear,
                     "check" | "uncheck" => {
                         let k = self
-                            .import_dialogs
+                            .dialogs.import_dialogs
                             .tds
                             .as_ref()
                             .and_then(|s| {
@@ -4882,7 +5007,7 @@ impl OpenCADStudio {
                         let k = if value.is_empty() {
                             0
                         } else {
-                            self.import_dialogs
+                            self.dialogs.import_dialogs
                                 .tds_material
                                 .as_ref()
                                 .and_then(|s| s.queue.first())
@@ -5051,10 +5176,10 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 match spec {
-                    "update" => Message::ExtractionOutdated(C::Update),
-                    "update_all" => Message::ExtractionOutdated(C::UpdateAll),
-                    "skip" => Message::ExtractionOutdated(C::Skip),
-                    "skip_all" => Message::ExtractionOutdated(C::SkipAll),
+                    "update" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::Update)),
+                    "update_all" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::UpdateAll)),
+                    "skip" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::Skip)),
+                    "skip_all" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::SkipAll)),
                     "close" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
                 }
@@ -5448,7 +5573,7 @@ impl OpenCADStudio {
                 let value = string(req, "value")?;
                 let rows = match self.active_modal {
                     Some(crate::app::ModalKind::InsertAttributes) => match self
-                        .insert_attr_dialog
+                        .attribute_dialogs.insert_attr_dialog
                         .as_ref()
                     {
                         Some(form) => &form.rows,
@@ -5616,7 +5741,7 @@ impl OpenCADStudio {
             }
         };
         let task = self.update(msg);
-        (self.ctrl_down, self.shift_down) = modifiers;
+        (self.keys.ctrl_down, self.keys.shift_down) = modifiers;
         Ok(task)
     }
 }

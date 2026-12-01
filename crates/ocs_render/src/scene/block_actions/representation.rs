@@ -24,7 +24,7 @@ fn sync_nested_cache(
         return Err("The reference parameter dictionary has an invalid owner.");
     }
     let old = instance::entry(doc, target_root, KEY)?;
-    let cache = Scene::clone_xdict_tree(
+    let cache = ocs_session::Session::clone_xdict_tree(
         doc,
         source_root,
         source_cache,
@@ -217,7 +217,7 @@ pub(super) fn reconcile(
                 .add_entity(entity)
                 .map_err(|_| "Could not add a representation member.")?;
             if let Some(root) = source_xdict {
-                let cloned = Scene::clone_xdict_tree(
+                let cloned = ocs_session::Session::clone_xdict_tree(
                     &mut scene.session.document,
                     from,
                     root,

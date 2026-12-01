@@ -50,15 +50,6 @@ impl CadCommand for AlignmentCommand {
     fn options(&self) -> Vec<CmdOption> {
         vec![CmdOption::new(crate::t!("Flip").as_ref(), "Flip")]
     }
-    fn wants_point_pick_context(&self) -> bool {
-        true
-    }
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        Some((self.alignment.plane.z, self.alignment.anchor))
-    }
     fn on_point(&mut self, cursor: DVec3) -> CmdResult {
         if let Err(error) = self
             .targets
@@ -111,6 +102,29 @@ impl CadCommand for AlignmentCommand {
             })
             .collect()
     }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for AlignmentCommand {
     fn preview_wires_replace_entities(&self) -> bool {
         !self.cached_wires.is_empty()
     }
@@ -124,5 +138,20 @@ impl CadCommand for AlignmentCommand {
     }
     fn preview_hidden_handles(&self) -> &[Handle] {
         &self.hidden
+    }
+}
+
+impl crate::command::CursorConstraint for AlignmentCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        Some((self.alignment.plane.z, self.alignment.anchor))
+    }
+}
+
+impl crate::command::ScenePlacement for AlignmentCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        true
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }

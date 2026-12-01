@@ -89,7 +89,7 @@ impl OpenCADStudio {
             .as_ref()
             .filter(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
         {
-            self.accepted_snaps
+            self.point_input.accepted_snaps
                 .truncate(cmd.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()).len());
         }
     }
@@ -111,7 +111,7 @@ impl OpenCADStudio {
             return;
         };
         let points = cmd.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points());
-        for paper_point in points.into_iter().skip(self.accepted_snaps.len()) {
+        for paper_point in points.into_iter().skip(self.point_input.accepted_snaps.len()) {
             self.push_accepted_snap(AcceptedSnap {
                 paper_point,
                 model_point: frame.map_or(paper_point, |f| f.paper_to_model(paper_point)),
@@ -188,7 +188,7 @@ impl OpenCADStudio {
             let candidate = if command.dimension_input().is_some_and(|c| c.dimension_placement_pending()) {
                 None
             } else {
-                self.vp_snap_frame.filter(|frame| {
+                self.point_input.vp_snap_frame.filter(|frame| {
                     self.tabs[i]
                         .snap_result
                         .is_some_and(|hit| hit.viewport == Some(frame.viewport))

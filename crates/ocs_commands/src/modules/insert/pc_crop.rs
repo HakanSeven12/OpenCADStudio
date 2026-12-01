@@ -300,28 +300,6 @@ impl CadCommand for PointCloudCropCommand {
         self.step == Step::Select
     }
 
-    fn wants_point_pick_context(&self) -> bool {
-        !matches!(self.step, Step::Select | Step::Keep)
-    }
-
-    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
-        // The projection's first two rows run along the view's right and up.
-        if let Some(context) = context {
-            let row = |i: usize| {
-                context
-                    .view
-                    .row(i)
-                    .truncate()
-                    .as_dvec3()
-                    .normalize_or_zero()
-            };
-            let (right, up) = (row(0), row(1));
-            if right != DVec3::ZERO && up != DVec3::ZERO {
-                self.view = (right, up);
-            }
-        }
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -454,6 +432,37 @@ impl CadCommand for PointCloudCropCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for PointCloudCropCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        !matches!(self.step, Step::Select | Step::Keep)
+    }
+    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
+        // The projection's first two rows run along the view's right and up.
+        if let Some(context) = context {
+            let row = |i: usize| {
+                context
+                    .view
+                    .row(i)
+                    .truncate()
+                    .as_dvec3()
+                    .normalize_or_zero()
+            };
+            let (right, up) = (row(0), row(1));
+            if right != DVec3::ZERO && up != DVec3::ZERO {
+                self.view = (right, up);
+            }
+        }
     }
 }
 

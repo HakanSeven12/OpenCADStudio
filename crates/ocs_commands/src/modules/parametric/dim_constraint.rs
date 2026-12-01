@@ -784,18 +784,6 @@ impl CadCommand for DimConstraintCommand {
         )
     }
 
-    fn entity_pick_accepts_points(&self) -> bool {
-        true
-    }
-
-    fn typed_point_picks_entity(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -1141,6 +1129,26 @@ impl CadCommand for DimConstraintCommand {
 
     fn constraint_pick_mut(&mut self) -> Option<&mut dyn crate::command::ConstraintPick> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for DimConstraintCommand {
+    fn entity_pick_accepts_points(&self) -> bool {
+        true
+    }
+    fn typed_point_picks_entity(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

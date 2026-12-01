@@ -49,7 +49,7 @@ impl OpenCADStudio {
         self.ole_edits
             .retain(|(t, h, ..)| !(*t == tab && *h == handle));
         self.ole_edits.push((tab, handle, path.clone(), seen));
-        Some(crate::sys::open_local_path(&path, self.main_window))
+        Some(crate::sys::open_local_path(&path, self.windows.main_window))
     }
 
     /// Every second while documents are open for editing: a file saved since
@@ -174,7 +174,7 @@ impl OpenCADStudio {
     fn ole_variable(&self, i: usize, name: &str) -> String {
         let document = &self.tabs[i].scene.session.document;
         match name {
-            "OLEHIDE" => ole2frame::hide_mode().to_string(),
+            "OLEHIDE" => self.prefs.ole_hide.to_string(),
             "OLEQUALITY" => self.prefs.ole_quality.to_string(),
             "OLESTARTUP" => i16::from(document.header.ole_startup).to_string(),
             "OLEFRAME" => ole2frame::frame_mode(document).to_string(),
@@ -231,8 +231,9 @@ impl OpenCADStudio {
         };
         match name {
             "OLEHIDE" => {
-                if v != ole2frame::hide_mode() {
-                    ole2frame::set_hide_mode(v);
+                if v != self.prefs.ole_hide {
+                    self.prefs.ole_hide = v;
+                    self.sync_display_options();
                     for tab in &mut self.tabs {
                         tab.scene.bump_geometry();
                     }

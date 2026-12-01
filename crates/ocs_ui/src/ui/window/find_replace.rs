@@ -281,6 +281,8 @@ pub enum FindMsg {
     SelectAll,
     Dismiss,
     Answer(FindAnswer),
+    /// Open the shared Find and Replace dialog (Ctrl/Cmd+F).
+    Open,
 }
 
 fn msg(m: FindMsg) -> Message {

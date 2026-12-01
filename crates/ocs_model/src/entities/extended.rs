@@ -348,6 +348,7 @@ fn arc_aligned_text_render(data: &ArcAlignedTextData) -> RenderEntity {
                 strokes,
                 origin,
                 color: None,
+                by_layer: false,
                 fill_tris,
                 plane: crate::display::render_entity::ocs_text_plane(
                     data.normal,

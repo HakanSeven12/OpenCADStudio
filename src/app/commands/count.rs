@@ -101,7 +101,7 @@ impl OpenCADStudio {
                 Some(Task::none())
             }
             "_COUNTLISTTOGGLE" => {
-                let open = !self.count_palette.show;
+                let open = !self.palettes.count_palette.show;
                 self.set_count_palette(open);
                 Some(Task::none())
             }
@@ -215,7 +215,7 @@ impl OpenCADStudio {
                     .map(|m| m.count(&self.tabs[i].scene.session.document))
                     .unwrap_or(0),
             ),
-            "COUNTPALETTESTATE" => Some(self.count_palette.show as usize),
+            "COUNTPALETTESTATE" => Some(self.palettes.count_palette.show as usize),
             _ => None,
         };
         if let Some(v) = read_only {
@@ -224,9 +224,9 @@ impl OpenCADStudio {
             return;
         }
         let (current, min, max) = match name {
-            "COUNTSERVICE" => (self.count_palette.service as i32, 0, 1),
-            "COUNTCOLOR" => (self.count_palette.color as i32, 1, 255),
-            _ => (self.count_palette.error_color as i32, 1, 255),
+            "COUNTSERVICE" => (self.palettes.count_palette.service as i32, 0, 1),
+            "COUNTCOLOR" => (self.palettes.count_palette.color as i32, 1, 255),
+            _ => (self.palettes.count_palette.error_color as i32, 1, 255),
         };
         let ask = |app: &mut Self| {
             app.command_line
@@ -240,9 +240,9 @@ impl OpenCADStudio {
         match value.parse::<i32>() {
             Ok(n) if (min..=max).contains(&n) => {
                 match name {
-                    "COUNTSERVICE" => self.count_palette.service = n == 1,
-                    "COUNTCOLOR" => self.count_palette.color = n as i16,
-                    _ => self.count_palette.error_color = n as i16,
+                    "COUNTSERVICE" => self.palettes.count_palette.service = n == 1,
+                    "COUNTCOLOR" => self.palettes.count_palette.color = n as i16,
+                    _ => self.palettes.count_palette.error_color = n as i16,
                 }
                 self.persist_settings_if_changed();
                 self.apply_count_display(i);
@@ -261,7 +261,7 @@ impl OpenCADStudio {
     /// Open or close the Count palette (docked on the right, expanded).
     pub(in crate::app) fn set_count_palette(&mut self, open: bool) {
         let id = crate::ui::dock::PanelId::Count;
-        self.count_palette.show = open;
+        self.palettes.count_palette.show = open;
         self.ribbon.set_count_palette(open);
         if open {
             self.dock_open_at_default(id);
@@ -289,8 +289,8 @@ impl OpenCADStudio {
                 crate::scene::CountDisplay {
                     counted: r.counted.iter().copied().collect(),
                     errors: r.errors.iter().chain(&r.overlapped).copied().collect(),
-                    color: aci_rgba(self.count_palette.color),
-                    error_color: aci_rgba(self.count_palette.error_color),
+                    color: aci_rgba(self.palettes.count_palette.color),
+                    error_color: aci_rgba(self.palettes.count_palette.error_color),
                 }
             });
         self.tabs[i].scene.set_count_display(display);
@@ -318,11 +318,11 @@ impl OpenCADStudio {
                     if self.dialog_open(crate::app::ModalKind::CountInvalidArea) {
                         return;
                     }
-                    match self.count_palette.invalid_choice {
+                    match self.palettes.count_palette.invalid_choice {
                         1 => self.count_invalid_undo(i),
                         2 => self.count_invalid_continue(i),
                         _ => {
-                            self.count_palette.invalid_always = false;
+                            self.palettes.count_palette.invalid_always = false;
                             self.active_modal = Some(crate::app::ModalKind::CountInvalidArea);
                         }
                     }
@@ -390,8 +390,8 @@ impl OpenCADStudio {
         if self.focus_dialog(crate::app::ModalKind::CountInvalidArea) {
             self.close_active_modal();
         }
-        if self.count_palette.invalid_always {
-            self.count_palette.invalid_choice = choice;
+        if self.palettes.count_palette.invalid_always {
+            self.palettes.count_palette.invalid_choice = choice;
             self.persist_settings_if_changed();
         }
     }
@@ -893,17 +893,17 @@ impl OpenCADStudio {
             return Task::none();
         }
         match m {
-            CountMsg::Search(s) => self.count_palette.search = s,
+            CountMsg::Search(s) => self.palettes.count_palette.search = s,
             CountMsg::Sort(by_count) => {
-                if self.count_palette.by_count == by_count {
-                    self.count_palette.descending = !self.count_palette.descending;
+                if self.palettes.count_palette.by_count == by_count {
+                    self.palettes.count_palette.descending = !self.palettes.count_palette.descending;
                 } else {
-                    self.count_palette.by_count = by_count;
-                    self.count_palette.descending = false;
+                    self.palettes.count_palette.by_count = by_count;
+                    self.palettes.count_palette.descending = false;
                 }
             }
             CountMsg::Open(name, key) | CountMsg::Menu(name, key, RowAction::Review) => {
-                if self.count_palette.table.is_none() {
+                if self.palettes.count_palette.table.is_none() {
                     self.open_count_target(i, name, key);
                 }
             }
@@ -913,7 +913,7 @@ impl OpenCADStudio {
             }
             CountMsg::Menu(name, _, RowAction::Expand(k)) => {
                 let upper = name.to_ascii_uppercase();
-                let list = &mut self.count_palette.expanded;
+                let list = &mut self.palettes.count_palette.expanded;
                 match list.iter_mut().find(|(n, _)| *n == upper) {
                     Some((_, e)) => e[k] = !e[k],
                     None => {
@@ -923,9 +923,9 @@ impl OpenCADStudio {
                     }
                 }
             }
-            CountMsg::CreateTable => self.count_palette.table = Some(Vec::new()),
+            CountMsg::CreateTable => self.palettes.count_palette.table = Some(Vec::new()),
             CountMsg::TableCheck(name, on) => {
-                if let Some(checked) = self.count_palette.table.as_mut() {
+                if let Some(checked) = self.palettes.count_palette.table.as_mut() {
                     let upper = name.to_ascii_uppercase();
                     checked.retain(|n| *n != upper);
                     if on {
@@ -940,18 +940,18 @@ impl OpenCADStudio {
                         &self.tabs[i].scene.session.document,
                         area.as_deref(),
                     );
-                    crate::ui::window::count_palette::rows(&instances, &self.count_palette)
+                    crate::ui::window::count_palette::rows(&instances, &self.palettes.count_palette)
                         .into_iter()
                         .map(|r| r.name.to_ascii_uppercase())
                         .collect()
                 } else {
                     Vec::new()
                 };
-                self.count_palette.table = Some(names);
+                self.palettes.count_palette.table = Some(names);
             }
-            CountMsg::TableCancel => self.count_palette.table = None,
+            CountMsg::TableCancel => self.palettes.count_palette.table = None,
             CountMsg::TableInsert => {
-                let names = self.count_palette.table.take().unwrap_or_default();
+                let names = self.palettes.count_palette.table.take().unwrap_or_default();
                 if names.is_empty() {
                     return Task::none();
                 }
@@ -969,10 +969,10 @@ impl OpenCADStudio {
                 self.apply_count_display(i);
             }
             CountMsg::ToggleDetails => {
-                self.count_palette.details_closed = !self.count_palette.details_closed
+                self.palettes.count_palette.details_closed = !self.palettes.count_palette.details_closed
             }
             CountMsg::ToggleErrors => {
-                self.count_palette.errors_closed = !self.count_palette.errors_closed
+                self.palettes.count_palette.errors_closed = !self.palettes.count_palette.errors_closed
             }
             CountMsg::ShowError(h) => self.zoom_to_insert(i, h),
             CountMsg::Prev | CountMsg::Next => {
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
                 return self.start_count_command(i, Box::new(command));
             }
             CountMsg::Field => return self.dispatch_command("COUNTFIELD"),
-            CountMsg::InvalidAlways(v) => self.count_palette.invalid_always = v,
+            CountMsg::InvalidAlways(v) => self.palettes.count_palette.invalid_always = v,
             CountMsg::InvalidUndo => {
                 self.close_invalid_area(1);
                 self.count_invalid_undo(i);

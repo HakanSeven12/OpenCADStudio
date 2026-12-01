@@ -98,89 +98,47 @@ impl OpenCADStudio {
         }
     }
 
+    /// Take into `prefs` the last-used values the commands keep for
+    /// themselves (TRIM's mode, MEASUREGEOM's quick default, REVCLOUD's
+    /// creation mode, the ATTDEF, TABLE and BLOCK defaults): a command changes
+    /// them while it runs, so the application takes them after each command
+    /// result and where its own dialogs change them.
+    pub(in crate::app) fn absorb_command_settings(&mut self) {
+        use crate::modules::insert::block_cmdline as bc;
+        let block = *bc::defaults();
+        let p = &mut self.prefs;
+        p.trim_extend_quick = crate::modules::draw::modify::trim::quick_mode();
+        p.measuregeom_quick = crate::modules::draw::inquiry::measuregeom::quick_default();
+        p.revcloud_create_mode = crate::entities::revcloud::create_mode();
+        p.attdef_on_screen = crate::modules::draw::draw::attdef::session().on_screen;
+        p.table_insert = *crate::modules::annotate::table_cmd::session();
+        p.block_base_on_screen = block.base_on_screen;
+        p.block_objects_on_screen = block.objects_on_screen;
+        p.block_object_mode = bc::mode_code(block.mode);
+        p.block_allow_exploding = block.allow_exploding;
+        p.block_open_in_editor = block.open_in_editor;
+        p.wblock_object_mode = bc::mode_code(block.wblock_mode);
+    }
+
     /// Snapshot the persisted UI preferences from live state.
     pub(in crate::app) fn current_settings(&self) -> crate::app::settings::UserSettings {
-        // One copy: the guard must not be held across the literal below.
-        let block_defaults = *crate::modules::insert::block_cmdline::defaults();
         crate::app::settings::UserSettings {
-            spacemouse: self.space_mouse.spacemouse_preferences,
-            dyn_input: self.dyn_input,
-            keypad_decimal_point: crate::app::view::keypad_decimal_point(),
-            ui_scale_percent: self.ui_scale_percent,
-            zoom_factor: self.zoom_factor,
-            cursor_size: self.cursor_size,
-            pick_box: self.pick_box,
             aperture: self.snapper.osnap_radius_px,
             hatch_start_method: self.hatch_ui.hatch_prefs.method,
             hatch_draw_path: self.hatch_ui.hatch_prefs.path,
             hatch_path_width: self.hatch_ui.hatch_prefs.width,
             hatch_path_alignment: self.hatch_ui.hatch_prefs.alignment,
             layer_columns: crate::ui::window::layers::column_layout_names(),
-            navvcube_opacity: self.navvcube_opacity,
             selection_cycling: self.selection_ui.selection_cycling > 0,
             selection_cycling_mode: Some(self.selection_ui.selection_cycling),
-            select_similar_mode: self.select_similar_mode,
-            right_click_hold_ms: self.right_click_hold_ms,
             quad_width: crate::app::settings::clamp_quad_width(self.quad_menu.quad_width),
             quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
                 self.quad_menu.quad_hover_delay_ms,
             ),
-            grip_object_limit: self.grip_edit.grip_object_limit,
-            image_frame: crate::scene::frame::profile_image_mode(),
-            attdef_on_screen: crate::modules::draw::draw::attdef::session().on_screen,
-            table_insert: *crate::modules::annotate::table_cmd::session(),
-            block_base_on_screen: block_defaults.base_on_screen,
-            block_objects_on_screen: block_defaults.objects_on_screen,
-            block_object_mode: crate::modules::insert::block_cmdline::mode_code(
-                block_defaults.mode,
-            ),
-            block_allow_exploding: block_defaults.allow_exploding,
-            block_open_in_editor: block_defaults.open_in_editor,
-            wblock_object_mode: crate::modules::insert::block_cmdline::mode_code(
-                block_defaults.wblock_mode,
-            ),
-            field_display: self.display_options.field_display,
-            xref_fade: self.display_options.xref,
-            layer_lock_fade: self.display_options.layer_lock,
-            file_dia: crate::sys::file_dia(),
-            ole_hide: crate::entities::ole2frame::hide_mode(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
-            selection_anno_display: self.selection_ui.selection_anno_display,
-            anno_monitor: self.anno_scale.anno_monitor,
-            log_file_mode: crate::app::commands::log_file_mode(),
-            log_file_path: crate::app::commands::log_file_folder_setting(),
-            offset_gap_type: crate::modules::draw::modify::offset::gap_type(),
-            trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
-            match_mode: crate::entities::match_props::match_mode(),
-            measuregeom_quick: crate::modules::draw::inquiry::measuregeom::quick_default(),
-            revcloud_create_mode: crate::entities::revcloud::create_mode(),
-            revcloud_arc_variance: crate::entities::revcloud::arc_variance(),
-            revcloud_grips: crate::entities::revcloud::grips_on(),
-            #[cfg(not(target_arch = "wasm32"))]
-            fonts_folder: crate::io::font_repo::fonts_folder().map(|p| p.display().to_string()),
-            #[cfg(not(target_arch = "wasm32"))]
-            plot_styles_folder: crate::io::plot_style::plot_styles_folder()
-                .map(|p| p.display().to_string()),
-            support_folder: crate::io::font_repo::support_folder().map(|p| p.display().to_string()),
-            #[cfg(target_arch = "wasm32")]
-            fonts_folder: None,
-            #[cfg(target_arch = "wasm32")]
-            plot_styles_folder: None,
-            attach_filter: crate::sys::attach_filter(),
-            surface_associativity: self.surface_associativity,
-            ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
-            ucs_view: crate::modules::view::view_cmd::ucs_view(),
-            layout_create_viewport: self.layout_ui.layout_create_viewport,
-            pick_locked: self.pick_locked,
-            pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
-            dgn_import: crate::modules::insert::dgn_import::settings(),
-            command_text_color: self.command_line_ui.command_text_color,
-            lineweight_display_scale: self.lineweight_display_scale,
-            snap_angle_deg: self.snap_ui.snap_angle_deg,
             otrack: self.snapper.otrack_enabled,
-            font_source_url: self.font_source_url.clone(),
             disabled_plugins: {
-                let mut v: Vec<String> = self.disabled_plugins.iter().cloned().collect();
+                let mut v: Vec<String> = self.plugin_ui.disabled_plugins.iter().cloned().collect();
                 v.sort();
                 v
             },
@@ -189,35 +147,15 @@ impl OpenCADStudio {
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
             ),
-            quick_dimension_snap_priority: self.quick_dimension_snap_priority,
-            dimension_continue_mode: self.dimension_continue_mode,
-            delete_objects: self.delete_objects,
-            textfill: crate::scene::text::sdf_atlas::textfill(),
-            constraint_bar_display: self.constraint_bar_display,
-            constraint_bar_mode: self.constraint_bar_mode,
-            default_save_format: self.default_save_format.clone(),
-            pick_add: self.pick_add,
-            pick_add_retains: self.pick_add_retains,
-            pick_drag_rect: self.pick_drag_mode != 0 && self.pick_auto & 4 == 0,
+            pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
-            pick_auto: self.pick_auto,
-            scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
             language: self.language,
-            cliprompt_lines: crate::app::settings::clamp_clipromptlines(self.cliprompt_lines),
             command_line_opacity: self.command_line.opacity_percent(),
             command_line_font: self.command_line.font_family().to_owned(),
             command_line_font_size: self.command_line.font_size(),
-            commandline_fade_ms: crate::app::settings::clamp_commandline_fade_ms(
-                self.commandline_fade_ms,
-            ),
             snap_spacing_x: self.snapper.snap_spacing_x,
             snap_spacing_y: self.snapper.snap_spacing_y,
-            grid_spacing_x: self.grid_spacing_x,
-            grid_spacing_y: self.grid_spacing_y,
-            grid_major_every: self.grid_major_every,
-            block_mru: self.block_dialogs.block_mru.clone(),
-            block_freq: self.block_dialogs.block_freq.clone(),
             block_recent: self.block_dialogs.block_palette.recent.clone(),
             block_favorites: self.block_dialogs.block_palette.favorites.clone(),
             block_libraries: self.block_dialogs.block_palette.libraries.clone(),
@@ -232,41 +170,38 @@ impl OpenCADStudio {
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             files_palette_folder: self
-                .files_palette
+                .palettes.files_palette
                 .folder
                 .as_ref()
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             block_insert: self.block_dialogs.block_palette.options.clone(),
-            block_mru_list: self.block_dialogs.block_mru_list,
-            block_redefine_mode: self.block_dialogs.block_redefine_mode,
-            xfadectl: self.display_options.refedit as u8,
-            count_color: self.count_palette.color,
-            count_error_color: self.count_palette.error_color,
-            count_service: self.count_palette.service,
-            geometry_cleanup_zoom_pan: !self.geometry_cleanup.auto_zoom_off,
-            count_invalid_area: self.count_palette.invalid_choice,
-            sheet_set: self.sheet_set.settings,
-            quick_calc: self.quick_calc.settings(),
+            count_color: self.palettes.count_palette.color,
+            count_error_color: self.palettes.count_palette.error_color,
+            count_service: self.palettes.count_palette.service,
+            geometry_cleanup_zoom_pan: !self.palettes.geometry_cleanup.auto_zoom_off,
+            count_invalid_area: self.palettes.count_palette.invalid_choice,
+            sheet_set: self.sheet_sets.sheet_set.settings,
+            quick_calc: self.palettes.quick_calc.settings(),
             tool_palettes: self.tool_ui.tool_palettes.to_persisted(),
-            ..self.prefs.clone()
+            ..(*self.prefs).clone()
         }
     }
 
     /// Apply restored preferences to live state.
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
-        self.prefs = s.clone();
+        *self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
-        self.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);
-        self.zoom_factor = crate::app::settings::clamp_zoom_factor(s.zoom_factor);
+        self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);
+        self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(s.zoom_factor);
         // Like the drafting-rotation field below, the Options field edits a
         // buffer rather than the value, so it is reseeded whenever the value
         // is restored from behind it — a start-up, or the Options window's
         // own Close putting a change back.
-        self.zoom_factor_input = self.zoom_factor.to_string();
-        self.cursor_size = s.cursor_size.clamp(1, 100);
-        self.pick_box = s.pick_box.clamp(0, 50);
+        self.zoom_factor_input = self.prefs.zoom_factor.to_string();
+        self.prefs.cursor_size = s.cursor_size.clamp(1, 100);
+        self.prefs.pick_box = s.pick_box.clamp(0, 50);
         self.snapper.osnap_radius_px = if s.aperture.is_finite() {
             s.aperture.clamp(
                 crate::snap::MIN_OSNAP_RADIUS_PX,
@@ -290,11 +225,10 @@ impl OpenCADStudio {
             alignment: s.hatch_path_alignment.min(2),
         };
         crate::ui::window::layers::set_column_layout_names(&s.layer_columns);
-        self.space_mouse.spacemouse_preferences = s.spacemouse;
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.
-        self.navvcube_opacity = s.navvcube_opacity.min(100);
+        self.prefs.navvcube_opacity = s.navvcube_opacity.min(100);
         // The ribbon's toggles keep their own copy of both.
         self.ribbon.set_viewcube(self.prefs.show_viewcube);
         self.ribbon.set_ucs_icon(self.prefs.show_ucs_icon);
@@ -302,14 +236,14 @@ impl OpenCADStudio {
             .selection_cycling_mode
             .filter(|mode| (-2..=2).contains(mode))
             .unwrap_or(if s.selection_cycling { 2 } else { 0 });
-        self.select_similar_mode = s.select_similar_mode & 255;
-        self.right_click_hold_ms =
+        self.prefs.select_similar_mode = s.select_similar_mode & 255;
+        self.prefs.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
         self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
         self.quad_menu.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
-        self.grip_edit.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
-        crate::scene::frame::set_profile_image_mode(s.image_frame);
+        self.prefs.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
+        self.prefs.image_frame = s.image_frame.clamp(0, 2);
         crate::modules::draw::draw::attdef::session().on_screen = s.attdef_on_screen;
         *crate::modules::annotate::table_cmd::session() = s.table_insert;
         {
@@ -322,13 +256,13 @@ impl OpenCADStudio {
             remembered.open_in_editor = s.block_open_in_editor;
             remembered.wblock_mode = bc::mode_from_code(s.wblock_object_mode);
         }
-        self.display_options.field_display = s.field_display;
-        self.display_options.xref = s.xref_fade.clamp(-90, 90);
-        self.display_options.layer_lock = s.layer_lock_fade.clamp(-90, 90);
+        self.prefs.xref_fade = s.xref_fade.clamp(-90, 90);
+        self.prefs.layer_lock_fade = s.layer_lock_fade.clamp(-90, 90);
         self.sync_display_options();
         self.ribbon.xref_fade = self.display_options.xref;
         crate::sys::set_file_dia(s.file_dia);
-        crate::entities::ole2frame::set_hide_mode(s.ole_hide);
+        self.prefs.ole_hide = s.ole_hide.clamp(0, 3);
+        self.sync_display_options();
         self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
         self.prefs.mtext_toolbar = s.mtext_toolbar.clamp(0, 2);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
@@ -341,11 +275,13 @@ impl OpenCADStudio {
             crate::app::commands::set_log_file_folder(&s.log_file_path);
             crate::app::commands::set_log_file_mode(s.log_file_mode);
         }
+        self.prefs.offset_gap_type = s.offset_gap_type.min(2);
         crate::modules::draw::modify::offset::set_gap_type(s.offset_gap_type);
         crate::modules::draw::modify::trim::set_quick_mode(s.trim_extend_quick);
         crate::entities::match_props::set_match_mode(s.match_mode);
         crate::modules::draw::inquiry::measuregeom::set_quick_default(s.measuregeom_quick);
         crate::entities::revcloud::set_create_mode(s.revcloud_create_mode);
+        self.absorb_command_settings();
         crate::entities::revcloud::set_arc_variance(s.revcloud_arc_variance);
         crate::entities::revcloud::set_grips_on(s.revcloud_grips);
         #[cfg(not(target_arch = "wasm32"))]
@@ -356,14 +292,14 @@ impl OpenCADStudio {
             );
             crate::io::font_repo::set_support_folder(s.support_folder.as_ref().map(Into::into));
         }
-        crate::sys::set_attach_filter(s.attach_filter);
         self.set_surface_associativity(s.surface_associativity);
-        crate::modules::view::view_cmd::set_ucs_ortho(s.ucs_ortho);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
         self.set_layout_create_viewport(s.layout_create_viewport);
         self.set_pick_locked(s.pick_locked);
         crate::modules::insert::pdf_shx_text::set_settings(s.pdf_shx_text.clone());
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
+        self.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
+        self.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
         self.crosshair_color_input = s
             .crosshair_color
             .map(crate::app::config::rgb_to_hex)
@@ -372,27 +308,25 @@ impl OpenCADStudio {
             .snap_marker_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.command_line_ui.command_text_color = s.command_text_color;
         self.command_line_ui.command_text_color_input = s
             .command_text_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
         crate::ui::command_line::set_text_color(s.command_text_color);
-        self.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
-        self.snap_ui.snap_angle_deg = if s.snap_angle_deg.is_finite() {
+        self.prefs.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
+        self.prefs.snap_angle_deg = if s.snap_angle_deg.is_finite() {
             s.snap_angle_deg.rem_euclid(360.0)
         } else {
             0.0
         };
         // The Options field edits a buffer rather than the value, so it has to
         // be reseeded whenever the value is restored from behind it.
-        self.snap_ui.snap_angle_input = crate::app::settings::format_snap_angle(self.snap_ui.snap_angle_deg);
+        self.snap_ui.snap_angle_input = crate::app::settings::format_snap_angle(self.prefs.snap_angle_deg);
         // Ortho + running OSNAP are per-drawing (adopted from the header on
         // open / tab switch), not app-global, so they are not applied here.
         self.snapper.otrack_enabled = s.otrack;
-        self.font_source_url = s.font_source_url.clone();
-        self.font_source_input = s.font_source_url.clone();
-        self.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
+        self.missing_fonts_ui.font_source_input = s.font_source_url.clone();
+        self.plugin_ui.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
         self.command_line.history_height = if s.command_history_height.is_finite() {
             s.command_history_height.clamp(
                 crate::ui::command_line::HISTORY_HEIGHT_MIN,
@@ -404,29 +338,29 @@ impl OpenCADStudio {
         let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
         self.snapper.enabled = modes.into_iter().collect();
         self.snapper.snap_enabled = snap_enabled;
-        self.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
-        self.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
-        self.delete_objects = s.delete_objects.clamp(0, 3);
+        self.prefs.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
+        self.prefs.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
+        self.prefs.delete_objects = s.delete_objects.clamp(0, 3);
         crate::scene::text::sdf_atlas::set_textfill(s.textfill);
         self.prefs.auto_constrain.sanitize();
         self.auto_constrain.auto_constrain_distance_input =
             format!("{}", self.prefs.auto_constrain.distance_tolerance);
         self.auto_constrain.auto_constrain_angle_input =
             format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
-        self.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
-        self.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
-        self.default_save_format =
+        self.prefs.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
+        self.prefs.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
+        self.prefs.default_save_format =
             crate::io::canonical_save_format(&s.default_save_format).to_string();
-        self.pick_add = s.pick_add;
-        self.pick_add_retains = s.pick_add && s.pick_add_retains;
+        self.prefs.pick_add_retains = s.pick_add && s.pick_add_retains;
         let pick_drag_mode = s.pick_drag_mode.filter(|&mode| mode <= 2);
         self.pick_drag_mode = pick_drag_mode.unwrap_or(2);
-        self.pick_auto = if pick_drag_mode.is_none() && s.pick_drag_rect {
+        self.prefs.pick_auto = if pick_drag_mode.is_none() && s.pick_drag_rect {
             // Older profiles used a rectangle for both click-click and drag.
             3
         } else {
             s.pick_auto & 7
         };
+        self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
         crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
         self.quick_properties_pos = iced::Point::new(
             s.quick_properties_pos[0].max(0.0),
@@ -435,41 +369,41 @@ impl OpenCADStudio {
         if crate::i18n::set_language(s.language).is_ok() {
             self.language = s.language;
         }
-        self.cliprompt_lines = crate::app::settings::clamp_clipromptlines(s.cliprompt_lines);
+        self.prefs.cliprompt_lines = crate::app::settings::clamp_clipromptlines(s.cliprompt_lines);
         self.command_line
-            .set_cliprompt_lines(self.cliprompt_lines.clamp(0, 50) as u8);
+            .set_cliprompt_lines(self.prefs.cliprompt_lines.clamp(0, 50) as u8);
         self.command_line
             .set_opacity_percent(s.command_line_opacity);
         self.command_line
             .set_font(&s.command_line_font, s.command_line_font_size);
-        self.commandline_fade_ms =
+        self.prefs.commandline_fade_ms =
             crate::app::settings::clamp_commandline_fade_ms(s.commandline_fade_ms);
         self.command_line
-            .set_commandline_fade_ms(self.commandline_fade_ms.clamp(0, 60000) as u32);
+            .set_commandline_fade_ms(self.prefs.commandline_fade_ms.clamp(0, 60000) as u32);
         self.snapper.snap_spacing_x = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_x);
         self.snapper.snap_spacing_y = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_y);
-        self.grid_spacing_x = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_x);
-        self.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
-        self.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);
+        self.prefs.grid_spacing_x = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_x);
+        self.prefs.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
+        self.prefs.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);
         // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
-        self.block_dialogs.block_mru = s.block_mru.iter().take(20).cloned().collect();
-        self.block_dialogs.block_freq = s
+        self.prefs.block_mru = s.block_mru.iter().take(20).cloned().collect();
+        self.prefs.block_freq = s
             .block_freq
             .iter()
             .take(200)
             .map(|(k, v)| (k.clone(), *v))
             .collect();
-        self.block_dialogs.block_mru_list = s.block_mru_list.min(100);
-        self.block_dialogs.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.display_options.refedit = i32::from(s.xfadectl.min(90));
+        self.prefs.block_mru_list = s.block_mru_list.min(100);
+        self.prefs.block_redefine_mode = s.block_redefine_mode.min(2);
+        self.prefs.xfadectl = s.xfadectl.min(90);
         self.sync_display_options();
-        self.count_palette.color = s.count_color;
-        self.count_palette.error_color = s.count_error_color;
-        self.count_palette.service = s.count_service;
-        self.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
-        self.count_palette.invalid_choice = s.count_invalid_area.min(2);
-        self.sheet_set.settings = s.sheet_set;
-        self.quick_calc.apply_settings(&s.quick_calc);
+        self.palettes.count_palette.color = s.count_color;
+        self.palettes.count_palette.error_color = s.count_error_color;
+        self.palettes.count_palette.service = s.count_service;
+        self.palettes.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
+        self.palettes.count_palette.invalid_choice = s.count_invalid_area.min(2);
+        self.sheet_sets.sheet_set.settings = s.sheet_set;
+        self.palettes.quick_calc.apply_settings(&s.quick_calc);
         self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
         self.refresh_tool_palettes();
         self.block_dialogs.block_palette.recent = s.block_recent.clone();
@@ -481,7 +415,7 @@ impl OpenCADStudio {
             crate::ui::window::block_palette::Tab::from_u8(s.block_palette_tab);
         self.block_dialogs.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
             .filter(|dir| !s.block_library_folder.is_empty() && dir.is_dir());
-        self.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
+        self.palettes.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
             .filter(|dir| !s.files_palette_folder.is_empty() && dir.is_dir());
         self.files_palette_restore();
         self.block_dialogs.block_palette.set_options(s.block_insert.clone());
@@ -498,22 +432,22 @@ impl OpenCADStudio {
         self.tabs[self.active_tab].insname = name.to_string();
         self.note_recent_block(name);
         let key = name.to_ascii_uppercase();
-        *self.block_dialogs.block_freq.entry(key).or_insert(0) += 1;
-        self.block_dialogs.block_mru.retain(|n| !n.eq_ignore_ascii_case(name));
-        self.block_dialogs.block_mru.insert(0, name.to_string());
-        if self.block_dialogs.block_mru.len() > 20 {
-            self.block_dialogs.block_mru.truncate(20);
+        *self.prefs.block_freq.entry(key).or_insert(0) += 1;
+        self.prefs.block_mru.retain(|n| !n.eq_ignore_ascii_case(name));
+        self.prefs.block_mru.insert(0, name.to_string());
+        if self.prefs.block_mru.len() > 20 {
+            self.prefs.block_mru.truncate(20);
         }
         // Cap freq map to 200 most frequent to bound persistence size.
-        if self.block_dialogs.block_freq.len() > 200 {
+        if self.prefs.block_freq.len() > 200 {
             let mut items: Vec<(String, u32)> = self
-                .block_dialogs.block_freq
+                .prefs.block_freq
                 .iter()
                 .map(|(k, v)| (k.clone(), *v))
                 .collect();
             items.sort_by(|a, b| b.1.cmp(&a.1));
             items.truncate(200);
-            self.block_dialogs.block_freq = items.into_iter().collect();
+            self.prefs.block_freq = items.into_iter().collect();
         }
         // Debounce disk writes: at most once per second (2.4) to avoid thrash
         // during rapid scripting/batch inserts. Immediate first write ensures
@@ -539,13 +473,13 @@ impl OpenCADStudio {
 
     pub(crate) fn block_usage_snapshot(&self) -> rustc_hash::FxHashMap<String, (u32, usize)> {
         let mut out = rustc_hash::FxHashMap::default();
-        for (idx, name) in self.block_dialogs.block_mru.iter().enumerate() {
+        for (idx, name) in self.prefs.block_mru.iter().enumerate() {
             let up = name.to_ascii_uppercase();
-            let freq = self.block_dialogs.block_freq.get(&up).copied().unwrap_or(0);
+            let freq = self.prefs.block_freq.get(&up).copied().unwrap_or(0);
             out.insert(up, (freq, idx));
         }
         // Ensure every freq entry has at least an entry (for blocks not in MRU)
-        for (up, freq) in &self.block_dialogs.block_freq {
+        for (up, freq) in &self.prefs.block_freq {
             out.entry(up.clone()).or_insert((*freq, usize::MAX));
         }
         out
@@ -556,9 +490,9 @@ impl OpenCADStudio {
             .iter()
             .map(|n| {
                 let up = n.to_ascii_uppercase();
-                let f = self.block_dialogs.block_freq.get(&up).copied().unwrap_or(0);
+                let f = self.prefs.block_freq.get(&up).copied().unwrap_or(0);
                 let m = self
-                    .block_dialogs.block_mru
+                    .prefs.block_mru
                     .iter()
                     .position(|x| x.eq_ignore_ascii_case(n))
                     .unwrap_or(usize::MAX);
@@ -631,22 +565,24 @@ impl OpenCADStudio {
 
     /// Apply persisted viewport display defaults to tab `idx`.
     pub(in crate::app) fn apply_display_defaults(&mut self, idx: usize) {
-        let bg = self.default_bg_color;
-        let paper_bg = self.default_paper_bg_color;
+        let bg = self.theme.default_bg_color;
+        let paper_bg = self.theme.default_paper_bg_color;
         let tab = &mut self.tabs[idx];
         if tab.is_start {
             return;
         }
-        tab.scene.display_settings.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
-        tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
-        tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
-        tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
-        tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
-        tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
-        tab.scene.display_settings.pick_locked = self.pick_locked;
+        tab.scene.display_settings.model_lineweight_scale = self.prefs.lineweight_display_scale as f32 / 100.0;
+        tab.scene.display_settings.line_smoothing = self.prefs.line_smoothing;
+        tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
+        tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
+        tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.selection_anno_display = self.prefs.selection_anno_display;
+        tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
+        tab.scene.display_settings.pick_locked = self.prefs.pick_locked;
         tab.scene.display_settings.display_options = self.display_options;
-        tab.scene.layout_setup.create_viewport = self.layout_ui.layout_create_viewport;
-        tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
+        tab.scene.set_edge_smooth(self.theme.model_space.edge_smooth);
+        tab.scene.layout_setup.create_viewport = self.prefs.layout_create_viewport;
+        tab.scene.view_state.desk_bg_color = self.theme.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
         }
@@ -686,12 +622,12 @@ impl OpenCADStudio {
     /// Rebuild the ribbon's tab list from the registry, dropping the tabs of any
     /// disabled plugins. Call after `disabled_plugins` changes.
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
-        let modules = crate::plugin::ribbon_modules_enabled(&self.disabled_plugins);
+        let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
         // Refresh the command-line autocomplete pool so a newly enabled plugin's
         // commands become typeable (and a disabled one's drop out). This runs on
         // startup load, settings reload, and every enable/disable toggle (#272).
-        let mut cmds = crate::plugin::plugin_command_names(&self.disabled_plugins);
+        let mut cmds = crate::plugin::plugin_command_names(&self.plugin_ui.disabled_plugins);
         for state in self.plugin_panels.values() {
             if let Some(ref c) = state.def.command {
                 let cu = c.to_uppercase();
@@ -743,7 +679,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+        self.plugin_ui.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
         self.rebuild_ribbon_modules();
     }
 
@@ -751,7 +687,7 @@ impl OpenCADStudio {
     /// holds a `&mut` borrow of the app via `HostSession`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn disabled_plugin_ids(&self) -> rustc_hash::FxHashSet<String> {
-        self.disabled_plugins.clone()
+        self.plugin_ui.disabled_plugins.clone()
     }
 
     /// Background task: fetch the curated plugin registry.
@@ -856,7 +792,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn current_config(&self) -> crate::app::config::AppConfig {
         crate::app::config::AppConfig {
             settings: self.current_settings(),
-            theme: self.ui_theme.clone(),
+            theme: self.theme.ui_theme.clone(),
             recent: crate::app::config::RecentConfig {
                 files: self
                     .recent.recent_files
@@ -870,7 +806,7 @@ impl OpenCADStudio {
             start: crate::app::config::StartConfig {
                 section: self.start_page.start_section,
             },
-            statusbar: self.statusbar_config.clone(),
+            statusbar: self.status_ui.statusbar_config.clone(),
             dock: {
                 let mut dock = self.dock.clone();
                 dock.ensure_settings();
@@ -879,23 +815,23 @@ impl OpenCADStudio {
             show_graphic_attributes: self.panels_shown.show_graphic_attributes,
             show_tool_palettes: self.panels_shown.show_tool_palettes,
             show_command_history: self.panels_shown.show_command_history,
-            geometry_cleanup: self.geometry_cleanup.settings.clone(),
-            geometry_cleanup_file: self.geometry_cleanup.settings_file.clone(),
-            geometry_cleanup_kept: self.geometry_cleanup.kept.clone(),
+            geometry_cleanup: self.palettes.geometry_cleanup.settings.clone(),
+            geometry_cleanup_file: self.palettes.geometry_cleanup.settings_file.clone(),
+            geometry_cleanup_kept: self.palettes.geometry_cleanup.kept.clone(),
             show_layers: self.panels_shown.show_layers,
             show_block_palette: self.panels_shown.show_block_palette,
-            show_files_palette: self.files_palette.show,
+            show_files_palette: self.palettes.files_palette.show,
             show_external_references: self.panels_shown.show_external_references,
             show_file_tabs: self.panels_shown.show_file_tabs,
-            file_tabs_above_docks: self.file_tabs_above_docks,
+            file_tabs_above_docks: self.doc_tabs_ui.file_tabs_above_docks,
             show_layout_tabs: self.panels_shown.show_layout_tabs,
-            graphic_fills_on_current_layer: self.graphic_attributes.fill_on_current_layer,
+            graphic_fills_on_current_layer: self.palettes.graphic_attributes.fill_on_current_layer,
             annotation_auto_scale: self.annotation_auto_scale,
             ribbon: crate::app::config::RibbonConfig {
                 layout: self.ribbon.layout().clone(),
             },
             plot: self.plot_ui.plot_dialog.clone(),
-            context_menu: self.context_menu_custom.clone(),
+            context_menu: self.menus.context_menu_custom.clone(),
             mcp_enabled: self.control.start_enabled,
             shortcuts: crate::app::config::ShortcutConfig {
                 bindings: self
@@ -908,37 +844,37 @@ impl OpenCADStudio {
                     .into_keys()
                     .collect(),
             },
-            model_space: self.model_space.clone(),
+            model_space: self.theme.model_space.clone(),
         }
     }
 
     /// Distribute a loaded config into live app state (called once at startup).
     pub(in crate::app) fn apply_config(&mut self, cfg: crate::app::config::AppConfig) {
         self.apply_settings(&cfg.settings);
-        self.ui_theme = cfg.theme.clone();
+        self.theme.ui_theme = cfg.theme.clone();
         // A saved `System` scheme re-resolves at boot: the stored palette is
         // whatever the last resolution produced, so refresh it alongside the
         // live theme (COLORSCHEME SYSTEM documents this boot-time read).
-        if self.ui_theme.name.eq_ignore_ascii_case("System") {
-            self.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(
+        if self.theme.ui_theme.name.eq_ignore_ascii_case("System") {
+            self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(
                 crate::app::config::resolve_system_theme().seed(),
             );
         }
-        self.active_theme = self.ui_theme.to_iced();
-        self.theme_color_inputs = self.ui_theme.palette.hex_values();
-        self.model_space = cfg.model_space;
-        self.model_bg_input = self
-            .model_space
+        self.theme.active_theme = self.theme.ui_theme.to_iced();
+        self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+        self.theme.model_space = cfg.model_space;
+        self.theme.model_bg_input = self
+            .theme.model_space
             .custom_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.paper_bg_input = self
-            .model_space
+        self.theme.paper_bg_input = self
+            .theme.model_space
             .custom_paper_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.desk_bg_input = self
-            .model_space
+        self.theme.desk_bg_input = self
+            .theme.model_space
             .custom_desk_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
@@ -960,7 +896,7 @@ impl OpenCADStudio {
         // Thumbnails are decoded by a background task queued at boot
         // (`refresh_recent_thumbs`) — never here on the boot path.
         self.start_page.start_section = cfg.start.section;
-        self.statusbar_config = cfg.statusbar;
+        self.status_ui.statusbar_config = cfg.statusbar;
         let mut dock = cfg.dock;
         dock.ensure_settings();
         self.dock = dock;
@@ -968,9 +904,9 @@ impl OpenCADStudio {
         self.panels_shown.show_tool_palettes = cfg.show_tool_palettes;
         self.ribbon.show_tool_palettes = self.panels_shown.show_tool_palettes;
         self.panels_shown.show_command_history = cfg.show_command_history;
-        self.geometry_cleanup.settings = cfg.geometry_cleanup.clone();
-        self.geometry_cleanup.settings_file = cfg.geometry_cleanup_file.clone();
-        self.geometry_cleanup.kept = cfg.geometry_cleanup_kept.clone();
+        self.palettes.geometry_cleanup.settings = cfg.geometry_cleanup.clone();
+        self.palettes.geometry_cleanup.settings_file = cfg.geometry_cleanup_file.clone();
+        self.palettes.geometry_cleanup.kept = cfg.geometry_cleanup_kept.clone();
         if self.panels_shown.show_command_history {
             self.sync_command_history_panel();
         }
@@ -978,18 +914,18 @@ impl OpenCADStudio {
         self.panels_shown.show_layers = cfg.show_layers && self.dock.is_placed(crate::ui::dock::PanelId::Layers);
         self.panels_shown.show_block_palette =
             cfg.show_block_palette && self.dock.is_placed(crate::ui::dock::PanelId::BlockPalette);
-        self.files_palette.show =
+        self.palettes.files_palette.show =
             cfg.show_files_palette && self.dock.is_placed(crate::ui::dock::PanelId::Files);
         self.files_palette_restore();
         self.panels_shown.show_external_references = cfg.show_external_references
             && self.dock.is_placed(crate::ui::dock::PanelId::ExternalReferences);
         self.panels_shown.show_file_tabs = cfg.show_file_tabs;
         self.control.start_enabled = cfg.mcp_enabled;
-        self.file_tabs_above_docks = cfg.file_tabs_above_docks;
+        self.doc_tabs_ui.file_tabs_above_docks = cfg.file_tabs_above_docks;
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
         self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
         self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
-        self.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
+        self.palettes.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
         if self.panels_shown.show_graphic_attributes {
             self.dock
                 .dock_below_properties(crate::ui::dock::PanelId::GraphicAttributes);
@@ -999,7 +935,7 @@ impl OpenCADStudio {
         self.annotation_auto_scale = cfg.annotation_auto_scale.clamp(-4, 4);
         self.ribbon.set_layout(cfg.ribbon.layout);
         self.plot_ui.plot_dialog = cfg.plot;
-        self.context_menu_custom = cfg.context_menu;
+        self.menus.context_menu_custom = cfg.context_menu;
         let known = cfg.shortcuts.known_defaults;
         self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
         // A default shipped after the table was saved (Ctrl+9, Shift+F12 …)
@@ -1051,22 +987,18 @@ impl OpenCADStudio {
     /// and the application default background settings.
     pub(in crate::app) fn sync_model_space_theme(&mut self, geometry_changed: bool) {
         // VSEDGESMOOTH: meshes draw their edges again when the angle changes.
-        let smooth = self.model_space.edge_smooth.clamp(0.0, 180.0);
-        if (crate::entities::mesh::edge_smooth_degrees() - smooth).abs() > f32::EPSILON {
-            crate::entities::mesh::set_edge_smooth_degrees(smooth);
-            // Block definitions hold meshes too, so every mesh is built again.
-            for tab in &mut self.tabs {
-                tab.scene.populate_meshes_from_document();
-            }
+        let smooth = self.theme.model_space.edge_smooth;
+        for tab in &mut self.tabs {
+            tab.scene.set_edge_smooth(smooth);
         }
-        let model_bg = self.model_space.resolve_model_bg(&self.active_theme);
-        let paper_bg = self.model_space.resolve_paper_bg();
-        let desk_bg = self.model_space.resolve_desk_bg();
-        let sel_color = self.model_space.resolve_selection_color();
-        let sel_effect = self.model_space.selection_effect;
-        let sel_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
-        self.default_bg_color = Some(model_bg);
-        self.default_paper_bg_color = Some(paper_bg);
+        let model_bg = self.theme.model_space.resolve_model_bg(&self.theme.active_theme);
+        let paper_bg = self.theme.model_space.resolve_paper_bg();
+        let desk_bg = self.theme.model_space.resolve_desk_bg();
+        let sel_color = self.theme.model_space.resolve_selection_color();
+        let sel_effect = self.theme.model_space.selection_effect;
+        let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
+        self.theme.default_bg_color = Some(model_bg);
+        self.theme.default_paper_bg_color = Some(paper_bg);
 
         for tab in &mut self.tabs {
             let old_bg = tab.scene.view_state.bg_color;
@@ -1079,8 +1011,8 @@ impl OpenCADStudio {
             tab.scene.display_settings.selection_color = sel_color;
             tab.scene.display_settings.selection_effect = sel_effect;
             let old_sel_widen = std::mem::replace(&mut tab.scene.display_settings.selection_widen, sel_widen);
-            tab.scene.display_settings.edge_color = self.model_space.edge_color;
-            tab.scene.display_settings.occluded_edges = self.model_space.occluded_edges;
+            tab.scene.display_settings.edge_color = self.theme.model_space.edge_color;
+            tab.scene.display_settings.occluded_edges = self.theme.model_space.occluded_edges;
             tab.bg_color = Some(model_bg);
             tab.paper_bg_color = Some(paper_bg);
 

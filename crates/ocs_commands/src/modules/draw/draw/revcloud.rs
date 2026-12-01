@@ -694,14 +694,6 @@ impl CadCommand for RevCloudCommand {
         matches!(self.stage, Stage::Object | Stage::ModifySelect)
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn typed_point_picks_entity(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         self.needs_entity_pick()
     }
@@ -839,6 +831,23 @@ impl CadCommand for RevCloudCommand {
             }
             _ => None,
         }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for RevCloudCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn typed_point_picks_entity(&self) -> bool {
+        self.needs_entity_pick()
     }
 }
 

@@ -46,6 +46,7 @@ pub(crate) use self::properties::*;
 use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 impl OpenCADStudio {
     pub(super) fn on_command_append_char(&mut self, s: String) -> Task<Message> {
@@ -61,11 +62,7 @@ impl OpenCADStudio {
         }
         // A dialog owns the keyboard: typing while one is open (an open list
         // in it included) must not land in the command line behind it.
-        if self.active_modal.is_some()
-            || self.qselect.is_some()
-            || self.filter_dialog.is_some()
-            || self.layer_manager.layer_import.is_some()
-        {
+        if self.active_modal.is_some() {
             return Task::none();
         }
         // Filter out control characters — only push the typed
@@ -78,7 +75,7 @@ impl OpenCADStudio {
             // reshaping the field set when going polar → cartesian
             // (Distance → X, Y) or 2-D → 3-D (X, Y → X, Y, Z).
             // See #35.
-            if s == "," && self.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
+            if s == "," && self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
                 self.dyn_comma_advance();
                 self.command_line.autocomplete_cursor = None;
                 self.refresh_active_cmd_preview(i);
@@ -93,11 +90,11 @@ impl OpenCADStudio {
             let untyped = self.tabs[i].dyn_fields.iter().all(|f| f.buffer.is_none());
             if (matches!(s.as_str(), "@" | "#") || (s == "*" && untyped))
                 && self.command_line.input.is_empty()
-                && self.dyn_input
+                && self.prefs.dyn_input
                 && self.dyn_has_coordinate_fields(i)
             {
                 self.dyn_set_coordinate_mode(s != "@");
-                self.dyn_coord_wcs = s == "*";
+                self.dyn_ui.dyn_coord_wcs = s == "*";
                 self.command_line.autocomplete_cursor = None;
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
@@ -116,7 +113,7 @@ impl OpenCADStudio {
                 });
             if dyn_field_char
                 && self.command_line.input.is_empty()
-                && self.dyn_input
+                && self.prefs.dyn_input
                 && !self.tabs[i].dyn_fields.is_empty()
             {
                 let a = self.tabs[i]
@@ -138,7 +135,7 @@ impl OpenCADStudio {
                 // entry an option keyword such as `2P` or `3P` (#2312).
                 if s.starts_with(|c: char| c.is_alphabetic())
                     && self.command_line.input.is_empty()
-                    && self.dyn_input
+                    && self.prefs.dyn_input
                     && !self.tabs[i].dyn_fields.is_empty()
                 {
                     let a = self.tabs[i]
@@ -208,11 +205,11 @@ impl OpenCADStudio {
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
-            return Task::done(Message::DeleteSelected);
+            return Task::done(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
         }
         // Backspace edits the focused dynamic-input field first;
         // emptying it unlocks the field (back to cursor tracking).
-        if self.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
+        if self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
             let a = self.tabs[i]
                 .dyn_active
                 .min(self.tabs[i].dyn_fields.len() - 1);
@@ -291,14 +288,14 @@ impl OpenCADStudio {
             return false;
         };
         // The direction runs from the last point, or from a hot grip.
-        if self.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
+        if self.point_input.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
             return false;
         }
         let Some(angle) = crate::entities::common::parse_typed_direction(angle) else {
             return false;
         };
         let local = glam::DVec3::new(angle.cos(), angle.sin(), 0.0);
-        self.angle_override = Some(match &self.tabs[self.active_tab].active_ucs {
+        self.keys.angle_override = Some(match &self.tabs[self.active_tab].active_ucs {
             Some(ucs) => ucs_rotate_vec(local, ucs),
             None => local,
         });
@@ -357,7 +354,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|c| c.resolved_anchor())
                 .or(self.tabs[i].dyn_anchor)
-                .or(self.last_point)?;
+                .or(self.point_input.last_point)?;
             let w = self.tabs[i].last_cursor_world;
             let xf = self.tabs[i].ucs_xform();
             let d_ucs = xf.vec_to_ucs(w - anchor);
@@ -391,10 +388,10 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
 
-        self.last_point = Some(pt);
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.point_input.last_point = Some(pt);
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
         self.snapper.clear_override();
@@ -431,7 +428,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let dyn_locked =
-            self.dyn_input && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
+            self.prefs.dyn_input && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
         let target = if dyn_locked {
             self.dyn_resolve_point()
         } else {
@@ -496,7 +493,7 @@ impl OpenCADStudio {
 
     pub(super) fn on_command_finalize(&mut self) -> Task<Message> {
         if self.table_edit_ui.table_cell_editor.is_some() {
-            if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
+            if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
             return self.table_editor_step(1, 0, false);
@@ -537,7 +534,7 @@ impl OpenCADStudio {
             return self.settle_plugin_grip_from_enter();
         }
         let grip_dyn_locked = self.tabs[i].active_grip.is_some()
-            && self.dyn_input
+            && self.prefs.dyn_input
             && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
 
         if grip_dyn_locked {
@@ -620,7 +617,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if self.awaiting_fill_close_answer() {
-            self.graphic_attributes.pending_fill_close = None;
+            self.palettes.graphic_attributes.pending_fill_close = None;
             self.command_line.push_info(crate::t!("*Cancel*").as_ref());
             return Task::none();
         }
@@ -631,7 +628,7 @@ impl OpenCADStudio {
         // Clear the deferred snap dwell — the command is being cancelled.
         self.snap_ui.snap_dwell = None;
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_some()
+            && self.field_dialogs.field_dialog.is_some()
             && self.tabs[self.active_tab].active_cmd.is_some()
         {
             return self.feed_command(crate::command::StepInput::Escape);
@@ -665,17 +662,17 @@ impl OpenCADStudio {
         // UCS icon: Esc ends any grip drag and clears the selection
         // (only when no command owns Escape).
         if self.tabs[self.active_tab].active_cmd.is_none()
-            && (self.ucs_grip_drag.is_some() || self.ucs_icon_selected)
+            && (self.ucs_icon_ui.ucs_grip_drag.is_some() || self.ucs_icon_ui.ucs_icon_selected)
         {
             let i = self.active_tab;
             // A UCS grip drag is live-only until mouse release. Reload
             // the persisted pane UCS so Escape really cancels it.
-            if self.ucs_grip_drag.take().is_some() {
+            if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
                 self.tabs[i].refresh_active_ucs();
                 self.tabs[i].scene.epochs.camera_generation += 1;
             }
-            self.ucs_icon_selected = false;
-            self.ucs_icon_hover = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_hover = false;
             self.tabs[i].snap_result = None;
             return Task::none();
         }
@@ -739,14 +736,6 @@ impl OpenCADStudio {
         }
         // Cancel layout rename first, then fall through.
         let i_e = self.active_tab;
-        // Quick Select and FILTER close as their Cancel does: the preview
-        // goes and a parked 'QSELECT / 'FILTER command comes back.
-        if self.qselect.is_some() {
-            return self.update(Message::QSelect(QSelectMsg::Close));
-        }
-        if self.filter_dialog.is_some() {
-            return self.on_filter_message(crate::app::filter_dialog::FilterMsg::Close);
-        }
         {
             let mut sel = self.tabs[i_e].scene.selection.borrow_mut();
             if sel.menu.open_at.is_some() {
@@ -792,9 +781,9 @@ impl OpenCADStudio {
                 }
                 return task;
             }
-        } else if self.geometry_cleanup.show
+        } else if self.palettes.geometry_cleanup.show
             && self
-                .geometry_cleanup
+                .palettes.geometry_cleanup
                 .job
                 .as_ref()
                 .is_some_and(|job| job.tab == self.tabs[i].id)

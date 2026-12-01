@@ -101,7 +101,7 @@ impl OpenCADStudio {
         match name {
             "SURFACEASSOCIATIVITY" => {
                 use crate::scene::model::sweep_model;
-                self.set_surface_associativity(!self.surface_associativity);
+                self.set_surface_associativity(!self.prefs.surface_associativity);
                 self.save_config();
             }
             "SURFACEMODELINGMODE" => {
@@ -315,7 +315,7 @@ impl OpenCADStudio {
 
     /// Erases the converted objects when DELOBJ asks.
     fn erase_converted(&mut self, i: usize, handles: &[Handle]) {
-        if self.delete_objects != 0 && !handles.is_empty() {
+        if self.prefs.delete_objects != 0 && !handles.is_empty() {
             self.tabs[i].scene.erase_entities(handles);
         }
     }

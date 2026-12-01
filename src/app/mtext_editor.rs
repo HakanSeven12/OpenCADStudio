@@ -84,6 +84,7 @@ impl std::fmt::Display for JustifyChoice {
 
 /// Live state of the open MText editor. Absent (`None`) when no editor is up.
 pub struct MTextEditorState {
+    pub(super) suspends_ortho: bool,
     /// Which editor this is: each one opens with a new number, so a file
     /// read for an earlier editor does not go into this one.
     pub(super) opened: u64,
@@ -260,6 +261,7 @@ impl MTextEditorState {
     pub fn new(pos: DVec3, initial: &str, height: f64, editing: Option<Handle>) -> Self {
         static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
+            suspends_ortho: false,
             opened: OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             pos,
             content: text_editor::Content::with_text(initial),
@@ -769,6 +771,16 @@ fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
 }
 
 impl super::OpenCADStudio {
+    pub(in crate::app) fn mtext_suspends_ortho(&self) -> bool {
+        self.tabs.get(self.active_tab).and_then(|tab| tab.active_cmd.as_ref())
+            .is_some_and(|command| command.name() == "MTEXT")
+            || self.mtext_editor.as_ref().is_some_and(|editor| editor.suspends_ortho)
+    }
+
+    pub(in crate::app) fn effective_ortho_mode(&self) -> bool {
+        self.ortho_mode && !self.mtext_suspends_ortho()
+    }
+
     /// Open the in-place editor for a new (`handle = None`) or existing MText.
     /// Open the rich MText editor for a new or existing MText / MultiLeader.
     /// The committed slot is chosen by the edited entity's type.

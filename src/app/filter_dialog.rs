@@ -268,12 +268,6 @@ impl crate::command::CadCommand for FilterSampleCommand {
     fn needs_entity_pick(&self) -> bool {
         true
     }
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
     fn on_entity_pick(&mut self, handle: Handle, _point: glam::DVec3) -> crate::command::CmdResult {
         if handle.is_null() {
             crate::command::CmdResult::NeedPoint
@@ -289,6 +283,23 @@ impl crate::command::CadCommand for FilterSampleCommand {
     }
     fn on_escape(&mut self) -> crate::command::CmdResult {
         self.finish(None)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for FilterSampleCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 
@@ -319,17 +330,17 @@ impl OpenCADStudio {
             }
             FilterMsg::ObjectsOnLayers => {
                 let names: Vec<String> = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .as_ref()
                     .map(|state| state.by_layer.iter().map(|(n, _)| n.clone()).collect())
                     .unwrap_or_default();
-                self.filter_dialog = None;
+                self.dialogs.filter_dialog = None;
                 self.filter_open_for_layers(names.join(","));
                 return Task::none();
             }
             FilterMsg::SampleToggle(index) => {
                 if let Some(row) = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .as_mut()
                     .and_then(|state| state.sample.as_mut())
                     .and_then(|sample| sample.rows.get_mut(index))
@@ -339,13 +350,13 @@ impl OpenCADStudio {
                 return Task::none();
             }
             FilterMsg::SampleCancel => {
-                if let Some(state) = self.filter_dialog.as_mut() {
+                if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     state.sample = None;
                 }
                 return Task::none();
             }
             FilterMsg::SampleAdd => {
-                let types_now = if let Some(state) = self.filter_dialog.as_mut() {
+                let types_now = if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     if let Some(sample) = state.sample.take() {
                         let ticked: Vec<Condition> = sample
                             .rows
@@ -379,7 +390,7 @@ impl OpenCADStudio {
             }
             FilterMsg::Close => {
                 let layers = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .take()
                     .is_some_and(|state| state.layer_filter.is_some());
                 self.reset_modal_geometry();
@@ -413,7 +424,7 @@ impl OpenCADStudio {
                 if let Some((saved, filter)) =
                     super::saved_filters::find_saved_filter(&self.tabs[i].scene.session.document, &name)
                 {
-                    if let Some(state) = self.filter_dialog.as_mut() {
+                    if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                         state.filter = filter;
                         state.saved_name = Some(saved);
                         state.save_as = None;
@@ -425,13 +436,13 @@ impl OpenCADStudio {
             }
             FilterMsg::Save => {
                 let target = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .as_ref()
                     .and_then(|state| state.saved_name.clone());
                 match target {
                     Some(name) => self.filter_save(name),
                     None => {
-                        if let Some(state) = self.filter_dialog.as_mut() {
+                        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                             state.save_as = Some(String::new());
                         }
                     }
@@ -440,7 +451,7 @@ impl OpenCADStudio {
             }
             FilterMsg::SaveAsCommit => {
                 let name = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .as_ref()
                     .and_then(|state| state.save_as.as_deref())
                     .map(str::trim)
@@ -454,7 +465,7 @@ impl OpenCADStudio {
             FilterMsg::DeleteSaved => {
                 let i = self.active_tab;
                 let Some(name) = self
-                    .filter_dialog
+                    .dialogs.filter_dialog
                     .as_ref()
                     .and_then(|state| state.saved_name.clone())
                 else {
@@ -464,7 +475,7 @@ impl OpenCADStudio {
                     super::saved_filters::delete_saved_filter(document, &name);
                 });
                 let saved = self.saved_filter_names(i);
-                if let Some(state) = self.filter_dialog.as_mut() {
+                if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     state.saved = saved;
                     state.saved_name = None;
                 }
@@ -472,7 +483,7 @@ impl OpenCADStudio {
             }
             _ => {}
         }
-        let Some(state) = self.filter_dialog.as_mut() else {
+        let Some(state) = self.dialogs.filter_dialog.as_mut() else {
             return Task::none();
         };
         let mut types_changed = None;
@@ -613,15 +624,15 @@ impl OpenCADStudio {
     pub(in crate::app) fn scope_window_pick(&mut self, qselect: bool) -> Task<Message> {
         let i = self.active_tab;
         let (qselect, filter) = if qselect {
-            match self.qselect.take() {
+            match self.dialogs.qselect.take() {
                 Some(state) => (Some(Box::new(state)), None),
                 None => return Task::none(),
             }
         } else {
-            match self.filter_dialog.take() {
+            match self.dialogs.filter_dialog.take() {
                 Some(state) if state.layer_filter.is_none() => (None, Some(Box::new(state))),
                 Some(state) => {
-                    self.filter_dialog = Some(state);
+                    self.dialogs.filter_dialog = Some(state);
                     return Task::none();
                 }
                 None => return Task::none(),
@@ -725,7 +736,7 @@ impl OpenCADStudio {
             }
         });
         let names = self.saved_filter_names(i);
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.saved = names;
         }
         self.command_line
@@ -735,13 +746,13 @@ impl OpenCADStudio {
     /// From object: the dialog steps aside while an object is picked.
     fn filter_pick_object(&mut self) -> Task<Message> {
         if self
-            .filter_dialog
+            .dialogs.filter_dialog
             .as_ref()
             .is_none_or(|state| state.layer_filter.is_some())
         {
             return Task::none();
         }
-        let state = self.filter_dialog.take().expect("checked open dialog");
+        let state = self.dialogs.filter_dialog.take().expect("checked open dialog");
         let i = self.active_tab;
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
         let command = FilterSampleCommand {
@@ -776,7 +787,7 @@ impl OpenCADStudio {
         if let Some(handle) = handle {
             state.sample = Some(self.sample_from_entity(i, handle));
         }
-        self.filter_dialog = Some(state);
+        self.dialogs.filter_dialog = Some(state);
         self.filter_refresh_scope();
         self.filter_refresh_live();
     }
@@ -796,7 +807,7 @@ impl OpenCADStudio {
             invert: false,
             show: false,
         });
-        self.filter_dialog = Some(FilterDialogState {
+        self.dialogs.filter_dialog = Some(FilterDialogState {
             filter: seed.filter,
             scope: seed.scope,
             result: seed.result,
@@ -854,7 +865,7 @@ impl OpenCADStudio {
     /// "Layers of the filter result" node.
     fn filter_show_layers(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.filter_dialog.take() else {
+        let Some(state) = self.dialogs.filter_dialog.take() else {
             return;
         };
         self.reset_modal_geometry();
@@ -889,7 +900,7 @@ impl OpenCADStudio {
             invert: false,
             show: false,
         }));
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.layer_filter_from = Some(name.clone()).filter(|name| !name.is_empty());
             state.layer_filter = Some(name);
             // Layers, not the objects a parked command asks for.
@@ -1017,7 +1028,7 @@ impl OpenCADStudio {
                 ))
             })
             .collect();
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.sample = Some(super::QSelectSample {
                 type_name: layer.name.clone(),
                 rows,
@@ -1030,7 +1041,7 @@ impl OpenCADStudio {
     fn save_layer_filter(&mut self) {
         let i = self.active_tab;
         self.load_layer_filters(i);
-        let Some(state) = self.filter_dialog.as_ref() else {
+        let Some(state) = self.dialogs.filter_dialog.as_ref() else {
             return;
         };
         let Some(name) = state
@@ -1092,7 +1103,7 @@ impl OpenCADStudio {
             None => self.layer_manager.layer_filters.push(filter),
         }
         self.persist_layer_filters(i, "LAYERFILTER");
-        self.filter_dialog = None;
+        self.dialogs.filter_dialog = None;
         self.reset_modal_geometry();
         self.command_line.push_output(
             crate::tf!(
@@ -1110,13 +1121,13 @@ impl OpenCADStudio {
     /// uses.
     fn filter_refresh_scope(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.filter_dialog.as_ref() else {
+        let Some(state) = self.dialogs.filter_dialog.as_ref() else {
             return;
         };
         if state.layer_filter.is_some() {
             let properties = self.layer_filter_properties();
             let count = self.tabs[i].scene.session.document.layers.iter().count();
-            if let Some(state) = self.filter_dialog.as_mut() {
+            if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                 state.types.clear();
                 state.properties = vec![(None, properties)];
                 state.candidate_count = count;
@@ -1142,7 +1153,7 @@ impl OpenCADStudio {
             .collect();
         let types = self.tabs[i].scene.qselect_type_counts(scope);
         let count = self.tabs[i].scene.qselect_candidate_count(scope);
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.types = types;
             state.candidate_count = count;
         }
@@ -1153,14 +1164,14 @@ impl OpenCADStudio {
 
     fn filter_load_properties(&mut self, type_name: Option<String>) {
         if self
-            .filter_dialog
+            .dialogs.filter_dialog
             .as_ref()
             .is_some_and(|state| state.layer_filter.is_some())
         {
             return;
         }
         let i = self.active_tab;
-        let Some(scope) = self.filter_dialog.as_ref().map(|s| s.scope) else {
+        let Some(scope) = self.dialogs.filter_dialog.as_ref().map(|s| s.scope) else {
             return;
         };
         let list = self.tabs[i]
@@ -1169,7 +1180,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|p| p.field != "handle")
             .collect();
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.properties.retain(|(t, _)| *t != type_name);
             state.properties.push((type_name, list));
         }
@@ -1179,7 +1190,7 @@ impl OpenCADStudio {
     /// (or only the focused line of it) when Show is on.
     pub(super) fn filter_refresh_live(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.filter_dialog.as_ref() else {
+        let Some(state) = self.dialogs.filter_dialog.as_ref() else {
             self.tabs[i].scene.set_filter_preview_highlights(&[]);
             return;
         };
@@ -1245,7 +1256,7 @@ impl OpenCADStudio {
                 })
                 .collect();
             self.tabs[i].scene.set_filter_preview_highlights(&[]);
-            if let Some(state) = self.filter_dialog.as_mut() {
+            if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                 state.live_count = layers.len();
                 state.by_type.clear();
                 state.by_layer = layers;
@@ -1287,7 +1298,7 @@ impl OpenCADStudio {
         let show = state.show;
         let highlight = if show { focused } else { Vec::new() };
         self.tabs[i].scene.set_filter_preview_highlights(&highlight);
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.live_count = matches.len();
             state.by_type = top(by_type);
             state.by_layer = top(by_layer);
@@ -1299,7 +1310,7 @@ impl OpenCADStudio {
     fn filter_save(&mut self, name: String) {
         let i = self.active_tab;
         let Some(filter) = self
-            .filter_dialog
+            .dialogs.filter_dialog
             .as_ref()
             .map(|state| state.filter.clone())
         else {
@@ -1311,7 +1322,7 @@ impl OpenCADStudio {
         self.command_line
             .push_info(crate::tf!("Filter \"{name}\" saved in this drawing.").as_ref());
         let saved = self.saved_filter_names(i);
-        if let Some(state) = self.filter_dialog.as_mut() {
+        if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.saved = saved;
             state.saved_name = Some(name);
             state.save_as = None;
@@ -1320,21 +1331,21 @@ impl OpenCADStudio {
 
     fn filter_apply(&mut self) -> Task<Message> {
         if self
-            .filter_dialog
+            .dialogs.filter_dialog
             .as_ref()
             .is_none_or(|state| state.problem().is_some())
         {
             return Task::none();
         }
         let i = self.active_tab;
-        let to_set = self.filter_dialog.as_ref().is_some_and(|state| {
+        let to_set = self.dialogs.filter_dialog.as_ref().is_some_and(|state| {
             state.target == QSelectTarget::Set
                 && state.layer_filter.is_none()
                 && self.transparent_select.is_none()
                 && !self.block_dialog_waits()
         });
         if to_set {
-            let state = self.filter_dialog.as_ref().expect("checked above");
+            let state = self.dialogs.filter_dialog.as_ref().expect("checked above");
             if self
                 .set_target_problem_in(i, state.target, state.result, &state.set_name)
                 .is_some()
@@ -1342,7 +1353,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
         }
-        let Some(state) = self.filter_dialog.take() else {
+        let Some(state) = self.dialogs.filter_dialog.take() else {
             return Task::none();
         };
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
@@ -1369,7 +1380,7 @@ impl OpenCADStudio {
     /// The Block Definition or Write Block dialog waits for what Quick
     /// Select or FILTER selects.
     pub(super) fn block_dialog_waits(&self) -> bool {
-        self.block_dialogs.block_definition.is_some() || self.wblock.is_some()
+        self.block_dialogs.block_definition.is_some() || self.dialogs.wblock.is_some()
     }
 
     /// The Block Definition or Write Block dialog Quick Select or FILTER
@@ -1397,10 +1408,10 @@ impl OpenCADStudio {
             self.active_modal = Some(super::ModalKind::BlockDefinition);
             return true;
         }
-        if self.wblock.is_some() {
+        if self.dialogs.wblock.is_some() {
             if take_selection {
                 let handles = selected();
-                if let Some(wblock) = self.wblock.as_mut() {
+                if let Some(wblock) = self.dialogs.wblock.as_mut() {
                     wblock.selected_handles = handles;
                     wblock.error_message = None;
                 }
@@ -1477,13 +1488,13 @@ impl OpenCADStudio {
     /// Quick Select's "Advanced…": FILTER with the same conditions (one
     /// group per object type, as Quick Select reads them), scope and result.
     pub(super) fn qselect_advanced(&mut self) -> Task<Message> {
-        let Some(state) = self.qselect.take() else {
+        let Some(state) = self.dialogs.qselect.take() else {
             return Task::none();
         };
         self.tabs[self.active_tab]
             .scene
             .set_filter_preview_highlights(&[]);
-        self.qselect_settings = Some((&state).into());
+        self.dialogs.qselect_settings = Some((&state).into());
         let conditions = state.effective_conditions().unwrap_or_default();
         let mut filter = crate::filter::qselect::filter_from_conditions(&conditions);
         if filter.items.is_empty() {
@@ -1546,7 +1557,7 @@ mod tests {
         let (mut app, handles) = app_with_objects();
         let i = app.active_tab;
         filter(&mut app, FilterMsg::Open(None));
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.live_count, 3, "an empty row matches everything");
         let row = FilterRow::Root(0);
         filter(
@@ -1557,7 +1568,7 @@ mod tests {
             &mut app,
             FilterMsg::Edit(row, FilterRowEdit::Value("FAL*".into())),
         );
-        assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 2);
+        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 2);
         // ... and (Circle) negated: the line on FAL-KULSO only.
         filter(&mut app, FilterMsg::AddGroup);
         let in_group = FilterRow::Group(1, 0);
@@ -1569,14 +1580,14 @@ mod tests {
             &mut app,
             FilterMsg::Edit(in_group, FilterRowEdit::Not(true)),
         );
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.live_count, 1);
         assert_eq!(state.by_type, [("Line".to_string(), 1)]);
         assert!(state.problem().is_none());
         filter(&mut app, FilterMsg::Show(true));
         assert_eq!(app.tabs[i].scene.hover_highlight_handles().len(), 1);
         filter(&mut app, FilterMsg::Apply);
-        assert!(app.filter_dialog.is_none());
+        assert!(app.dialogs.filter_dialog.is_none());
         assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
         assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
         assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handles[0]));
@@ -1597,7 +1608,7 @@ mod tests {
             .on_entity_pick(handles[0], glam::DVec3::ZERO);
         let _ = app.apply_cmd_result(result);
         let labels: Vec<String> = {
-            let sample = app.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
             sample
                 .rows
                 .iter()
@@ -1612,7 +1623,12 @@ mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(1600.0, 900.0),
-            app.view_main(),
+            // FILTER floats in a tool window of its own: its content is
+            // what that window shows.
+            app.filter_tool_content(
+                app.dialogs.filter_dialog.as_ref().unwrap(),
+                iced::Vector::ZERO,
+            ),
         );
         let list = ui
             .find(iced::widget::Id::new(view::SAMPLE_LIST_ID))
@@ -1645,7 +1661,7 @@ mod tests {
         filter(&mut app, FilterMsg::Open(None));
         let pick = |app: &mut OpenCADStudio, handle| {
             filter(app, FilterMsg::PickObject);
-            assert!(app.filter_dialog.is_none(), "the dialog steps aside");
+            assert!(app.dialogs.filter_dialog.is_none(), "the dialog steps aside");
             let result = app.tabs[i]
                 .active_cmd
                 .as_mut()
@@ -1656,12 +1672,12 @@ mod tests {
         };
         // The line on FAL-KULSO: type, layer, colour, linetype ticked.
         pick(&mut app, handles[0]);
-        let sample = app.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+        let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
         assert_eq!(sample.type_name, "Line");
         let ticked = sample.rows.iter().filter(|(_, t)| *t).count();
         assert_eq!(ticked, 1 + crate::app::SAMPLE_TICKED_FIELDS.len());
         filter(&mut app, FilterMsg::SampleAdd);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.sample.is_none());
         assert_eq!(state.filter.root, Match::All);
         assert_eq!(state.filter.items.len(), ticked);
@@ -1669,7 +1685,7 @@ mod tests {
         // The circle: its own group, the filter now any of the two.
         pick(&mut app, handles[1]);
         filter(&mut app, FilterMsg::SampleAdd);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.filter.root, Match::Any);
         assert_eq!(state.filter.items.len(), 2);
         assert!(state
@@ -1682,7 +1698,7 @@ mod tests {
         filter(&mut app, FilterMsg::PickObject);
         let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
         let _ = app.apply_cmd_result(result);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.sample.is_none());
         assert_eq!(state.live_count, 2);
     }
@@ -1730,7 +1746,7 @@ mod tests {
                 items: vec![Item::Condition(Condition::default())],
             },
         );
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         let first = state.condition(FilterRow::Root(0)).unwrap();
         assert_eq!(
             first.property.as_deref(),
@@ -1750,7 +1766,7 @@ mod tests {
         assert!(!linetypes.iter().any(|l| l.eq_ignore_ascii_case("ByLayer")));
         filter(&mut app, FilterMsg::AddCondition(None));
         let added = app
-            .filter_dialog
+            .dialogs.filter_dialog
             .as_ref()
             .unwrap()
             .condition(FilterRow::Root(1))
@@ -1762,7 +1778,7 @@ mod tests {
         );
         // From layer: name and colour ticked.
         filter(&mut app, FilterMsg::FromLayer("FAL-KULSO".into()));
-        let sample = app.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+        let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
         let ticked: Vec<&str> = sample
             .rows
             .iter()
@@ -1783,12 +1799,12 @@ mod tests {
             &mut app,
             FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Value("1".into())),
         );
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.live_count >= 2);
         assert!(state.layer_reasons.iter().all(|r| r.contains(':')));
         // Their objects in FILTER.
         filter(&mut app, FilterMsg::ObjectsOnLayers);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.layer_filter.is_none());
         assert_eq!(state.live_count, 3, "every object sits on a plotted layer");
     }
@@ -1820,25 +1836,25 @@ mod tests {
         };
         let _ = app.update(Message::QSelect(QSelectMsg::Open));
         let _ = app.update(Message::QSelect(QSelectMsg::Window));
-        assert!(app.qselect.is_none(), "Quick Select steps aside");
+        assert!(app.dialogs.qselect.is_none(), "Quick Select steps aside");
         pick(&mut app, &handles[..2]);
-        let state = app.qselect.as_ref().expect("back");
+        let state = app.dialogs.qselect.as_ref().expect("back");
         assert_eq!(state.scope, QSelectScope::CurrentSelection);
         let _ = app.update(Message::QSelect(QSelectMsg::Close));
         // FILTER: Esc leaves the scope alone.
         app.tabs[i].scene.session.deselect_all();
         filter(&mut app, FilterMsg::Open(None));
         filter(&mut app, FilterMsg::Window);
-        assert!(app.filter_dialog.is_none());
+        assert!(app.dialogs.filter_dialog.is_none());
         let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
         let _ = app.apply_cmd_result(result);
         assert_eq!(
-            app.filter_dialog.as_ref().unwrap().scope,
+            app.dialogs.filter_dialog.as_ref().unwrap().scope,
             QSelectScope::CurrentSpace
         );
         filter(&mut app, FilterMsg::Window);
         pick(&mut app, &handles[2..]);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.scope, QSelectScope::CurrentSelection);
         assert_eq!(state.candidate_count, 1);
     }
@@ -1931,14 +1947,14 @@ mod tests {
         let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
         let _ = app.update(Message::QSelect(QSelectMsg::AddCondition));
         let _ = app.update(Message::QSelect(QSelectMsg::SetMode(QSelectMode::Include)));
-        let quick = app.qselect.as_ref().unwrap().live_count;
+        let quick = app.dialogs.qselect.as_ref().unwrap().live_count;
         // Quick Select's live line counts each type (#2611 mockup).
-        let by_type = &app.qselect.as_ref().unwrap().live_by_type;
+        let by_type = &app.dialogs.qselect.as_ref().unwrap().live_by_type;
         assert_eq!(by_type.len(), 2);
         assert_eq!(by_type.iter().map(|(_, n)| n).sum::<usize>(), quick);
         let _ = app.update(Message::QSelect(QSelectMsg::Advanced));
-        assert!(app.qselect.is_none());
-        let state = app.filter_dialog.as_ref().unwrap();
+        assert!(app.dialogs.qselect.is_none());
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.filter.root, Match::Any);
         assert_eq!(state.filter.items.len(), 2);
         assert_eq!(state.live_count, quick);
@@ -1960,12 +1976,12 @@ mod tests {
         // Save with nothing loaded asks for a name first.
         filter(&mut app, FilterMsg::Save);
         assert_eq!(
-            app.filter_dialog.as_ref().unwrap().save_as.as_deref(),
+            app.dialogs.filter_dialog.as_ref().unwrap().save_as.as_deref(),
             Some("")
         );
         filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
         filter(&mut app, FilterMsg::SaveAsCommit);
-        let state = app.filter_dialog.as_ref().unwrap();
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.saved, ["Circles"]);
         assert_eq!(state.saved_name.as_deref(), Some("Circles"));
         filter(&mut app, FilterMsg::Close);
@@ -1973,7 +1989,7 @@ mod tests {
         // Back in a fresh dialog it loads; from the command line it applies.
         filter(&mut app, FilterMsg::Open(None));
         filter(&mut app, FilterMsg::Saved("circles".into()));
-        assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 1);
+        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 1);
         filter(&mut app, FilterMsg::Close);
         let _ = app.update(Message::Command("FILTER Circles".into()));
         assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
@@ -1997,7 +2013,7 @@ mod tests {
         let i = app.active_tab;
         app.command_line.last_error = None;
         let _ = app.run_command_line("'FILTER");
-        assert!(app.filter_dialog.is_none());
+        assert!(app.dialogs.filter_dialog.is_none());
         assert!(
             app.command_line.last_error.is_some(),
             "no command asks for objects"
@@ -2009,7 +2025,7 @@ mod tests {
             .as_ref()
             .is_some_and(|cmd| cmd.is_selection_gathering()));
         let _ = app.run_command_line("'FILTER");
-        let state = app.filter_dialog.as_ref().expect("FILTER opens for ERASE");
+        let state = app.dialogs.filter_dialog.as_ref().expect("FILTER opens for ERASE");
         assert_eq!(state.for_command.as_deref(), Some("ERASE"));
         assert!(app.tabs[i].active_cmd.is_none(), "ERASE waits");
         // Cancel: ERASE goes on with nothing picked.
@@ -2024,7 +2040,7 @@ mod tests {
             FilterMsg::Edit(row, FilterRowEdit::Type(Some("Circle".into()))),
         );
         filter(&mut app, FilterMsg::Apply);
-        assert!(app.filter_dialog.is_none());
+        assert!(app.dialogs.filter_dialog.is_none());
         assert!(app.tabs[i].active_cmd.is_some(), "ERASE is back");
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         let doc = &app.tabs[i].scene.session.document;
@@ -2049,12 +2065,12 @@ mod tests {
             &mut app,
             FilterMsg::Edit(row, FilterRowEdit::Value("big".into())),
         );
-        assert!(app.filter_dialog.as_ref().unwrap().problem().is_some());
+        assert!(app.dialogs.filter_dialog.as_ref().unwrap().problem().is_some());
         filter(
             &mut app,
             FilterMsg::Edit(row, FilterRowEdit::Value("1".into())),
         );
-        assert!(app.filter_dialog.as_ref().unwrap().problem().is_none());
+        assert!(app.dialogs.filter_dialog.as_ref().unwrap().problem().is_none());
     }
 }
 
@@ -2982,10 +2998,12 @@ mod view {
 }
 
 impl OpenCADStudio {
-    /// The FILTER dialog in the shared movable modal frame.
-    pub(super) fn filter_overlay<'a>(
+    /// The FILTER dialog's content in its tool window (it floats: the
+    /// drawing and the Layer Manager stay usable behind it).
+    pub(super) fn filter_tool_content<'a>(
         &self,
         state: &'a FilterDialogState,
+        extra: iced::Vector,
     ) -> iced::Element<'a, Message> {
         // A layer filter edits the Layer manager's filter: no target.
         let set_target = state
@@ -2993,36 +3011,32 @@ impl OpenCADStudio {
             .is_none()
             .then(|| self.set_target_row(state.target, state.result, &state.set_name))
             .flatten();
-        let measurement = view::content(
-            state,
-            set_target.as_ref(),
-            crate::ui::modal::ModalSizing::INTRINSIC,
-        );
-        let content = view::content(
-            state,
-            set_target.as_ref(),
-            crate::ui::modal::ModalSizing::FILL,
-        );
-        let content = crate::ui::modal::intrinsic(
-            measurement,
-            content,
+        crate::ui::modal::intrinsic(
+            view::content(
+                state,
+                set_target.as_ref(),
+                crate::ui::modal::ModalSizing::INTRINSIC,
+            ),
+            view::content(
+                state,
+                set_target.as_ref(),
+                crate::ui::modal::ModalSizing::FILL,
+            ),
             iced::Size::new(1000.0, f32::INFINITY),
-            self.modal_frame.modal_resize,
-        );
-        crate::ui::modal::modal(
-            iced::widget::Space::new()
-                .width(iced::Fill)
-                .height(iced::Fill),
-            match (&state.layer_filter, &state.for_command) {
-                (Some(_), _) => crate::t!("Layer Filter"),
-                // Who it works for (#2611 mockup, Transparent).
-                (None, Some(command)) => crate::tf!("Filter · for {}", command),
-                (None, None) => crate::t!("Filter"),
-            },
-            content,
-            Message::FilterDialog(FilterMsg::Close),
-            self.modal_frame.modal_offset,
-            crate::ui::modal::ModalOptions::STANDARD,
+            extra,
         )
+    }
+
+    /// The FILTER window's title: what it filters and who it works for.
+    pub(super) fn filter_tool_title(&self) -> String {
+        match self.dialogs.filter_dialog.as_ref() {
+            Some(state) => match (&state.layer_filter, &state.for_command) {
+                (Some(_), _) => crate::t!("Layer Filter").into_owned(),
+                // Who it works for (#2611 mockup, Transparent).
+                (None, Some(command)) => crate::tf!("Filter · for {}", command).to_string(),
+                (None, None) => crate::t!("Filter").into_owned(),
+            },
+            None => crate::t!("Filter").into_owned(),
+        }
     }
 }

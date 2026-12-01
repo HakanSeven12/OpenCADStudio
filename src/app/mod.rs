@@ -291,6 +291,7 @@ struct BoxPreviewCache {
     wires: Arc<Vec<crate::scene::WireModel>>,
     index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     handles: rustc_hash::FxHashSet<document::Handle>,
+    ordered_hits: Option<Vec<document::Handle>>,
     #[cfg(test)]
     incremental: bool,
 }
@@ -511,6 +512,72 @@ pub(crate) struct VpMaxState {
 }
 
 pub(super) struct OpenCADStudio {
+    /// The application's run (`Lifecycle`).
+    pub(crate) lifecycle: Lifecycle,
+    /// Data extraction tables gone out of date (`ExtractionState`).
+    pub(crate) extraction: ExtractionState,
+    /// Customised context menus and ribbon, and the menu bar popup (`MenuEditing`).
+    pub(crate) menus: MenuEditing,
+    /// The pick index being built off the UI thread, and the ones queued (`InteractionIndexState`).
+    pub(crate) interaction_index: InteractionIndexState,
+    /// The graphics adapter's status (`GpuState`).
+    pub(crate) gpu: GpuState,
+    /// The colour picker and its colour books (`ColorPickerState`).
+    pub(crate) colors: ColorPickerState,
+    /// The multiline, multileader and dimension style lists' selection (`StyleDialogs`).
+    pub(crate) style_dialogs: Box<StyleDialogs>,
+    /// Sheet sets and publishing (`SheetSets`).
+    pub(crate) sheet_sets: Box<SheetSets>,
+    /// The palettes (`Palettes`).
+    pub(crate) palettes: Box<Palettes>,
+    /// The dynamic input boxes' reshaping and coordinate mode (`DynInputUi`).
+    pub(crate) dyn_ui: DynInputUi,
+    /// The points a command was given (`PointInput`).
+    pub(crate) point_input: PointInput,
+    /// Modifier keys held and the overrides they drive (`KeyState`).
+    pub(crate) keys: KeyState,
+    /// What a save has warned about (`SaveWarnings`).
+    pub(crate) save_warnings: SaveWarnings,
+    /// The working copies of the smaller modal dialogs (`DialogStates`).
+    pub(crate) dialogs: Box<DialogStates>,
+    /// The attribute definition, insert attributes and Block Attribute Manager dialogs (`AttributeDialogs`).
+    pub(crate) attribute_dialogs: Box<AttributeDialogs>,
+    /// The Field dialog and its formula and number format editors (`FieldDialogs`).
+    pub(crate) field_dialogs: Box<FieldDialogs>,
+    /// The visual style bar and menu, and the navigation cube's opacity (`RenderModeMenu`).
+    pub(crate) render_menu: RenderModeMenu,
+    /// Hovering, selecting and dragging the UCS icon's grips (`UcsIconUi`).
+    pub(crate) ucs_icon_ui: UcsIconUi,
+    /// Constraint bars, forms and the last constraint commands (`ConstraintUi`).
+    pub(crate) constraint_ui: ConstraintUi,
+    /// The application's OS windows (`AppWindows`).
+    pub(crate) windows: AppWindows,
+    /// What the Start page fetched (`StartFeeds`).
+    pub(crate) start_feeds: StartFeeds,
+    /// The drawing tabs' hover and menus (`DocTabsUi`).
+    pub(crate) doc_tabs_ui: DocTabsUi,
+    /// Drawings being opened, saved and autosaved (`FileJobs`).
+    pub(crate) file_jobs: Box<FileJobs>,
+    /// The interface theme and the canvas colours, with their inputs (`ThemeState`).
+    pub(crate) theme: ThemeState,
+    /// Command scripts being run (`ScriptRunner`).
+    pub(crate) scripts: ScriptRunner,
+    /// Fonts a drawing needs that are not installed, and fetching them (`MissingFontsUi`).
+    pub(crate) missing_fonts_ui: MissingFontsUi,
+    /// The plot style table editor (`PlotStylePanel`).
+    pub(crate) plot_style_panel: PlotStylePanel,
+    /// What was copied (`ClipboardState`).
+    pub(crate) copied: ClipboardState,
+    /// The plugin manager and plugin panels (`PluginUi`).
+    pub(crate) plugin_ui: PluginUi,
+    /// Pointer work owed to a later frame (`PointerPulses`).
+    pub(crate) pointer_pulses: PointerPulses,
+    /// Object snap tracking in progress (`ObjectTracking`).
+    pub(crate) otrack: ObjectTracking,
+    /// The Drafting Settings dialog's working copy (`DraftingSettingsUi`).
+    pub(crate) drafting_settings: DraftingSettingsUi,
+    /// The status bar's popups and menus, the polar picker and the cycling badge (`StatusUi`).
+    pub(crate) status_ui: StatusUi,
     /// The Start page's section, action width and templates (`StartPageUi`).
     pub(crate) start_page: StartPageUi,
     /// The web host (`WebState`).
@@ -522,13 +589,13 @@ pub(super) struct OpenCADStudio {
     /// Around the MTEXT editor (`MtextUi`).
     pub(crate) mtext_ui: MtextUi,
     /// The block dialogs (`BlockDialogs`).
-    pub(crate) block_dialogs: BlockDialogs,
+    pub(crate) block_dialogs: Box<BlockDialogs>,
     /// Which panels and palettes are shown (`PanelsShown`).
     pub(crate) panels_shown: PanelsShown,
     /// Work the application owes once something else finishes (`PendingWork`).
-    pub(crate) pending: PendingWork,
+    pub(crate) pending: Box<PendingWork>,
     /// Data links and data extraction (`DataLinks`).
-    pub(crate) data_links: DataLinks,
+    pub(crate) data_links: Box<DataLinks>,
     /// The command alias editor (`AliasEditor`).
     pub(crate) alias_editor: AliasEditor,
     /// The Table Style manager (`TableStyleManager`).
@@ -544,7 +611,7 @@ pub(super) struct OpenCADStudio {
     /// The Hatch panel (`HatchUi`).
     pub(crate) hatch_ui: HatchUi,
     /// The External References palette and attach (`XrefUi`).
-    pub(crate) xref_ui: XrefUi,
+    pub(crate) xref_ui: Box<XrefUi>,
     /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
     pub(crate) clean_screen_saved: CleanScreenSaved,
     /// The layout list, its manager and renames (`LayoutUi`).
@@ -554,22 +621,22 @@ pub(super) struct OpenCADStudio {
     /// The object-snap popups and the snap marker settings they edit (`SnapUi`).
     pub(crate) snap_ui: SnapUi,
     /// The Plot dialog and its preview (`PlotUi`).
-    pub(crate) plot_ui: PlotUi,
+    pub(crate) plot_ui: Box<PlotUi>,
     /// Selection state around the pick (`SelectionUi`).
     pub(crate) selection_ui: SelectionUi,
     /// Editing a table in place (`TableEditUi`).
-    pub(crate) table_edit_ui: TableEditUi,
+    pub(crate) table_edit_ui: Box<TableEditUi>,
     /// The Layer Manager (`LayerManagerUi`).
-    pub(crate) layer_manager: LayerManagerUi,
+    pub(crate) layer_manager: Box<LayerManagerUi>,
     /// The user settings the application uses as the settings file keeps
     /// them (`UserSettings`): read and written here, saved as they are.
-    pub(crate) prefs: crate::app::settings::UserSettings,
+    pub(crate) prefs: Box<crate::app::settings::UserSettings>,
     /// The PDF attach, password, SHX and import dialogs (`PdfDialogs`).
-    pub(crate) pdf_dialogs: PdfDialogs,
+    pub(crate) pdf_dialogs: Box<PdfDialogs>,
     /// The style managers' renames, stages and imports (`StyleManager`).
-    pub(crate) style_manager: StyleManager,
+    pub(crate) style_manager: Box<StyleManager>,
     /// The Options dialog (`OptionsDialog`).
-    pub(crate) options_dialog: OptionsDialog,
+    pub(crate) options_dialog: Box<OptionsDialog>,
     /// The in-canvas modal's frame (`ModalFrame`).
     pub(crate) modal_frame: ModalFrame,
     /// Mouse navigation in progress (`NavigationInput`).
@@ -589,9 +656,9 @@ pub(super) struct OpenCADStudio {
     /// The keyboard shortcut editor (`ShortcutEditor`).
     pub(crate) shortcut_editor: ShortcutEditor,
     /// The Text Style manager (`TextStyleManager`).
-    pub(crate) text_style_manager: TextStyleManager,
+    pub(crate) text_style_manager: Box<TextStyleManager>,
     /// The Table Style dialog's working copy (`TableStyleDialog`).
-    pub(crate) table_style_dialog: TableStyleDialog,
+    pub(crate) table_style_dialog: Box<TableStyleDialog>,
     /// The Multileader Style dialog's text fields (`MleaderStyleDialog`).
     pub(crate) mleader_style_dialog: MleaderStyleDialog,
     /// The Hyperlink dialog (`HyperlinkDialog`).
@@ -603,26 +670,590 @@ pub(super) struct OpenCADStudio {
     /// Pointer state of the palette docks (`DockInteraction`).
     pub(crate) dock_ui: DockInteraction,
     /// The plugin host (`PluginHost`).
-    pub(crate) plugins: PluginHost,
+    pub(crate) plugins: Box<PluginHost>,
     start: Instant,
     control: control::State,
     tabs: Vec<DocumentTab>,
     active_tab: usize,
-    hovered_doc_tab: Option<usize>,
-    /// The drawing-tab bar's ☰ menu is open.
-    doc_tab_menu: bool,
-    /// The tab whose layouts list is open.
-    doc_tab_layouts: Option<usize>,
-    /// Bumped on every tab hover change, so a stale rest is ignored.
-    doc_tab_hover_gen: u64,
     tab_counter: usize,
-    pub(crate) ribbon: Ribbon,
+    pub(crate) ribbon: Box<Ribbon>,
     /// Decoded DWG preview thumbnails for the Start page, keyed by path.
     /// `None` = the file has no readable preview (DXF, missing, WMF). Filled
     /// lazily by `refresh_recent_thumbs`; never read from a `view` call.
     recent_thumbs:
         std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     command_line: CommandLine,
+    /// Collapsed Properties-panel section titles. This belongs to the app,
+    /// rather than an individual document tab, so the same view preference is
+    /// used by every currently open drawing/project.
+    collapsed_property_sections: rustc_hash::FxHashSet<String>,
+    /// Read-only editor buffer backing the command-line history dropdown, so
+    /// the log can be drag-selected across lines and copied (issue #232).
+    /// Rebuilt from the history each time the dropdown is opened.
+    history_content: iced::widget::text_editor::Content,
+    status_bar: StatusBar,
+    cursor_pos: Point,
+    vp_size: (f32, f32),
+    /// Full window size (w, h); used to anchor status-bar popups to their pill.
+    win_size: (f32, f32),
+    snapper: Snapper,
+    /// Clean-screen mode: hide ribbon and side panels for a full canvas.
+    clean_screen: bool,
+    /// Canvas-space cursor position where Quick Properties was last opened.
+    quick_properties_anchor: Point,
+    quick_properties_pos: Point,
+    /// The Remove selection keyword: picks take objects out of the set instead
+    /// of putting them in, until Add turns it off or the command ends. This is
+    /// what Shift already does per-click, not PICKADD — PICKADD decides whether
+    /// a pick *replaces* the set, so borrowing it here would wipe everything
+    /// gathered so far rather than subtract one thing. (#596)
+    select_remove_mode: bool,
+    /// What the last layer translation did, kept so the log can be written
+    /// after the fact rather than forcing a path out of the user up front.
+    last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
+    /// The reader of the files that node graph nodes read; a test gives
+    /// one that panics.
+    graph_file_reader: crate::app::node_graph::files::Reader,
+    /// The number of the newest read of an import window (3D Studio
+    /// Import, DGN Import, Import PDF); see `ReadTicket`.
+    import_window_read: u64,
+    /// The surface list a Create Points > Surface command opened.
+    surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
+    /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
+    pick_drag_mode: u8,
+    /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
+    /// drawing's scene gets a copy of (`sync_display_options`).
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
+    /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
+    /// cost and the shared performance trace on the active viewport. Toggled
+    /// by the `PERF` command.
+    perf_hud: bool,
+    cycle_candidates: Option<SelectionCycle>,
+    /// Add selected scales to existing annotative objects.
+    annotation_auto_scale: i8,
+    /// Last persisted user preferences (DYN/OSNAP/OTRACK/POLAR/…). Compared
+    /// after each message so a change is written to disk exactly once.
+    last_saved_config: Option<config::AppConfig>,
+    /// Drawing defaults captured by ADDSELECTED before it adopts the template
+    /// object's properties, restored when the launched draw command ends so
+    /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
+    add_selected_restore: Option<AddSelectedRestore>,
+    /// Whether Ortho mode was temporarily suppressed by a command (e.g. RECTANG).
+    rect_suppressed_ortho: bool,
+    /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
+    ortho_mode: bool,
+    /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
+    /// command ends.
+    dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
+    /// Multi-finger gestures on a touch screen.
+    touch: crate::input::touch::TouchGestures,
+    /// Where the drawing area sits in the window, learned from a lone finger.
+    touch_offset: Option<iced::Vector>,
+    /// The Options field behind `zoom_factor`. A text field is edited as
+    /// text — cleared, half-typed — so the buffer is what the user sees and
+    /// the value follows only once it parses.
+    zoom_factor_input: String,
+    /// MODEMACRO, the DIESEL string the status bar shows (session only).
+    modemacro: String,
+    /// The pointer is on the viewport chip's outline switch: the active
+    /// viewport keeps its outline there, so a wheel step shows at once.
+    outline_switch_hover: bool,
+    /// The Interface Settings popover's own state (its open list).
+    interface_settings: crate::ui::interface_settings::State,
+    /// Editable Options buffer for the crosshair colour.
+    crosshair_color_input: String,
+    /// Defer the ISOLINES mesh rebuild until the slider is released.
+    isolines_awaiting_regen: bool,
+    /// Saved graphics options (backend, compat renderer); read at launch, so
+    /// edits here only take effect after a restart.
+    #[cfg(not(target_arch = "wasm32"))]
+    graphics_prefs: crate::gpu_backend::GraphicsPrefs,
+    spacemouse: crate::input::spacemouse::Service,
+    spell: Option<crate::ui::window::spell_dialog::SpellState>,
+    /// How many `apply_cmd_result` frames are on the stack. A handler that
+    /// applies a follow-up result must not clear or drain the report its
+    /// caller is still filling.
+    result_depth: u32,
+    /// Rejection message recorded when a script-restricted command chain fails mid-line.
+    pub(in crate::app) script_command_rejected: Option<String>,
+    /// `true` after a bare `VPORTS` in model space — the next command-line
+    /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
+    awaiting_vports: bool,
+    /// VPMAX's saved viewport state; `None` while not maximized.
+    vpmax_state: Option<VpMaxState>,
+    /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
+    step_schema: crate::io::step::Schema,
+    /// Pane-move drag in progress: the source pane's tile index, armed by the
+    /// controls-bar drag handle. On release over another pane the two swap.
+    pane_move_from: Option<usize>,
+    /// Open dynamic-block visibility-state dropdown.
+    visibility_popup: Option<visibility::VisibilityPopup>,
+    /// LAYERP is putting layers back; that change is not one to return to.
+    restoring_layer_previous: bool,
+    /// 'FILTER or 'QSELECT opened inside this command's "Select objects:";
+    /// the dialogs hand their result to it (#2611).
+    transparent_select: Option<String>,
+    /// Entity the Properties handlers act on instead of the selection, set
+    /// only for the duration of a node-graph property write.
+    pub(crate) property_target_override: Option<document::Handle>,
+    /// A node-graph evaluation is recording; its writes join that one undo step.
+    pub(crate) graph_undo_open: bool,
+    /// General edge-stack dock layout for the side panels.
+    pub(crate) dock: crate::ui::dock::DockState,
+    /// When a date field's calendar last closed on its own dismiss (a click
+    /// beside it, or Escape, which the calendar does not keep to itself).
+    pub(crate) calendar_dismissed: Option<iced::time::Instant>,
+    /// Hides drawing UI overlays for one thumbnail capture frame.
+    thumbnail_capture_clean: bool,
+    /// Recently committed real colours, newest first.
+    /// ACI and True Color remain semantically distinct even when their RGB matches.
+    /// The open in-canvas modal dialog, if any (Plan B: shared overlay instead
+    /// of OS windows).
+    active_modal: Option<ModalKind>,
+    /// Persistent dockable side panels registered by plugins.
+    pub(crate) plugin_panels:
+        std::collections::BTreeMap<String, crate::ui::window::plugin_panel::PluginPanelState>,
+    /// Declarative scene surfaces published by plugins (api v29), keyed by
+    /// panel id and owned by the authenticated plugin; a pure store — the
+    /// UI projects from it, nothing here draws.
+    pub(crate) panel_surfaces:
+        crate::app::panel_surfaces::PanelSurfaceStore,
+    /// Pointer semantics for panel scene surfaces (api v29): click vs
+    /// drag, move coalescing, settle/cancel; per-surface event identity.
+    pub(crate) panel_event_router:
+        crate::app::panel_events::PanelEventRouter,
+    /// Embedded documents open in their own program: the tab id, the
+    /// object, the unpacked file and when it was last seen saved.
+    ole_edits: Vec<(u64, document::Handle, std::path::PathBuf, Option<std::time::SystemTime>)>,
+    /// Open in-place MText editor (toolbar + text area + live preview), if any.
+    mtext_editor: Option<mtext_editor::MTextEditorState>,
+    /// Open in-place single-line TEXT editor (plain text-entry box), if any.
+    text_inline: Option<text_inline::TextInlineState>,
+    // ── Command Aliases ───────────────────────────────────────────────────
+    /// Command-line aliases: uppercase abbreviation → uppercase command
+    /// ("L" → "LINE"). Loaded from `ocad.pgp` at boot and consulted before
+    /// every dispatch (`resolve_alias`); user-editable via ALIASEDIT. See
+    /// [`alias`].
+    command_aliases: rustc_hash::FxHashMap<String, String>,
+    // ── Named Parameters ──────────────────────────────────────────────────
+    /// Working buffer for the PARAMETERS modal. Unlike `alias_editor_rows`,
+    /// this isn't a copy of a separate app-level store — the real state
+    /// lives per-document at `Scene::named_parameters`; this buffer is
+    /// seeded from the active tab's table on open and only written back to
+    /// it on Apply (`apply_named_parameter_editor_rows`,
+    /// `src/app/named_parameters.rs`).
+    named_parameter_editor_rows: Vec<crate::ui::window::named_parameters::ParamEditorRow>,
+
+    // ── CAL ───────────────────────────────────────────────────────────────
+    /// Variables and `ans` kept between CAL evaluations for this session.
+    cal_context: calc::CalcContext,
+
+    /// SDI 1: opening a drawing closes the current one first.
+    pub(super) sdi: bool,
+    /// OS window for the unsaved-changes confirmation dialog.
+
+    /// Persisted interface language selection.
+    language: crate::i18n::Language,
+
+    /// The next EnterViewport moves to another viewport within a running
+    /// command (Ctrl+R) and must not cancel it.
+    viewport_switch_keeps_command: bool,
+    /// CHSPACE from paper space waiting for its target viewport: the objects.
+    chspace_pending: Option<Vec<document::Handle>>,
+    /// ALIGNSPACE between its model and paper halves: the viewport and the
+    /// model points picked in it.
+    alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
+}
+
+/// The application's run: panics caught, views that failed, exit and termination, read-only mode and the update notice.
+pub(crate) struct Lifecycle {
+    /// Read-only session (`--read-only`): editing is allowed but every save
+    /// path is refused. Set once at boot from the CLI config.
+    read_only: bool,
+    /// Tag of the latest available release (without the leading "v"),
+    /// e.g. `"0.3.0"`. `None` when up-to-date or check hasn't returned.
+    update_notice_version: Option<String>,
+    /// Release-notes body for the version above (GitHub release "body"
+    /// markdown, as returned by the API). May be empty when the release
+    /// shipped without notes.
+    update_notice_body: Option<String>,
+    /// Panics that `update_guarded` caught in this session
+    /// (`update/panic_guard.rs`).
+    #[cfg(not(target_arch = "wasm32"))]
+    caught_panics: u32,
+    /// Windows whose view panicked; each shows a fallback until the user
+    /// asks to try again (`view/mod.rs`).
+    failed_views: std::sync::Mutex<Vec<iced::window::Id>>,
+    /// The app asked to exit; a headless batch run stops there.
+    pub(super) exit_requested: bool,
+    /// SIGTERM arrived: leave once the recovery copies are written.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) terminating: bool,
+}
+
+
+/// Data extraction tables gone out of date.
+pub(crate) struct ExtractionState {
+    /// Extraction tables an event (DXEVAL) found outdated, still to answer,
+    /// and the message that carries the event on afterwards.
+    pub(crate) extraction_outdated: Option<ExtractionPrompt>,
+    /// The next DXEVAL event goes ahead unchecked: the one the window above
+    /// just answered for.
+    pub(crate) extraction_checked: bool,
+}
+
+
+/// Customised context menus and ribbon, and the menu bar popup.
+pub(crate) struct MenuEditing {
+    /// The user's changes to the right-click menu.
+    context_menu_custom: crate::ui::popup::context_menu::MenuCustomization,
+    /// Customize User Interface while it is open.
+    ribbon_customize: Option<crate::ui::window::ribbon_customize::State>,
+    /// The right-click menu is being edited in place; the command typed
+    /// to add.
+    context_menu_editing: Option<String>,
+    /// The menu-bar menu Alt+letter opened as a keyboard-driven shortcut
+    /// menu; the shortcut menu shows it instead of its own rows.
+    pub(super) menu_bar_popup: Option<usize>,
+}
+
+
+/// The pick index being built off the UI thread, and the ones queued.
+pub(crate) struct InteractionIndexState {
+    /// One global interaction-index build at a time. Large drawings can each
+    /// hold millions of entries, so file-open bursts must not multiply peak
+    /// CPU and memory by the number of tabs.
+    active_interaction_index: Option<(u64, u64, usize)>,
+    /// Latest resident source requested by each waiting tab. Jobs run
+    /// serially behind `active_interaction_index`.
+    queued_interaction_indices: std::collections::VecDeque<(
+        u64,
+        u64,
+        usize,
+        std::sync::Weak<Vec<crate::scene::WireModel>>,
+        f32,
+    )>,
+}
+
+
+/// The graphics adapter's status.
+pub(crate) struct GpuState {
+    /// What is drawing the scene, once the first frame has told us. Drives
+    /// the graphics warning (popup, status-bar pill, command line).
+    gpu_status: crate::scene::pipeline::GpuStatus,
+    /// The pipeline's status generation this app has already looked at.
+    gpu_status_generation: u64,
+}
+
+
+/// The colour picker and its colour books.
+pub(crate) struct ColorPickerState {
+    // ── Floating panel windows ────────────────────────────────────────────
+    /// The open Select Color panel, if any.
+    color_picker: Option<crate::ui::color_select::ColorPicker>,
+    /// The built-in colour book and those in the colour book folder, read
+    /// lazily when the Select Color panel first opens.
+    color_books: std::sync::Arc<Vec<crate::ui::color_select::book::ColorBook>>,
+    color_books_read: bool,
+}
+
+
+/// The multiline, multileader and dimension style lists' selection.
+pub(crate) struct StyleDialogs {
+    mlstyle_selected: String,
+    mlstyle_tab: u8,
+    mlstyle_compare: String,
+    // ── MLeaderStyle Dialog ───────────────────────────────────────────────
+    mleaderstyle_selected: String,
+    /// The manager's faces and choosers (New, Modify, Delete, notices).
+    mls: crate::ui::style::mleaderstyle::Dialog,
+    // ── DimStyle Dialog ───────────────────────────────────────────────────
+    /// Name of the style currently shown in the dialog.
+    dimstyle_selected: String,
+    /// The dimension style window's faces and drafts.
+    dsd: crate::ui::style::dimstyle::Dialog,
+}
+
+
+/// Sheet sets and publishing.
+pub(crate) struct SheetSets {
+    /// Sheet Set Manager palette, the open sheet sets and their dialogs.
+    pub(crate) sheet_set: crate::ui::window::sheet_set::SheetSetManager,
+    /// A sheet opened from the manager: its drawing (path key) and layout,
+    /// switched to once the drawing has loaded.
+    pub(crate) sheet_set_pending_layout: Option<(String, String)>,
+    /// The subset / set Import Layout as Sheet adds to, while its file picker is open.
+    pub(crate) sheet_set_import_parent: Option<String>,
+    /// The sheet list PUBLISH is working through, between its script steps.
+    #[cfg(not(target_arch = "wasm32"))]
+    sheet_publish: Option<Box<sheet_publish::SheetPublish>>,
+}
+
+
+/// The palettes: graphic attributes, authoring, point cloud manager, count, geometry cleanup, selection sets, visibility, files, QuickCalc, the assistant and the points menu.
+pub(crate) struct Palettes {
+    /// The civil Create Points menu (open, and its folded-open group).
+    pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
+    graphic_attributes: crate::ui::window::graphic_attributes::GraphicAttributesState,
+    authoring_palette_tab: crate::ui::window::authoring_palettes::Tab,
+    /// Point Cloud Manager palette (POINTCLOUDMANAGER).
+    pub(crate) pc_manager: crate::ui::window::pc_manager::PcManager,
+    pub(crate) count_palette: crate::ui::window::count_palette::CountPalette,
+    /// The Geometry Cleanup palette (GEOMETRYCLEANUPOPEN).
+    pub(crate) geometry_cleanup: crate::ui::window::geometry_cleanup::GeometryCleanupPalette,
+    /// The Selection Sets palette (NAMEDSELOPEN).
+    pub(crate) named_selections: crate::ui::window::named_selections::NamedSelectionsPalette,
+    pub(crate) bricscad_visibility: crate::ui::window::bricscad_visibility::VisibilityPanel,
+    /// The Files palette (FILESPALETTE).
+    pub(crate) files_palette: crate::ui::window::files_palette::FilesPalette,
+    /// The QuickCalc pallet (QUICKCALC / QC).
+    pub(crate) quick_calc: crate::ui::window::quick_calc::QuickCalcPalette,
+    /// The Assistant pallet (ASSISTANT): chat with an external AI agent about this drawing.
+    pub(crate) assistant: crate::ui::window::assistant::AssistantPalette,
+}
+
+
+/// The dynamic input boxes' reshaping and coordinate mode.
+pub(crate) struct DynInputUi {
+    /// `true` once the user has reshaped the dynamic-input field set via
+    /// the `,` separator during the current command iteration. Tells
+    /// `sync_dyn_fields` to preserve the user's chosen shape instead of
+    /// reverting to the command-default when `has_base` flips. Cleared
+    /// on point commit / command start. See #35.
+    dyn_user_reshaped: bool,
+    /// Dynamic cartesian entry mode for the current point. `false` is the
+    /// usual relative-to-last-point mode; typing `#` selects absolute UCS
+    /// coordinates and typing `@` selects relative coordinates again.
+    /// Cleared after a point is committed or a new command starts.
+    dyn_coord_absolute: bool,
+    /// With `dyn_coord_absolute`: typed `*`, the coordinates are world ones.
+    dyn_coord_wcs: bool,
+}
+
+
+/// The points a command was given: last picks, typed corners, accepted snaps and the anchor the next one continues from.
+pub(crate) struct PointInput {
+    /// Whether Tangent snap was enabled before a tangent-pick command started.
+    pre_cmd_tangent: Option<bool>,
+    /// The objects the last selection step picked (a click, a window, a
+    /// fence, Last / Previous / All) and whether it removed them.
+    pub(crate) last_pick: Option<(Vec<document::Handle>, bool)>,
+    /// Selectable groups the reported selection step touched.
+    pub(crate) last_pick_groups: usize,
+    /// The last point entered by any command (LASTPOINT): a bare distance
+    /// at a selection prompt measures from it when the prompt has none yet.
+    pub(crate) last_entered_point: Option<glam::DVec3>,
+    /// The first corner of a window typed at a selection prompt, keyed by
+    /// the gathering command, until the opposite corner is typed.
+    pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
+    /// Last point committed by a drawing command — used as ortho/polar base.
+    last_point: Option<glam::DVec3>,
+    /// Viewport used by the current snap; the displayed point is in paper space.
+    pub(crate) vp_snap_frame: Option<crate::scene::viewport_ref::ViewportFrame>,
+    /// Acquired coordinates and source identities in command-step order.
+    /// Cleared when the command starts or ends.
+    accepted_snaps: Vec<crate::scene::viewport_ref::AcceptedSnap>,
+    /// Endpoint + unit exit-tangent of the most recently drawn line/arc, so
+    /// `ARC_CONT` (Arc → Continue) can start tangentially from where drawing
+    /// ended. `None` once a non-line/arc entity is committed.
+    cont_anchor: Option<(glam::DVec3, glam::DVec3)>,
+    /// A left press on a selected object: the point it grabbed, and whether
+    /// the drag has turned into a MOVE (or, with Ctrl, a COPY) of the
+    /// selection.
+    drag_move: Option<(glam::DVec3, bool)>,
+    /// Timestamp of the previous viewport left-click release (for double-click detection).
+    last_vp_click_time: Option<Instant>,
+    /// Screen position of the previous viewport left-click release.
+    last_vp_click_pos: Option<Point>,
+}
+
+
+/// Modifier keys held and the overrides they drive.
+pub(crate) struct KeyState {
+    /// True while Alt is held (Maya-Gesture and Touchpad navigation).
+    alt_down: bool,
+    /// True while the Shift key is held — drives subtractive pick (Shift+click
+    /// removes the picked entity from the selection). Tracked from keyboard
+    /// modifier-change events since mouse click messages carry no modifiers.
+    shift_down: bool,
+    /// True while Ctrl/Cmd is held — drives Ctrl-click multi-select in the
+    /// Layer Manager. Tracked from modifier-change events.
+    ctrl_down: bool,
+    /// The Shift+letter temporary override held during a point prompt
+    /// (#3016): the typed key and what it changed, undone on release.
+    held_override: Option<(char, crate::app::update::viewport_snap::HeldOverride)>,
+    /// Hard axis lock (#312): the WCS direction captured when Shift went down
+    /// during a rubber-band point pick. While `Some`, every candidate point —
+    /// osnap hits included — projects onto this ray from `last_point` (or the
+    /// grip origin). Cleared when Shift releases.
+    axis_lock_dir: Option<glam::DVec3>,
+    /// A direction typed as `<angle` at a point prompt: the next point stays
+    /// on it until a point is placed.
+    angle_override: Option<glam::DVec3>,
+}
+
+
+/// What a save has warned about: dropped AEC objects and conversion losses.
+pub(crate) struct SaveWarnings {
+    /// Set once the user acknowledges the AEC-drop warning, so re-entering the
+    /// save path proceeds instead of re-showing the warning.
+    aec_drop_acknowledged: bool,
+    /// Number of unsupported objects shown in the AEC-drop warning modal.
+    aec_drop_count: usize,
+    /// What a converter would lose, shown in the conversion-loss modal.
+    conversion_losses: Vec<String>,
+    /// Set by "Save anyway" for the save it releases; that save takes it.
+    conversion_loss_allowed: bool,
+}
+
+
+/// The working copies of the smaller modal dialogs: rename, Design Center, drawing properties, location, purge, units, Quick Select, Filter, Find and Replace, OVERKILL and the rest.
+pub(crate) struct DialogStates {
+    /// Working copy of the Drawing Units dialog; `None` while it is closed.
+    drawing_units: Option<crate::ui::window::drawing_units::State>,
+    rename_dialog: Option<crate::ui::window::rename::State>,
+    /// DESIGN CENTER; kept after closing so browsed drawings stay listed.
+    design_center: Option<crate::ui::window::design_center::State>,
+    drawing_properties: Option<crate::ui::window::drawing_properties::State>,
+    geographic_location: Option<crate::ui::window::geographic_location::State>,
+    purge_dialog: Option<crate::ui::window::purge::State>,
+    /// The Purge dialog's choice, for the PURGE it runs.
+    purge_only: Option<purge_dialog::PurgeOnly>,
+    /// Select Similar settings being edited.
+    select_similar_settings: Option<u16>,
+    /// Visual Styles Manager: the crease angle being typed; `None` while closed.
+    visual_styles_crease: Option<String>,
+    pc_section: Option<crate::ui::window::pdf_dialogs::PcSectionState>,
+    /// -VIEW sEttings Background dialog.
+    view_background: Option<crate::ui::window::pdf_dialogs::ViewBackgroundState>,
+    /// IMAGEADJUST dialog.
+    image_adjust: Option<crate::ui::window::pdf_dialogs::ImageAdjustState>,
+    /// The Edit Reference dialog (REFEDIT).
+    refedit_dialog: Option<crate::ui::window::refedit_dialog::RefEditDialogState>,
+    /// The Inspection Dimension window.
+    dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
+    surface_dialogs: commands::surfaces::SurfaceDialogs,
+    underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
+    /// IMPORT and DGNIMPORT windows.
+    import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
+    /// Working copy of the Write Block (WBLOCK) dialog; `None` while it is closed.
+    wblock: Option<crate::ui::window::wblock::WblockState>,
+    /// Working copy of the structured feature-control-frame editor.
+    geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
+    /// The Text to MText Settings dialog's working copy.
+    txt2mtxt_dialog: Option<settings::Txt2MtxtSettings>,
+    /// MATCHPROP's Property Settings window.
+    matchprop_dialog: Option<crate::ui::window::pdf_dialogs::MatchPropDialog>,
+    /// Open Quick Select panel state. `None` = panel closed. Filters are
+    /// applied via `Message::QSelect(QSelectMsg::Apply)`; the panel is dismissed on
+    /// Apply / Cancel / Esc / outside-click.
+    qselect: Option<QSelectState>,
+    /// The FILTER dialog while it is open.
+    filter_dialog: Option<filter_dialog::FilterDialogState>,
+    qselect_settings: Option<QSelectSettings>,
+    qselect_live: Option<update::qselect::QSelectLive>,
+    qselect_input_pending: bool,
+    /// FIND dialog inputs and current result cursor.
+    find_replace: FindReplaceState,
+    overkill_dialog: Option<crate::ui::window::overkill::State>,
+}
+
+
+/// The attribute definition, insert attributes and Block Attribute Manager dialogs.
+pub(crate) struct AttributeDialogs {
+    /// ATTDEF dialog and Edit Attribute Definition dialog; `None` while closed.
+    attdef_dialog: Option<crate::ui::window::attdef_dialog::AttdefDialogState>,
+    attdef_edit: Option<crate::ui::window::attdef_dialog::AttdefEditState>,
+    insert_attr_dialog: Option<crate::ui::window::insert_attr_dialog::InsertAttrState>,
+    /// Block Attribute Manager working copy; `None` while it is closed.
+    attman: Option<crate::ui::window::attman_dialog::AttManState>,
+}
+
+
+/// The Field dialog and its formula and number format editors.
+pub(crate) struct FieldDialogs {
+    /// Field dialog working copy; `None` while closed.
+    field_dialog: Option<crate::ui::window::field_dialog::FieldDialogState>,
+    /// The Formula dialog kept while Insert Field has another one open.
+    field_formula_parent: Option<crate::ui::window::field_dialog::FieldDialogState>,
+    /// The number format the last formula / object field was placed with;
+    /// a new field starts from it (#3288).
+    field_number_format: crate::ui::window::field_dialog::NumberFormat,
+}
+
+
+/// The visual style bar and menu, and the navigation cube's opacity.
+pub(crate) struct RenderModeMenu {
+    /// Measured natural width (px, as `f32` bits) of the active viewport's
+    /// render-mode control bar, written each frame by its `DensitySwap` and read
+    /// next frame to decide whether the ViewCube still has room beside it — so
+    /// the two corner widgets adapt to the bar's real width, not an estimate.
+    render_bar_w: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Whether the visual-style flyout beside the active viewport is open.
+    render_mode_menu_open: bool,
+    /// Mode whose sample is shown while the pointer moves through the flyout.
+    /// This does not alter the drawing until the corresponding row is clicked.
+    render_mode_preview: Option<document::entities::ViewportRenderMode>,
+}
+
+
+/// Hovering, selecting and dragging the UCS icon's grips.
+pub(crate) struct UcsIconUi {
+    /// Cursor is hovering over the UCS icon body — drives the hover highlight.
+    ucs_icon_hover: bool,
+    /// UCS icon is selected (clicked): its grips are shown and draggable.
+    ucs_icon_selected: bool,
+    /// Active direct-drag of a UCS icon grip (origin slide or axis rotate).
+    /// Set on press over a grip, updated on move, committed on release.
+    ucs_grip_drag: Option<UcsGripKind>,
+}
+
+
+/// Constraint bars, forms and the last constraint commands.
+pub(crate) struct ConstraintUi {
+    /// DCFORM: new dimensional constraints use the annotational form.
+    pub constraint_form_annotational: bool,
+    /// The dimensional constraint DIMCONSTRAINT offers by default: the last one used.
+    pub dim_constraint_last: &'static str,
+    /// The geometric constraint GEOMCONSTRAINT offers by default: the last one used.
+    pub geom_constraint_last: &'static str,
+    /// Constraint kind shown after the ordinary rollover dwell while the
+    /// cursor remains over one of its viewport indicators.
+    constraint_glyph_tooltip: Option<crate::scene::parametric_constraints::ConstraintKind>,
+}
+
+
+/// The application's OS windows: the main one, tool windows, focus and the pointer feed between them.
+pub(crate) struct AppWindows {
+    /// The main window is maximized, for the title bar's maximize button.
+    main_maximized: bool,
+    /// The title bar's empty space is pressed: a move drags the window.
+    title_bar_pressed: bool,
+    /// The tool dialog the keyboard goes to, as it went to a modal one.
+    pub(crate) keyboard_tool: Option<ModalKind>,
+    /// Desktop: the windows of their own (tool dialogs and pallets).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) os_windows: Vec<tool_windows::OsWindow>,
+    /// Desktop: the window that has the focus, main or of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) focused_window: Option<window::Id>,
+    /// Desktop: where the main window's top-left corner is (logical), as
+    /// last moved or asked; `None` until known.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) main_window_at: Option<iced::Point>,
+    /// Desktop: the window whose raw pointer events feed a drag (see
+    /// `tool_windows::set_pointer_feed`), as last handed to the event
+    /// subscription.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) pointer_feed: Option<window::Id>,
+    /// OS window Id for the floating Layer Properties Manager (None when closed).
+    /// OS window Id of the primary application window.
+    main_window: Option<window::Id>,
+}
+
+
+/// What the Start page fetched: supporters, videos, discussions and recent-file thumbnails.
+pub(crate) struct StartFeeds {
     /// Recent Patreon supporters shown on the Start page (name, USD cents),
     /// fetched once at boot, highest payment first.
     patrons: Vec<(String, i64)>,
@@ -638,304 +1269,204 @@ pub(super) struct OpenCADStudio {
     discussions: Vec<crate::discussions::DiscussionEntry>,
     /// True while the boot-time Discussions refresh is still in flight.
     discussions_loading: bool,
-    /// Collapsed Properties-panel section titles. This belongs to the app,
-    /// rather than an individual document tab, so the same view preference is
-    /// used by every currently open drawing/project.
-    collapsed_property_sections: rustc_hash::FxHashSet<String>,
-    /// Read-only editor buffer backing the command-line history dropdown, so
-    /// the log can be drag-selected across lines and copied (issue #232).
-    /// Rebuilt from the history each time the dropdown is opened.
-    history_content: iced::widget::text_editor::Content,
-    status_bar: StatusBar,
-    cursor_pos: Point,
-    vp_size: (f32, f32),
-    /// Full window size (w, h); used to anchor status-bar popups to their pill.
-    win_size: (f32, f32),
-    snapper: Snapper,
-    drafting_settings_state: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
-    drafting_settings_saved: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
-    drafting_settings_close_confirm: bool,
-    /// True while the polar-tracking angle picker is open.
-    polar_popup_open: bool,
-    /// Live text of the polar picker's custom-angle field.
-    polar_custom_input: String,
-    /// True while the status-bar customization menu is open.
-    statusbar_menu_open: bool,
-    /// True while the drawing-units picker is open.
-    units_popup_open: bool,
-    /// True while the Isolate pill's action menu is open.
-    isolate_popup_open: bool,
-    /// Hide a status-menu tooltip after its root is clicked; reset when the
-    /// pointer leaves the root for the opened menu.
-    status_menu_tooltip_hidden: bool,
-    /// Clean-screen mode: hide ribbon and side panels for a full canvas.
-    clean_screen: bool,
-    /// Canvas-space cursor position where Quick Properties was last opened.
-    quick_properties_anchor: Point,
-    quick_properties_pos: Point,
-    cycle_badge: Option<(u64, Point)>,
-    /// SELECTSIMILARMODE (see `Settings::select_similar_mode`).
-    select_similar_mode: u16,
-    /// PICKADD (#226): true (default) = clicks accumulate; false = OS-style
-    /// replace-on-click with Shift toggling.
-    pick_add: bool,
-    pick_add_retains: bool,
-    /// The Remove selection keyword: picks take objects out of the set instead
-    /// of putting them in, until Add turns it off or the command ends. This is
-    /// what Shift already does per-click, not PICKADD — PICKADD decides whether
-    /// a pick *replaces* the set, so borrowing it here would wipe everything
-    /// gathered so far rather than subtract one thing. (#596)
-    select_remove_mode: bool,
-    /// What the last layer translation did, kept so the log can be written
-    /// after the fact rather than forcing a path out of the user up front.
-    last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
-    /// Working copy of the Drawing Units dialog; `None` while it is closed.
-    drawing_units: Option<crate::ui::window::drawing_units::State>,
-    rename_dialog: Option<crate::ui::window::rename::State>,
-    /// DESIGN CENTER; kept after closing so browsed drawings stay listed.
-    design_center: Option<crate::ui::window::design_center::State>,
-    drawing_properties: Option<crate::ui::window::drawing_properties::State>,
-    geographic_location: Option<crate::ui::window::geographic_location::State>,
-    purge_dialog: Option<crate::ui::window::purge::State>,
-    /// The Purge dialog's choice, for the PURGE it runs.
-    purge_only: Option<purge_dialog::PurgeOnly>,
-    /// Select Similar settings being edited.
-    select_similar_settings: Option<u16>,
-    /// Visual Styles Manager: the crease angle being typed; `None` while closed.
-    visual_styles_crease: Option<String>,
-    /// The reader of the files that node graph nodes read; a test gives
-    /// one that panics.
-    graph_file_reader: crate::app::node_graph::files::Reader,
-    /// The number of the newest read of an import window (3D Studio
-    /// Import, DGN Import, Import PDF); see `ReadTicket`.
-    import_window_read: u64,
-    /// ATTDEF dialog and Edit Attribute Definition dialog; `None` while closed.
-    attdef_dialog: Option<crate::ui::window::attdef_dialog::AttdefDialogState>,
-    attdef_edit: Option<crate::ui::window::attdef_dialog::AttdefEditState>,
-    insert_attr_dialog: Option<crate::ui::window::insert_attr_dialog::InsertAttrState>,
-    /// Block Attribute Manager working copy; `None` while it is closed.
-    attman: Option<crate::ui::window::attman_dialog::AttManState>,
-    /// Field dialog working copy; `None` while closed.
-    field_dialog: Option<crate::ui::window::field_dialog::FieldDialogState>,
-    /// The Formula dialog kept while Insert Field has another one open.
-    field_formula_parent: Option<crate::ui::window::field_dialog::FieldDialogState>,
-    /// The number format the last formula / object field was placed with;
-    /// a new field starts from it (#3288).
-    field_number_format: crate::ui::window::field_dialog::NumberFormat,
-    pc_section: Option<crate::ui::window::pdf_dialogs::PcSectionState>,
-    /// -VIEW sEttings Background dialog.
-    view_background: Option<crate::ui::window::pdf_dialogs::ViewBackgroundState>,
-    /// IMAGEADJUST dialog.
-    image_adjust: Option<crate::ui::window::pdf_dialogs::ImageAdjustState>,
-    /// The Edit Reference dialog (REFEDIT).
-    refedit_dialog: Option<crate::ui::window::refedit_dialog::RefEditDialogState>,
-    /// The Inspection Dimension window.
-    dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
-    /// The surface list a Create Points > Surface command opened.
-    surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
-    surface_dialogs: commands::surfaces::SurfaceDialogs,
-    underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
-    /// IMPORT and DGNIMPORT windows.
-    import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
-    /// Working copy of the Write Block (WBLOCK) dialog; `None` while it is closed.
-    wblock: Option<crate::ui::window::wblock::WblockState>,
-    /// Working copy of the structured feature-control-frame editor.
-    geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
-    /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
-    pick_drag_mode: u8,
-    pick_auto: u8,
-    /// PICKLOCKED and LAYOUTCREATEVIEWPORT, profile settings each drawing's
-    /// scene gets a copy of (`set_pick_locked`, `set_layout_create_viewport`).
-    pick_locked: bool,
-    /// SURFACEASSOCIATIVITY: whether new surfaces stay associative to the
-    /// objects they were made from. A profile setting (`set_surface_associativity`).
-    surface_associativity: bool,
-    /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
-    /// drawing's scene gets a copy of (`sync_display_options`).
-    display_options: crate::scene::cache::block_cache::DisplayOptions,
-    /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
-    /// cost and the shared performance trace on the active viewport. Toggled
-    /// by the `PERF` command.
-    perf_hud: bool,
-    cycle_candidates: Option<SelectionCycle>,
-    /// Which status-bar pills the user has chosen to show (persisted).
-    statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
-    /// Add selected scales to existing annotative objects.
-    annotation_auto_scale: i8,
-    /// Last persisted user preferences (DYN/OSNAP/OTRACK/POLAR/…). Compared
-    /// after each message so a change is written to disk exactly once.
-    last_saved_config: Option<config::AppConfig>,
-    /// Active OTRACK alignment `(tracking_point, unit_direction)` when the
-    /// cursor is on a tracking ray. Lets a typed distance place a point along
-    /// the ray from the tracking point (issue #69). `None` when not aligned.
-    otrack_active: Option<(glam::DVec3, glam::DVec3)>,
-    /// The vector `otrack_active` crosses, when the lock is the meeting of two
-    /// tracking vectors. Drawn beside the first so the user can see that the
-    /// point is their intersection; a typed distance still runs along
-    /// `otrack_active` alone. `None` for a single-ray alignment. (#1313)
-    otrack_cross: Option<(glam::DVec3, glam::DVec3)>,
-    /// Active OTRACK ray kind, separate from typed-distance geometry.
-    otrack_kind: Option<crate::snap::TrackingKind>,
-    /// Whether Tangent snap was enabled before a tangent-pick command started.
-    pre_cmd_tangent: Option<bool>,
-    /// Drawing defaults captured by ADDSELECTED before it adopts the template
-    /// object's properties, restored when the launched draw command ends so
-    /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
-    add_selected_restore: Option<AddSelectedRestore>,
-    /// Whether Ortho mode was temporarily suppressed by a command (e.g. RECTANG).
-    rect_suppressed_ortho: bool,
-    /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
-    ortho_mode: bool,
-    /// True while Alt is held (Maya-Gesture and Touchpad navigation).
-    alt_down: bool,
-    /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
-    /// command ends.
-    dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
-    /// Multi-finger gestures on a touch screen.
-    touch: crate::input::touch::TouchGestures,
-    /// Where the drawing area sits in the window, learned from a lone finger.
-    touch_offset: Option<iced::Vector>,
-    /// Interface scale in percent, applied through the window scale factor.
-    ui_scale_percent: u16,
-    /// Mouse-wheel zoom sensitivity (ZOOMFACTOR), held inside
-    /// `settings::ZOOM_FACTOR_MIN..=settings::ZOOM_FACTOR_MAX`. `SETVAR`
-    /// only sets the range the system variable itself has; the Options
-    /// window reaches the rest.
-    zoom_factor: i32,
-    /// The Options field behind `zoom_factor`. A text field is edited as
-    /// text — cleared, half-typed — so the buffer is what the user sees and
-    /// the value follows only once it parses.
-    zoom_factor_input: String,
-    /// Crosshair size setting (CURSORSIZE, 1..=100).
-    cursor_size: i32,
-    /// Selection-box size setting (PICKBOX, 0..=50).
-    pick_box: i32,
-    /// MODEMACRO, the DIESEL string the status bar shows (session only).
-    modemacro: String,
-    /// The user's changes to the right-click menu.
-    context_menu_custom: crate::ui::popup::context_menu::MenuCustomization,
-    /// Customize User Interface while it is open.
-    ribbon_customize: Option<crate::ui::window::ribbon_customize::State>,
-    /// The right-click menu is being edited in place; the command typed
-    /// to add.
-    context_menu_editing: Option<String>,
-    /// The pointer is on the viewport chip's outline switch: the active
-    /// viewport keeps its outline there, so a wheel step shows at once.
-    outline_switch_hover: bool,
-    /// The Interface Settings popover's own state (its open list).
-    interface_settings: crate::ui::interface_settings::State,
-    /// The main window is maximized, for the title bar's maximize button.
-    main_maximized: bool,
-    /// The title bar's empty space is pressed: a move drags the window.
-    title_bar_pressed: bool,
-    /// Time-sensitive right-click hold threshold, ms (SHORTCUTMENUDURATION).
-    right_click_hold_ms: i32,
-    /// Monotonic count of hover-dwell arming moves: any cursor move since
-    /// the recorded pick (including moving away and back to the same
-    /// point) invalidates the pick-skip above.
-    hover_move_seq: u64,
-    /// Editable Options buffer for the crosshair colour.
-    crosshair_color_input: String,
-    /// Defer the ISOLINES mesh rebuild until the slider is released.
-    isolines_awaiting_regen: bool,
-    /// Model-space lineweight preview scale, in percent (25..=200).
-    lineweight_display_scale: i32,
-    /// GRIDUNIT X/Y display spacing backing the DSettings grid-resize inputs.
-    pub grid_spacing_x: f32,
-    pub grid_spacing_y: f32,
-    /// GRIDMAJOR: every Nth line draws as a brighter major line.
-    pub grid_major_every: u32,
-    /// Dynamic input overlay (F12): show coordinate tooltip near cursor.
-    dyn_input: bool,
-    /// Saved graphics options (backend, compat renderer); read at launch, so
-    /// edits here only take effect after a restart.
+}
+
+
+/// The drawing tabs' hover and menus.
+pub(crate) struct DocTabsUi {
+    hovered_doc_tab: Option<usize>,
+    /// The drawing-tab bar's ☰ menu is open.
+    doc_tab_menu: bool,
+    /// The tab whose layouts list is open.
+    doc_tab_layouts: Option<usize>,
+    /// Bumped on every tab hover change, so a stale rest is ignored.
+    doc_tab_hover_gen: u64,
+    /// The drawing tabs run across the window above the palettes instead
+    /// of between them.
+    file_tabs_above_docks: bool,
+}
+
+
+/// Drawings being opened, saved and autosaved.
+pub(crate) struct FileJobs {
+    // ── File-open progress ────────────────────────────────────────────────
+    /// `Some` while a CAD file is loading — drives the modal overlay.
+    /// Cleared when the load finishes, errors, or the user cancels.
+    pub(super) opening: Option<OpenProgress>,
+    open_job_serial: u64,
+    /// Last repair or failed-open report shown in the recovery modal.
+    recovery_report: Option<crate::io::recovery::RecoveryReport>,
+    /// Latest save job per stable tab id. Older completions may finish, but
+    /// cannot mark a newer document state clean or redirect its path.
     #[cfg(not(target_arch = "wasm32"))]
-    graphics_prefs: crate::gpu_backend::GraphicsPrefs,
-    spacemouse: crate::input::spacemouse::Service,
-    /// QDIM extension-origin priority: 0 = endpoints, 1 = intersections.
-    pub quick_dimension_snap_priority: u8,
-    /// Creation-style policy used by continuing and baseline dimensions.
-    pub dimension_continue_mode: i16,
-    /// The Text to MText Settings dialog's working copy.
-    txt2mtxt_dialog: Option<settings::Txt2MtxtSettings>,
-    /// MATCHPROP's Property Settings window.
-    matchprop_dialog: Option<crate::ui::window::pdf_dialogs::MatchPropDialog>,
-    spell: Option<crate::ui::window::spell_dialog::SpellState>,
-    /// How many `apply_cmd_result` frames are on the stack. A handler that
-    /// applies a follow-up result must not clear or drain the report its
-    /// caller is still filling.
-    result_depth: u32,
-    pub constraint_bar_display: i16,
-    /// DCFORM: new dimensional constraints use the annotational form.
-    pub constraint_form_annotational: bool,
-    /// The dimensional constraint DIMCONSTRAINT offers by default: the last one used.
-    pub dim_constraint_last: &'static str,
-    /// The geometric constraint GEOMCONSTRAINT offers by default: the last one used.
-    pub geom_constraint_last: &'static str,
-    /// Set while a plugin drives the command line (`HostApi::execute_command`).
-    /// Dispatching a plugin command from there would call back into the plugin
-    /// that is still blocked waiting for this request, so plugin dispatch is
-    /// skipped for the length of the call.
-    pub(crate) suppress_plugin_dispatch: bool,
-    pub constraint_bar_mode: i16,
-    /// Rejection message recorded when a script-restricted command chain fails mid-line.
-    pub(in crate::app) script_command_rejected: Option<String>,
+    active_save_jobs: std::collections::HashMap<u64, u64>,
+    /// The jobs of `active_save_jobs` that are autosaves.
+    #[cfg(not(target_arch = "wasm32"))]
+    autosave_jobs: std::collections::HashSet<u64>,
+    /// A save asked for during an autosave of the same drawing, by stable
+    /// tab id. It starts when the autosave ends.
+    #[cfg(not(target_arch = "wasm32"))]
+    saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
+}
+
+
+/// The interface theme and the canvas colours, with their inputs.
+pub(crate) struct ThemeState {
     /// Persisted default viewport background, restored from settings and applied
     /// to every drawing tab (new and opened) so a chosen background survives
     /// restarts (#188). `None` = the built-in dark-grey / off-white defaults.
     /// The `a` channel is always 1.0.
     default_bg_color: Option<[f32; 4]>,
     default_paper_bg_color: Option<[f32; 4]>,
-    /// CLIPROMPTLINES: how many temporary prompt lines for a single command
-    /// are displayed above the command window (0–50, Registry, default 3).
-    cliprompt_lines: i32,
-    /// COMMANDLINEFADETIME: overlay history visible time in ms (0–60000, default 3000).
-    commandline_fade_ms: i32,
-    /// The objects the last selection step picked (a click, a window, a
-    /// fence, Last / Previous / All) and whether it removed them.
-    pub(crate) last_pick: Option<(Vec<document::Handle>, bool)>,
-    /// Selectable groups the reported selection step touched.
-    pub(crate) last_pick_groups: usize,
-    /// The last point entered by any command (LASTPOINT): a bare distance
-    /// at a selection prompt measures from it when the prompt has none yet.
-    pub(crate) last_entered_point: Option<glam::DVec3>,
-    /// The first corner of a window typed at a selection prompt, keyed by
-    /// the gathering command, until the opposite corner is typed.
-    pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
-    /// `true` after a bare `VPORTS` in model space — the next command-line
-    /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
-    awaiting_vports: bool,
-    /// VPMAX's saved viewport state; `None` while not maximized.
-    vpmax_state: Option<VpMaxState>,
-    /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
-    step_schema: crate::io::step::Schema,
-    /// DELOBJ system variable (0–3), shared by every open drawing.
-    delete_objects: i16,
-    /// Cursor is hovering over the UCS icon body — drives the hover highlight.
-    ucs_icon_hover: bool,
-    /// UCS icon is selected (clicked): its grips are shown and draggable.
-    ucs_icon_selected: bool,
-    /// Active direct-drag of a UCS icon grip (origin slide or axis rotate).
-    /// Set on press over a grip, updated on move, committed on release.
-    ucs_grip_drag: Option<UcsGripKind>,
-    /// Pane-move drag in progress: the source pane's tile index, armed by the
-    /// controls-bar drag handle. On release over another pane the two swap.
-    pane_move_from: Option<usize>,
-    /// `true` once the user has reshaped the dynamic-input field set via
-    /// the `,` separator during the current command iteration. Tells
-    /// `sync_dyn_fields` to preserve the user's chosen shape instead of
-    /// reverting to the command-default when `has_base` flips. Cleared
-    /// on point commit / command start. See #35.
-    dyn_user_reshaped: bool,
-    /// Dynamic cartesian entry mode for the current point. `false` is the
-    /// usual relative-to-last-point mode; typing `#` selects absolute UCS
-    /// coordinates and typing `@` selects relative coordinates again.
-    /// Cleared after a point is committed or a new command starts.
-    dyn_coord_absolute: bool,
-    /// With `dyn_coord_absolute`: typed `*`, the coordinates are world ones.
-    dyn_coord_wcs: bool,
-    /// Open dynamic-block visibility-state dropdown.
-    visibility_popup: Option<visibility::VisibilityPopup>,
+    // ── Color Scheme ──────────────────────────────────────────────────────
+    active_theme: Theme,
+    ui_theme: config::UiThemeConfig,
+    theme_color_inputs: [String; 6],
+    model_space: config::ModelSpaceThemeConfig,
+    model_bg_input: String,
+    paper_bg_input: String,
+    desk_bg_input: String,
+    pub(crate) saved_custom_palette: Option<config::UiThemePalette>,
+}
+
+
+/// Command scripts being run.
+pub(crate) struct ScriptRunner {
+    /// Script rows still to run, one at a time: a row waits until whatever
+    /// the previous one started (an open, a save) has finished.
+    pub(super) script_queue: std::collections::VecDeque<String>,
+    /// A script row is running (the queue may already be empty).
+    pub(super) script_running: bool,
+    /// The next row waits for an open or save to finish.
+    pub(super) script_paused: bool,
+}
+
+
+/// Fonts a drawing needs that are not installed, and fetching them.
+pub(crate) struct MissingFontsUi {
+    /// Editable copy of `font_source_url` shown in the missing-fonts prompt.
+    font_source_input: String,
+    /// Missing SHX fonts of the last opened drawing, offered for download
+    /// from the community repository (see `crate::io::font_repo`).
+    missing_fonts: Option<Vec<String>>,
+    /// Drawing that produced `missing_fonts`; the active tab may change while
+    /// a download is in flight.
+    missing_fonts_path: Option<PathBuf>,
+    /// Prevent duplicate download tasks and keep modal contents visible while
+    /// the background request is running.
+    missing_fonts_downloading: bool,
+    /// Missing fonts window: Skip turns the window off for good.
+    missing_fonts_silence: bool,
+    /// Fonts skipped or unavailable during this process lifetime. Reopening a
+    /// drawing must not repeatedly nag for the same unresolved file.
+    suppressed_missing_fonts: rustc_hash::FxHashSet<String>,
+}
+
+
+/// The plot style table editor.
+pub(crate) struct PlotStylePanel {
+    /// Plot modal geometry preserved while the Plot Style editor is open as
+    /// a child dialog. None means Plotstyle was opened directly (e.g. command).
+    plotstyle_parent_plot_geometry: Option<(iced::Vector, iced::Vector)>,
+    // ── Plot Style Table ──────────────────────────────────────────────────
+    /// Currently loaded CTB/STB table (None = no override).
+    active_plot_style: Option<crate::io::plot_style::PlotStyleTable>,
+    /// Table state at Plot Style editor open / last save. Edits preview live,
+    /// but closing the editor restores this baseline until Save succeeds.
+    pub(super) plotstyle_panel_baseline: Option<Option<crate::io::plot_style::PlotStyleTable>>,
+    // ── Plot Style Panel ──────────────────────────────────────────────────
+    /// Selected ACI index in the panel (1-255).
+    plotstyle_panel_aci: u8,
+    /// The ACI list takes Up and Down: on at open and after a click in the
+    /// list, off after a key in an edit field.
+    plotstyle_keys_active: bool,
+    /// Where the ACI list is scrolled, as it last reported it.
+    plotstyle_list_view: Option<crate::ui::list_keys::ListView>,
+    /// Edit buffers for the selected entry.
+    ps_color_buf: String,
+    ps_lineweight_buf: String,
+    ps_screening_buf: String,
+}
+
+
+/// What was copied: the objects, their base point, what they need and where they came from.
+pub(crate) struct ClipboardState {
+    /// In-memory clipboard: cloned entities waiting to be pasted.
+    clipboard: Vec<document::EntityType>,
+    /// Entities removed by the most recent ERASE, kept so OOPS can restore them.
+    oops_cache: Vec<Arc<document::EntityType>>,
+    /// Paste anchor: lower-left corner of the clipboard entities' bounding box
+    /// (or the point picked by COPYBASE). This point lands under the cursor at
+    /// paste time.
+    clipboard_base: glam::DVec3,
+    /// Table records (layer / linetype / text + dim style) the clipboard
+    /// entities reference, captured from the source drawing at copy time so a
+    /// paste into a *different* drawing can recreate any that are missing —
+    /// otherwise the pasted entities would dangle on a non-existent layer.
+    clipboard_deps: ClipboardDeps,
+    /// The document (tab id) the clipboard was copied from: only a paste back
+    /// into it can give a pasted associative array an array of its own.
+    clipboard_source_tab: Option<u64>,
+}
+
+
+/// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.
+pub(crate) struct PluginUi {
+    /// Set while a plugin drives the command line (`HostApi::execute_command`).
+    /// Dispatching a plugin command from there would call back into the plugin
+    /// that is still blocked waiting for this request, so plugin dispatch is
+    /// skipped for the length of the call.
+    pub(crate) suppress_plugin_dispatch: bool,
+    /// Host-local widget view state per panel id (api v29): expansion and
+    /// selection stay host-local (finding F2's host-local law) — nothing
+    /// here is authoritative about the data.
+    pub(crate) panel_widget_ui: std::collections::BTreeMap<
+        String,
+        crate::ui::window::plugin_widgets::WidgetUiState,
+    >,
+    /// Host-local EDITING session per panel id (api v29): draft cells
+    /// and selection. The plugin stays the data authority.
+    pub(crate) panel_table_ui: std::collections::BTreeMap<
+        String,
+        crate::ui::window::plugin_tables::TableUiState,
+    >,
+    /// Plugin ids the user turned off in the Plugin Manager. Disabled plugins
+    /// keep their manifest listed but drop their ribbon tab and command
+    /// dispatch. Persisted via [`settings::UserSettings::disabled_plugins`].
+    disabled_plugins: rustc_hash::FxHashSet<String>,
+    /// `(tab id, selection fingerprint)` last broadcast to V4 plugins, so
+    /// `SelectionChangedV4` fires once per real change rather than per message.
+    #[cfg(not(target_arch = "wasm32"))]
+    last_plugin_selection: Option<(u64, u64)>,
+    /// `(tab id, geometry epoch)` last published to the V4 document view.
+    /// Built-in edits bypass HostSession, so this is checked at message
+    /// boundaries as well as after plugin-initiated writes.
+    #[cfg(not(target_arch = "wasm32"))]
+    last_plugin_document: Option<(u64, u64)>,
+    /// External add-on packages found in the plugins folder, refreshed when the
+    /// Plugin Manager opens.
+    external_plugins: Vec<crate::plugin::external::ExternalPlugin>,
+    /// Ids of external packages actually loaded this session (a subset of
+    /// `external_plugins` — compatible, with a library, dlopen'd at startup).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    loaded_plugin_ids: rustc_hash::FxHashSet<String>,
+    /// Installable release tags fetched per linked repo (for the dropdown).
+    repo_release_tags: rustc_hash::FxHashMap<String, Vec<crate::plugin::external::ReleaseInfo>>,
+    /// The release tag currently selected per linked repo.
+    repo_selected_tag: rustc_hash::FxHashMap<String, String>,
+    /// Repository currently shown in the Plugin Manager detail pane.
+    selected_plugin_repo: Option<String>,
+    /// Last marketplace status / error line shown in the Plugin Manager.
+    marketplace_status: String,
+}
+
+
+/// Pointer work owed to a later frame: hover dwell, coalesced moves, box previews and the Properties rebuild.
+pub(crate) struct PointerPulses {
+    /// Monotonic count of hover-dwell arming moves: any cursor move since
+    /// the recorded pick (including moving away and back to the same
+    /// point) invalidates the pick-skip above.
+    hover_move_seq: u64,
     /// Pending rollover hit-test. Each idle cursor move stashes
     /// `(last_move_at, point, tab)` here and clears the live highlight;
     /// `HoverDwellTick` runs the pick once the cursor has been still for
@@ -972,410 +1503,53 @@ pub(super) struct OpenCADStudio {
     /// `PERF=1`: each one is a pass that used to be paid for in full and
     /// thrown away, so this is the queue that is no longer forming.
     move_withheld: u32,
-    /// Constraint kind shown after the ordinary rollover dwell while the
-    /// cursor remains over one of its viewport indicators.
-    constraint_glyph_tooltip: Option<crate::scene::parametric_constraints::ConstraintKind>,
-    /// Open Quick Select panel state. `None` = panel closed. Filters are
-    /// applied via `Message::QSelect(QSelectMsg::Apply)`; the panel is dismissed on
-    /// Apply / Cancel / Esc / outside-click.
-    qselect: Option<QSelectState>,
-    /// The FILTER dialog while it is open.
-    filter_dialog: Option<filter_dialog::FilterDialogState>,
-    /// LAYERP is putting layers back; that change is not one to return to.
-    restoring_layer_previous: bool,
-    /// 'FILTER or 'QSELECT opened inside this command's "Select objects:";
-    /// the dialogs hand their result to it (#2611).
-    transparent_select: Option<String>,
-    qselect_settings: Option<QSelectSettings>,
-    /// NAVVCUBEOPACITY: the cube's opacity in percent while the cursor is
-    /// away from it.
-    navvcube_opacity: u8,
-    /// Measured natural width (px, as `f32` bits) of the active viewport's
-    /// render-mode control bar, written each frame by its `DensitySwap` and read
-    /// next frame to decide whether the ViewCube still has room beside it — so
-    /// the two corner widgets adapt to the bar's real width, not an estimate.
-    render_bar_w: std::sync::Arc<std::sync::atomic::AtomicU32>,
-    /// Whether the visual-style flyout beside the active viewport is open.
-    render_mode_menu_open: bool,
-    /// Mode whose sample is shown while the pointer moves through the flyout.
-    /// This does not alter the drawing until the corresponding row is clicked.
-    render_mode_preview: Option<document::entities::ViewportRenderMode>,
-    /// The civil Create Points menu (open, and its folded-open group).
-    pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
-    graphic_attributes: crate::ui::window::graphic_attributes::GraphicAttributesState,
-    authoring_palette_tab: crate::ui::window::authoring_palettes::Tab,
-    /// Entity the Properties handlers act on instead of the selection, set
-    /// only for the duration of a node-graph property write.
-    pub(crate) property_target_override: Option<document::Handle>,
-    /// A node-graph evaluation is recording; its writes join that one undo step.
-    pub(crate) graph_undo_open: bool,
-    /// Point Cloud Manager palette (POINTCLOUDMANAGER).
-    pub(crate) pc_manager: crate::ui::window::pc_manager::PcManager,
-    pub(crate) count_palette: crate::ui::window::count_palette::CountPalette,
-    /// The Geometry Cleanup palette (GEOMETRYCLEANUPOPEN).
-    pub(crate) geometry_cleanup: crate::ui::window::geometry_cleanup::GeometryCleanupPalette,
-    /// The Selection Sets palette (NAMEDSELOPEN).
-    pub(crate) named_selections: crate::ui::window::named_selections::NamedSelectionsPalette,
-    pub(crate) bricscad_visibility: crate::ui::window::bricscad_visibility::VisibilityPanel,
-    /// The Files palette (FILESPALETTE).
-    pub(crate) files_palette: crate::ui::window::files_palette::FilesPalette,
-    /// The QuickCalc pallet (QUICKCALC / QC).
-    pub(crate) quick_calc: crate::ui::window::quick_calc::QuickCalcPalette,
-    /// The Assistant pallet (ASSISTANT): chat with an external AI agent about this drawing.
-    pub(crate) assistant: crate::ui::window::assistant::AssistantPalette,
-    /// Sheet Set Manager palette, the open sheet sets and their dialogs.
-    pub(crate) sheet_set: crate::ui::window::sheet_set::SheetSetManager,
-    /// A sheet opened from the manager: its drawing (path key) and layout,
-    /// switched to once the drawing has loaded.
-    pub(crate) sheet_set_pending_layout: Option<(String, String)>,
-    /// The subset / set Import Layout as Sheet adds to, while its file picker is open.
-    pub(crate) sheet_set_import_parent: Option<String>,
-    /// General edge-stack dock layout for the side panels.
-    pub(crate) dock: crate::ui::dock::DockState,
-    /// When a date field's calendar last closed on its own dismiss (a click
-    /// beside it, or Escape, which the calendar does not keep to itself).
-    pub(crate) calendar_dismissed: Option<iced::time::Instant>,
-    /// The tool dialog the keyboard goes to, as it went to a modal one.
-    pub(crate) keyboard_tool: Option<ModalKind>,
-    /// Desktop: the windows of their own (tool dialogs and pallets).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) os_windows: Vec<tool_windows::OsWindow>,
-    /// Desktop: the window that has the focus, main or of its own.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) focused_window: Option<window::Id>,
-    /// Desktop: where the main window's top-left corner is (logical), as
-    /// last moved or asked; `None` until known.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) main_window_at: Option<iced::Point>,
-    /// Desktop: the window whose raw pointer events feed a drag (see
-    /// `tool_windows::set_pointer_feed`), as last handed to the event
-    /// subscription.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) pointer_feed: Option<window::Id>,
-    /// The drawing tabs run across the window above the palettes instead
-    /// of between them.
-    file_tabs_above_docks: bool,
-    /// Last point committed by a drawing command — used as ortho/polar base.
-    last_point: Option<glam::DVec3>,
-    /// Viewport used by the current snap; the displayed point is in paper space.
-    pub(crate) vp_snap_frame: Option<crate::scene::viewport_ref::ViewportFrame>,
-    /// Acquired coordinates and source identities in command-step order.
-    /// Cleared when the command starts or ends.
-    accepted_snaps: Vec<crate::scene::viewport_ref::AcceptedSnap>,
-    /// Endpoint + unit exit-tangent of the most recently drawn line/arc, so
-    /// `ARC_CONT` (Arc → Continue) can start tangentially from where drawing
-    /// ended. `None` once a non-line/arc entity is committed.
-    cont_anchor: Option<(glam::DVec3, glam::DVec3)>,
-    /// OS window Id for the floating Layer Properties Manager (None when closed).
-    /// OS window Id of the primary application window.
-    main_window: Option<window::Id>,
-    /// Hides drawing UI overlays for one thumbnail capture frame.
-    thumbnail_capture_clean: bool,
-    // ── Floating panel windows ────────────────────────────────────────────
-    /// The open Select Color panel, if any.
-    color_picker: Option<crate::ui::color_select::ColorPicker>,
-    /// The built-in colour book and those in the colour book folder, read
-    /// lazily when the Select Color panel first opens.
-    color_books: std::sync::Arc<Vec<crate::ui::color_select::book::ColorBook>>,
-    color_books_read: bool,
-    /// Recently committed real colours, newest first.
-    /// ACI and True Color remain semantically distinct even when their RGB matches.
-    /// The open in-canvas modal dialog, if any (Plan B: shared overlay instead
-    /// of OS windows).
-    active_modal: Option<ModalKind>,
-    /// Persistent dockable side panels registered by plugins.
-    pub(crate) plugin_panels:
-        std::collections::BTreeMap<String, crate::ui::window::plugin_panel::PluginPanelState>,
-    /// Declarative scene surfaces published by plugins (api v29), keyed by
-    /// panel id and owned by the authenticated plugin; a pure store — the
-    /// UI projects from it, nothing here draws.
-    pub(crate) panel_surfaces:
-        crate::app::panel_surfaces::PanelSurfaceStore,
-    /// Pointer semantics for panel scene surfaces (api v29): click vs
-    /// drag, move coalescing, settle/cancel; per-surface event identity.
-    pub(crate) panel_event_router:
-        crate::app::panel_events::PanelEventRouter,
-    /// Host-local widget view state per panel id (api v29): expansion and
-    /// selection stay host-local (finding F2's host-local law) — nothing
-    /// here is authoritative about the data.
-    pub(crate) panel_widget_ui: std::collections::BTreeMap<
-        String,
-        crate::ui::window::plugin_widgets::WidgetUiState,
-    >,
-    /// Host-local EDITING session per panel id (api v29): draft cells
-    /// and selection. The plugin stays the data authority.
-    pub(crate) panel_table_ui: std::collections::BTreeMap<
-        String,
-        crate::ui::window::plugin_tables::TableUiState,
-    >,
-    /// What is drawing the scene, once the first frame has told us. Drives
-    /// the graphics warning (popup, status-bar pill, command line).
-    gpu_status: crate::scene::pipeline::GpuStatus,
-    /// The pipeline's status generation this app has already looked at.
-    gpu_status_generation: u64,
-    /// Plot modal geometry preserved while the Plot Style editor is open as
-    /// a child dialog. None means Plotstyle was opened directly (e.g. command).
-    plotstyle_parent_plot_geometry: Option<(iced::Vector, iced::Vector)>,
-    /// FIND dialog inputs and current result cursor.
-    find_replace: FindReplaceState,
-    overkill_dialog: Option<crate::ui::window::overkill::State>,
-    /// Set once the user acknowledges the AEC-drop warning, so re-entering the
-    /// save path proceeds instead of re-showing the warning.
-    aec_drop_acknowledged: bool,
-    /// Number of unsupported objects shown in the AEC-drop warning modal.
-    aec_drop_count: usize,
-    /// What a converter would lose, shown in the conversion-loss modal.
-    conversion_losses: Vec<String>,
-    /// Set by "Save anyway" for the save it releases; that save takes it.
-    conversion_loss_allowed: bool,
-    /// Plugin ids the user turned off in the Plugin Manager. Disabled plugins
-    /// keep their manifest listed but drop their ribbon tab and command
-    /// dispatch. Persisted via [`settings::UserSettings::disabled_plugins`].
-    disabled_plugins: rustc_hash::FxHashSet<String>,
-    /// `(tab id, selection fingerprint)` last broadcast to V4 plugins, so
-    /// `SelectionChangedV4` fires once per real change rather than per message.
-    #[cfg(not(target_arch = "wasm32"))]
-    last_plugin_selection: Option<(u64, u64)>,
-    /// `(tab id, geometry epoch)` last published to the V4 document view.
-    /// Built-in edits bypass HostSession, so this is checked at message
-    /// boundaries as well as after plugin-initiated writes.
-    #[cfg(not(target_arch = "wasm32"))]
-    last_plugin_document: Option<(u64, u64)>,
-    /// External add-on packages found in the plugins folder, refreshed when the
-    /// Plugin Manager opens.
-    external_plugins: Vec<crate::plugin::external::ExternalPlugin>,
-    /// Ids of external packages actually loaded this session (a subset of
-    /// `external_plugins` — compatible, with a library, dlopen'd at startup).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    loaded_plugin_ids: rustc_hash::FxHashSet<String>,
-    /// Installable release tags fetched per linked repo (for the dropdown).
-    repo_release_tags: rustc_hash::FxHashMap<String, Vec<crate::plugin::external::ReleaseInfo>>,
-    /// The release tag currently selected per linked repo.
-    repo_selected_tag: rustc_hash::FxHashMap<String, String>,
-    /// Repository currently shown in the Plugin Manager detail pane.
-    selected_plugin_repo: Option<String>,
-    /// Embedded documents open in their own program: the tab id, the
-    /// object, the unpacked file and when it was last seen saved.
-    ole_edits: Vec<(u64, document::Handle, std::path::PathBuf, Option<std::time::SystemTime>)>,
-    /// Last marketplace status / error line shown in the Plugin Manager.
-    marketplace_status: String,
-    /// Custom font source base URL; empty selects the community repository.
-    font_source_url: String,
-    /// Editable copy of `font_source_url` shown in the missing-fonts prompt.
-    font_source_input: String,
-    /// Read-only session (`--read-only`): editing is allowed but every save
-    /// path is refused. Set once at boot from the CLI config.
-    read_only: bool,
-    /// Tag of the latest available release (without the leading "v"),
-    /// e.g. `"0.3.0"`. `None` when up-to-date or check hasn't returned.
-    update_notice_version: Option<String>,
-    /// Release-notes body for the version above (GitHub release "body"
-    /// markdown, as returned by the API). May be empty when the release
-    /// shipped without notes.
-    update_notice_body: Option<String>,
-    /// In-memory clipboard: cloned entities waiting to be pasted.
-    clipboard: Vec<document::EntityType>,
-    /// Entities removed by the most recent ERASE, kept so OOPS can restore them.
-    oops_cache: Vec<Arc<document::EntityType>>,
-    /// Paste anchor: lower-left corner of the clipboard entities' bounding box
-    /// (or the point picked by COPYBASE). This point lands under the cursor at
-    /// paste time.
-    clipboard_base: glam::DVec3,
-    /// Table records (layer / linetype / text + dim style) the clipboard
-    /// entities reference, captured from the source drawing at copy time so a
-    /// paste into a *different* drawing can recreate any that are missing —
-    /// otherwise the pasted entities would dangle on a non-existent layer.
-    clipboard_deps: ClipboardDeps,
-    /// The document (tab id) the clipboard was copied from: only a paste back
-    /// into it can give a pasted associative array an array of its own.
-    clipboard_source_tab: Option<u64>,
-    /// True while the Shift key is held — drives subtractive pick (Shift+click
-    /// removes the picked entity from the selection). Tracked from keyboard
-    /// modifier-change events since mouse click messages carry no modifiers.
-    shift_down: bool,
-    /// True while Ctrl/Cmd is held — drives Ctrl-click multi-select in the
-    /// Layer Manager. Tracked from modifier-change events.
-    ctrl_down: bool,
-    /// Open in-place MText editor (toolbar + text area + live preview), if any.
-    mtext_editor: Option<mtext_editor::MTextEditorState>,
-    /// Open in-place single-line TEXT editor (plain text-entry box), if any.
-    text_inline: Option<text_inline::TextInlineState>,
-    /// The Shift+letter temporary override held during a point prompt
-    /// (#3016): the typed key and what it changed, undone on release.
-    held_override: Option<(char, crate::app::update::viewport_snap::HeldOverride)>,
-    /// Hard axis lock (#312): the WCS direction captured when Shift went down
-    /// during a rubber-band point pick. While `Some`, every candidate point —
-    /// osnap hits included — projects onto this ray from `last_point` (or the
-    /// grip origin). Cleared when Shift releases.
-    axis_lock_dir: Option<glam::DVec3>,
-    /// A direction typed as `<angle` at a point prompt: the next point stays
-    /// on it until a point is placed.
-    angle_override: Option<glam::DVec3>,
-    /// A left press on a selected object: the point it grabbed, and whether
-    /// the drag has turned into a MOVE (or, with Ctrl, a COPY) of the
-    /// selection.
-    drag_move: Option<(glam::DVec3, bool)>,
-    /// Timestamp of the previous viewport left-click release (for double-click detection).
-    last_vp_click_time: Option<Instant>,
-    /// Screen position of the previous viewport left-click release.
-    last_vp_click_pos: Option<Point>,
-    // ── Plot Style Table ──────────────────────────────────────────────────
-    /// Currently loaded CTB/STB table (None = no override).
-    active_plot_style: Option<crate::io::plot_style::PlotStyleTable>,
-    /// Table state at Plot Style editor open / last save. Edits preview live,
-    /// but closing the editor restores this baseline until Save succeeds.
-    pub(super) plotstyle_panel_baseline: Option<Option<crate::io::plot_style::PlotStyleTable>>,
-
-    mlstyle_selected: String,
-    mlstyle_tab: u8,
-    mlstyle_compare: String,
-    // ── MLeaderStyle Dialog ───────────────────────────────────────────────
-    mleaderstyle_selected: String,
-    /// The manager's faces and choosers (New, Modify, Delete, notices).
-    mls: crate::ui::style::mleaderstyle::Dialog,
-    // ── Color Scheme ──────────────────────────────────────────────────────
-    active_theme: Theme,
-    ui_theme: config::UiThemeConfig,
-    theme_color_inputs: [String; 6],
-    model_space: config::ModelSpaceThemeConfig,
-    model_bg_input: String,
-    paper_bg_input: String,
-    desk_bg_input: String,
-    pub(crate) saved_custom_palette: Option<config::UiThemePalette>,
-
-    /// Panics that `update_guarded` caught in this session
-    /// (`update/panic_guard.rs`).
-    #[cfg(not(target_arch = "wasm32"))]
-    caught_panics: u32,
-    /// Windows whose view panicked; each shows a fallback until the user
-    /// asks to try again (`view/mod.rs`).
-    failed_views: std::sync::Mutex<Vec<iced::window::Id>>,
-
-    // ── Command Aliases ───────────────────────────────────────────────────
-    /// Command-line aliases: uppercase abbreviation → uppercase command
-    /// ("L" → "LINE"). Loaded from `ocad.pgp` at boot and consulted before
-    /// every dispatch (`resolve_alias`); user-editable via ALIASEDIT. See
-    /// [`alias`].
-    command_aliases: rustc_hash::FxHashMap<String, String>,
-    /// The menu-bar menu Alt+letter opened as a keyboard-driven shortcut
-    /// menu; the shortcut menu shows it instead of its own rows.
-    pub(super) menu_bar_popup: Option<usize>,
-    // ── Named Parameters ──────────────────────────────────────────────────
-    /// Working buffer for the PARAMETERS modal. Unlike `alias_editor_rows`,
-    /// this isn't a copy of a separate app-level store — the real state
-    /// lives per-document at `Scene::named_parameters`; this buffer is
-    /// seeded from the active tab's table on open and only written back to
-    /// it on Apply (`apply_named_parameter_editor_rows`,
-    /// `src/app/named_parameters.rs`).
-    named_parameter_editor_rows: Vec<crate::ui::window::named_parameters::ParamEditorRow>,
-
-    // ── CAL ───────────────────────────────────────────────────────────────
-    /// Variables and `ans` kept between CAL evaluations for this session.
-    cal_context: calc::CalcContext,
-
-    // ── Plot Style Panel ──────────────────────────────────────────────────
-    /// Selected ACI index in the panel (1-255).
-    plotstyle_panel_aci: u8,
-    /// The ACI list takes Up and Down: on at open and after a click in the
-    /// list, off after a key in an edit field.
-    plotstyle_keys_active: bool,
-    /// Where the ACI list is scrolled, as it last reported it.
-    plotstyle_list_view: Option<crate::ui::list_keys::ListView>,
-    /// Edit buffers for the selected entry.
-    ps_color_buf: String,
-    ps_lineweight_buf: String,
-    ps_screening_buf: String,
-
-    // ── File-open progress ────────────────────────────────────────────────
-    /// `Some` while a CAD file is loading — drives the modal overlay.
-    /// Cleared when the load finishes, errors, or the user cancels.
-    pub(super) opening: Option<OpenProgress>,
-    open_job_serial: u64,
-    /// Last repair or failed-open report shown in the recovery modal.
-    recovery_report: Option<crate::io::recovery::RecoveryReport>,
-    /// Missing SHX fonts of the last opened drawing, offered for download
-    /// from the community repository (see `crate::io::font_repo`).
-    missing_fonts: Option<Vec<String>>,
-    /// Drawing that produced `missing_fonts`; the active tab may change while
-    /// a download is in flight.
-    missing_fonts_path: Option<PathBuf>,
-    /// Prevent duplicate download tasks and keep modal contents visible while
-    /// the background request is running.
-    missing_fonts_downloading: bool,
-    /// Missing fonts window: Skip turns the window off for good.
-    missing_fonts_silence: bool,
-    /// Fonts skipped or unavailable during this process lifetime. Reopening a
-    /// drawing must not repeatedly nag for the same unresolved file.
-    suppressed_missing_fonts: rustc_hash::FxHashSet<String>,
-    /// Script rows still to run, one at a time: a row waits until whatever
-    /// the previous one started (an open, a save) has finished.
-    pub(super) script_queue: std::collections::VecDeque<String>,
-    /// A script row is running (the queue may already be empty).
-    pub(super) script_running: bool,
-    /// The next row waits for an open or save to finish.
-    pub(super) script_paused: bool,
-    /// SDI 1: opening a drawing closes the current one first.
-    pub(super) sdi: bool,
-    /// The app asked to exit; a headless batch run stops there.
-    pub(super) exit_requested: bool,
-    /// SIGTERM arrived: leave once the recovery copies are written.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) terminating: bool,
-    /// One global interaction-index build at a time. Large drawings can each
-    /// hold millions of entries, so file-open bursts must not multiply peak
-    /// CPU and memory by the number of tabs.
-    active_interaction_index: Option<(u64, u64, usize)>,
-    /// Latest resident source requested by each waiting tab. Jobs run
-    /// serially behind `active_interaction_index`.
-    queued_interaction_indices: std::collections::VecDeque<(
-        u64,
-        u64,
-        usize,
-        std::sync::Arc<Vec<crate::scene::WireModel>>,
-        f32,
-    )>,
-
-    /// Latest save job per stable tab id. Older completions may finish, but
-    /// cannot mark a newer document state clean or redirect its path.
-    #[cfg(not(target_arch = "wasm32"))]
-    active_save_jobs: std::collections::HashMap<u64, u64>,
-    /// The jobs of `active_save_jobs` that are autosaves.
-    #[cfg(not(target_arch = "wasm32"))]
-    autosave_jobs: std::collections::HashSet<u64>,
-    /// A save asked for during an autosave of the same drawing, by stable
-    /// tab id. It starts when the autosave ends.
-    #[cfg(not(target_arch = "wasm32"))]
-    saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
-    /// The sheet list PUBLISH is working through, between its script steps.
-    #[cfg(not(target_arch = "wasm32"))]
-    sheet_publish: Option<Box<sheet_publish::SheetPublish>>,
-    /// Extraction tables an event (DXEVAL) found outdated, still to answer,
-    /// and the message that carries the event on afterwards.
-    pub(crate) extraction_outdated: Option<ExtractionPrompt>,
-    /// The next DXEVAL event goes ahead unchecked: the one the window above
-    /// just answered for.
-    pub(crate) extraction_checked: bool,
-    /// OS window for the unsaved-changes confirmation dialog.
-
-    /// User preference for the first save of a new/unsaved drawing.
-    default_save_format: String,
-    /// Persisted interface language selection.
-    language: crate::i18n::Language,
-
-    // ── DimStyle Dialog ───────────────────────────────────────────────────
-    /// Name of the style currently shown in the dialog.
-    dimstyle_selected: String,
-    /// The dimension style window's faces and drafts.
-    dsd: crate::ui::style::dimstyle::Dialog,
-    /// The next EnterViewport moves to another viewport within a running
-    /// command (Ctrl+R) and must not cancel it.
-    viewport_switch_keeps_command: bool,
-    /// CHSPACE from paper space waiting for its target viewport: the objects.
-    chspace_pending: Option<Vec<document::Handle>>,
-    /// ALIGNSPACE between its model and paper halves: the viewport and the
-    /// model points picked in it.
-    alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
 }
+
+
+/// Object snap tracking in progress.
+pub(crate) struct ObjectTracking {
+    /// Active OTRACK alignment `(tracking_point, unit_direction)` when the
+    /// cursor is on a tracking ray. Lets a typed distance place a point along
+    /// the ray from the tracking point (issue #69). `None` when not aligned.
+    otrack_active: Option<(glam::DVec3, glam::DVec3)>,
+    /// The vector `otrack_active` crosses, when the lock is the meeting of two
+    /// tracking vectors. Drawn beside the first so the user can see that the
+    /// point is their intersection; a typed distance still runs along
+    /// `otrack_active` alone. `None` for a single-ray alignment. (#1313)
+    otrack_cross: Option<(glam::DVec3, glam::DVec3)>,
+    /// Active OTRACK ray kind, separate from typed-distance geometry.
+    otrack_kind: Option<crate::snap::TrackingKind>,
+}
+
+
+/// The Drafting Settings dialog's working copy.
+pub(crate) struct DraftingSettingsUi {
+    drafting_settings_state: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
+    drafting_settings_saved: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
+    drafting_settings_close_confirm: bool,
+}
+
+
+/// The status bar's popups and menus, the polar picker and the cycling badge.
+pub(crate) struct StatusUi {
+    /// True while the polar-tracking angle picker is open.
+    polar_popup_open: bool,
+    /// Live text of the polar picker's custom-angle field.
+    polar_custom_input: String,
+    /// True while the status-bar customization menu is open.
+    statusbar_menu_open: bool,
+    /// True while the drawing-units picker is open.
+    units_popup_open: bool,
+    /// True while the Isolate pill's action menu is open.
+    isolate_popup_open: bool,
+    /// Hide a status-menu tooltip after its root is clicked; reset when the
+    /// pointer leaves the root for the opened menu.
+    status_menu_tooltip_hidden: bool,
+    cycle_badge: Option<(u64, Point)>,
+    /// Which status-bar pills the user has chosen to show (persisted).
+    statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
+}
+
 
 /// The Start page's section, action width and templates.
 pub(crate) struct StartPageUi {
@@ -1471,8 +1645,6 @@ pub(crate) struct CommandLineUi {
     command_history_resizing: bool,
     command_history_drag_last: Option<Point>,
     command_line_moving: bool,
-    /// Explicit command-line text colour; `None` keeps the theme's.
-    command_text_color: Option<[u8; 3]>,
     /// Editable Options buffer for the command-line text colour.
     command_text_color_input: String,
     /// Return rich text to a suspended drawing command.
@@ -1521,14 +1693,6 @@ pub(crate) struct BlockDialogs {
     block_editor_settings: Option<crate::ui::window::block_editor_settings::State>,
     block_cycle_order: Option<crate::ui::window::block_cycle_order::State>,
     block_dependency_cache: std::cell::RefCell<Option<block_feedback::DependencyCache>>,
-    /// MRU list of block names inserted via INSERT, most recent first, capped to 20.
-    block_mru: Vec<String>,
-    /// Insertion frequency per block name (uppercase key → count), capped.
-    block_freq: std::collections::HashMap<String, u32>,
-    /// BLOCKMRULIST: how many recent blocks the palette keeps (0–100).
-    pub(crate) block_mru_list: u8,
-    /// BLOCKREDEFINEMODE (0–2).
-    pub(crate) block_redefine_mode: u8,
     /// Last time block-usage was flushed to disk (debounce per 2.4).
     #[cfg(not(target_arch = "wasm32"))]
     block_usage_last_persist: Option<std::time::Instant>,
@@ -1775,7 +1939,6 @@ pub(crate) struct CleanScreenSaved {
 pub(crate) struct LayoutUi {
     /// True while the leftmost hamburger's Model/layout list dropdown is open.
     layout_list_open: bool,
-    layout_create_viewport: bool,
     /// Inline rename state: (original_name, current_edit_value).
     layout_rename_state: Option<(String, String)>,
     // ── Layout Manager Panel ──────────────────────────────────────────────
@@ -1795,7 +1958,6 @@ pub(crate) struct AnnotationScaleUi {
     /// A running MLEADER asks for the annotation scale once it has its
     /// first point.
     anno_scale_after_first_point: bool,
-    anno_monitor: i16,
     /// The entity the Annotation Object Scale dialog is editing (its per-object
     /// annotation-scale membership).
     anno_object_scale_target: Option<document::types::Handle>,
@@ -1814,8 +1976,6 @@ pub(crate) struct SnapUi {
     /// Edit buffer for the SNAPANG field on the Options Drafting page. Kept
     /// separate from `snap_angle_deg` so a half-typed angle is not parsed.
     snap_angle_input: String,
-    /// Drafting-grid/crosshair rotation in degrees (SNAPANG).
-    snap_angle_deg: f32,
     /// Pending object-snap pass while a command is active. Each cursor
     /// move stashes `(last_move_at, point, tab)` here; `SnapDwellTick`
     /// runs the full snap once the cursor has been still for `SNAP_DWELL_MS`.
@@ -1853,6 +2013,14 @@ pub(crate) struct PlotUi {
     plot_setup_template: Option<document::objects::PlotSettings>,
 }
 
+pub(crate) struct SelectionReport {
+    command: usize,
+    generation: u64,
+    handles: rustc_hash::FxHashSet<document::Handle>,
+    deferred: bool,
+}
+
+
 
 /// Selection state around the pick: filter popup, cycling, reprompts, the selection undo and named sets.
 pub(crate) struct SelectionUi {
@@ -1862,12 +2030,9 @@ pub(crate) struct SelectionUi {
     selection_cycling: i16,
     /// A selection count was just reported: the step's prompt is shown again.
     selection_reprompt: bool,
-    /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
-    /// drawing's scene gets a copy of (`set_selection_anno_display`).
-    selection_anno_display: i16,
     /// The selection the gathering command had after the last pick (keyed by
     /// the command), for the `N found, M total` line.
-    pub(crate) selection_report: Option<(usize, Vec<document::Handle>)>,
+    pub(crate) selection_report: Option<SelectionReport>,
     /// The selection steps of the current Select objects: prompt (keyed by
     /// the gathering command), newest last: the objects each added, or with
     /// `true` the ones it removed. Undo takes them back one by one.
@@ -2047,9 +2212,6 @@ pub(crate) struct NavigationInput {
 
 /// Grip editing: the hovered and dragged grips, their originals and previews.
 pub(crate) struct GripEditing {
-    /// Selected-object count past which grips stop being generated
-    /// (GRIPOBJLIMIT, 0..=32767; 0 = no limit).
-    grip_object_limit: i32,
     /// Grip the cursor is currently dwelling on. Set when the cursor
     /// stops within `GRIP_THRESHOLD_PX` of a grip; cleared when it
     /// drifts away. The instant lets `ViewportMove` detect when the
@@ -2327,7 +2489,6 @@ pub(crate) struct HyperlinkDialog {
 
 /// The 3D mouse: its preferences and the navigation it is driving.
 pub(crate) struct SpaceMouseState {
-    spacemouse_preferences: crate::input::spacemouse::Preferences,
     spacemouse_paused: bool,
     spacemouse_focused: bool,
     spacemouse_details: bool,
@@ -2644,14 +2805,14 @@ impl OpenCADStudio {
         if videos.is_empty() {
             return;
         }
-        self.video_thumbs = videos
+        self.start_feeds.video_thumbs = videos
             .iter()
             .filter_map(|v| {
                 let bytes = v.thumb.clone()?;
                 Some((v.id.clone(), iced::widget::image::Handle::from_bytes(bytes)))
             })
             .collect();
-        self.videos = videos;
+        self.start_feeds.videos = videos;
     }
 
     pub(crate) fn new() -> Self {
@@ -2665,6 +2826,302 @@ impl OpenCADStudio {
         // explicitly (File → New); we never auto-spawn Drawing1.
         let start_tab = DocumentTab::new_start();
         let mut app = Self {
+            lifecycle: Lifecycle {
+                read_only: false,
+                update_notice_version: None,
+                update_notice_body: None,
+                exit_requested: false,
+                #[cfg(not(target_arch = "wasm32"))]
+                terminating: false,
+                #[cfg(not(target_arch = "wasm32"))]
+                caught_panics: 0,
+                failed_views: Default::default(),
+            },
+            extraction: ExtractionState {
+                extraction_outdated: None,
+                extraction_checked: false,
+            },
+            menus: MenuEditing {
+                context_menu_custom: Default::default(),
+                ribbon_customize: None,
+                context_menu_editing: None,
+                menu_bar_popup: None,
+            },
+            interaction_index: InteractionIndexState {
+                active_interaction_index: None,
+                queued_interaction_indices: std::collections::VecDeque::new(),
+            },
+            gpu: GpuState {
+                gpu_status: crate::scene::pipeline::GpuStatus::Unknown,
+                gpu_status_generation: 0,
+            },
+            colors: ColorPickerState {
+                color_picker: None,
+                color_books: Default::default(),
+                color_books_read: false,
+            },
+            style_dialogs: Box::new(StyleDialogs {
+                mlstyle_selected: "Standard".to_string(),
+                mlstyle_tab: 0,
+                mlstyle_compare: String::new(),
+                // MLeaderStyle dialog
+                mleaderstyle_selected: "Standard".to_string(),
+                mls: Default::default(),
+                // DimStyle dialog
+                dimstyle_selected: "Standard".to_string(),
+                dsd: Default::default(),
+            }),
+            sheet_sets: Box::new(SheetSets {
+                sheet_set: Default::default(),
+                sheet_set_pending_layout: None,
+                sheet_set_import_parent: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                sheet_publish: None,
+            }),
+            palettes: Box::new(Palettes {
+                points_menu: Default::default(),
+                graphic_attributes: Default::default(),
+                authoring_palette_tab: Default::default(),
+                pc_manager: Default::default(),
+                count_palette: Default::default(),
+                geometry_cleanup: Default::default(),
+                named_selections: Default::default(),
+                bricscad_visibility: Default::default(),
+                files_palette: Default::default(),
+                quick_calc: Default::default(),
+                assistant: Default::default(),
+            }),
+            dyn_ui: DynInputUi {
+                dyn_user_reshaped: false,
+                dyn_coord_absolute: false,
+                dyn_coord_wcs: false,
+            },
+            point_input: PointInput {
+                pre_cmd_tangent: None,
+                last_pick: None,
+                last_pick_groups: 0,
+                last_entered_point: None,
+                typed_window_corner: None,
+                last_point: None,
+                vp_snap_frame: None,
+                accepted_snaps: Vec::new(),
+                cont_anchor: None,
+                drag_move: None,
+                last_vp_click_time: None,
+                last_vp_click_pos: None,
+            },
+            keys: KeyState {
+                alt_down: false,
+                shift_down: false,
+                ctrl_down: false,
+                held_override: None,
+                axis_lock_dir: None,
+                angle_override: None,
+            },
+            save_warnings: SaveWarnings {
+                aec_drop_acknowledged: false,
+                aec_drop_count: 0,
+                conversion_losses: Vec::new(),
+                conversion_loss_allowed: false,
+            },
+            dialogs: Box::new(DialogStates {
+                drawing_units: None,
+                rename_dialog: None,
+                design_center: None,
+                drawing_properties: None,
+                geographic_location: None,
+                purge_dialog: None,
+                purge_only: None,
+                select_similar_settings: None,
+                visual_styles_crease: None,
+                pc_section: None,
+                view_background: None,
+                image_adjust: None,
+                refedit_dialog: None,
+                dim_inspect_dialog: None,
+                surface_dialogs: Default::default(),
+                underlay_layers: None,
+                import_dialogs: Default::default(),
+                wblock: None,
+                geometric_tolerance: None,
+                txt2mtxt_dialog: None,
+                matchprop_dialog: None,
+                qselect: None,
+                filter_dialog: None,
+                qselect_settings: None,
+                qselect_live: None,
+                qselect_input_pending: false,
+                find_replace: FindReplaceState::default(),
+                overkill_dialog: None,
+            }),
+            attribute_dialogs: Box::new(AttributeDialogs {
+                attdef_dialog: None,
+                insert_attr_dialog: None,
+                attman: None,
+                attdef_edit: None,
+            }),
+            field_dialogs: Box::new(FieldDialogs {
+                field_dialog: None,
+                field_formula_parent: None,
+                field_number_format: Default::default(),
+            }),
+            render_menu: RenderModeMenu {
+                render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+                render_mode_menu_open: false,
+                render_mode_preview: None,
+            },
+            ucs_icon_ui: UcsIconUi {
+                ucs_icon_hover: false,
+                ucs_icon_selected: false,
+                ucs_grip_drag: None,
+            },
+            constraint_ui: ConstraintUi {
+                constraint_form_annotational: false,
+                dim_constraint_last: "Aligned",
+                geom_constraint_last: "Coincident",
+                constraint_glyph_tooltip: None,
+            },
+            windows: AppWindows {
+                main_maximized: true,
+                title_bar_pressed: false,
+                keyboard_tool: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                os_windows: Vec::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                focused_window: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                main_window_at: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pointer_feed: None,
+                main_window: None,
+            },
+            start_feeds: StartFeeds {
+                patrons: Vec::new(),
+                videos: Vec::new(),
+                video_thumbs: std::collections::HashMap::new(),
+                videos_loading: false,
+                discussions: Vec::new(),
+                discussions_loading: false,
+            },
+            doc_tabs_ui: DocTabsUi {
+                hovered_doc_tab: None,
+                doc_tab_menu: false,
+                doc_tab_layouts: None,
+                doc_tab_hover_gen: 0,
+                file_tabs_above_docks: false,
+            },
+            file_jobs: Box::new(FileJobs {
+                opening: None,
+                open_job_serial: 0,
+                recovery_report: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                active_save_jobs: std::collections::HashMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                autosave_jobs: std::collections::HashSet::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                saves_after_autosave: std::collections::HashMap::new(),
+            }),
+            theme: ThemeState {
+                default_bg_color: None,
+                default_paper_bg_color: None,
+                // Color scheme (default: Oxocarbon)
+                active_theme: Theme::Oxocarbon,
+                ui_theme: config::UiThemeConfig::default(),
+                theme_color_inputs: config::UiThemePalette::default().hex_values(),
+                model_space: config::ModelSpaceThemeConfig::default(),
+                model_bg_input: String::new(),
+                paper_bg_input: String::new(),
+                desk_bg_input: String::new(),
+                saved_custom_palette: None,
+            },
+            scripts: ScriptRunner {
+                script_queue: std::collections::VecDeque::new(),
+                script_running: false,
+                script_paused: false,
+            },
+            missing_fonts_ui: MissingFontsUi {
+                font_source_input: String::new(),
+                missing_fonts: None,
+                missing_fonts_path: None,
+                missing_fonts_downloading: false,
+                missing_fonts_silence: false,
+                suppressed_missing_fonts: rustc_hash::FxHashSet::default(),
+            },
+            plot_style_panel: PlotStylePanel {
+                plotstyle_parent_plot_geometry: None,
+                // Plot style
+                active_plot_style: crate::io::plot_style::PlotStyleTable::load_named(
+                    crate::io::plot_style::DEFAULT_PLOT_STYLE,
+                )
+                .or_else(|_| {
+                    crate::io::plot_style::PlotStyleTable::builtin(
+                        crate::io::plot_style::DEFAULT_PLOT_STYLE,
+                    )
+                })
+                .ok(),
+                plotstyle_panel_baseline: None,
+                plotstyle_panel_aci: 1,
+                plotstyle_keys_active: false,
+                plotstyle_list_view: None,
+                ps_color_buf: String::new(),
+                ps_lineweight_buf: "255".to_string(),
+                ps_screening_buf: "100".to_string(),
+            },
+            copied: ClipboardState {
+                clipboard: Vec::new(),
+                oops_cache: Vec::new(),
+                clipboard_base: glam::DVec3::ZERO,
+                clipboard_deps: ClipboardDeps::default(),
+                clipboard_source_tab: None,
+            },
+            plugin_ui: PluginUi {
+                suppress_plugin_dispatch: false,
+                panel_widget_ui: std::collections::BTreeMap::new(),
+                panel_table_ui: std::collections::BTreeMap::new(),
+                disabled_plugins: rustc_hash::FxHashSet::default(),
+                #[cfg(not(target_arch = "wasm32"))]
+                last_plugin_selection: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                last_plugin_document: None,
+                external_plugins: Vec::new(),
+                loaded_plugin_ids: rustc_hash::FxHashSet::default(),
+                repo_release_tags: rustc_hash::FxHashMap::default(),
+                repo_selected_tag: rustc_hash::FxHashMap::default(),
+                selected_plugin_repo: None,
+                marketplace_status: String::new(),
+            },
+            pointer_pulses: PointerPulses {
+                hover_move_seq: 0,
+                hover_dwell: None,
+                hover_pick_due: iced::time::Instant::now(),
+                move_owed: None,
+                box_preview_pending: None,
+                properties_refresh_pending: None,
+                box_preview_due: None,
+                box_preview_cache: None,
+                move_pass_due: None,
+                move_withheld: 0,
+            },
+            otrack: ObjectTracking {
+                otrack_active: None,
+                otrack_cross: None,
+                otrack_kind: None,
+            },
+            drafting_settings: DraftingSettingsUi {
+                drafting_settings_state: None,
+                drafting_settings_saved: None,
+                drafting_settings_close_confirm: false,
+            },
+            status_ui: StatusUi {
+                polar_popup_open: false,
+                polar_custom_input: String::new(),
+                statusbar_menu_open: false,
+                units_popup_open: false,
+                isolate_popup_open: false,
+                status_menu_tooltip_hidden: false,
+                statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
+                cycle_badge: None,
+            },
             start_page: StartPageUi {
                 start_section: StartSection::default(),
                 start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -2703,7 +3160,6 @@ impl OpenCADStudio {
                 command_history_resizing: false,
                 command_history_drag_last: None,
                 command_line_moving: false,
-                command_text_color: None,
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
             },
@@ -2715,7 +3171,7 @@ impl OpenCADStudio {
                 mtext_click_count: 0,
                 mtext_clipboard: None,
             },
-            block_dialogs: BlockDialogs {
+            block_dialogs: Box::new(BlockDialogs {
                 block_picker_dismissed: false,
                 block_definition: None,
                 block_definition_open_editor: None,
@@ -2728,14 +3184,10 @@ impl OpenCADStudio {
                 block_editor_settings: None,
                 block_cycle_order: None,
                 block_dependency_cache: std::cell::RefCell::new(None),
-                block_mru: Vec::new(),
-                block_freq: std::collections::HashMap::new(),
-                block_mru_list: 50,
-                block_redefine_mode: 1,
                 #[cfg(not(target_arch = "wasm32"))]
                 block_usage_last_persist: None,
                 block_palette: Default::default(),
-            },
+            }),
             panels_shown: PanelsShown {
                 show_grid: false,
                 show_properties: true,
@@ -2752,7 +3204,7 @@ impl OpenCADStudio {
                 show_file_tabs: true,
                 show_layout_tabs: true,
             },
-            pending: PendingWork {
+            pending: Box::new(PendingWork {
                 pending_setvar: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_plugin_grips_rearm: Default::default(),
@@ -2777,13 +3229,13 @@ impl OpenCADStudio {
                 pending_save_failure: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_external_change: None,
-            },
-            data_links: DataLinks {
+            }),
+            data_links: Box::new(DataLinks {
                 data_link_cell_target: false,
                 data_link_manager: Default::default(),
                 data_link_parent_table: false,
                 data_extraction: Default::default(),
-            },
+            }),
             alias_editor: AliasEditor {
                 alias_editor_rows: Vec::new(),
                 alias_pending_add: false,
@@ -2835,13 +3287,13 @@ impl OpenCADStudio {
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },
-            xref_ui: XrefUi {
+            xref_ui: Box::new(XrefUi {
                 xref_attach: None,
                 xref_manager: Default::default(),
                 xref_col_drag: None,
                 xref_col_last: None,
                 xref_split_drag: false,
-            },
+            }),
             clean_screen_saved: CleanScreenSaved {
                 clean_screen_properties: false,
                 clean_screen_parameters_manager: false,
@@ -2850,7 +3302,6 @@ impl OpenCADStudio {
             },
             layout_ui: LayoutUi {
                 layout_list_open: false,
-                layout_create_viewport: true,
                 layout_rename_state: None,
                 layout_settling: false,
                 // Layout Manager
@@ -2861,7 +3312,6 @@ impl OpenCADStudio {
                 anno_scale_prompt: None,
                 anno_scale_asked: false,
                 anno_scale_after_first_point: false,
-                anno_monitor: -2,
                 anno_object_scale_target: None,
                 anno_object_scale_extra: Vec::new(),
                 anno_object_scale: Default::default(),
@@ -2870,11 +3320,10 @@ impl OpenCADStudio {
                 snap_popup_open: false,
                 snap_marker_color_input: String::new(),
                 snap_angle_input: "0".to_string(),
-                snap_angle_deg: 0.0,
                 snap_dwell: None,
                 snap_override_popup: None,
             },
-            plot_ui: PlotUi {
+            plot_ui: Box::new(PlotUi {
                 plot_preview: None,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
@@ -2884,12 +3333,11 @@ impl OpenCADStudio {
                 plot_prev_context: None,
                 plot_reconcile_printer_media: None,
                 plot_setup_template: None,
-            },
+            }),
             selection_ui: SelectionUi {
                 selection_filter_popup_open: false,
                 selection_cycling: 0,
                 selection_reprompt: false,
-                selection_anno_display: 1,
                 selection_report: None,
                 selection_undo: (0, Vec::new()),
                 selection_undoing: false,
@@ -2900,7 +3348,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
             },
-            table_edit_ui: TableEditUi {
+            table_edit_ui: Box::new(TableEditUi {
                 table_cell_borders: None,
                 table_cell_contents: None,
                 table_cell_block: None,
@@ -2912,8 +3360,8 @@ impl OpenCADStudio {
                 table_cell_editor: None,
                 table_edit_command_line: false,
                 table_insert: Default::default(),
-            },
-            layer_manager: LayerManagerUi {
+            }),
+            layer_manager: Box::new(LayerManagerUi {
                 layer_filters: Vec::new(),
                 layer_translator: None,
                 layer_import: None,
@@ -2928,16 +3376,16 @@ impl OpenCADStudio {
                 layer_state_edit_draft: None,
                 layer_state_edit_filter: String::new(),
                 layer_state_edit_color_open: None,
-            },
-            prefs: config.settings.clone(),
-            pdf_dialogs: PdfDialogs {
+            }),
+            prefs: Box::new(config.settings.clone()),
+            pdf_dialogs: Box::new(PdfDialogs {
                 pdf_attach: None,
                 pdf_password: None,
                 pdf_shx_dialog: None,
                 pdf_import_settings: None,
                 pdf_import_file: None,
-            },
-            style_manager: StyleManager {
+            }),
+            style_manager: Box::new(StyleManager {
                 // TextStyle font browser
                 style_rename: None,
                 style_rename_buf: String::new(),
@@ -2945,13 +3393,13 @@ impl OpenCADStudio {
                 style_stage: None,
                 style_parent_stage: None,
                 style_import: None,
-            },
-            options_dialog: OptionsDialog {
+            }),
+            options_dialog: Box::new(OptionsDialog {
                 options_parent: None,
                 options_child: None,
                 options_saved: None,
                 options_close_confirm: false,
-            },
+            }),
             modal_frame: ModalFrame {
                 modal_offset: iced::Vector::ZERO,
                 modal_drag_last: None,
@@ -2971,7 +3419,6 @@ impl OpenCADStudio {
                 nav_replay: false,
             },
             grip_edit: GripEditing {
-                grip_object_limit: settings::DEFAULT_GRIP_OBJECT_LIMIT,
                 grip_hover: None,
                 grip_popup: None,
                 grip_pending: None,
@@ -3052,7 +3499,7 @@ impl OpenCADStudio {
                 shortcut_reset_confirm: false,
                 shortcut_close_confirm: false,
             },
-            text_style_manager: TextStyleManager {
+            text_style_manager: Box::new(TextStyleManager {
                 textstyle_selected: "Standard".to_string(),
                 textstyle_counts: Default::default(),
                 textstyle_in_use_only: false,
@@ -3064,8 +3511,8 @@ impl OpenCADStudio {
                 textstyle_font_picker: Default::default(),
                 textstyle_bigfont_picker: Default::default(),
                 textstyle_users: Default::default(),
-            },
-            table_style_dialog: TableStyleDialog {
+            }),
+            table_style_dialog: Box::new(TableStyleDialog {
                 ts_description: String::new(),
                 ts_cell: document::objects::DATA_CELL_STYLE.to_string(),
                 ts_cell_height: String::new(),
@@ -3077,7 +3524,7 @@ impl OpenCADStudio {
                 ts_format_return: false,
                 ts_text_return: false,
                 ts_color_open: None,
-            },
+            }),
             mleader_style_dialog: MleaderStyleDialog {
                 mls_color_open: None,
                 mls_landing_distance: String::new(),
@@ -3103,7 +3550,6 @@ impl OpenCADStudio {
                 hyperlink_options: Default::default(),
             },
             space_mouse: SpaceMouseState {
-                spacemouse_preferences: crate::input::spacemouse::Preferences::default(),
                 spacemouse_paused: false,
                 spacemouse_focused: false,
                 spacemouse_details: false,
@@ -3146,7 +3592,7 @@ impl OpenCADStudio {
                 dock_grip_gen: 0,
                 dock_icon_hover: None,
             },
-            plugins: PluginHost {
+            plugins: Box::new(PluginHost {
                 plugin_request_active: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_grip_hover: None,
@@ -3184,25 +3630,15 @@ impl OpenCADStudio {
                 plugin_frame_pass: false,
                 plugin_run: None,
                 plugin_serving: false,
-            },
+            }),
             control: control::State::new(),
             start: Instant::now(),
             tabs: vec![start_tab],
             active_tab: 0,
-            hovered_doc_tab: None,
-            doc_tab_menu: false,
-            doc_tab_layouts: None,
-            doc_tab_hover_gen: 0,
             tab_counter: 0,
-            ribbon: Ribbon::with_modules(crate::plugin::all_ribbon_modules()),
+            ribbon: Box::new(Ribbon::with_modules(crate::plugin::all_ribbon_modules())),
             recent_thumbs: std::collections::HashMap::new(),
             command_line: CommandLine::new(),
-            patrons: Vec::new(),
-            videos: Vec::new(),
-            video_thumbs: std::collections::HashMap::new(),
-            videos_loading: false,
-            discussions: Vec::new(),
-            discussions_loading: false,
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
             history_content: iced::widget::text_editor::Content::new(),
             status_bar: StatusBar::new(),
@@ -3210,96 +3646,32 @@ impl OpenCADStudio {
             vp_size: (1280.0, 720.0),
             win_size: (1280.0, 720.0),
             snapper: Snapper::default(),
-            drafting_settings_state: None,
-            drafting_settings_saved: None,
-            drafting_settings_close_confirm: false,
-            polar_popup_open: false,
-            polar_custom_input: String::new(),
-            statusbar_menu_open: false,
-            units_popup_open: false,
-            isolate_popup_open: false,
-            status_menu_tooltip_hidden: false,
-            statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
             annotation_auto_scale: -4,
             last_saved_config: None,
-            otrack_active: None,
-            otrack_cross: None,
-            otrack_kind: None,
             clean_screen: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
-            cycle_badge: None,
-            select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
-            pick_add: true,
-            pick_add_retains: true,
             select_remove_mode: false,
             last_layer_translation: None,
-            drawing_units: None,
-            rename_dialog: None,
-            design_center: None,
-            drawing_properties: None,
-            geographic_location: None,
-            purge_dialog: None,
-            purge_only: None,
-            select_similar_settings: None,
-            visual_styles_crease: None,
             graph_file_reader: crate::app::node_graph::files::read_file,
             import_window_read: 0,
-            attdef_dialog: None,
-            insert_attr_dialog: None,
-            attman: None,
-            attdef_edit: None,
-            field_dialog: None,
-            field_formula_parent: None,
-            field_number_format: Default::default(),
-            pc_section: None,
-            view_background: None,
-            image_adjust: None,
-            refedit_dialog: None,
-            dim_inspect_dialog: None,
             surface_list: None,
-            surface_dialogs: Default::default(),
-            underlay_layers: None,
-            import_dialogs: Default::default(),
-            wblock: None,
-            geometric_tolerance: None,
             pick_drag_mode: 2,
-            pick_auto: 5,
-            pick_locked: true,
-            surface_associativity: true,
             display_options: Default::default(),
             perf_hud: false,
             cycle_candidates: None,
-            pre_cmd_tangent: None,
             add_selected_restore: None,
             rect_suppressed_ortho: false,
             ortho_mode: false,
-            alt_down: false,
             dynamic_ucs_restore: None,
             touch: Default::default(),
             touch_offset: None,
-            ui_scale_percent: 100,
-            zoom_factor: 60,
             zoom_factor_input: 60.to_string(),
-            cursor_size: 5,
-            pick_box: 5,
             modemacro: String::new(),
-            context_menu_custom: Default::default(),
-            ribbon_customize: None,
-            context_menu_editing: None,
             outline_switch_hover: false,
             interface_settings: Default::default(),
-            main_maximized: true,
-            title_bar_pressed: false,
-            right_click_hold_ms: 250,
-            hover_move_seq: 0,
             crosshair_color_input: String::new(),
             isolines_awaiting_regen: false,
-            lineweight_display_scale: 100,
-            grid_spacing_x: 10.0,
-            grid_spacing_y: 10.0,
-            grid_major_every: 5,
-            dyn_input: true,
             #[cfg(not(target_arch = "wasm32"))]
             graphics_prefs: crate::gpu_backend::load_prefs(),
             spacemouse: {
@@ -3307,216 +3679,36 @@ impl OpenCADStudio {
                 service.set_actions(navigation::actions());
                 service
             },
-            quick_dimension_snap_priority: 0,
-            dimension_continue_mode: 1,
             spell: None,
-            txt2mtxt_dialog: None,
-            matchprop_dialog: None,
             result_depth: 0,
-            constraint_bar_display: 3,
-            constraint_form_annotational: false,
-            dim_constraint_last: "Aligned",
-            geom_constraint_last: "Coincident",
-            suppress_plugin_dispatch: false,
-            constraint_bar_mode: 4095,
             script_command_rejected: None,
-            default_bg_color: None,
-            default_paper_bg_color: None,
-            cliprompt_lines: 3,
-            commandline_fade_ms: 3000,
-            last_pick: None,
-            last_pick_groups: 0,
-            last_entered_point: None,
-            typed_window_corner: None,
             awaiting_vports: false,
             vpmax_state: None,
             step_schema: crate::io::step::Schema::Ap214,
-            delete_objects: 1,
-            ucs_icon_hover: false,
-            ucs_icon_selected: false,
-            ucs_grip_drag: None,
             pane_move_from: None,
-            dyn_user_reshaped: false,
-            dyn_coord_absolute: false,
-            dyn_coord_wcs: false,
             visibility_popup: None,
-            hover_dwell: None,
-            hover_pick_due: iced::time::Instant::now(),
-            move_owed: None,
-            box_preview_pending: None,
-            properties_refresh_pending: None,
-            box_preview_due: None,
-            box_preview_cache: None,
-            move_pass_due: None,
-            move_withheld: 0,
-            constraint_glyph_tooltip: None,
-            qselect: None,
-            filter_dialog: None,
             restoring_layer_previous: false,
             transparent_select: None,
-            qselect_settings: None,
-            navvcube_opacity: 50,
-            render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
-            render_mode_menu_open: false,
-            render_mode_preview: None,
-            points_menu: Default::default(),
-            graphic_attributes: Default::default(),
-            authoring_palette_tab: Default::default(),
             property_target_override: None,
             graph_undo_open: false,
-            pc_manager: Default::default(),
-            count_palette: Default::default(),
-            geometry_cleanup: Default::default(),
-            named_selections: Default::default(),
-            bricscad_visibility: Default::default(),
-            files_palette: Default::default(),
-            quick_calc: Default::default(),
-            assistant: Default::default(),
-            sheet_set: Default::default(),
-            sheet_set_pending_layout: None,
-            sheet_set_import_parent: None,
             dock: Default::default(),
-            keyboard_tool: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            os_windows: Vec::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            focused_window: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            main_window_at: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            pointer_feed: None,
             calendar_dismissed: None,
-            file_tabs_above_docks: false,
-            last_point: None,
-            vp_snap_frame: None,
-            accepted_snaps: Vec::new(),
-            main_window: None,
             thumbnail_capture_clean: false,
-            color_picker: None,
-            color_books: Default::default(),
-            color_books_read: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
             panel_surfaces:
                 crate::app::panel_surfaces::PanelSurfaceStore::default(),
             panel_event_router:
                 crate::app::panel_events::PanelEventRouter::new(),
-            panel_widget_ui: std::collections::BTreeMap::new(),
-            panel_table_ui: std::collections::BTreeMap::new(),
-            gpu_status: crate::scene::pipeline::GpuStatus::Unknown,
-            gpu_status_generation: 0,
-            plotstyle_parent_plot_geometry: None,
-            find_replace: FindReplaceState::default(),
-            overkill_dialog: None,
-            aec_drop_acknowledged: false,
-            aec_drop_count: 0,
-            conversion_losses: Vec::new(),
-            conversion_loss_allowed: false,
-            disabled_plugins: rustc_hash::FxHashSet::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            last_plugin_selection: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            last_plugin_document: None,
-            external_plugins: Vec::new(),
-            loaded_plugin_ids: rustc_hash::FxHashSet::default(),
-            repo_release_tags: rustc_hash::FxHashMap::default(),
-            repo_selected_tag: rustc_hash::FxHashMap::default(),
-            selected_plugin_repo: None,
             ole_edits: Vec::new(),
-            marketplace_status: String::new(),
-            font_source_url: String::new(),
-            font_source_input: String::new(),
-            read_only: false,
-            update_notice_version: None,
-            update_notice_body: None,
-            clipboard: Vec::new(),
-            oops_cache: Vec::new(),
-            clipboard_base: glam::DVec3::ZERO,
-            clipboard_deps: ClipboardDeps::default(),
-            clipboard_source_tab: None,
-            shift_down: false,
-            ctrl_down: false,
-            cont_anchor: None,
             mtext_editor: None,
             text_inline: None,
-            held_override: None,
-            axis_lock_dir: None,
-            angle_override: None,
-            drag_move: None,
-            last_vp_click_time: None,
-            last_vp_click_pos: None,
-            opening: None,
-            open_job_serial: 0,
-            recovery_report: None,
-            missing_fonts: None,
-            missing_fonts_path: None,
-            missing_fonts_downloading: false,
-            missing_fonts_silence: false,
-            suppressed_missing_fonts: rustc_hash::FxHashSet::default(),
-            script_queue: std::collections::VecDeque::new(),
-            script_running: false,
-            script_paused: false,
             sdi: false,
-            exit_requested: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            terminating: false,
-            active_interaction_index: None,
-            queued_interaction_indices: std::collections::VecDeque::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            active_save_jobs: std::collections::HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            autosave_jobs: std::collections::HashSet::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            saves_after_autosave: std::collections::HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            sheet_publish: None,
-            extraction_outdated: None,
-            extraction_checked: false,
-            default_save_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
             language: crate::i18n::Language::default(),
-            // Plot style
-            active_plot_style: crate::io::plot_style::PlotStyleTable::load_named(
-                crate::io::plot_style::DEFAULT_PLOT_STYLE,
-            )
-            .or_else(|_| {
-                crate::io::plot_style::PlotStyleTable::builtin(
-                    crate::io::plot_style::DEFAULT_PLOT_STYLE,
-                )
-            })
-            .ok(),
-            plotstyle_panel_baseline: None,
-            // Color scheme (default: Oxocarbon)
-            active_theme: Theme::Oxocarbon,
-            ui_theme: config::UiThemeConfig::default(),
-            theme_color_inputs: config::UiThemePalette::default().hex_values(),
-            model_space: config::ModelSpaceThemeConfig::default(),
-            model_bg_input: String::new(),
-            paper_bg_input: String::new(),
-            desk_bg_input: String::new(),
-            saved_custom_palette: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            caught_panics: 0,
-            failed_views: Default::default(),
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
-            menu_bar_popup: None,
             named_parameter_editor_rows: Vec::new(),
             cal_context: calc::CalcContext::default(),
-            plotstyle_panel_aci: 1,
-            plotstyle_keys_active: false,
-            plotstyle_list_view: None,
-            ps_color_buf: String::new(),
-            ps_lineweight_buf: "255".to_string(),
-            ps_screening_buf: "100".to_string(),
-            mlstyle_selected: "Standard".to_string(),
-            mlstyle_tab: 0,
-            mlstyle_compare: String::new(),
-            // MLeaderStyle dialog
-            mleaderstyle_selected: "Standard".to_string(),
-            mls: Default::default(),
-            // DimStyle dialog
-            dimstyle_selected: "Standard".to_string(),
-            dsd: Default::default(),
             viewport_switch_keeps_command: false,
             chspace_pending: None,
             alignspace_pending: None,
@@ -3558,10 +3750,10 @@ impl OpenCADStudio {
                 }
             }
             crate::sys::startup_times::mark("App::new: external plugins loaded");
-            app.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
-            app.external_plugins = crate::plugin::external::discover();
+            app.plugin_ui.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+            app.plugin_ui.external_plugins = crate::plugin::external::discover();
             app.pending.pending_plugin_approvals =
-                crate::plugin::external::collect_pending_approvals(&app.external_plugins);
+                crate::plugin::external::collect_pending_approvals(&app.plugin_ui.external_plugins);
             app.plugins.plugin_lockfile_error = crate::plugin::external::lockfile_error_summary();
             if !app.pending.pending_plugin_approvals.is_empty() {
                 app.pending.pending_startup_modals
@@ -3723,7 +3915,10 @@ impl OpenCADStudio {
                     .get_mut(tab_idx)
                     .and_then(|t| t.active_cmd.as_mut())
                 {
-                    let resp = cmd.on_dialog_action(event);
+                    let resp = cmd.dialog_command_mut().map_or(
+                        ocs_plugin_api::dialog::DialogActionResponse::None,
+                        |c| c.on_dialog_action(event),
+                    );
                     let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
                     (
                         Some(resp),
@@ -3813,7 +4008,7 @@ impl OpenCADStudio {
             .get_mut(tab_idx)
             .and_then(|t| t.active_cmd.as_mut())
         {
-            let res = cmd.on_dialog_response(response);
+            let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(response));
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
@@ -3822,7 +4017,7 @@ impl OpenCADStudio {
             ) {
                 None
             } else {
-                cmd.modal_dialog()
+                cmd.dialog_command().and_then(|c| c.modal_dialog())
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
@@ -3856,7 +4051,7 @@ impl OpenCADStudio {
             .get_mut(tab_idx)
             .and_then(|t| t.active_cmd.as_mut())
         {
-            let res = cmd.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled);
+            let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled));
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
@@ -3865,7 +4060,7 @@ impl OpenCADStudio {
             ) {
                 None
             } else {
-                cmd.modal_dialog()
+                cmd.dialog_command().and_then(|c| c.modal_dialog())
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
@@ -3893,7 +4088,7 @@ impl OpenCADStudio {
         tab: usize,
         cmd: Box<dyn crate::command::CadCommand>,
     ) {
-        let dialog = cmd.modal_dialog();
+        let dialog = cmd.dialog_command().and_then(|c| c.modal_dialog());
         let owner_pid = cmd.plugin_command().and_then(|c| c.owner_plugin_id()).map(str::to_string);
         let cmd_id = cmd.plugin_command().and_then(|c| c.plugin_command_id());
         let tab_id = self.tabs.get(tab).map(|t| t.id);
@@ -3973,7 +4168,7 @@ impl OpenCADStudio {
             ..Default::default()
         });
         let mut s = state;
-        s.main_window = Some(id);
+        s.windows.main_window = Some(id);
         tool_windows::set_main_window(id);
         let open_main = open_task.map(|_| Message::Noop);
         let check_update = if crate::config::managed() {
@@ -3995,7 +4190,7 @@ impl OpenCADStudio {
         // `--new` opens a fresh drawing tab instead of the welcome screen.
         // `--read-only` disables saving. `--script` queues command lines.
         let cfg = crate::cli::gui_config();
-        s.read_only = cfg.read_only;
+        s.lifecycle.read_only = cfg.read_only;
         // GPU backend / renderer fallback: the resolver ran before iced
         // booted, so surface its verdict here where the user can see it.
         if let Some(notice) = cfg.gpu_fallback_notice {
@@ -4029,8 +4224,8 @@ impl OpenCADStudio {
             s.pending.pending_startup_script_lines = cfg.script_lines;
             Task::none()
         } else {
-            s.script_queue.extend(cfg.script_lines);
-            Task::done(Message::ScriptPump)
+            s.scripts.script_queue.extend(cfg.script_lines);
+            Task::done(Message::Script(ScriptMsg::Pump))
         };
         // Unsaved drawings a crashed session left behind.
         #[cfg(not(target_arch = "wasm32"))]
@@ -4078,7 +4273,7 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         let videos_fetch = {
             s.set_videos(crate::videos::load_cached());
-            s.videos_loading = true;
+            s.start_feeds.videos_loading = true;
             let (tx, rx) = iced::futures::channel::oneshot::channel();
             std::thread::spawn(move || {
                 let _ = tx.send(crate::videos::fetch_playlist());
@@ -4097,8 +4292,8 @@ impl OpenCADStudio {
         // the public feed and pinned section on a background thread.
         #[cfg(not(target_arch = "wasm32"))]
         let discussions_fetch = {
-            s.discussions = crate::discussions::load_cached();
-            s.discussions_loading = true;
+            s.start_feeds.discussions = crate::discussions::load_cached();
+            s.start_feeds.discussions_loading = true;
             let (tx, rx) = iced::futures::channel::oneshot::channel();
             std::thread::spawn(move || {
                 let _ = tx.send(crate::discussions::fetch_discussions());
@@ -4170,9 +4365,9 @@ impl OpenCADStudio {
         // Web can't reach the Patreon API directly (CORS); fetch the CI-built
         // supporters.json served on the same origin instead.
         let patrons = Task::perform(crate::patreon::fetch_patrons_web(), |v0| Message::StartPage(StartPageMsg::PatronsFetched(v0)));
-        s.videos_loading = true;
+        s.start_feeds.videos_loading = true;
         let videos = Task::perform(crate::videos::fetch_playlist_web(), |v0| Message::StartPage(StartPageMsg::VideosFetched(v0)));
-        s.discussions_loading = true;
+        s.start_feeds.discussions_loading = true;
         let discussions = Task::perform(
             crate::discussions::fetch_discussions_web(),
             |v0| Message::StartPage(StartPageMsg::DiscussionsFetched(v0)),
@@ -4267,3 +4462,86 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::StartPageMsg;
+use crate::ui::messages::ScriptMsg;
+
+#[cfg(test)]
+mod stack_footprint_tests {
+    use super::*;
+    use std::mem::size_of;
+
+    #[test]
+    fn stack_footprint_diagnostics() {
+        let mut sizes: Vec<(&str, usize)> = vec![
+            ("OpenCADStudio", size_of::<OpenCADStudio>()),
+            ("DocumentTab", size_of::<DocumentTab>()),
+            ("Scene", size_of::<crate::scene::Scene>()),
+            ("Palettes", size_of::<Palettes>()),
+            ("DialogStates", size_of::<DialogStates>()),
+            ("PlotUi", size_of::<PlotUi>()),
+            ("OptionsDialog", size_of::<OptionsDialog>()),
+            ("UserSettings", size_of::<crate::app::settings::UserSettings>()),
+            ("AppConfig", size_of::<config::AppConfig>()),
+            ("Ribbon", size_of::<Ribbon>()),
+            ("CommandLine", size_of::<CommandLine>()),
+            ("StatusBar", size_of::<StatusBar>()),
+            ("PluginHost", size_of::<PluginHost>()),
+            ("StyleDialogs", size_of::<StyleDialogs>()),
+            ("DraftingSettingsUi", size_of::<DraftingSettingsUi>()),
+            ("PlotStylePanel", size_of::<PlotStylePanel>()),
+            ("PropertiesPanel", size_of::<crate::ui::PropertiesPanel>()),
+            ("LayerPanel", size_of::<crate::ui::LayerPanel>()),
+            ("control::State", size_of::<control::State>()),
+            ("SheetSets", size_of::<SheetSets>()),
+            ("PdfDialogs", size_of::<PdfDialogs>()),
+            ("StyleManager", size_of::<StyleManager>()),
+            ("HatchUi", size_of::<HatchUi>()),
+            ("XrefUi", size_of::<XrefUi>()),
+            ("TableEditUi", size_of::<TableEditUi>()),
+            ("LayerManagerUi", size_of::<LayerManagerUi>()),
+            ("ColorPickerState", size_of::<ColorPickerState>()),
+            ("ThemeState", size_of::<ThemeState>()),
+            ("FieldDialogs", size_of::<FieldDialogs>()),
+            ("AttributeDialogs", size_of::<AttributeDialogs>()),
+            ("BlockDialogs", size_of::<BlockDialogs>()),
+            ("TextStyleManager", size_of::<TextStyleManager>()),
+            ("TableStyleDialog", size_of::<TableStyleDialog>()),
+            ("MleaderStyleDialog", size_of::<MleaderStyleDialog>()),
+            ("MlineStyleDialog", size_of::<MlineStyleDialog>()),
+            ("TableStyleManager", size_of::<TableStyleManager>()),
+            ("DataLinks", size_of::<DataLinks>()),
+            ("FileJobs", size_of::<FileJobs>()),
+            ("PendingWork", size_of::<PendingWork>()),
+            ("SnapUi", size_of::<SnapUi>()),
+            ("MenuEditing", size_of::<MenuEditing>()),
+            ("AppWindows", size_of::<AppWindows>()),
+        ];
+        sizes.sort_by(|a, b| b.1.cmp(&a.1));
+        for (name, sz) in &sizes {
+            println!("{name:24}: {sz:6} bytes");
+        }
+        assert!(
+            size_of::<OpenCADStudio>() < 45_000,
+            "OpenCADStudio grew back above 45 KB: {} bytes",
+            size_of::<OpenCADStudio>()
+        );
+        assert!(
+            size_of::<DocumentTab>() < 30_000,
+            "DocumentTab grew back above 30 KB: {} bytes",
+            size_of::<DocumentTab>()
+        );
+    }
+
+    #[test]
+    fn new_for_test_runs_within_default_2mb_stack() {
+        let handle = std::thread::Builder::new()
+            .name("ocs-2mb-stack-check".to_string())
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let mut app = OpenCADStudio::new_for_test();
+                let (resp, _task) = app.control_request(serde_json::json!({"op": "state"}));
+                assert_eq!(resp["ok"], true);
+            })
+            .expect("spawn 2MB thread");
+        handle.join().expect("2MB stack thread must not overflow");
+    }
+}

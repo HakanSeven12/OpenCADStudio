@@ -347,12 +347,25 @@ pub struct TdsMaterialState {
     pub scene: std::sync::Arc<crate::io::tds_import::TdsScene>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub struct DocxDropState {
+    pub tab_id: u64,
+    pub generation: u64,
+    pub path: std::path::PathBuf,
+}
+
 /// The windows' working copies and the files imported this session.
 #[derive(Default)]
 pub struct ImportDialogs {
     pub ifc_plan: Option<super::ifc_plan::IfcPlanDialog>,
     pub previous_ifc_plan: Option<super::ifc_plan::PreviousIfcPlan>,
     pub file: Option<ImportFileState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub docx_drop: Option<DocxDropState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub docx_drop_queue: std::collections::VecDeque<DocxDropState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub docx_drop_read: Option<u64>,
     pub dgn: Option<DgnImportState>,
     pub tds: Option<TdsImportState>,
     pub tds_material: Option<TdsMaterialState>,

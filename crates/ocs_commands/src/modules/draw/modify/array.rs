@@ -1028,33 +1028,6 @@ impl CadCommand for ArrayPathCommand {
         CmdResult::NeedPoint
     }
 
-    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        if handle.is_null() || self.handles.contains(&handle) {
-            return vec![];
-        }
-        if !matches!(self.step, PathStep::SelectPath) {
-            return vec![];
-        }
-        if let Some(entity) = self
-            .all_entities
-            .iter()
-            .find(|e| e.common().handle == handle)
-        {
-            let pts = Self::sample_path(entity, 64);
-            if pts.len() >= 2 {
-                return vec![WireModel::solid(
-                    "arraypath_hover".into(),
-                    pts.iter()
-                        .map(|p| [p.x as f32, p.y as f32, p.z as f32])
-                        .collect(),
-                    WireModel::CYAN,
-                    false,
-                )];
-            }
-        }
-        vec![]
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if is_associative_keyword(text) && !matches!(self.step, PathStep::SelectPath) {
             self.associative = !self.associative;
@@ -1184,6 +1157,43 @@ impl CadCommand for ArrayPathCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for ArrayPathCommand {
+    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        if handle.is_null() || self.handles.contains(&handle) {
+            return vec![];
+        }
+        if !matches!(self.step, PathStep::SelectPath) {
+            return vec![];
+        }
+        if let Some(entity) = self
+            .all_entities
+            .iter()
+            .find(|e| e.common().handle == handle)
+        {
+            let pts = Self::sample_path(entity, 64);
+            if pts.len() >= 2 {
+                return vec![WireModel::solid(
+                    "arraypath_hover".into(),
+                    pts.iter()
+                        .map(|p| [p.x as f32, p.y as f32, p.z as f32])
+                        .collect(),
+                    WireModel::CYAN,
+                    false,
+                )];
+            }
+        }
+        vec![]
     }
 }
 

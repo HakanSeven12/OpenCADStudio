@@ -25,7 +25,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_layer_on_from_command(&mut self, i: usize, layer: &str, on: bool) {
         // The current layer cannot be turned off: the next object drawn would
         // land on a hidden layer. `-LAYER` refuses the same request.
-        if !on && layer == self.tabs[i].scene.session.document.header.current_layer_name {
+        if !on && layer.eq_ignore_ascii_case(&self.tabs[i].scene.session.document.header.current_layer_name) {
             self.command_line.push_error(
                 crate::tf!("Cannot turn off layer \"{}\". It is the CURRENT layer.", layer)
                     .as_ref(),
@@ -33,6 +33,15 @@ impl OpenCADStudio {
             if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
                 self.command_line.push_info(&prompt);
             }
+            return;
+        }
+        if self.tabs[i]
+            .scene.session
+            .document
+            .layers
+            .get(layer)
+            .is_none_or(|record| record.flags.off != on)
+        {
             return;
         }
         let names = vec![layer.to_string()];
@@ -47,7 +56,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.invalidate_layer_visibility(&names);
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
-        self.refresh_layer_panel();
+        self.refresh_layer_flags(&names);
         if !on {
             self.command_line
                 .push_info(crate::t!("Layer(s) turned off.").as_ref());
@@ -65,187 +74,7 @@ impl OpenCADStudio {
             return Some(task);
         }
         match cmd {
-            cmd if cmd.starts_with("GRAPHICATTRIBUTELAYER ") => {
-                let name = cmd.trim_start_matches("GRAPHICATTRIBUTELAYER").trim();
-                return Some(self.create_graphic_attributes_layer(name));
-            }
-            // ── Layer object commands ──────────────────────────────────────
-            "LAYOFF" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    let cmd = crate::modules::draw::layers::layoff::LayerOffCommand::default();
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layers: rustc_hash::FxHashSet<String> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(_, e)| e.common().layer.clone())
-                        .collect();
-                    let current = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_layer_name
-                        .clone();
-                    if layers.contains(&current) {
-                        self.command_line.push_error(
-                            crate::tf!(
-                                "Cannot turn off layer \"{}\". It is the CURRENT layer.",
-                                current
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    let names: Vec<String> = layers
-                        .iter()
-                        .filter(|name| name.as_str() != "0" && name.as_str() != current)
-                        .cloned()
-                        .collect();
-                    let undo = self.begin_layer_undo(i, "LAYOFF", &names);
-                    for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                            dl.turn_off();
-                        }
-                    }
-                    self.tabs[i].scene.invalidate_layer_visibility(&names);
-                    self.tabs[i].dirty = true;
-                    self.commit_layer_undo(i, undo);
-                    self.refresh_layer_panel();
-                    self.command_line
-                        .push_info(crate::t!("Layer(s) turned off.").as_ref());
-                }
-            }
 
-            "LAYFRZ" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("LAYFRZ");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layers: rustc_hash::FxHashSet<String> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(_, e)| e.common().layer.clone())
-                        .collect();
-                    // Inside a layout viewport the pick freezes the layer in
-                    // that viewport only, the way VPLAYER Freeze does. (#3401)
-                    let scene = &self.tabs[i].scene;
-                    if scene.session.current_layout != "Model" {
-                        if let Some(vp) = scene.session.active_viewport {
-                            self.handle_vp_layer_update(vp, layers.into_iter().collect(), vec![]);
-                            self.tabs[i].scene.session.deselect_all();
-                            return Some(Task::none());
-                        }
-                    }
-                    let current = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_layer_name
-                        .clone();
-                    if layers.contains(&current) {
-                        self.command_line.push_error(
-                            crate::tf!(
-                                "Cannot freeze layer \"{}\". It is the CURRENT layer.",
-                                current
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    let names: Vec<String> = layers
-                        .iter()
-                        .filter(|name| name.as_str() != "0" && name.as_str() != current)
-                        .cloned()
-                        .collect();
-                    let undo = self.begin_layer_undo(i, "LAYFRZ", &names);
-                    for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                            dl.freeze();
-                        }
-                    }
-                    self.tabs[i].scene.invalidate_layer_visibility(&names);
-                    self.tabs[i].dirty = true;
-                    self.commit_layer_undo(i, undo);
-                    self.refresh_layer_panel();
-                    self.command_line
-                        .push_info(crate::t!("Layer(s) frozen.").as_ref());
-                }
-            }
-
-            // LAYWALK — the non-modal layer walk. The pallet is the whole
-            // command: a second LAYWALK closes the one it just opened, the way
-            // the ribbon button toggles it.
-            "LAYWALK" => return Some(self.toggle_layer_walk()),
-            // The follow-up to the pallet's *Select Objects* button: the pick
-            // relaunches this name once the objects are in hand.
-            "LAYWALK_SELECT" => {
-                self.walk_picked_objects();
-            }
-
-            // DWGUNITS — change what one drawing unit measures, and convert the
-            // model to match. The units pill only relabels, which is all the
-            // label is for; this is the one place geometry moves. (#668)
-            "DWGUNITS" => {
-                use crate::command::KeywordCommand;
-                use crate::modules::draw::units;
-                // Buttons read as full names; the token behind each is the
-                // abbreviation, since that is what gets typed. Unitless is left
-                // off — there is nothing to convert to.
-                let choices: Vec<(&str, &str, Option<&str>)> = units::all()
-                    .filter(|&(code, _)| code != 0)
-                    .map(|(code, label)| (label, units::short(code), None))
-                    .collect();
-                let current = crate::t!(units::label(
-                    self.tabs[i].scene.session.document.header.insertion_units
-                ));
-                self.command_line
-                    .push_info(crate::tf!("DWGUNITS  current unit: {current}").as_ref());
-                let c = KeywordCommand::new("DWGUNITS", "DWGUNITS  Convert drawing to:", choices);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            // `DWGUNITS <unit>` asks whether to scale the objects;
-            // `DWGUNITS <unit> Yes|No` answers it.
-            cmd if cmd.starts_with("DWGUNITS ") => {
-                let args: Vec<&str> = cmd["DWGUNITS".len()..].split_whitespace().collect();
-                match args.as_slice() {
-                    [unit] => self.ask_drawing_units_scale(unit),
-                    [unit, answer] => {
-                        let scale = !answer.to_ascii_uppercase().starts_with('N');
-                        return Some(self.convert_drawing_units(unit, scale));
-                    }
-                    _ => self.command_line.push_error(
-                        crate::t!("DWGUNITS: usage DWGUNITS <unit> [Yes|No].").as_ref(),
-                    ),
-                }
-            }
-
-            // LAYTRANS — translate this drawing's layers onto a set taken from
-            // another drawing. Bare opens the mapping dialog; with a file it
-            // maps every name the two drawings share and translates at once,
-            // which is what most drawings coming from outside need. (#624)
-            "LAYTRANS" => {
-                return Some(self.open_layer_translator(None));
-            }
-            cmd if cmd.starts_with("LAYTRANS ") => {
-                let path = std::path::PathBuf::from(cmd.trim_start_matches("LAYTRANS").trim());
-                return Some(self.layer_translate_same(&path));
-            }
             // -LAYTRANS — the scriptable translator. It never opens the
             // dialog, so a script can map source layers onto a standards file
             // (or a saved mapping list) and finish in one line.
@@ -264,137 +93,6 @@ impl OpenCADStudio {
                 return Some(self.layer_translate_scripted(rest));
             }
 
-            cmd if cmd.starts_with("LAYDEL ") => {
-                let name = cmd.trim_start_matches("LAYDEL").trim();
-                if name.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: LAYDEL <layer name>").as_ref());
-                    return Some(Task::none());
-                }
-                let resolved = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .find(|k| k.eq_ignore_ascii_case(name))
-                    .map(|s| s.to_string());
-                let Some(layer) = resolved else {
-                    self.command_line
-                        .push_error(crate::tf!("LAYDEL: no layer named \"{name}\".").as_ref());
-                    return Some(Task::none());
-                };
-                if layer == "0" {
-                    self.command_line
-                        .push_error(crate::t!("LAYDEL: layer \"0\" cannot be deleted.").as_ref());
-                    return Some(Task::none());
-                }
-                if layer.eq_ignore_ascii_case(&self.tabs[i].active_layer) {
-                    self.command_line.push_error(
-                        crate::t!("LAYDEL: cannot delete the current layer. Make another layer current first.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .filter(|e| e.common().layer == layer)
-                    .map(|e| e.common().handle)
-                    .collect();
-                self.push_undo_snapshot(i, "LAYDEL");
-                let n = handles.len();
-                if !handles.is_empty() {
-                    self.tabs[i].scene.erase_entities(&handles);
-                }
-                self.tabs[i].scene.session.document.layers.remove(&layer);
-                self.tabs[i].dirty = true;
-                self.refresh_layer_panel();
-                self.command_line.push_output(
-                    crate::tf!("LAYDEL: deleted layer \"{layer}\" and {n} object(s).").as_ref(),
-                );
-            }
-
-            // Interactive LAYMRG gathers source layers and confirms a target.
-            // LAYMRG <source> <target> keeps the immediate form for scripts.
-            "LAYMRG" => {
-                let selected = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                let (c, message) = crate::modules::draw::layers::laymrg::LayMrgCommand::new(
-                    &self.tabs[i].scene,
-                    &self.tabs[i].active_layer,
-                    selected,
-                );
-                if let Some(message) = message {
-                    self.command_line.push_info(&message);
-                }
-                self.command_line.push_info(&c.prompt());
-                self.command_line.set_step_options(c.options());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("LAYMRG ") => {
-                let rest = cmd.trim_start_matches("LAYMRG").trim();
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if parts.len() != 2 {
-                    self.command_line.push_info(
-                        crate::t!("Usage: LAYMRG <source layer> <target layer>").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let keys: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .map(|s| s.to_string())
-                    .collect();
-                let src = keys
-                    .iter()
-                    .find(|k| k.eq_ignore_ascii_case(parts[0]))
-                    .cloned();
-                let dst = keys
-                    .iter()
-                    .find(|k| k.eq_ignore_ascii_case(parts[1]))
-                    .cloned();
-                let (Some(src), Some(dst)) = (src, dst) else {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: source and target layers must both exist.").as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                if src == dst {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: source and target are the same layer.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if src == "0" {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: layer \"0\" cannot be merged away.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if src.eq_ignore_ascii_case(&self.tabs[i].active_layer) {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: cannot merge the current layer. Make another layer current first.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.merge_layers(i, vec![src], dst);
-            }
-
-            // LAYERSTATE — save / restore named snapshots of all layer states
-            // in the drawing's native ACAD_LAYERSTATES dictionary.
-            // LAYERSTATE SAVE <name> | RESTORE <name> [filter] | RENAME <old> <new>
-            //            DELETE <name> | EXPORT <name> <file.las> | IMPORT <file.las>
-            // The `-LAYERSTATE` spelling is the scriptable one and never opens
-            // the manager dialog.
-            "LAYERSTATE" | "LAS" | "LMAN" => {
-                return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
-            }
             cmd if cmd.eq_ignore_ascii_case("-LAYERSTATE")
                 || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ")
                 || cmd.starts_with("LAYERSTATE ")
@@ -603,734 +301,6 @@ impl OpenCADStudio {
                             )
                             .as_ref(),
                         );
-                    }
-                }
-            }
-
-            "LAYLCK" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("LAYLCK");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layers: rustc_hash::FxHashSet<String> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(_, e)| e.common().layer.clone())
-                        .collect();
-                    let names: Vec<String> = layers.iter().cloned().collect();
-                    let undo = self.begin_layer_undo(i, "LAYLCK", &names);
-                    for name in &layers {
-                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                            dl.lock();
-                        }
-                    }
-                    // Layer locking changes the Model-view display colour as
-                    // well as editability, including block dependencies.
-                    self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                    self.tabs[i].dirty = true;
-                    self.commit_layer_undo(i, undo);
-                    self.refresh_layer_panel();
-                    self.refresh_properties();
-                    self.command_line
-                        .push_info(crate::t!("Layer(s) locked.").as_ref());
-                }
-            }
-
-            "LAYMCUR" => {
-                let entities = self.tabs[i].scene.selected_entities();
-                if entities.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    // LAYMCUR acts on one object's layer; apply on the first pick.
-                    let cmd = SelectObjectsCommand::instant("LAYMCUR");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layer = entities[0].1.common().layer.clone();
-                    // Keep the document header (CLAYER) in sync, not just the
-                    // per-tab default, so a later no-selection ribbon refresh
-                    // (e.g. after Esc) doesn't snap back to the stale header
-                    // layer. See #93.
-                    let handle = self.tabs[i]
-                        .scene
-                        .session.document
-                        .layers
-                        .get(&layer)
-                        .map(|l| l.handle)
-                        .unwrap_or(document::types::Handle::NULL);
-                    self.tabs[i].scene.session.document.header.current_layer_name = layer.clone();
-                    self.tabs[i].scene.session.document.header.current_layer_handle = handle;
-                    self.tabs[i].active_layer = layer.clone();
-                    self.ribbon.active_layer = layer.clone();
-                    self.tabs[i].layers.current_layer = layer.clone();
-                    self.tabs[i].dirty = true;
-                    self.command_line
-                        .push_info(crate::tf!("Current layer set to \"{layer}\".").as_ref());
-                    self.refresh_layer_panel();
-                }
-            }
-
-            "LAYON" => {
-                let names = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .map(|l| l.name.clone())
-                    .collect::<Vec<_>>();
-                let undo = self.begin_layer_undo(i, "LAYON", &names);
-                for name in &names {
-                    if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                        dl.turn_on();
-                    }
-                }
-                self.tabs[i].scene.invalidate_layer_visibility(&names);
-                self.tabs[i].dirty = true;
-                self.commit_layer_undo(i, undo);
-                self.refresh_layer_panel();
-                self.command_line
-                    .push_info(crate::t!("All layers turned on.").as_ref());
-            }
-
-            "LAYTHW" => {
-                let names = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .map(|l| l.name.clone())
-                    .collect::<Vec<_>>();
-                let undo = self.begin_layer_undo(i, "LAYTHW", &names);
-                for name in &names {
-                    if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                        dl.thaw();
-                    }
-                }
-                self.tabs[i].scene.invalidate_layer_visibility(&names);
-                self.tabs[i].dirty = true;
-                self.commit_layer_undo(i, undo);
-                self.refresh_layer_panel();
-                self.command_line
-                    .push_info(crate::t!("All layers thawed.").as_ref());
-            }
-
-            "LAYULK" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("LAYULK");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layers: rustc_hash::FxHashSet<String> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(_, e)| e.common().layer.clone())
-                        .collect();
-                    let names: Vec<String> = layers.iter().cloned().collect();
-                    let undo = self.begin_layer_undo(i, "LAYULK", &names);
-                    for name in &layers {
-                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                            dl.unlock();
-                        }
-                    }
-                    // Layer unlocking restores the Model-view display colour
-                    // as well as editability, including block dependencies.
-                    self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                    self.tabs[i].dirty = true;
-                    self.commit_layer_undo(i, undo);
-                    self.refresh_layer_panel();
-                    self.refresh_properties();
-                    self.command_line
-                        .push_info(crate::t!("Layer(s) unlocked.").as_ref());
-                }
-            }
-
-            // LAYISO — isolate the layers used by the selected entities.
-            "LAYISO" => self.start_layiso(i),
-            "LAYERP" => self.layer_previous(i),
-
-            // LAYISO Settings is kept as a command-line subcommand so it is
-            // available both from the selection prompt and from scripts.
-            "LAYISO SETTINGS" => {
-                use crate::command::KeywordCommand;
-                let command = KeywordCommand::new(
-                    "LAYISO SETTINGS",
-                    "LAYISO  Settings [Off / Lock and Fade]:",
-                    vec![("Off", "OFF", None), ("Lock and Fade", "LOCKANDFADE", None)],
-                );
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "LAYISO SETTINGS OFF" => {
-                self.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::Off;
-                self.command_line
-                    .push_info(crate::t!("LAYISO Settings: Off.").as_ref());
-                self.start_layiso(i);
-            }
-
-            "LAYISO SETTINGS LOCKANDFADE" => {
-                self.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::LockAndFade;
-                self.command_line
-                    .push_info(crate::t!("LAYISO Settings: Lock and Fade.").as_ref());
-                self.start_layiso(i);
-            }
-
-            // ISOLATEOBJECTS — hide every object except the current selection
-            "ISOLATEOBJECTS" => {
-                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
-                    );
-                } else {
-                    let n = self.tabs[i].scene.session.selection_set.selected.len();
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.isolate_selected();
-                    self.push_object_visibility_history(
-                        i,
-                        "ISOLATEOBJECTS",
-                        before,
-                        selected_before,
-                    );
-                    self.command_line.push_info(
-                        crate::tf!("Isolated {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
-                    );
-                }
-            }
-
-            // HIDEOBJECTS — hide the current selection
-            "HIDEOBJECTS" => {
-                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
-                    );
-                } else {
-                    let n = self.tabs[i].scene.session.selection_set.selected.len();
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.hide_selected();
-                    self.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
-                    self.refresh_properties();
-                    self.command_line.push_info(
-                        crate::tf!("Hid {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
-                    );
-                }
-            }
-
-            // UNISOLATEOBJECTS — bring back everything hidden by Isolate / Hide,
-            // including objects the drawing was saved with as invisible (e.g.
-            // hidden by another CAD program's HIDEOBJECTS).
-            "UNISOLATEOBJECTS" => {
-                let session = self.tabs[i].scene.session.is_isolation_active();
-                if session {
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.end_isolation();
-                    self.push_object_visibility_history(
-                        i,
-                        "UNISOLATEOBJECTS",
-                        before,
-                        selected_before,
-                    );
-                }
-                let dirty_before = self.tabs[i].dirty;
-                let originals = self.tabs[i].scene.show_persisted_hidden_objects();
-                let shown = !originals.is_empty();
-                if shown {
-                    self.push_entity_group_history(
-                        i,
-                        "UNISOLATEOBJECTS",
-                        originals,
-                        Vec::new(),
-                        dirty_before,
-                    );
-                    self.tabs[i].dirty = true;
-                }
-                if session || shown {
-                    self.command_line
-                        .push_info(crate::t!("Isolation ended — all objects shown.").as_ref());
-                } else {
-                    self.command_line
-                        .push_info(crate::t!("No hidden objects.").as_ref());
-                }
-            }
-
-            // LAYUNISO — restore the last LAYISO state for this drawing.
-            "LAYUNISO" => {
-                let Some(state) = self.tabs[i].layiso_state.clone() else {
-                    self.command_line.push_info(
-                        crate::t!("LAYUNISO: no layers were isolated by LAYISO.").as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                let names: Vec<String> = state
-                    .layers
-                    .iter()
-                    .map(|layer| layer.name.clone())
-                    .collect();
-                let layiso_history_before = self.tabs[i].layiso_state.clone();
-                let history_len = self.tabs[i].history.undo_stack.len();
-                let undo = self.begin_layer_undo(i, "LAYUNISO", &names);
-                let mut changed = Vec::new();
-                for saved in &state.layers {
-                    let Some(current) = self.tabs[i].scene.session.document.layers.get_mut(&saved.name)
-                    else {
-                        continue;
-                    };
-                    // Restore only fields that still have the value LAYISO
-                    // wrote. This preserves independent edits made after
-                    // LAYISO where the current and saved values differ.
-                    if restore_layiso_layer(current, saved, state.mode) {
-                        changed.push(saved.name.clone());
-                    }
-                }
-                if !changed.is_empty() {
-                    self.tabs[i].scene.invalidate_layer_visibility(&changed);
-                    self.tabs[i].scene.invalidate_layer_dependencies(&changed);
-                    self.tabs[i].dirty = true;
-                }
-                self.tabs[i].layiso_state = None;
-                self.commit_layer_undo(i, undo);
-                self.record_layiso_history(i, history_len, layiso_history_before, None);
-                self.refresh_layer_panel();
-                self.command_line
-                    .push_info(crate::t!("LAYUNISO: all layers restored.").as_ref());
-            }
-
-            "QLAYER" => {
-                use crate::modules::draw::layers::quick_layer::{
-                    QuickLayerCommand, QuickLayerEntry,
-                };
-
-                let layers: Vec<QuickLayerEntry> = self.tabs[i]
-                    .layers
-                    .layers
-                    .iter()
-                    .filter(|layer| !layer.name.starts_with('*'))
-                    .map(|layer| {
-                        QuickLayerEntry::new(
-                            layer.name.clone(),
-                            layer.color,
-                            layer.visible,
-                            layer.frozen,
-                            layer.locked,
-                        )
-                    })
-                    .collect();
-
-                let selected: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, _)| handle)
-                    .collect();
-
-                let command = QuickLayerCommand::new_with_entries(layers, selected);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            cmd if cmd.starts_with("QLAYER_APPLY_HEX ") => {
-                use crate::modules::draw::layers::quick_layer::QuickLayerCommand;
-
-                let encoded = cmd.trim_start_matches("QLAYER_APPLY_HEX").trim();
-
-                let Some(requested) = QuickLayerCommand::decode_layer_name(encoded) else {
-                    self.command_line
-                        .push_error(crate::t!("QLAYER: invalid encoded layer name.").as_ref());
-                    return Some(Task::none());
-                };
-
-                let resolved = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .find(|name| name.eq_ignore_ascii_case(&requested))
-                    .map(|name| name.to_string());
-
-                let Some(layer) = resolved else {
-                    self.command_line
-                        .push_error(crate::tf!("QLAYER: no layer named \"{requested}\".").as_ref());
-                    return Some(Task::none());
-                };
-
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, _)| handle)
-                    .collect();
-
-                if handles.is_empty() {
-                    match self.set_current_layer_name(i, &layer) {
-                        Ok(()) => {
-                            self.command_line.push_info(
-                                crate::tf!("QLAYER: current layer set to \"{layer}\".").as_ref(),
-                            );
-                        }
-                        Err(error) => {
-                            self.command_line.push_error(&error);
-                        }
-                    }
-                } else {
-                    let count = handles.len();
-
-                    self.apply_property_op(i, "QLAYER", &handles, |app, handle| {
-                        if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
-                            crate::scene::view::dispatch::apply_common_prop(
-                                entity, "layer", &layer,
-                            );
-                        }
-                    });
-
-                    self.ribbon.active_layer = layer.clone();
-
-                    self.command_line.push_info(
-                        crate::tf!("QLAYER: moved {count} object(s) to layer \"{layer}\".")
-                            .as_ref(),
-                    );
-                }
-            }
-
-            // LAYCUR: the selected objects move to the current layer.
-            "LAYCUR" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("LAYCUR");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let layer = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_layer_name
-                        .clone();
-                    let editable: Vec<_> = handles
-                        .into_iter()
-                        .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                        .collect();
-                    self.push_undo_snapshot(i, "LAYCUR");
-                    for handle in &editable {
-                        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
-                            entity.common_mut().layer = layer.clone();
-                        }
-                    }
-                    // The new layer's ByLayer colour, linetype and lineweight
-                    // show at once.
-                    self.invalidate_property_targets(i, &editable);
-                    self.tabs[i].dirty = true;
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_info(
-                        crate::tf!("{} object(s) changed to layer \"{layer}\".", editable.len())
-                            .as_ref(),
-                    );
-                }
-            }
-
-            "LAYMATCH" | "LAYMCH" | "COPYTOLAYER" => {
-                use crate::modules::draw::layers::match_layer::LayMatchCommand;
-                let dest: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                // The preselection is consumed so it cannot become the
-                // source object picked next.
-                self.tabs[i].scene.session.deselect_all();
-                let cmd = if cmd == "COPYTOLAYER" {
-                    LayMatchCommand::copy_to_layer(dest)
-                } else {
-                    LayMatchCommand::new(dest)
-                };
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "MATCHPROP" => {
-                use crate::modules::draw::properties::match_prop::MatchPropCommand;
-                // One preselected object is the source. Multiple objects are
-                // ambiguous, so keep the explicit source-pick prompt for them.
-                let src = match self.tabs[i].scene.selected_entities().as_slice() {
-                    [(handle, _)] => *handle,
-                    _ => document::Handle::NULL,
-                };
-                // Consume the preselection so it cannot become a destination.
-                self.tabs[i].scene.session.deselect_all();
-                let last = self.tabs[i].last_matchprop_src;
-                let last = match self.tabs[i].scene.session.document.get_entity(last) {
-                    Some(_) => last,
-                    None => document::Handle::NULL,
-                };
-                let cmd = MatchPropCommand::new(src).with_last(last);
-                if !src.is_null() {
-                    self.command_line.push_output(
-                        &crate::entities::match_props::active_settings_line(
-                            crate::entities::match_props::match_mode(),
-                        ),
-                    );
-                    self.command_line.set_step_options(cmd.options());
-                }
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-                self.refresh_active_cmd_preview(i);
-            }
-
-            // Named group editing: rename a group, or add/remove members
-            // without dissolving it. `GROUP` on its own still creates one.
-            cmd if cmd.starts_with("GROUP ") => {
-                let rest = cmd.strip_prefix("GROUP").unwrap_or("").trim();
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                let sub = parts
-                    .first()
-                    .map(|p| p.to_ascii_uppercase())
-                    .unwrap_or_default();
-                match sub.as_str() {
-                    "LIST" | "?" => {
-                        let mut rows: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.groups()
-                            .map(|group| {
-                                format!("{} ({} object(s))", group.name, group.entities.len())
-                            })
-                            .collect();
-                        rows.sort();
-                        if rows.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("GROUP: no groups in this drawing.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("Groups:\n  {}", rows.join("\n  ")).as_ref(),
-                            );
-                        }
-                    }
-                    "RENAME" | "NAME" => {
-                        let old = parts.get(1).copied().unwrap_or("");
-                        let new = parts.get(2).copied().unwrap_or("");
-                        if old.is_empty() || new.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("Usage: GROUP RENAME <old name> <new name>").as_ref(),
-                            );
-                        } else if !self.tabs[i]
-                            .scene
-                            .session.groups()
-                            .any(|group| group.name.eq_ignore_ascii_case(old))
-                        {
-                            self.command_line
-                                .push_error(crate::tf!("GROUP: no group named '{old}'.").as_ref());
-                        } else if self.tabs[i]
-                            .scene
-                            .session.groups()
-                            .any(|group| group.name.eq_ignore_ascii_case(new))
-                        {
-                            self.command_line.push_error(
-                                crate::tf!("GROUP: a group named '{new}' already exists.").as_ref(),
-                            );
-                        } else {
-                            let undo = self.begin_group_undo(i, "GROUP RENAME");
-                            let renamed = self.tabs[i].scene.session.rename_group_named(old, new);
-                            self.tabs[i].dirty = true;
-                            self.commit_group_undo(i, undo);
-                            if renamed {
-                                self.command_line.push_output(
-                                    crate::tf!("GROUP: renamed '{old}' to '{new}'.").as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "ADD" | "REMOVE" => {
-                        let adding = sub == "ADD";
-                        let name = parts.get(1).copied().unwrap_or("");
-                        if name.is_empty() {
-                            self.command_line.push_error(
-                                crate::tf!(
-                                    "Usage: GROUP {} <group name> [handle ...]",
-                                    if adding { "ADD" } else { "REMOVE" }
-                                )
-                                .as_ref(),
-                            );
-                        } else if !self.tabs[i]
-                            .scene
-                            .session.groups()
-                            .any(|group| group.name.eq_ignore_ascii_case(name))
-                        {
-                            self.command_line
-                                .push_error(crate::tf!("GROUP: no group named '{name}'.").as_ref());
-                        } else {
-                            let mut handles: Vec<document::Handle> = parts
-                                .get(2..)
-                                .unwrap_or(&[])
-                                .iter()
-                                .filter_map(|token| {
-                                    u64::from_str_radix(token.trim_start_matches(['_', '.']), 16)
-                                        .ok()
-                                        .map(document::Handle::new)
-                                })
-                                .collect();
-                            if handles.is_empty() {
-                                handles = self.tabs[i]
-                                    .scene
-                                    .selected_entities()
-                                    .into_iter()
-                                    .map(|(handle, _)| handle)
-                                    .collect();
-                            }
-                            let members = self.tabs[i]
-                                .scene
-                                .session.groups()
-                                .find(|group| group.name.eq_ignore_ascii_case(name))
-                                .map(|group| group.entities.clone())
-                                .unwrap_or_default();
-                            handles.retain(|handle| {
-                                adding != members.contains(handle)
-                                    && self.tabs[i].scene.session.document.get_entity(*handle).is_some()
-                            });
-                            if handles.is_empty() {
-                                self.command_line.push_info(
-                                    crate::tf!(
-                                        "GROUP: nothing to {}.",
-                                        if adding { "add" } else { "remove" }
-                                    )
-                                    .as_ref(),
-                                );
-                            } else {
-                                let undo = self.begin_group_undo(
-                                    i,
-                                    if adding { "GROUP ADD" } else { "GROUP REMOVE" },
-                                );
-                                let mut changed = 0usize;
-                                for handle in handles {
-                                    let ok = if adding {
-                                        self.tabs[i].scene.add_entity_to_group_named(name, handle)
-                                    } else {
-                                        self.tabs[i]
-                                            .scene
-                                            .remove_entity_from_group_named(name, handle)
-                                    };
-                                    if ok {
-                                        changed += 1;
-                                    }
-                                }
-                                self.tabs[i].dirty = true;
-                                self.commit_group_undo(i, undo);
-                                self.command_line.push_output(
-                                    crate::tf!(
-                                        "GROUP: {} {} object(s) {} '{name}'.",
-                                        if adding { "added" } else { "removed" },
-                                        changed,
-                                        if adding { "to" } else { "from" }
-                                    )
-                                    .as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!(
-                                "Usage: GROUP [LIST | RENAME <old> <new> | ADD <name> [handle ...] | REMOVE <name> [handle ...]]"
-                            )
-                            .as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // The Groups panel's Group Selection button.
-            "TOGGLEGROUPS" => return Some(self.run_action("TOGGLEGROUPS")),
-
-            "GROUP" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("GROUP");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let auto_name =
-                        super::super::helpers::next_group_auto_name(&self.tabs[i].scene);
-                    use crate::modules::draw::groups::group::GroupCommand;
-                    let cmd = GroupCommand::new(handles, auto_name);
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-            }
-
-            "GROUPEDIT" => {
-                use crate::modules::draw::groups::groupedit::GroupEditCommand;
-                let groups = self.tabs[i]
-                    .scene
-                    .session.groups()
-                    .map(|group| (group.name.clone(), group.entities.clone()))
-                    .collect();
-                let selected: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                let cmd = GroupEditCommand::for_selection(groups, &selected);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "UNGROUP" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::groups::ungroup::UngroupCommand;
-                    let cmd = UngroupCommand::new();
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let undo = self.begin_group_undo(i, "UNGROUP");
-                    let count = self.tabs[i].scene.delete_groups_containing(&handles);
-                    self.tabs[i].dirty = true;
-                    self.commit_group_undo(i, undo);
-                    // The picked members keep their selection, but the group
-                    // box and centre grip they showed belong to no group now.
-                    self.refresh_selected_grips();
-                    if count > 0 {
-                        self.command_line
-                            .push_info(crate::tf!("{} group(s) dissolved.", count).as_ref());
-                    } else {
-                        self.command_line
-                            .push_info(crate::t!("No groups found for selected objects.").as_ref());
                     }
                 }
             }
@@ -2123,6 +1093,49 @@ impl OpenCADStudio {
         }
     }
 
+    fn set_selected_layer_lock(&mut self, i: usize, locked: bool) {
+        let label = if locked { "LAYLCK" } else { "LAYULK" };
+        let scene = &self.tabs[i].scene;
+        let selected = scene.selected_entities();
+        if selected.is_empty() {
+            let command = crate::modules::draw::select::SelectObjectsCommand::new(label);
+            self.command_line.push_info(&command.prompt());
+            self.tabs[i].active_cmd = Some(Box::new(command));
+            return;
+        }
+        let names: rustc_hash::FxHashSet<_> = selected.into_iter()
+            .filter_map(|(_, entity)| {
+                scene.session.document.layers.get(&entity.common().layer)
+                    .filter(|layer| layer.is_locked() != locked)
+                    .map(|layer| layer.name.clone())
+            })
+            .collect();
+        let names: Vec<_> = names.into_iter().collect();
+        if !names.is_empty() {
+            let undo = self.begin_layer_undo(i, label, &names);
+            for name in &names {
+                if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
+                    if locked {
+                        layer.lock();
+                    } else {
+                        layer.unlock();
+                    }
+                }
+            }
+            self.tabs[i].scene.invalidate_layer_locking(&names);
+            self.tabs[i].dirty = true;
+            self.commit_layer_undo(i, undo);
+            self.refresh_layer_flags(&names);
+            self.queue_properties_refresh(i);
+        }
+        let message = if locked {
+            crate::t!("Layer(s) locked.")
+        } else {
+            crate::t!("Layer(s) unlocked.")
+        };
+        self.command_line.push_info(message.as_ref());
+    }
+
     fn start_layiso(&mut self, i: usize) {
         let selected_layers: rustc_hash::FxHashSet<String> = self.tabs[i]
             .scene
@@ -2152,29 +1165,19 @@ impl OpenCADStudio {
         let mode = self.tabs[i].layiso_mode;
         let layiso_history_before = self.tabs[i].layiso_state.clone();
         let current_layer = self.tabs[i].active_layer.clone();
-        let before: Vec<(String, document::tables::Layer)> = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .map(|layer| (layer.name.clone(), layer.clone()))
-            .collect();
-
-        let names: Vec<String> = before
-            .iter()
-            .filter(|(name, layer)| {
-                !selected_layers.contains(name)
-                    // AutoCAD does not hide the current layer, and layer 0
-                    // is treated as a special protected layer by layer tools.
-                    && name != &current_layer
-                    && name != "0"
+        let before: Vec<_> = self.tabs[i].scene.session.document.layers.iter()
+            .filter(|layer| {
+                !selected_layers.contains(&layer.name)
+                    && layer.name != current_layer
+                    && layer.name != "0"
                     && match mode {
                         crate::app::tab_document::LayisoMode::Off => !layer.is_off(),
                         crate::app::tab_document::LayisoMode::LockAndFade => !layer.is_locked(),
                     }
             })
-            .map(|(name, _)| name.clone())
+            .cloned()
             .collect();
+        let names: Vec<_> = before.iter().map(|layer| layer.name.clone()).collect();
 
         let undo = self.begin_layer_undo(i, "LAYISO", &names);
         for name in &names {
@@ -2188,25 +1191,13 @@ impl OpenCADStudio {
             }
         }
 
-        let after_by_name: std::collections::HashMap<_, _> = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .map(|layer| (layer.name.clone(), layer.clone()))
-            .collect();
-        let snapshots = before
-            .into_iter()
-            .filter_map(|(name, before)| {
-                after_by_name.get(&name).cloned().map(|after| {
-                    crate::app::tab_document::LayisoLayerSnapshot {
-                        name,
-                        before,
-                        after,
-                    }
-                })
+        let layers = &self.tabs[i].scene.session.document.layers;
+        let snapshots = before.into_iter().filter_map(|before| {
+            let name = before.name.clone();
+            layers.get(&name).cloned().map(|after| crate::app::tab_document::LayisoLayerSnapshot {
+                name, before, after,
             })
-            .collect();
+        }).collect();
         let layiso_history_after = Some(crate::app::tab_document::LayisoState {
             mode,
             layers: snapshots,
@@ -2214,14 +1205,21 @@ impl OpenCADStudio {
         self.tabs[i].layiso_state = layiso_history_after.clone();
 
         if !names.is_empty() {
-            self.tabs[i].scene.invalidate_layer_visibility(&names);
-            self.tabs[i].scene.invalidate_layer_dependencies(&names);
+            let scene = &mut self.tabs[i].scene;
+            match mode {
+                crate::app::tab_document::LayisoMode::Off => {
+                    scene.invalidate_layer_visibility(&names);
+                }
+                crate::app::tab_document::LayisoMode::LockAndFade => {
+                    scene.invalidate_layer_locking(&names);
+                }
+            }
             self.tabs[i].dirty = true;
         }
         let history_len = self.tabs[i].history.undo_stack.len();
         self.commit_layer_undo(i, undo);
         self.record_layiso_history(i, history_len, layiso_history_before, layiso_history_after);
-        self.refresh_layer_panel();
+        self.refresh_layer_flags(&names);
         self.command_line
             .push_info(crate::tf!("LAYISO: isolated {} layer(s).", selected_layers.len()).as_ref());
     }
@@ -2802,4 +1800,1249 @@ impl crate::command::CadCommand for DrawingUnitsScaleCommand {
 inventory::submit!(crate::command::CommandStart {
     names: &["LAYDEL"],
     start: || Box::new(crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")),
+});
+
+/// The follow-up to the pallet's *Select Objects* button: the pick
+/// relaunches this name once the objects are in hand.
+fn start_laywalk_select(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.walk_picked_objects();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYWALK_SELECT"],
+    start: start_laywalk_select,
+});
+
+/// ISOLATEOBJECTS — hide every object except the current selection
+fn start_isolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        app.command_line.push_error(
+            crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
+        );
+    } else {
+        let n = app.tabs[i].scene.session.selection_set.selected.len();
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.isolate_selected();
+        app.push_object_visibility_history(
+            i,
+            "ISOLATEOBJECTS",
+            before,
+            selected_before,
+        );
+        app.command_line.push_info(
+            crate::tf!("Isolated {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISOLATEOBJECTS"],
+    start: start_isolateobjects,
+});
+
+/// HIDEOBJECTS — hide the current selection
+fn start_hideobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        app.command_line.push_error(
+            crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
+        );
+    } else {
+        let n = app.tabs[i].scene.session.selection_set.selected.len();
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.hide_selected();
+        app.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
+        app.refresh_properties();
+        app.command_line.push_info(
+            crate::tf!("Hid {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["HIDEOBJECTS"],
+    start: start_hideobjects,
+});
+
+/// UNISOLATEOBJECTS — bring back everything hidden by Isolate / Hide,
+/// including objects the drawing was saved with as invisible (e.g.
+/// hidden by another CAD program's HIDEOBJECTS).
+fn start_unisolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let session = app.tabs[i].scene.session.is_isolation_active();
+    if session {
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.end_isolation();
+        app.push_object_visibility_history(
+            i,
+            "UNISOLATEOBJECTS",
+            before,
+            selected_before,
+        );
+    }
+    let dirty_before = app.tabs[i].dirty;
+    let originals = app.tabs[i].scene.show_persisted_hidden_objects();
+    let shown = !originals.is_empty();
+    if shown {
+        app.push_entity_group_history(
+            i,
+            "UNISOLATEOBJECTS",
+            originals,
+            Vec::new(),
+            dirty_before,
+        );
+        app.tabs[i].dirty = true;
+    }
+    if session || shown {
+        app.command_line
+            .push_info(crate::t!("Isolation ended — all objects shown.").as_ref());
+    } else {
+        app.command_line
+            .push_info(crate::t!("No hidden objects.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNISOLATEOBJECTS"],
+    start: start_unisolateobjects,
+});
+
+/// Named group editing: rename a group, or add/remove members
+/// without dissolving it. `GROUP` on its own still creates one.
+fn start_group_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.strip_prefix("GROUP").unwrap_or("").trim();
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    let sub = parts
+        .first()
+        .map(|p| p.to_ascii_uppercase())
+        .unwrap_or_default();
+    match sub.as_str() {
+        "LIST" | "?" => {
+            let mut rows: Vec<String> = app.tabs[i]
+                .scene
+                .session.groups()
+                .map(|group| {
+                    format!("{} ({} object(s))", group.name, group.entities.len())
+                })
+                .collect();
+            rows.sort();
+            if rows.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("GROUP: no groups in this drawing.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("Groups:\n  {}", rows.join("\n  ")).as_ref(),
+                );
+            }
+        }
+        "RENAME" | "NAME" => {
+            let old = parts.get(1).copied().unwrap_or("");
+            let new = parts.get(2).copied().unwrap_or("");
+            if old.is_empty() || new.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("Usage: GROUP RENAME <old name> <new name>").as_ref(),
+                );
+            } else if !app.tabs[i]
+                .scene
+                .session.groups()
+                .any(|group| group.name.eq_ignore_ascii_case(old))
+            {
+                app.command_line
+                    .push_error(crate::tf!("GROUP: no group named '{old}'.").as_ref());
+            } else if app.tabs[i]
+                .scene
+                .session.groups()
+                .any(|group| group.name.eq_ignore_ascii_case(new))
+            {
+                app.command_line.push_error(
+                    crate::tf!("GROUP: a group named '{new}' already exists.").as_ref(),
+                );
+            } else {
+                let undo = app.begin_group_undo(i, "GROUP RENAME");
+                let renamed = app.tabs[i].scene.session.rename_group_named(old, new);
+                app.tabs[i].dirty = true;
+                app.commit_group_undo(i, undo);
+                if renamed {
+                    app.command_line.push_output(
+                        crate::tf!("GROUP: renamed '{old}' to '{new}'.").as_ref(),
+                    );
+                }
+            }
+        }
+        "ADD" | "REMOVE" => {
+            let adding = sub == "ADD";
+            let name = parts.get(1).copied().unwrap_or("");
+            if name.is_empty() {
+                app.command_line.push_error(
+                    crate::tf!(
+                        "Usage: GROUP {} <group name> [handle ...]",
+                        if adding { "ADD" } else { "REMOVE" }
+                    )
+                    .as_ref(),
+                );
+            } else if !app.tabs[i]
+                .scene
+                .session.groups()
+                .any(|group| group.name.eq_ignore_ascii_case(name))
+            {
+                app.command_line
+                    .push_error(crate::tf!("GROUP: no group named '{name}'.").as_ref());
+            } else {
+                let mut handles: Vec<document::Handle> = parts
+                    .get(2..)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|token| {
+                        u64::from_str_radix(token.trim_start_matches(['_', '.']), 16)
+                            .ok()
+                            .map(document::Handle::new)
+                    })
+                    .collect();
+                if handles.is_empty() {
+                    handles = app.tabs[i]
+                        .scene
+                        .selected_entities()
+                        .into_iter()
+                        .map(|(handle, _)| handle)
+                        .collect();
+                }
+                let members = app.tabs[i]
+                    .scene
+                    .session.groups()
+                    .find(|group| group.name.eq_ignore_ascii_case(name))
+                    .map(|group| group.entities.clone())
+                    .unwrap_or_default();
+                handles.retain(|handle| {
+                    adding != members.contains(handle)
+                        && app.tabs[i].scene.session.document.get_entity(*handle).is_some()
+                });
+                if handles.is_empty() {
+                    app.command_line.push_info(
+                        crate::tf!(
+                            "GROUP: nothing to {}.",
+                            if adding { "add" } else { "remove" }
+                        )
+                        .as_ref(),
+                    );
+                } else {
+                    let undo = app.begin_group_undo(
+                        i,
+                        if adding { "GROUP ADD" } else { "GROUP REMOVE" },
+                    );
+                    let mut changed = 0usize;
+                    for handle in handles {
+                        let ok = if adding {
+                            app.tabs[i].scene.add_entity_to_group_named(name, handle)
+                        } else {
+                            app.tabs[i]
+                                .scene
+                                .remove_entity_from_group_named(name, handle)
+                        };
+                        if ok {
+                            changed += 1;
+                        }
+                    }
+                    app.tabs[i].dirty = true;
+                    app.commit_group_undo(i, undo);
+                    app.command_line.push_output(
+                        crate::tf!(
+                            "GROUP: {} {} object(s) {} '{name}'.",
+                            if adding { "added" } else { "removed" },
+                            changed,
+                            if adding { "to" } else { "from" }
+                        )
+                        .as_ref(),
+                    );
+                }
+            }
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!(
+                    "Usage: GROUP [LIST | RENAME <old> <new> | ADD <name> [handle ...] | REMOVE <name> [handle ...]]"
+                )
+                .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "GROUP ",
+    start: start_group_args,
+});
+
+fn start_graphicattributelayer_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd.trim_start_matches("GRAPHICATTRIBUTELAYER").trim();
+    Some(app.create_graphic_attributes_layer(name))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "GRAPHICATTRIBUTELAYER ",
+    start: start_graphicattributelayer_args,
+});
+
+/// `DWGUNITS <unit>` asks whether to scale the objects;
+/// `DWGUNITS <unit> Yes|No` answers it.
+fn start_dwgunits_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let args: Vec<&str> = cmd["DWGUNITS".len()..].split_whitespace().collect();
+    match args.as_slice() {
+        [unit] => app.ask_drawing_units_scale(unit),
+        [unit, answer] => {
+            let scale = !answer.to_ascii_uppercase().starts_with('N');
+            return Some(app.convert_drawing_units(unit, scale));
+        }
+        _ => app.command_line.push_error(
+            crate::t!("DWGUNITS: usage DWGUNITS <unit> [Yes|No].").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DWGUNITS ",
+    start: start_dwgunits_args,
+});
+
+fn start_laytrans_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = std::path::PathBuf::from(cmd.trim_start_matches("LAYTRANS").trim());
+    Some(app.layer_translate_same(&path))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYTRANS ",
+    start: start_laytrans_args,
+});
+
+fn start_laydel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd.trim_start_matches("LAYDEL").trim();
+    if name.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: LAYDEL <layer name>").as_ref());
+        return Some(Task::none());
+    }
+    let resolved = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .find(|k| k.eq_ignore_ascii_case(name))
+        .map(|s| s.to_string());
+    let Some(layer) = resolved else {
+        app.command_line
+            .push_error(crate::tf!("LAYDEL: no layer named \"{name}\".").as_ref());
+        return Some(Task::none());
+    };
+    if layer == "0" {
+        app.command_line
+            .push_error(crate::t!("LAYDEL: layer \"0\" cannot be deleted.").as_ref());
+        return Some(Task::none());
+    }
+    if layer.eq_ignore_ascii_case(&app.tabs[i].active_layer) {
+        app.command_line.push_error(
+            crate::t!("LAYDEL: cannot delete the current layer. Make another layer current first.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .session.document
+        .entities()
+        .filter(|e| e.common().layer == layer)
+        .map(|e| e.common().handle)
+        .collect();
+    app.push_undo_snapshot(i, "LAYDEL");
+    let n = handles.len();
+    if !handles.is_empty() {
+        app.tabs[i].scene.erase_entities(&handles);
+    }
+    app.tabs[i].scene.session.document.layers.remove(&layer);
+    app.tabs[i].dirty = true;
+    app.refresh_layer_panel();
+    app.command_line.push_output(
+        crate::tf!("LAYDEL: deleted layer \"{layer}\" and {n} object(s).").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYDEL ",
+    start: start_laydel_args,
+});
+
+fn start_laymrg_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("LAYMRG").trim();
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 2 {
+        app.command_line.push_info(
+            crate::t!("Usage: LAYMRG <source layer> <target layer>").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let keys: Vec<String> = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .map(|s| s.to_string())
+        .collect();
+    let src = keys
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(parts[0]))
+        .cloned();
+    let dst = keys
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(parts[1]))
+        .cloned();
+    let (Some(src), Some(dst)) = (src, dst) else {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: source and target layers must both exist.").as_ref(),
+        );
+        return Some(Task::none());
+    };
+    if src == dst {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: source and target are the same layer.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    if src == "0" {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: layer \"0\" cannot be merged away.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    if src.eq_ignore_ascii_case(&app.tabs[i].active_layer) {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: cannot merge the current layer. Make another layer current first.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.merge_layers(i, vec![src], dst);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYMRG ",
+    start: start_laymrg_args,
+});
+
+fn start_qlayer_apply_hex_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::layers::quick_layer::QuickLayerCommand;
+
+    let encoded = cmd.trim_start_matches("QLAYER_APPLY_HEX").trim();
+
+    let Some(requested) = QuickLayerCommand::decode_layer_name(encoded) else {
+        app.command_line
+            .push_error(crate::t!("QLAYER: invalid encoded layer name.").as_ref());
+        return Some(Task::none());
+    };
+
+    let resolved = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .find(|name| name.eq_ignore_ascii_case(&requested))
+        .map(|name| name.to_string());
+
+    let Some(layer) = resolved else {
+        app.command_line
+            .push_error(crate::tf!("QLAYER: no layer named \"{requested}\".").as_ref());
+        return Some(Task::none());
+    };
+
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+
+    if handles.is_empty() {
+        match app.set_current_layer_name(i, &layer) {
+            Ok(()) => {
+                app.command_line.push_info(
+                    crate::tf!("QLAYER: current layer set to \"{layer}\".").as_ref(),
+                );
+            }
+            Err(error) => {
+                app.command_line.push_error(&error);
+            }
+        }
+    } else {
+        let count = handles.len();
+
+        app.apply_property_op(i, "QLAYER", &handles, |app_name, handle| {
+            if let Some(entity) = app_name.tabs[i].scene.session.document.get_entity_mut(handle) {
+                crate::scene::view::dispatch::apply_common_prop(
+                    entity, "layer", &layer,
+                );
+            }
+        });
+
+        app.ribbon.active_layer = layer.clone();
+
+        app.command_line.push_info(
+            crate::tf!("QLAYER: moved {count} object(s) to layer \"{layer}\".")
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QLAYER_APPLY_HEX ",
+    start: start_qlayer_apply_hex_args,
+});
+
+/// ── Layer object commands ──────────────────────────────────────
+fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let selected = app.tabs[i].scene.selected_entities();
+    if selected.is_empty() {
+        let cmd = crate::modules::draw::layers::layoff::LayerOffCommand::default();
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+        return Some(app.command_interaction_index_task());
+    } else {
+        let table = &app.tabs[i].scene.session.document.layers;
+        let layers: rustc_hash::FxHashSet<String> = selected
+            .into_iter()
+            .filter_map(|(_, entity)| table.get(&entity.common().layer))
+            .filter(|layer| !layer.flags.off)
+            .map(|layer| layer.name.clone())
+            .collect();
+        let current = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_layer_name
+            .clone();
+        if layers.iter().any(|name| name.eq_ignore_ascii_case(&current)) {
+            app.command_line.push_error(
+                crate::tf!(
+                    "Cannot turn off layer \"{}\". It is the CURRENT layer.",
+                    current
+                )
+                .as_ref(),
+            );
+        }
+        let names: Vec<String> = layers
+            .into_iter()
+            .filter(|name| !name.eq_ignore_ascii_case(&current))
+            .collect();
+        if names.is_empty() {
+            return Some(Task::none());
+        }
+        let undo = app.begin_layer_undo(i, "LAYOFF", &names);
+        for name in &names {
+            if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                dl.turn_off();
+            }
+        }
+        app.tabs[i].scene.invalidate_layer_visibility(&names);
+        app.tabs[i].dirty = true;
+        app.commit_layer_undo(i, undo);
+        app.refresh_layer_flags(&names);
+        app.command_line
+            .push_info(crate::t!("Layer(s) turned off.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYOFF"],
+    start: start_layoff,
+});
+
+fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("LAYFRZ");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let layers: rustc_hash::FxHashSet<String> = app.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(_, e)| e.common().layer.clone())
+            .collect();
+        // Inside a layout viewport the pick freezes the layer in
+        // that viewport only, the way VPLAYER Freeze does. (#3401)
+        let scene = &app.tabs[i].scene;
+        if scene.session.current_layout != "Model" {
+            if let Some(vp) = scene.session.active_viewport {
+                app.handle_vp_layer_update(vp, layers.into_iter().collect(), vec![]);
+                app.tabs[i].scene.session.deselect_all();
+                return Some(Task::none());
+            }
+        }
+        let current = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_layer_name
+            .clone();
+        if layers.contains(&current) {
+            app.command_line.push_error(
+                crate::tf!(
+                    "Cannot freeze layer \"{}\". It is the CURRENT layer.",
+                    current
+                )
+                .as_ref(),
+            );
+        }
+        let names: Vec<String> = layers
+            .iter()
+            .filter(|name| name.as_str() != "0" && name.as_str() != current)
+            .filter(|name| {
+                app.tabs[i].scene.session.document.layers.get(name)
+                    .is_some_and(|record| !record.flags.frozen)
+            })
+            .cloned()
+            .collect();
+        if names.is_empty() {
+            return Some(Task::none());
+        }
+        let undo = app.begin_layer_undo(i, "LAYFRZ", &names);
+        for name in &names {
+            if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                dl.freeze();
+            }
+        }
+        app.tabs[i].scene.invalidate_layer_visibility(&names);
+        app.tabs[i].dirty = true;
+        app.commit_layer_undo(i, undo);
+        app.refresh_layer_panel();
+        app.command_line
+            .push_info(crate::t!("Layer(s) frozen.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYFRZ"],
+    start: start_layfrz,
+});
+
+/// DWGUNITS — change what one drawing unit measures, and convert the
+/// model to match. The units pill only relabels, which is all the
+/// label is for; this is the one place geometry moves. (#668)
+fn start_dwgunits(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    use crate::modules::draw::units;
+    // Buttons read as full names; the token behind each is the
+    // abbreviation, since that is what gets typed. Unitless is left
+    // off — there is nothing to convert to.
+    let choices: Vec<(&str, &str, Option<&str>)> = units::all()
+        .filter(|&(code, _)| code != 0)
+        .map(|(code, label)| (label, units::short(code), None))
+        .collect();
+    let current = crate::t!(units::label(
+        app.tabs[i].scene.session.document.header.insertion_units
+    ));
+    app.command_line
+        .push_info(crate::tf!("DWGUNITS  current unit: {current}").as_ref());
+    let c = KeywordCommand::new("DWGUNITS", "DWGUNITS  Convert drawing to:", choices);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DWGUNITS"],
+    start: start_dwgunits,
+});
+
+/// Interactive LAYMRG gathers source layers and confirms a target.
+/// LAYMRG <source> <target> keeps the immediate form for scripts.
+fn start_laymrg(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let selected = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    let (c, message) = crate::modules::draw::layers::laymrg::LayMrgCommand::new(
+        &app.tabs[i].scene,
+        &app.tabs[i].active_layer,
+        selected,
+    );
+    if let Some(message) = message {
+        app.command_line.push_info(&message);
+    }
+    app.command_line.push_info(&c.prompt());
+    app.command_line.set_step_options(c.options());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYMRG"],
+    start: start_laymrg,
+});
+
+fn start_laylck(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.set_selected_layer_lock(i, true);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYLCK"],
+    start: start_laylck,
+});
+
+fn start_laymcur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let entities = app.tabs[i].scene.selected_entities();
+    if entities.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        // LAYMCUR acts on one object's layer; apply on the first pick.
+        let cmd = SelectObjectsCommand::instant("LAYMCUR");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let layer = entities[0].1.common().layer.clone();
+        // Keep the document header (CLAYER) in sync, not just the
+        // per-tab default, so a later no-selection ribbon refresh
+        // (e.g. after Esc) doesn't snap back to the stale header
+        // layer. See #93.
+        let handle = app.tabs[i]
+            .scene
+            .session.document
+            .layers
+            .get(&layer)
+            .map(|l| l.handle)
+            .unwrap_or(document::types::Handle::NULL);
+        app.tabs[i].scene.session.document.header.current_layer_name = layer.clone();
+        app.tabs[i].scene.session.document.header.current_layer_handle = handle;
+        app.tabs[i].active_layer = layer.clone();
+        app.ribbon.active_layer = layer.clone();
+        app.tabs[i].layers.current_layer = layer.clone();
+        app.tabs[i].dirty = true;
+        app.command_line
+            .push_info(crate::tf!("Current layer set to \"{layer}\".").as_ref());
+        app.refresh_layer_panel();
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYMCUR"],
+    start: start_laymcur,
+});
+
+fn start_layon(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let names = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .iter()
+        .filter(|layer| layer.flags.off)
+        .map(|layer| layer.name.clone())
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        app.command_line
+            .push_info(crate::t!("All layers turned on.").as_ref());
+        return Some(Task::none());
+    }
+    let undo = app.begin_layer_undo(i, "LAYON", &names);
+    let mut shown = Vec::new();
+    for name in &names {
+        if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+            dl.turn_on();
+            if !dl.flags.frozen {
+                shown.push(name.clone());
+            }
+        }
+    }
+    if !shown.is_empty() {
+        app.tabs[i].scene.invalidate_layer_visibility(&shown);
+    }
+    app.tabs[i].dirty = true;
+    app.commit_layer_undo(i, undo);
+    app.refresh_layer_flags(&names);
+    app.command_line
+        .push_info(crate::t!("All layers turned on.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYON"],
+    start: start_layon,
+});
+
+fn start_laythw(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let names = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .iter()
+        .filter(|layer| layer.flags.frozen)
+        .map(|layer| layer.name.clone())
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        app.command_line
+            .push_info(crate::t!("All layers thawed.").as_ref());
+        return Some(Task::none());
+    }
+    let undo = app.begin_layer_undo(i, "LAYTHW", &names);
+    for name in &names {
+        if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+            dl.thaw();
+        }
+    }
+    app.tabs[i].scene.invalidate_layer_visibility(&names);
+    app.tabs[i].dirty = true;
+    app.commit_layer_undo(i, undo);
+    app.refresh_layer_panel();
+    app.command_line
+        .push_info(crate::t!("All layers thawed.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYTHW"],
+    start: start_laythw,
+});
+
+fn start_layulk(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.set_selected_layer_lock(i, false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYULK"],
+    start: start_layulk,
+});
+
+/// LAYISO Settings is kept as a command-line subcommand so it is
+/// available both from the selection prompt and from scripts.
+fn start_layiso_settings(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let command = KeywordCommand::new(
+        "LAYISO SETTINGS",
+        "LAYISO  Settings [Off / Lock and Fade]:",
+        vec![("Off", "OFF", None), ("Lock and Fade", "LOCKANDFADE", None)],
+    );
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYISO SETTINGS"],
+    start: start_layiso_settings,
+});
+
+fn start_layiso_settings_off(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::Off;
+    app.command_line
+        .push_info(crate::t!("LAYISO Settings: Off.").as_ref());
+    app.start_layiso(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYISO SETTINGS OFF"],
+    start: start_layiso_settings_off,
+});
+
+fn start_layiso_settings_lockandfade(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::LockAndFade;
+    app.command_line
+        .push_info(crate::t!("LAYISO Settings: Lock and Fade.").as_ref());
+    app.start_layiso(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYISO SETTINGS LOCKANDFADE"],
+    start: start_layiso_settings_lockandfade,
+});
+
+/// LAYUNISO — restore the last LAYISO state for this drawing.
+fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let Some(state) = app.tabs[i].layiso_state.clone() else {
+        app.command_line.push_info(
+            crate::t!("LAYUNISO: no layers were isolated by LAYISO.").as_ref(),
+        );
+        return Some(Task::none());
+    };
+    let names: Vec<String> = state
+        .layers
+        .iter()
+        .map(|layer| layer.name.clone())
+        .collect();
+    let layiso_history_before = app.tabs[i].layiso_state.clone();
+    let history_len = app.tabs[i].history.undo_stack.len();
+    let undo = app.begin_layer_undo(i, "LAYUNISO", &names);
+    let mut changed = Vec::new();
+    for saved in &state.layers {
+        let Some(current) = app.tabs[i].scene.session.document.layers.get_mut(&saved.name)
+        else {
+            continue;
+        };
+        // Restore only fields that still have the value LAYISO
+        // wrote. This preserves independent edits made after
+        // LAYISO where the current and saved values differ.
+        let previous = (current.flags.off, current.flags.locked);
+        restore_layiso_layer(current, saved, state.mode);
+        if previous != (current.flags.off, current.flags.locked) {
+            changed.push(saved.name.clone());
+        }
+    }
+    if !changed.is_empty() {
+        let scene = &mut app.tabs[i].scene;
+        match state.mode {
+            crate::app::tab_document::LayisoMode::Off => {
+                scene.invalidate_layer_visibility(&changed);
+            }
+            crate::app::tab_document::LayisoMode::LockAndFade => {
+                scene.invalidate_layer_locking(&changed);
+            }
+        }
+        app.tabs[i].dirty = true;
+    }
+    app.tabs[i].layiso_state = None;
+    app.commit_layer_undo(i, undo);
+    app.record_layiso_history(i, history_len, layiso_history_before, None);
+    app.refresh_layer_flags(&changed);
+    app.command_line
+        .push_info(crate::t!("LAYUNISO: all layers restored.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYUNISO"],
+    start: start_layuniso,
+});
+
+fn start_qlayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::layers::quick_layer::{
+        QuickLayerCommand, QuickLayerEntry,
+    };
+
+    let layers: Vec<QuickLayerEntry> = app.tabs[i]
+        .layers
+        .layers
+        .iter()
+        .filter(|layer| !layer.name.starts_with('*'))
+        .map(|layer| {
+            QuickLayerEntry::new(
+                layer.name.clone(),
+                layer.color,
+                layer.visible,
+                layer.frozen,
+                layer.locked,
+            )
+        })
+        .collect();
+
+    let selected: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+
+    let command = QuickLayerCommand::new_with_entries(layers, selected);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QLAYER"],
+    start: start_qlayer,
+});
+
+/// LAYCUR: the selected objects move to the current layer.
+fn start_laycur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("LAYCUR");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let layer = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_layer_name
+            .clone();
+        let editable: Vec<_> = handles
+            .into_iter()
+            .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+            .collect();
+        app.push_undo_snapshot(i, "LAYCUR");
+        for handle in &editable {
+            if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(*handle) {
+                entity.common_mut().layer = layer.clone();
+            }
+        }
+        // The new layer's ByLayer colour, linetype and lineweight
+        // show at once.
+        app.invalidate_property_targets(i, &editable);
+        app.tabs[i].dirty = true;
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_info(
+            crate::tf!("{} object(s) changed to layer \"{layer}\".", editable.len())
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYCUR"],
+    start: start_laycur,
+});
+
+fn start_laymatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::layers::match_layer::LayMatchCommand;
+    let dest: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    // The preselection is consumed so it cannot become the
+    // source object picked next.
+    app.tabs[i].scene.session.deselect_all();
+    let cmd = if cmd == "COPYTOLAYER" {
+        LayMatchCommand::copy_to_layer(dest)
+    } else {
+        LayMatchCommand::new(dest)
+    };
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYMATCH", "LAYMCH", "COPYTOLAYER"],
+    start: start_laymatch,
+});
+
+fn start_matchprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::properties::match_prop::MatchPropCommand;
+    // One preselected object is the source. Multiple objects are
+    // ambiguous, so keep the explicit source-pick prompt for them.
+    let src = match app.tabs[i].scene.selected_entities().as_slice() {
+        [(handle, _)] => *handle,
+        _ => document::Handle::NULL,
+    };
+    // Consume the preselection so it cannot become a destination.
+    app.tabs[i].scene.session.deselect_all();
+    let last = app.tabs[i].last_matchprop_src;
+    let last = match app.tabs[i].scene.session.document.get_entity(last) {
+        Some(_) => last,
+        None => document::Handle::NULL,
+    };
+    let cmd = MatchPropCommand::new(src).with_last(last);
+    if !src.is_null() {
+        app.command_line.push_output(
+            &crate::entities::match_props::active_settings_line(
+                crate::entities::match_props::match_mode(),
+            ),
+        );
+        app.command_line.set_step_options(cmd.options());
+    }
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    app.refresh_active_cmd_preview(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MATCHPROP"],
+    start: start_matchprop,
+});
+
+fn start_groupedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::groups::groupedit::GroupEditCommand;
+    let groups = app.tabs[i]
+        .scene
+        .session.groups()
+        .map(|group| (group.name.clone(), group.entities.clone()))
+        .collect();
+    let selected: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    let cmd = GroupEditCommand::for_selection(groups, &selected);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GROUPEDIT"],
+    start: start_groupedit,
+});
+
+fn start_ungroup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::groups::ungroup::UngroupCommand;
+        let cmd = UngroupCommand::new();
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let undo = app.begin_group_undo(i, "UNGROUP");
+        let count = app.tabs[i].scene.delete_groups_containing(&handles);
+        app.tabs[i].dirty = true;
+        app.commit_group_undo(i, undo);
+        // The picked members keep their selection, but the group
+        // box and centre grip they showed belong to no group now.
+        app.refresh_selected_grips();
+        if count > 0 {
+            app.command_line
+                .push_info(crate::tf!("{} group(s) dissolved.", count).as_ref());
+        } else {
+            app.command_line
+                .push_info(crate::t!("No groups found for selected objects.").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNGROUP"],
+    start: start_ungroup,
+});
+
+fn start_group(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("GROUP");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let auto_name =
+            super::super::helpers::next_group_auto_name(&app.tabs[i].scene);
+        use crate::modules::draw::groups::group::GroupCommand;
+        let cmd = GroupCommand::new(handles, auto_name);
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GROUP"],
+    start: start_group,
+});
+
+/// LAYTRANS — translate this drawing's layers onto a set taken from
+/// another drawing. Bare opens the mapping dialog; with a file it
+/// maps every name the two drawings share and translates at once,
+/// which is what most drawings coming from outside need. (#624)
+fn start_laytrans(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.open_layer_translator(None));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYTRANS"],
+    start: start_laytrans,
+});
+
+/// LAYERSTATE — save / restore named snapshots of all layer states
+/// in the drawing's native ACAD_LAYERSTATES dictionary.
+/// LAYERSTATE SAVE <name> | RESTORE <name> [filter] | RENAME <old> <new>
+/// DELETE <name> | EXPORT <name> <file.las> | IMPORT <file.las>
+/// The `-LAYERSTATE` spelling is the scriptable one and never opens
+/// the manager dialog.
+fn start_layerstate(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYERSTATE", "LAS", "LMAN"],
+    start: start_layerstate,
+});
+
+/// LAYWALK — the non-modal layer walk. The pallet is the whole
+/// command: a second LAYWALK closes the one it just opened, the way
+/// the ribbon button toggles it.
+fn start_laywalk(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.toggle_layer_walk());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYWALK"],
+    start: start_laywalk,
+});
+
+/// LAYISO — isolate the layers used by the selected entities.
+fn start_layiso_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.start_layiso(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYISO"],
+    start: start_layiso_2,
+});
+
+fn start_layerp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.layer_previous(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYERP"],
+    start: start_layerp,
+});
+
+/// The Groups panel's Group Selection button.
+fn start_togglegroups(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.run_action("TOGGLEGROUPS"));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TOGGLEGROUPS"],
+    start: start_togglegroups,
 });

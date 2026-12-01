@@ -177,10 +177,6 @@ impl CadCommand for CenterLineCommand {
         true
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        true
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         if self.layer.active {
             self.layer.inject(entity);
@@ -273,6 +269,20 @@ impl CadCommand for CenterLineCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for CenterLineCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        true
     }
 }
 

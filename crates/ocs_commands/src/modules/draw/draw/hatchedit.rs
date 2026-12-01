@@ -267,16 +267,6 @@ impl CadCommand for HatcheditCommand {
         "HATCHEDIT"
     }
 
-    /// The panel's edit draws in place of the hatch, so the original hides.
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        match (&self.step, &self.panel) {
-            (HatcheditStep::EditOptions { handle, .. }, Some((before, after))) if before != after => {
-                std::slice::from_ref(handle)
-            }
-            _ => &[],
-        }
-    }
-
     fn prompt(&self) -> String {
         if let Some(input) = self.input {
             if input == "style" {
@@ -359,10 +349,6 @@ impl CadCommand for HatcheditCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
-    }
-    /// A hatch has no boundary wire, so picking one must hit-test fills.
-    fn entity_pick_includes_fills(&self) -> bool {
         matches!(self.step, HatcheditStep::PickHatch)
     }
     fn is_selection_gathering(&self) -> bool {
@@ -939,6 +925,41 @@ impl CadCommand for HatcheditCommand {
 
     fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for HatcheditCommand {
+    /// The panel's edit draws in place of the hatch, so the original hides.
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        match (&self.step, &self.panel) {
+            (HatcheditStep::EditOptions { handle, .. }, Some((before, after))) if before != after => {
+                std::slice::from_ref(handle)
+            }
+            _ => &[],
+        }
+    }
+}
+
+impl crate::command::EntityPickOptions for HatcheditCommand {
+    /// A hatch has no boundary wire, so picking one must hit-test fills.
+    fn entity_pick_includes_fills(&self) -> bool {
+        matches!(self.step, HatcheditStep::PickHatch)
     }
 }
 

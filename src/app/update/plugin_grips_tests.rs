@@ -621,7 +621,7 @@ fn custom_grips_declare_read_and_hover() {
 #[test]
 fn custom_grip_bare_click_stays_hot_and_second_click_settles_once() {
     let mut app = app();
-    app.dyn_input = true;
+    app.prefs.dyn_input = true;
     let state = install_sink(TEST_PLUGIN);
     declare(&mut app, TEST_PLUGIN, vec![declared(71, [3.0, 3.0, 0.0])]);
     let i = tab(&app);
@@ -667,7 +667,7 @@ fn custom_grip_bare_click_stays_hot_and_second_click_settles_once() {
 #[test]
 fn a_redundant_origin_move_does_not_cancel_click_move_click() {
     let mut app = app();
-    app.dyn_input = true;
+    app.prefs.dyn_input = true;
     let state = install_sink(TEST_PLUGIN);
     declare(&mut app, TEST_PLUGIN, vec![declared(77, [3.0, 3.0, 0.0])]);
     let i = tab(&app);
@@ -817,7 +817,7 @@ fn enter_settles_custom_grip_instead_of_repeating_last_command() {
 fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
     for message in [Message::CommandLine(CommandLineMsg::Finalize), Message::CommandLine(CommandLineMsg::Submit)] {
         let mut app = app();
-        app.dyn_input = true;
+        app.prefs.dyn_input = true;
         let state = install_sink(TEST_PLUGIN);
         declare(&mut app, TEST_PLUGIN, vec![declared(77, [3.0, 3.0, 0.0])]);
         let i = tab(&app);
@@ -862,7 +862,7 @@ fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
 fn enter_applies_direct_distance_and_reapplies_custom_grip_axis() {
     for message in [Message::CommandLine(CommandLineMsg::Finalize), Message::CommandLine(CommandLineMsg::Submit)] {
         let mut app = app();
-        app.dyn_input = false;
+        app.prefs.dyn_input = false;
         let state = install_sink(TEST_PLUGIN);
         let mut grip = declared(78, [3.0, 3.0, 0.0]);
         grip.axis = Some([1.0, 0.0, 0.0]);
@@ -1297,7 +1297,7 @@ fn disabled_plugins_grips_are_invisible() {
     let i = tab(&app);
     let screen = screen_of(&app, [1.0, 1.0, 0.0]);
     assert!(app.hit_plugin_grip(i, screen).is_some());
-    app.disabled_plugins.insert(TEST_PLUGIN.to_string());
+    app.plugin_ui.disabled_plugins.insert(TEST_PLUGIN.to_string());
     assert!(
         app.hit_plugin_grip(i, screen).is_none(),
         "disabled plugins' grips disappear"
@@ -1307,7 +1307,7 @@ fn disabled_plugins_grips_are_invisible() {
         read["plugin_grips"].as_array().expect("plugin_grips").len(),
         0
     );
-    app.disabled_plugins.remove(TEST_PLUGIN);
+    app.plugin_ui.disabled_plugins.remove(TEST_PLUGIN);
     grip_points::remove_in_process_sink(TEST_PLUGIN);
 }
 

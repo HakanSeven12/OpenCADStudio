@@ -1060,133 +1060,140 @@ impl OpenCADStudio {
                     ScriptPromptCommand::new("-LAYER", layer_flow(current)),
                 );
             }
-            "-LINETYPE" if rest.is_empty() => {
-                start(self, ScriptPromptCommand::new("-LINETYPE", linetype_flow()))
-            }
             "-LINETYPE" => {
-                // A prompt run arrives as a JSON array, a typed line as words.
-                let args: Vec<String> =
-                    serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
-                task = self.dash_linetype(i, &args);
-            }
-            "-PURGE" if rest.is_empty() => {
-                start(self, ScriptPromptCommand::new("-PURGE", purge_flow()))
+                if rest.is_empty() {
+                    start(self, ScriptPromptCommand::new("-LINETYPE", linetype_flow()))
+                } else {
+                    // A prompt run arrives as a JSON array, a typed line as words.
+                    let args: Vec<String> =
+                        serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
+                    task = self.dash_linetype(i, &args);
+                }
             }
             "-PURGE" => {
-                if matches!(
-                    arg(0),
-                    "ALL"
-                        | "BLOCKS"
-                        | "LAYERS"
-                        | "LINETYPES"
-                        | "STYLES"
-                        | "DIMSTYLES"
-                        | "MLEADERSTYLES"
-                        | "TABLESTYLES"
-                        | "MLINESTYLES"
-                        | "GROUPS"
-                        | "MATERIALS"
-                        | "REGAPPS"
-                        | "ZEROLENGTH"
-                        | "EMPTYTEXT"
-                ) {
-                    return Some(self.dispatch_command(&format!("PURGE {} {}", arg(0), arg(1))));
+                if rest.is_empty() {
+                    start(self, ScriptPromptCommand::new("-PURGE", purge_flow()))
+                } else {
+                    if matches!(
+                        arg(0),
+                        "ALL"
+                            | "BLOCKS"
+                            | "LAYERS"
+                            | "LINETYPES"
+                            | "STYLES"
+                            | "DIMSTYLES"
+                            | "MLEADERSTYLES"
+                            | "TABLESTYLES"
+                            | "MLINESTYLES"
+                            | "GROUPS"
+                            | "MATERIALS"
+                            | "REGAPPS"
+                            | "ZEROLENGTH"
+                            | "EMPTYTEXT"
+                    ) {
+                        return Some(self.dispatch_command(&format!("PURGE {} {}", arg(0), arg(1))));
+                    }
+                    // ponytail: detail view, plot and visual styles,
+                    // shapes and orphaned data are not purged: their users are
+                    // not all known to the drawing model (raw passthrough data
+                    // can name them), so removing one could break the file. They
+                    // answer so a script keeps going.
+                    self.command_line
+                        .push_output(crate::tf!("PURGE: {} are not purged yet.", arg(0)).as_ref());
                 }
-                // ponytail: detail view, plot and visual styles,
-                // shapes and orphaned data are not purged: their users are
-                // not all known to the drawing model (raw passthrough data
-                // can name them), so removing one could break the file. They
-                // answer so a script keeps going.
-                self.command_line
-                    .push_output(crate::tf!("PURGE: {} are not purged yet.", arg(0)).as_ref());
             }
-            "-STYLE" if rest.is_empty() => {
-                let doc = &self.tabs[i].scene.session.document;
-                let styles = doc
-                    .text_styles
-                    .iter()
-                    .filter(|style| !style.name.is_empty())
-                    .map(|style| StyleDefaults {
-                        name: style.name.clone(),
-                        font: if !style.true_type_font.trim().is_empty() {
-                            style.true_type_font.trim().to_string()
-                        } else if style.big_font_file.trim().is_empty() {
-                            style.font_file.clone()
-                        } else {
-                            format!("{},{}", style.font_file, style.big_font_file)
-                        },
-                        height: style.height,
-                        width: style.width_factor,
-                        oblique: style.oblique_angle.to_degrees(),
-                        annotative: style.annotative,
-                        true_type: !style.true_type_font.trim().is_empty(),
-                        orientation: crate::scene::annotative::text_style_orientation(
-                            doc,
-                            style.handle,
-                        ),
-                    })
-                    .collect();
-                let fonts = crate::ui::font_picker::catalogue(doc, false)
-                    .into_iter()
-                    .filter(|entry| entry.missing.is_none())
-                    .map(|entry| match entry.choice {
-                        crate::ui::font_picker::FontChoice::Stroke(file) => {
-                            let file = file.to_ascii_lowercase();
-                            file.strip_suffix(".shx").unwrap_or(&file).to_string()
-                        }
-                        crate::ui::font_picker::FontChoice::TrueType(family) => {
-                            family.to_ascii_lowercase()
-                        }
-                        crate::ui::font_picker::FontChoice::StyleDefault => String::new(),
-                    })
-                    .filter(|name| !name.is_empty())
-                    .collect();
-                let context = StyleFlowContext {
-                    current: doc.header.current_text_style_name.clone(),
-                    styles,
-                    fonts,
-                    angle_places: doc.header.angular_unit_precision.clamp(0, 8) as usize,
-                };
-                start(
-                    self,
-                    ScriptPromptCommand::new("-STYLE", style_flow(context)),
-                );
-            }
-            "-STYLE" => self.dash_style(i, &args),
-            "-DIMSTYLE" if rest.is_empty() => {
-                self.push_current_dimstyle(i);
-                let doc = &self.tabs[i].scene.session.document;
-                let current = doc.header.current_dimstyle_name.clone();
-                let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
-                let flow = dimstyle_flow(current, existing);
-                start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
+            "-STYLE" => {
+                if rest.is_empty() {
+                    let doc = &self.tabs[i].scene.session.document;
+                    let styles = doc
+                        .text_styles
+                        .iter()
+                        .filter(|style| !style.name.is_empty())
+                        .map(|style| StyleDefaults {
+                            name: style.name.clone(),
+                            font: if !style.true_type_font.trim().is_empty() {
+                                style.true_type_font.trim().to_string()
+                            } else if style.big_font_file.trim().is_empty() {
+                                style.font_file.clone()
+                            } else {
+                                format!("{},{}", style.font_file, style.big_font_file)
+                            },
+                            height: style.height,
+                            width: style.width_factor,
+                            oblique: style.oblique_angle.to_degrees(),
+                            annotative: style.annotative,
+                            true_type: !style.true_type_font.trim().is_empty(),
+                            orientation: crate::scene::annotative::text_style_orientation(
+                                doc,
+                                style.handle,
+                            ),
+                        })
+                        .collect();
+                    let fonts = crate::ui::font_picker::catalogue(doc, false)
+                        .into_iter()
+                        .filter(|entry| entry.missing.is_none())
+                        .map(|entry| match entry.choice {
+                            crate::ui::font_picker::FontChoice::Stroke(file) => {
+                                let file = file.to_ascii_lowercase();
+                                file.strip_suffix(".shx").unwrap_or(&file).to_string()
+                            }
+                            crate::ui::font_picker::FontChoice::TrueType(family) => {
+                                family.to_ascii_lowercase()
+                            }
+                            crate::ui::font_picker::FontChoice::StyleDefault => String::new(),
+                        })
+                        .filter(|name| !name.is_empty())
+                        .collect();
+                    let context = StyleFlowContext {
+                        current: doc.header.current_text_style_name.clone(),
+                        styles,
+                        fonts,
+                        angle_places: doc.header.angular_unit_precision.clamp(0, 8) as usize,
+                    };
+                    start(
+                        self,
+                        ScriptPromptCommand::new("-STYLE", style_flow(context)),
+                    );
+                } else {
+                    self.dash_style(i, &args);
+                }
             }
             "-DIMSTYLE" => {
-                self.dash_dimstyle(i, &args);
-                // After a new style from ANnotative the options come again.
-                if arg(0) == "ANNOTATIVE" {
+                if rest.is_empty() {
                     self.push_current_dimstyle(i);
                     let doc = &self.tabs[i].scene.session.document;
                     let current = doc.header.current_dimstyle_name.clone();
                     let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
                     let flow = dimstyle_flow(current, existing);
                     start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
+                } else {
+                    self.dash_dimstyle(i, &args);
+                    // After a new style from ANnotative the options come again.
+                    if arg(0) == "ANNOTATIVE" {
+                        self.push_current_dimstyle(i);
+                        let doc = &self.tabs[i].scene.session.document;
+                        let current = doc.header.current_dimstyle_name.clone();
+                        let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
+                        let flow = dimstyle_flow(current, existing);
+                        start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
+                    }
                 }
             }
-            "-LAYOUT" | "LAYOUT" if rest.is_empty() => {
-                let current = self.tabs[i].scene.session.current_layout.clone();
-                let next = Self::next_layout_name(&self.tabs[i].scene.layout_names());
-                start(
-                    self,
-                    ScriptPromptCommand::new("-LAYOUT", layout_flow(current, next)),
-                );
-            }
             "-LAYOUT" | "LAYOUT" => {
-                // A prompt run arrives as a JSON array, a typed line (the
-                // menu's LAYOUT T) as words.
-                let args: Vec<String> =
-                    serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
-                return Some(self.dash_layout(i, &args));
+                if rest.is_empty() {
+                    let current = self.tabs[i].scene.session.current_layout.clone();
+                    let next = Self::next_layout_name(&self.tabs[i].scene.layout_names());
+                    start(
+                        self,
+                        ScriptPromptCommand::new("-LAYOUT", layout_flow(current, next)),
+                    );
+                } else {
+                    // A prompt run arrives as a JSON array, a typed line (the
+                    // menu's LAYOUT T) as words.
+                    let args: Vec<String> =
+                        serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
+                    return Some(self.dash_layout(i, &args));
+                }
             }
             // The web plots through the PLOT dialog's download.
             #[cfg(target_arch = "wasm32")]
@@ -2519,7 +2526,7 @@ mod tests {
             "-STYLE ROMANS romans.shx 0 1 0 N N N",
             "-RENAME LA TMP1 KEEP",
         ] {
-            let _ = app.update(Message::ScriptLine(line.into()));
+            let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line(line.into())));
             assert!(
                 app.tabs[app.active_tab].active_cmd.is_none(),
                 "{line} still asks"

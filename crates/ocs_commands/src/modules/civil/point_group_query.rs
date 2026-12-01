@@ -672,6 +672,128 @@ impl Query {
     }
 }
 
+/// What the Point Group Properties window shows of a group's stored query:
+/// the rules it reads as, or the Query Builder rows of a custom query.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Loaded {
+    pub include: Rules,
+    pub include_all: bool,
+    pub exclude: Rules,
+    pub case_sensitive: bool,
+    /// The rows of a custom query (the window opens with Modify query on).
+    pub rows: Option<Vec<Row>>,
+}
+
+fn op_of(c: Comparison) -> Op {
+    match c {
+        Comparison::Equal => Op::Eq,
+        Comparison::Greater => Op::Gt,
+        Comparison::Less => Op::Lt,
+        Comparison::GreaterOrEqual => Op::Ge,
+        Comparison::LessOrEqual => Op::Le,
+    }
+}
+
+/// A single-rule query as its rule and text (the inverse of the native
+/// queries [`Query::to_codec`] writes).
+fn native_rule(q: &PointQuery) -> Option<(Attr, String)> {
+    Some(match q {
+        PointQuery::Numbers(n) => (Attr::Number, number_list(n)),
+        PointQuery::Elevation(Comparison::Equal, v) => (Attr::Elevation, short(*v)),
+        PointQuery::Elevation(c, v) => (Attr::Elevation, format!("{}{}", op_of(*c).label(), short(*v))),
+        PointQuery::ElevationRange(a, b) => (Attr::Elevation, format!("{}-{}", short(*a), short(*b))),
+        PointQuery::Names(p) => (Attr::Name, p.join(",")),
+        PointQuery::RawDescription(p) => (Attr::Raw, p.join(",")),
+        PointQuery::FullDescription(p) => (Attr::Full, p.join(",")),
+        _ => return None,
+    })
+}
+
+/// A custom query's comparisons as Query Builder rows, in text order. A
+/// row carries one parenthesis each way, so deeper nesting flattens.
+fn expression_rows(e: &QueryExpression, out: &mut Vec<Row>) {
+    match e {
+        QueryExpression::Compare(a, c, v) => {
+            let attr = match a {
+                PointAttribute::Number => Attr::Number,
+                PointAttribute::Elevation => Attr::Elevation,
+                PointAttribute::Name => Attr::Name,
+                PointAttribute::RawDescription => Attr::Raw,
+                PointAttribute::FullDescription => Attr::Full,
+            };
+            let value = match v {
+                QueryConstant::Number(n) => n.to_string(),
+                QueryConstant::Elevation(f) => short(*f),
+                QueryConstant::Pattern(p) => p.clone(),
+            };
+            out.push(Row { joint: Joint::None, open: false, attr, op: op_of(*c), value, close: false });
+        }
+        QueryExpression::And(a, b) | QueryExpression::Or(a, b) => {
+            expression_rows(a, out);
+            let k = out.len();
+            expression_rows(b, out);
+            if let Some(r) = out.get_mut(k) {
+                r.joint = if matches!(e, QueryExpression::And(..)) { Joint::And } else { Joint::Or };
+            }
+        }
+        QueryExpression::Not(a) => {
+            let k = out.len();
+            expression_rows(a, out);
+            if let Some(r) = out.get_mut(k) {
+                r.joint = Joint::Not;
+            }
+        }
+        QueryExpression::Parens(a) => {
+            let k = out.len();
+            expression_rows(a, out);
+            if out.len() > k {
+                out[k].open = true;
+                out.last_mut().unwrap().close = true;
+            }
+        }
+    }
+}
+
+/// The window's fields for a group whose stored query is `q`.
+pub fn loaded(q: &PointQuery) -> Loaded {
+    let mut w = Loaded::default();
+    let q = match q {
+        PointQuery::CaseSensitive(inner) => {
+            w.case_sensitive = true;
+            inner.as_ref()
+        }
+        q => q,
+    };
+    let set = |rules: &mut Rules, (attr, text): (Attr, String)| *rules.get_mut(attr) = Rule { on: true, text };
+    let nobody = QueryExpression::Compare(PointAttribute::Number, Comparison::Less, QueryConstant::Number(1));
+    let everybody = QueryExpression::Compare(PointAttribute::Number, Comparison::GreaterOrEqual, QueryConstant::Number(1));
+    match q {
+        PointQuery::Excluding(include, exclude) => {
+            match include.as_deref().map(native_rule) {
+                None => w.include_all = true,
+                Some(Some(r)) => set(&mut w.include, r),
+                Some(None) => {}
+            }
+            if let Some(r) = native_rule(exclude) {
+                set(&mut w.exclude, r);
+            }
+        }
+        PointQuery::Custom(e) if *e == nobody => {}
+        PointQuery::Custom(e) if *e == everybody => w.include_all = true,
+        PointQuery::Custom(e) => {
+            let mut rows = Vec::new();
+            expression_rows(e, &mut rows);
+            w.rows = Some(rows);
+        }
+        q => {
+            if let Some(r) = native_rule(q) {
+                set(&mut w.include, r);
+            }
+        }
+    }
+    w
+}
+
 /// The numbers as the "With numbers matching" field writes them: runs of
 /// three or more as `a-b`.
 pub fn number_list(numbers: &[u32]) -> String {
@@ -704,6 +826,44 @@ pub fn clean_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stored query opens the window as the fields that wrote it.
+    #[test]
+    fn stored_queries_open_as_their_fields() {
+        let rules = |attr: Attr, text: &str| {
+            let mut r = Rules::default();
+            *r.get_mut(attr) = Rule { on: true, text: text.into() };
+            r
+        };
+        let write = |include: &Rules, exclude: &Rules, include_all: bool, case: bool| {
+            Query {
+                include_all,
+                include: rules_terms(include).unwrap(),
+                exclude: rules_terms(exclude).unwrap(),
+                custom: None,
+                case_sensitive: case,
+            }
+            .to_codec()
+            .unwrap()
+        };
+        for (include, exclude, all) in [
+            (rules(Attr::Number, "1-3,7"), Rules::default(), false),
+            (rules(Attr::Elevation, ">=20"), Rules::default(), false),
+            (rules(Attr::Raw, "TR*,STA*"), rules(Attr::Number, "5"), false),
+            (Rules::default(), rules(Attr::Elevation, "10-20"), true),
+        ] {
+            let w = loaded(&write(&include, &exclude, all, false));
+            assert_eq!((w.include, w.exclude, w.include_all, w.rows), (include, exclude, all, None));
+        }
+        assert!(loaded(&write(&rules(Attr::Full, "A*"), &Rules::default(), false, true)).case_sensitive);
+        // Two kinds of rule are a custom query: its rows select the same.
+        let mut two = rules(Attr::Number, "1");
+        *two.get_mut(Attr::Name) = Rule { on: true, text: "P*".into() };
+        let q = write(&two, &Rules::default(), false, false);
+        let rows = loaded(&q).rows.unwrap();
+        let back = Query { custom: Some(rows), ..Default::default() }.to_codec().unwrap();
+        assert_eq!(back, q);
+    }
 
     fn pts() -> Vec<Point> {
         let p = |n, z: f64, d: &str| Point { number: n, position: [0.0, 0.0, z], name: None, raw: Some(d.into()), format: None, full: Some(d.into()), geo: None, style: String::new(), label: String::new(), layer: String::new(), overrides: PointOverrides::default() };

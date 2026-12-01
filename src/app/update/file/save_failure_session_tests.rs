@@ -269,7 +269,7 @@ fn a_failed_save_at_quit_keeps_the_app_open_and_asks_again() {
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
     assert!(error.starts_with("Save failed"), "{error}");
-    assert!(!app.exit_requested, "the app does not quit");
+    assert!(!app.lifecycle.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert!(matches!(app.pending.pending_close, Some(PendingClose::Quit)));
     assert_eq!(
@@ -285,7 +285,7 @@ fn a_failed_save_at_quit_keeps_the_app_open_and_asks_again() {
     let drawing = saved.path.clone();
     let _ = app.on_save_finished(saved);
     assert!(drawing.is_file());
-    assert!(app.exit_requested);
+    assert!(app.lifecycle.exit_requested);
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     // Cancel: the app stays open, and the other program's file stays.
     let _ = app.update(Message::ExternalChange(ExternalChangeMsg::Cancel));
     assert_eq!(app.active_modal, None);
-    assert!(!app.exit_requested, "the app does not quit");
+    assert!(!app.lifecycle.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty);
     assert_eq!(std::fs::read(&drawing).unwrap(), outside);
 
@@ -365,11 +365,11 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     let failed = finished(app.update(Message::UnsavedDialog(UnsavedDialogMsg::Save)));
     let _ = app.on_save_finished(failed);
     assert_eq!(app.active_modal, Some(ModalKind::ExternalChange));
-    assert!(!app.exit_requested);
+    assert!(!app.lifecycle.exit_requested);
     let saved = finished(app.update(Message::ExternalChange(ExternalChangeMsg::Overwrite)));
     assert!(saved.result.is_ok(), "{:?}", saved.result);
     let _ = app.on_save_finished(saved);
-    assert!(app.exit_requested);
+    assert!(app.lifecycle.exit_requested);
     assert_ne!(std::fs::read(&drawing).unwrap(), outside);
 }
 
@@ -377,7 +377,7 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
 /// yet run: the autosave runs until the task is given to `finished`.
 fn autosave_running(app: &mut OpenCADStudio) -> iced::Task<Message> {
     let task = app.on_autosave();
-    assert!(!app.active_save_jobs.is_empty(), "the autosave runs");
+    assert!(!app.file_jobs.active_save_jobs.is_empty(), "the autosave runs");
     task
 }
 
@@ -444,13 +444,13 @@ fn a_save_at_quit_during_an_autosave_quits_after_it() {
 
     let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Save));
     assert_ne!(app.active_modal, Some(ModalKind::Unsaved));
-    assert!(!app.exit_requested);
+    assert!(!app.lifecycle.exit_requested);
 
     let saved = waiting_save(&mut app, autosave);
     assert_eq!(saved.path, drawing);
     assert!(saved.result.is_ok(), "{:?}", saved.result);
     let _ = app.on_save_finished(saved);
-    assert!(app.exit_requested);
+    assert!(app.lifecycle.exit_requested);
 }
 
 /// A save that waits for a save of the same drawing has nothing to add:

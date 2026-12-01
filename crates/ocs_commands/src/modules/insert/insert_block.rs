@@ -470,12 +470,6 @@ impl InsertBlockCommand {
 }
 
 impl CadCommand for InsertBlockCommand {
-    fn wants_point_pick_context(&self) -> bool {
-        self.mode != Mode::Paste && (matches!(self.step, Step::Point) || self.point.is_some())
-    }
-    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
-        self.pick_context = context;
-    }
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
@@ -994,6 +988,23 @@ impl CadCommand for InsertBlockCommand {
 
     fn insert_placement_mut(&mut self) -> Option<&mut dyn crate::command::InsertPlacement> {
         Some(self)
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for InsertBlockCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        self.mode != Mode::Paste && (matches!(self.step, Step::Point) || self.point.is_some())
+    }
+    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
+        self.pick_context = context;
     }
 }
 

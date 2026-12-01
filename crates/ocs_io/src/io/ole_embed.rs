@@ -134,18 +134,36 @@ impl EmbeddedImage {
         })
     }
 
-    /// A document of any kind, embedded whole as an OLE package and shown by
-    /// a picture of its first page. LibreOffice draws that picture, so it
-    /// must be installed.
+    /// Embed the whole document. A DOCX can use a file card when a first-page
+    /// preview is unavailable.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_document(path: &Path) -> Result<Self, String> {
+        Self::from_document_with_preview(path, render_first_page)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn from_document_with_preview(
+        path: &Path,
+        preview: impl FnOnce(&Path) -> Result<Vec<u8>, String>,
+    ) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("document")
             .to_string();
-        let picture = render_first_page(path)?;
-        let mut embedded = Self::from_bytes(name.clone(), picture)?;
+        let is_docx = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"));
+        let mut embedded =
+            match preview(path).and_then(|picture| Self::from_bytes(name.clone(), picture)) {
+                Ok(image) => image,
+                Err(error) if is_docx => {
+                    log::info!("Using a file card for {name}: {error}");
+                    Self::from_bytes(name.clone(), document_card(&name)?)?
+                }
+                Err(error) => return Err(error),
+            };
         embedded.source = Some(PackagedFile { name, bytes });
         Ok(embedded)
     }
@@ -158,6 +176,51 @@ impl EmbeddedImage {
             self.pixel_width as f64 / self.pixel_height as f64
         }
     }
+}
+
+/// A saved OLE presentation that visibly identifies the file when the page
+/// itself could not be rendered.
+#[cfg(not(target_arch = "wasm32"))]
+fn document_card(name: &str) -> Result<Vec<u8>, String> {
+    let mut label: String = name
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(38)
+        .collect();
+    if name.chars().count() > 38 {
+        label.push('…');
+    }
+    let label = label
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let unavailable = crate::tr!("ole-props", "preview-unavailable")
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="520" height="104">
+<rect width="520" height="104" rx="8" fill="#fff"/>
+<rect x="2" y="2" width="516" height="100" rx="7" fill="none" stroke="#8c99aa" stroke-width="2"/>
+<path d="M20 19h36l16 16v50H20z" fill="#2456a6"/>
+<path d="M56 19v16h16M31 47h30M31 57h30M31 67h24" stroke="#fff" stroke-width="2" fill="none"/>
+<text x="90" y="46" font-family="sans-serif" font-size="17" fill="#192534">{label}</text>
+<text x="90" y="73" font-family="sans-serif" font-size="13" fill="#39495d">{unavailable}</text>
+</svg>"##
+    );
+    let options = resvg::usvg::Options {
+        fontdb: ocs_model::text::sysfont::fontdb_snapshot(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &options).map_err(|error| error.to_string())?;
+    let mut pixels =
+        resvg::tiny_skia::Pixmap::new(520, 104).ok_or("Cannot allocate OLE preview")?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixels.as_mut(),
+    );
+    pixels.encode_png().map_err(|error| error.to_string())
 }
 
 fn encode_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -395,29 +458,13 @@ fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
 /// A PNG of the document's first page, drawn by LibreOffice. It runs with a
 /// profile of its own, so a LibreOffice the user has open does not take the
 /// job.
+#[cfg(not(target_arch = "wasm32"))]
 fn render_first_page(path: &Path) -> Result<Vec<u8>, String> {
-    let program = super::office::soffice().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
+    let program =
+        super::office::soffice().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
     let work = super::office::create_render_dir("ocs-ole-render")?;
-    let profile = work.path().join("profile");
-    let profile_url = format!(
-        "file:///{}",
-        profile.to_string_lossy().replace('\\', "/").trim_start_matches('/')
-    );
-    let status = std::process::Command::new(program)
-        .arg(format!("-env:UserInstallation={profile_url}"))
-        .args(["--headless", "--convert-to", "png", "--outdir"])
-        .arg(work.path())
-        .arg(path)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| e.to_string())?;
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let png = std::fs::read(work.path().join(format!("{stem}.png")));
-    match png {
-        Ok(png) if status.success() => Ok(png),
-        _ => Err(crate::tr!("ole-props", "render-failed")),
-    }
+    let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+    super::office::convert_to(program, &path, "png", &work)
 }
 
 /// Non-interactive embed used by the control API: add the entity to `doc` and
@@ -444,6 +491,33 @@ mod tests {
         let mut png = std::io::Cursor::new(Vec::new());
         img.write_to(&mut png, image::ImageFormat::Png).unwrap();
         png.into_inner()
+    }
+
+    #[test]
+    fn a_docx_without_a_page_preview_keeps_its_original_bytes_in_dwg() {
+        let dir = tempfile::tempdir().unwrap();
+        let docx = dir.path().join("Antet & Co v2.DOCX");
+        let bytes = b"test DOCX payload";
+        std::fs::write(&docx, bytes).unwrap();
+        let image =
+            EmbeddedImage::from_document_with_preview(&docx, |_| Err("no converter".into()))
+                .unwrap();
+        assert_eq!((image.pixel_width, image.pixel_height), (520, 104));
+
+        let mut doc = document::Document::new();
+        let handle =
+            add_embedded_image(&mut doc, &image, Vector3::new(0.0, 0.0, 0.0), 52.0).unwrap();
+        let path = dir.path().join("embedded.dwg");
+        document::DwgWriter::write_to_file(&path, &doc).unwrap();
+        let reopened = document::DwgReader::from_file(&path)
+            .unwrap()
+            .read()
+            .unwrap();
+        let Some(document::EntityType::Ole2Frame(ole)) = reopened.get_entity(handle) else {
+            panic!("expected the embedded DOCX");
+        };
+        assert_eq!(packaged_file(ole).unwrap().bytes, bytes);
+        assert!(document::entities::extract_presentation(&ole.encoded_payload()).is_some());
     }
 
     #[test]
@@ -556,4 +630,3 @@ mod tests {
         assert!(packaged_file(&ole).is_none());
     }
 }
-

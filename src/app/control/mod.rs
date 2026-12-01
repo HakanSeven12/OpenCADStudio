@@ -495,7 +495,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
     if command.needs_entity_pick() {
         accepts.push("entity");
     }
-    if accepts.is_empty() && !command.needs_tangent_pick() {
+    if accepts.is_empty() && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick()) {
         let kind = match command.input_kind() {
             InputKind::Point => "point",
             InputKind::SingleToken => "token",
@@ -550,7 +550,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
         "entity_pick":command.needs_entity_pick(),
         "structure_pick":command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()),
         "selection":command.is_selection_gathering(),
-        "tangent_pick":command.needs_tangent_pick(),
+        "tangent_pick":command.tangent_input().is_some_and(|c| c.needs_tangent_pick()),
         "free_text":command.is_free_text_step()
     })
 }
@@ -647,8 +647,8 @@ impl OpenCADStudio {
         let command = tab.active_cmd.as_deref().map(active_command_metadata);
         let missing_fonts = crate::io::font_repo::missing_shx_fonts(&tab.scene.session.document);
         json!({"ok":true,"protocol":1,"session_id":session_id(),"version":env!("OCS_APP_VERSION"),
-            "mode":if self.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
-            "read_only":self.read_only,"missing_fonts":missing_fonts,
+            "mode":if self.windows.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
+            "read_only":self.lifecycle.read_only,"missing_fonts":missing_fonts,
             "xrefs":tab.xref_report.iter().map(|(name,path,status)|json!({"name":name,"path":path,"status":status})).collect::<Vec<_>>(),
             "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
             "hand_seed":format!("{:X}",tab.scene.session.document.header.handle_seed.max(tab.scene.session.document.next_handle())),
@@ -735,6 +735,8 @@ impl OpenCADStudio {
                 | "commands"
                 | "properties"
                 | "measure"
+                | "takeoff"
+                | "check_clearances"
                 | "snap"
                 | "grips"
                 | "query"
@@ -1075,6 +1077,8 @@ impl OpenCADStudio {
             let response = match op {
                 "properties" => self.control_properties(),
                 "measure" => self.control_measure(&req),
+                "takeoff" => self.control_takeoff(&req),
+                "check_clearances" => self.control_check_clearances(&req),
                 // The object snap a cursor over `point` (world) would get;
                 // `from` is the base for perpendicular and tangent.
                 "snap" => 'snap: {
@@ -1346,7 +1350,7 @@ impl OpenCADStudio {
                 let (name, bytes) = open_bytes_request(req)?;
                 #[cfg(target_arch = "wasm32")]
                 {
-                    if self.opening.is_some() {
+                    if self.file_jobs.opening.is_some() {
                         return Err(failure("busy", "Another drawing is still opening"));
                     }
                     self.open_web_bytes(name, bytes)
@@ -1409,7 +1413,7 @@ impl OpenCADStudio {
                                 }
                             }
                             "relative" => {
-                                let base = self.last_point.ok_or_else(|| {
+                                let base = self.point_input.last_point.ok_or_else(|| {
                                     failure(
                                         "no_base_point",
                                         "Relative input needs a previous point",
@@ -1541,6 +1545,8 @@ impl OpenCADStudio {
             "xdata_set" => self.control_xdata_set(req)?,
             "block_define" => self.control_block_define(req)?,
             "block_delete" => self.control_block_delete(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "block_import" => self.control_block_import(req)?,
             "group_create" => self.control_group_create(req)?,
             "selection_set_save" => self.control_selection_set_save(req)?,
             "selection_set_load" => self.control_selection_set_load(req)?,
@@ -1550,11 +1556,14 @@ impl OpenCADStudio {
             "sysvar" => self.control_sysvar(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_call" => self.control_plugin_call(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_reload" => self.control_plugin_reload(req)?,
             "layout_create" => self.control_layout_create(req)?,
             "layout_rename" => self.control_layout_rename(req)?,
             "layout_activate" => self.control_layout_activate(req)?,
             "layout_delete" => self.control_layout_delete(req)?,
             "page_setup_set" => self.control_page_setup_set(req)?,
+            "viewport_create" => self.control_viewport_create(req)?,
             "file_identity" => self.control_file_identity(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "view_focus" => self.control_view_focus(req)?,
@@ -1619,7 +1628,7 @@ impl OpenCADStudio {
                     "target_version":format!("{version:?}"),"dropped_on_save":dropped,
                     "mtext_losses":losses.mtext_json(),
                 }));
-                if self.main_window.is_none() {
+                if self.windows.main_window.is_none() {
                     self.save_tab_synchronously_protected_as(
                         i,
                         path,
@@ -1638,7 +1647,7 @@ impl OpenCADStudio {
                         .extension()
                         .and_then(|e| e.to_str())
                         .is_some_and(|e| ocs_save::external_format(e).is_some());
-                    self.conversion_loss_allowed =
+                    self.save_warnings.conversion_loss_allowed =
                         !converter && req["allow_lossy"].as_bool() == Some(true);
                     self.queue_native_save(
                         i,
@@ -1733,7 +1742,7 @@ impl OpenCADStudio {
                 if offscreen_capture::is_offscreen_capture(req) {
                     return self.control_capture_offscreen(req);
                 }
-                self.main_window
+                self.windows.main_window
                     .ok_or_else(|| failure("gui_required", "Capture requires a GUI window"))?;
                 string(req, "path")?;
                 let was_minimized = crate::sys::restore_window_if_minimized();
@@ -1933,12 +1942,12 @@ impl OpenCADStudio {
         if self.control.pending.as_ref().is_none_or(|p| p.pending != 0) {
             return;
         }
-        if !force && self.opening.is_some() {
+        if !force && self.file_jobs.opening.is_some() {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if !force
-            && (!self.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some())
+            && (!self.file_jobs.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some())
         {
             return;
         }
@@ -2054,6 +2063,7 @@ impl OpenCADStudio {
                         h.facet_resolution,
                         crate::entities::solid3d::display_deflection(h, h.facet_resolution),
                         crate::entities::solid3d::clamp_header_isolines(h.isolines),
+                        tab.scene.display_settings.edge_smooth,
                     )
                 });
             let valid_bounds = |(min, max): &([f64; 3], [f64; 3])| {
@@ -2108,6 +2118,405 @@ impl OpenCADStudio {
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
         json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
+    }
+
+    pub(super) fn control_takeoff(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match req.get("layout").and_then(Value::as_str) {
+            Some(s) if s.eq_ignore_ascii_case("all") => None,
+            Some(_) => match sheets::optional_layout_target(scene, req) {
+                Ok(target) => target,
+                Err(e) => return e,
+            },
+            None => Some((
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            )),
+        };
+        let layer_pattern = req["layer"].as_str().filter(|s| !s.is_empty());
+        let types_filter: Option<Vec<String>> = req["types"].as_array().map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        });
+
+        #[derive(Default)]
+        struct Acc {
+            count: usize,
+            total_length: f64,
+            total_area: f64,
+        }
+        let mut groups: std::collections::BTreeMap<(String, String, Option<String>), Acc> =
+            std::collections::BTreeMap::new();
+        let mut total_count = 0usize;
+        let mut grand_length = 0.0_f64;
+        let mut grand_area = 0.0_f64;
+
+        for entity in doc.entities() {
+            if let Some((_, block_handle)) = &layout_filter {
+                if entity.common().owner_handle != *block_handle {
+                    continue;
+                }
+            }
+            let layer = &entity.common().layer;
+            if let Some(pat) = layer_pattern {
+                if !crate::io::xref_model::wildcard_match(layer, pat) {
+                    continue;
+                }
+            }
+            let type_name = crate::entities::names::ui_name(entity).to_string();
+            if let Some(ref tf) = types_filter {
+                if !tf
+                    .iter()
+                    .any(|t| crate::app::automation::entity_type_matches(entity, t))
+                {
+                    continue;
+                }
+            }
+            let block_name = match entity {
+                document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
+                _ => None,
+            };
+
+            let mut length = 0.0_f64;
+            let mut area = 0.0_f64;
+            if let Some(planar) = crate::entities::curve::entity_curve(entity) {
+                let len = planar.curve.length();
+                if len.is_finite() {
+                    length = len;
+                }
+                if planar.curve.is_closed() {
+                    let a = planar.curve.chord_closed_area().unwrap_or(0.0).abs();
+                    if a.is_finite() {
+                        area = a;
+                    }
+                }
+            } else if let document::EntityType::Hatch(hatch) = entity {
+                for path in &hatch.paths {
+                    for edge in &path.edges {
+                        if let document::entities::BoundaryEdge::Polyline(poly) = edge {
+                            let n = poly.vertices.len();
+                            if n >= 3 {
+                                let mut s = 0.0_f64;
+                                for k in 0..n {
+                                    let p0 = poly.vertices[k];
+                                    let p1 = poly.vertices[(k + 1) % n];
+                                    s += p0.x * p1.y - p1.x * p0.y;
+                                }
+                                area += (s * 0.5).abs();
+                            }
+                        }
+                    }
+                }
+            }
+
+            let acc = groups
+                .entry((layer.clone(), type_name, block_name))
+                .or_default();
+            acc.count += 1;
+            acc.total_length += length;
+            acc.total_area += area;
+            total_count += 1;
+            grand_length += length;
+            grand_area += area;
+        }
+
+        let rows: Vec<Value> = groups
+            .into_iter()
+            .map(|((layer, entity_type, block), acc)| {
+                json!({
+                    "layer": layer,
+                    "type": entity_type,
+                    "block": block,
+                    "count": acc.count,
+                    "total_length": acc.total_length,
+                    "total_area": acc.total_area,
+                })
+            })
+            .collect();
+        let units = crate::app::properties::insunits_name(doc.header.insertion_units);
+        let layout_name = layout_filter
+            .map(|(name, _)| name)
+            .unwrap_or_else(|| "all".to_string());
+        let totals = json!({
+            "count": total_count,
+            "total_length": grand_length,
+            "total_area": grand_area,
+        });
+        let full_report = json!({
+            "ok": true,
+            "document_id": tab.id,
+            "units": units,
+            "layout": layout_name,
+            "groups": rows,
+            "totals": totals,
+        });
+
+        if let Some(output_path) = req["output_path"].as_str().filter(|s| !s.trim().is_empty()) {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = output_path;
+                return json!({
+                    "ok": false,
+                    "code": "unsupported_platform",
+                    "error": "takeoff output_path file export is not available on wasm32"
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let path = std::path::PathBuf::from(output_path.trim());
+                let format = match req["format"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                    Some("csv") => "csv",
+                    Some("json") => "json",
+                    Some(other) => {
+                        return json!({
+                            "ok": false,
+                            "code": "invalid_format",
+                            "error": format!("Unsupported takeoff format '{other}'; expected 'csv' or 'json'")
+                        });
+                    }
+                    None => {
+                        if path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+                        {
+                            "csv"
+                        } else {
+                            "json"
+                        }
+                    }
+                };
+                let bytes: Vec<u8> = if format == "csv" {
+                    let csv_escape = |s: &str| -> String {
+                        if s.contains([',', '"', '\n', '\r']) {
+                            format!("\"{}\"", s.replace('"', "\"\""))
+                        } else {
+                            s.to_string()
+                        }
+                    };
+                    let mut out = String::from("layer,type,block,count,total_length,total_area\n");
+                    if let Some(arr) = full_report["groups"].as_array() {
+                        for row in arr {
+                            let layer = row["layer"].as_str().unwrap_or("");
+                            let kind = row["type"].as_str().unwrap_or("");
+                            let block = row["block"].as_str().unwrap_or("");
+                            let count = row["count"].as_u64().unwrap_or(0);
+                            let length = row["total_length"].as_f64().unwrap_or(0.0);
+                            let area = row["total_area"].as_f64().unwrap_or(0.0);
+                            out.push_str(&format!(
+                                "{},{},{},{},{:.6},{:.6}\n",
+                                csv_escape(layer),
+                                csv_escape(kind),
+                                csv_escape(block),
+                                count,
+                                length,
+                                area
+                            ));
+                        }
+                    }
+                    out.into_bytes()
+                } else {
+                    match serde_json::to_vec_pretty(&full_report) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return json!({
+                                "ok": false,
+                                "code": "serialize_error",
+                                "error": format!("Failed to serialize takeoff JSON: {e}")
+                            });
+                        }
+                    }
+                };
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        if let Err(e) = std::fs::create_dir_all(parent) {
+                            return json!({
+                                "ok": false,
+                                "code": "io_error",
+                                "error": format!("Failed to create output directory: {e}")
+                            });
+                        }
+                    }
+                }
+                if let Err(e) = crate::io::write_file_atomic(&path, &bytes) {
+                    return json!({
+                        "ok": false,
+                        "code": "io_error",
+                        "error": format!("Failed to write takeoff export: {e}")
+                    });
+                }
+                let group_count = full_report["groups"]
+                    .as_array()
+                    .map_or(0, Vec::len);
+                return json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "units": units,
+                    "layout": layout_name,
+                    "group_count": group_count,
+                    "totals": totals,
+                    "exported_path": path.to_string_lossy(),
+                    "exported_format": format,
+                    "exported_bytes": bytes.len(),
+                });
+            }
+        }
+
+        full_report
+    }
+
+    pub(super) fn control_check_clearances(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match sheets::optional_layout_target(scene, req) {
+            Ok(Some(target)) => target,
+            Ok(None) => (
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            ),
+            Err(e) => return e,
+        };
+        let margin = req["margin"]
+            .as_f64()
+            .filter(|m| m.is_finite() && *m >= 0.0)
+            .unwrap_or(0.0);
+        let limit = req["limit"].as_u64().unwrap_or(200).min(2000) as usize;
+
+        let explicit_handles: Option<std::collections::HashSet<u64>> =
+            req["handles"].as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(|s| u64::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+                    .collect()
+            });
+        let target_layers: Option<Vec<&str>> = req["target_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+        let obstacle_layers: Option<Vec<&str>> = req["obstacle_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+
+        struct BoxedEnt<'a> {
+            handle: document::Handle,
+            kind: &'static str,
+            layer: &'a str,
+            min: [f64; 2],
+            max: [f64; 2],
+        }
+        let mut targets = Vec::new();
+        let mut obstacles = Vec::new();
+        for entity in doc.entities() {
+            if entity.common().owner_handle != layout_filter.1 {
+                continue;
+            }
+            let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
+            if !min3[0].is_finite()
+                || !min3[1].is_finite()
+                || !max3[0].is_finite()
+                || !max3[1].is_finite()
+            {
+                continue;
+            }
+            let h = entity.common().handle;
+            let layer = entity.common().layer.as_str();
+            let kind = crate::entities::names::ui_name(entity);
+            let is_target = if let Some(ref hs) = explicit_handles {
+                hs.contains(&h.value())
+            } else if let Some(ref tl) = target_layers {
+                tl.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                matches!(
+                    entity,
+                    document::EntityType::Text(_)
+                        | document::EntityType::MText(_)
+                        | document::EntityType::MultiLeader(_)
+                )
+            };
+            let is_obstacle = if let Some(ref ol) = obstacle_layers {
+                ol.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                true
+            };
+            if is_target {
+                targets.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+            if is_obstacle {
+                obstacles.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+        }
+
+        let mut overlaps = Vec::new();
+        let mut truncated = false;
+        'outer: for t in &targets {
+            let tmin = [t.min[0] - margin, t.min[1] - margin];
+            let tmax = [t.max[0] + margin, t.max[1] + margin];
+            for o in &obstacles {
+                if t.handle == o.handle {
+                    continue;
+                }
+                if tmax[0] < o.min[0]
+                    || tmin[0] > o.max[0]
+                    || tmax[1] < o.min[1]
+                    || tmin[1] > o.max[1]
+                {
+                    continue;
+                }
+                if overlaps.len() >= limit {
+                    truncated = true;
+                    break 'outer;
+                }
+                let ox0 = tmin[0].max(o.min[0]);
+                let oy0 = tmin[1].max(o.min[1]);
+                let ox1 = tmax[0].min(o.max[0]);
+                let oy1 = tmax[1].min(o.max[1]);
+                overlaps.push(json!({
+                    "target": {
+                        "handle": format!("{:X}", t.handle.value()),
+                        "type": t.kind,
+                        "layer": t.layer,
+                        "bounds": [t.min[0], t.min[1], t.max[0], t.max[1]],
+                    },
+                    "obstacle": {
+                        "handle": format!("{:X}", o.handle.value()),
+                        "type": o.kind,
+                        "layer": o.layer,
+                        "bounds": [o.min[0], o.min[1], o.max[0], o.max[1]],
+                    },
+                    "overlap_bounds": [ox0, oy0, ox1, oy1],
+                }));
+            }
+        }
+
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "layout": layout_filter.0,
+            "margin": margin,
+            "checked": targets.len(),
+            "obstacle_count": obstacles.len(),
+            "overlap_count": overlaps.len(),
+            "truncated": truncated,
+            "overlaps": overlaps,
+        })
     }
 
     pub(super) fn control_screenshot(
@@ -2329,7 +2738,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|pending| pending.request["os_window"].as_str())
                 .and_then(|name| {
-                    self.os_windows
+                    self.windows.os_windows
                         .iter()
                         .find(|window| {
                             format!("{:?}", window.content).contains(name)
@@ -2339,7 +2748,7 @@ impl OpenCADStudio {
                         })
                         .map(|window| window.id)
                 });
-            let Some(window) = named.or(self.main_window) else {
+            let Some(window) = named.or(self.windows.main_window) else {
                 return Task::done(Message::Control(ControlMsg::Screenshot(path, None)));
             };
             // A minimized window reports a failed capture instead.
@@ -2361,7 +2770,7 @@ mod offscreen_capture;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
 mod plugins;
-mod sheets;
+pub(in crate::app) mod sheets;
 mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};
@@ -2571,7 +2980,7 @@ mod tests {
         // losses with allow_lossy must not be parked behind the confirmation.
         for allow_lossy in [false, true] {
             let mut app = OpenCADStudio::new_for_test();
-            app.main_window = Some(iced::window::Id::unique());
+            app.windows.main_window = Some(iced::window::Id::unique());
             assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
             let i = app.active_tab;
             app.tabs[i].scene.session.document.summary_info.custom_properties =
@@ -2600,7 +3009,7 @@ mod tests {
         // allow_lossy only waives the drawing-properties warning; a converter
         // target keeps its parked loss prompt.
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
         let i = app.active_tab;
         app.tabs[i].scene.session.document.summary_info.custom_properties =
@@ -2633,7 +3042,7 @@ mod tests {
     #[test]
     fn capture_parks_for_the_next_frame_then_finishes_with_its_result() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
         let path = std::env::temp_dir().join(format!("ocs-capture-frame-{}.png", session_id()));
         let state = app.control_state();
@@ -3173,7 +3582,7 @@ mod tests {
 
         // PICKADD 0 swaps the plain pick's rule to replace, and Shift becomes
         // the toggle that puts an unselected object into the set.
-        app.pick_add = false;
+        app.prefs.pick_add = false;
         assert_eq!(click(&mut app, 0.0, ""), 1, "PICKADD 0 replaces");
         assert_eq!(
             click(&mut app, 4.0, "shift"),
@@ -4815,7 +5224,7 @@ mod tests {
     }
 
     fn recoverable_open_failure(app: &mut OpenCADStudio) {
-        app.opening = Some(crate::app::OpenProgress {
+        app.file_jobs.opening = Some(crate::app::OpenProgress {
             id: 7,
             name: "damaged.dwg".to_string(),
             source_path: None,
@@ -4828,7 +5237,7 @@ mod tests {
             recovery_read_stats: None,
             fingerprint: None,
         });
-        let _ = app.update(Message::FileOpened(
+        let _ = app.update(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
             7,
             Err(crate::io::OpenLoadError {
                 message: "Invalid record at handle 0x5B87, type_code=37".to_string(),
@@ -4836,7 +5245,7 @@ mod tests {
                 read_stats: None,
                 recovery_available: true,
             }),
-        ));
+        )));
     }
 
     /// A request that fails after it returned settles with that failure
@@ -4883,7 +5292,7 @@ mod tests {
             failure: None,
         });
         recoverable_open_failure(&mut app);
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
         assert_ne!(
             app.active_modal,
             Some(crate::app::ModalKind::RecoveryPrompt)
@@ -4916,7 +5325,7 @@ mod tests {
             json!({"op":"action","request_id":"decline","name":"close_modal"}),
         );
         assert_eq!(reply["status"], "completed", "{reply}");
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
         assert_ne!(
             app.active_modal,
             Some(crate::app::ModalKind::RecoveryPrompt)
@@ -5132,7 +5541,7 @@ mod tests {
     #[test]
     fn pending_request_id_reuse_rejects_changed_payload() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(
             request(&mut app, json!({"op":"new"}))["status"],
             "completed"
@@ -5375,7 +5784,7 @@ mod tests {
         );
         assert_eq!(reply["code"], "invalid_request", "{reply}");
         assert_eq!(app.tabs.len(), tabs);
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
     }
 
     #[test]
@@ -5502,7 +5911,7 @@ mod tests {
     #[test]
     fn user_select_stays_running_until_the_user_confirms_then_returns_entities() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(
             request(&mut app, json!({"op":"new"}))["status"],
             "completed"
@@ -5535,7 +5944,7 @@ mod tests {
     #[test]
     fn user_select_hands_over_constraints_from_geometry_detail_up() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(
@@ -5580,7 +5989,7 @@ mod tests {
     #[test]
     fn user_select_filter_deselects_entities_outside_the_request() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(&mut app, json!({"op":"run","cmd":"CIRCLE 0,0 5"}));
@@ -5609,7 +6018,7 @@ mod tests {
     #[test]
     fn user_select_escape_cancels_and_an_empty_enter_confirms_zero() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(&mut app, json!({"op":"user_select","request_id":"us-x"}));
@@ -5635,7 +6044,7 @@ mod tests {
     #[test]
     fn user_select_request_is_printed_and_stays_visible_until_answered() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(
@@ -5688,7 +6097,7 @@ mod tests {
     #[test]
     fn getpoint_resolves_with_the_clicked_point_and_esc_cancels() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         let asked = request(
             &mut app,
@@ -5718,7 +6127,7 @@ mod tests {
     #[test]
     fn getpoint_snap_marker_and_snapped_answer_while_pending() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,0"}));
         let i = app.active_tab;
@@ -5779,7 +6188,7 @@ mod tests {
     #[test]
     fn user_select_snap_marker_shows_while_pending() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,0"}));
         let i = app.active_tab;

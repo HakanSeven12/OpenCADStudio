@@ -862,11 +862,11 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        app.ctrl_down = true;
+        app.keys.ctrl_down = true;
         let check = app.update(crate::app::Message::PdfDialog(
             crate::ui::window::pdf_dialogs::PdfDialogMsg::AttachPage(1),
         ));
-        app.ctrl_down = false;
+        app.keys.ctrl_down = false;
         app.drive_headless_task(check).expect("the GeoPDF check");
         let state = app.pdf_dialogs.pdf_attach.as_mut().expect("attach dialog");
         assert_eq!(state.selected, vec![0, 1]);

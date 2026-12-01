@@ -52,10 +52,6 @@ impl CadCommand for AtteditCommand {
         self.picked.is_none()
     }
 
-    fn entity_pick_accepts_last(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         // Yield to the host, which checks the object (`attedit_pending_handle`).
         self.picked = Some(handle);
@@ -97,6 +93,20 @@ impl CadCommand for AtteditCommand {
 
     fn attribute_edit(&self) -> Option<&dyn crate::command::AttributeEdit> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for AtteditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        true
     }
 }
 

@@ -28,6 +28,17 @@ impl Session {
     /// Record one document.objects entry before its first mutation. This keeps
     /// Group erase and RasterImage add on targeted history rather than forcing
     /// a clone of all document structure.
+    /// Record the pre-mutation image of `handle` (first touch wins); `None`
+    /// for a freshly added entity. No-op when not recording.
+    pub fn record_undo_before(&mut self, handle: Handle, before: Option<Arc<EntityType>>) {
+        if let Some(rec) = self.undo_recording.as_mut() {
+            if !rec.before.contains_key(&handle) {
+                rec.order.push(handle);
+                rec.before.insert(handle, before);
+            }
+        }
+    }
+
     pub fn record_undo_object_before(&mut self, handle: Handle, before: Option<ObjectType>) {
         if let Some(rec) = self.undo_recording.as_mut() {
             if !rec.object_before.contains_key(&handle) {
@@ -108,6 +119,8 @@ impl Session {
 impl Session {
     pub fn bump_selection_set(&mut self) {
         self.selection_set.selection_fingerprint_dirty = true;
+        self.selection_set.membership_generation =
+            self.selection_set.membership_generation.wrapping_add(1);
         self.bump_selection();
     }
 }

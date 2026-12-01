@@ -47,35 +47,35 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ThemeChanged(name) => {
-                if self.ui_theme.name == "Custom" && name != "Custom" {
-                    self.saved_custom_palette = Some(self.ui_theme.palette);
+                if self.theme.ui_theme.name == "Custom" && name != "Custom" {
+                    self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
                 }
-                self.ui_theme.name = name;
-                if let Some(theme) = crate::app::config::builtin_theme(&self.ui_theme.name) {
-                    self.ui_theme.palette =
+                self.theme.ui_theme.name = name;
+                if let Some(theme) = crate::app::config::builtin_theme(&self.theme.ui_theme.name) {
+                    self.theme.ui_theme.palette =
                         crate::app::config::UiThemePalette::from_iced(theme.seed());
-                    self.theme_color_inputs = self.ui_theme.palette.hex_values();
-                    self.active_theme = theme;
+                    self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+                    self.theme.active_theme = theme;
                 } else {
-                    self.ui_theme.name = "Custom".to_string();
-                    if let Some(saved) = self.saved_custom_palette {
-                        self.ui_theme.palette = saved;
-                        self.theme_color_inputs = saved.hex_values();
+                    self.theme.ui_theme.name = "Custom".to_string();
+                    if let Some(saved) = self.theme.saved_custom_palette {
+                        self.theme.ui_theme.palette = saved;
+                        self.theme.theme_color_inputs = saved.hex_values();
                     }
-                    self.active_theme = self.ui_theme.to_iced();
+                    self.theme.active_theme = self.theme.ui_theme.to_iced();
                 }
                 self.sync_model_space_theme(true);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ThemeColorChanged(index, value) => {
-                if index >= self.theme_color_inputs.len() {
+                if index >= self.theme.theme_color_inputs.len() {
                     return Task::none();
                 }
-                self.theme_color_inputs[index] = value.clone();
-                if self.ui_theme.palette.set_hex(index, &value) {
-                    self.ui_theme.name = "Custom".to_string();
-                    self.active_theme = self.ui_theme.to_iced();
+                self.theme.theme_color_inputs[index] = value.clone();
+                if self.theme.ui_theme.palette.set_hex(index, &value) {
+                    self.theme.ui_theme.name = "Custom".to_string();
+                    self.theme.active_theme = self.theme.ui_theme.to_iced();
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                 }
@@ -100,12 +100,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::CursorSizeChanged(value) => {
-                self.cursor_size = value.clamp(1, 100);
+                self.prefs.cursor_size = value.clamp(1, 100);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::PickBoxChanged(value) => {
-                self.pick_box = value.clamp(0, 50);
+                self.prefs.pick_box = value.clamp(0, 50);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -133,10 +133,18 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::LineweightDisplayScaleChanged(value) => {
-                self.lineweight_display_scale = value.clamp(25, 200);
-                let scale = self.lineweight_display_scale as f32 / 100.0;
+                self.prefs.lineweight_display_scale = value.clamp(25, 200);
+                let scale = self.prefs.lineweight_display_scale as f32 / 100.0;
                 for tab in &mut self.tabs {
                     tab.scene.display_settings.model_lineweight_scale = scale;
+                }
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::LineSmoothingChanged(on) => {
+                self.prefs.line_smoothing = on;
+                for tab in &mut self.tabs {
+                    tab.scene.display_settings.line_smoothing = on;
                 }
                 self.persist_settings_if_changed();
                 Task::none()
@@ -187,65 +195,65 @@ impl OpenCADStudio {
                 } else {
                     return Task::none();
                 };
-                self.command_line_ui.command_text_color = color;
+                self.prefs.command_text_color = color;
                 crate::ui::command_line::set_text_color(color);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::DefaultSaveFormatChanged(format) => {
-                self.default_save_format = crate::io::canonical_save_format(&format).to_string();
+                self.prefs.default_save_format = crate::io::canonical_save_format(&format).to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ModelSpaceModeChanged(mode) => {
-                self.model_space.mode = mode;
+                self.theme.model_space.mode = mode;
                 self.sync_model_space_theme(true);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ModelSpaceBgChanged(hex) => {
-                self.model_bg_input = hex.clone();
+                self.theme.model_bg_input = hex.clone();
                 if hex.trim().is_empty() {
-                    self.model_space.custom_bg = None;
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+                    self.theme.model_space.custom_bg = None;
+                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_bg = Some(rgb);
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
+                    self.theme.model_space.custom_bg = Some(rgb);
+                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
             }
             OptionsMsg::PaperSpaceBgChanged(hex) => {
-                self.paper_bg_input = hex.clone();
+                self.theme.paper_bg_input = hex.clone();
                 if hex.trim().is_empty() {
-                    self.model_space.custom_paper_bg = None;
+                    self.theme.model_space.custom_paper_bg = None;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_paper_bg = Some(rgb);
+                    self.theme.model_space.custom_paper_bg = Some(rgb);
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
             }
             OptionsMsg::DeskSpaceBgChanged(hex) => {
-                self.desk_bg_input = hex.clone();
+                self.theme.desk_bg_input = hex.clone();
                 if hex.trim().is_empty() {
-                    self.model_space.custom_desk_bg = None;
+                    self.theme.model_space.custom_desk_bg = None;
                     self.sync_model_space_theme(false);
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_desk_bg = Some(rgb);
+                    self.theme.model_space.custom_desk_bg = Some(rgb);
                     self.sync_model_space_theme(false);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
             }
             OptionsMsg::GridOpacityChanged(opacity) => {
-                self.model_space.grid_opacity = opacity.clamp(5, 100);
+                self.theme.model_space.grid_opacity = opacity.clamp(5, 100);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -256,21 +264,21 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::RestoreModelSpaceDisplayDefaults => {
-                self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                self.model_space.custom_bg = None;
-                self.model_space.custom_paper_bg = None;
-                self.model_space.custom_desk_bg = None;
-                self.model_space.grid_opacity = 18;
-                self.model_bg_input.clear();
-                self.paper_bg_input.clear();
-                self.desk_bg_input.clear();
+                self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+                self.theme.model_space.custom_bg = None;
+                self.theme.model_space.custom_paper_bg = None;
+                self.theme.model_space.custom_desk_bg = None;
+                self.theme.model_space.grid_opacity = 18;
+                self.theme.model_bg_input.clear();
+                self.theme.paper_bg_input.clear();
+                self.theme.desk_bg_input.clear();
                 self.sync_model_space_theme(true);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ShiftToAddToggled(shift_to_add) => {
-                self.pick_add = !shift_to_add;
-                self.pick_add_retains = !shift_to_add;
+                self.prefs.pick_add = !shift_to_add;
+                self.prefs.pick_add_retains = !shift_to_add;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -290,6 +298,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::TextFillChanged(filled) => {
+                self.prefs.textfill = filled;
                 crate::scene::text::sdf_atlas::set_textfill(filled);
                 self.invalidate_text_everywhere();
                 self.persist_settings_if_changed();
@@ -297,7 +306,7 @@ impl OpenCADStudio {
             }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
-                self.cliprompt_lines = lines;
+                self.prefs.cliprompt_lines = lines;
                 self.command_line
                     .set_cliprompt_lines(lines.clamp(0, 50) as u8);
                 self.persist_settings_if_changed();
@@ -338,27 +347,28 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::KeypadDecimalPointChanged(enabled) => {
+                self.prefs.keypad_decimal_point = enabled;
                 crate::app::view::set_keypad_decimal_point(enabled);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::UiScaleChanged(percent) => {
-                self.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
+                self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ZoomFactorChanged(factor) => {
-                self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
+                self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                 // The field beside the slider reads the same value, so the
                 // two never disagree about what the wheel is set to.
-                self.zoom_factor_input = self.zoom_factor.to_string();
+                self.zoom_factor_input = self.prefs.zoom_factor.to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ZoomFactorInputChanged(value) => {
                 self.zoom_factor_input = value;
                 if let Ok(factor) = self.zoom_factor_input.trim().parse::<i32>() {
-                    self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
+                    self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
@@ -369,7 +379,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::RightClickHoldMsChanged(ms) => {
-                self.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
+                self.prefs.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -379,12 +389,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::DimContinueModeChanged(inherit) => {
-                self.dimension_continue_mode = i16::from(inherit);
+                self.prefs.dimension_continue_mode = i16::from(inherit);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::QdimSnapPriorityChanged(priority) => {
-                self.quick_dimension_snap_priority = priority.min(1);
+                self.prefs.quick_dimension_snap_priority = priority.min(1);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -469,12 +479,20 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::FolderChosen(folder, path) => {
                 use crate::ui::window::options::MovableFolder;
+                let shown = path.as_ref().map(|p| p.display().to_string());
                 match folder {
-                    MovableFolder::Fonts => crate::io::font_repo::set_fonts_folder(path),
+                    MovableFolder::Fonts => {
+                        self.prefs.fonts_folder = shown;
+                        crate::io::font_repo::set_fonts_folder(path)
+                    }
                     MovableFolder::PlotStyles => {
+                        self.prefs.plot_styles_folder = shown;
                         crate::io::plot_style::set_plot_styles_folder(path)
                     }
-                    MovableFolder::Support => crate::io::font_repo::set_support_folder(path),
+                    MovableFolder::Support => {
+                        self.prefs.support_folder = shown;
+                        crate::io::font_repo::set_support_folder(path)
+                    }
                 }
                 self.save_config();
                 Task::none()
@@ -485,12 +503,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ScalePickModeChanged(mode) => {
+                self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::PickAutoBitToggled(bit, checked) => {
-                self.pick_auto = (self.pick_auto & !bit) | if checked { bit } else { 0 };
+                self.prefs.pick_auto = (self.prefs.pick_auto & !bit) | if checked { bit } else { 0 };
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -500,22 +519,22 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::RestoreSelectionVisualDefaults => {
-                self.model_space.selection_area = true;
-                self.model_space.selection_opacity = 12;
-                self.model_space.selection_window_color = 0;
-                self.model_space.selection_crossing_color = 0;
-                self.model_space.selection_highlight_color = 0;
-                self.model_space.selection_effect = true;
-                self.model_space.selection_preview = 3;
-                self.model_space.selection_preview_limit = 20_000;
-                self.model_space.grip_size = 5;
-                self.model_space.grip_color = 0;
-                self.model_space.grip_hot = 0;
-                self.model_space.grip_hover = 0;
+                self.theme.model_space.selection_area = true;
+                self.theme.model_space.selection_opacity = 12;
+                self.theme.model_space.selection_window_color = 0;
+                self.theme.model_space.selection_crossing_color = 0;
+                self.theme.model_space.selection_highlight_color = 0;
+                self.theme.model_space.selection_effect = true;
+                self.theme.model_space.selection_preview = 3;
+                self.theme.model_space.selection_preview_limit = 20_000;
+                self.theme.model_space.grip_size = 5;
+                self.theme.model_space.grip_color = 0;
+                self.theme.model_space.grip_hot = 0;
+                self.theme.model_space.grip_hover = 0;
                 // The button restores the *visual* defaults, which is why the
                 // grip limit is here and PICKADD / PICKDRAG are not — those are
                 // how selection behaves, not how it looks.
-                self.grip_edit.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
+                self.prefs.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()

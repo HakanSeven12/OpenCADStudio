@@ -688,3 +688,8 @@ path = "tests/zoom_extents_xline.rs"
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
 
+
+# Point cloud surfaces build in seconds (hakanaktt/acadrust#880); drop once
+# the document pin carries it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "337a5b6b127d657dc48483c29016224f16111ab4" }

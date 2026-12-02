@@ -739,6 +739,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Grid Surface from DEM" => Some(("civil-cmd", "surf-dem-title")),
         "ESRI ASCII Grid (*.asc)" => Some(("civil-cmd", "surf-dem-asc")),
         "ESRI ASCII Grid (*.txt)" => Some(("civil-cmd", "surf-dem-txt")),
+        "ESRI Binary Grid (*.adf)" => Some(("civil-cmd", "surf-dem-adf")),
         "USGS DEM (*.dem)" => Some(("civil-cmd", "surf-dem-usgs")),
         "GEOTIFF (*.tif)" => Some(("civil-cmd", "surf-dem-tif")),
         "Unable to read the DEM file: {}" => Some(("civil-cmd", "surf-dem-unreadable")),

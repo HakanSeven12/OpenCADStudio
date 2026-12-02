@@ -10897,6 +10897,7 @@ civil-cmd =
     .surf-dem-title = Grid Surface from DEM
     .surf-dem-asc = ESRI ASCII Grid (*.asc)
     .surf-dem-txt = ESRI ASCII Grid (*.txt)
+    .surf-dem-adf = ESRI Binary Grid (*.adf)
     .surf-dem-usgs = USGS DEM (*.dem)
     .surf-dem-tif = GEOTIFF (*.tif)
     .surf-dem-unreadable = Unable to read the DEM file: __ocs_fmt_0__

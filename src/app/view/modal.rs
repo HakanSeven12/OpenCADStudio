@@ -320,7 +320,7 @@ impl OpenCADStudio {
                         self.prefs.show_constraint_values,
                         &self.theme.ui_theme,
                         &self.theme.theme_color_inputs,
-                        self.language,
+                        self.prefs.language,
                         self.prefs.options_tab,
                         self.prefs.cursor_size,
                         crate::ui::window::options::SelectionPrefs {
@@ -379,9 +379,9 @@ impl OpenCADStudio {
                             quad_on_right_click: self.prefs.quad_on_right_click,
                             quad_suppress_hover_when_selection: self
                                 .prefs.quad_suppress_hover_when_selection,
-                            quad_width: self.quad_menu.quad_width,
+                            quad_width: self.prefs.quad_width,
                             quad_command_launch: self.prefs.quad_command_launch,
-                            quad_hover_delay_ms: self.quad_menu.quad_hover_delay_ms,
+                            quad_hover_delay_ms: self.prefs.quad_hover_delay_ms,
                         },
                         crate::ui::window::options::spacemouse::view(
                             self.prefs.spacemouse,

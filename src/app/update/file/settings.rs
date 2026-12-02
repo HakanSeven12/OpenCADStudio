@@ -131,10 +131,6 @@ impl OpenCADStudio {
             layer_columns: crate::ui::window::layers::column_layout_names(),
             selection_cycling: self.selection_ui.selection_cycling > 0,
             selection_cycling_mode: Some(self.selection_ui.selection_cycling),
-            quad_width: crate::app::settings::clamp_quad_width(self.quad_menu.quad_width),
-            quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
-                self.quad_menu.quad_hover_delay_ms,
-            ),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
             otrack: self.snapper.otrack_enabled,
             disabled_plugins: {
@@ -150,7 +146,6 @@ impl OpenCADStudio {
             pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
-            language: self.language,
             command_line_opacity: self.command_line.opacity_percent(),
             command_line_font: self.command_line.font_family().to_owned(),
             command_line_font_size: self.command_line.font_size(),
@@ -188,6 +183,7 @@ impl OpenCADStudio {
 
     /// Apply restored preferences to live state.
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
+        let language_in_use = self.prefs.language;
         *self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
@@ -237,8 +233,8 @@ impl OpenCADStudio {
         self.prefs.select_similar_mode = s.select_similar_mode & 255;
         self.prefs.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
-        self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
-        self.quad_menu.quad_hover_delay_ms =
+        self.prefs.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
+        self.prefs.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
         self.prefs.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
         self.prefs.image_frame = s.image_frame.clamp(0, 2);
@@ -364,8 +360,9 @@ impl OpenCADStudio {
             s.quick_properties_pos[0].max(0.0),
             s.quick_properties_pos[1].max(0.0),
         );
-        if crate::i18n::set_language(s.language).is_ok() {
-            self.language = s.language;
+        // A language that cannot be set leaves the one in use.
+        if crate::i18n::set_language(s.language).is_err() {
+            self.prefs.language = language_in_use;
         }
         self.prefs.cliprompt_lines = crate::app::settings::clamp_clipromptlines(s.cliprompt_lines);
         self.command_line

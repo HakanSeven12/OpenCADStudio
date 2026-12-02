@@ -3596,7 +3596,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         viewport_stack = viewport_stack.push(viewport_quad_overlay(
                             &quad,
                             &self.quad_menu.quad_panels,
-                            self.quad_menu.quad_width as usize,
+                            self.prefs.quad_width as usize,
                             command_line_inset,
                         ));
                     }

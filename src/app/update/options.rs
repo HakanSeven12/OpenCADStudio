@@ -458,12 +458,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::LanguageChanged(language) => {
-                if self.language == language {
+                if self.prefs.language == language {
                     return Task::none();
                 }
                 match crate::i18n::set_language(language) {
                     Ok(()) => {
-                        self.language = language;
+                        self.prefs.language = language;
                         self.persist_settings_if_changed();
                         // Ribbon labels are built in the language they were
                         // made in; rebuild them so no restart is needed.

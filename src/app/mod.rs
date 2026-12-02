@@ -772,8 +772,6 @@ pub(super) struct OpenCADStudio {
     pub(super) sdi: bool,
     /// OS window for the unsaved-changes confirmation dialog.
 
-    /// Persisted interface language selection.
-    language: crate::i18n::Language,
 
     /// The next EnterViewport moves to another viewport within a running
     /// command (Ctrl+R) and must not cancel it.
@@ -2386,11 +2384,6 @@ pub(crate) struct SpaceMouseState {
 
 /// The quad menu: when it opens, its panels, recent picks and dwell.
 pub(crate) struct QuadMenu {
-    /// QUADWIDTH: columns the expanded quad lays out (2..=12).
-    quad_width: u8,
-    /// Milliseconds the cursor must rest on an entity before the hover quad
-    /// opens (0..=2000).
-    quad_hover_delay_ms: u64,
     /// The panels the open quad currently shows — the pure model built by
     /// `quad_panels_for_target` when the quad opened. Cleared on close.
     pub quad_panels: Vec<crate::ui::popup::quad_menu::QuadPanel>,
@@ -3437,8 +3430,6 @@ impl OpenCADStudio {
                 },
             },
             quad_menu: QuadMenu {
-                quad_width: crate::ui::popup::quad_menu::QUAD_WIDTH_DEFAULT,
-                quad_hover_delay_ms: 300,
                 quad_panels: Vec::new(),
                 quad_hover_since: None,
                 quad_dwell_pick: None,
@@ -3549,7 +3540,6 @@ impl OpenCADStudio {
             mtext_editor: None,
             text_inline: None,
             sdi: false,
-            language: crate::i18n::Language::default(),
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             named_parameter_editor_rows: Vec::new(),

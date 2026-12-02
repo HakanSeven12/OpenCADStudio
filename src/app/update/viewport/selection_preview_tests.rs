@@ -1015,7 +1015,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     let _ = app.run_command_line("LINE 0,0 10,10");
     let _ = app.run_command_line("ZOOM EXTENTS");
     app.prefs.quad = true;
-    app.quad_menu.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
+    app.prefs.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
     app.pointer_pulses.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),
         point: iced::Point::new(400.0, 300.0),

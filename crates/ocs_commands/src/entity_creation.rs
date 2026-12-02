@@ -77,10 +77,15 @@ mod tests {
             other => panic!("expected Hatch, got {other:?}"),
         }
 
-        let bad_lw = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":12});
+        let snapped_lw = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":12});
+        let entity = build_entity(&snapped_lw, None).expect("non-standard 12 should snap to 13");
+        assert_eq!(
+            entity.common().line_weight,
+            document::types::LineWeight::from_value(13)
+        );
+        let bad_lw = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":999});
         let err = build_entity(&bad_lw, None).unwrap_err();
         assert_eq!(err["code"], "invalid_lineweight");
-        assert!(err["error"].as_str().unwrap().contains("13"), "{err}");
     }
 
     #[test]
@@ -161,7 +166,9 @@ mod tests {
         let dashed = json!({"type":"Line","start":[0,0],"end":[1,0],"linetype":"NOSUCH"});
         assert_eq!(build_entity(&dashed, Some(&document)).unwrap_err()["code"], "invalid_linetype");
         let heavy = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":33});
-        assert!(validate_entity(&heavy, "").is_err());
+        assert!(validate_entity(&heavy, "").is_ok());
+        let out_of_range = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":500});
+        assert!(validate_entity(&out_of_range, "").is_err());
     }
 
     #[test]
@@ -298,6 +305,29 @@ const LINEWEIGHTS: [i16; 27] = [
     140, 158, 200, 211,
 ];
 
+/// Validate or snap a DXF lineweight (in hundredths of a mm).
+/// Exact values in `LINEWEIGHTS` return `Some((v, false))`; non-standard values
+/// in `0..=211` snap to the nearest valid DXF lineweight (`Some((snapped, true))`);
+/// values outside `-3..=211` return `None`.
+pub fn snap_dxf_lineweight(raw: i16) -> Option<(i16, bool)> {
+    if LINEWEIGHTS.contains(&raw) {
+        return Some((raw, false));
+    }
+    if !(0..=211).contains(&raw) {
+        return None;
+    }
+    let mut best = 0i16;
+    let mut best_dist = i16::MAX;
+    for &cand in &LINEWEIGHTS[3..] {
+        let dist = (cand - raw).abs();
+        if dist < best_dist || (dist == best_dist && cand > best) {
+            best = cand;
+            best_dist = dist;
+        }
+    }
+    Some((best, true))
+}
+
 /// Justification keywords as TEXT and ATTDEF take them.
 const JUSTIFY: [&str; 15] = [
     "L", "A", "F", "C", "M", "R", "TL", "TC", "TR", "ML", "MC", "MR", "BL", "BC", "BR",
@@ -395,7 +425,7 @@ fn build_schema(name: &str) -> Result<Value, String> {
             "maxItems":3,
             "description":"Explicit 24-bit RGB TrueColor [r, g, b] (0..255)."
         },
-        "lineweight":{"type":"integer","enum":LINEWEIGHTS,"description":"Hundredths of a millimetre (25 = 0.25 mm); -1 ByLayer, -2 ByBlock, -3 Default."},
+        "lineweight":{"type":"integer","minimum":-3,"maximum":211,"description":"Hundredths of a millimetre (25 = 0.25 mm); -1 ByLayer, -2 ByBlock, -3 Default. Standard DXF values: -3,-2,-1,0,5,9,13,15,18,20,25,30,35,40,50,53,60,70,80,90,100,106,120,140,158,200,211. Non-standard values in 0..=211 snap to the nearest valid DXF lineweight with a warning."},
         "linetype":{"type":"string","description":"Nonempty linetype names must exist in the target document; empty or ByLayer keeps ByLayer."}
     });
     let justify = json!({"type":"string","enum":JUSTIFY,"description":"L (default), A(lign), F(it), C, M, R, TL…BR. Except L, position is the justification point; A and F also take second_point."});
@@ -860,16 +890,17 @@ fn apply_common_properties(
         }
     }
     if let Some(weight) = spec["lineweight"].as_f64() {
-        let weight = Some(weight)
-            .filter(|w| w.fract() == 0.0 && LINEWEIGHTS.contains(&(*w as i16)))
+        let (snapped, _) = Some(weight)
+            .filter(|w| w.fract() == 0.0 && *w >= i16::MIN as f64 && *w <= i16::MAX as f64)
+            .and_then(|w| snap_dxf_lineweight(w as i16))
             .ok_or_else(|| {
                 failure_at(
                     "invalid_lineweight",
                     "/lineweight",
-                    format!("lineweight must be one of {LINEWEIGHTS:?}"),
+                    format!("lineweight must be in -3..=211 (standard DXF values: {LINEWEIGHTS:?})"),
                 )
             })?;
-        entity.common_mut().line_weight = document::types::LineWeight::from_value(weight as i16);
+        entity.common_mut().line_weight = document::types::LineWeight::from_value(snapped);
     }
     if let Some(linetype) = spec["linetype"].as_str().filter(|name| !name.is_empty()) {
         if !linetype.eq_ignore_ascii_case("ByLayer")

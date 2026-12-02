@@ -265,6 +265,19 @@ impl OpenCADStudio {
                 })?
                 .as_slice(),
         };
+        let mut warnings: Vec<String> = Vec::new();
+        for (idx, spec) in list.iter().enumerate() {
+            if let Some(w) = spec["lineweight"].as_f64() {
+                if w.fract() == 0.0 && w >= i16::MIN as f64 && w <= i16::MAX as f64 {
+                    let raw = w as i16;
+                    if let Some((snapped, true)) = crate::entity_creation::snap_dxf_lineweight(raw) {
+                        warnings.push(format!(
+                            "entities[{idx}].lineweight: snapped non-standard DXF lineweight {raw} to nearest valid value {snapped}"
+                        ));
+                    }
+                }
+            }
+        }
         let built: Vec<document::EntityType> = {
             let document = &self.tabs[self.active_tab].scene.session.document;
             list.iter()
@@ -345,11 +358,15 @@ impl OpenCADStudio {
         };
         self.post_ref_op(i);
         let created = handles.len();
-        self.set_control_result(json!({
+        let mut res = json!({
             "handles": handles,
             "created": created,
             "layers_created": layers_created,
-        }));
+        });
+        if !warnings.is_empty() {
+            res["warnings"] = json!(warnings);
+        }
+        self.set_control_result(res);
         Ok(Task::none())
     }
 

@@ -449,8 +449,23 @@ fn finish_interactive_or_eval(
     global_bridge.lock().unwrap().reset_stream();
 
     if let Some(active) = active_interactive() {
+        let edits = park_deferred_edits(global_bridge);
+        let mut dispatched = false;
         match eval_res {
             Ok(val) => {
+                if edits.is_some() {
+                    // A command that ends by adding entities dispatches nothing.
+                    dispatched = active
+                        .coordinator
+                        .pending_entities
+                        .lock()
+                        .map(|e| e.is_empty())
+                        .unwrap_or(false);
+                    if dispatched {
+                        // Before the script's own commands, which work on the edited drawing.
+                        active.coordinator.queue_command_first(FLUSH_OUTPUT_COMMAND.to_string());
+                    }
+                }
                 let output = if val.is_quiet_symbol() {
                     if buffered.is_empty() {
                         None
@@ -512,7 +527,9 @@ fn finish_interactive_or_eval(
             }
         }
         set_active_interactive(None);
-        flush_deferred_setvars(global_bridge);
+        if let Some(ticket) = edits {
+            apply_deferred_edits_later(ticket, dispatched);
+        }
         return;
     }
 
@@ -1860,53 +1877,94 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
     }
 }
 
-fn flush_deferred_setvars(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
-    let (pending_vars, pending_mods, pending_dels, close_undo_group) = {
-        let mut br = bridge.lock().unwrap();
-        (
-            std::mem::take(&mut br.deferred_setvars),
-            std::mem::take(&mut br.deferred_entmods),
-            std::mem::take(&mut br.deferred_entdels),
-            std::mem::take(&mut br.deferred_end_undo_group),
-        )
-    };
-    if pending_vars.is_empty()
-        && pending_mods.is_empty()
-        && pending_dels.is_empty()
-        && !close_undo_group
-    {
-        return;
+/// What a script changed while it had a pick open. The host takes no edits during an
+/// interactive step, so they are made when the command has ended.
+struct DeferredEdits {
+    ticket: u64,
+    tab_id: u64,
+    vars: Vec<(String, DxfValue)>,
+    mods: Vec<(Handle, EntityType, Option<Vec<(String, Vec<(i16, DxfValue)>)>>)>,
+    dels: Vec<Handle>,
+    end_undo_group: bool,
+}
+
+impl DeferredEdits {
+    fn apply(self, host: &mut dyn HostApi) {
+        for (k, v) in self.vars {
+            let _ = apply_host_sysvar(host, &k, &v);
+        }
+        for (handle, entity, xdata_apps) in self.mods {
+            let _ = host.update_entity(entity);
+            for (app_name, records) in xdata_apps.iter().flatten() {
+                if records.is_empty() {
+                    let _ = host.remove_record(handle, app_name);
+                } else {
+                    let _ = host.write_record(handle, dxf_to_xdata_record(app_name, records));
+                }
+            }
+        }
+        for handle in self.dels {
+            let _ = host.remove_entity(handle);
+        }
+        if self.end_undo_group {
+            host.end_undo_group();
+        }
     }
+}
+
+static DEFERRED_EDITS: Mutex<Vec<DeferredEdits>> = Mutex::new(Vec::new());
+
+/// Set the bridge's deferred edits aside for `apply_deferred_edits`.
+fn park_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> Option<u64> {
+    let mut br = bridge.lock().unwrap();
+    let edits = DeferredEdits {
+        ticket: NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        tab_id: crate::context::get_active_tab_id(),
+        vars: std::mem::take(&mut br.deferred_setvars),
+        mods: std::mem::take(&mut br.deferred_entmods),
+        dels: std::mem::take(&mut br.deferred_entdels),
+        end_undo_group: std::mem::take(&mut br.deferred_end_undo_group),
+    };
+    if edits.vars.is_empty() && edits.mods.is_empty() && edits.dels.is_empty() && !edits.end_undo_group {
+        return None;
+    }
+    let ticket = edits.ticket;
+    DEFERRED_EDITS.lock().unwrap().push(edits);
+    Some(ticket)
+}
+
+fn take_deferred_edits(wanted: impl Fn(&DeferredEdits) -> bool) -> Vec<DeferredEdits> {
+    let mut all = DEFERRED_EDITS.lock().unwrap();
+    let (taken, left) = std::mem::take(&mut *all).into_iter().partition(wanted);
+    *all = left;
+    taken
+}
+
+/// Make the edits earlier commands left for this drawing. Every dispatch starts with this,
+/// so no expression or command sees the drawing without them.
+pub fn apply_deferred_edits(host: &mut dyn HostApi) {
+    let tab = match host.tab_id() {
+        0 => crate::context::get_active_tab_id(),
+        tab => tab,
+    };
+    for edits in take_deferred_edits(|e| e.tab_id == tab) {
+        edits.apply(host);
+    }
+}
+
+/// Make the edits of `ticket` from outside a dispatch, unless one has made them by then.
+/// `dispatched`: the command ends with a dispatch that makes them, so this is for when that
+/// does not come.
+fn apply_deferred_edits_later(ticket: u64, dispatched: bool) {
     if let Some(sender) = crate::context::get_global_sender() {
         std::thread::spawn(move || {
-            // Wait briefly for the interactive CommandStep to complete on the host
-            std::thread::sleep(Duration::from_millis(25));
+            // The host must be done with the interactive step.
+            std::thread::sleep(Duration::from_millis(if dispatched { 3000 } else { 25 }));
             let mut host = crate::context::DebugHost::new(Some(sender));
-            for (k, v) in pending_vars {
-                let _ = apply_host_sysvar(&mut host, &k, &v);
-            }
-            for (handle, entity, xdata_apps) in pending_mods {
-                if let Some(apps) = &xdata_apps {
-                    for (app_name, records) in apps {
-                        if records.is_empty() {
-                            let _ = host.remove_record(handle, app_name);
-                        } else {
-                            let rec = dxf_to_xdata_record(app_name, records);
-                            let _ = host.write_record(handle, rec);
-                        }
-                    }
-                }
-                let _ = host.update_entity(entity);
-            }
-            for handle in pending_dels {
-                let _ = host.remove_entity(handle);
-            }
-            if close_undo_group {
-                host.end_undo_group();
+            for edits in take_deferred_edits(|e| e.ticket == ticket) {
+                edits.apply(&mut host);
             }
         });
-    } else if close_undo_group {
-        let _ = with_host(|h| h.end_undo_group());
     }
 }
 
@@ -2366,29 +2424,159 @@ fn entity_to_dxf_with_xdata(
     dxf
 }
 
+/// The justification groups of a text: 72 and 73, the point of 11, and where the text stands
+/// once they are set. A justified text stands at 11, so a new 11 without a 10 takes it along.
+fn justified_points(
+    elist: &[(i16, DxfValue)],
+    justified: bool,
+    insertion: Vector3,
+    alignment: Option<Vector3>,
+) -> (Vector3, Option<Vector3>) {
+    let point = |wanted: i16| {
+        elist.iter().rev().find_map(|(code, val)| match val {
+            DxfValue::Point(p) if *code == wanted => Some(Vector3::new(p[0], p[1], p[2])),
+            _ => None,
+        })
+    };
+    let given = point(10);
+    let mut insertion_new = given.unwrap_or(insertion);
+    if !justified {
+        return (insertion_new, None);
+    }
+    let alignment_new = point(11).or(alignment).unwrap_or(insertion_new);
+    if let Some(old) = alignment {
+        if given.is_none() || given == Some(insertion) {
+            insertion_new.x = insertion.x + alignment_new.x - old.x;
+            insertion_new.y = insertion.y + alignment_new.y - old.y;
+            insertion_new.z = insertion.z + alignment_new.z - old.z;
+        }
+    }
+    (insertion_new, Some(alignment_new))
+}
+
+fn apply_elist_to_text(t: &mut CadText, elist: &[(i16, DxfValue)]) {
+    use ocs_plugin_api::host::codec::entities::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
+    for (code, val) in elist {
+        match (*code, val) {
+            (1, DxfValue::Str(s)) => t.value = s.clone(),
+            (7, DxfValue::Str(s)) => t.style = s.clone(),
+            (210, DxfValue::Point(p)) => t.normal = Vector3::new(p[0], p[1], p[2]),
+            (39 | 40 | 41 | 50 | 51, v) => {
+                if let Some(r) = dxf_to_f64(v) {
+                    match *code {
+                        39 => t.thickness = r,
+                        40 => t.height = r,
+                        41 => t.width_factor = r,
+                        50 => t.rotation = r,
+                        _ => t.oblique_angle = r,
+                    }
+                }
+            }
+            (71 | 72 | 73, v) => {
+                if let Some(n) = dxf_to_i64(v) {
+                    match *code {
+                        71 => t.generation_flags = n as i16,
+                        72 => {
+                            t.horizontal_alignment = match n {
+                                1 => H::Center,
+                                2 => H::Right,
+                                3 => H::Aligned,
+                                4 => H::Middle,
+                                5 => H::Fit,
+                                _ => H::Left,
+                            }
+                        }
+                        _ => {
+                            t.vertical_alignment = match n {
+                                1 => V::Bottom,
+                                2 => V::Middle,
+                                3 => V::Top,
+                                _ => V::Baseline,
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let justified = t.horizontal_alignment != H::Left || t.vertical_alignment != V::Baseline;
+    (t.insertion_point, t.alignment_point) =
+        justified_points(elist, justified, t.insertion_point, t.alignment_point);
+}
+
+fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
+    for (code, val) in elist {
+        match (*code, val) {
+            (1, DxfValue::Str(s)) => mt.value = s.clone(),
+            (7, DxfValue::Str(s)) => mt.style = s.clone(),
+            (10, DxfValue::Point(p)) => mt.insertion_point = Vector3::new(p[0], p[1], p[2]),
+            (40 | 41 | 50, v) => {
+                if let Some(r) = dxf_to_f64(v) {
+                    match *code {
+                        40 => mt.height = r,
+                        41 => mt.rectangle_width = r,
+                        _ => mt.rotation = r,
+                    }
+                }
+            }
+            (71, v) => {
+                if let Some(n @ 1..=9) = dxf_to_i64(v) {
+                    mt.attachment_point = (n as i16).into();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn apply_elist_to_attrib(
     a: &mut ocs_plugin_api::host::codec::entities::AttributeEntity,
     elist: &[(i16, DxfValue)],
 ) {
+    use ocs_plugin_api::host::codec::entities::{HorizontalAlignment, VerticalAlignment};
+    let was_justified = a.horizontal_alignment != HorizontalAlignment::Left
+        || a.vertical_alignment != VerticalAlignment::Baseline;
     for (code, val) in elist {
         match (*code, val) {
             (1, DxfValue::Str(s)) => a.value = s.clone(),
             (2, DxfValue::Str(s)) => a.tag = s.clone(),
             (7, DxfValue::Str(s)) => a.text_style = s.clone(),
             (8, DxfValue::Str(s)) => a.common.layer = s.clone(),
-            (10, DxfValue::Point(pt)) => a.insertion_point = Vector3::new(pt[0], pt[1], pt[2]),
-            (40, v) => {
+            (40 | 41 | 50 | 51, v) => {
                 if let Some(r) = dxf_to_f64(v) {
-                    a.height = r;
+                    match *code {
+                        40 => a.height = r,
+                        41 => a.width_factor = r,
+                        50 => a.rotation = r,
+                        _ => a.oblique_angle = r,
+                    }
                 }
             }
-            (50, v) => {
-                if let Some(r) = dxf_to_f64(v) {
-                    a.rotation = r;
+            (72, v) => {
+                if let Some(n) = dxf_to_i64(v) {
+                    a.horizontal_alignment = HorizontalAlignment::from_value(n as i16);
+                }
+            }
+            (74, v) => {
+                if let Some(n) = dxf_to_i64(v) {
+                    a.vertical_alignment = VerticalAlignment::from_value(n as i16);
                 }
             }
             _ => {}
         }
+    }
+    let justified = a.horizontal_alignment != HorizontalAlignment::Left
+        || a.vertical_alignment != VerticalAlignment::Baseline;
+    let (insertion, alignment) = justified_points(
+        elist,
+        justified,
+        a.insertion_point,
+        was_justified.then_some(a.alignment_point),
+    );
+    a.insertion_point = insertion;
+    if let Some(point) = alignment {
+        a.alignment_point = point;
     }
 }
 
@@ -2533,60 +2721,8 @@ fn apply_elist_to_entity(
                 }
             }
         }
-        EntityType::Text(txt) => {
-            for (code, val) in elist {
-                match *code {
-                    1 => {
-                        if let DxfValue::Str(s) = val {
-                            txt.value = s.clone();
-                        }
-                    }
-                    10 => {
-                        if let DxfValue::Point(pt) = val {
-                            txt.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
-                        }
-                    }
-                    40 => {
-                        if let Some(r) = dxf_to_f64(val) {
-                            txt.height = r;
-                        }
-                    }
-                    50 => {
-                        if let Some(r) = dxf_to_f64(val) {
-                            txt.rotation = r;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        EntityType::MText(mt) => {
-            for (code, val) in elist {
-                match *code {
-                    1 => {
-                        if let DxfValue::Str(s) = val {
-                            mt.value = s.clone();
-                        }
-                    }
-                    10 => {
-                        if let DxfValue::Point(pt) = val {
-                            mt.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
-                        }
-                    }
-                    40 => {
-                        if let Some(r) = dxf_to_f64(val) {
-                            mt.height = r;
-                        }
-                    }
-                    50 => {
-                        if let Some(r) = dxf_to_f64(val) {
-                            mt.rotation = r;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
+        EntityType::Text(txt) => apply_elist_to_text(txt, elist),
+        EntityType::MText(mt) => apply_elist_to_mtext(mt, elist),
         EntityType::Insert(ins) => {
             for (code, val) in elist {
                 match *code {
@@ -3714,6 +3850,7 @@ impl CadBridge for OpenCadRustBridge {
                     b.set_mode_flags(reject_locked, single_select, point_only);
                     let picked_handles = b.get_selection(Some("Select objects: ")).unwrap_or_default();
                     b.set_mode_flags(false, false, false);
+                    b.check_cancelled()?;
                     for h in picked_handles {
                         if let Ok(elist) = self.ent_get(h, app_list) {
                             candidates.push((h, elist));
@@ -3911,6 +4048,7 @@ impl CadBridge for OpenCadRustBridge {
             bridge.coordinator.set_prompt(prompt_str.to_string());
         }
         let res = bridge.get_point_with_rubber_band(p, rb);
+        bridge.check_cancelled()?;
         if let Some(pt) = res {
             self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
         }
@@ -3949,7 +4087,10 @@ impl CadBridge for OpenCadRustBridge {
             bridge.coordinator.set_prompt(p1_prompt.to_string());
             match bridge.get_point_with_rubber_band(Some(p1_prompt), None) {
                 Some(pt) => pt,
-                None => return Ok(None),
+                None => {
+                    bridge.check_cancelled()?;
+                    return Ok(None);
+                }
             }
         };
 
@@ -3961,6 +4102,7 @@ impl CadBridge for OpenCadRustBridge {
         bridge.coordinator.set_prompt(p2_prompt.to_string());
         let rb = RubberBandSpec::Line { from: p1, color: None };
         let res2 = bridge.get_point_with_rubber_band(Some(p2_prompt), Some(rb));
+        bridge.check_cancelled()?;
 
         let dist_opt = match res2 {
             Some(pt2) => {
@@ -4386,6 +4528,7 @@ impl CadBridge for OpenCadRustBridge {
 
         if let Some(b) = bridge {
             let res = b.get_entity(Some(p_str));
+            b.check_cancelled()?;
             if let Some((_, pt)) = res {
                 self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
             }
@@ -4558,7 +4701,9 @@ impl CadBridge for OpenCadRustBridge {
 
     fn gr_read(&mut self, track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<lisp_cad::GrReadEvent>, String> {
         if let Some(bridge) = active_interactive() {
-            return Ok(bridge.gr_read(track));
+            let event = bridge.gr_read(track);
+                bridge.check_cancelled()?;
+                return Ok(event);
         }
         // Only start an interactive session when a GUI host worker channel is active;
         // in headless mode return None cleanly so scripts never block indefinitely.
@@ -4573,7 +4718,9 @@ impl CadBridge for OpenCadRustBridge {
             );
             if tx.send(WorkerMsg::InteractiveStarted(cmd_box)).is_ok() {
                 set_active_interactive(Some(bridge.clone()));
-                return Ok(bridge.gr_read(track));
+                let event = bridge.gr_read(track);
+                bridge.check_cancelled()?;
+                return Ok(event);
             }
         }
         Ok(None)
@@ -5095,7 +5242,6 @@ fn dxf_to_entity(
     let mut radius = 0.0;
     let mut start_ang = 0.0f64;
     let mut end_ang = 0.0f64;
-    let mut text_val = String::new();
     let mut block_name = String::new();
     let mut scale_x = 1.0f64;
     let mut scale_y = 1.0f64;
@@ -5113,11 +5259,6 @@ fn dxf_to_entity(
             0 => {
                 if let DxfValue::Str(s) = val {
                     etype = s.as_str();
-                }
-            }
-            1 => {
-                if let DxfValue::Str(s) = val {
-                    text_val = s.clone();
                 }
             }
             2 => {
@@ -5288,22 +5429,18 @@ fn dxf_to_entity(
         }
         Ok(EntityType::LwPolyline(poly))
     } else if etype.eq_ignore_ascii_case("TEXT") {
-        let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
-        let mut text = CadText::with_value(text_val, Vector3::new(pt[0], pt[1], pt[2]))
-            .with_height(if radius > 0.0 { radius } else { 2.5 })
-            .with_rotation(rotation_rad);
+        let mut text = CadText::new();
+        apply_elist_to_text(&mut text, elist);
+        text.height = if radius > 0.0 { radius } else { 2.5 };
         text.common.layer = layer;
         if let Some(col) = ent_color {
             text.common.color = col;
         }
         Ok(EntityType::Text(text))
     } else if etype.eq_ignore_ascii_case("MTEXT") {
-        let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut mtext = MText::default();
-        mtext.value = text_val;
-        mtext.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
+        apply_elist_to_mtext(&mut mtext, elist);
         mtext.height = if radius > 0.0 { radius } else { 2.5 };
-        mtext.rotation = rotation_rad;
         mtext.common.layer = layer;
         if let Some(col) = ent_color {
             mtext.common.color = col;
@@ -5377,6 +5514,11 @@ fn fill_attrib_dxf(
     list.push((2, DxfValue::Str(a.tag.clone())));
     list.push((50, DxfValue::Real(a.rotation.rem_euclid(tau))));
     list.push((7, DxfValue::Str(a.text_style.clone())));
+    list.push((41, DxfValue::Real(a.width_factor)));
+    list.push((51, DxfValue::Real(a.oblique_angle)));
+    list.push((72, DxfValue::Int(a.horizontal_alignment.to_value() as i64)));
+    list.push((11, DxfValue::Point([a.alignment_point.x, a.alignment_point.y, a.alignment_point.z])));
+    list.push((74, DxfValue::Int(a.vertical_alignment.to_value() as i64)));
     if let Some(o) = owner {
         list.push((330, DxfValue::Handle(o)));
     }
@@ -5593,6 +5735,15 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([t.insertion_point.x, t.insertion_point.y, t.insertion_point.z])));
             list.push((40, DxfValue::Real(t.height)));
             list.push((50, DxfValue::Real(t.rotation.rem_euclid(tau))));
+            list.push((41, DxfValue::Real(t.width_factor)));
+            list.push((51, DxfValue::Real(t.oblique_angle)));
+            list.push((7, DxfValue::Str(t.style.clone())));
+            list.push((71, DxfValue::Int(t.generation_flags as i64)));
+            list.push((72, DxfValue::Int(t.horizontal_alignment as i64)));
+            let at = t.alignment_point.unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+            list.push((11, DxfValue::Point([at.x, at.y, at.z])));
+            list.push((210, DxfValue::Point([t.normal.x, t.normal.y, t.normal.z])));
+            list.push((73, DxfValue::Int(t.vertical_alignment as i64)));
         }
         EntityType::MText(mt) => {
             let tau = std::f64::consts::TAU;
@@ -5601,6 +5752,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z])));
             list.push((40, DxfValue::Real(mt.height)));
             list.push((50, DxfValue::Real(mt.rotation.rem_euclid(tau))));
+            list.push((41, DxfValue::Real(mt.rectangle_width)));
+            list.push((71, DxfValue::Int(mt.attachment_point as i64)));
+            list.push((7, DxfValue::Str(mt.style.clone())));
         }
         EntityType::Solid(s) => {
             list.insert(0, (0, DxfValue::Str("SOLID".into())));
@@ -6230,7 +6384,7 @@ pub(crate) fn check_initget_kword(
     }
 }
 
-/// Ask for one line of text on the CAD command line. `Ok(None)` = cancelled.
+/// Ask for one line of text on the CAD command line. Esc is an error.
 fn prompt_command_line_text(
     prompt: &str,
     fallback: &str,
@@ -6246,7 +6400,9 @@ fn prompt_command_line_text(
             crate::interactive::InteractionMode::Text { free_text },
         )?
     };
-    Ok(bridge.get_text(prompt_text, free_text))
+    let text = bridge.get_text(prompt_text, free_text);
+    bridge.check_cancelled()?;
+    Ok(text)
 }
 
 /// Automatically load all `.lsp` / `.lisp` files in `scripts/` and `scripts/autoload/` on startup.
@@ -7233,6 +7389,172 @@ mod tests {
             res,
             r#"("0" 1 "WALLS" 35 2.5 "1" 42 3.14 "hello" (10.0 20.0 30.0) nil)"#
         );
+    }
+
+    /// Finding 253: what entmake and entmod say about a text's justification, style and shape
+    /// is kept and given back.
+    #[test]
+    fn a_justified_text_is_made_and_changed() {
+        let group = |list: &[(i16, DxfValue)], code: i16| {
+            list.iter().find(|(c, _)| *c == code).map(|(_, v)| v.clone())
+        };
+        let made = vec![
+            (0, DxfValue::Str("TEXT".into())),
+            (1, DxfValue::Str("Centred".into())),
+            (7, DxfValue::Str("ROMANS".into())),
+            (10, DxfValue::Point([0.0, 0.0, 0.0])),
+            (11, DxfValue::Point([50.0, 60.0, 0.0])),
+            (40, DxfValue::Real(2.5)),
+            (41, DxfValue::Real(0.8)),
+            (51, DxfValue::Real(0.25)),
+            (72, DxfValue::Int(1)),
+            (73, DxfValue::Int(2)),
+        ];
+        let mut ent = dxf_to_entity(&made, "0", None).expect("a text");
+        let list = entity_to_dxf(&ent);
+        for code in [7, 11, 40, 41, 51, 72, 73] {
+            assert_eq!(group(&list, code), group(&made, code), "group {code}");
+        }
+
+        // Moved by its alignment point, the text goes along.
+        apply_elist_to_entity(&mut ent, &[(11, DxfValue::Point([51.0, 62.0, 0.0]))], None, None);
+        let list = entity_to_dxf(&ent);
+        assert_eq!(group(&list, 11), Some(DxfValue::Point([51.0, 62.0, 0.0])));
+        assert_eq!(group(&list, 10), Some(DxfValue::Point([1.0, 2.0, 0.0])));
+
+        // A left text stands at 10 alone.
+        let left = [
+            (72, DxfValue::Int(0)),
+            (73, DxfValue::Int(0)),
+            (10, DxfValue::Point([7.0, 8.0, 0.0])),
+        ];
+        apply_elist_to_entity(&mut ent, &left, None, None);
+        let EntityType::Text(text) = &ent else { panic!("{ent:?}") };
+        assert_eq!(text.alignment_point, None);
+        assert_eq!((text.insertion_point.x, text.insertion_point.y), (7.0, 8.0));
+    }
+
+    #[test]
+    fn an_mtext_keeps_its_width_and_attachment() {
+        let made = vec![
+            (0, DxfValue::Str("MTEXT".into())),
+            (1, DxfValue::Str("Note".into())),
+            (7, DxfValue::Str("ROMANS".into())),
+            (10, DxfValue::Point([1.0, 2.0, 0.0])),
+            (40, DxfValue::Real(2.5)),
+            (41, DxfValue::Real(80.0)),
+            (71, DxfValue::Int(5)),
+        ];
+        let list = entity_to_dxf(&dxf_to_entity(&made, "0", None).expect("an mtext"));
+        for pair in &made[2..] {
+            assert!(list.contains(pair), "{pair:?} in {list:?}");
+        }
+    }
+
+    /// Start a command of `code` on `tab_id` and bring it to its first prompt.
+    fn start_interactive(
+        tab_id: u64,
+        code: &str,
+        call: &str,
+        host: &mut crate::context::DebugHost,
+    ) -> (Box<dyn ocs_plugin_api::host::InteractiveCommand>, std::sync::mpsc::Receiver<()>) {
+        clean_tab_state(tab_id);
+        eval_on_tab(tab_id, code);
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::WithTab {
+            tab_id,
+            task: Box::new(LispTask::ExecuteCommand {
+                lisp_call: call.to_string(),
+                worker_tx,
+                done: done_tx,
+            }),
+        });
+        loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(host),
+                WorkerMsg::InteractiveStarted(c) => return (c, done_rx),
+                WorkerMsg::Finished(r) => panic!("no prompt: {r:?}"),
+            }
+        }
+    }
+
+    fn eval_on_tab(tab_id: u64, code: &str) -> Option<String> {
+        let (resp, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::WithTab {
+            tab_id,
+            task: Box::new(LispTask::Eval { code: code.to_string(), resp, worker_tx }),
+        });
+        rx.recv().unwrap().unwrap()
+    }
+
+    /// Finding 254: what a command changes after a pick is in the drawing as soon as the
+    /// command has ended, xdata included.
+    #[test]
+    fn edits_after_a_pick_are_made_when_the_command_ends() {
+        let mut host = crate::context::DebugHost::new(None);
+        let handle = host
+            .document_mut()
+            .add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 9.0, 0.0, 0.0)))
+            .unwrap();
+        let code = r#"
+            (defun c:recolour (/ sel e)
+              (setq sel (entsel "\nPick: ") e (entget (car sel)))
+              (entmod (subst '(8 . "PICKED") (assoc 8 e) e))
+              (princ))
+        "#;
+        let (mut cmd, done) = start_interactive(9254, code, "(c:recolour)", &mut host);
+        let step = cmd.on_object_pick(handle, [5.0, 0.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::Dispatch(line) = step else {
+            panic!("nothing is dispatched: {step:?}")
+        };
+        crate::context::set_thread_tab_id(Some(9254));
+        for command in line.lines() {
+            crate::dispatcher::dispatch_command(&mut host, command);
+        }
+        let layer = host.document().get_entity(handle).map(|e| e.common().layer.clone());
+        assert_eq!(layer.as_deref(), Some("PICKED"));
+        clean_tab_state(9254);
+    }
+
+    /// Finding 255: Esc at a prompt runs the command's own `*error*`, and a script that asks
+    /// on is not left waiting. Enter is still an answer.
+    #[test]
+    fn esc_at_a_prompt_calls_the_error_handler() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+            (setq said nil got nil)
+            (defun c:asks (/ *error* old)
+              (defun *error* (msg) (setq said (list msg old)))
+              (setq old 7)
+              (setq got (list (getpoint "\nPoint: ")))
+              (princ))
+            (defun c:asks_on ()
+              (setq got (vl-catch-all-apply 'getpoint '("\nFirst: ")))
+              (vl-catch-all-apply 'getpoint '("\nSecond: "))
+              (setq said "through"))
+        "#;
+        let wait = std::time::Duration::from_secs(20);
+        let (cmd, done) = start_interactive(9255, code, "(c:asks)", &mut host);
+        drop(cmd);
+        done.recv_timeout(wait).expect("the script ended");
+        assert_eq!(
+            eval_on_tab(9255, "(list said got)").as_deref(),
+            Some(r#"(("Function cancelled" 7) nil)"#)
+        );
+
+        let (mut cmd, done) = start_interactive(9255, code, "(c:asks)", &mut host);
+        let _ = cmd.on_enter();
+        done.recv_timeout(wait).expect("the script ended");
+        assert_eq!(eval_on_tab(9255, "(list said got)").as_deref(), Some("(nil (nil))"));
+
+        let (cmd, done) = start_interactive(9255, code, "(c:asks_on)", &mut host);
+        drop(cmd);
+        done.recv_timeout(wait).expect("the script ended");
+        assert_eq!(eval_on_tab(9255, "said").as_deref(), Some(r#""through""#));
+        clean_tab_state(9255);
     }
 
     #[test]
@@ -8272,7 +8594,7 @@ mod tests {
         assert!(cmd_del.needs_object_pick());
         let step_del = cmd_del.on_object_pick(picked_handle, [10.0, 20.0, 0.0]);
         done_rx_del.recv().unwrap();
-        assert!(matches!(step_del, ocs_plugin_api::host::CommandStep::Done));
+        assert!(command_ended(&step_del), "got {:?}", step_del);
 
         let (tx_del_chk, rx_del_chk) = std::sync::mpsc::channel();
         let (wtx_del_chk, _) = std::sync::mpsc::channel();

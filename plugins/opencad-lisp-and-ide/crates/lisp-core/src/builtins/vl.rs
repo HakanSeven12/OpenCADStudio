@@ -1011,7 +1011,7 @@ pub fn register(env: &mut Env) {
             },
         };
 
-        match crate::eval::apply(func, &arg_list, env_rc) {
+        match crate::catching(|| crate::eval::apply(func, &arg_list, env_rc)) {
             Ok(val) => Ok(val),
             Err(e) => {
                 crate::error::clear_unwind_state();

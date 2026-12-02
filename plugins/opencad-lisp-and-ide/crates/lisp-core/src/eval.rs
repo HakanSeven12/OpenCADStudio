@@ -1153,6 +1153,13 @@ pub fn apply_with_depth(
                         if !matches!(e, LispError::UserExit) && call_depth < MAX_ACTIVE_BT_DEPTH {
                             record_error_frame(user_fn, args);
                         }
+                        // An `*error*` that is local to this function is gone once it returns.
+                        crate::handle_error(
+                            &e,
+                            &mut call_env_ref,
+                            |env| env.bindings.get(&Symbol::new("*ERROR*")).cloned(),
+                            call_depth + 1,
+                        );
                         return Err(e);
                     }
                 }

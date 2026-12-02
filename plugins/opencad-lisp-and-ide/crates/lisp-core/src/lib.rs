@@ -32,6 +32,75 @@ static OUTPUT_SINK: std::sync::Mutex<Option<OutputSink>> = std::sync::Mutex::new
 
 thread_local! {
     static IN_ERROR_HANDLER: Cell<bool> = const { Cell::new(false) };
+    /// The error on its way up has been given to an `*error*`.
+    static ERROR_HANDLED: Cell<bool> = const { Cell::new(false) };
+    /// How many `vl-catch-all-apply` are running; an error inside one is not `*error*`'s.
+    static CATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The error text of a prompt the user left with Esc.
+pub const FUNCTION_CANCELLED: &str = "Function cancelled";
+
+/// Run `f` with its errors kept from `*error*`.
+pub(crate) fn catching<T>(f: impl FnOnce() -> T) -> T {
+    CATCH_DEPTH.with(|c| c.set(c.get() + 1));
+    let res = f();
+    CATCH_DEPTH.with(|c| c.set(c.get() - 1));
+    res
+}
+
+/// Give `e` to the `*error*` that `bound` finds, unless one had it already.
+pub(crate) fn handle_error(
+    e: &LispError,
+    env: &mut Rc<RefCell<Env>>,
+    bound: impl FnOnce(&Env) -> Option<Value>,
+    call_depth: usize,
+) {
+    if IN_ERROR_HANDLER.with(Cell::get)
+        || ERROR_HANDLED.with(Cell::get)
+        || CATCH_DEPTH.with(Cell::get) > 0
+    {
+        return;
+    }
+    let handler = bound(&env.borrow());
+    let Some(handler) = handler.filter(|h| !h.is_nil()) else {
+        return;
+    };
+    let msg = match e {
+        LispError::UserError(msg) => msg.clone(),
+        LispError::UserExit => "quit / exit abort".to_string(),
+        LispError::Cad(msg) if msg == FUNCTION_CANCELLED => msg.clone(),
+        other => other.to_string(),
+    };
+    // What the handler does must not show in the report of this error.
+    let unwinding = error::take_unwind_state();
+    IN_ERROR_HANDLER.with(|c| c.set(true));
+    let _ = apply_with_depth(&handler, &[Value::Str(msg)], env, call_depth);
+    IN_ERROR_HANDLER.with(|c| c.set(false));
+    error::restore_unwind_state(unwinding);
+    ERROR_HANDLED.with(|c| c.set(true));
+}
+
+/// Evaluate the expressions of one source text, with `*error*` called for an error.
+fn eval_all(exprs: Vec<Value>, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+    let mut last_val = Value::Nil;
+    for expr in exprs {
+        error::clear_unwind_state();
+        ERROR_HANDLED.with(|c| c.set(false));
+        match eval(&expr, env) {
+            Ok(val) => last_val = val,
+            Err(e) => {
+                handle_error(&e, env, |env| env.get(&Symbol::new("*ERROR*")), 0);
+                if matches!(e, LispError::UserExit) {
+                    error::clear_unwind_state();
+                } else {
+                    error::finalize_error_diagnostic(&e);
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(last_val)
 }
 
 /// Set a global hook for OpenCAD LISP standard output functions (`princ`, `prin1`, `print`, `prompt`, `write-line`).
@@ -64,45 +133,7 @@ pub fn eval_str(source: &str, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispE
             return Err(e);
         }
     };
-    let mut last_val = Value::Nil;
-    for expr in exprs {
-        error::clear_unwind_state();
-        match eval(&expr, env) {
-            Ok(val) => last_val = val,
-            Err(e) => {
-                if matches!(e, LispError::UserExit) {
-                    error::clear_unwind_state();
-                    return Err(e);
-                }
-
-                let diag = error::finalize_error_diagnostic(&e);
-
-                // If not already inside *error*, check if *ERROR* is bound
-                let in_handler = IN_ERROR_HANDLER.with(|c| c.get());
-                if !in_handler {
-                    let err_sym = Symbol::new("*ERROR*");
-                    let err_handler = env.borrow().get(&err_sym);
-                    if let Some(handler) = err_handler {
-                        if !handler.is_nil() {
-                            IN_ERROR_HANDLER.with(|c| c.set(true));
-                            let err_msg = Value::Str(match &e {
-                                LispError::UserError(msg) => msg.clone(),
-                                other => other.to_string(),
-                            });
-                            let _ = apply(&handler, &[err_msg], env);
-                            IN_ERROR_HANDLER.with(|c| c.set(false));
-                            // Ensure the original error diagnostic remains the active last diagnostic
-                            error::clear_unwind_state();
-                            let _ = diag;
-                        }
-                    }
-                }
-
-                return Err(e);
-            }
-        }
-    }
-    Ok(last_val)
+    eval_all(exprs, env)
 }
 
 /// Parses and evaluates an OpenCAD LISP source string without attaching source spans to top-level expressions.
@@ -132,22 +163,7 @@ pub fn eval_str_unspanned(source: &str, env: &mut Rc<RefCell<Env>>) -> Result<Va
             return Err(e);
         }
     };
-    let mut last_val = Value::Nil;
-    for expr in exprs {
-        error::clear_unwind_state();
-        match eval(&expr, env) {
-            Ok(val) => last_val = val,
-            Err(e) => {
-                if matches!(e, LispError::UserExit) {
-                    error::clear_unwind_state();
-                    return Err(e);
-                }
-                error::finalize_error_diagnostic(&e);
-                return Err(e);
-            }
-        }
-    }
-    Ok(last_val)
+    eval_all(exprs, env)
 }
 
 #[cfg(test)]
@@ -487,6 +503,70 @@ mod tests {
         assert_eq!(
             eval_str("err-result", &mut env).unwrap(),
             Value::Str("Intercepted: Custom failure".into())
+        );
+    }
+
+    /// The usual `(defun c:x (/ *error* old) ...)`: the handler runs with the command's
+    /// locals still there, once, and the outer one is left alone.
+    #[test]
+    fn a_local_error_handler_is_called() {
+        let mut env = create_default_env();
+        let code = r#"
+            (setq log nil restored nil)
+            (defun *error* (msg) (setq log (cons (strcat "global " msg) log)))
+            (defun inner (/ x) (/ 1 0))
+            (defun cmd (/ *error* old)
+              (setq old 42)
+              (defun *error* (msg) (setq log (cons msg log) restored old))
+              (inner))
+        "#;
+        eval_str(code, &mut env).unwrap();
+        assert!(eval_str("(cmd)", &mut env).is_err());
+        assert!(get_last_error_diagnostic().is_some());
+        let mut value = |code: &str| format!("{}", eval_str(code, &mut env).unwrap());
+        assert_eq!(value("log"), r#"("Division by zero")"#);
+        assert_eq!(value("restored"), "42");
+        assert_eq!(value("old"), "nil");
+        // Outside the command the global one is back.
+        assert!(eval_str("(inner)", &mut env).is_err());
+        assert_eq!(
+            format!("{}", eval_str("(car log)", &mut env).unwrap()),
+            r#""global Division by zero""#
+        );
+    }
+
+    #[test]
+    fn a_caught_error_is_not_the_handlers() {
+        let mut env = create_default_env();
+        let code = r#"
+            (setq log nil)
+            (defun cmd (/ *error*)
+              (defun *error* (msg) (setq log (cons msg log)))
+              (vl-catch-all-apply '(lambda () (/ 1 0)) nil)
+              (vl-catch-all-apply 'bad '(1))
+              "done")
+            (defun bad (a / *error*)
+              (defun *error* (msg) (setq log (cons "bad" log)))
+              (/ a 0))
+        "#;
+        eval_str(code, &mut env).unwrap();
+        assert_eq!(eval_str("(cmd)", &mut env).unwrap(), Value::Str("done".into()));
+        assert!(eval_str("log", &mut env).unwrap().is_nil());
+    }
+
+    #[test]
+    fn exit_calls_the_handler() {
+        let mut env = create_default_env();
+        let code = r#"
+            (defun cmd (/ *error*)
+              (defun *error* (msg) (setq said msg))
+              (exit))
+            (cmd)
+        "#;
+        assert_eq!(eval_str(code, &mut env), Err(LispError::UserExit));
+        assert_eq!(
+            eval_str("said", &mut env).unwrap(),
+            Value::Str("quit / exit abort".into())
         );
     }
 

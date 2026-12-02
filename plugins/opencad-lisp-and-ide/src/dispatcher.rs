@@ -32,11 +32,15 @@ pub fn parse_script_path_arg(rest: &str) -> &str {
 }
 
 pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
+    crate::rust_lisp::apply_deferred_edits(host);
     crate::rust_lisp::ensure_tab_initialized(host);
     crate::rust_lisp::sync_pending_ide_scripts_for_tab(host);
     let mut trimmed = cmd.trim();
     if trimmed.is_empty() {
         return false;
+    }
+    if trimmed.eq_ignore_ascii_case(crate::rust_lisp::FLUSH_OUTPUT_COMMAND) {
+        return true;
     }
     if let Some((name, ticket)) = trimmed.split_once(' ') {
         if name.eq_ignore_ascii_case(crate::rust_lisp::FLUSH_OUTPUT_COMMAND) {

@@ -168,6 +168,37 @@ pub static RUN: OpDef = OpDef {
     example: r#"{"op":"run","cmd":"LINE 0,0 10,10"}"#,
 };
 
+pub static SCRIPT_RUN: OpDef = OpDef {
+    name: "script_run",
+    doc: "Execute a multi-line CAD command script synchronously in a single undo step and return created handles and command output.",
+    batchable: true,
+    params: &[
+        opt(
+            "lines",
+            Ty::ArrayOf(&Ty::Str),
+            "Ordered command script lines (e.g. [\"LINE 0,0 10,0\", \"CIRCLE 5,5 2\"]).",
+        ),
+        opt(
+            "script",
+            Ty::Str,
+            "Multi-line .scr command script text (blank lines and ';' comments are skipped).",
+        ),
+        opt(
+            "script_file",
+            Ty::Str,
+            "Path to a local .scr command script file.",
+        ),
+        opt(
+            "stop_on_error",
+            Ty::Bool,
+            "Stop executing remaining lines on the first command error (defaults to true).",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["lines", "script", "script_file"])],
+    rest_envelope: true,
+    example: r#"{"op":"script_run","lines":["LINE 0,0 10,0","CIRCLE 5,5 2"]}"#,
+};
+
 pub static START: OpDef = OpDef {
     name: "start",
     doc: "Start an interactive command waiting for subsequent 'input' steps.",
@@ -1966,6 +1997,7 @@ pub static OPS: &[&OpDef] = &[
     &ACTIVATE,
     &SWITCH_DOCUMENT,
     &RUN,
+    &SCRIPT_RUN,
     &START,
     &INPUT,
     &CANCEL,

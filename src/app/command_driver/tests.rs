@@ -3,12 +3,7 @@
 mod trim_hatch_tests;
 
 use super::*;
-use crate::ui::window::xref_manager::XrefMsg;
-use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
-use crate::app::update::qselect::QSelectMsg;
-use crate::ui::messages::ViewportMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.

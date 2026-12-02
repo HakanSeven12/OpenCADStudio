@@ -80,6 +80,7 @@ use crate::command::{CmdResult, SelectionEntity, StepInput};
 use document::Handle;
 use iced::Task;
 
+#[cfg(test)]
 mod autolisp_tests;
 pub(super) mod clipboard;
 mod constraint;
@@ -93,6 +94,7 @@ mod mtext_preview_tests;
 mod parameters;
 mod property_match;
 mod solid3d;
+#[cfg(test)]
 mod tests;
 mod text_edit;
 mod transform;

@@ -386,7 +386,7 @@ impl OpenCADStudio {
             row.live_tag = row.original_tag.clone();
         }
         if steps > 0 {
-            self.undo_steps_reported(steps, false);
+            self.undo_entries_reported(steps, false);
         }
     }
 

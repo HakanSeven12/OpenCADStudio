@@ -107,8 +107,77 @@ impl EntityBudget {
 
 /// Read-only stack access keeps every mutation on HistoryState's accounted
 /// paths. In particular, callers cannot obtain an untracked `last_mut`.
-#[derive(Default)]
-pub(in crate::app) struct HistoryStack(Vec<HistorySnapshot>);
+/// The second list holds the command run of each entry, index for index
+/// (0: made outside a command run). UNDO and REDO take back the entries of
+/// one finished run as one step.
+#[derive(Default, Clone)]
+pub(in crate::app) struct HistoryStack(Vec<HistorySnapshot>, Vec<u64>);
+
+impl HistoryStack {
+    fn push(&mut self, snapshot: HistorySnapshot, run: u64) {
+        self.0.push(snapshot);
+        self.1.push(run);
+    }
+
+    fn pop(&mut self) -> Option<(HistorySnapshot, u64)> {
+        let snapshot = self.0.pop()?;
+        Some((snapshot, self.1.pop().unwrap_or(0)))
+    }
+
+    fn take(&mut self) -> Vec<HistorySnapshot> {
+        self.1.clear();
+        std::mem::take(&mut self.0)
+    }
+
+    fn drain_oldest(&mut self, count: usize) -> std::vec::Drain<'_, HistorySnapshot> {
+        self.1.drain(..count);
+        self.0.drain(..count)
+    }
+
+    /// The entries that `steps` user steps take from the top of this stack.
+    /// The entries of one command run are one step; so is each entry made
+    /// outside a run, and each entry of `open_run`, the command that still
+    /// runs: inside a command, U takes back one change at a time.
+    pub(in crate::app) fn entries_in_steps(&self, steps: usize, open_run: Option<u64>) -> usize {
+        let mut top = self.0.len();
+        for _ in 0..steps {
+            let Some(&run) = top.checked_sub(1).and_then(|index| self.1.get(index)) else {
+                break;
+            };
+            top -= 1;
+            if run != 0 && Some(run) != open_run {
+                while top > 0 && self.1[top - 1] == run {
+                    top -= 1;
+                }
+            }
+        }
+        self.0.len() - top
+    }
+
+    /// One label for each user step, the top step first: the label of the
+    /// step's last entry to be applied, which UNDO and REDO report.
+    pub(in crate::app) fn step_labels(&self, open_run: Option<u64>) -> Vec<String> {
+        let mut labels = Vec::new();
+        let mut top = self.0.len();
+        while top > 0 {
+            top -= self.entries_in_top_step(top, open_run);
+            labels.push(self.0[top].display_label().into_owned());
+        }
+        labels
+    }
+
+    fn entries_in_top_step(&self, top: usize, open_run: Option<u64>) -> usize {
+        let run = self.1[top - 1];
+        if run == 0 || Some(run) == open_run {
+            return 1;
+        }
+        self.1[..top]
+            .iter()
+            .rev()
+            .take_while(|&&r| r == run)
+            .count()
+    }
+}
 
 impl std::ops::Deref for HistoryStack {
     type Target = [HistorySnapshot];
@@ -221,14 +290,21 @@ impl Drop for HistoryEdit<'_> {
 pub(in crate::app) struct HistoryReplay {
     pub(in crate::app) snapshot: HistorySnapshot,
     overhead: usize,
+    run: u64,
 }
 
 impl HistoryState {
+    #[cfg(test)]
     pub(in crate::app) fn push_undo(&mut self, snapshot: HistorySnapshot) {
+        self.push_undo_in_run(snapshot, self.command_run);
+    }
+
+    /// [`Self::push_undo`] as an entry of `run`, or of no run.
+    pub(in crate::app) fn push_undo_in_run(&mut self, snapshot: HistorySnapshot, run: Option<u64>) {
         if let Some(budget) = &mut self.budget {
             budget.retain(&snapshot);
         }
-        self.undo_stack.0.push(snapshot);
+        self.undo_stack.push(snapshot, run.unwrap_or(0));
     }
 
     #[cfg(test)]
@@ -236,11 +312,11 @@ impl HistoryState {
         if let Some(budget) = &mut self.budget {
             budget.retain(&snapshot);
         }
-        self.redo_stack.0.push(snapshot);
+        self.redo_stack.push(snapshot, 0);
     }
 
     pub(in crate::app) fn pop_undo(&mut self) -> Option<HistorySnapshot> {
-        let snapshot = self.undo_stack.0.pop()?;
+        let (snapshot, _) = self.undo_stack.pop()?;
         if let Some(budget) = &mut self.budget {
             budget.release(&snapshot);
             budget.compact();
@@ -249,7 +325,7 @@ impl HistoryState {
     }
 
     pub(in crate::app) fn take_redo(&mut self) -> Vec<HistorySnapshot> {
-        let snapshots = std::mem::take(&mut self.redo_stack.0);
+        let snapshots = self.redo_stack.take();
         if let Some(budget) = &mut self.budget {
             for snapshot in &snapshots {
                 budget.release(snapshot);
@@ -271,19 +347,22 @@ impl HistoryState {
     }
 
     pub(in crate::app) fn take_replay(&mut self, undo: bool) -> Option<HistoryReplay> {
-        let snapshot = if undo {
+        let (snapshot, run) = if undo {
             &mut self.undo_stack
         } else {
             &mut self.redo_stack
         }
-        .0
         .pop()?;
         let overhead = if self.budget.is_some() {
             snapshot.estimated_overhead_bytes()
         } else {
             0
         };
-        Some(HistoryReplay { snapshot, overhead })
+        Some(HistoryReplay {
+            snapshot,
+            overhead,
+            run,
+        })
     }
 
     pub(in crate::app) fn finish_replay(&mut self, replay: HistoryReplay, undo: bool) {
@@ -298,8 +377,43 @@ impl HistoryState {
         } else {
             &mut self.undo_stack
         }
-        .0
-        .push(replay.snapshot);
+        .push(replay.snapshot, replay.run);
+    }
+
+    /// Entries made from now on belong to a new command run, until
+    /// [`Self::end_command_run`].
+    pub(in crate::app) fn begin_command_run(&mut self) {
+        self.runs_started += 1;
+        self.command_run = Some(self.runs_started);
+        self.command_run_name = None;
+    }
+
+    pub(in crate::app) fn end_command_run(&mut self) {
+        self.command_run = None;
+        self.command_run_name = None;
+    }
+
+    /// The run of an entry made while `running` is the command that runs:
+    /// none when no run is open. With no command running, the run's command
+    /// has ended, and so has the run. A command that took
+    /// the place of the run's command with no dispatch (a grip edit, a
+    /// double-click) starts a run of its own, so two commands never share
+    /// one step.
+    pub(in crate::app) fn run_for_entry(&mut self, running: Option<&'static str>) -> Option<u64> {
+        let Some(name) = running else {
+            self.end_command_run();
+            return None;
+        };
+        self.command_run?;
+        match self.command_run_name {
+            None => self.command_run_name = Some(name),
+            Some(run_name) if run_name != name => {
+                self.begin_command_run();
+                self.command_run_name = Some(name);
+            }
+            Some(_) => {}
+        }
+        self.command_run
     }
 }
 
@@ -349,8 +463,8 @@ pub(super) fn trim(
         }
     }
     let mut discarded = Vec::with_capacity(undo + redo);
-    discarded.extend(history.undo_stack.0.drain(..undo));
-    discarded.extend(history.redo_stack.0.drain(..redo));
+    discarded.extend(history.undo_stack.drain_oldest(undo));
+    discarded.extend(history.redo_stack.drain_oldest(redo));
     discarded
 }
 
@@ -850,7 +964,7 @@ mod tests {
             let mut bytes: usize = history.undo_stack.iter().map(legacy_bytes).sum();
             let mut discarded = Vec::new();
             while history.undo_stack.len() > 256 || bytes > LIMIT {
-                let entry = history.undo_stack.0.remove(0);
+                let entry = history.undo_stack.drain_oldest(1).next().unwrap();
                 bytes -= legacy_bytes(&entry);
                 discarded.push(entry);
             }

@@ -4127,13 +4127,15 @@ bg={bg_ms:.1}ms n={view_count}"
         let open_dropdown = self.ribbon.open_dropdown.as_deref();
         let undo_labels: Vec<String> = if open_dropdown == Some(crate::ui::ribbon::UNDO_HISTORY_ID)
         {
-            history_dropdown_labels(&self.tabs[self.active_tab].history.undo_stack)
+            let i = self.active_tab;
+            history_dropdown_labels(&self.tabs[i].history.undo_stack, self.open_command_run(i))
         } else {
             Vec::new()
         };
         let redo_labels: Vec<String> = if open_dropdown == Some(crate::ui::ribbon::REDO_HISTORY_ID)
         {
-            history_dropdown_labels(&self.tabs[self.active_tab].history.redo_stack)
+            let i = self.active_tab;
+            history_dropdown_labels(&self.tabs[i].history.redo_stack, self.open_command_run(i))
         } else {
             Vec::new()
         };

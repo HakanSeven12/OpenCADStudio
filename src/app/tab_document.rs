@@ -1514,6 +1514,14 @@ pub(super) struct HistoryState {
     pub(super) redo_stack: super::history::memory::HistoryStack,
     pub(super) budget: Option<super::history::memory::HistoryBudget>,
     pub(super) pending: Option<PendingHistorySnapshot>,
+    /// The command run that the entries pushed now belong to: a typed or
+    /// picked command opens one, and it closes once no command runs.
+    pub(super) command_run: Option<u64>,
+    /// The number of command runs opened on this tab; the next run's id.
+    pub(super) runs_started: u64,
+    /// The command that the open run belongs to, from the first entry made
+    /// in the run.
+    pub(super) command_run_name: Option<&'static str>,
 }
 
 pub(super) struct PendingHistorySnapshot {

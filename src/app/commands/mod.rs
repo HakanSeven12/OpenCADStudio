@@ -496,6 +496,11 @@ impl OpenCADStudio {
             Some(rest) => (rest.trim(), true),
             None => (cmd, false),
         };
+        // A dispatched command starts a new undo step; a transparent one
+        // belongs to the command it runs inside.
+        if !quoted {
+            self.tabs[i].history.begin_command_run();
+        }
         let resolved = self.resolve_alias(cmd);
         let cmd = resolved.as_deref().unwrap_or(cmd);
         if let Some(task) = self.dispatch_anno_scaling(cmd, i) {

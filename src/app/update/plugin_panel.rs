@@ -5,6 +5,19 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_plugin_panel(&mut self, msg: PluginPanelMsg) -> Task<Message> {
+        let msg = match crate::ui::window::plugin_panel::edit_panels(&mut self.plugin_panels, msg) {
+            Ok(Some(event)) => {
+                crate::plugin::v4_support::publish_panel_action(
+                    event.panel,
+                    event.control,
+                    event.action.to_string(),
+                    event.value,
+                );
+                return Task::none();
+            }
+            Ok(None) => return Task::none(),
+            Err(msg) => msg,
+        };
         match msg {
             PluginPanelMsg::ButtonClick(panel_id, control_id, action) => {
                 let action_str = action.unwrap_or_default();
@@ -56,146 +69,6 @@ impl OpenCADStudio {
                     control_id,
                     "click".to_string(),
                     None,
-                );
-                Task::none()
-            }
-            PluginPanelMsg::TextChange(panel_id, control_id, val) => {
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    panel.text_values.insert(control_id.clone(), val.clone());
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    control_id,
-                    "change".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Text(val)),
-                );
-                Task::none()
-            }
-            PluginPanelMsg::BoolToggle(panel_id, control_id, checked) => {
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    panel.bool_values.insert(control_id.clone(), checked);
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    control_id,
-                    "change".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Bool(checked)),
-                );
-                Task::none()
-            }
-            PluginPanelMsg::ChoiceSelect(panel_id, control_id, index, text) => {
-                let choice_text = if !text.is_empty() {
-                    text
-                } else {
-                    self.plugin_panels
-                        .get(&panel_id)
-                        .map(|p| p.choice_option_text(&control_id, index))
-                        .unwrap_or_default()
-                };
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    panel.choice_values.insert(control_id.clone(), index);
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    control_id,
-                    "change".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Choice {
-                        index,
-                        text: choice_text,
-                    }),
-                );
-                Task::none()
-            }
-            PluginPanelMsg::SectionToggle(panel_id, section_id) => {
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    if panel.collapsed_sections.contains(&section_id) {
-                        panel.collapsed_sections.remove(&section_id);
-                    } else {
-                        panel.collapsed_sections.insert(section_id);
-                    }
-                }
-                Task::none()
-            }
-            PluginPanelMsg::TableCellChange(panel_id, table_id, row, col, val) => {
-                let mut current_rows = Vec::new();
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    if let Some(rows) = panel.table_values.get_mut(&table_id) {
-                        if let Some(r) = rows.get_mut(row) {
-                            if let Some(c) = r.get_mut(col) {
-                                *c = val.clone();
-                            }
-                        }
-                        current_rows = rows.clone();
-                    }
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    table_id,
-                    "cell_change".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Table(current_rows)),
-                );
-                Task::none()
-            }
-            PluginPanelMsg::TableAddRow(panel_id, table_id) => {
-                let mut current_rows = Vec::new();
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    fn find_table_cols(
-                        ctrls: &[ocs_plugin_api::dialog::DialogControl],
-                        target: &str,
-                    ) -> Option<usize> {
-                        for c in ctrls {
-                            match c {
-                                ocs_plugin_api::dialog::DialogControl::Table {
-                                    id,
-                                    headers,
-                                    ..
-                                } if id == target => {
-                                    return Some(headers.len());
-                                }
-                                ocs_plugin_api::dialog::DialogControl::Fields {
-                                    controls, ..
-                                }
-                                | ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
-                                | ocs_plugin_api::dialog::DialogControl::Column {
-                                    controls, ..
-                                } => {
-                                    if let Some(res) = find_table_cols(controls, target) {
-                                        return Some(res);
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        None
-                    }
-                    let col_count = find_table_cols(&panel.def.controls, &table_id).unwrap_or(2);
-                    let rows = panel.table_values.entry(table_id.clone()).or_default();
-                    rows.push(vec![String::new(); col_count]);
-                    current_rows = rows.clone();
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    table_id,
-                    "add_row".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Table(current_rows)),
-                );
-                Task::none()
-            }
-            PluginPanelMsg::TableRemoveRow(panel_id, table_id, row_idx) => {
-                let mut current_rows = Vec::new();
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    if let Some(rows) = panel.table_values.get_mut(&table_id) {
-                        if row_idx < rows.len() {
-                            rows.remove(row_idx);
-                        }
-                        current_rows = rows.clone();
-                    }
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    table_id,
-                    "remove_row".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::Table(current_rows)),
                 );
                 Task::none()
             }
@@ -254,33 +127,6 @@ impl OpenCADStudio {
                         Some(ocs_plugin_api::dialog::DialogValue::Text(picked)),
                     );
                 }
-                Task::none()
-            }
-            PluginPanelMsg::FilePicked(panel_id, control_id, path) => {
-                if let Some(p) = path {
-                    let s = p.to_string_lossy().to_string();
-                    if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                        panel.file_values.insert(control_id.clone(), s.clone());
-                    }
-                    crate::plugin::v4_support::publish_panel_action(
-                        panel_id,
-                        control_id,
-                        "file_picked".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::FilePath(s)),
-                    );
-                }
-                Task::none()
-            }
-            PluginPanelMsg::FileTextChange(panel_id, control_id, val) => {
-                if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
-                    panel.file_values.insert(control_id.clone(), val.clone());
-                }
-                crate::plugin::v4_support::publish_panel_action(
-                    panel_id,
-                    control_id,
-                    "change".to_string(),
-                    Some(ocs_plugin_api::dialog::DialogValue::FilePath(val)),
-                );
                 Task::none()
             }
             PluginPanelMsg::SurfacePointer {
@@ -417,6 +263,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            // `edit_panels` applied the rest.
+            _ => Task::none(),
         }
     }
 }

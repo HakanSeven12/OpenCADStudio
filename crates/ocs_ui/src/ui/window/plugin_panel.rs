@@ -1813,3 +1813,130 @@ mod tests {
         );
     }
 }
+
+/// What a panel edit tells the plugin that owns the panel.
+pub struct PanelEvent {
+    pub panel: String,
+    pub control: String,
+    pub action: &'static str,
+    pub value: Option<DialogValue>,
+}
+
+/// Applies a message that only edits a dock panel's values. Answers the
+/// event to send the panel's plugin, if any, or hands the message back when
+/// it needs the application.
+pub fn edit_panels(
+    panels: &mut std::collections::BTreeMap<String, PluginPanelState>,
+    msg: PluginPanelMsg,
+) -> Result<Option<PanelEvent>, PluginPanelMsg> {
+    let event = |panel: String, control: String, action, value| {
+        Ok(Some(PanelEvent {
+            panel,
+            control,
+            action,
+            value,
+        }))
+    };
+    match msg {
+        PluginPanelMsg::TextChange(panel_id, control_id, val) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.text_values.insert(control_id.clone(), val.clone());
+            }
+            event(panel_id, control_id, "change", Some(DialogValue::Text(val)))
+        }
+        PluginPanelMsg::BoolToggle(panel_id, control_id, checked) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.bool_values.insert(control_id.clone(), checked);
+            }
+            event(panel_id, control_id, "change", Some(DialogValue::Bool(checked)))
+        }
+        PluginPanelMsg::ChoiceSelect(panel_id, control_id, index, text) => {
+            let panel = panels.get_mut(&panel_id);
+            let text = if text.is_empty() {
+                panel
+                    .as_ref()
+                    .map(|p| p.choice_option_text(&control_id, index))
+                    .unwrap_or_default()
+            } else {
+                text
+            };
+            if let Some(panel) = panel {
+                panel.choice_values.insert(control_id.clone(), index);
+            }
+            event(panel_id, control_id, "change", Some(DialogValue::Choice { index, text }))
+        }
+        PluginPanelMsg::SectionToggle(panel_id, section_id) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                if !panel.collapsed_sections.remove(&section_id) {
+                    panel.collapsed_sections.insert(section_id);
+                }
+            }
+            Ok(None)
+        }
+        PluginPanelMsg::TableCellChange(panel_id, table_id, row, col, val) => {
+            let mut rows_now = Vec::new();
+            if let Some(rows) = panels
+                .get_mut(&panel_id)
+                .and_then(|panel| panel.table_values.get_mut(&table_id))
+            {
+                if let Some(cell) = rows.get_mut(row).and_then(|r| r.get_mut(col)) {
+                    *cell = val;
+                }
+                rows_now = rows.clone();
+            }
+            event(panel_id, table_id, "cell_change", Some(DialogValue::Table(rows_now)))
+        }
+        PluginPanelMsg::TableAddRow(panel_id, table_id) => {
+            let mut rows_now = Vec::new();
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                let col_count = table_columns(&panel.def.controls, &table_id).unwrap_or(2);
+                let rows = panel.table_values.entry(table_id.clone()).or_default();
+                rows.push(vec![String::new(); col_count]);
+                rows_now = rows.clone();
+            }
+            event(panel_id, table_id, "add_row", Some(DialogValue::Table(rows_now)))
+        }
+        PluginPanelMsg::TableRemoveRow(panel_id, table_id, row_idx) => {
+            let mut rows_now = Vec::new();
+            if let Some(rows) = panels
+                .get_mut(&panel_id)
+                .and_then(|panel| panel.table_values.get_mut(&table_id))
+            {
+                if row_idx < rows.len() {
+                    rows.remove(row_idx);
+                }
+                rows_now = rows.clone();
+            }
+            event(panel_id, table_id, "remove_row", Some(DialogValue::Table(rows_now)))
+        }
+        PluginPanelMsg::FilePicked(panel_id, control_id, path) => {
+            let Some(path) = path else {
+                return Ok(None);
+            };
+            let path = path.to_string_lossy().to_string();
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.file_values.insert(control_id.clone(), path.clone());
+            }
+            event(panel_id, control_id, "file_picked", Some(DialogValue::FilePath(path)))
+        }
+        PluginPanelMsg::FileTextChange(panel_id, control_id, val) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.file_values.insert(control_id.clone(), val.clone());
+            }
+            event(panel_id, control_id, "change", Some(DialogValue::FilePath(val)))
+        }
+        other => Err(other),
+    }
+}
+
+/// How many columns the table `target` has, searched through nested rows,
+/// columns and field groups.
+fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
+    controls.iter().find_map(|control| match control {
+        DialogControl::Table { id, headers, .. } if id == target => Some(headers.len()),
+        DialogControl::Fields { controls, .. }
+        | DialogControl::Row { controls, .. }
+        | DialogControl::Column { controls, .. } => table_columns(controls, target),
+        _ => None,
+    })
+}

@@ -1,7 +1,8 @@
 // FBX export — the drawing's 3D meshes as a binary FBX 7.4 file for
-// visualisation tools. Each mesh becomes one model with its own geometry and a
-// material in its display colour; coordinates keep the drawing's Z-up axes and
-// the unit scale says how many centimetres one drawing unit is.
+// visualisation tools. Each mesh becomes one model with its own geometry,
+// parented to a Null node named after its layer; meshes of the same display
+// colour share one material named `R_G_B`. Coordinates keep the drawing's Z-up
+// axes and the unit scale says how many centimetres one drawing unit is.
 //
 // Binary layout (version 7400): a 27-byte header, then node records. A record
 // is its end offset, property count and property byte length (u32 each), its
@@ -129,9 +130,22 @@ fn write_node(out: &mut Vec<u8>, node: &Node) {
     out[start + 8..start + 12].copy_from_slice(&props_len.to_le_bytes());
 }
 
-/// Geometry, model and material of one mesh, with the connections that place
-/// them in the scene. `None` for a mesh without triangles.
-fn mesh_nodes(mesh: &MeshModel, index: usize) -> Option<([Node; 3], [Node; 3])> {
+/// One mesh to export: its model name (unique in the file) and its layer.
+pub struct FbxMesh<'a> {
+    pub mesh: &'a MeshModel,
+    pub name: String,
+    pub layer: String,
+}
+
+/// Geometry and model of one mesh, with the connections that place them under
+/// `parent_id` and give them `material_id`. `None` for a mesh without triangles.
+fn mesh_nodes(
+    mesh: &MeshModel,
+    index: usize,
+    name: &str,
+    parent_id: i64,
+    material_id: i64,
+) -> Option<([Node; 2], [Node; 3])> {
     let points: Vec<[f64; 3]> = mesh
         .verts
         .iter()
@@ -172,9 +186,8 @@ fn mesh_nodes(mesh: &MeshModel, index: usize) -> Option<([Node; 3], [Node; 3])> 
     if polygon_indices.is_empty() {
         return None;
     }
-    let base = 1_000_000 + index as i64 * 3;
-    let (geometry_id, model_id, material_id) = (base, base + 1, base + 2);
-    let name = format!("Mesh{}", index + 1);
+    let geometry_id = MESH_IDS + index as i64 * 2;
+    let model_id = geometry_id + 1;
     let geometry = node(
         "Geometry",
         vec![
@@ -254,17 +267,66 @@ fn mesh_nodes(mesh: &MeshModel, index: usize) -> Option<([Node; 3], [Node; 3])> 
         ],
         vec![
             node("Version", vec![Prop::I32(232)], Vec::new()),
-            node("Properties70", Vec::new(), Vec::new()),
+            // Without it importers that follow the FBX SDK (3ds Max) see no
+            // node attribute and bring the model in as a Dummy (#4044).
+            node(
+                "Properties70",
+                Vec::new(),
+                vec![p(
+                    "DefaultAttributeIndex",
+                    "int",
+                    "Integer",
+                    vec![Prop::I32(0)],
+                )],
+            ),
             node("Shading", vec![Prop::Bool(true)], Vec::new()),
             node("Culling", vec![s("CullingOff")], Vec::new()),
         ],
     );
-    let [r, g, b, _] = mesh.color.map(f64::from);
-    let material = node(
+    Some((
+        [geometry, model],
+        [
+            link(model_id, parent_id),
+            link(geometry_id, model_id),
+            link(material_id, model_id),
+        ],
+    ))
+}
+
+const MESH_IDS: i64 = 1_000_000_000;
+const LAYER_IDS: i64 = 1_000_000;
+const MATERIAL_IDS: i64 = 2_000_000;
+
+fn link(child: i64, parent: i64) -> Node {
+    node(
+        "C",
+        vec![s("OO"), Prop::I64(child), Prop::I64(parent)],
+        Vec::new(),
+    )
+}
+
+/// A Null model grouping the meshes of `layer`.
+fn layer_node(id: i64, layer: &str) -> Node {
+    node(
+        "Model",
+        vec![Prop::I64(id), s(&format!("{layer}\x00\x01Model")), s("Null")],
+        vec![
+            node("Version", vec![Prop::I32(232)], Vec::new()),
+            node("Properties70", Vec::new(), Vec::new()),
+            node("Shading", vec![Prop::Bool(true)], Vec::new()),
+            node("Culling", vec![s("CullingOff")], Vec::new()),
+        ],
+    )
+}
+
+/// A phong material in `color` (0-255 RGB), named `R_G_B`.
+fn material_node(id: i64, [r, g, b]: [u8; 3]) -> Node {
+    let channel = |c: u8| Prop::F64(f64::from(c) / 255.0);
+    node(
         "Material",
         vec![
-            Prop::I64(material_id),
-            s(&format!("{name}\x00\x01Material")),
+            Prop::I64(id),
+            s(&format!("{r}_{g}_{b}\x00\x01Material")),
             s(""),
         ],
         vec![
@@ -278,38 +340,41 @@ fn mesh_nodes(mesh: &MeshModel, index: usize) -> Option<([Node; 3], [Node; 3])> 
                     "DiffuseColor",
                     "Color",
                     "",
-                    vec![Prop::F64(r), Prop::F64(g), Prop::F64(b)],
+                    vec![channel(r), channel(g), channel(b)],
                 )],
             ),
         ],
-    );
-    let link = |child: i64, parent: i64| {
-        node(
-            "C",
-            vec![s("OO"), Prop::I64(child), Prop::I64(parent)],
-            Vec::new(),
-        )
-    };
-    Some((
-        [geometry, model, material],
-        [
-            link(model_id, 0),
-            link(geometry_id, model_id),
-            link(material_id, model_id),
-        ],
-    ))
+    )
 }
 
 /// A binary FBX file holding `meshes`; `unit_cm` is the length of one drawing
 /// unit in centimetres. `None` when no mesh has a triangle.
-pub fn build_fbx(meshes: &[&MeshModel], unit_cm: f64) -> Option<Vec<u8>> {
+pub fn build_fbx(meshes: &[FbxMesh], unit_cm: f64) -> Option<Vec<u8>> {
     let mut objects = Vec::new();
     let mut connections = Vec::new();
-    for (index, mesh) in meshes.iter().enumerate() {
-        if let Some((nodes, links)) = mesh_nodes(mesh, index) {
-            objects.extend(nodes);
-            connections.extend(links);
+    let mut layers: Vec<&str> = Vec::new();
+    let mut colors: Vec<[u8; 3]> = Vec::new();
+    for (index, item) in meshes.iter().enumerate() {
+        let color: [u8; 3] =
+            std::array::from_fn(|k| (item.mesh.color[k].clamp(0.0, 1.0) * 255.0).round() as u8);
+        let layer = layers.iter().position(|l| *l == item.layer).unwrap_or(layers.len());
+        let material = colors.iter().position(|c| *c == color).unwrap_or(colors.len());
+        let (layer_id, material_id) = (LAYER_IDS + layer as i64, MATERIAL_IDS + material as i64);
+        let Some((nodes, links)) = mesh_nodes(item.mesh, index, &item.name, layer_id, material_id)
+        else {
+            continue;
+        };
+        if layer == layers.len() {
+            layers.push(&item.layer);
+            objects.push(layer_node(layer_id, &item.layer));
+            connections.push(link(layer_id, 0));
         }
+        if material == colors.len() {
+            colors.push(color);
+            objects.push(material_node(material_id, color));
+        }
+        objects.extend(nodes);
+        connections.extend(links);
     }
     if objects.is_empty() {
         return None;
@@ -470,7 +535,7 @@ mod tests {
             vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             vec![0, 1, 2],
         );
-        let bytes = build_fbx(&[&triangle], 0.1).expect("fbx");
+        let bytes = build_fbx(&[item(&triangle, "0")], 0.1).expect("fbx");
         assert!(bytes.starts_with(HEADER));
         assert_eq!(
             top_level_names(&bytes),
@@ -486,6 +551,33 @@ mod tests {
             ]
         );
         let empty = mesh(Vec::new(), Vec::new());
-        assert!(build_fbx(&[&empty], 1.0).is_none());
+        assert!(build_fbx(&[item(&empty, "0")], 1.0).is_none());
+    }
+
+    fn item<'a>(mesh: &'a MeshModel, layer: &str) -> FbxMesh<'a> {
+        FbxMesh {
+            mesh,
+            name: format!("Mesh_{layer}"),
+            layer: layer.to_string(),
+        }
+    }
+
+    #[test]
+    fn meshes_group_under_their_layer_and_share_colour_materials() {
+        let triangle = || mesh(vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], vec![0, 1, 2]);
+        let (red, other_red, mut blue) = (triangle(), triangle(), triangle());
+        blue.color = [0.0, 0.5, 1.0, 1.0];
+        let bytes = build_fbx(
+            &[item(&red, "Ballast V"), item(&other_red, "Jordslänt V"), item(&blue, "Ballast V")],
+            1.0,
+        )
+        .expect("fbx");
+        let text = String::from_utf8_lossy(&bytes);
+        assert_eq!(text.matches("\u{1}Material").count(), 2);
+        assert!(text.contains("255_255_255\0\u{1}Material"));
+        assert!(text.contains("0_128_255\0\u{1}Material"));
+        assert_eq!(text.matches("Null").count(), 2);
+        assert!(text.contains("Jordslänt V\0\u{1}Model"));
+        assert_eq!(text.matches("DefaultAttributeIndex").count(), 3);
     }
 }

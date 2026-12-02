@@ -15,6 +15,15 @@ pub fn selectable_custom_record(record: &ExtendedDataRecord) -> bool {
     )
 }
 
+/// Map object data (`AcMap…` application names) can have the owner-stamp
+/// value shape, but it is never an owner stamp (#4040).
+fn foreign_application_record(record: &ExtendedDataRecord) -> bool {
+    record
+        .application_name
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AcMap"))
+}
+
 /// Native geometry editing is disabled by the persisted owner-stamp flag,
 /// independently of plugin liveness and the legacy reference-only set.
 pub fn native_edit_disabled(entity: &EntityType) -> bool {
@@ -23,6 +32,7 @@ pub fn native_edit_disabled(entity: &EntityType) -> bool {
         .extended_data
         .records()
         .iter()
+        .filter(|record| !foreign_application_record(record))
         .any(|record| {
             let owner_stamp_shape = matches!(record.values.first(), Some(XDataValue::Integer32(_)))
                 || record.values.iter().any(

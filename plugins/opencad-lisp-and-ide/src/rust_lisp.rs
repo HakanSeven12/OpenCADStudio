@@ -449,22 +449,18 @@ fn finish_interactive_or_eval(
     global_bridge.lock().unwrap().reset_stream();
 
     if let Some(active) = active_interactive() {
-        let edits = park_deferred_edits(global_bridge);
+        let made = match &eval_res {
+            Ok(_) => active.coordinator.take_entities_for_dispatch(has_deferred_edits(global_bridge)),
+            Err(_) => Vec::new(),
+        };
+        let edits = park_deferred_edits(global_bridge, made);
         let mut dispatched = false;
         match eval_res {
             Ok(val) => {
                 if edits.is_some() {
-                    // A command that ends by adding entities dispatches nothing.
-                    dispatched = active
-                        .coordinator
-                        .pending_entities
-                        .lock()
-                        .map(|e| e.is_empty())
-                        .unwrap_or(false);
-                    if dispatched {
-                        // Before the script's own commands, which work on the edited drawing.
-                        active.coordinator.queue_command_first(FLUSH_OUTPUT_COMMAND.to_string());
-                    }
+                    dispatched = true;
+                    // Before the script's own commands, which work on the edited drawing.
+                    active.coordinator.queue_command_first(FLUSH_OUTPUT_COMMAND.to_string());
                 }
                 let output = if val.is_quiet_symbol() {
                     if buffered.is_empty() {
@@ -1882,6 +1878,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
 struct DeferredEdits {
     ticket: u64,
     tab_id: u64,
+    made: Vec<EntityType>,
     vars: Vec<(String, DxfValue)>,
     mods: Vec<(Handle, EntityType, Option<Vec<(String, Vec<(i16, DxfValue)>)>>)>,
     dels: Vec<Handle>,
@@ -1890,6 +1887,9 @@ struct DeferredEdits {
 
 impl DeferredEdits {
     fn apply(self, host: &mut dyn HostApi) {
+        if !self.made.is_empty() {
+            host.add_entities(self.made);
+        }
         for (k, v) in self.vars {
             let _ = apply_host_sysvar(host, &k, &v);
         }
@@ -1914,20 +1914,32 @@ impl DeferredEdits {
 
 static DEFERRED_EDITS: Mutex<Vec<DeferredEdits>> = Mutex::new(Vec::new());
 
-/// Set the bridge's deferred edits aside for `apply_deferred_edits`.
-fn park_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> Option<u64> {
+fn has_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> bool {
+    let br = bridge.lock().unwrap();
+    !(br.deferred_setvars.is_empty()
+        && br.deferred_entmods.is_empty()
+        && br.deferred_entdels.is_empty()
+        && !br.deferred_end_undo_group)
+}
+
+/// Set the bridge's deferred edits, and the entities `made`, aside for `apply_deferred_edits`.
+fn park_deferred_edits(
+    bridge: &Arc<Mutex<OpenCadRustBridge>>,
+    made: Vec<EntityType>,
+) -> Option<u64> {
+    if made.is_empty() && !has_deferred_edits(bridge) {
+        return None;
+    }
     let mut br = bridge.lock().unwrap();
     let edits = DeferredEdits {
         ticket: NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         tab_id: crate::context::get_active_tab_id(),
+        made,
         vars: std::mem::take(&mut br.deferred_setvars),
         mods: std::mem::take(&mut br.deferred_entmods),
         dels: std::mem::take(&mut br.deferred_entdels),
         end_undo_group: std::mem::take(&mut br.deferred_end_undo_group),
     };
-    if edits.vars.is_empty() && edits.mods.is_empty() && edits.dels.is_empty() && !edits.end_undo_group {
-        return None;
-    }
     let ticket = edits.ticket;
     DEFERRED_EDITS.lock().unwrap().push(edits);
     Some(ticket)
@@ -7391,7 +7403,7 @@ mod tests {
         );
     }
 
-    /// Finding 253: what entmake and entmod say about a text's justification, style and shape
+    /// What entmake and entmod say about a text's justification, style and shape
     /// is kept and given back.
     #[test]
     fn a_justified_text_is_made_and_changed() {
@@ -7489,7 +7501,7 @@ mod tests {
         rx.recv().unwrap().unwrap()
     }
 
-    /// Finding 254: what a command changes after a pick is in the drawing as soon as the
+    /// What a command changes after a pick is in the drawing as soon as the
     /// command has ended, xdata included.
     #[test]
     fn edits_after_a_pick_are_made_when_the_command_ends() {
@@ -7519,7 +7531,42 @@ mod tests {
         clean_tab_state(9254);
     }
 
-    /// Finding 255: Esc at a prompt runs the command's own `*error*`, and a script that asks
+    /// What a command adds after a pick is in the drawing before its own `(command ...)` runs.
+    #[test]
+    fn commands_after_an_entmake_after_a_pick_are_run() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+            (defun c:mark (/ p)
+              (setq p (getpoint "\nPoint: "))
+              (entmake (list '(0 . "CIRCLE") (cons 10 p) '(40 . 2.0)))
+              (setq made (cdr (assoc 5 (entget (entlast)))))
+              (command "_.MOVE" (entlast) "" "0,0" "5,0")
+              (princ))
+        "#;
+        let (mut cmd, done) = start_interactive(9256, code, "(c:mark)", &mut host);
+        let step = cmd.on_point([1.0, 2.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::Dispatch(line) = step else {
+            panic!("the command is dropped: {step:?}")
+        };
+        let mut lines = line.lines();
+        crate::context::set_thread_tab_id(Some(9256));
+        assert!(crate::dispatcher::dispatch_command(&mut host, lines.next().unwrap()));
+        let made: Vec<_> = host
+            .document()
+            .entities()
+            .filter(|e| matches!(e, EntityType::Circle(_)))
+            .map(|e| format!("{:X}", e.common().handle.value()))
+            .collect();
+        assert_eq!(made.len(), 1);
+        let rest: Vec<_> = lines.collect();
+        assert!(rest[0].contains("_MOVE") || rest[0].contains("_.MOVE"), "{rest:?}");
+        assert!(rest.join(" ").contains(&made[0]), "{made:?} in {rest:?}");
+        assert_eq!(eval_on_tab(9256, "made"), Some(format!("{:?}", made[0])));
+        clean_tab_state(9256);
+    }
+
+    /// Esc at a prompt runs the command's own `*error*`, and a script that asks
     /// on is not left waiting. Enter is still an answer.
     #[test]
     fn esc_at_a_prompt_calls_the_error_handler() {

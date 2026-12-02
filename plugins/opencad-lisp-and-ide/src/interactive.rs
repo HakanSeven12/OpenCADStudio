@@ -406,6 +406,16 @@ impl InteractiveCoordinator {
         }
     }
 
+    /// The entities not committed yet, when the command has to end with a dispatch: a step
+    /// commits entities or dispatches, not both, so the dispatch adds them.
+    pub fn take_entities_for_dispatch(&self, has_edits: bool) -> Vec<EntityType> {
+        let has_commands = self.queued_commands.lock().is_ok_and(|cmds| !cmds.is_empty());
+        if !has_edits && !has_commands {
+            return Vec::new();
+        }
+        self.pending_entities.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
+    }
+
     pub fn queue_command_first(&self, cmd: String) {
         if let Ok(mut cmds) = self.queued_commands.lock() {
             cmds.insert(0, cmd);

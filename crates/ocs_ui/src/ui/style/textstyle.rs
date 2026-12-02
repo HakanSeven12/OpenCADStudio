@@ -1075,3 +1075,28 @@ pub enum TextStyleMsg {
     /// vertical / annotative), applied immediately.
     Toggle(&'static str),
 }
+
+/// Applies a card message that only changes the card. Hands back the
+/// messages that need the drawing.
+pub fn edit_card(card: &mut Option<Card>, msg: CardMsg) -> Option<CardMsg> {
+    match msg {
+        CardMsg::NewName(value) => {
+            if let Some(Card::New { name, .. }) = card.as_mut() {
+                *name = value;
+            }
+        }
+        CardMsg::NewCancel => *card = None,
+        CardMsg::NoticeClose => {
+            *card = match card.take() {
+                // A refused name goes back to the name being typed.
+                Some(Card::New {
+                    name,
+                    notice: Some(_),
+                }) => Some(Card::New { name, notice: None }),
+                _ => None,
+            };
+        }
+        other => return Some(other),
+    }
+    None
+}

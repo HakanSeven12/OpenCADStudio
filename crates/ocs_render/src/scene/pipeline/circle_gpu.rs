@@ -341,10 +341,16 @@ pub fn can_extract_circle_instances(wire: &crate::scene::WireModel) -> bool {
         || wire.fill_is_3d
         || !wire.text_verts.is_empty()
         || wire.render_instance.is_some()
-        // A thickness sweep adds the top curve and the connecting edges as
-        // further runs; the analytical instance would draw the base alone.
-        || wire.points.iter().any(|point| point[0].is_nan())
     {
+        return false;
+    }
+    // A thickness sweep adds the top curve and the connecting edges as
+    // further runs; the analytical instance would draw the base alone. A
+    // polyline drawn one run per segment (PLINEGEN off) has a run for each
+    // arc and stays analytical: as strips, a wide arc whose half width
+    // reaches its centre folds into a fan of rays (#4027).
+    let breaks = wire.points.iter().filter(|point| point[0].is_nan()).count();
+    if breaks > 0 && breaks + 1 != wire.tangent_geoms.len() {
         return false;
     }
     wire.tangent_geoms.iter().all(|geom| match *geom {

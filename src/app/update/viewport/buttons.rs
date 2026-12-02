@@ -1441,9 +1441,13 @@ impl OpenCADStudio {
             {
                 let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                 let (view_rot2, eye2, all_wires2) = self.pick_view(i, &edit_cam, bounds);
+                // The hit test runs at the cursor, so the candidates come from
+                // around the cursor too: an object snap that pulled `world_pt`
+                // onto a nearby point would leave the object under the pick
+                // box out of the set, and the click became that point (#4016).
                 let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                     all_wires2,
-                    world_pt,
+                    self.cursor_model_point(i, &edit_cam, p, bounds),
                     view_rot2,
                     eye2,
                     bounds,

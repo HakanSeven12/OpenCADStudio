@@ -2240,6 +2240,13 @@ pub struct SelectionPath {
     pub implied: bool,
 }
 
+/// A field a COGO point command asks for the point it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointField {
+    Description,
+    Elevation,
+}
+
 pub trait CadCommand: Send {
     /// What a command shows in the host's panels while it runs: the table cell it edits, the surface list, Quick Calc's pick step, the picked faces and the area preview.
     fn host_display(&self) -> Option<&dyn HostDisplay> {
@@ -2260,6 +2267,13 @@ pub trait CadCommand: Send {
     /// annotation scale then, not when it starts.
     fn has_first_point(&self) -> bool {
         false
+    }
+
+    /// The COGO point field the command asks now: the host answers it from
+    /// the drawing's point creation settings when they say so, and asks the
+    /// point's name before the point's first field.
+    fn point_field(&self) -> Option<PointField> {
+        None
     }
     /// Short name shown in the command line prompt, e.g. `"LINE"`.
     #[allow(dead_code)]

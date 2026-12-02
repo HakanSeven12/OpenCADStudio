@@ -387,6 +387,13 @@ fn entity_ends(e: &EntityType) -> Option<(DVec2, DVec2)> {
 }
 
 impl CadCommand for InterpolatePointCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description => Some(crate::command::PointField::Description),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         self.kind.name()
     }

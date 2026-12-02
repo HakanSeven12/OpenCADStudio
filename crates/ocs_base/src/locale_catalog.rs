@@ -441,6 +441,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Please specify a location for the new point:" => Some(("civil-cmd", "points-manual-location")),
         "Enter a point description <{}>:" => Some(("civil-cmd", "points-manual-description")),
         "Specify a point elevation <.>:" => Some(("civil-cmd", "points-manual-elevation")),
+        "Enter a point name:" => Some(("civil-cmd", "points-manual-name")),
+        "Unique name must be specified." => Some(("civil-cmd", "points-manual-name-taken")),
         "Invalid input" => Some(("civil-cmd", "points-manual-invalid-input")),
         "N: {}   E: {}" => Some(("civil-cmd", "points-manual-echo")),
         "Miscellaneous" => Some(("civil-cmd", "points-menu-miscellaneous")),

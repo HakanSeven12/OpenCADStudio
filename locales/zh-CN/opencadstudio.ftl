@@ -11449,6 +11449,8 @@ civil-cmd =
     .points-manual-location = 请指定新点的位置：
     .points-manual-description = 输入点描述 <__ocs_fmt_0__>：
     .points-manual-elevation = 指定点高程 <.>：
+    .points-manual-name = Enter a point name:
+    .points-manual-name-taken = Unique name must be specified.
     .points-manual-invalid-input = 输入无效
     .points-manual-echo = N: __ocs_fmt_0__   E: __ocs_fmt_1__
 

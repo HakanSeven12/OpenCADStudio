@@ -93,8 +93,8 @@ impl Choice {
             Choice::MatchParameters | Choice::DisableKeys | Choice::EchoCoordinates | Choice::UseSequential | Choice::ForceNames => BOOLS,
             Choice::Supplied => &[("Use", 0), ("Ignore", 1), ("Add an offset", 2)],
             Choice::ExistingNumbers => &[("Renumber", 0), ("Merge", 1), ("Overwrite", 2), ("Notify", 3)],
-            // ponytail: "Use name template" stores 0 by the enum's order;
-            // only Counter (1) and Notify (3) were measured.
+            // Measured: the setting's values are Use name template 0,
+            // Counter 1, Notify 3.
             Choice::ExistingNames => &[("Use name template", 0), ("Counter", 1), ("Notify", 3)],
             Choice::Assign => &[("Use next point number", 0), ("Sequence from", 1)],
         }

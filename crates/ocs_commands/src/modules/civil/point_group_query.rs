@@ -749,8 +749,9 @@ fn native_rule(q: &PointQuery) -> Option<(Attr, String)> {
     })
 }
 
-/// A custom query's comparisons as Query Builder rows, in text order. A
-/// row carries one parenthesis each way, so deeper nesting flattens.
+/// A custom query's comparisons as Query Builder rows, in text order: a
+/// row opens the parentheses its comparison starts and closes those it
+/// ends.
 fn expression_rows(e: &QueryExpression, out: &mut Vec<Row>) {
     match e {
         QueryExpression::Compare(a, c, v) => {

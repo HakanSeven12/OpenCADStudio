@@ -80,25 +80,6 @@ pub struct CreatePointManualCommand {
     counter_clockwise: bool,
     /// A line picked at the line prompt (its two ends).
     picked: Option<(DVec3, DVec3)>,
-    prompts: Prompts,
-}
-
-/// How the command takes a new point's description and elevation, from
-/// the drawing's point creation settings: 0 automatic and 1 automatic -
-/// object take the default, 2 manual asks, 3 none gives none (measured:
-/// automatic description and elevation leave only the location asked).
-#[derive(Clone, Debug)]
-pub struct Prompts {
-    pub description: i32,
-    pub elevation: i32,
-    pub default_description: String,
-    pub default_elevation: f64,
-}
-
-impl Default for Prompts {
-    fn default() -> Self {
-        Self { description: 2, elevation: 2, default_description: String::new(), default_elevation: 0.0 }
-    }
 }
 
 const RESUMING: &str = "Resuming CREATEPOINTMANUAL command.";
@@ -132,7 +113,7 @@ impl CreatePointManualCommand {
 
     /// The command started by a menu entry in a direction mode.
     pub fn with_mode(mode: Mode) -> Self {
-        let mut c = Self { step: Step::Location, mode: Mode::Manual, description: None, ne: (0.0, 0.0), from: None, to: None, last: None, before: None, counter_clockwise: false, picked: None, prompts: Prompts::default() };
+        let mut c = Self { step: Step::Location, mode: Mode::Manual, description: None, ne: (0.0, 0.0), from: None, to: None, last: None, before: None, counter_clockwise: false, picked: None };
         c.enter_mode(mode);
         c
     }
@@ -161,33 +142,17 @@ impl CreatePointManualCommand {
         CmdResult::ReportMessage(t(RESUMING))
     }
 
-    /// The prompts the drawing's point creation settings ask.
-    pub fn with_prompts(mut self, prompts: Prompts) -> Self {
-        self.prompts = prompts;
-        self
-    }
-
-    /// The location found: the point's description is asked next, or
-    /// taken as the settings say.
+    /// The location found: the point's description is asked next (the
+    /// host answers it when the drawing's settings say so).
     fn located(&mut self, at: DVec3) -> CmdResult {
-        let at = DVec3::new(at.x, at.y, 0.0);
-        if self.prompts.description == 2 {
-            self.step = Step::Description(at);
-            return self.asking();
-        }
-        let d = (self.prompts.description != 3).then(|| self.prompts.default_description.clone()).filter(|d| !d.is_empty());
-        self.described(at, d)
+        self.step = Step::Description(DVec3::new(at.x, at.y, 0.0));
+        self.asking()
     }
 
-    /// The description known: the elevation is asked next, or taken as the
-    /// settings say and the point written.
+    /// The description known: the elevation is asked next.
     fn described(&mut self, at: DVec3, d: Option<String>) -> CmdResult {
-        if self.prompts.elevation == 2 {
-            self.step = Step::Elevation(at, d);
-            return self.asking();
-        }
-        let z = (self.prompts.elevation != 3).then_some(self.prompts.default_elevation);
-        self.write(at, d, z)
+        self.step = Step::Elevation(at, d);
+        self.asking()
     }
 
     /// A prompt of the point itself: the direction modes say they resume.
@@ -302,6 +267,14 @@ impl Default for CreatePointManualCommand {
 }
 
 impl CadCommand for CreatePointManualCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description(_) => Some(crate::command::PointField::Description),
+            Step::Elevation(..) => Some(crate::command::PointField::Elevation),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         "CREATEPOINTMANUAL"
     }

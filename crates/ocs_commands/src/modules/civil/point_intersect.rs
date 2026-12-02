@@ -538,6 +538,14 @@ impl IntersectionPointCommand {
 }
 
 impl CadCommand for IntersectionPointCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description => Some(crate::command::PointField::Description),
+            Step::Elevation(_) => Some(crate::command::PointField::Elevation),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         self.kind.name()
     }

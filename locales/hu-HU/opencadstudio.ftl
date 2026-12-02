@@ -11458,6 +11458,8 @@ civil-cmd =
     .points-manual-location = Adja meg az új pont helyét:
     .points-manual-description = Adja meg a pont leírását <__ocs_fmt_0__>:
     .points-manual-elevation = Adja meg a pont magasságát <.>:
+    .points-manual-name = Enter a point name:
+    .points-manual-name-taken = Unique name must be specified.
     .points-manual-invalid-input = Érvénytelen bemenet
     .points-manual-echo = N: __ocs_fmt_0__   E: __ocs_fmt_1__
 

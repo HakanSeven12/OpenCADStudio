@@ -1564,6 +1564,8 @@ pub(crate) struct PointUi {
     point_cloud_color_map: Option<crate::ui::window::pdf_dialogs::PointCloudColorMapState>,
     /// The windows of the Create Points tools.
     point_tools: commands::point_tools::PointTools,
+    /// The name asked of the COGO point a command is making.
+    pub(crate) point_name: civil::PointName,
     /// PDSIZE text buffer for the Point Style (DDPTYPE) dialog.
     point_size_buf: String,
     /// Tab that owns the staged Point Style edits, so OK cannot write to a
@@ -3006,6 +3008,7 @@ impl OpenCADStudio {
                 point_cloud_prompt_read: None,
                 point_cloud_color_map: None,
                 point_tools: Default::default(),
+                point_name: Default::default(),
                 point_size_buf: String::new(),
                 point_style_tab_id: None,
                 point_mode_buf: None,

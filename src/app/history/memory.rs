@@ -723,6 +723,113 @@ mod tests {
         }))
     }
 
+    fn line_entry() -> HistorySnapshot {
+        snapshot(Arc::new(EntityType::Line(Line::default())))
+    }
+
+    #[test]
+    fn a_finished_command_run_is_one_step_and_other_entries_one_each() {
+        let mut history = HistoryState::default();
+        history.push_undo(line_entry());
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        history.end_command_run();
+        history.push_undo(line_entry());
+        let stack = &history.undo_stack;
+        assert_eq!(stack.entries_in_steps(1, None), 1, "an entry outside a run");
+        assert_eq!(stack.entries_in_steps(2, None), 4, "then the run of three");
+        assert_eq!(stack.entries_in_steps(3, None), 5);
+        assert_eq!(
+            stack.entries_in_steps(9, None),
+            5,
+            "no more than the stack holds"
+        );
+        assert_eq!(stack.step_labels(None).len(), 3);
+    }
+
+    #[test]
+    fn the_open_run_gives_back_one_entry_at_a_time() {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        let open = history.command_run;
+        assert_eq!(history.undo_stack.entries_in_steps(1, open), 1);
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 2);
+    }
+
+    #[test]
+    fn redo_keeps_the_run_of_each_entry() {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        history.end_command_run();
+        for _ in 0..2 {
+            let replay = history.take_replay(true).unwrap();
+            history.finish_replay(replay, true);
+        }
+        assert_eq!(history.redo_stack.entries_in_steps(1, None), 2);
+    }
+
+    #[test]
+    fn a_command_that_takes_the_place_of_another_starts_its_own_run() {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        for running in ["LINE", "LINE", "GRIP_EDIT"] {
+            let run = history.run_for_entry(Some(running));
+            history.push_undo_in_run(line_entry(), run);
+        }
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 1);
+        assert_eq!(history.undo_stack.entries_in_steps(2, None), 3);
+        assert_eq!(history.run_for_entry(None), None, "no command runs");
+        assert_eq!(history.command_run, None, "and the run has ended");
+    }
+
+    #[test]
+    fn entries_outside_a_run_are_one_step_each_also_side_by_side() {
+        let mut history = HistoryState::default();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 1);
+        assert_eq!(history.undo_stack.step_labels(None).len(), 2);
+    }
+
+    #[test]
+    fn take_redo_empties_the_redo_stack_and_its_runs() {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        for _ in 0..2 {
+            let replay = history.take_replay(true).unwrap();
+            history.finish_replay(replay, true);
+        }
+        assert_eq!(history.take_redo().len(), 2);
+        assert!(history.redo_stack.is_empty());
+        assert_eq!(history.redo_stack.entries_in_steps(1, None), 0);
+    }
+
+    #[test]
+    fn trim_drops_the_runs_of_the_entries_it_drops() {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        for _ in 0..4 {
+            history.push_undo(line_entry());
+        }
+        history.end_command_run();
+        history.push_undo(line_entry());
+        drop(trim(&mut history, 3, usize::MAX));
+        assert_eq!(history.undo_stack.len(), 3);
+        assert_eq!(
+            history.undo_stack.entries_in_steps(2, None),
+            3,
+            "the rest of the run is one step"
+        );
+    }
+
     fn large_polyline() -> Arc<EntityType> {
         let mut line = LwPolyline::new();
         // Spare capacity is retained memory even when the vector is empty.

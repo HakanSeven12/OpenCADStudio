@@ -2132,6 +2132,9 @@ pub(super) fn history_dropdown_labels(
 const LAYER_PREVIOUS_LIMIT: usize = 50;
 
 #[cfg(test)]
+mod command_run_tests;
+
+#[cfg(test)]
 mod block_history_tests {
     use super::*;
     use document::entities::{Insert, Line};

@@ -409,6 +409,9 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 let loaded_name = name.clone();
                 let task = self.on_file_opened(name, path, doc, caches, ifccad_session);
+                // Its clouds were drawn while the drawing loaded, before the
+                // tab could take the end of their reads: draw them again.
+                self.redraw_read_clouds(self.active_tab);
                 #[cfg(target_arch = "wasm32")]
                 if crate::io::host_bridge::is_embed_mode() {
                     crate::io::host_bridge::emit_loaded(&loaded_name);

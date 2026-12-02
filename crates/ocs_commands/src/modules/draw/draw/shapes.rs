@@ -1849,6 +1849,31 @@ mod tests {
         let _ = edge.on_text_input("2");
         assert_eq!(PolyCommand::new().sides, 9);
     }
+
+    /// RECT's defaults and its modes line use the drawing's units, not `{:.4}`.
+    #[test]
+    fn rect_values_show_in_the_drawing_units() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..saved
+        });
+        let rect = RectCommand {
+            step: RectStep::Fillet,
+            fillet_radius: 9.0,
+            elevation: 18.0,
+            ..RectCommand::new()
+        };
+        let prompt = rect.prompt();
+        let modes = rect.modes_line();
+        set_unit_context(saved);
+        assert_eq!(prompt, "RECT  Specify fillet radius <9\">:");
+        let modes = modes.expect("a fillet and an elevation are set");
+        assert!(modes.contains("Fillet=9\""), "{modes}");
+        assert!(modes.contains("Elevation=1'-6\""), "{modes}");
+    }
 }
 
 // ── Autocomplete registry ─────────────────────────────────

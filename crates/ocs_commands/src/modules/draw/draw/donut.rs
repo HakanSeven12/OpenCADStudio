@@ -282,3 +282,54 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DONUT"],
     start: || Box::new(DonutCommand::new()),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    fn architectural() -> UnitContext {
+        UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..unit_context()
+        }
+    }
+
+    fn prompt_in(ctx: UnitContext, command: &DonutCommand) -> String {
+        let saved = unit_context();
+        set_unit_context(ctx);
+        let prompt = command.prompt();
+        set_unit_context(saved);
+        prompt
+    }
+
+    #[test]
+    fn defaults_follow_the_drawing_units() {
+        let mut command = DonutCommand {
+            state: DonutState::AskInner,
+            inner_r: 0.25,
+            outer_r: 9.0,
+            plane: WorkingPlane::default(),
+        };
+        assert_eq!(
+            prompt_in(architectural(), &command),
+            "DONUT  Specify inside diameter <0 1/2\">:"
+        );
+        command.state = DonutState::AskOuter;
+        assert_eq!(
+            prompt_in(architectural(), &command),
+            "DONUT  Specify outside diameter <1'-6\">:"
+        );
+        let decimal = UnitContext {
+            lunits: 2,
+            luprec: 4,
+            dimzin: 8,
+            ..unit_context()
+        };
+        assert_eq!(
+            prompt_in(decimal, &command),
+            "DONUT  Specify outside diameter <18.0000>:"
+        );
+    }
+}

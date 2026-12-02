@@ -1857,6 +1857,50 @@ mod tests {
         cands.iter().any(|c| c.distance(want) < 1e-6)
     }
 
+    /// Defaults and the center readout use the drawing's units, not `{:.4}`.
+    #[test]
+    fn prompts_show_defaults_in_the_drawing_units() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..saved
+        });
+        let mut command = CircleCommand {
+            step: StepCR::Radius(DVec3::new(30.0, 6.0, 0.0)),
+            default_r: 9.0,
+            plane: WorkingPlane::default(),
+        };
+        let radius = command.prompt();
+        command.step = StepCR::Diameter(DVec3::ZERO);
+        let diameter = command.prompt();
+        let ttr = CircleTTRCommand {
+            step: StepTTR::Radius {
+                hit1: DVec3::ZERO,
+                hit2: DVec3::ZERO,
+                obj1: TangentObject::Circle {
+                    center: DVec3::ZERO,
+                    radius: 1.0,
+                },
+                obj2: TangentObject::Circle {
+                    center: DVec3::X * 3.0,
+                    radius: 1.0,
+                },
+            },
+            default_r: 0.5,
+            ..CircleTTRCommand::new()
+        }
+        .prompt();
+        set_unit_context(saved);
+        assert_eq!(
+            radius,
+            "CIRCLE  Specify radius or type value  <9\">  [center (2'-6\",6\")]:"
+        );
+        assert_eq!(diameter, "CIRCLE  Specify diameter  <1'-6\">:");
+        assert_eq!(ttr, "CIRCLE TTR  Specify radius <0 1/2\">:");
+    }
+
     /// #814: include circles that enclose both tangent objects.
     #[test]
     fn ttr_two_circles_offers_the_enclosing_solution() {

@@ -930,8 +930,12 @@ fn point_cloud_wires(
     let mut shown = true;
     let (mut pick_tris, mut pick_tris_low) = (Vec::new(), Vec::new());
     if let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data {
-        // Its box shows too with every point hidden (the reference does).
-        shown = crate::scene::model::point_cloud::shows_no_points(document, data);
+        // Its box shows too with every point hidden (the reference does),
+        // and always with POINTCLOUDBOUNDARY 2 (measured: 1, the default,
+        // shows no box, selected or not).
+        let pc = crate::scene::model::point_cloud::setting("POINTCLOUDBOUNDARY");
+        let always = pc.is_some_and(|s| crate::scene::model::point_cloud::setting_value(document, s) == 2);
+        shown = always || crate::scene::model::point_cloud::shows_no_points(document, data);
         let c = document::entities::point_cloud_ex_corners(data).map(|c| [c.x, c.y, c.z]);
         let mut tris = Vec::with_capacity(36);
         for [a, b, d, e] in [

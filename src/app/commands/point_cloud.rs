@@ -220,6 +220,27 @@ impl OpenCADStudio {
         ))
     }
 
+    /// Draws again the clouds of tab `i` whose scan files are read now.
+    pub(in crate::app) fn redraw_read_clouds(&mut self, i: usize) {
+        let Some(tab) = self.tabs.get_mut(i) else { return };
+        let document = &tab.scene.session.document;
+        let changed: Vec<_> = document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Extended(x) => match &x.data {
+                    document::entities::ExtendedEntityData::PointCloudEx(data) => point_cloud::resolve_source(document, data)
+                        .and_then(|path| point_cloud::cached(&path))
+                        .map(|_| (entity.common().handle, crate::scene::ChangeKind::Modified)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        if !changed.is_empty() {
+            tab.scene.bump_entities(&changed);
+        }
+    }
+
     /// The end of a read that the drawing started
     /// ([`point_cloud::cached`]): each open drawing with a cloud of that
     /// file draws it again, now with its points, and the clouds that no

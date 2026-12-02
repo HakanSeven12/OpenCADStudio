@@ -1079,6 +1079,7 @@ impl OpenCADStudio {
                 "measure" => self.control_measure(&req),
                 "takeoff" => self.control_takeoff(&req),
                 "check_clearances" => self.control_check_clearances(&req),
+                "measure_text" => self.control_measure_text(&req),
                 // The object snap a cursor over `point` (world) would get;
                 // `from` is the base for perpendicular and tangent.
                 "snap" => 'snap: {
@@ -2119,6 +2120,67 @@ impl OpenCADStudio {
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
         json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
+    }
+
+    pub(super) fn control_measure_text(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let doc = &tab.scene.session.document;
+        let Some(text) = req["text"].as_str().filter(|s| !s.is_empty()) else {
+            return json!({
+                "ok": false,
+                "code": "text_required",
+                "error": "measure_text requires a non-empty 'text' string"
+            });
+        };
+        let height = req["height"]
+            .as_f64()
+            .filter(|h| h.is_finite() && *h > 0.0)
+            .unwrap_or(2.5);
+        let style = req["style"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Standard")
+            .to_string();
+        let wrap_width = req["width"]
+            .as_f64()
+            .filter(|w| w.is_finite() && *w > 0.0);
+        let as_mtext = req["multiline"].as_bool().unwrap_or(false)
+            || wrap_width.is_some()
+            || text.contains('\n')
+            || text.contains("\\P");
+        let origin = document::types::Vector3::new(0.0, 0.0, 0.0);
+        let entity = if as_mtext {
+            let mut mt = document::entities::MText::with_value(text, origin).with_height(height);
+            mt.style = style.clone();
+            if let Some(w) = wrap_width {
+                mt.rectangle_width = w;
+            }
+            document::EntityType::MText(Box::new(mt))
+        } else {
+            let mut t = document::entities::Text::with_value(text, origin).with_height(height);
+            t.style = style.clone();
+            document::EntityType::Text(t)
+        };
+        let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, &entity);
+        let (w, h) = if min3[0].is_finite()
+            && min3[1].is_finite()
+            && max3[0].is_finite()
+            && max3[1].is_finite()
+        {
+            ((max3[0] - min3[0]).max(0.0), (max3[1] - min3[1]).max(0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "entity_type": if as_mtext { "MText" } else { "Text" },
+            "style": style,
+            "height_input": height,
+            "width": w,
+            "height": h,
+            "bounds": [min3[0], min3[1], max3[0], max3[1]],
+        })
     }
 
     pub(super) fn control_takeoff(&self, req: &Value) -> Value {

@@ -129,6 +129,25 @@ pub enum Purpose {
     Create,
     /// A static copy of a grading group's surface (the group's record).
     Detach(u64),
+    /// A TIN surface from the points of the drawing's point clouds.
+    PointCloud,
+}
+
+/// How Create Surface from Point Cloud weeds out the points off the ground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudFilter {
+    PlanarAverage,
+    Kriging,
+    None,
+}
+
+/// The points Create Surface from Point Cloud makes the surface of: each
+/// cloud's name and how many of its points the area holds, and the points
+/// themselves (placed).
+#[derive(Debug, Clone, Default)]
+pub struct CloudSelection {
+    pub clouds: Vec<(String, usize)>,
+    pub points: std::sync::Arc<Vec<[f64; 3]>>,
 }
 
 /// Create Surface.
@@ -165,6 +184,9 @@ pub struct CreateSurfaceWindow {
     pub fill: String,
     pub layer_step: Option<ObjectLayerStep>,
     pub name_step: Option<NameStep>,
+    /// Create Surface from Point Cloud's points and filter.
+    pub cloud: CloudSelection,
+    pub filter: CloudFilter,
     pub error: Option<String>,
 }
 
@@ -281,6 +303,7 @@ impl CropSurfaceWindow {
 #[derive(Debug, Clone)]
 pub enum SurfaceDialogMsg {
     Kind(SurfaceKind),
+    Filter(CloudFilter),
     /// The DEM file picked for Create Surface from DEM.
     DemFile(String),
     Description(String),
@@ -466,6 +489,33 @@ fn segmented<'a>(options: Vec<(String, bool, Option<Message>)>) -> Element<'a, M
         .into()
 }
 
+/// Each cloud the area holds points of, with how many, and their total.
+fn cloud_rows<'a>(selection: &CloudSelection) -> Element<'a, Message> {
+    let mut rows = column![row![
+        small(t!("Point Cloud Name").into_owned()).width(Fill),
+        small(t!("Points Selected").into_owned()).width(120),
+        small(t!("Percentage to Import").into_owned()).width(140),
+    ]
+    .spacing(8)]
+    .spacing(4);
+    for (name, count) in &selection.clouds {
+        rows = rows.push(row![small(name.clone()).width(Fill), small(count.to_string()).width(120), small("100".to_string()).width(140)].spacing(8));
+    }
+    let total: usize = selection.clouds.iter().map(|c| c.1).sum();
+    rows.push(small(format!("{} {total}", t!("Total number of points selected:")))).into()
+}
+
+/// The filters; only No filter is made so far.
+// ponytail: planar average and kriging remove points under the surface by
+// rules not worked out yet; offer them once they are.
+fn cloud_filter<'a>(current: CloudFilter) -> Element<'a, Message> {
+    segmented(vec![
+        (t!("Planar average").into_owned(), current == CloudFilter::PlanarAverage, None),
+        (t!("Kriging interpolation").into_owned(), current == CloudFilter::Kriging, None),
+        (t!("No filter").into_owned(), current == CloudFilter::None, Some(msg(SurfaceDialogMsg::Filter(CloudFilter::None)))),
+    ])
+}
+
 pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     if let Some(step) = &state.layer_step {
         return match &step.list {
@@ -483,12 +533,14 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
             .map(|k| (t!(k.label()).into_owned(), k == state.kind, Some(msg(SurfaceDialogMsg::Kind(k)))))
             .collect(),
     );
-    let layer = row![
-        container(small(state.layer.clone())).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::well_style),
-        button(crate::ui::icons::themed(LAYER_ICON, 13.0)).on_press(msg(SurfaceDialogMsg::OpenLayer)).style(button_style(false)).padding([3, 7]),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
+    let cloud = state.purpose == Purpose::PointCloud;
+    let mut layer = row![container(small(state.layer.clone())).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::well_style)]
+        .spacing(6)
+        .align_y(iced::Center);
+    // Measured: the point cloud surface's layer is shown, not picked.
+    if !cloud {
+        layer = layer.push(button(crate::ui::icons::themed(LAYER_ICON, 13.0)).on_press(msg(SurfaceDialogMsg::OpenLayer)).style(button_style(false)).padding([3, 7]));
+    }
     let style = state.styles.get(state.style).map(|s| s.0.clone()).unwrap_or_default();
     let material = state.materials.get(state.material).map(|m| t!(m.0.as_str()).into_owned()).unwrap_or_default();
     let information = column![
@@ -501,12 +553,21 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
         ),
     ]
     .spacing(6);
-    let mut body = column![
-        heading(t!("Create Surface").into_owned(), t!("Selecting OK will create a new surface.").into_owned()),
-        card(t!("Type").into_owned(), kinds),
-        card(t!("Surface layer").into_owned(), layer),
-        card(t!("Information").into_owned(), information),
-    ]
+    let mut body = match cloud {
+        true => column![
+            heading(t!("Create TIN Surface from Point Cloud").into_owned(), t!("The surface is made of the points the picked area holds.").into_owned()),
+            card(t!("Surface layer").into_owned(), layer),
+            card(t!("Information").into_owned(), information),
+            card(t!("Point Cloud Selection").into_owned(), cloud_rows(&state.cloud)),
+            card(t!("Non-Ground Point Filtering").into_owned(), cloud_filter(state.filter)),
+        ],
+        false => column![
+            heading(t!("Create Surface").into_owned(), t!("Selecting OK will create a new surface.").into_owned()),
+            card(t!("Type").into_owned(), kinds),
+            card(t!("Surface layer").into_owned(), layer),
+            card(t!("Information").into_owned(), information),
+        ],
+    }
     .spacing(10);
     if state.kind.is_grid() {
         body = body.push(card(

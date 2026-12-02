@@ -257,14 +257,14 @@ impl OpenCADStudio {
         self.start_cloud_pick(None);
     }
 
-    /// The cloud or area pick: the command's own (`None`), or one adding to
-    /// the open window's selections (`Some(true)` a cloud, `Some(false)` an
-    /// area).
     /// The point cloud list's pick in the drawing.
     pub(in crate::app) fn start_cloud_list_pick(&mut self) {
         self.start_cloud_pick_with(None, true);
     }
 
+    /// The cloud or area pick: the command's own (`None`), or one adding to
+    /// the open window's selections (`Some(true)` a cloud, `Some(false)` an
+    /// area).
     fn start_cloud_pick(&mut self, adding: Option<bool>) {
         self.start_cloud_pick_with(adding, false);
     }

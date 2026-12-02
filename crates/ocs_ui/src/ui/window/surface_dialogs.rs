@@ -182,7 +182,15 @@ impl CloudRow {
     /// Measured: a selection starts at the finest spacing of its clouds,
     /// with every point it holds.
     pub fn new(area: CloudArea, cloud: String, points: Vec<[f64; 3]>, ranks: Vec<(u32, u32)>, nodes: std::sync::Arc<Vec<crate::scene::model::point_cloud::OctreeNode>>) -> Self {
-        let spacing = nodes.iter().filter(|n| !n.range.is_empty()).map(|n| n.spacing()).fold(f64::MAX, f64::min);
+        // Only the nodes its points come from: a cloud's row starts at that
+        // cloud's spacing, not the finest of every cloud in the drawing.
+        let mut used = vec![false; nodes.len()];
+        for (node, _) in &ranks {
+            if let Some(u) = used.get_mut(*node as usize) {
+                *u = true;
+            }
+        }
+        let spacing = nodes.iter().zip(&used).filter(|(n, u)| **u && !n.range.is_empty()).map(|(n, _)| n.spacing()).fold(f64::MAX, f64::min);
         let points = std::sync::Arc::new(points);
         CloudRow {
             area,

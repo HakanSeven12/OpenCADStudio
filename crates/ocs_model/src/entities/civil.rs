@@ -272,7 +272,11 @@ pub fn write_file_grids(doc: &document::Document, path: &std::path::Path) {
             std::io::Write::write_all(&mut zip, &member)?;
             zip.finish().map(|_| ())
         };
-        let _ = write();
+        // The drawing names this file: a failed write leaves the grid
+        // unreadable on the next open, so say so.
+        if let Err(err) = write() {
+            log::warn!("grid surface file {stem:?}{suffix} not written: {err}");
+        }
     }
 }
 

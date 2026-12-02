@@ -12,7 +12,9 @@
 //   > TRANSPARENCY <layer> <n> → per-viewport alpha override (0-90, by %)
 //   > Enter                    → exit
 //
-// Layer names are case-insensitive. Multiple space-separated names are accepted.
+// Layer names are case-insensitive. Several names, separated by spaces or
+// commas, and the wildcards `*` and `?` are accepted; a name with spaces goes
+// in double quotes.
 // Colour override values are accepted as names (ByLayer, ByBlock, Red, ...),
 // indices 1-255 or an R,G,B triple — the same syntax as CHPROP COLOR.
 
@@ -23,6 +25,28 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, VpOverrideChannel};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
+
+/// Split at spaces, except inside double quotes.
+fn split_quoted(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut token = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !token.is_empty() {
+                    tokens.push(std::mem::take(&mut token));
+                }
+            }
+            c => token.push(c),
+        }
+    }
+    if !token.is_empty() {
+        tokens.push(token);
+    }
+    tokens
+}
 
 pub struct VplayerCommand {
     vp_handle: Handle,
@@ -53,7 +77,7 @@ impl CadCommand for VplayerCommand {
             return Some(CmdResult::Cancel);
         }
 
-        let tokens: Vec<&str> = text.split_whitespace().collect();
+        let tokens = split_quoted(text);
         if tokens.is_empty() {
             return None;
         }
@@ -109,10 +133,7 @@ impl CadCommand for VplayerCommand {
             (false, 1)
         };
 
-        let layer_names: Vec<String> = tokens[layer_start..]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let layer_names = tokens[layer_start..].to_vec();
 
         if layer_names.is_empty() {
             return None; // no layer name given — ignore and re-prompt

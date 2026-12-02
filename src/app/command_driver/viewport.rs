@@ -345,6 +345,29 @@ impl OpenCADStudio {
         self.on_layout_switch(layout)
     }
 
+    /// The layers the names in `list` stand for: separated by commas, with
+    /// the wildcards `*` and `?`. A name no layer answers to is reported.
+    fn layers_named(&mut self, list: &str) -> Vec<Handle> {
+        let mut found = Vec::new();
+        for name in list.split(',').map(str::trim).filter(|name| !name.is_empty()) {
+            let layers = &self.tabs[self.active_tab].scene.session.document.layers;
+            let before = found.len();
+            found.extend(
+                layers
+                    .iter()
+                    .filter(|layer| crate::io::xref_model::wildcard_match(&layer.name, name))
+                    .map(|layer| layer.handle),
+            );
+            if found.len() == before {
+                self.command_line
+                    .push_error(crate::tf!("VPLAYER: no layer named \"{name}\".").as_ref());
+            }
+        }
+        let mut seen = rustc_hash::FxHashSet::default();
+        found.retain(|handle| seen.insert(*handle));
+        found
+    }
+
     pub(crate) fn handle_vp_layer_update(
         &mut self,
         vp_handle: Handle,
@@ -352,13 +375,9 @@ impl OpenCADStudio {
         thaw: Vec<String>,
     ) {
         let i = self.active_tab;
+        let freeze = self.layers_named(&freeze.join(","));
+        let thaw = self.layers_named(&thaw.join(","));
         let scene = &self.tabs[i].scene;
-        let resolve = |names: Vec<String>| {
-            names.iter().filter_map(|name| scene.session.document.layers.get(name)
-                .map(|layer| layer.handle)).collect::<Vec<_>>()
-        };
-        let freeze = resolve(freeze);
-        let thaw = resolve(thaw);
         let targets = if vp_handle.is_null() {
             scene.owned_layout_viewport_handles()
         } else {
@@ -470,19 +489,10 @@ impl OpenCADStudio {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
 
         let i = self.active_tab;
-        let Some(layer_handle) = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .find(|l| l.name.eq_ignore_ascii_case(layer))
-            .map(|l| l.handle)
-        else {
-            self.command_line.push_error(
-                crate::tf!("VPLAYER: no layer named \"{layer}\".").as_ref(),
-            );
+        let layer_handles = self.layers_named(layer);
+        if layer_handles.is_empty() {
             return;
-        };
+        }
 
         let target_handles: Vec<Handle> = if vp_handle == document::Handle::NULL {
             let block_handle = self.tabs[i].scene.current_layout_block_handle_pub();
@@ -538,8 +548,11 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "VPLAYER");
-        let mut changed = 0;
-        for target_handle in &target_handles {
+        let mut changed = rustc_hash::FxHashSet::default();
+        let pairs = target_handles
+            .iter()
+            .flat_map(|target| layer_handles.iter().map(move |layer| (target, *layer)));
+        for (target_handle, layer_handle) in pairs {
             let ok = match channel {
                 VpOverrideChannel::Color => {
                     let Some(color) = parse_override_color(value) else {
@@ -608,9 +621,10 @@ impl OpenCADStudio {
                 }
             };
             if ok {
-                changed += 1;
+                changed.insert(*target_handle);
             }
         }
+        let changed = changed.len();
         if changed > 0 {
             self.tabs[i].dirty = true;
             self.tabs[i].scene.bump_geometry();

@@ -90,6 +90,7 @@ impl OpenCADStudio {
             Some(K::TableCellFormat) => crate::tr!("table-cells", "format-title"),
             Some(K::TableCellWarning) => crate::tr!("table-cells", "warning-title"),
             Some(K::AnnotationScalePrompt) => crate::tr!("anno-scale-prompt", "title"),
+            Some(K::SurfaceList) if self.surface_list.as_ref().is_some_and(|s| s.clouds.is_some()) => crate::t!("Select Point Cloud").into_owned(),
             Some(K::SurfaceList) => crate::t!("Select a Surface").into_owned(),
             Some(K::CorridorPoints) => crate::t!("Create COGO Points").into_owned(),
             Some(K::CreateSurface) => crate::t!("Create Surface").into_owned(),

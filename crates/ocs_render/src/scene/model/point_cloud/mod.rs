@@ -40,9 +40,52 @@ pub struct CloudPoints {
     /// Bounds from the scans' headers, placed like their points: the
     /// extents a definition records.
     pub bounds: Option<[[f64; 3]; 2]>,
-    /// The scans' finest point spacing, placed (the distance between
-    /// points a surface from the cloud starts with).
-    pub spacing: Option<f64>,
+    /// The scans' octree nodes, placed (edges scaled), each with its
+    /// points' range.
+    pub nodes: Vec<OctreeNode>,
+}
+
+/// An octree node of a cloud: its points (coarse level first), its cube's
+/// edge, its level count and each level's occupied cells.
+#[derive(Debug, Clone)]
+pub struct OctreeNode {
+    pub range: std::ops::Range<usize>,
+    pub edge: f64,
+    pub levels: u32,
+    pub cells: [u32; 32],
+}
+
+impl OctreeNode {
+    /// The edge of its finest cells: every point at this distance.
+    pub fn spacing(&self) -> f64 {
+        self.edge / f64::from(1u32 << self.levels.saturating_sub(1).min(31))
+    }
+
+    /// How many of its points (taken coarse first) leave about `d` between
+    /// points: the occupied cells of the level whose cell edge is `d`,
+    /// between levels on a log scale, at least one.
+    // ponytail: fitted to one scan (0.04 level shift; within 5 % of the
+    // reference from 1.4 to 45 times the finest spacing); swap in its rule
+    // once known.
+    pub fn kept(&self, d: f64) -> usize {
+        let n = self.range.len();
+        if n == 0 || d <= self.spacing() * (1.0 + 1e-9) {
+            return n;
+        }
+        let at = |level: i64| -> f64 {
+            if level >= i64::from(self.levels) - 1 {
+                n as f64
+            } else if level < 0 {
+                1.0
+            } else {
+                f64::from(self.cells[level as usize].max(1))
+            }
+        };
+        let x = (self.edge / d).log2() + 0.04;
+        let (lo, f) = (x.floor(), x - x.floor());
+        let v = (at(lo as i64).ln() * (1.0 - f) + at(lo as i64 + 1).ln() * f).exp();
+        (v.round() as usize).clamp(1, n)
+    }
 }
 
 /// Short: a message that carries a cloud prints its size, not its points.
@@ -358,7 +401,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         scan_ranges: Vec::new(),
         preview: is_project.then(|| rcp::preview(&bytes)).flatten(),
         bounds: None,
-        spacing: None,
+        nodes: Vec::new(),
     };
     for (scan, [translation, rotation, scale], name, id) in scans {
         let rotate = euler(rotation.map(f64::to_radians));
@@ -371,9 +414,10 @@ fn decode(path: &Path) -> Option<CloudPoints> {
                 r[2] + translation[2],
             ]
         };
-        if scan.spacing < f64::MAX {
-            let placed = scan.spacing * scale[0].abs();
-            cloud.spacing = Some(cloud.spacing.map_or(placed, |s| s.min(placed)));
+        let mut at = cloud.positions.len();
+        for node in &scan.nodes {
+            cloud.nodes.push(OctreeNode { range: at..at + node.points, edge: node.edge * scale[0].abs(), levels: node.levels, cells: node.cells });
+            at += node.points;
         }
         let first = cloud.positions.len();
         cloud.positions.extend(scan.local.iter().map(place));

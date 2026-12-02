@@ -34,11 +34,13 @@ pub struct PointCloudAreaCommand {
     not_closed: bool,
     /// Adding to the open window: a cloud (`true`) or an area.
     adding: Option<bool>,
+    /// Picking a cloud for the point cloud list (`list <hex>` back).
+    for_list: bool,
 }
 
 impl PointCloudAreaCommand {
     pub fn new(clouds: Vec<(Handle, [f64; 4])>) -> Self {
-        PointCloudAreaCommand { mode: Mode::Cloud, points: Vec::new(), clouds, picked: None, not_closed: false, adding: None }
+        PointCloudAreaCommand { mode: Mode::Cloud, points: Vec::new(), clouds, picked: None, not_closed: false, adding: None, for_list: false }
     }
 
     /// The window's add buttons: a cloud, or an area starting with a window
@@ -46,6 +48,11 @@ impl PointCloudAreaCommand {
     pub fn adding(clouds: Vec<(Handle, [f64; 4])>, cloud: bool) -> Self {
         let mode = if cloud { Mode::Cloud } else { Mode::Window };
         PointCloudAreaCommand { mode, adding: Some(cloud), ..Self::new(clouds) }
+    }
+
+    /// The point cloud list's pick in the drawing: "Select Point Cloud: ".
+    pub fn for_list(clouds: Vec<(Handle, [f64; 4])>) -> Self {
+        PointCloudAreaCommand { adding: Some(true), for_list: true, ..Self::new(clouds) }
     }
 
     fn prefix(&self) -> String {
@@ -56,6 +63,9 @@ impl PointCloudAreaCommand {
     }
 
     fn cloud(&self, handle: Handle) -> CmdResult {
+        if self.for_list {
+            return CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} list {:X}", handle.value()));
+        }
         CmdResult::Dispatch(format!("{} cloud {:X}", self.prefix(), handle.value()))
     }
 
@@ -109,6 +119,7 @@ impl CadCommand for PointCloudAreaCommand {
 
     fn prompt(&self) -> String {
         match (self.mode, self.points.len()) {
+            (Mode::Cloud, _) if self.for_list => crate::t!("Select Point Cloud:"),
             (Mode::Cloud, _) if self.adds_cloud() => crate::t!("Select point cloud in drawing <or press Enter to select from list>:"),
             (Mode::Cloud, _) => crate::t!("Select a point cloud or [Window/polyGon/polyLIne]:"),
             (Mode::Window, 0) => crate::t!("Specify first corner point or [Point cloud/polyGon/polyLine]:"),
@@ -213,12 +224,14 @@ impl CadCommand for PointCloudAreaCommand {
 
     /// Measured: Enter takes a polygon of three points or more; anywhere
     /// else it ends the command without a surface. Adding, it goes back to
-    /// the window, a cloud's Enter taking the drawing's one cloud (its list
-    /// for several is not made).
+    /// the window; a cloud's Enter takes the drawing's one cloud or opens
+    /// the list of several.
     fn on_enter(&mut self) -> CmdResult {
         match self.mode {
             Mode::Polygon if self.points.len() >= 3 => self.outline("Polygon", &self.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()),
+            Mode::Cloud if self.for_list => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} list")),
             Mode::Cloud if self.adds_cloud() && self.clouds.len() == 1 => self.cloud(self.clouds[0].0),
+            Mode::Cloud if self.adds_cloud() => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} list")),
             _ if self.adding.is_some() => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} back")),
             _ => CmdResult::Done,
         }
@@ -226,6 +239,7 @@ impl CadCommand for PointCloudAreaCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         match self.adding {
+            Some(_) if self.for_list => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} list")),
             Some(_) => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} back cancel")),
             None => CmdResult::Cancel,
         }

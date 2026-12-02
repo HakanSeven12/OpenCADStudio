@@ -522,6 +522,7 @@ fn build_schema(name: &str) -> Result<Value, String> {
         }
         "Hatch" => {
             properties["boundary"] = json!({"type":"array","minItems":3,"items":point(2,3),"description":"Closed XY boundary; optional Z is ignored."});
+            properties["islands"] = json!({"type":"array","items":{"type":"array","minItems":3,"items":point(2,3)},"description":"Optional inner island/cutout loops; each loop is a closed XY polygon (>= 3 points)."});
             properties["solid"] = boolean.clone();
             properties["pattern"] = string.clone();
             properties["pattern_scale"] = json!({"type":"number","default":1,"description":"Absolute value, clamped to at least 0.000001."});
@@ -1418,6 +1419,38 @@ pub fn build_entity(
             let mut path = BoundaryPath::external();
             path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(vertices, true)));
             hatch.paths.push(path);
+            if let Some(islands) = spec["islands"].as_array() {
+                for (island_idx, loop_val) in islands.iter().enumerate() {
+                    let loop_pts = loop_val.as_array().filter(|v| v.len() >= 3).ok_or_else(|| {
+                        failure_at(
+                            "invalid_islands",
+                            &format!("/islands/{island_idx}"),
+                            "each hatch island loop needs at least 3 [x,y] points",
+                        )
+                    })?;
+                    let mut island_verts = Vec::with_capacity(loop_pts.len());
+                    for (pt_idx, pt) in loop_pts.iter().enumerate() {
+                        let x = pt[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                            failure_at(
+                                "invalid_islands",
+                                &format!("/islands/{island_idx}/{pt_idx}"),
+                                "hatch island points must be finite [x,y]",
+                            )
+                        })?;
+                        let y = pt[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                            failure_at(
+                                "invalid_islands",
+                                &format!("/islands/{island_idx}/{pt_idx}"),
+                                "hatch island points must be finite [x,y]",
+                            )
+                        })?;
+                        island_verts.push(document::types::Vector2::new(x, y));
+                    }
+                    let mut hole = BoundaryPath::new();
+                    hole.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(island_verts, true)));
+                    hatch.paths.push(hole);
+                }
+            }
             EntityType::Hatch(Box::new(hatch))
         }
         "ATTDEF" => {

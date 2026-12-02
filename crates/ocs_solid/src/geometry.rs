@@ -314,7 +314,7 @@ impl Mover {
                 v_knots: v_knots.clone(),
                 homogeneous: homogeneous.iter().map(|row| row.iter().map(|h| self.homogeneous(*h)).collect()).collect(),
             },
-            r::Surface::PlacedRevolution { .. } | r::Surface::Blend { .. } => return None,
+            r::Surface::PlacedRevolution { .. } | r::Surface::Blend { .. } | r::Surface::Sweep { .. } => return None,
         })
     }
 }

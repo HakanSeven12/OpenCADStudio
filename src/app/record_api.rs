@@ -191,6 +191,179 @@ fn decode_enum<T: DeserializeOwned>(kind: &str, properties: Value) -> Result<T, 
     serde_json::from_value(Value::Object(wrapper)).map_err(|error| error.to_string())
 }
 
+fn merge_json_object(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(base_map), Value::Object(patch_map)) => {
+            for (k, v) in patch_map {
+                if let Some(existing) = base_map.get_mut(k) {
+                    merge_json_object(existing, v);
+                } else {
+                    base_map.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (base_slot, patch_val) => {
+            *base_slot = patch_val.clone();
+        }
+    }
+}
+
+/// Construct a default `EntityType` instance for partial-property creation.
+/// Variants not listed here can still be created by supplying a full serde
+/// payload matching `record_schema`.
+fn default_entity_for_kind(kind: &str) -> Option<document::EntityType> {
+    use document::entities as e;
+    use document::EntityType as E;
+    Some(match kind {
+        "Point" => E::Point(e::Point::default()),
+        "Line" => E::Line(e::Line::default()),
+        "Circle" => E::Circle(e::Circle::default()),
+        "Arc" => E::Arc(e::Arc::default()),
+        "Ellipse" => E::Ellipse(e::Ellipse::default()),
+        "Spline" => E::Spline(e::Spline::default()),
+        "Helix" => E::Helix(Box::new(e::Helix::default())),
+        "LwPolyline" => E::LwPolyline(e::LwPolyline::default()),
+        "Polyline" => E::Polyline(e::Polyline::default()),
+        "Polyline2D" => E::Polyline2D(e::Polyline2D::default()),
+        "Polyline3D" => E::Polyline3D(e::Polyline3D::default()),
+        "PolyfaceMesh" => E::PolyfaceMesh(e::PolyfaceMesh::default()),
+        "PolygonMesh" => E::PolygonMesh(e::polygon_mesh::PolygonMesh::default()),
+        "Text" => E::Text(e::Text::default()),
+        "MText" => E::MText(Box::new(e::MText::default())),
+        "Leader" => E::Leader(e::Leader::default()),
+        "MultiLeader" => E::MultiLeader(Box::new(e::MultiLeader::default())),
+        "Tolerance" => E::Tolerance(e::Tolerance::default()),
+        "Insert" => E::Insert(e::Insert::new(String::new(), document::types::Vector3::ZERO)),
+        "Hatch" => E::Hatch(Box::new(e::Hatch::default())),
+        "Solid" => E::Solid(e::Solid::new(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+        )),
+        "Face3D" => E::Face3D(e::Face3D::new(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+            document::types::Vector3::ZERO,
+        )),
+        "Solid3D" => E::Solid3D(e::Solid3D::default()),
+        "Region" => E::Region(e::Region::default()),
+        "Body" => E::Body(e::Body::default()),
+        "Surface" => E::Surface(Box::new(e::Surface::default())),
+        "Mesh" => E::Mesh(e::Mesh::default()),
+        "Ray" => E::Ray(e::Ray::default()),
+        "XLine" => E::XLine(e::XLine::default()),
+        "MLine" => E::MLine(e::MLine::default()),
+        "Viewport" => E::Viewport(Box::new(e::Viewport::default())),
+        "RasterImage" => E::RasterImage(e::RasterImage::default()),
+        "Wipeout" => E::Wipeout(e::Wipeout::default()),
+        "Underlay" => E::Underlay(e::Underlay::default()),
+        "Shape" => E::Shape(e::Shape::default()),
+        "Table" => E::Table(Box::new(e::Table::default())),
+        "AttributeDefinition" => E::AttributeDefinition(e::AttributeDefinition::default()),
+        "AttributeEntity" => E::AttributeEntity(e::AttributeEntity::default()),
+        "Light" => E::Light(Box::new(e::Light::default())),
+        _ => return None,
+    })
+}
+
+fn build_record_entity(
+    spec: &Value,
+    idx: usize,
+    document: &document::Document,
+) -> Result<document::EntityType, Value> {
+    let Some(obj) = spec.as_object() else {
+        return Err(failure(
+            "invalid_record",
+            format!("records[{idx}] must be a JSON object"),
+        ));
+    };
+
+    let (kind, props_patch, updates_opt): (String, Option<&Value>, Option<&Value>) =
+        if let Some(kind_str) = obj.get("type").and_then(Value::as_str) {
+            if kind_str.trim().is_empty() {
+                return Err(failure(
+                    "invalid_record",
+                    format!("records[{idx}].type must be a non-empty string"),
+                ));
+            }
+            (
+                kind_str.to_string(),
+                obj.get("properties"),
+                obj.get("updates"),
+            )
+        } else if obj.len() == 1 {
+            let (k, v) = obj.iter().next().expect("single key");
+            (k.clone(), Some(v), None)
+        } else {
+            return Err(failure(
+                "invalid_record",
+                format!(
+                    "records[{idx}] must specify {{\"type\":\"<EntityType>\",\"properties\":{{...}}}} or a single-key serde EntityType object"
+                ),
+            ));
+        };
+
+    let mut entity: document::EntityType = if let Some(default_ent) = default_entity_for_kind(&kind)
+    {
+        let (_, mut base_props) = enum_parts(&default_ent).map_err(|e| {
+            failure(
+                "serialization_failed",
+                format!("records[{idx}] ({kind}): {e}"),
+            )
+        })?;
+        if let Some(patch) = props_patch {
+            if !patch.is_object() {
+                return Err(failure(
+                    "invalid_record",
+                    format!("records[{idx}].properties must be a JSON object"),
+                ));
+            }
+            merge_json_object(&mut base_props, patch);
+        }
+        if let Some(updates_val) = updates_opt {
+            if !updates_val.is_null() {
+                let synth_req = json!({ "updates": updates_val });
+                apply_updates(
+                    &mut base_props,
+                    &synth_req,
+                    "entities",
+                    Some(&kind),
+                    Some(document),
+                )
+                .map_err(|e| failure("invalid_update", format!("records[{idx}] ({kind}): {e}")))?;
+            }
+        }
+        decode_enum(&kind, base_props)
+            .map_err(|e| failure("invalid_value", format!("records[{idx}] ({kind}): {e}")))?
+    } else {
+        let mut raw_props = props_patch
+            .cloned()
+            .unwrap_or_else(|| Value::Object(Map::new()));
+        if let Some(updates_val) = updates_opt {
+            if !updates_val.is_null() {
+                let synth_req = json!({ "updates": updates_val });
+                apply_updates(
+                    &mut raw_props,
+                    &synth_req,
+                    "entities",
+                    Some(&kind),
+                    Some(document),
+                )
+                .map_err(|e| failure("invalid_update", format!("records[{idx}] ({kind}): {e}")))?;
+            }
+        }
+        decode_enum(&kind, raw_props)
+            .map_err(|e| failure("invalid_value", format!("records[{idx}] ({kind}): {e}")))?
+    };
+
+    // Never allow callers to forge handles or owner handles; scene.add_entity assigns them.
+    entity.common_mut().handle = document::Handle::NULL;
+    entity.common_mut().owner_handle = document::Handle::NULL;
+    Ok(entity)
+}
+
 fn handle_text(handle: document::Handle) -> String {
     format!("{:X}", handle.value())
 }
@@ -1495,12 +1668,15 @@ impl OpenCADStudio {
                 "batch":true,
                 "block_define":true,
                 "block_delete":true,
+                "command":true,
                 "embed_image":true,
                 "dgn_import":true,
                 "close":true,
                 "entities_copy_to":true,
                 "entities_create":true,
                 "entities_set":true,
+                "records_create":true,
+                "script_run":true,
                 "xrefs":true,
                 "xref_reload":true,
                 "xref_unload":true,
@@ -1533,6 +1709,7 @@ impl OpenCADStudio {
             },
             "records":{
                 "read":"records",
+                "create":"records_create",
                 "write":"set_properties",
                 "describe":"record_schema",
                 "path":"RFC 6901 JSON Pointer relative to properties",
@@ -1981,6 +2158,192 @@ impl OpenCADStudio {
             "name":result_name,
             "paths":paths,
             "changed":changed,
+        }));
+        Ok(Task::none())
+    }
+
+    /// `records_create` — generically create any `document::EntityType` record(s)
+    /// via serde deserialization (partial properties merged onto defaults, optional
+    /// JSON Pointer `updates`, or full serde payloads). Supports `records_file` and
+    /// optional `layout` targeting inside one atomic undo step.
+    pub(super) fn control_records_create(
+        &mut self,
+        request: &Value,
+    ) -> Result<Task<Message>, Value> {
+        let collection = request
+            .get("collection")
+            .and_then(Value::as_str)
+            .unwrap_or("entities");
+        if collection != "entities" {
+            return Err(failure(
+                "unsupported_collection",
+                format!("records_create currently supports collection 'entities', got '{collection}'"),
+            ));
+        }
+
+        let loaded_from_file: Option<Vec<Value>> =
+            if let Some(path_val) = request.get("records_file").filter(|v| !v.is_null()) {
+                if request.get("records").is_some_and(|v| !v.is_null()) {
+                    return Err(failure(
+                        "invalid_request",
+                        "Supply either records or records_file, not both",
+                    ));
+                }
+                let path = path_val
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        failure("invalid_request", "records_file must be a non-empty string")
+                    })?;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = path;
+                    return Err(failure(
+                        "unsupported",
+                        "records_file is not supported on wasm32",
+                    ));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let raw = std::fs::read_to_string(path).map_err(|e| {
+                        failure("read_failed", format!("Could not read records_file '{path}': {e}"))
+                    })?;
+                    let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
+                        failure("invalid_json", format!("Invalid JSON in records_file '{path}': {e}"))
+                    })?;
+                    let arr = match parsed {
+                        Value::Array(arr) => arr,
+                        Value::Object(mut map) => map
+                            .remove("records")
+                            .and_then(|v| match v {
+                                Value::Array(arr) => Some(arr),
+                                _ => None,
+                            })
+                            .ok_or_else(|| {
+                                failure(
+                                    "invalid_json",
+                                    format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
+                                )
+                            })?,
+                        _ => {
+                            return Err(failure(
+                                "invalid_json",
+                                format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
+                            ));
+                        }
+                    };
+                    if arr.is_empty() {
+                        return Err(failure(
+                            "records_required",
+                            "records_file must contain at least one record definition",
+                        ));
+                    }
+                    Some(arr)
+                }
+            } else {
+                None
+            };
+
+        let list: &[Value] = match &loaded_from_file {
+            Some(arr) => arr.as_slice(),
+            None => request["records"]
+                .as_array()
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| {
+                    failure(
+                        "records_required",
+                        "Supply records:[{type:…,properties:{…}},…] or records_file",
+                    )
+                })?
+                .as_slice(),
+        };
+
+        let i = self.active_tab;
+        let built: Vec<document::EntityType> = {
+            let document = &self.tabs[i].scene.session.document;
+            list.iter()
+                .enumerate()
+                .map(|(idx, spec)| build_record_entity(spec, idx, document))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+
+        {
+            let scene = &self.tabs[i].scene;
+            if let Some(container) = scene.block_edit.block_edit_block.and_then(|definition| {
+                scene
+                    .session
+                    .document
+                    .block_records
+                    .iter()
+                    .find(|record| record.handle == definition)
+                    .map(|record| record.name.clone())
+            }) {
+                for entity in &built {
+                    if let document::EntityType::Insert(insert) = entity {
+                        if crate::scene::block_service::would_create_cycle(
+                            &scene.session.document,
+                            &container,
+                            &insert.block_name,
+                        ) {
+                            return Err(failure(
+                                "block_cycle",
+                                crate::scene::block_service::circular_dependency_error(
+                                    &container,
+                                    &insert.block_name,
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        let target_layout =
+            crate::app::control::sheets::optional_layout_target(&self.tabs[i].scene, request)?;
+        self.push_undo_snapshot(i, "MCP RECORDS_CREATE");
+
+        let mut layers_created = Vec::new();
+        {
+            let document = &mut self.tabs[i].scene.session.document;
+            for entity in &built {
+                let layer = entity.common().layer.clone();
+                if layer.is_empty() || document.layers.contains(&layer) {
+                    continue;
+                }
+                let mut layer_record = document::tables::Layer::new(layer.clone());
+                layer_record.handle = document.allocate_handle();
+                document
+                    .layers
+                    .add(layer_record)
+                    .map_err(|e| failure("layer_failed", e.to_string()))?;
+                layers_created.push(layer);
+            }
+        }
+
+        let handles: Vec<String> = {
+            let scene = &mut self.tabs[i].scene;
+            if let Some((ref layout_name, _)) = target_layout {
+                scene.with_transient_layout(layout_name, |scene| {
+                    built
+                        .into_iter()
+                        .map(|entity| format!("{:X}", scene.add_entity(entity).value()))
+                        .collect()
+                })
+            } else {
+                built
+                    .into_iter()
+                    .map(|entity| format!("{:X}", scene.add_entity(entity).value()))
+                    .collect()
+            }
+        };
+
+        self.post_ref_op(i);
+        let created = handles.len();
+        self.set_control_result(json!({
+            "collection": collection,
+            "handles": handles,
+            "created": created,
+            "layers_created": layers_created,
         }));
         Ok(Task::none())
     }
@@ -2728,5 +3091,63 @@ mod tests {
                 .insert_handles,
             vec![insert]
         );
+    }
+
+    #[test]
+    fn records_create_builds_arbitrary_entity_types_with_defaults_updates_and_layout() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+
+        let reply = execute(
+            &mut app,
+            json!({
+                "op": "records_create",
+                "records": [
+                    {
+                        "type": "Ray",
+                        "properties": {
+                            "base_point": {"x": 1.0, "y": 2.0, "z": 0.0},
+                            "direction": {"x": 0.0, "y": 1.0, "z": 0.0},
+                            "common": {"layer": "GUIDES"}
+                        }
+                    },
+                    {
+                        "type": "XLine",
+                        "properties": {
+                            "base_point": {"x": 5.0, "y": 0.0, "z": 0.0},
+                            "direction": {"x": 1.0, "y": 0.0, "z": 0.0}
+                        },
+                        "updates": [
+                            {"path": "/common/color", "value": 3}
+                        ]
+                    }
+                ]
+            }),
+            "rc-1",
+        );
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        assert_eq!(reply["result"]["created"], json!(2), "{reply}");
+        assert_eq!(reply["result"]["layers_created"], json!(["GUIDES"]), "{reply}");
+        let handles = reply["result"]["handles"].as_array().unwrap();
+        assert_eq!(handles.len(), 2);
+
+        let ray_handle = Handle::new(u64::from_str_radix(handles[0].as_str().unwrap(), 16).unwrap());
+        let xline_handle = Handle::new(u64::from_str_radix(handles[1].as_str().unwrap(), 16).unwrap());
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        match doc.get_entity(ray_handle).expect("ray created") {
+            EntityType::Ray(ray) => {
+                assert_eq!(ray.base_point, Vector3::new(1.0, 2.0, 0.0));
+                assert_eq!(ray.direction, Vector3::new(0.0, 1.0, 0.0));
+                assert_eq!(ray.common.layer, "GUIDES");
+            }
+            other => panic!("expected Ray, got {other:?}"),
+        }
+        match doc.get_entity(xline_handle).expect("xline created") {
+            EntityType::XLine(xline) => {
+                assert_eq!(xline.base_point, Vector3::new(5.0, 0.0, 0.0));
+                assert_eq!(xline.common.color, document::types::Color::from_index(3));
+            }
+            other => panic!("expected XLine, got {other:?}"),
+        }
     }
 }

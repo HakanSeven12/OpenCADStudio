@@ -1126,7 +1126,18 @@ impl OpenCADStudio {
                         ..placement
                     }
                 })
-                .filter(|placement| fits(placement.w, placement.h))
+                // A remembered size as big as the main window or bigger
+                // shrinks to just inside it instead of being dropped, which
+                // brought a dialog the user had enlarged back at its
+                // smallest (#4034).
+                .map(|placement| {
+                    let cap = |v: f32, main: f32| if !known || v < main { v } else { main * 0.95 };
+                    WindowPlacement {
+                        w: cap(placement.w, main_w),
+                        h: cap(placement.h, main_h),
+                        ..placement
+                    }
+                })
                 .unwrap_or_else(|| {
                     let resize = if kind.fixed_size() { Vector::ZERO } else { resize };
                     let w = natural_w + resize.x;

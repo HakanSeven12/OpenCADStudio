@@ -23,6 +23,6 @@ ribbon: Draw tab › Draw panel
 
 ## Notes
 - The settings are remembered for the next rectangle in the session. When a chamfer, fillet or elevation is set, the command line shows the current rectangle modes.
-- Press Enter at a value prompt to keep the value shown in angle brackets.
+- Press Enter at a value prompt to keep the value shown in angle brackets. Lengths in angle brackets and in the modes line use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and the rotation uses its angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)). An area is always a decimal number.
 - Ortho is turned off while the command runs.
 - The Draw panel's rectangle list also has **Rectangle - Rotated** and **Rectangle - Center**.

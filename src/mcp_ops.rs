@@ -168,6 +168,64 @@ pub static RUN: OpDef = OpDef {
     example: r#"{"op":"run","cmd":"LINE 0,0 10,10"}"#,
 };
 
+pub static SCRIPT_RUN: OpDef = OpDef {
+    name: "script_run",
+    doc: "Execute a multi-line CAD command script synchronously in a single undo step and return created handles and command output.",
+    batchable: true,
+    params: &[
+        opt(
+            "lines",
+            Ty::ArrayOf(&Ty::Str),
+            "Ordered command script lines (e.g. [\"LINE 0,0 10,0\", \"CIRCLE 5,5 2\"]).",
+        ),
+        opt(
+            "script",
+            Ty::Str,
+            "Multi-line .scr command script text (blank lines and ';' comments are skipped).",
+        ),
+        opt(
+            "script_file",
+            Ty::Str,
+            "Path to a local .scr command script file.",
+        ),
+        opt(
+            "stop_on_error",
+            Ty::Bool,
+            "Stop executing remaining lines on the first command error (defaults to true).",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["lines", "script", "script_file"])],
+    rest_envelope: true,
+    example: r#"{"op":"script_run","lines":["LINE 0,0 10,0","CIRCLE 5,5 2"]}"#,
+};
+
+pub static COMMAND: OpDef = OpDef {
+    name: "command",
+    doc: "Invoke any registered CAD command declaratively with optional preselected handles and typed arguments (points, numbers, tokens, or structured pick objects) in a single undo step.",
+    batchable: true,
+    params: &[
+        req("name", Ty::Str, "Registered CAD command name or alias (e.g. 'CIRCLE', 'MOVE', 'OFFSET', 'HATCH', 'EXPLODE')."),
+        opt(
+            "handles",
+            Ty::Handles,
+            "Optional entity handles to pre-select before invoking the command (fed to noun-verb or selection-gathering prompts automatically).",
+        ),
+        opt(
+            "args",
+            Ty::Raw(r#"{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3},{"type":"object"}]}}"#),
+            "Ordered typed arguments: string token, number, [x,y] or [x,y,z] point, or structured input object ({kind:'point'|'token'|'text'|'entity'|'structure'|'selection'|'enter', ...}).",
+        ),
+        opt(
+            "finish",
+            Ty::Bool,
+            "Send Enter after args to finish multi-step commands and cancel if still incomplete (defaults to true).",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"command","name":"CIRCLE","args":[[5,5],3]}"#,
+};
+
 pub static START: OpDef = OpDef {
     name: "start",
     doc: "Start an interactive command waiting for subsequent 'input' steps.",
@@ -829,6 +887,37 @@ pub static ENTITIES_CREATE: OpDef = OpDef {
     example: r#"{"op":"entities_create","entities":[{"type":"Line","start":[0,0],"end":[10,10]}]}"#,
 };
 
+pub static RECORDS_CREATE: OpDef = OpDef {
+    name: "records_create",
+    doc: "Create any document entity record via serde deserialization (partial properties merged onto defaults, optional JSON Pointer updates, or full serde payloads matching record_schema).",
+    batchable: true,
+    params: &[
+        opt(
+            "collection",
+            Ty::Enum(&["entities"]),
+            "Target collection (defaults to 'entities').",
+        ),
+        opt(
+            "records",
+            Ty::Raw(r#"{"type":"array","minItems":1,"items":{"type":"object"}}"#),
+            "Record definitions: [{\"type\":\"<EntityType>\",\"properties\":{...},\"updates\":[...]}] or single-key serde EntityType objects.",
+        ),
+        opt(
+            "records_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of record definitions (or {\"records\":[...]}).",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["records", "records_file"])],
+    rest_envelope: true,
+    example: r#"{"op":"records_create","records":[{"type":"Ray","properties":{"base_point":{"x":0,"y":0,"z":0},"direction":{"x":1,"y":0,"z":0}}}]}"#,
+};
+
 pub static ENTITIES_SET: OpDef = OpDef {
     name: "entities_set",
     doc: "Atomically apply shared common-property writes to any number of entity handles in one undo step.",
@@ -877,14 +966,31 @@ pub static ENTITIES_SET: OpDef = OpDef {
 
 pub static ENTITIES_DELETE: OpDef = OpDef {
     name: "entities_delete",
-    doc: "Delete entities by their handles.",
+    doc: "Delete entities by explicit handles or by layer/layer_prefix filter in one undo step.",
     batchable: true,
-    params: &[req(
-        "handles",
-        Ty::Handles,
-        "Handles of entities to delete.",
-    )],
-    rules: &[],
+    params: &[
+        opt(
+            "handles",
+            Ty::Handles,
+            "Handles of entities to delete.",
+        ),
+        opt(
+            "layer",
+            Ty::Str,
+            "Delete all entities on this exact layer name (case-insensitive) in the target/active layout.",
+        ),
+        opt(
+            "layer_prefix",
+            Ty::Str,
+            "Delete all entities whose layer starts with this prefix (case-insensitive; optional trailing '*' ignored) in the target/active layout.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) to scope deletion.",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["handles", "layer", "layer_prefix"])],
     rest_envelope: true,
     example: r#"{"op":"entities_delete","handles":["2A"]}"#,
 };
@@ -1669,7 +1775,17 @@ pub static QUERY: OpDef = OpDef {
     params: &[
         opt("handles", Ty::ArrayOf(&Ty::Str), "Exact entity handles."),
         opt("type", Ty::Str, "Entity type filter."),
-        opt("layer", Ty::Str, "Layer name filter for query."),
+        opt("layer", Ty::Str, "Layer name or wildcard filter for query."),
+        opt(
+            "layer_prefix",
+            Ty::Str,
+            "Layer prefix filter for query (case-insensitive; optional trailing '*' ignored).",
+        ),
+        opt(
+            "layers",
+            Ty::ArrayOf(&Ty::Str),
+            "List of layer names or wildcard patterns for query (matches if any pattern matches).",
+        ),
         opt(
             "layout",
             Ty::Raw(r#"{"type":"string","minLength":1}"#),
@@ -1935,6 +2051,8 @@ pub static OPS: &[&OpDef] = &[
     &ACTIVATE,
     &SWITCH_DOCUMENT,
     &RUN,
+    &SCRIPT_RUN,
+    &COMMAND,
     &START,
     &INPUT,
     &CANCEL,
@@ -1957,6 +2075,7 @@ pub static OPS: &[&OpDef] = &[
     &WBLOCK,
     &PLOT,
     &ENTITIES_CREATE,
+    &RECORDS_CREATE,
     &ENTITIES_SET,
     &ENTITIES_DELETE,
     &ENTITIES_TRANSFORM,
@@ -1999,6 +2118,40 @@ pub static OPS: &[&OpDef] = &[
 
 pub fn find_op(name: &str) -> Option<&'static OpDef> {
     OPS.iter().copied().find(|op| op.name == name)
+}
+
+/// Read-only operations allowed as steps inside a `batch` so a single batch can
+/// inspect, bind values from the read response, and mutate without extra round-trips.
+pub const BATCHABLE_READ_OPS: &[&str] = &[
+    "state",
+    "query",
+    "records",
+    "entities",
+    "blocks",
+    "layers",
+    "layouts",
+    "xrefs",
+    "page_setup_get",
+    "header",
+    "properties",
+    "measure",
+    "measure_text",
+    "takeoff",
+    "check_clearances",
+    "snap",
+    "grips",
+    "xdata_get",
+    "text_search",
+    "text_audit",
+    "audit",
+    "civil_station_offset",
+    "civil_surface_stats",
+    "civil_surface_mesh",
+    "hatch_patterns",
+];
+
+pub fn is_batchable_read_op(name: &str) -> bool {
+    BATCHABLE_READ_OPS.contains(&name)
 }
 
 /// Whether `POST /api/v1/{name}` wraps the call in the protocol-1 mutation
@@ -2156,6 +2309,19 @@ pub fn batch_step_schema() -> Value {
         .filter(|op| op.batchable)
         .map(|op| op_ref(op))
         .collect();
+
+    batch_variants.push(json!({
+        "type": "object",
+        "description": "Read-only inspection step inside a batch (results can be bound by subsequent steps via bindings).",
+        "required": ["op"],
+        "properties": {
+            "op": {"enum": BATCHABLE_READ_OPS},
+            "bindings": {"type":"object","minProperties":1,
+                "description":"Bind a read parameter to an earlier completed step response using a zero-based step and RFC 6901 path.",
+                "additionalProperties":{"type":"object","required":["step","path"],"additionalProperties":false,
+                    "properties":{"step":{"type":"integer","minimum":0},"path":{"type":"string","pattern":"^(|/.*)$"}}}}
+        }
+    }));
 
     batch_variants.push(json!({
         "required":["bindings"],
@@ -2352,6 +2518,12 @@ pub fn validate_request_deferred(
         return Err("missing 'op' string in request".into());
     };
 
+    if is_batch_step && is_batchable_read_op(op_name) {
+        return Ok(ValidationResult {
+            warnings: Vec::new(),
+        });
+    }
+
     let Some(op_def) = find_op(op_name) else {
         return Err(format!("unknown operation: '{op_name}'"));
     };
@@ -2496,9 +2668,19 @@ pub fn batch_bindings(step: &Value, index: usize) -> Result<Vec<&str>, String> {
         .as_object()
         .filter(|v| !v.is_empty())
         .ok_or("bindings must be a nonempty object")?;
-    let op = find_op(step["op"].as_str().unwrap_or_default()).ok_or("unknown bound operation")?;
+    let step_op = step["op"].as_str().unwrap_or_default();
+    let is_read_step = is_batchable_read_op(step_op);
+    let op = if is_read_step {
+        None
+    } else {
+        Some(find_op(step_op).ok_or("unknown bound operation")?)
+    };
     for (target, source) in bindings {
-        if !op.params.iter().any(|p| p.name == target) {
+        if let Some(op_def) = op {
+            if !op_def.params.iter().any(|p| p.name == target) {
+                return Err(format!("cannot bind parameter '{target}'"));
+            }
+        } else if matches!(target.as_str(), "op" | "bindings") {
             return Err(format!("cannot bind parameter '{target}'"));
         }
         if step.get(target).is_some() {
@@ -2566,7 +2748,8 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
                 .get("op")
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("batch step {index} is missing op"))?;
-            if !find_op(step_op).is_some_and(|op| op.batchable) {
+            let is_read_step = is_batchable_read_op(step_op);
+            if !is_read_step && !find_op(step_op).is_some_and(|op| op.batchable) {
                 return Err(format!("Unknown operation {step_op} in batch step {index}"));
             }
             let deferred = batch_bindings(step, index)
@@ -2575,11 +2758,13 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
             if let Some(obj) = literal.as_object_mut() {
                 obj.remove("bindings");
             }
-            crate::schema_validation::validate_with_validator(
-                envelope,
-                &literal,
-                &format!("/steps/{index}"),
-            )?;
+            if !is_read_step {
+                crate::schema_validation::validate_with_validator(
+                    envelope,
+                    &literal,
+                    &format!("/steps/{index}"),
+                )?;
+            }
             let step_val = validate_request_deferred(&literal, true, &deferred)
                 .map_err(|error| format!("batch step {index}: {error}"))?;
             for w in step_val.warnings {

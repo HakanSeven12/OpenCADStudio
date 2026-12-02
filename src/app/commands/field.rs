@@ -16,6 +16,106 @@ use iced::Task;
 // `SETVAR ?` (`modules::registry::VariableNames`).
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FIELDEVAL"]));
 
+/// The parameters of block `block` a placeholder field can read, in graph
+/// node order: list label, `Parameter(N).Property` path and format.
+fn placeholder_parameters(
+    doc: &document::Document,
+    block: &str,
+) -> Vec<(String, String, &'static str)> {
+    use document::objects::{DynamicBlockData as D, ObjectType};
+    let Some(graph) = doc
+        .block_records
+        .get(block)
+        .and_then(|record| crate::scene::block_authoring::listed_graph(doc, record.handle))
+    else {
+        return Vec::new();
+    };
+    let mut found: Vec<(i32, String, &'static str, &'static str)> = Vec::new();
+    for object in doc.objects.values() {
+        let mut add = |node: i32, label: &str, property: &'static str, format: &'static str| {
+            if !label.is_empty() {
+                found.push((node, label.to_owned(), property, format));
+            }
+        };
+        match object {
+            ObjectType::BlockVisibilityParameter(p) if p.owner == graph => {
+                add(p.eval_node_id, &p.name, "VisibilityState", "")
+            }
+            ObjectType::DynamicBlock(o) if o.owner == graph => match &o.data {
+                D::LinearParameter(p) => add(
+                    p.parameter.parameter.element.eval.node_id,
+                    &p.distance_name,
+                    "UpdatedDistance",
+                    "%lu6",
+                ),
+                D::PolarParameter(p) => {
+                    let node = p.parameter.parameter.element.eval.node_id;
+                    add(node, &p.distance_name, "UpdatedDistance", "%lu6");
+                    add(node, &p.angle_name, "UpdatedAngle", "%au5");
+                }
+                D::RotationParameter(p) => add(
+                    p.parameter.parameter.element.eval.node_id,
+                    &p.angle_name,
+                    "UpdatedAngle",
+                    "%au5",
+                ),
+                D::XYParameter(p) => {
+                    let node = p.parameter.parameter.element.eval.node_id;
+                    add(node, &p.x_label, "UpdatedDistanceX", "%lu6");
+                    add(node, &p.y_label, "UpdatedDistanceY", "%lu6");
+                }
+                D::PointParameter(p) => {
+                    let node = p.parameter.parameter.element.eval.node_id;
+                    add(node, &format!("{} X", p.position_name), "UpdatedX", "%lu6");
+                    add(node, &format!("{} Y", p.position_name), "UpdatedY", "%lu6");
+                }
+                D::FlipParameter(p) => add(
+                    p.parameter.parameter.element.eval.node_id,
+                    &p.flip_label,
+                    "UpdatedFlip",
+                    "",
+                ),
+                D::LookupParameter(p) => add(
+                    p.parameter.parameter.element.eval.node_id,
+                    &p.lookup_name,
+                    "lookupString",
+                    "",
+                ),
+                D::AlignedConstraintParameter(p)
+                | D::LinearConstraintParameter(p)
+                | D::HorizontalConstraintParameter(p)
+                | D::VerticalConstraintParameter(p) => add(
+                    p.constraint.parameter.parameter.element.eval.node_id,
+                    &p.expression_name,
+                    "UpdatedDistance",
+                    "%lu6",
+                ),
+                D::DiametricConstraintParameter(p) | D::RadialConstraintParameter(p) => add(
+                    p.constraint.parameter.parameter.element.eval.node_id,
+                    &p.expression_name,
+                    "UpdatedDistance",
+                    "%lu6",
+                ),
+                D::AngularConstraintParameter(p) => add(
+                    p.constraint.parameter.parameter.element.eval.node_id,
+                    &p.expression_name,
+                    "UpdatedAngle",
+                    "%au5",
+                ),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    found.sort_by_key(|(node, ..)| *node);
+    found
+        .into_iter()
+        .map(|(node, label, property, format)| {
+            (label, format!("Parameter({node}).{property}"), format)
+        })
+        .collect()
+}
+
 impl OpenCADStudio {
     pub(super) fn dispatch_field(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
@@ -111,6 +211,10 @@ impl OpenCADStudio {
             state.placeholder_block = self.tabs[self.active_tab]
                 .active_block_edit_session()
                 .map(|session| session.block_name.clone());
+            if let Some(block) = &state.placeholder_block {
+                state.placeholder_parameters =
+                    placeholder_parameters(&self.tabs[self.active_tab].scene.session.document, block);
+            }
         }
         state.examples = DATE_FORMATS
             .iter()

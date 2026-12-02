@@ -276,7 +276,6 @@ fn render_schema() -> Value {
         .as_object_mut()
         .expect("capture properties");
     props.remove("request_id");
-    props.remove("document_id");
     schema["properties"]["view"]["default"] = json!("extents");
     schema
 }
@@ -498,7 +497,7 @@ mod tests {
         );
         assert!(
             crate::schema_validation::validate_shape(schema, &json!({"document_id":1}), "")
-                .is_err()
+                .is_ok()
         );
     }
 
@@ -735,6 +734,8 @@ mod tests {
                     "offset",
                     "limit",
                     "layout",
+                    "layer_prefix",
+                    "layers",
                 ],
             ),
             (
@@ -816,12 +817,12 @@ mod tests {
         let schema = &render["inputSchema"];
         let facade_properties = facade["properties"].as_object().unwrap();
         let render_properties = schema["properties"].as_object().unwrap();
-        assert_eq!(render_properties.len(), facade_properties.len() - 2);
+        assert_eq!(render_properties.len(), facade_properties.len() - 1);
         assert!(!render_properties.contains_key("request_id"));
-        assert!(!render_properties.contains_key("document_id"));
+        assert!(render_properties.contains_key("document_id"));
         for name in facade_properties
             .keys()
-            .filter(|name| !matches!(name.as_str(), "request_id" | "document_id"))
+            .filter(|name| name.as_str() != "request_id")
         {
             assert!(render_properties.contains_key(name), "render lacks {name}");
         }

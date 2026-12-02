@@ -33,6 +33,9 @@ enum EffectiveBackend {
 /// `aspect_fit`, or explicit `renderer` capture instead of a live window screenshot.
 pub(super) fn is_offscreen_capture(req: &Value) -> bool {
     req.get("layout").is_some_and(|v| !v.is_null())
+        || req.get("fit_layer").is_some_and(|v| !v.is_null())
+        || req.get("visible_layers").is_some_and(|v| !v.is_null())
+        || req.get("include_spatial").and_then(Value::as_bool) == Some(false)
         || req
             .get("aspect_fit")
             .is_some_and(|v| !v.is_null() && v.as_bool() != Some(false))
@@ -742,6 +745,49 @@ impl OpenCADStudio {
 
         let max_dimension = req["max_dimension"].as_u64().unwrap_or(1600).clamp(256, 4096) as u32;
         let annotate = req["annotate"].as_bool().unwrap_or(false);
+        let include_spatial = req["include_spatial"].as_bool().unwrap_or(true);
+        let fit_layer: Option<String> = match req.get("fit_layer") {
+            Some(v) if !v.is_null() => {
+                let s = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        failure("invalid_request", "fit_layer must be a non-empty string")
+                    })?;
+                Some(s.to_string())
+            }
+            _ => None,
+        };
+        let visible_layers: Option<Vec<String>> = match req.get("visible_layers") {
+            Some(v) if !v.is_null() => {
+                let arr = v
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or_else(|| {
+                        failure(
+                            "invalid_request",
+                            "visible_layers must be a non-empty array of layer names or patterns",
+                        )
+                    })?;
+                let mut patterns = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let s = item
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            failure(
+                                "invalid_request",
+                                "visible_layers entries must be non-empty strings",
+                            )
+                        })?;
+                    patterns.push(s.to_string());
+                }
+                Some(patterns)
+            }
+            _ => None,
+        };
         let focus_handles = parse_hex_handles(req, "focus_handles")?;
         let highlight_handles_vec = parse_hex_handles(req, "highlight_handles")?;
         let highlight_set: Option<rustc_hash::FxHashSet<document::Handle>> =
@@ -768,12 +814,59 @@ impl OpenCADStudio {
         let (job, img_w, img_h, grounding) = self.tabs[self.active_tab]
             .scene
             .with_transient_layout(&target_layout, |scene| -> Result<_, Value> {
+                let saved_layer_flags: Option<Vec<(String, bool, bool)>> =
+                    if let Some(ref patterns) = visible_layers {
+                        let mut saved = Vec::new();
+                        for layer in scene.session.document.layers.iter_mut() {
+                            saved.push((layer.name.clone(), layer.flags.off, layer.flags.frozen));
+                            let keep = patterns.iter().any(|pat| {
+                                crate::io::xref_model::wildcard_match(&layer.name, pat)
+                            });
+                            if keep {
+                                layer.flags.off = false;
+                                layer.flags.frozen = false;
+                            } else {
+                                layer.flags.off = true;
+                            }
+                        }
+                        if matches!(backend, EffectiveBackend::Gpu) {
+                            scene.bump_geometry();
+                        }
+                        Some(saved)
+                    } else {
+                        None
+                    };
+
+                let build_res = (|| -> Result<_, Value> {
                 let paper_space_last = target_layout != "Model"
                     && scene
                         .session.plot_settings_for(&target_layout)
                         .map(|ps| ps.flags.draw_viewports_first)
                         .unwrap_or(true);
                 let layout_block = scene.current_layout_block_handle();
+                let focus_handles: Vec<document::Handle> = if !focus_handles.is_empty() {
+                    focus_handles.clone()
+                } else if let Some(ref layer_name) = fit_layer {
+                    let matched: Vec<document::Handle> = scene
+                        .session
+                        .document
+                        .entities()
+                        .filter(|e| {
+                            e.common().owner_handle == layout_block
+                                && e.common().layer.eq_ignore_ascii_case(layer_name)
+                        })
+                        .map(|e| e.common().handle)
+                        .collect();
+                    if matched.is_empty() {
+                        return Err(failure(
+                            "invalid_request",
+                            format!("fit_layer '{layer_name}' matched no entities in layout '{target_layout}'"),
+                        ));
+                    }
+                    matched
+                } else {
+                    Vec::new()
+                };
 
                 match backend {
                     EffectiveBackend::Cpu => {
@@ -934,6 +1027,20 @@ impl OpenCADStudio {
                         }
                     }
                 }
+                })();
+
+                if let Some(saved) = saved_layer_flags {
+                    for (name, off, frozen) in saved {
+                        if let Some(layer) = scene.session.document.layers.get_mut(&name) {
+                            layer.flags.off = off;
+                            layer.flags.frozen = frozen;
+                        }
+                    }
+                    if matches!(backend, EffectiveBackend::Gpu) {
+                        scene.bump_geometry();
+                    }
+                }
+                build_res
             })?;
 
         let cancel = Arc::new(AtomicBool::new(false));
@@ -990,7 +1097,6 @@ impl OpenCADStudio {
                 }
                 save_capture_png(&image, &path).map_err(|e| failure("capture_failed", e))?;
 
-                let spatial_obj = spatial_metadata_json(doc_unit, &image, &grounding);
                 let mut payload = json!({
                     "path": path,
                     "scope": "viewport",
@@ -1006,15 +1112,18 @@ impl OpenCADStudio {
                     "document_id": tab_id,
                     "revision": edit_revision,
                     "camera_revision": original_camera_gen,
-                    "_spatial": spatial_obj,
                     "pixel_to_world_matrix": grounding.pixel_to_world_matrix,
                     "world_to_pixel_matrix": grounding.world_to_pixel_matrix,
                     "viewport_world_bounds": grounding.viewport_world_bounds,
                     "camera": grounding.camera,
                     "annotated": annotate,
-                    "annotations": grounding.visible_entities.clone(),
-                    "visible_entities": grounding.visible_entities,
                 });
+                if include_spatial {
+                    let spatial_obj = spatial_metadata_json(doc_unit, &image, &grounding);
+                    payload["_spatial"] = spatial_obj;
+                    payload["annotations"] = json!(grounding.visible_entities.clone());
+                    payload["visible_entities"] = json!(grounding.visible_entities);
+                }
                 if let Some(adapter) = gpu_adapter {
                     payload["gpu_adapter"] = json!(adapter);
                 }

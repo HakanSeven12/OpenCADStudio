@@ -5,3 +5,4 @@ mod app_menu_registry;
 mod command_line_registry;
 mod ribbon_customize_footer;
 mod ribbon_customize_import;
+mod section_tools;

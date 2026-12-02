@@ -246,6 +246,7 @@ fn background_mutation(op: &str) -> bool {
     matches!(
         op,
         "set_properties"
+            | "records_create"
             | "entities_create"
             | "entities_set"
             | "entities_delete"
@@ -1187,7 +1188,7 @@ impl OpenCADStudio {
                 || (self.control.owner.as_ref() != Some(&(tab.id, client.clone()))
                     || matches!(
                         op,
-                        "run" | "start" | "new" | "open" | "activate" | "switch_document"
+                        "run" | "script_run" | "command" | "start" | "new" | "open" | "activate" | "switch_document"
                     ))
                     && op != "cancel"
                     && !answers_attribute_form)
@@ -1205,7 +1206,10 @@ impl OpenCADStudio {
                 .map(|(_, owner)| owner.clone()));
             return (busy, Task::none());
         }
-        if (matches!(op, "run" | "start" | "input") || offscreen_capture_req) && tab.is_start {
+        if (matches!(op, "run" | "script_run" | "command" | "start" | "input")
+            || offscreen_capture_req)
+            && tab.is_start
+        {
             return (
                 failure("no_document", "Create or open a drawing first"),
                 Task::none(),
@@ -1395,6 +1399,8 @@ impl OpenCADStudio {
                 self.update(Message::Tab(TabMsg::Switch(i)))
             }
             "run" => self.run_command_line(string(req, "cmd")?),
+            "script_run" => self.control_script_run(req)?,
+            "command" => self.control_command(req)?,
             "start" => self.dispatch_command(string(req, "cmd")?),
             "input" => {
                 if self.tabs[i].active_cmd.is_none() {
@@ -1508,6 +1514,7 @@ impl OpenCADStudio {
             "pointer" => self.control_pointer(req)?,
             "key" => self.control_key(req)?,
             "set_properties" => self.control_set_record_properties(req)?,
+            "records_create" => self.control_records_create(req)?,
             "action" => self.control_ui_action(req)?,
             "panel_input" => self.control_panel_input(req)?,
             "panel_button" => self.control_panel_button(req)?,
@@ -2906,6 +2913,539 @@ impl OpenCADStudio {
             crate::app::screenshot_if_drawn(window)
                 .map(move |screenshot| Message::Control(ControlMsg::Screenshot(path.clone(), screenshot)))
         }
+    }
+
+    /// `script_run` — execute a multi-line CAD command script synchronously
+    /// inside a single collapsed undo step and return created handles + output.
+    fn control_script_run(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let has_lines = req.get("lines").is_some_and(|v| !v.is_null());
+        let has_script = req.get("script").is_some_and(|v| !v.is_null());
+        let has_file = req.get("script_file").is_some_and(|v| !v.is_null());
+        let source_count = usize::from(has_lines) + usize::from(has_script) + usize::from(has_file);
+        if source_count == 0 {
+            return Err(failure(
+                "script_required",
+                "Supply one of lines, script, or script_file",
+            ));
+        }
+        if source_count > 1 {
+            return Err(failure(
+                "invalid_request",
+                "Supply only one of lines, script, or script_file",
+            ));
+        }
+
+        let raw_lines: Vec<String> = if has_lines {
+            let arr = req["lines"]
+                .as_array()
+                .ok_or_else(|| failure("invalid_request", "lines must be an array of strings"))?;
+            let mut out = Vec::with_capacity(arr.len());
+            for (idx, item) in arr.iter().enumerate() {
+                let s = item.as_str().ok_or_else(|| {
+                    failure("invalid_request", format!("lines[{idx}] must be a string"))
+                })?;
+                out.push(s.to_string());
+            }
+            out
+        } else if has_script {
+            let text = req["script"]
+                .as_str()
+                .ok_or_else(|| failure("invalid_request", "script must be a string"))?;
+            text.lines().map(ToString::to_string).collect()
+        } else {
+            let path = req["script_file"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| {
+                    failure("invalid_request", "script_file must be a non-empty string")
+                })?;
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = path;
+                return Err(failure(
+                    "unsupported",
+                    "script_file is not supported on wasm32",
+                ));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let text = std::fs::read_to_string(path).map_err(|e| {
+                    failure(
+                        "read_failed",
+                        format!("Could not read script_file '{path}': {e}"),
+                    )
+                })?;
+                text.lines().map(ToString::to_string).collect()
+            }
+        };
+
+        let lines: Vec<String> = raw_lines
+            .into_iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty() && !l.starts_with(';'))
+            .collect();
+        if lines.is_empty() {
+            return Err(failure(
+                "script_empty",
+                "Script contains no executable command lines",
+            ));
+        }
+
+        let stop_on_error = req["stop_on_error"].as_bool().unwrap_or(true);
+        let i = self.active_tab;
+        let before_handles: rustc_hash::FxHashSet<u64> = self.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle.value())
+            .collect();
+        let before_rev = self.tabs[i].edit_revision;
+        let undo_before = self.tabs[i].history.undo_stack.len();
+        self.push_undo_snapshot(i, "MCP SCRIPT_RUN");
+
+        let mut executed_lines = 0usize;
+        let mut output: Vec<String> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+
+        for (idx, line) in lines.iter().enumerate() {
+            let err_rev_before = self.command_line.error_revision;
+            let hist_before = self.command_line.history.len();
+
+            let task = self.run_command_line_streaming(line, true);
+            let _ = self.drive_headless_task(task);
+            executed_lines += 1;
+
+            if self.command_line.history.len() > hist_before {
+                for entry in &self.command_line.history[hist_before..] {
+                    if !matches!(
+                        entry.kind,
+                        crate::ui::command_line::EntryKind::Command
+                    ) {
+                        output.push(entry.text.clone());
+                    }
+                }
+            }
+
+            if self.command_line.error_revision != err_rev_before {
+                let err_msg = self
+                    .command_line
+                    .last_error
+                    .clone()
+                    .unwrap_or_else(|| format!("Command error on line {}: {line}", idx + 1));
+                errors.push(err_msg);
+                if stop_on_error {
+                    break;
+                }
+            }
+        }
+
+        if self.tabs[i].active_cmd.is_some() && (!errors.is_empty() && stop_on_error) {
+            let cancel_task = self.control_cancel();
+            let _ = self.drive_headless_task(cancel_task);
+        }
+
+        // Collapse all intermediate command undo snapshots into our single
+        // pre-script snapshot so one UNDO reverses the entire script.
+        let mut mutated = self.tabs[i].edit_revision != before_rev
+            || self.tabs[i].history.undo_stack.len() > undo_before + 1;
+        let after_handles: rustc_hash::FxHashSet<u64> = self.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle.value())
+            .collect();
+        if after_handles != before_handles {
+            mutated = true;
+        }
+        if mutated {
+            while self.tabs[i].history.undo_stack.len() > undo_before + 1 {
+                self.discard_last_undo_entry(i);
+            }
+        } else if self.tabs[i].history.undo_stack.len() == undo_before + 1 {
+            self.discard_last_undo_entry(i);
+        }
+
+        let mut created_raw: Vec<u64> = after_handles
+            .iter()
+            .copied()
+            .filter(|h| !before_handles.contains(h))
+            .collect();
+        created_raw.sort_unstable();
+        let handles: Vec<String> = created_raw.iter().map(|h| format!("{h:X}")).collect();
+        let deleted = before_handles.difference(&after_handles).count();
+        self.refresh_properties();
+
+        if !errors.is_empty() && stop_on_error {
+            let mut err = failure("script_error", errors[0].clone());
+            err["executed_lines"] = json!(executed_lines);
+            err["handles"] = json!(handles);
+            err["created"] = json!(handles.len());
+            err["deleted"] = json!(deleted);
+            err["output"] = json!(output);
+            err["errors"] = json!(errors);
+            return Err(err);
+        }
+
+        self.set_control_result(json!({
+            "executed_lines": executed_lines,
+            "handles": handles,
+            "created": handles.len(),
+            "deleted": deleted,
+            "output": output,
+            "errors": errors,
+        }));
+        Ok(Task::none())
+    }
+
+    /// `command` — invoke any registered CAD command declaratively with
+    /// optional preselected handles and typed arguments (points, numbers,
+    /// tokens, or structured pick objects) in a single collapsed undo step.
+    fn control_command(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let name = string(req, "name")?.trim();
+        if name.is_empty() {
+            return Err(failure("invalid_request", "name must be a non-empty string"));
+        }
+        let finish = req["finish"].as_bool().unwrap_or(true);
+        let i = self.active_tab;
+
+        let preselected: Option<Vec<document::Handle>> = match req.get("handles") {
+            Some(v) if !v.is_null() => {
+                let list = v
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or_else(|| failure("invalid_request", "handles must be a non-empty array"))?;
+                let mut handles = Vec::with_capacity(list.len());
+                for item in list {
+                    let h = u64::from_str_radix(
+                        item.as_str().unwrap_or("").trim_start_matches("0x"),
+                        16,
+                    )
+                    .map(document::Handle::new)
+                    .map_err(|_| failure("invalid_handle", "Expected hexadecimal handle"))?;
+                    if self.tabs[i].scene.session.document.get_entity(h).is_none() {
+                        return Err(failure(
+                            "entity_absent",
+                            format!("Entity {} does not exist", item),
+                        ));
+                    }
+                    handles.push(h);
+                }
+                Some(handles)
+            }
+            _ => None,
+        };
+
+        let args: &[Value] = match req.get("args") {
+            Some(v) if !v.is_null() => v
+                .as_array()
+                .ok_or_else(|| failure("invalid_request", "args must be an array"))?
+                .as_slice(),
+            _ => &[],
+        };
+
+        let before_handles: rustc_hash::FxHashSet<u64> = self.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle.value())
+            .collect();
+        let before_rev = self.tabs[i].edit_revision;
+        let undo_before = self.tabs[i].history.undo_stack.len();
+        self.push_undo_snapshot(i, &format!("MCP COMMAND {}", name.to_uppercase()));
+
+        if let Some(ref hs) = preselected {
+            let hex: Vec<String> = hs.iter().map(|h| format!("{:X}", h.value())).collect();
+            let sel_res = self.automation_op_inner(&json!({"op":"select","handles":hex}).to_string());
+            if sel_res["ok"] != true {
+                self.discard_last_undo_entry(i);
+                return Err(sel_res);
+            }
+        }
+
+        let err_rev_before = self.command_line.error_revision;
+        let hist_before = self.command_line.history.len();
+
+        let start_task = self.dispatch_command(name);
+        let _ = self.drive_headless_task(start_task);
+
+        // If the caller provided preselected handles and the command still
+        // opened in selection-gathering mode, hand it those handles right away.
+        if let Some(ref hs) = preselected {
+            if self.tabs[i]
+                .active_cmd
+                .as_deref()
+                .is_some_and(|c| c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()))
+            {
+                let t = self.feed_command(StepInput::SelectionComplete(hs.clone()));
+                let _ = self.drive_headless_task(t);
+            }
+        }
+
+        let mut arg_error: Option<Value> = None;
+        for (idx, arg) in args.iter().enumerate() {
+            if self.tabs[i].active_cmd.is_none() {
+                break;
+            }
+            let step_task = match arg {
+                Value::Array(coords) if coords.len() == 2 || coords.len() == 3 => {
+                    let x = coords[0].as_f64().filter(|v| v.is_finite());
+                    let y = coords[1].as_f64().filter(|v| v.is_finite());
+                    let z = if coords.len() == 3 {
+                        coords[2].as_f64().filter(|v| v.is_finite())
+                    } else {
+                        Some(0.0)
+                    };
+                    match (x, y, z) {
+                        (Some(x), Some(y), Some(z)) => {
+                            self.feed_command(StepInput::Point(glam::DVec3::new(x, y, z)))
+                        }
+                        _ => {
+                            arg_error = Some(failure(
+                                "invalid_arg",
+                                format!("args[{idx}]: point coordinates must be finite numbers"),
+                            ));
+                            break;
+                        }
+                    }
+                }
+                Value::Number(n) => self.feed_active_cmd(&n.to_string()),
+                Value::String(s) => {
+                    if s.is_empty() {
+                        self.feed_command(StepInput::Enter)
+                    } else {
+                        self.feed_active_cmd(s)
+                    }
+                }
+                Value::Object(_) => {
+                    let kind = arg["kind"].as_str().unwrap_or("");
+                    match kind {
+                        "text" => self
+                            .feed_command(StepInput::Text(arg["text"].as_str().unwrap_or("").into())),
+                        "token" => match arg["text"].as_str() {
+                            Some(t) => self.feed_active_cmd(t),
+                            None => {
+                                arg_error = Some(failure(
+                                    "invalid_arg",
+                                    format!("args[{idx}]: token input requires text"),
+                                ));
+                                break;
+                            }
+                        },
+                        "point" => match point(arg) {
+                            Ok(mut p) => {
+                                match arg["space"].as_str().unwrap_or("wcs") {
+                                    "wcs" => {}
+                                    "ucs" => {
+                                        if let Some(u) = &self.tabs[i].active_ucs {
+                                            p = super::helpers::ucs_to_wcs(p, u);
+                                        }
+                                    }
+                                    "relative" => {
+                                        if let Some(base) = self.point_input.last_point {
+                                            if let Some(u) = &self.tabs[i].active_ucs {
+                                                p = super::helpers::ucs_rotate_vec(p, u);
+                                            }
+                                            p += base;
+                                        } else {
+                                            arg_error = Some(failure(
+                                                "no_base_point",
+                                                format!("args[{idx}]: relative input needs a previous point"),
+                                            ));
+                                            break;
+                                        }
+                                    }
+                                    _ => {
+                                        arg_error = Some(failure(
+                                            "invalid_space",
+                                            format!("args[{idx}]: use wcs, ucs or relative"),
+                                        ));
+                                        break;
+                                    }
+                                }
+                                self.feed_command(StepInput::Point(p))
+                            }
+                            Err(e) => {
+                                arg_error = Some(e);
+                                break;
+                            }
+                        },
+                        "entity" | "structure" => match (handle(arg), point(arg)) {
+                            (Ok(h), Ok(p)) => {
+                                if self.tabs[i].scene.session.document.get_entity(h).is_none() {
+                                    arg_error = Some(failure("entity_absent", "Unknown entity"));
+                                    break;
+                                }
+                                self.feed_command(if kind == "structure" {
+                                    StepInput::StructurePick(h, p)
+                                } else {
+                                    StepInput::EntityPick(h, p)
+                                })
+                            }
+                            (Err(e), _) | (_, Err(e)) => {
+                                arg_error = Some(e);
+                                break;
+                            }
+                        },
+                        "selection" => {
+                            let sel_handles = match arg["handles"].as_array() {
+                                Some(list) => {
+                                    let mut parsed = Vec::with_capacity(list.len());
+                                    let mut bad = None;
+                                    for v in list {
+                                        match u64::from_str_radix(
+                                            v.as_str().unwrap_or("").trim_start_matches("0x"),
+                                            16,
+                                        ) {
+                                            Ok(raw) => {
+                                                let h = document::Handle::new(raw);
+                                                if self.tabs[i].scene.session.document.get_entity(h).is_none() {
+                                                    bad = Some(failure("entity_absent", format!("Entity {v} does not exist")));
+                                                    break;
+                                                }
+                                                parsed.push(h);
+                                            }
+                                            Err(_) => {
+                                                bad = Some(failure("invalid_handle", "Expected hexadecimal handle"));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if let Some(e) = bad {
+                                        arg_error = Some(e);
+                                        break;
+                                    }
+                                    parsed
+                                }
+                                None => self.tabs[i].scene.selected_handles_in_order(),
+                            };
+                            self.feed_command(StepInput::SelectionComplete(sel_handles))
+                        }
+                        "enter" => self.feed_command(StepInput::Enter),
+                        _ => {
+                            arg_error = Some(failure(
+                                "invalid_arg",
+                                format!("args[{idx}]: unknown structured input kind '{kind}'"),
+                            ));
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    arg_error = Some(failure(
+                        "invalid_arg",
+                        format!("args[{idx}]: expected string, number, [x,y] point, or input object"),
+                    ));
+                    break;
+                }
+            };
+            let _ = self.drive_headless_task(step_task);
+        }
+
+        if arg_error.is_none() && finish {
+            for _ in 0..2 {
+                if self.tabs[i].active_cmd.is_none() {
+                    break;
+                }
+                let enter_task = self.feed_command(StepInput::Enter);
+                let _ = self.drive_headless_task(enter_task);
+            }
+        }
+
+        let mut output: Vec<String> = Vec::new();
+        if self.command_line.history.len() > hist_before {
+            for entry in &self.command_line.history[hist_before..] {
+                if !matches!(entry.kind, crate::ui::command_line::EntryKind::Command) {
+                    output.push(entry.text.clone());
+                }
+            }
+        }
+
+        let had_cmd_error = self.command_line.error_revision != err_rev_before;
+        let incomplete_meta = if finish && self.tabs[i].active_cmd.is_some() {
+            let meta = self.tabs[i].active_cmd.as_deref().map(active_command_metadata);
+            let cancel_task = self.control_cancel();
+            let _ = self.drive_headless_task(cancel_task);
+            meta
+        } else {
+            None
+        };
+
+        if let Some(e) = arg_error {
+            if self.tabs[i].active_cmd.is_some() {
+                let cancel_task = self.control_cancel();
+                let _ = self.drive_headless_task(cancel_task);
+            }
+            if self.tabs[i].history.undo_stack.len() > undo_before {
+                while self.tabs[i].history.undo_stack.len() > undo_before + 1 {
+                    self.discard_last_undo_entry(i);
+                }
+            }
+            return Err(e);
+        }
+
+        let after_handles: rustc_hash::FxHashSet<u64> = self.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle.value())
+            .collect();
+        let mutated = self.tabs[i].edit_revision != before_rev
+            || self.tabs[i].history.undo_stack.len() > undo_before + 1
+            || after_handles != before_handles;
+        if mutated {
+            while self.tabs[i].history.undo_stack.len() > undo_before + 1 {
+                self.discard_last_undo_entry(i);
+            }
+        } else if self.tabs[i].history.undo_stack.len() == undo_before + 1 {
+            self.discard_last_undo_entry(i);
+        }
+
+        let mut created_raw: Vec<u64> = after_handles
+            .iter()
+            .copied()
+            .filter(|h| !before_handles.contains(h))
+            .collect();
+        created_raw.sort_unstable();
+        let handles: Vec<String> = created_raw.iter().map(|h| format!("{h:X}")).collect();
+        let deleted = before_handles.difference(&after_handles).count();
+        self.refresh_properties();
+
+        if had_cmd_error {
+            let msg = self
+                .command_line
+                .last_error
+                .clone()
+                .unwrap_or_else(|| format!("Command '{name}' reported an error"));
+            let mut err = failure("command_error", msg);
+            err["command"] = json!(name);
+            err["output"] = json!(output);
+            return Err(err);
+        }
+        if let Some(meta) = incomplete_meta {
+            let mut err = failure(
+                "command_incomplete",
+                format!("Command '{name}' still expected input after args and was cancelled"),
+            );
+            err["command"] = json!(name);
+            err["expected"] = meta;
+            err["output"] = json!(output);
+            return Err(err);
+        }
+
+        let active_command = self.tabs[i].active_cmd.as_deref().map(active_command_metadata);
+        self.set_control_result(json!({
+            "command": name,
+            "handles": handles,
+            "created": handles.len(),
+            "deleted": deleted,
+            "output": output,
+            "active_command": active_command,
+        }));
+        Ok(Task::none())
     }
 }
 mod actions;
@@ -7699,5 +8239,88 @@ mod tests {
         assert_eq!(response["ok"], true, "{response}");
         assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
+    }
+
+    #[test]
+    fn script_run_executes_lines_collapses_undo_and_reports_handles() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op": "new"}));
+        let before_undo = app.tabs[app.active_tab].history.undo_stack.len();
+
+        let reply = request(
+            &mut app,
+            json!({
+                "op": "script_run",
+                "lines": [
+                    "; comment line",
+                    "LINE 0,0 10,0",
+                    "CIRCLE 5,5 2"
+                ]
+            }),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["result"]["executed_lines"], 2, "{reply}");
+        assert_eq!(reply["result"]["created"], 2, "{reply}");
+        assert_eq!(reply["result"]["handles"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            app.tabs[app.active_tab].history.undo_stack.len(),
+            before_undo + 1,
+            "multi-line script must collapse into one undo step"
+        );
+
+        let failed = request(
+            &mut app,
+            json!({
+                "op": "script_run",
+                "script": "NONEXISTENT_SCRIPT_CMD\nCIRCLE 20,20 3"
+            }),
+        );
+        assert_eq!(failed["ok"], false, "{failed}");
+        assert_eq!(failed["code"], "script_error", "{failed}");
+        assert_eq!(failed["executed_lines"], 1, "{failed}");
+    }
+
+    #[test]
+    fn command_dispatches_registered_commands_with_typed_args_and_handles() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op": "new"}));
+
+        let circle = request(
+            &mut app,
+            json!({
+                "op": "command",
+                "name": "CIRCLE",
+                "args": [[5, 5], 3]
+            }),
+        );
+        assert_eq!(circle["ok"], true, "{circle}");
+        assert_eq!(circle["result"]["created"], 1, "{circle}");
+        let handle_str = circle["result"]["handles"][0].as_str().unwrap().to_string();
+
+        let moved = request(
+            &mut app,
+            json!({
+                "op": "command",
+                "name": "MOVE",
+                "handles": [handle_str],
+                "args": [[0, 0], [10, 0]]
+            }),
+        );
+        assert_eq!(moved["ok"], true, "{moved}");
+
+        let h = document::Handle::new(u64::from_str_radix(&handle_str, 16).unwrap());
+        match app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .get_entity(h)
+            .expect("circle exists")
+        {
+            document::EntityType::Circle(c) => {
+                assert!((c.center.x - 15.0).abs() < 1e-6, "center={:?}", c.center);
+                assert!((c.center.y - 5.0).abs() < 1e-6, "center={:?}", c.center);
+            }
+            other => panic!("expected Circle, got {other:?}"),
+        }
     }
 }

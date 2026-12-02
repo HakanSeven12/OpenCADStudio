@@ -92,8 +92,13 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `measure_text` joined `ocs_read` for exact rendered text/MText bounding-box measurement.
 /// `blocks` gained `include_definitions` for block definition local extents and entity counts.
 /// `hatch_patterns` joined `ocs_read` for offline catalog inspection with base line spacing.
+/// `records_create` joined execute for generic serde-backed creation of any document entity type.
+/// `script_run` joined execute for synchronous multi-line CAD command scripts in one undo step.
+/// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
+/// `batch` now allows read-only inspection ops as steps so batches can read, bind, and mutate in one call.
+/// `ocs_render` gained `document_id`; `ocs_capture`/`ocs_render` gained `include_spatial`, `fit_layer`, and `visible_layers`; `entities_delete` and `query` gained `layer_prefix` (`layers` on `query`).
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "835b8ffdfdd8d54c34dd47c70194b9c350c1493560ead2a06df7babd5bb8e55c";
+const TOOL_SCHEMA_DIGEST: &str = "d33a35d362d4f02a7a8a811392f4dc2d210bcdf25294c0f32a82b77821fff6ea";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -152,6 +157,8 @@ const EXECUTE_OPS: &[&str] = &[
     "activate",
     "switch_document",
     "run",
+    "script_run",
+    "command",
     "start",
     "input",
     "cancel",
@@ -174,6 +181,7 @@ const EXECUTE_OPS: &[&str] = &[
     "wblock",
     "plot",
     "entities_create",
+    "records_create",
     "entities_set",
     "xref_reload",
     "xref_unload",
@@ -2175,15 +2183,32 @@ impl GuiClient {
                 ] {
                     step.remove(key);
                 }
-                step.insert("request_id".into(), Value::String(step_id.clone()));
-                self.request(
-                    Value::Object(step),
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_secs_f64(),
-                    pump,
-                    mcp_id,
-                )
+                let step_op = step.get("op").and_then(Value::as_str);
+                let is_hatch_patterns = step_op == Some("hatch_patterns");
+                let is_copy_to = step_op == Some("entities_copy_to");
+                let step_is_read = step_op.is_some_and(crate::mcp_ops::is_batchable_read_op);
+                if is_hatch_patterns {
+                    Ok(hatch_patterns_catalog_response(&Value::Object(step)))
+                } else {
+                    if !step.contains_key("document_id") && !is_copy_to {
+                        if let Some(doc_id) =
+                            batch.request.get("document_id").filter(|v| !v.is_null())
+                        {
+                            step.insert("document_id".into(), doc_id.clone());
+                        }
+                    }
+                    if !step_is_read {
+                        step.insert("request_id".into(), Value::String(step_id.clone()));
+                    }
+                    self.request(
+                        Value::Object(step),
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    )
+                }
             };
             let response = match response {
                 Ok(response) => response,
@@ -2233,6 +2258,9 @@ impl GuiClient {
             if let Some(object) = compact.as_object_mut() {
                 object.remove("state");
                 object.remove("changes");
+                if object.get("status").is_none() && object.get("ok") == Some(&Value::Bool(true)) {
+                    object.insert("status".into(), Value::String("completed".into()));
+                }
                 object.insert("step".into(), Value::from(batch.next));
                 object.insert("op".into(), batch.steps[batch.next]["op"].clone());
             }
@@ -2542,7 +2570,9 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
             let previous = results
                 .get(source["step"].as_u64().unwrap() as usize)
                 .ok_or("source step result unavailable")?;
-            if previous["status"] != "completed" || previous["ok"] == false {
+            if previous["ok"] == false
+                || (previous["status"] != "completed" && !previous["status"].is_null())
+            {
                 return Err("binding source step has not completed successfully".into());
             }
             let path = source["path"].as_str().unwrap();
@@ -2554,6 +2584,64 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
     }
     crate::mcp_ops::validate_request(&resolved, true)?;
     Ok(resolved)
+}
+
+fn hatch_patterns_catalog_response(params: &Value) -> Value {
+    let name_filter = params["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let search_filter = params["search"]
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
+        .iter()
+        .filter(|entry| {
+            if let Some(name) = name_filter {
+                return entry.name.eq_ignore_ascii_case(name);
+            }
+            if let Some(ref needle) = search_filter {
+                return entry.name.to_ascii_lowercase().contains(needle)
+                    || entry.description.to_ascii_lowercase().contains(needle);
+            }
+            true
+        })
+        .map(|entry| {
+            let is_solid = matches!(
+                entry.gpu,
+                crate::display::hatch_model::HatchPattern::Solid
+            );
+            let mut min_sp = f64::INFINITY;
+            let mut max_sp = 0.0_f64;
+            for ln in &entry.pat_lines {
+                let dy = f64::from(ln.dy).abs();
+                if dy.is_finite() && dy > 1e-9 {
+                    min_sp = min_sp.min(dy);
+                    max_sp = max_sp.max(dy);
+                }
+            }
+            let (base_spacing, max_spacing) = if min_sp.is_finite() {
+                (json!(min_sp), json!(max_sp))
+            } else {
+                (Value::Null, Value::Null)
+            };
+            json!({
+                "name": entry.name,
+                "description": entry.description,
+                "is_solid": is_solid,
+                "line_count": entry.pat_lines.len(),
+                "base_spacing": base_spacing,
+                "max_spacing": max_spacing,
+            })
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "status": "completed",
+        "count": patterns.len(),
+        "patterns": patterns,
+    })
 }
 
 fn preflight_request(request: &Value) -> Value {
@@ -3087,61 +3175,7 @@ fn call_tool(
                 };
             }
             if op == "hatch_patterns" {
-                let name_filter = arguments["parameters"]["name"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let search_filter = arguments["parameters"]["search"]
-                    .as_str()
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty());
-                let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
-                    .iter()
-                    .filter(|entry| {
-                        if let Some(name) = name_filter {
-                            return entry.name.eq_ignore_ascii_case(name);
-                        }
-                        if let Some(ref needle) = search_filter {
-                            return entry.name.to_ascii_lowercase().contains(needle)
-                                || entry.description.to_ascii_lowercase().contains(needle);
-                        }
-                        true
-                    })
-                    .map(|entry| {
-                        let is_solid = matches!(
-                            entry.gpu,
-                            crate::display::hatch_model::HatchPattern::Solid
-                        );
-                        let mut min_sp = f64::INFINITY;
-                        let mut max_sp = 0.0_f64;
-                        for ln in &entry.pat_lines {
-                            let dy = f64::from(ln.dy).abs();
-                            if dy.is_finite() && dy > 1e-9 {
-                                min_sp = min_sp.min(dy);
-                                max_sp = max_sp.max(dy);
-                            }
-                        }
-                        let (base_spacing, max_spacing) = if min_sp.is_finite() {
-                            (json!(min_sp), json!(max_sp))
-                        } else {
-                            (Value::Null, Value::Null)
-                        };
-                        json!({
-                            "name": entry.name,
-                            "description": entry.description,
-                            "is_solid": is_solid,
-                            "line_count": entry.pat_lines.len(),
-                            "base_spacing": base_spacing,
-                            "max_spacing": max_spacing,
-                        })
-                    })
-                    .collect();
-                return Ok(json!({
-                    "ok": true,
-                    "status": "completed",
-                    "count": patterns.len(),
-                    "patterns": patterns,
-                }));
+                return Ok(hatch_patterns_catalog_response(&arguments["parameters"]));
             }
             if op == "validate" {
                 return Ok(preflight_request(&arguments["parameters"]["request"]));
@@ -3364,6 +3398,17 @@ fn call_tool(
             }
             if let Some(annotate) = arguments.get("annotate").and_then(Value::as_bool) {
                 req["annotate"] = json!(annotate);
+            }
+            if let Some(include_spatial) = arguments.get("include_spatial").and_then(Value::as_bool)
+            {
+                req["include_spatial"] = json!(include_spatial);
+            }
+            if let Some(fit_layer) = arguments.get("fit_layer").and_then(Value::as_str) {
+                req["fit_layer"] = json!(fit_layer);
+            }
+            if let Some(visible_layers) = arguments.get("visible_layers").and_then(Value::as_array)
+            {
+                req["visible_layers"] = json!(visible_layers);
             }
             if let Some(layout) = requested_layout {
                 req["layout"] = json!(layout);
@@ -3648,6 +3693,9 @@ pub(crate) fn capture_input_schema() -> Value {
             "focus_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to zoom and fit in view before capturing."},
             "highlight_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to select/highlight before capturing."},
             "annotate":{"type":"boolean","default":false,"description":"Overlay Set-of-Marks numbered tags on visible entities for visual grounding."},
+            "include_spatial":{"type":"boolean","default":true,"description":"Include _spatial grounding metadata, annotations, and visible_entities in the capture result (set false to reduce response size when only inspecting the rendered image)."},
+            "fit_layer":{"type":"string","minLength":1,"description":"Fit the off-screen capture camera to the bounds of entities on this layer (case-insensitive) in the target layout."},
+            "visible_layers":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Transiently isolate only matching layers (exact names or wildcard globs like 'PARC_*', case-insensitive) for this off-screen capture without mutating live layer visibility or undo history."},
             "layout":{"type":"string","minLength":1,"description":"Capture a specific layout ('Model' or any paper-space layout name) headlessly off-screen without switching the active GUI tab, moving the live camera, or mutating selection. Defaults aspect_fit to true unless aspect_fit: false is explicitly passed."},
             "aspect_fit":{"type":"boolean","default":false,"description":"Render off-screen with output pixel dimensions fitted to the aspect ratio of the framed bounds/extents (longest edge = max_dimension) instead of the live GUI viewport aspect ratio. On layout captures, defaults to true unless explicitly set false."},
             "renderer":{"type":"string","enum":["auto","gpu","cpu"],"default":"auto","description":"Off-screen rendering backend: 'auto' uses headless wgpu (WYSIWYG canvas) when available and falls back to CPU SVG/resvg, 'gpu' requires headless wgpu, 'cpu' forces vector SVG/resvg rasterization."},
@@ -3671,7 +3719,7 @@ pub(crate) fn tool_definitions() -> Value {
         {
             "name":"ocs_read",
             "description":"Use entity_schema with parameters.type for creation fields/examples; omit type to list. Use validate with parameters.request to check an execute request without running it (no live document checks). Use guide with parameters.name to read workflow, architecture, capture, plugin-panels or batch-bindings guidance (omit name to list). Discover capabilities and record schemas, or read state, complete database records, command manifests, entities, blocks (semantic block instances with attributes, definition tags and dynamic properties), properties, kernel measurements and spatial relationships, history, events or operation status from a live OCS session. Use batch_result with parameters.request_id to retrieve retained batch details without executing steps; available only in the originating MCP connection, for up to 64 retained batches per session.",
-            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get; layout filter ('Model' or a Paper Space layout name) for query and text_search."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"include_definitions":{"type":"boolean","default":false,"description":"Include block definition metadata (local_bounds, width, height, entity_count) matching name/names globs in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"text":{"type":"string","description":"Alias for find in text_search, or text string to measure in op: measure_text."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"types":{"type":"array","items":{"type":"string"},"description":"Entity type filters for op: takeoff."},"output_path":{"type":"string","minLength":1,"description":"Optional file path to write grouped takeoff rows directly to disk (CSV or JSON) without returning bulky groups inline for op: takeoff."},"format":{"type":"string","enum":["csv","json"],"description":"Export format when output_path is set for op: takeoff (inferred from extension if omitted)."},"target_layers":{"type":"array","items":{"type":"string"},"description":"Target layer wildcards for op: check_clearances."},"obstacle_layers":{"type":"array","items":{"type":"string"},"description":"Obstacle layer wildcards for op: check_clearances."},"margin":{"type":"number","minimum":0,"description":"Clearance padding margin in drawing units for op: check_clearances."},"size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2,"description":"Target box [width, height] for clear-placement search near parameters.near in op: check_clearances."},"search_radius":{"type":"number","exclusiveMinimum":0,"description":"Maximum radial search distance from parameters.near in op: check_clearances."},"step":{"type":"number","exclusiveMinimum":0,"description":"Radial ring step size for clear-placement search in op: check_clearances."},"height":{"type":"number","exclusiveMinimum":0,"default":2.5,"description":"Text height in drawing units for op: measure_text."},"style":{"type":"string","description":"Text style name in the document for op: measure_text (defaults to 'Standard')."},"width":{"type":"number","minimum":0,"description":"Optional MText wrapping column width in drawing units for op: measure_text."},"multiline":{"type":"boolean","default":false,"description":"Measure as MText instead of single-line Text for op: measure_text."},"hash_a":{"type":"string","minLength":1,"description":"First cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"hash_b":{"type":"string","minLength":1,"description":"Second cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"threshold":{"type":"integer","minimum":0,"maximum":255,"default":0,"description":"Per-channel max RGBA delta above which a pixel counts as changed in op: compare_captures."},"merge_distance":{"type":"integer","minimum":1,"maximum":128,"default":8,"description":"Pixel clustering cell size for changed_regions bounding boxes in op: compare_captures."},"max_regions":{"type":"integer","minimum":1,"maximum":256,"default":32,"description":"Maximum number of changed region bounding boxes returned by op: compare_captures."},"include_diff_image":{"type":"boolean","default":false,"description":"When true, renders a highlighted diff overlay PNG (changed pixels in magenta over dimmed baseline) and caches it as a cad:// snapshot resource returned in diff_uri for op: compare_captures."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"additionalProperties":false},
+            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get; layout filter ('Model' or a Paper Space layout name) for query and text_search."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"include_definitions":{"type":"boolean","default":false,"description":"Include block definition metadata (local_bounds, width, height, entity_count) matching name/names globs in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"text":{"type":"string","description":"Alias for find in text_search, or text string to measure in op: measure_text."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"types":{"type":"array","items":{"type":"string"},"description":"Entity type filters for op: takeoff."},"layer_prefix":{"type":"string","description":"Layer prefix filter for query (case-insensitive; optional trailing '*' ignored)."},"layers":{"type":"array","items":{"type":"string"},"description":"List of layer names or wildcard patterns for query (matches if any pattern matches)."},"output_path":{"type":"string","minLength":1,"description":"Optional file path to write grouped takeoff rows directly to disk (CSV or JSON) without returning bulky groups inline for op: takeoff."},"format":{"type":"string","enum":["csv","json"],"description":"Export format when output_path is set for op: takeoff (inferred from extension if omitted)."},"target_layers":{"type":"array","items":{"type":"string"},"description":"Target layer wildcards for op: check_clearances."},"obstacle_layers":{"type":"array","items":{"type":"string"},"description":"Obstacle layer wildcards for op: check_clearances."},"margin":{"type":"number","minimum":0,"description":"Clearance padding margin in drawing units for op: check_clearances."},"size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":2,"maxItems":2,"description":"Target box [width, height] for clear-placement search near parameters.near in op: check_clearances."},"search_radius":{"type":"number","exclusiveMinimum":0,"description":"Maximum radial search distance from parameters.near in op: check_clearances."},"step":{"type":"number","exclusiveMinimum":0,"description":"Radial ring step size for clear-placement search in op: check_clearances."},"height":{"type":"number","exclusiveMinimum":0,"default":2.5,"description":"Text height in drawing units for op: measure_text."},"style":{"type":"string","description":"Text style name in the document for op: measure_text (defaults to 'Standard')."},"width":{"type":"number","minimum":0,"description":"Optional MText wrapping column width in drawing units for op: measure_text."},"multiline":{"type":"boolean","default":false,"description":"Measure as MText instead of single-line Text for op: measure_text."},"hash_a":{"type":"string","minLength":1,"description":"First cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"hash_b":{"type":"string","minLength":1,"description":"Second cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"threshold":{"type":"integer","minimum":0,"maximum":255,"default":0,"description":"Per-channel max RGBA delta above which a pixel counts as changed in op: compare_captures."},"merge_distance":{"type":"integer","minimum":1,"maximum":128,"default":8,"description":"Pixel clustering cell size for changed_regions bounding boxes in op: compare_captures."},"max_regions":{"type":"integer","minimum":1,"maximum":256,"default":32,"description":"Maximum number of changed region bounding boxes returned by op: compare_captures."},"include_diff_image":{"type":"boolean","default":false,"description":"When true, renders a highlighted diff overlay PNG (changed pixels in magenta over dimmed baseline) and caches it as a cad:// snapshot resource returned in diff_uri for op: compare_captures."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"additionalProperties":false},
             "outputSchema":read_output_schema(),
             "title":"Read OCS state","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         },
@@ -6295,8 +6343,10 @@ mod tests {
             .unwrap()
         };
         let catalog = call("entity_schema", json!({}));
-        // TABLE joined the creatable types (fd9811c1b).
-        assert_eq!(catalog["types"].as_array().unwrap().len(), 16);
+        assert_eq!(
+            catalog["types"].as_array().unwrap().len(),
+            crate::entity_creation::TYPES.len()
+        );
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
         assert_eq!(
@@ -6713,11 +6763,11 @@ mod tests {
         assert!(schema["$defs"]["window"].is_object());
         assert!(schema["$defs"]["batch_step"].is_object());
         let json_str = schema.to_string();
-        // Generates cleanly without exponential blowup: compact ~15KB to 48KB
-        // (the catalogue's 13th execute op, plugin_panel_action, sits inside
-        // the deliberate 2026-11 budget revisit)
+        // Generates cleanly without exponential blowup: compact schema budget
+        // accounts for the execute ops (including records_create, script_run,
+        // command) and batch read-step schema without duplicating $defs.
         assert!(
-            json_str.len() < 52_000,
+            json_str.len() < 56_000,
             "schema size is {} bytes",
             json_str.len()
         );
@@ -7044,5 +7094,38 @@ mod tests {
         assert_eq!(mismatch["width_a"], 64);
         assert_eq!(mismatch["width_b"], 32);
         assert!(mismatch_png.is_none());
+    }
+
+    #[test]
+    fn batch_allows_read_steps_and_resolves_read_bindings() {
+        let batch_req = json!({
+            "op": "batch",
+            "request_id": "rb-1",
+            "steps": [
+                {"op": "query", "layer": "WALLS"},
+                {
+                    "op": "set_properties",
+                    "collection": "entities",
+                    "bindings": {
+                        "handle": {"step": 0, "path": "/entities/0/handle"}
+                    },
+                    "updates": [{"path": "/common/color", "value": 1}]
+                }
+            ]
+        });
+        assert!(
+            validate_execute_request(&batch_req, "batch").is_ok(),
+            "batch containing read step + bound mutation must validate"
+        );
+
+        let read_reply = json!({
+            "ok": true,
+            "step": 0,
+            "op": "query",
+            "entities": [{"handle": "2A", "type": "Line"}]
+        });
+        let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
+            .expect("binding from read step must resolve");
+        assert_eq!(resolved["handle"], json!("2A"));
     }
 }

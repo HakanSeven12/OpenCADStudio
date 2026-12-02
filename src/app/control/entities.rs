@@ -634,29 +634,95 @@ impl OpenCADStudio {
     /// `entities_delete` — erase by handles. Every handle is
     /// checked up front; nothing is erased when one is missing.
     pub(super) fn control_entities_delete(&mut self, req: &Value) -> Result<Task<Message>, Value> {
-        let mut handles = hex_handles(req, "handles")?;
-        let mut seen = std::collections::HashSet::new();
-        handles.retain(|h| seen.insert(*h));
         let i = self.active_tab;
         let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
-        require_existing(&self.tabs[i].scene.session.document, &handles)?;
-        if let Some((ref layout_name, block_handle)) = target_layout {
-            let document = &self.tabs[i].scene.session.document;
-            for &handle in &handles {
-                if document
-                    .get_entity(handle)
-                    .is_some_and(|e| e.common().owner_handle != block_handle)
-                {
-                    return Err(failure(
-                        "wrong_layout",
-                        format!(
-                            "Entity {:X} does not belong to layout '{layout_name}'",
-                            handle.value()
-                        ),
-                    ));
+        let has_handles = req.get("handles").is_some_and(|v| !v.is_null());
+        let layer_filter = req
+            .get("layer")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let layer_prefix = req
+            .get("layer_prefix")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .map(|s| s.trim_end_matches('*'))
+            .filter(|s| !s.is_empty());
+
+        let mut handles: Vec<document::Handle> = if has_handles {
+            if layer_filter.is_some() || layer_prefix.is_some() {
+                return Err(failure(
+                    "invalid_request",
+                    "Supply either handles or layer/layer_prefix filters, not both",
+                ));
+            }
+            let mut parsed = hex_handles(req, "handles")?;
+            let mut seen = std::collections::HashSet::new();
+            parsed.retain(|h| seen.insert(*h));
+            require_existing(&self.tabs[i].scene.session.document, &parsed)?;
+            if let Some((ref layout_name, block_handle)) = target_layout {
+                let document = &self.tabs[i].scene.session.document;
+                for &handle in &parsed {
+                    if document
+                        .get_entity(handle)
+                        .is_some_and(|e| e.common().owner_handle != block_handle)
+                    {
+                        return Err(failure(
+                            "wrong_layout",
+                            format!(
+                                "Entity {:X} does not belong to layout '{layout_name}'",
+                                handle.value()
+                            ),
+                        ));
+                    }
                 }
             }
+            parsed
+        } else if layer_filter.is_some() || layer_prefix.is_some() {
+            let space_owner = target_layout
+                .as_ref()
+                .map(|(_, h)| *h)
+                .unwrap_or_else(|| self.tabs[i].scene.current_layout_block_handle());
+            let prefix_lower = layer_prefix.map(str::to_ascii_lowercase);
+            self.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter(|e| {
+                    if e.common().owner_handle != space_owner {
+                        return false;
+                    }
+                    if let Some(exact) = layer_filter {
+                        if !e.common().layer.eq_ignore_ascii_case(exact) {
+                            return false;
+                        }
+                    }
+                    if let Some(ref pfx) = prefix_lower {
+                        if !e.common().layer.to_ascii_lowercase().starts_with(pfx) {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .map(|e| e.common().handle)
+                .collect()
+        } else {
+            return Err(failure(
+                "handles_required",
+                "Supply handles, layer, or layer_prefix for entities_delete",
+            ));
+        };
+
+        if handles.is_empty() {
+            self.set_control_result(json!({
+                "requested": 0,
+                "erased": 0,
+                "skipped": [],
+            }));
+            return Ok(Task::none());
         }
+        handles.sort_by_key(|h| h.value());
         self.push_undo_snapshot(i, "ENTITIESDELETE");
         self.tabs[i].scene.erase_entities(&handles);
         // What the erase left in the drawing, and why.

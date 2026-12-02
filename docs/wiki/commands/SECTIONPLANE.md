@@ -1,6 +1,7 @@
 ---
 summary: Creates a section object that acts as a cutting plane through 3D solids, surfaces and regions, without changing them.
 related: SECTION, SECTIONCULL, SLICE
+ribbon: Model tab › Section panel
 ---
 
 ## Usage
@@ -17,5 +18,6 @@ related: SECTION, SECTIONCULL, SLICE
 | **Type** (`T`) | Chooses the section type: **Plane** (`P`), **Slice** (`S`), **Boundary** (`B`) or **Volume** (`V`). Press Enter for Plane. |
 
 ## Notes
+- In the menu bar it is **Draw › Section › Section Plane**.
 - Each new section object gets a name such as "Section Plane (1)".
 - The source objects are not modified. Use [`SECTIONCULL`](SECTIONCULL-Command) to remove what lies outside a section.

@@ -646,7 +646,7 @@ class Page(unittest.TestCase):
         self.assertIn("Move `io::font::load`", tasks)
         self.assertNotIn("command -> ui", tasks)
         self.assertNotIn("filter -> app", tasks)
-        self.assertIn("1 place in `src/io`", tasks)
+        self.assertIn("1 place in the `io` module", tasks)
         self.assertNotIn("src/scene/a.rs", tasks)
 
     def test_rebuilding_a_release_replaces_its_history_entry(self):

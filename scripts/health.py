@@ -78,7 +78,10 @@ GENERATED = re.compile(r"^\s*//[!/]?\s*(?:@generated\b|Generated\b)", re.M)
 TEST_FN = re.compile(r"#\[test\]")
 TEST_ROOTS = ("src", "tests", "crates")   # where test functions are counted
 GOALS = Path(__file__).resolve().parent.parent / "docs" / "architecture" / "health-goals.json"
-FILE_LOAD = ("io/",)      # file import and export: a panic here is a crash on a bad file
+# Top modules for file import and export: a panic here is a crash on a bad
+# file. Matched by module, not by path, so the count follows the module into
+# its crate (src/io/ moved to crates/ocs_io/src/io/).
+FILE_LOAD = {"io"}
 # Process-wide state (TARGET.md, step 3): a static item whose type can change
 # after start, and each thread_local! block.
 STATIC_ITEM = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?static[ \t]+(mut[ \t]+)?([A-Za-z_]\w*)[ \t]*:([^=;]*)", re.M)
@@ -218,15 +221,21 @@ def count_test_functions(root: Path):
     return out
 
 
-def message_variants(root: Path):
-    path = root / "src" / "app" / "mod.rs"
-    if not path.exists():
+MESSAGE_ENUM = re.compile(r"^pub enum Message\b[^{]*\{", re.M)
+
+
+def message_variants(root: Path, files=None):
+    """The top-level variants of the app's `pub enum Message`, looked for in
+    every production file of source_roots, so the count follows the enum when
+    it moves (src/app/mod.rs to crates/ocs_ui/src/ui/message.rs). None when
+    no file, or more than one file, declares it: two such enums give no
+    single count."""
+    found = [code for _, _, _, code in (production_files(root) if files is None else files)
+             if MESSAGE_ENUM.search(code)]
+    if len(found) != 1:
         return None
-    code = arch_check.blank(path.read_text(encoding="utf-8", errors="replace"))
-    m = re.search(r"^pub enum Message\b[^{]*\{", code, re.M)
-    if not m:
-        return None
-    return len(re.findall(r"^    [A-Z][A-Za-z0-9]*\b", arch_check.braced(code, m.end() - 1), re.M))
+    m = MESSAGE_ENUM.search(found[0])
+    return len(re.findall(r"^    [A-Z][A-Za-z0-9]*\b", arch_check.braced(found[0], m.end() - 1), re.M))
 
 
 def module_graph(root: Path, files=None):
@@ -307,6 +316,7 @@ def measure_source(root: Path):
         n = len(text.splitlines())
         if n > LARGE_FILE:
             large[key] = n
+    file_load = []
     for rel, mod, raw, code in prod:
         key = rel.as_posix()
         if key not in skipped:
@@ -314,7 +324,10 @@ def measure_source(root: Path):
                 if n > LONG_FUNCTION:
                     long_fns.append({"file": key, "line": start, "name": name, "lines": n})
         file_panics, file_unsafe = line_findings(code, raw)
-        panics += [{"file": key, "line": line, "text": text} for line, text in file_panics]
+        found = [{"file": key, "line": line, "text": text} for line, text in file_panics]
+        panics += found
+        if mod in FILE_LOAD:
+            file_load += found
         unsafe_undoc += [{"file": key, "line": line, "text": text} for line, text in file_unsafe]
         file_statics, file_blocks = state_findings(code, raw)
         owner = mod or key
@@ -325,7 +338,6 @@ def measure_source(root: Path):
             state[owner]["statics"] += len(file_statics)
             state[owner]["thread_local_blocks"] += len(file_blocks)
 
-    file_load = [x for x in panics if x["file"].startswith(tuple("src/" + p for p in FILE_LOAD))]
     test_fns = count_test_functions(root)
     values = {
         "upward_pairs": len(edges),
@@ -333,7 +345,7 @@ def measure_source(root: Path):
         "mutual_pairs": len(mutual),
         "large_files": len(large),
         "long_functions": len(long_fns),
-        "message_variants": message_variants(root),
+        "message_variants": message_variants(root, prod),
         "panic_sites": len(panics),
         "panic_sites_file_load": len(file_load),
         "unsafe_undocumented": len(unsafe_undoc),
@@ -350,6 +362,7 @@ def measure_source(root: Path):
         "large_files": dict(sorted(large.items(), key=lambda kv: -kv[1])),
         "long_functions": sorted(long_fns, key=lambda f: -f["lines"]),
         "panic_sites": panics,
+        "panic_sites_file_load": file_load,
         "unsafe_undocumented": unsafe_undoc,
         "process_statics": statics,
         "thread_local_blocks": thread_locals,
@@ -644,7 +657,7 @@ LABELS = {
     "mutual_pairs": "modules that use each other", "large_files": "files over 3,000 lines",
     "long_functions": "functions over 150 lines", "message_variants": "top-level Message variants",
     "panic_sites": "unwrap/expect/panic! in production code",
-    "panic_sites_file_load": "unwrap/expect/panic! in file import and export (src/io)",
+    "panic_sites_file_load": "unwrap/expect/panic! in file import and export (io module)",
     "unsafe_undocumented": "unsafe without a SAFETY comment",
     "process_statics": "process-wide mutable statics", "thread_local_blocks": "thread_local! blocks",
     "test_functions": "test functions (#[test])",

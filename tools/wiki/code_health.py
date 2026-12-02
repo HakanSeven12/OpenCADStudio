@@ -240,10 +240,10 @@ def cleanup_tasks(cur, commit):
         out += ["### Remove a whole upward dependency", "",
                 "Each of these is the only use of a higher module by a lower one. Moving the item to a lower "
                 "module (or passing it in) removes the dependency. Pure moves are easiest to review.", ""] + small + [""]
-    io_panics = [x for x in d.get("panic_sites", []) if x["file"].startswith("src/io/")]
+    io_panics = d.get("panic_sites_file_load", [])
     if io_panics:
         out += ["### Replace a panic in file import or export", "",
-                f"{len(io_panics)} {'place' if len(io_panics) == 1 else 'places'} in `src/io` "
+                f"{len(io_panics)} {'place' if len(io_panics) == 1 else 'places'} in the `io` module "
                 f"{'stops' if len(io_panics) == 1 else 'stop'} the app if "
                 "their assumption fails. Where the value comes "
                 "from a file, return an error instead and add a test with a file that triggers it. "

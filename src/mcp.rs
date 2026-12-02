@@ -1959,8 +1959,6 @@ impl GuiClient {
                 "property",
                 "run",
                 "action",
-                "save",
-                "save_verified",
                 "undo",
                 "redo",
             ]

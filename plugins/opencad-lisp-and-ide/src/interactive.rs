@@ -101,6 +101,111 @@ fn dist_to_segment(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 
     ((px - proj_x).powi(2) + (py - proj_y).powi(2)).sqrt()
 }
 
+/// Points along an arc from `start` over the signed angle `sweep`, both ends included.
+fn arc_points(center: [f64; 3], radius: f64, start: f64, sweep: f64) -> Vec<[f64; 3]> {
+    let steps = ((sweep.abs() / 10f64.to_radians()).ceil() as usize).max(1);
+    (0..=steps)
+        .map(|i| {
+            let a = start + sweep * i as f64 / steps as f64;
+            [center[0] + radius * a.cos(), center[1] + radius * a.sin(), center[2]]
+        })
+        .collect()
+}
+
+/// Points of the polyline segment from `a` to `b` without `a`, following its bulge.
+fn bulge_points(a: [f64; 3], b: [f64; 3], bulge: f64) -> Vec<[f64; 3]> {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    if bulge.abs() < 1e-9 || dx.hypot(dy) < 1e-12 {
+        return vec![b];
+    }
+    let k = (1.0 - bulge * bulge) / (4.0 * bulge);
+    let center = [(a[0] + b[0]) / 2.0 - dy * k, (a[1] + b[1]) / 2.0 + dx * k, a[2]];
+    let (rx, ry) = (a[0] - center[0], a[1] - center[1]);
+    let mut pts = arc_points(center, rx.hypot(ry), ry.atan2(rx), 4.0 * bulge.atan());
+    pts.remove(0);
+    pts
+}
+
+/// Outline of an entity as preview wires (lines, circles, arcs, polylines; INSERTs through their
+/// block's entities). Shapes without an outline here (text, hatches, ...) add nothing.
+pub fn entity_preview_wires(
+    ent: &EntityType,
+    doc: Option<&CadDocument>,
+    depth: u32,
+    out: &mut Vec<PreviewWire>,
+) {
+    match ent {
+        EntityType::Line(l) => out.push(PreviewWire::line(
+            [l.start.x, l.start.y, l.start.z],
+            [l.end.x, l.end.y, l.end.z],
+            None,
+        )),
+        EntityType::Circle(c) => out.push(PreviewWire::circle([c.center.x, c.center.y, c.center.z], c.radius, None)),
+        EntityType::Arc(a) => out.push(PreviewWire::arc(
+            [a.center.x, a.center.y, a.center.z],
+            a.radius,
+            a.start_angle,
+            a.end_angle,
+            None,
+        )),
+        EntityType::LwPolyline(p) => {
+            let at = |i: usize| {
+                let v = &p.vertices[i % p.vertices.len()];
+                [v.location.x, v.location.y, p.elevation]
+            };
+            let n = p.vertices.len();
+            let segments = if p.is_closed { n } else { n.saturating_sub(1) };
+            let mut pts: Vec<[f64; 3]> = Vec::new();
+            for i in 0..segments {
+                if i == 0 {
+                    pts.push(at(0));
+                }
+                pts.extend(bulge_points(at(i), at(i + 1), p.vertices[i].bulge));
+            }
+            if pts.len() >= 2 {
+                out.push(PreviewWire::new(pts));
+            }
+        }
+        EntityType::Insert(ins) => {
+            let Some(doc) = doc else { return };
+            if depth >= 3 {
+                return;
+            }
+            let Some(rec) = doc.block_records.get(&ins.block_name) else { return };
+            let mut inner = Vec::new();
+            for h in &rec.entity_handles {
+                if let Some(e) = doc.get_entity(*h) {
+                    entity_preview_wires(e, Some(doc), depth + 1, &mut inner);
+                }
+            }
+            let base = &rec.base_point;
+            let (sx, sy, sz) = (ins.x_scale(), ins.y_scale(), ins.z_scale());
+            let (sin, cos) = ins.rotation.sin_cos();
+            let (ox, oy, oz) = (ins.insert_point.x, ins.insert_point.y, ins.insert_point.z);
+            let xf = |p: [f64; 3]| -> [f64; 3] {
+                let (x, y) = ((p[0] - base.x) * sx, (p[1] - base.y) * sy);
+                [ox + x * cos - y * sin, oy + x * sin + y * cos, oz + (p[2] - base.z) * sz]
+            };
+            // Curves go through as points, so a mirrored or stretched insert keeps its shape.
+            for w in inner {
+                let (points, color) = match w {
+                    PreviewWire::Polyline { points, color } => (points, color),
+                    PreviewWire::Circle { center, radius, color } => {
+                        (arc_points(center, radius, 0.0, std::f64::consts::TAU), color)
+                    }
+                    PreviewWire::Arc { center, radius, start_angle_rad, end_angle_rad, color } => {
+                        let turn = (end_angle_rad - start_angle_rad).rem_euclid(std::f64::consts::TAU);
+                        let sweep = if turn < 1e-12 { std::f64::consts::TAU } else { turn };
+                        (arc_points(center, radius, start_angle_rad, sweep), color)
+                    }
+                };
+                out.push(PreviewWire::Polyline { points: points.into_iter().map(xf).collect(), color });
+            }
+        }
+        _ => {}
+    }
+}
+
 fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
     let px = pt[0];
     let py = pt[1];
@@ -166,7 +271,16 @@ pub struct InteractiveCoordinator {
     pub is_single_selection: AtomicBool,
     pub is_reject_locked: AtomicBool,
     pub is_point_only: AtomicBool,
+    /// Transient vectors the host shows (last committed frame).
     pub gr_vectors: Mutex<Vec<PreviewWire>>,
+    /// Vectors the worker is building for the next frame (`redraw` clears, `grdraw`/`grvecs` add).
+    /// They become visible together at the worker's next input wait, so the host never sees the
+    /// half-built frame between `(redraw)` and `(grvecs ...)`.
+    pub gr_staging: Mutex<Vec<PreviewWire>>,
+    /// Outline wires of the entities the worker holds pending, as of the last committed frame.
+    pub gr_entity_wires: Mutex<Vec<PreviewWire>>,
+    /// Counts committed frames; a cursor move waits for it to advance so the preview matches the cursor.
+    pub gr_frame: AtomicU64,
     pub gr_track_cursor: AtomicBool,
     /// How long one host event waits for the worker to reach its next input prompt (ms).
     step_timeout_ms: std::sync::atomic::AtomicU64,
@@ -207,6 +321,9 @@ impl InteractiveCoordinator {
             is_reject_locked: AtomicBool::new(false),
             is_point_only: AtomicBool::new(false),
             gr_vectors: Mutex::new(Vec::new()),
+            gr_staging: Mutex::new(Vec::new()),
+            gr_entity_wires: Mutex::new(Vec::new()),
+            gr_frame: AtomicU64::new(0),
             gr_track_cursor: AtomicBool::new(false),
             step_timeout_ms: std::sync::atomic::AtomicU64::new(DEFAULT_STEP_TIMEOUT_MS),
         }
@@ -217,15 +334,39 @@ impl InteractiveCoordinator {
     }
 
     pub fn push_gr_vector(&self, wire: PreviewWire) {
-        if let Ok(mut vecs) = self.gr_vectors.lock() {
+        if let Ok(mut vecs) = self.gr_staging.lock() {
             vecs.push(wire);
         }
     }
 
     pub fn clear_gr_vectors(&self) {
-        if let Ok(mut vecs) = self.gr_vectors.lock() {
+        if let Ok(mut vecs) = self.gr_staging.lock() {
             vecs.clear();
         }
+    }
+
+    /// Publish the staged vectors and the pending entities' outlines as the frame the host draws.
+    /// Called when the worker waits for input.
+    pub fn commit_gr_frame(&self) {
+        let staged = self.gr_staging.lock().map(|v| v.clone()).unwrap_or_default();
+        if let Ok(mut vis) = self.gr_vectors.lock() {
+            *vis = staged;
+        }
+        let ents: Vec<EntityType> = self
+            .pending_entities
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default();
+        let mut wires = Vec::new();
+        if let Ok(guard) = self.doc_snapshot.lock() {
+            for e in &ents {
+                entity_preview_wires(e, guard.as_ref(), 0, &mut wires);
+            }
+        }
+        if let Ok(mut w) = self.gr_entity_wires.lock() {
+            *w = wires;
+        }
+        self.gr_frame.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn set_modal_dialog(&self, dialog: Option<ocs_plugin_api::dialog::DialogDef>) {
@@ -273,9 +414,20 @@ impl InteractiveCoordinator {
     }
 
     pub fn generate_preview_wires(&self, pt: [f64; 3]) -> Vec<PreviewWire> {
-        if self.gr_track_cursor.swap(false, Ordering::SeqCst) {
+        let tracking = self.gr_track_cursor.swap(false, Ordering::SeqCst);
+        if tracking {
+            let frame0 = self.gr_frame.load(Ordering::SeqCst);
             if let Ok(tx) = self.tx.lock() {
                 let _ = tx.send(InteractiveResponse::CursorMove(pt));
+            }
+            // Let the worker run its loop body for this move and reach its next grread, so the
+            // vectors and entities drawn below belong to this cursor position.
+            let deadline = std::time::Instant::now() + Duration::from_millis(60);
+            while self.gr_frame.load(Ordering::SeqCst) == frame0
+                && std::time::Instant::now() < deadline
+                && !self.is_done()
+            {
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         let spec = if let Ok(rb) = self.rubber_band.lock() {
@@ -382,6 +534,11 @@ impl InteractiveCoordinator {
         };
         if let Ok(vecs) = self.gr_vectors.lock() {
             out.extend(vecs.iter().cloned());
+        }
+        if tracking {
+            if let Ok(w) = self.gr_entity_wires.lock() {
+                out.extend(w.iter().cloned());
+            }
         }
         out
     }
@@ -1109,6 +1266,7 @@ impl LispInteractiveBridge {
 
 
     fn check_advance_step(&self) {
+        self.coordinator.commit_gr_frame();
         let mut started = self.has_started.lock().unwrap_or_else(|e| e.into_inner());
         if *started {
             self.coordinator.notify_waiting_for_input();
@@ -1437,7 +1595,7 @@ mod tests {
 
     /// IncArray copies blocks with entmakex INSERT/ATTRIB/SEQEND inside a command: the
     /// attributes and SEQEND of each pending INSERT must take handles of their own, not ones
-    /// the next pending INSERT already holds (247f: ATTRIB and INSERT shared a handle).
+    /// the next pending INSERT already holds (ATTRIB and INSERT shared a handle).
     #[test]
     fn test_pending_insert_attributes_and_seqend_get_unique_handles() {
         use ocs_plugin_api::host::codec::entities::{AttributeEntity, Insert};
@@ -1466,5 +1624,117 @@ mod tests {
                 "INSERT {top:x} must hold the highest handle of its attributes and SEQEND"
             );
         }
+    }
+
+    /// Drives one `(grread t)` loop the way IncArray does: per move `redraw`, a new pending copy,
+    /// a `grvecs` guide, then the next grread. The host's cursor move must get the copy outline and
+    /// the guide of THAT move, and never a frame where the guide is missing.
+    #[test]
+    fn test_grread_loop_preview_shows_pending_entities_and_guide_without_flicker() {
+        use ocs_plugin_api::host::codec::entities::Line;
+        let (bridge, cmd_box) = LispInteractiveBridge::new(String::new(), InteractionMode::Point, 100, None);
+        let worker = Arc::clone(&bridge);
+        let t = std::thread::spawn(move || {
+            let mut n = 0;
+            loop {
+                match worker.gr_read(true) {
+                    Some(lisp_cad::GrReadEvent::CursorMove(p)) => {
+                        worker.clear_gr_vectors();
+                        // The previous copy is deleted and a new one made (entdel + entmakex).
+                        if let Ok(mut l) = worker.coordinator.pending_entities.lock() {
+                            l.clear();
+                        }
+                        worker.add_pending_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, p[0], p[1], 0.0)));
+                        n += 1;
+                        // Slow enough to expose a host that reads the vectors without waiting.
+                        std::thread::sleep(Duration::from_millis(15));
+                        worker.push_gr_vector(PreviewWire::line([0.0; 3], [p[0], p[1], 0.0], Some([0.35, 0.65, 1.0, 1.0])));
+                    }
+                    _ => return n,
+                }
+            }
+        });
+        let mut cmd = cmd_box;
+        // Wait for the worker's first grread.
+        let t0 = std::time::Instant::now();
+        while bridge.coordinator.gr_frame.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for i in 1..=5 {
+            let x = i as f64 * 10.0;
+            let wires = cmd.on_cursor_move([x, 0.0, 0.0]);
+            let ends: Vec<[f64; 3]> = wires
+                .iter()
+                .filter_map(|w| match w {
+                    PreviewWire::Polyline { points, .. } if points.len() == 2 => Some(points[1]),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ends.len(), 2, "move {i}: guide vector and copy outline expected, got {wires:?}");
+            assert!(ends.iter().all(|e| (e[0] - x).abs() < 1e-9), "move {i}: stale frame {ends:?}");
+        }
+        // End the worker's grread loop with an Enter key, then wait for it with a limit so that a
+        // regression fails the test instead of blocking it.
+        if let Ok(tx) = bridge.coordinator.tx.lock() {
+            let _ = tx.send(InteractiveResponse::Enter);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !t.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(t.is_finished(), "worker did not leave its grread loop");
+        assert_eq!(t.join().unwrap(), 5);
+        drop(cmd);
+    }
+
+    #[test]
+    fn test_preview_follows_bulge_base_point_and_mirror() {
+        use ocs_plugin_api::host::codec::entities::{Arc as ArcEntity, Insert, LwPolyline};
+        use ocs_plugin_api::host::codec::types::{Vector2, Vector3};
+        use ocs_plugin_api::host::codec::tables::BlockRecord;
+        let points = |e: &EntityType, doc: Option<&CadDocument>| {
+            let mut out = Vec::new();
+            entity_preview_wires(e, doc, 0, &mut out);
+            match out.as_slice() {
+                [PreviewWire::Polyline { points, .. }] => points.clone(),
+                other => panic!("one polyline expected, got {other:?}"),
+            }
+        };
+        let near = |p: &[f64; 3], x: f64, y: f64| (p[0] - x).abs() < 1e-9 && (p[1] - y).abs() < 1e-9;
+
+        // A bulge of 1 from (0,0) to (10,0) is the half circle below the chord.
+        let mut pl = LwPolyline::new();
+        pl.add_point_with_bulge(Vector2::new(0.0, 0.0), 1.0);
+        pl.add_point(Vector2::new(10.0, 0.0));
+        let pts = points(&EntityType::LwPolyline(pl), None);
+        assert!(near(&pts[0], 0.0, 0.0) && near(pts.last().unwrap(), 10.0, 0.0), "{pts:?}");
+        assert!(pts.iter().any(|p| near(p, 5.0, -5.0)), "{pts:?}");
+
+        // A quarter arc in a block with a base point, inserted mirrored in X.
+        let mut doc = CadDocument::new();
+        let mut rec = BlockRecord::new("B");
+        rec.base_point = Vector3::new(1.0, 2.0, 0.0);
+        rec.handle = doc.allocate_handle();
+        let owner = rec.handle;
+        doc.block_records.add(rec).unwrap();
+        let mut arc = ArcEntity::new();
+        arc.center = Vector3::new(1.0, 2.0, 0.0);
+        arc.radius = 5.0;
+        arc.start_angle = 0.0;
+        arc.end_angle = std::f64::consts::FRAC_PI_2;
+        arc.common.owner_handle = owner;
+        doc.add_entity(EntityType::Arc(arc)).unwrap();
+        let mut ins = Insert::new("B", Vector3::new(100.0, 50.0, 0.0));
+        ins.set_x_scale(-1.0);
+        let pts = points(&EntityType::Insert(ins), Some(&doc));
+        assert!(near(&pts[0], 95.0, 50.0) && near(pts.last().unwrap(), 100.0, 55.0), "{pts:?}");
+    }
+
+    #[test]
+    fn test_negative_grvecs_colour_is_highlight_blue() {
+        let hi = crate::rust_lisp::gr_vector_rgba_for_test(-3, 0);
+        let plain = crate::rust_lisp::gr_vector_rgba_for_test(3, 0);
+        assert_ne!(hi, plain);
+        assert!(hi[2] > hi[0] && hi[2] > 0.9, "highlight should be blue-ish: {hi:?}");
     }
 }

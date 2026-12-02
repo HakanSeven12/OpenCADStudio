@@ -220,11 +220,6 @@ impl OpenCADStudio {
         ))
     }
 
-    /// The end of a read that the drawing started
-    /// ([`point_cloud::cached`]): each open drawing with a cloud of that
-    /// file draws it again, now with its points, and the clouds that no
-    /// open drawing refers to are let go. A reader that panicked gives an
-    /// error; the drawing keeps the extents box.
     /// Draws again the clouds of tab `i` whose scan files are read now.
     pub(in crate::app) fn redraw_read_clouds(&mut self, i: usize) {
         let Some(tab) = self.tabs.get_mut(i) else { return };
@@ -246,6 +241,11 @@ impl OpenCADStudio {
         }
     }
 
+    /// The end of a read that the drawing started
+    /// ([`point_cloud::cached`]): each open drawing with a cloud of that
+    /// file draws it again, now with its points, and the clouds that no
+    /// open drawing refers to are let go. A reader that panicked gives an
+    /// error; the drawing keeps the extents box.
     pub(in crate::app) fn finish_point_cloud_display_read(&mut self, done: &point_cloud::ReadDone) {
         if let Some(detail) = &done.failure {
             let shown = crate::entities::underlay::display_path(&done.path.to_string_lossy());

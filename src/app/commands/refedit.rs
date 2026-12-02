@@ -343,7 +343,7 @@ impl OpenCADStudio {
             temp_handles.push(self.tabs[i].scene.add_entity(entity));
         }
         session.temp_handles = temp_handles.clone();
-        self.tabs[i].refedit_session = Some(session);
+        self.tabs[i].refedit_session = Some(Box::new(session));
         self.tabs[i].refedit_closed.clear();
         // Fade everything outside the working set by XFADECTL. (#136)
         self.tabs[i].scene.set_refedit_keep(Some(
@@ -464,7 +464,7 @@ impl OpenCADStudio {
                 .filter(|h| !session.added.contains(h))
                 .collect();
             self.tabs[i].scene.erase_entities(&drop);
-            self.finish_refedit_close(i, session);
+            self.finish_refedit_close(i, *session);
             return;
         }
 
@@ -569,7 +569,7 @@ impl OpenCADStudio {
         } else {
             crate::tf!("{} redefined.", name).into_owned()
         });
-        self.finish_refedit_close(i, session);
+        self.finish_refedit_close(i, *session);
         // Rebuild hatch/image/mesh caches since block content changed.
         self.tabs[i].scene.rebuild_derived_caches();
     }
@@ -711,16 +711,16 @@ impl OpenCADStudio {
                         .filter(|h| session.in_working_set(*h))
                         .collect();
                     self.tabs[i].scene.session.visibility.refedit_lock = session.lock;
-                    self.tabs[i].refedit_session = Some(session);
+                    self.tabs[i].refedit_session = Some(Box::new(session));
                     self.tabs[i].scene.set_refedit_keep(Some(keep));
                 }
             }
             ("REFCLOSE", false) | ("REFEDIT", true) => {
                 if let Some(session) = self.tabs[i].refedit_session.take() {
                     if undo {
-                        self.tabs[i].refedit_reopen.push(session);
+                        self.tabs[i].refedit_reopen.push(*session);
                     } else {
-                        self.tabs[i].refedit_closed.push(session);
+                        self.tabs[i].refedit_closed.push(*session);
                     }
                     self.tabs[i].scene.session.visibility.refedit_lock = false;
                     self.tabs[i].scene.set_refedit_keep(None);

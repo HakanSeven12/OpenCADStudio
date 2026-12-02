@@ -382,6 +382,24 @@ class PlannedCrates(unittest.TestCase):
         self.assertEqual(set(d["coverage_files"]), {"src/io/a.rs", "crates/ocs_base/src/i18n.rs"})
         self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 66.7, 66.7))
 
+    def test_coverage_counts_a_crate_module_with_no_layer_by_the_crate_layer(self):
+        # ocs_session's modules are its own: none is in arch_check.LAYERS, and
+        # `display` is ocs_model's name there (layer 1), not the session's.
+        root = full_tree({"src/io/a.rs": "fn i() {}\n", "crates/ocs_session/src/lib.rs": "fn r() {}\n",
+                          "crates/ocs_session/src/selection.rs": "fn s() {}\nfn t() {}\n",
+                          "crates/ocs_session/src/display.rs": "fn d() {}\n",
+                          "crates/ocs_commands/src/modules/m.rs": "fn m() {}\n"})
+        text = lcov({str(root / "src/io/a.rs"): {1: 1}, str(root / "crates/ocs_session/src/lib.rs"): {1: 1},
+                     str(root / "crates/ocs_session/src/selection.rs"): {1: 1, 2: 0},
+                     str(root / "crates/ocs_session/src/display.rs"): {1: 1},
+                     str(root / "crates/ocs_commands/src/modules/m.rs"): {1: 0}})
+        v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
+        layers = {k: f["layer"] for k, f in d["coverage_files"].items()}
+        self.assertEqual(layers, {"src/io/a.rs": 2, "crates/ocs_session/src/lib.rs": 2,
+                                  "crates/ocs_session/src/selection.rs": 2, "crates/ocs_session/src/display.rs": 2,
+                                  "crates/ocs_commands/src/modules/m.rs": 4})
+        self.assertEqual((v["coverage_layer_1"], v["coverage_layer_2"], v["coverage_layer_4"]), (None, 80.0, 0.0))
+
     def test_churn_and_edited_files_include_a_planned_crate(self):
         root = git_repo()
         for n in (1, 2):

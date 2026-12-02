@@ -679,6 +679,30 @@ pub struct EntityIndex {
     pub unbounded_handles: Vec<Handle>,
 }
 
+impl Scene {
+    /// The viewport whose layer overrides style a model-space build. `None`
+    /// when no layer overrides anything in it: such a viewport draws the
+    /// model like any other, so it shares the tessellation memo with the
+    /// model view and the other viewports at its scale instead of clearing
+    /// it (#3723: every viewport of every layout re-tessellated the model).
+    pub(crate) fn model_style_viewport(&self, style_viewport: Option<Handle>) -> Option<Handle> {
+        use document::objects::KnownXRecordKind as Kind;
+        let doc = &self.session.document;
+        style_viewport.or(self.session.active_viewport).filter(|viewport| {
+            doc.layers.iter().any(|layer| {
+                [
+                    Kind::LayerViewportColorOverride,
+                    Kind::LayerViewportLinetypeOverride,
+                    Kind::LayerViewportLineweightOverride,
+                    Kind::LayerViewportAlphaOverride,
+                ]
+                .into_iter()
+                .any(|kind| doc.layer_viewport_overrides(layer.handle, kind).iter().any(|(handle, _)| handle == viewport))
+            })
+        })
+    }
+}
+
 /// Hash of every baked display input a memoized tessellation depends on; a
 /// memo entry is reusable only under the guard it was built with.
 fn tess_memo_guard(
@@ -11859,12 +11883,17 @@ impl Scene {
         // `geometry_epoch` (a full model re-tessellation).
         let empty_sel: HashSet<Handle> = HashSet::default();
         let sel: &HashSet<Handle> = &empty_sel;
-        let avp = style_viewport.or(self.session.active_viewport);
         // A paper-space content viewport renders MODEL block entities while
         // the user is sitting in a paper layout — that path expects
         // `world_offset` subtraction even though `current_layout != "Model"`.
         // Decide based on the block being tessellated, not the layout.
         let is_model_block = block_handle == self.model_space_block_handle();
+        // The sheet's own viewports are drawn by which one is active.
+        let avp = if is_model_block {
+            self.model_style_viewport(style_viewport)
+        } else {
+            style_viewport.or(self.session.active_viewport)
+        };
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.session.visibility.reference_only.handles();

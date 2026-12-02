@@ -946,7 +946,7 @@ impl Scene {
         // Every geometry edit drops its handle's memo entry, so an entry that
         // survived its delta marks a visibility-only change: its wires come
         // back from the memo, provided it was built under this display context.
-        let avp = style_viewport.or(self.session.active_viewport);
+        let avp = self.model_style_viewport(style_viewport);
         let memo_ok = self.tessellation.resident_tess_guard.get()
             == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, bg, avp)
             && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()

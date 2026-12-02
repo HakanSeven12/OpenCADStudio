@@ -2182,21 +2182,32 @@ impl GuiClient {
                 ] {
                     step.remove(key);
                 }
-                let step_is_read = step
-                    .get("op")
-                    .and_then(Value::as_str)
-                    .is_some_and(crate::mcp_ops::is_batchable_read_op);
-                if !step_is_read {
-                    step.insert("request_id".into(), Value::String(step_id.clone()));
+                let step_op = step.get("op").and_then(Value::as_str);
+                let is_hatch_patterns = step_op == Some("hatch_patterns");
+                let is_copy_to = step_op == Some("entities_copy_to");
+                let step_is_read = step_op.is_some_and(crate::mcp_ops::is_batchable_read_op);
+                if is_hatch_patterns {
+                    Ok(hatch_patterns_catalog_response(&Value::Object(step)))
+                } else {
+                    if !step.contains_key("document_id") && !is_copy_to {
+                        if let Some(doc_id) =
+                            batch.request.get("document_id").filter(|v| !v.is_null())
+                        {
+                            step.insert("document_id".into(), doc_id.clone());
+                        }
+                    }
+                    if !step_is_read {
+                        step.insert("request_id".into(), Value::String(step_id.clone()));
+                    }
+                    self.request(
+                        Value::Object(step),
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    )
                 }
-                self.request(
-                    Value::Object(step),
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_secs_f64(),
-                    pump,
-                    mcp_id,
-                )
             };
             let response = match response {
                 Ok(response) => response,
@@ -2572,6 +2583,64 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
     }
     crate::mcp_ops::validate_request(&resolved, true)?;
     Ok(resolved)
+}
+
+fn hatch_patterns_catalog_response(params: &Value) -> Value {
+    let name_filter = params["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let search_filter = params["search"]
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
+        .iter()
+        .filter(|entry| {
+            if let Some(name) = name_filter {
+                return entry.name.eq_ignore_ascii_case(name);
+            }
+            if let Some(ref needle) = search_filter {
+                return entry.name.to_ascii_lowercase().contains(needle)
+                    || entry.description.to_ascii_lowercase().contains(needle);
+            }
+            true
+        })
+        .map(|entry| {
+            let is_solid = matches!(
+                entry.gpu,
+                crate::display::hatch_model::HatchPattern::Solid
+            );
+            let mut min_sp = f64::INFINITY;
+            let mut max_sp = 0.0_f64;
+            for ln in &entry.pat_lines {
+                let dy = f64::from(ln.dy).abs();
+                if dy.is_finite() && dy > 1e-9 {
+                    min_sp = min_sp.min(dy);
+                    max_sp = max_sp.max(dy);
+                }
+            }
+            let (base_spacing, max_spacing) = if min_sp.is_finite() {
+                (json!(min_sp), json!(max_sp))
+            } else {
+                (Value::Null, Value::Null)
+            };
+            json!({
+                "name": entry.name,
+                "description": entry.description,
+                "is_solid": is_solid,
+                "line_count": entry.pat_lines.len(),
+                "base_spacing": base_spacing,
+                "max_spacing": max_spacing,
+            })
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "status": "completed",
+        "count": patterns.len(),
+        "patterns": patterns,
+    })
 }
 
 fn preflight_request(request: &Value) -> Value {
@@ -3105,61 +3174,7 @@ fn call_tool(
                 };
             }
             if op == "hatch_patterns" {
-                let name_filter = arguments["parameters"]["name"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let search_filter = arguments["parameters"]["search"]
-                    .as_str()
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty());
-                let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
-                    .iter()
-                    .filter(|entry| {
-                        if let Some(name) = name_filter {
-                            return entry.name.eq_ignore_ascii_case(name);
-                        }
-                        if let Some(ref needle) = search_filter {
-                            return entry.name.to_ascii_lowercase().contains(needle)
-                                || entry.description.to_ascii_lowercase().contains(needle);
-                        }
-                        true
-                    })
-                    .map(|entry| {
-                        let is_solid = matches!(
-                            entry.gpu,
-                            crate::display::hatch_model::HatchPattern::Solid
-                        );
-                        let mut min_sp = f64::INFINITY;
-                        let mut max_sp = 0.0_f64;
-                        for ln in &entry.pat_lines {
-                            let dy = f64::from(ln.dy).abs();
-                            if dy.is_finite() && dy > 1e-9 {
-                                min_sp = min_sp.min(dy);
-                                max_sp = max_sp.max(dy);
-                            }
-                        }
-                        let (base_spacing, max_spacing) = if min_sp.is_finite() {
-                            (json!(min_sp), json!(max_sp))
-                        } else {
-                            (Value::Null, Value::Null)
-                        };
-                        json!({
-                            "name": entry.name,
-                            "description": entry.description,
-                            "is_solid": is_solid,
-                            "line_count": entry.pat_lines.len(),
-                            "base_spacing": base_spacing,
-                            "max_spacing": max_spacing,
-                        })
-                    })
-                    .collect();
-                return Ok(json!({
-                    "ok": true,
-                    "status": "completed",
-                    "count": patterns.len(),
-                    "patterns": patterns,
-                }));
+                return Ok(hatch_patterns_catalog_response(&arguments["parameters"]));
             }
             if op == "validate" {
                 return Ok(preflight_request(&arguments["parameters"]["request"]));

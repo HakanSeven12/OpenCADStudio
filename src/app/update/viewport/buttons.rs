@@ -10,6 +10,13 @@ impl OpenCADStudio {
 
     fn press_viewport_pointer(&mut self) -> Task<Message> {
         let i = self.active_tab;
+        // While a plugin modal dialog owns this tab's interaction, clicks on
+        // the background canvas must not feed points into or cancel the command.
+        if self.active_modal == Some(ModalKind::PluginDialog)
+            && self.dialog_target_tab_index() == i
+        {
+            return Task::none();
+        }
         self.tabs[i].measurement.dismiss_result();
         self.block_dialogs.block_palette.pressed = None;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {

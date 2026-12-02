@@ -649,12 +649,28 @@ impl PluginDialogState {
             }
             DialogControl::Fields { id, controls, .. } => {
                 let mut field_map = HashMap::new();
-                for c in controls {
-                    if let Some((cid, cval)) = self.collect_control_value(c) {
-                        field_map.insert(cid, cval);
+                self.collect_controls_into(controls, &mut field_map);
+                Some((id.clone(), DialogValue::Fields(field_map)))
+            }
+        }
+    }
+
+    fn collect_controls_into(
+        &self,
+        ctrls: &[DialogControl],
+        map: &mut HashMap<String, DialogValue>,
+    ) {
+        for control in ctrls {
+            match control {
+                DialogControl::Row { controls, .. }
+                | DialogControl::Column { controls, .. } => {
+                    self.collect_controls_into(controls, map);
+                }
+                _ => {
+                    if let Some((id, val)) = self.collect_control_value(control) {
+                        map.insert(id, val);
                     }
                 }
-                Some((id.clone(), DialogValue::Fields(field_map)))
             }
         }
     }
@@ -663,28 +679,8 @@ impl PluginDialogState {
     pub fn collect_response(&self) -> DialogResponse {
         let mut map = HashMap::new();
 
-        fn collect_recursive(
-            state: &PluginDialogState,
-            ctrls: &[DialogControl],
-            map: &mut HashMap<String, DialogValue>,
-        ) {
-            for control in ctrls {
-                match control {
-                    DialogControl::Row { controls, .. }
-                    | DialogControl::Column { controls, .. } => {
-                        collect_recursive(state, controls, map);
-                    }
-                    _ => {
-                        if let Some((id, val)) = state.collect_control_value(control) {
-                            map.insert(id, val);
-                        }
-                    }
-                }
-            }
-        }
-
         for row in &self.def.rows {
-            collect_recursive(self, &row.controls, &mut map);
+            self.collect_controls_into(&row.controls, &mut map);
         }
 
         DialogResponse::Submitted(map)
@@ -2535,6 +2531,53 @@ mod tests {
             )),
             "{messages:?}"
         );
+    }
+
+    /// A `Fields` section containing nested `Row`/`Column` containers must collect
+    /// every descendant control's value into its `DialogValue::Fields` map.
+    #[test]
+    fn fields_with_nested_row_collects_all_child_values() {
+        let def = DialogDef::new("Nested").with_control(DialogControl::Fields {
+            id: "sec_dims".to_string(),
+            title: Some("Dimensions".to_string()),
+            collapsed: false,
+            controls: vec![
+                DialogControl::row(vec![
+                    DialogControl::Number {
+                        id: "eb_width".to_string(),
+                        label: "Width".to_string(),
+                        default: 250.0,
+                        min: None,
+                        max: None,
+                        step: None,
+                    },
+                    DialogControl::Number {
+                        id: "eb_height".to_string(),
+                        label: "Height".to_string(),
+                        default: 400.0,
+                        min: None,
+                        max: None,
+                        step: None,
+                    },
+                ]),
+                DialogControl::Slider {
+                    id: "sl_opacity".to_string(),
+                    label: "Opacity".to_string(),
+                    default: 75.0,
+                    min: 0.0,
+                    max: 100.0,
+                    step: Some(5.0),
+                },
+            ],
+        });
+        let state = PluginDialogState::new(def);
+        let map = state.collect_response_map();
+        let Some(DialogValue::Fields(sec)) = map.get("sec_dims") else {
+            panic!("expected DialogValue::Fields for sec_dims, got {map:?}");
+        };
+        assert_eq!(sec.get("eb_width"), Some(&DialogValue::Number(250.0)));
+        assert_eq!(sec.get("eb_height"), Some(&DialogValue::Number(400.0)));
+        assert_eq!(sec.get("sl_opacity"), Some(&DialogValue::Number(75.0)));
     }
 }
 

@@ -52,10 +52,12 @@ const MAX_PANEL_ACTION_TARGETS: usize = 16;
 /// fatal error so the child does not fall through to the host's GUI main.
 pub fn run(socket_name: &str, cdylib_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("[runner] starting for {cdylib_path:?} on {socket_name}");
-    // Let the plugin locate its own cdylib so it can copy it into generated
-    // workspaces (e.g., as a Python extension). This is set only in the child
-    // runner process, so it does not leak into the host environment.
-    std::env::set_var("OCS_PLUGIN_CDYLIB_PATH", cdylib_path.as_os_str());
+    // Let the plugin locate its own installed cdylib (and sibling binaries/assets
+    // like OCIDE or locales/). Preserve the original path set by `PluginProcess`
+    // when the runner was given a temp shadow copy.
+    if std::env::var_os("OCS_PLUGIN_CDYLIB_PATH").is_none() {
+        std::env::set_var("OCS_PLUGIN_CDYLIB_PATH", cdylib_path.as_os_str());
+    }
     let code = unsafe { run_self_hosted(socket_name, cdylib_path)? };
     std::process::exit(code);
 }

@@ -240,6 +240,16 @@ pub(super) const NAMES: &[&str] = &[
     "zoom_extents",
     "undo",
     "redo",
+    "layout_switch",
+    "plot_printer",
+    "plot_commit",
+    "context_menu_customize",
+    // Viewport pointer events: `x` and `y` in viewport pixels.
+    "pointer_move",
+    "pointer_press",
+    "pointer_release",
+    "pointer_right_press",
+    "pointer_right_release",
 ];
 
 /// Parse the `at` placement point for `embed_image`: `[x,y]` or `[x,y,z]`.
@@ -2029,11 +2039,21 @@ impl OpenCADStudio {
             "conversion_loss_save_anyway" => Message::SaveWarning(SaveWarningMsg::ConversionLossProceed),
             "conversion_loss_back" => Message::SaveWarning(SaveWarningMsg::ConversionLossBack),
             // Show a layout (or "Model"), as clicking its tab does.
-            "layout_switch" => Message::Layout(LayoutMsg::Switch(string(req, "value")?.into())),
+            // A name with no layout would become the current layout.
+            "layout_switch" => {
+                let name = super::sheets::canonical_layout_name(
+                    &self.tabs[self.active_tab].scene,
+                    string(req, "value")?,
+                )?;
+                Message::Layout(LayoutMsg::Switch(name))
+            }
             // Pick the Plot dialog's output device: a printer name, "pdf", "svg"
             // or "image".
             "plot_printer" => {
                 use crate::ui::window::plot::{PlotDlgMsg, OUT_IMAGE, OUT_PDF, OUT_SVG};
+                if !self.focus_dialog(crate::app::ModalKind::Plot) {
+                    return Err(failure("no_dialog", "The Plot dialog is not open"));
+                }
                 let device = match string(req, "value")? {
                     "pdf" => OUT_PDF.to_string(),
                     "svg" => OUT_SVG.to_string(),
@@ -2046,8 +2066,12 @@ impl OpenCADStudio {
             "context_menu_customize" => {
                 Message::ContextMenu(ContextMenuMsg::Pick(crate::ui::popup::context_menu::MenuAction::Customize))
             }
-            // The Plot dialog's Plot / Export button.
+            // The Plot dialog's Plot / Export button. With the dialog closed,
+            // a commit would still plot its last settings and save them.
             "plot_commit" => {
+                if !self.focus_dialog(crate::app::ModalKind::Plot) {
+                    return Err(failure("no_dialog", "The Plot dialog is not open"));
+                }
                 Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::Commit))
             }
             // The Plugin Manager's Install button for `owner/repo`.

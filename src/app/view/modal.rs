@@ -90,6 +90,7 @@ impl OpenCADStudio {
             Some(K::TableCellFormat) => crate::tr!("table-cells", "format-title"),
             Some(K::TableCellWarning) => crate::tr!("table-cells", "warning-title"),
             Some(K::AnnotationScalePrompt) => crate::tr!("anno-scale-prompt", "title"),
+            Some(K::SurfaceDetail) => crate::t!("Surface Detail").into_owned(),
             Some(K::SurfaceList) => crate::t!("Select a Surface").into_owned(),
             Some(K::CorridorPoints) => crate::t!("Create COGO Points").into_owned(),
             Some(K::CreateSurface) => crate::t!("Create Surface").into_owned(),
@@ -812,6 +813,10 @@ impl OpenCADStudio {
             super::super::ModalKind::PointGroup => {
                 let state = self.point_ui.point_tools.point_group.as_ref()?;
                 sized_flow(ex, 780, 560, |flow| crate::ui::window::point_group::view(state, flow))
+            }
+            super::super::ModalKind::SurfaceDetail => {
+                let state = self.surface_detail.as_ref()?;
+                sized_flow(ex, 460, 300, |flow| crate::ui::window::surface_detail::view(state, flow))
             }
             super::super::ModalKind::SurfaceList => {
                 let state = self.surface_list.as_ref()?;

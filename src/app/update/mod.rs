@@ -531,6 +531,7 @@ impl OpenCADStudio {
                 self.point_ui.point_tools.duplicate = None;
                 self.point_ui.point_tools.legacy_job = None;
             }
+            Some(SurfaceDetail) => self.surface_detail = None,
             Some(SurfaceList) => {
                 if self.surface_list.take().is_some() {
                     let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);

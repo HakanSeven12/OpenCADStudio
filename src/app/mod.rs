@@ -702,6 +702,9 @@ pub(super) struct OpenCADStudio {
     graph_file_reader: crate::app::node_graph::files::Reader,
     /// The surface list a Create Points > Surface command opened.
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
+    /// The large surfaces question, and its "do not ask again" for the session.
+    surface_detail: Option<crate::ui::window::surface_detail::SurfaceDetail>,
+    surface_detail_dont_ask: bool,
     /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
     pick_drag_mode: u8,
     /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
@@ -3477,6 +3480,8 @@ impl OpenCADStudio {
             quick_properties_pos: Point::new(40.0, 40.0),
             graph_file_reader: crate::app::node_graph::files::read_file,
             surface_list: None,
+            surface_detail: None,
+            surface_detail_dont_ask: false,
             pick_drag_mode: 2,
             display_options: Default::default(),
             outline_switch_hover: false,

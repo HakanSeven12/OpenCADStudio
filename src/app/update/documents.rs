@@ -409,6 +409,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 let loaded_name = name.clone();
                 let task = self.on_file_opened(name, path, doc, caches, ifccad_session);
+                self.ask_surface_detail();
                 // Its clouds were drawn while the drawing loaded, before the
                 // tab could take the end of their reads: draw them again.
                 self.redraw_read_clouds(self.active_tab);

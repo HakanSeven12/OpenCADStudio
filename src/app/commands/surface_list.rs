@@ -8,6 +8,45 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::surface_list::{SurfaceList, SurfaceListMsg};
 
 impl OpenCADStudio {
+    /// A drawing that opens with a large surface asks whether to draw its
+    /// large surfaces with less detail (measured: 902 500 grid nodes do not
+    /// ask, 950 625 do).
+    pub(in crate::app) fn ask_surface_detail(&mut self) {
+        if self.surface_detail_dont_ask || self.active_modal.is_some() || self.scripts.script_running {
+            return;
+        }
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let surfaces = crate::entities::civil::large_surfaces(doc);
+        if surfaces.is_empty() {
+            return;
+        }
+        self.surface_detail = Some(crate::ui::window::surface_detail::SurfaceDetail { surfaces, dont_ask: false });
+        self.active_modal = Some(crate::app::ModalKind::SurfaceDetail);
+    }
+
+    pub(in crate::app) fn on_surface_detail(&mut self, message: crate::ui::window::surface_detail::SurfaceDetailMsg) -> Task<Message> {
+        use crate::ui::window::surface_detail::SurfaceDetailMsg as M;
+        match message {
+            M::DontAsk(on) => {
+                if let Some(s) = self.surface_detail.as_mut() {
+                    s.dont_ask = on;
+                }
+            }
+            M::Reduce | M::Keep => {
+                let Some(state) = self.surface_detail.take() else { return Task::none() };
+                self.surface_detail_dont_ask = state.dont_ask;
+                self.close_active_modal();
+                if matches!(message, M::Reduce) {
+                    let i = self.active_tab;
+                    let changed = crate::entities::civil::reduce_large_surfaces(&self.tabs[i].scene.session.document);
+                    let changed: Vec<_> = changed.into_iter().map(|h| (h, crate::scene::ChangeKind::Modified)).collect();
+                    self.tabs[i].scene.bump_entities(&changed);
+                }
+            }
+        }
+        Task::none()
+    }
+
     /// After a command result: a command at its surface list prompt opens
     /// the window, with the surface it shows picked.
     pub(in crate::app) fn open_surface_list_if_asked(&mut self) {

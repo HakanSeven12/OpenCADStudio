@@ -2051,6 +2051,9 @@ impl OpenCADStudio {
             // or "image".
             "plot_printer" => {
                 use crate::ui::window::plot::{PlotDlgMsg, OUT_IMAGE, OUT_PDF, OUT_SVG};
+                if !self.focus_dialog(crate::app::ModalKind::Plot) {
+                    return Err(failure("no_dialog", "The Plot dialog is not open"));
+                }
                 let device = match string(req, "value")? {
                     "pdf" => OUT_PDF.to_string(),
                     "svg" => OUT_SVG.to_string(),
@@ -2063,8 +2066,12 @@ impl OpenCADStudio {
             "context_menu_customize" => {
                 Message::ContextMenu(ContextMenuMsg::Pick(crate::ui::popup::context_menu::MenuAction::Customize))
             }
-            // The Plot dialog's Plot / Export button.
+            // The Plot dialog's Plot / Export button. With the dialog closed,
+            // a commit would still plot its last settings and save them.
             "plot_commit" => {
+                if !self.focus_dialog(crate::app::ModalKind::Plot) {
+                    return Err(failure("no_dialog", "The Plot dialog is not open"));
+                }
                 Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::Commit))
             }
             // The Plugin Manager's Install button for `owner/repo`.

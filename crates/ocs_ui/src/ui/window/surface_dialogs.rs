@@ -607,7 +607,7 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
         // A long name is cut, as the reference's column cuts it.
         let name = match r.cloud.chars().count() {
             0 => String::new(),
-            n if n > 20 => format!("<{}…", r.cloud.chars().take(20).collect::<String>()),
+            n if n > 14 => format!("<{}…", r.cloud.chars().take(14).collect::<String>()),
             _ => format!("<{}>", r.cloud),
         };
         let line = row![

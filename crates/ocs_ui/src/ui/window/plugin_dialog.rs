@@ -2081,3 +2081,75 @@ mod tests {
         );
     }
 }
+
+impl PluginDialogState {
+    /// Applies a message that only edits the dialog's values. Answers the
+    /// event its plugin is sent (control, action, value), if any, or hands
+    /// the message back when it needs the application.
+    pub fn edit(
+        &mut self,
+        msg: PluginDialogMsg,
+    ) -> Result<Option<(String, &'static str, Option<DialogValue>)>, PluginDialogMsg> {
+        let event = match msg {
+            // Each edit reaches the plugin as a "change", as a panel's text
+            // field and a dialog's file field already report it, so it can
+            // follow the input (filter a list, check a name). A Number field
+            // reports its text as typed, partial or not.
+            PluginDialogMsg::TextChange(id, val) => {
+                self.text_values.insert(id.clone(), val.clone());
+                (id, "change", Some(DialogValue::Text(val)))
+            }
+            PluginDialogMsg::BoolToggle(id, val) => {
+                self.bool_values.insert(id.clone(), val);
+                (id, "toggle", Some(DialogValue::Bool(val)))
+            }
+            PluginDialogMsg::ChoiceSelect(id, index) => {
+                self.choice_values.insert(id.clone(), index);
+                let text = self.choice_option_text(&id, index);
+                (id, "change", Some(DialogValue::Choice { index, text }))
+            }
+            PluginDialogMsg::ColorChange(id, rgb) => {
+                self.color_values.insert(id.clone(), rgb);
+                (id, "change", Some(DialogValue::Color(rgb)))
+            }
+            PluginDialogMsg::TableCellChange(id, row, col, val) => {
+                if let Some(cell) = self
+                    .table_values
+                    .get_mut(&id)
+                    .and_then(|rows| rows.get_mut(row))
+                    .and_then(|r| r.get_mut(col))
+                {
+                    *cell = val;
+                }
+                return Ok(None);
+            }
+            PluginDialogMsg::TableAddRow(id) => {
+                let col_count = self.find_table_col_count(&id);
+                if let Some(rows) = self.table_values.get_mut(&id) {
+                    rows.push(vec![String::new(); col_count]);
+                }
+                (id, "add_row", None)
+            }
+            PluginDialogMsg::TableRemoveRow(id, row_idx) => {
+                if let Some(rows) = self.table_values.get_mut(&id) {
+                    if row_idx < rows.len() {
+                        rows.remove(row_idx);
+                    }
+                }
+                (id, "remove_row", Some(DialogValue::Number(row_idx as f64)))
+            }
+            PluginDialogMsg::SectionToggle(id) => {
+                if !self.collapsed_sections.remove(&id) {
+                    self.collapsed_sections.insert(id);
+                }
+                return Ok(None);
+            }
+            PluginDialogMsg::FileTextChange(id, val) => {
+                self.file_values.insert(id.clone(), val.clone());
+                (id, "change", Some(DialogValue::FilePath(val)))
+            }
+            other => return Err(other),
+        };
+        Ok(Some(event))
+    }
+}

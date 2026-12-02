@@ -5,103 +5,17 @@ use crate::ui::window::plugin_dialog::PluginDialogMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_plugin_dialog(&mut self, msg: PluginDialogMsg) -> Task<Message> {
+        let msg = match self.plugins.plugin_dialog_state.as_mut() {
+            Some(state) => match state.edit(msg) {
+                Ok(Some((id, action, value))) => {
+                    return self.dispatch_plugin_dialog_action(id, action.to_string(), value);
+                }
+                Ok(None) => return Task::none(),
+                Err(msg) => msg,
+            },
+            None => msg,
+        };
         match msg {
-            PluginDialogMsg::TextChange(id, val) => {
-                // Each edit reaches the plugin as a "change", as a panel's
-                // text field and a dialog's file field already report it,
-                // so it can follow the input (filter a list, check a name).
-                // A Number field reports its text as typed, partial or not.
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    state.text_values.insert(id.clone(), val.clone());
-                    return self.dispatch_plugin_dialog_action(
-                        id,
-                        "change".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::Text(val)),
-                    );
-                }
-                Task::none()
-            }
-            PluginDialogMsg::BoolToggle(id, val) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    state.bool_values.insert(id.clone(), val);
-                    return self.dispatch_plugin_dialog_action(
-                        id,
-                        "toggle".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::Bool(val)),
-                    );
-                }
-                Task::none()
-            }
-            PluginDialogMsg::ChoiceSelect(id, idx) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    state.choice_values.insert(id.clone(), idx);
-                    let opt_text = state.choice_option_text(&id, idx);
-                    let val = ocs_plugin_api::dialog::DialogValue::Choice {
-                        index: idx,
-                        text: opt_text,
-                    };
-                    return self.dispatch_plugin_dialog_action(id, "change".to_string(), Some(val));
-                }
-                Task::none()
-            }
-            PluginDialogMsg::ColorChange(id, rgb) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    state.color_values.insert(id.clone(), rgb);
-                    return self.dispatch_plugin_dialog_action(
-                        id,
-                        "change".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::Color(rgb)),
-                    );
-                }
-                Task::none()
-            }
-            PluginDialogMsg::TableCellChange(id, row, col, val) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    if let Some(rows) = state.table_values.get_mut(&id) {
-                        if let Some(row_data) = rows.get_mut(row) {
-                            if let Some(cell) = row_data.get_mut(col) {
-                                *cell = val;
-                            }
-                        }
-                    }
-                }
-                Task::none()
-            }
-            PluginDialogMsg::TableAddRow(id) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    let col_count = state.find_table_col_count(&id);
-                    if let Some(rows) = state.table_values.get_mut(&id) {
-                        rows.push(vec![String::new(); col_count]);
-                    }
-                    return self.dispatch_plugin_dialog_action(id, "add_row".to_string(), None);
-                }
-                Task::none()
-            }
-            PluginDialogMsg::TableRemoveRow(id, row_idx) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    if let Some(rows) = state.table_values.get_mut(&id) {
-                        if row_idx < rows.len() {
-                            rows.remove(row_idx);
-                        }
-                    }
-                    return self.dispatch_plugin_dialog_action(
-                        id,
-                        "remove_row".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::Number(row_idx as f64)),
-                    );
-                }
-                Task::none()
-            }
-            PluginDialogMsg::SectionToggle(id) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    if state.collapsed_sections.contains(&id) {
-                        state.collapsed_sections.remove(&id);
-                    } else {
-                        state.collapsed_sections.insert(id);
-                    }
-                }
-                Task::none()
-            }
             PluginDialogMsg::FilePick(id) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
                 let (target, start) = match &self.plugins.plugin_dialog_state {
@@ -173,17 +87,6 @@ impl OpenCADStudio {
                     ),
                     None => Task::none(),
                 }
-            }
-            PluginDialogMsg::FileTextChange(id, val) => {
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    state.file_values.insert(id.clone(), val.clone());
-                    return self.dispatch_plugin_dialog_action(
-                        id,
-                        "change".to_string(),
-                        Some(ocs_plugin_api::dialog::DialogValue::FilePath(val)),
-                    );
-                }
-                Task::none()
             }
             PluginDialogMsg::ButtonClick(id, action) => {
                 let tab_idx = self.dialog_target_tab_index();
@@ -343,6 +246,8 @@ impl OpenCADStudio {
             }
             PluginDialogMsg::Submit => self.on_plugin_dialog_submit(),
             PluginDialogMsg::Cancel => self.on_plugin_dialog_cancel(),
+            // `PluginDialogState::edit` applied the rest, or no dialog is open.
+            _ => Task::none(),
         }
     }
 }

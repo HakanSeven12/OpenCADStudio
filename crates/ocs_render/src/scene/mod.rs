@@ -1879,7 +1879,7 @@ pub fn prepare_open_geometry(
     let camera = scene.view_state.camera.borrow().clone();
     let perf = crate::perf::enabled();
     let t_wires = perf.then(iced::time::Instant::now);
-    let saved_model = crate::io::saved_active_layout(&scene.session.document)
+    let saved_model = crate::entities::drawing_vars::saved_active_layout(&scene.session.document)
         .map_or(scene.session.document.header.show_model_space, |name| {
             name.eq_ignore_ascii_case("Model")
         });

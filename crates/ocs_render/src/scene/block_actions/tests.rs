@@ -2271,8 +2271,8 @@ fn block_actions_array_linear_and_polar_dynamic_evaluation() {
     let members = authoring::members(&doc, def);
     assert_eq!(members.len(), 2); // original line + circle
 
-    // At distance 2.0 (>= 2.0), 1 clone is added -> 3 members total
-    evaluate(&mut doc, &baseline, def, p, DVec3::new(2.0, 0.0, 0.0)).unwrap();
+    // At distance 4.0, two whole cells fit: 1 clone -> 3 members total
+    evaluate(&mut doc, &baseline, def, p, DVec3::new(4.0, 0.0, 0.0)).unwrap();
     let members = authoring::members(&doc, def);
     assert_eq!(members.len(), 3);
     let lines: Vec<_> = members
@@ -2288,8 +2288,8 @@ fn block_actions_array_linear_and_polar_dynamic_evaluation() {
         .iter()
         .any(|(_, l)| (l.start - Vector3::new(3., 0., 0.)).length() < 1e-8));
 
-    // At distance 6.5, items count = floor(6.5/2.0)+1 = 4 -> 3 clones + 1 base = 4 lines + 1 circle = 5 members
-    evaluate(&mut doc, &baseline, def, p, DVec3::new(6.5, 0.0, 0.0)).unwrap();
+    // At distance 8.5, items count = floor(8.5/2.0) = 4 -> 3 clones + 1 base = 4 lines + 1 circle = 5 members
+    evaluate(&mut doc, &baseline, def, p, DVec3::new(8.5, 0.0, 0.0)).unwrap();
     let members = authoring::members(&doc, def);
     assert_eq!(members.len(), 5);
 
@@ -2311,9 +2311,9 @@ fn block_actions_array_linear_and_polar_dynamic_evaluation() {
     .unwrap();
     create_array(&mut doc, def, p_polar, &[targets[0]], DVec3::ZERO, 2.0, 1.0).unwrap();
     let baseline = doc.clone();
-    // Grip moved to (3.0, 4.0, 0) -> distance 5.0, axis (0.6, 0.8, 0)
-    // n = floor(5.0/2.0) + 1 = 3 items (1 base + 2 clones)
-    evaluate(&mut doc, &baseline, def, p_polar, DVec3::new(3.0, 4.0, 0.0)).unwrap();
+    // Grip moved to (4.5, 6.0, 0) -> distance 7.5, axis (0.6, 0.8, 0)
+    // n = floor(7.5/2.0) = 3 items (1 base + 2 clones)
+    evaluate(&mut doc, &baseline, def, p_polar, DVec3::new(4.5, 6.0, 0.0)).unwrap();
     let members = authoring::members(&doc, def);
     assert_eq!(members.len(), 4); // 3 lines + 1 circle
     let lines: Vec<_> = members
@@ -2347,11 +2347,11 @@ fn block_actions_array_xy_grid_evaluation() {
     create_array(&mut doc, def, p_xy, &[targets[0]], DVec3::ZERO, 3.0, 4.0).unwrap();
     let baseline = doc.clone();
 
-    // Move XY grip to (6.0, 8.0, 0.0)
-    // nx = floor(6/3)+1 = 3 (cols 0, 3, 6)
-    // ny = floor(8/4)+1 = 3 (rows 0, 4, 8)
+    // Move XY grip to (9.0, 12.0, 0.0)
+    // nx = floor(9/3) = 3 (cols 0, 3, 6)
+    // ny = floor(12/4) = 3 (rows 0, 4, 8)
     // total items: 3 * 3 = 9 (1 base + 8 clones)
-    evaluate(&mut doc, &baseline, def, p_xy, DVec3::new(6.0, 8.0, 0.0)).unwrap();
+    evaluate(&mut doc, &baseline, def, p_xy, DVec3::new(9.0, 12.0, 0.0)).unwrap();
     let members = authoring::members(&doc, def);
     assert_eq!(members.len(), 10); // 9 lines + 1 circle
 
@@ -2405,12 +2405,12 @@ fn block_actions_array_saved_references_independent_copy_and_roundtrip() {
         )))
         .unwrap();
 
-    // Evaluate A at distance 6.0 (3 clones + 1 base = 4 lines)
-    let doc = instance::evaluate(&doc, a, p, DVec3::new(6.0, 0.0, 0.0))
+    // Evaluate A at distance 8.0 (3 clones + 1 base = 4 lines)
+    let doc = instance::evaluate(&doc, a, p, DVec3::new(8.0, 0.0, 0.0))
         .unwrap()
         .unwrap();
-    // Evaluate B at distance 2.0 (1 clone + 1 base = 2 lines)
-    let mut doc = instance::evaluate(&doc, b, p, DVec3::new(2.0, 0.0, 0.0))
+    // Evaluate B at distance 4.0 (1 clone + 1 base = 2 lines)
+    let mut doc = instance::evaluate(&doc, b, p, DVec3::new(4.0, 0.0, 0.0))
         .unwrap()
         .unwrap();
 
@@ -3651,8 +3651,8 @@ fn array_and_scale_use_the_authored_order_after_reload() {
         )))
         .unwrap();
     for (head, next, expected) in [
-        (scale, array, [8., 18., 28.]),
-        (array, scale, [8., 28., 48.]),
+        (scale, array, [8., 18.]),
+        (array, scale, [8., 28.]),
     ] {
         let mut authored = doc.clone();
         let name = action_object(&authored, next).element.name.clone();
@@ -3998,7 +3998,7 @@ fn a_named_array_of_an_array_passes_every_copy_to_its_follow_up_once() {
     positions.sort_by(f64::total_cmp);
     assert_eq!(
         positions,
-        [8., 18., 28., 28., 38., 38., 48., 48., 48., 58., 58., 68., 68., 78., 88.]
+        [8., 18., 28., 28., 38., 38., 48., 58.]
     );
 }
 

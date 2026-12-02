@@ -398,7 +398,7 @@ fn block_frame_array_uses_updated_extent_and_polar_stretch_uses_updated_frame() 
         let frame = if kind == Kind::Array {
             ParameterFrame {
                 base: DVec3::new(-5., 0., 0.),
-                end: DVec3::new(10., 0., 0.),
+                end: DVec3::new(15., 0., 0.),
             }
         } else {
             ParameterFrame {

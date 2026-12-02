@@ -1709,3 +1709,19 @@ mod tests {
         assert!(gallery.contains("width: 63.0"), "{gallery}");
     }
 }
+
+impl BlockPalette {
+    /// Applies a message that only changes the palette's view. Hands back
+    /// the messages that need the drawing, the files or the settings.
+    pub fn edit(&mut self, msg: BlockPaletteMsg) -> Option<BlockPaletteMsg> {
+        match msg {
+            BlockPaletteMsg::Search(search) => self.search = search,
+            BlockPaletteMsg::ToggleOptions => self.options_collapsed ^= true,
+            BlockPaletteMsg::Press(item) => self.pressed = Some(item),
+            BlockPaletteMsg::Scrolled { offset, height } => self.scroll = (offset, height),
+            BlockPaletteMsg::GalleryScrolled(offset) => self.gallery_offset = offset,
+            other => return Some(other),
+        }
+        None
+    }
+}

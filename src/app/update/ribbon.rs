@@ -6,23 +6,14 @@ use crate::ui::ribbon::RibbonMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_ribbon(&mut self, msg: RibbonMsg) -> Task<Message> {
+        let Some(msg) = self.ribbon.edit(msg) else {
+            return Task::none();
+        };
         match msg {
             RibbonMsg::SelectTab(idx) => {
                 if self.ribbon.click_tab(idx, iced::time::Instant::now()) {
                     self.save_config();
                 }
-                Task::none()
-            }
-            RibbonMsg::Wheel(delta) => {
-                self.ribbon.on_wheel(delta, iced::time::Instant::now());
-                Task::none()
-            }
-            RibbonMsg::Refit => {
-                self.ribbon.refit();
-                Task::none()
-            }
-            RibbonMsg::Tick => {
-                self.ribbon.tick(iced::time::Instant::now());
                 Task::none()
             }
             RibbonMsg::FloatPanel {
@@ -52,21 +43,12 @@ impl OpenCADStudio {
                 self.layer_manager.layer_state.selected = Some(name);
                 self.update(Message::LayerState(LayerStateMsg::ManagerRestore))
             }
-            RibbonMsg::TextFind(value) => {
-                self.ribbon.text_find = value;
-                Task::none()
-            }
             RibbonMsg::TextFindSubmit => {
                 let search = self.ribbon.text_find.trim().to_string();
                 if search.is_empty() {
                     return Task::none();
                 }
                 self.find_text_from_ribbon(search)
-            }
-            RibbonMsg::TextHeight(value) => {
-                self.ribbon.text_height = value;
-                self.ribbon.text_height_editing = true;
-                Task::none()
             }
             RibbonMsg::TextHeightSubmit => {
                 self.ribbon.text_height_editing = false;
@@ -130,10 +112,6 @@ impl OpenCADStudio {
             RibbonMsg::LayerColorChanged { layer, color } => {
                 self.set_ribbon_layer_color(&layer, color, None)
             }
-            RibbonMsg::ColorPaletteToggle => {
-                self.ribbon.prop_color_palette_open ^= true;
-                Task::none()
-            }
             RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
@@ -161,11 +139,9 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
-            RibbonMsg::LayerFilterChanged(f) => {
-                self.ribbon.layer_filter = f;
-                Task::none()
-            }
             RibbonMsg::KeyTip(input) => self.on_keytip(input),
+            // `Ribbon::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 }

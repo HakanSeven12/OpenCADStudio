@@ -92,8 +92,10 @@ fn is_drawing(path: &Path) -> bool {
 
 impl OpenCADStudio {
     pub(super) fn on_block_palette(&mut self, m: BlockPaletteMsg) -> Task<Message> {
+        let Some(m) = self.block_dialogs.block_palette.edit(m) else {
+            return Task::none();
+        };
         match m {
-            BlockPaletteMsg::Search(s) => self.block_dialogs.block_palette.search = s,
             BlockPaletteMsg::Tab(tab) => {
                 self.show_block_palette_tab(tab);
                 self.persist_settings_if_changed();
@@ -169,9 +171,6 @@ impl OpenCADStudio {
                 }
             }
             BlockPaletteMsg::Option(o) => self.on_block_option(o),
-            BlockPaletteMsg::ToggleOptions => {
-                self.block_dialogs.block_palette.options_collapsed ^= true;
-            }
             // Browsers expose no folder picker.
             #[cfg(target_arch = "wasm32")]
             BlockPaletteMsg::LibraryBrowse | BlockPaletteMsg::LibraryBrowseDrawing => {}
@@ -225,7 +224,6 @@ impl OpenCADStudio {
                     self.persist_settings_if_changed();
                 }
             }
-            BlockPaletteMsg::Press(item) => self.block_dialogs.block_palette.pressed = Some(item),
             BlockPaletteMsg::Release(item) => {
                 if self.block_dialogs.block_palette.pressed.take().as_ref() == Some(&item) {
                     return match item {
@@ -239,13 +237,9 @@ impl OpenCADStudio {
                 }
             }
             BlockPaletteMsg::Menu(item, action) => return self.on_block_menu(item, action),
-            BlockPaletteMsg::Scrolled { offset, height } => {
-                self.block_dialogs.block_palette.scroll = (offset, height);
-            }
-            BlockPaletteMsg::GalleryScrolled(offset) => {
-                self.block_dialogs.block_palette.gallery_offset = offset;
-            }
             BlockPaletteMsg::Thumbnails(read) => self.apply_palette_thumbnails(read),
+            // `BlockPalette::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }

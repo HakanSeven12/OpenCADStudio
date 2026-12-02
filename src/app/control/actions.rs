@@ -240,6 +240,16 @@ pub(super) const NAMES: &[&str] = &[
     "zoom_extents",
     "undo",
     "redo",
+    "layout_switch",
+    "plot_printer",
+    "plot_commit",
+    "context_menu_customize",
+    // Viewport pointer events: `x` and `y` in viewport pixels.
+    "pointer_move",
+    "pointer_press",
+    "pointer_release",
+    "pointer_right_press",
+    "pointer_right_release",
 ];
 
 /// Parse the `at` placement point for `embed_image`: `[x,y]` or `[x,y,z]`.

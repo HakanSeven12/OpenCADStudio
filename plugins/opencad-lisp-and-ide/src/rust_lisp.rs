@@ -3232,6 +3232,26 @@ impl CadBridge for OpenCadRustBridge {
             .map(|_| ())
     }
 
+    fn layout_names(&self) -> Vec<String> {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        with_host(|h| {
+            let mut layouts: Vec<(i16, String)> = h
+                .document()
+                .objects
+                .values()
+                .filter_map(|object| match object {
+                    ObjectType::Layout(l) if !l.name.eq_ignore_ascii_case("Model") => {
+                        Some((l.tab_order, l.name.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            layouts.sort();
+            layouts.into_iter().map(|(_, name)| name).collect()
+        })
+        .unwrap_or_default()
+    }
+
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
         let is_new = self.registered_apps.insert(name.to_ascii_uppercase());
         let _ = with_host(|h| {
@@ -7232,6 +7252,40 @@ mod tests {
         assert_eq!(
             res,
             r#"("0" 1 "WALLS" 35 2.5 "1" 42 3.14 "hello" (10.0 20.0 30.0) nil)"#
+        );
+    }
+
+    #[test]
+    fn layouts_are_listed_in_tab_order() {
+        use ocs_plugin_api::host::document::objects::{Layout, ObjectType};
+        let mut host = crate::context::DebugHost::new(None);
+        let document = host.document_mut();
+        document.objects.retain(|_, object| !matches!(object, ObjectType::Layout(_)));
+        for (handle, name, tab_order) in [(0x9001, "Second", 2), (0x9002, "Model", 0), (0x9003, "First", 1)] {
+            let mut layout = Layout::new(name);
+            layout.handle = Handle::new(handle);
+            layout.tab_order = tab_order;
+            document.objects.insert(layout.handle, ObjectType::Layout(layout));
+        }
+        let code = r#"
+            (vl-load-com)
+            (setq all (vla-get-layouts (vla-get-activedocument (vlax-get-acad-object))) n nil)
+            (vlax-for x all (setq n (cons (vla-get-name x) n)))
+            (list (layoutlist) (reverse n) (vla-get-count all) (vla-get-name (vla-item all "second")))
+        "#;
+        clean_tab_state(9257);
+        let (resp, rx) = std::sync::mpsc::channel();
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::WithTab {
+            tab_id: 9257,
+            task: Box::new(LispTask::Eval { code: code.to_string(), resp, worker_tx }),
+        });
+        while let Ok(WorkerMsg::HostCall(mut task)) = worker_rx.recv() {
+            task(&mut host);
+        }
+        assert_eq!(
+            rx.recv().unwrap().unwrap().as_deref(),
+            Some(r#"(("First" "Second") ("Model" "First" "Second") 3 "Second")"#)
         );
     }
 

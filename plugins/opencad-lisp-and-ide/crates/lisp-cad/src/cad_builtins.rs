@@ -1139,6 +1139,15 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     });
 
     let b = bridge.clone();
+    env.def_subr("LAYOUTLIST", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        let names = b.lock().unwrap().layout_names();
+        Ok(Value::from_slice(&names.into_iter().map(Value::Str).collect::<Vec<_>>()))
+    });
+
+    let b = bridge.clone();
     env.def_subr("VLAX-MAP-COLLECTION", move |args, env_rc| {
         if args.len() != 2 {
             return Err(LispError::WrongArgCount { expected: "2 (collection function)", actual: args.len() });

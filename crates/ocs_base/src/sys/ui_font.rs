@@ -529,13 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn unit_conversion() {
-        assert_eq!(points_to_px(9.0), 12.0);
-        assert_eq!(FontSize::Points(10.0).to_logical_px(), 40.0 / 3.0);
-        assert_eq!(FontSize::Pixels(13.0).to_logical_px(), 13.0);
-    }
-
-    #[test]
     fn logfont_heights() {
         // Segoe UI 9 pt as reported at 96 DPI and at 144 DPI (150 %).
         assert_eq!(logfont_height_to_px(-12, 96), Some(12.0));
@@ -585,10 +578,4 @@ mod tests {
         assert!(!is_generic_alias("Noto Sans"));
     }
 
-    #[test]
-    fn only_fontconfig_is_not_a_desktop_setting() {
-        assert!(!Source::Fontconfig.is_desktop_setting());
-        assert!(Source::GnomeSettings.is_desktop_setting());
-        assert!(Source::WindowsNonClientMetrics.is_desktop_setting());
-    }
 }

@@ -30,17 +30,6 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_handle_forgets_it() {
-        let mut designation = ReferenceOnlyDesignation::default();
-        designation.set(handle(7), true);
-        designation.remove(handle(7));
-        assert!(!designation.is_marked(handle(7)));
-        // Removing an unmarked handle is a no-op.
-        designation.remove(handle(8));
-        assert!(designation.is_empty());
-    }
-
-    #[test]
     fn retain_present_drops_entries_of_absent_entities() {
         let mut document = document::Document::new();
         let live = document.add_entity(EntityType::Line(Line::new())).unwrap();

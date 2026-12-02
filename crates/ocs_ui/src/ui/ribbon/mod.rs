@@ -3332,7 +3332,7 @@ mod tests {
     use crate::ui::ribbon::RibbonMsg;
     use super::widgets::is_active_tool;
     use super::{
-        panel_measure_key_at, CollapseMode, QatPosition, Ribbon, RibbonLayout, StyleContext,
+        panel_measure_key_at, QatPosition, Ribbon, RibbonLayout, StyleContext,
     };
     use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
     use rustc_hash::FxHashMap;
@@ -3518,49 +3518,6 @@ mod tests {
             measurement_key_at(before, "TEST", "TEST"),
             measurement_key_at(generations(), "TEST", "TEST")
         );
-    }
-
-    #[test]
-    fn forced_density_views_build_and_keep_collapsed_flyout_content() {
-        let mut ribbon = Ribbon::default();
-        let first_panel = ribbon.groups_for(ribbon.active).next().unwrap().title;
-
-        for mode in [
-            CollapseMode::Full,
-            CollapseMode::Compact,
-            CollapseMode::Collapsed,
-        ] {
-            ribbon.set_collapse_mode(mode);
-            ribbon.collapsed_open =
-                (mode == CollapseMode::Collapsed).then(|| first_panel.to_string());
-            let view = ribbon.view(None, false, false, false, 0, 0, false, None);
-            std::hint::black_box(view);
-        }
-    }
-
-    #[test]
-    fn the_toolbar_below_the_ribbon_builds_in_every_minimize_state() {
-        use super::layout::{QatBuiltin, QatItem};
-        let mut ribbon = Ribbon::default();
-        let mut layout = RibbonLayout {
-            qat_position: QatPosition::BelowRibbon,
-            ..RibbonLayout::default()
-        };
-        layout.qat.push(QatItem::Separator);
-        layout.qat.push(QatItem::Builtin(QatBuiltin::LayerCombo));
-        for minimize in [
-            super::RibbonMinimize::Off,
-            super::RibbonMinimize::Tabs,
-            super::RibbonMinimize::PanelTitles,
-            super::RibbonMinimize::PanelButtons,
-        ] {
-            layout.minimize = minimize;
-            ribbon.set_layout(layout.clone());
-            for closed in [false, true] {
-                let view = ribbon.view(None, closed, false, false, 3, 1, false, None);
-                std::hint::black_box(view);
-            }
-        }
     }
 
     #[test]

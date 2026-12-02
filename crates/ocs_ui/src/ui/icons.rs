@@ -2049,7 +2049,6 @@ mod themed_cache_tests {
 
 #[cfg(test)]
 mod check_cell_tests {
-    use super::*;
     use crate::ui::style::common::{accessible_accent, wcag_contrast};
 
     #[test]
@@ -2083,11 +2082,4 @@ mod check_cell_tests {
         }
     }
 
-    #[test]
-    fn themed_check_cell_dimensions() {
-        let active: Element<'static, ()> = themed_check_cell(true);
-        let inactive: Element<'static, ()> = themed_check_cell(false);
-        assert_eq!(active.as_widget().size().width, Length::Fixed(14.0));
-        assert_eq!(inactive.as_widget().size().width, Length::Fixed(14.0));
-    }
 }

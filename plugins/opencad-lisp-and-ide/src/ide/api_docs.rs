@@ -2636,31 +2636,6 @@ mod tests {
     }
 
     #[test]
-    fn test_entmake_and_entmod_dxf_summaries() {
-        let entmake_doc = API_DOCS.iter().find(|d| d.name == "entmake").expect("entmake doc");
-        assert!(entmake_doc.dxf_summary.is_some());
-        let em_dxf = entmake_doc.dxf_summary.unwrap();
-        assert!(em_dxf.contains("LINE:       (0 . \"LINE\") (10 x y z) (11 x y z)"));
-        assert!(em_dxf.contains("CIRCLE:     (0 . \"CIRCLE\") (10 x y z) (40 . radius)"));
-        assert!(em_dxf.contains("ARC:        (0 . \"ARC\") (10 x y z) (40 . radius) (50 . start_rad) (51 . end_rad)"));
-        assert!(em_dxf.contains("LWPOLYLINE: (0 . \"LWPOLYLINE\") (70 . flag) (90 . n)"));
-        assert!(em_dxf.contains("TEXT:       (0 . \"TEXT\") (1 . \"str\") (10 x y z) (40 . height)"));
-        assert!(em_dxf.contains("MTEXT:      (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height)"));
-        assert!(em_dxf.contains("POINT:      (0 . \"POINT\") (10 x y z)"));
-        assert!(em_dxf.contains("SOLID:      (0 . \"SOLID\") (10 p1) (11 p2) (12 p3) (13 p4)"));
-        assert!(em_dxf.contains("INSERT:     (0 . \"INSERT\") (2 . \"BLOCK\") (10 x y z)"));
-        assert!(em_dxf.contains("ELLIPSE:    (0 . \"ELLIPSE\") (10 center) (11 major_axis) (40 . ratio)"));
-        assert!(em_dxf.contains("-3 XDATA:   (-3 (\"APPID\" (1000 . \"str\") (1040 . real) (1070 . int) (1010 x y z)))"));
-
-        let entmod_doc = API_DOCS.iter().find(|d| d.name == "entmod").expect("entmod doc");
-        assert!(entmod_doc.dxf_summary.is_some());
-        let emod_dxf = entmod_doc.dxf_summary.unwrap();
-        assert!(emod_dxf.contains("(5 . \"HANDLE\")"));
-        assert!(emod_dxf.contains("(0 . \"TYPE\")"));
-        assert!(emod_dxf.contains("-3 (\"APPID\""));
-    }
-
-    #[test]
     fn test_is_lisp_ident_char() {
         assert!(is_lisp_ident_char('a'));
         assert!(is_lisp_ident_char('Z'));

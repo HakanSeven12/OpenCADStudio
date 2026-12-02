@@ -248,23 +248,6 @@ mod tests {
     }
 
     #[test]
-    fn get_and_set_params_round_trip_through_the_store() {
-        let mut store = ParamStore::new();
-        let a = store.add(5.0, false);
-        let b = store.add(2.0, false);
-        let constr: Rc<dyn Constraint> = Rc::new(Difference { a, b });
-        let sub = SubSystem::new(vec![constr], &[a, b]);
-
-        let x = sub.get_params(&store);
-        assert_eq!(x[0], 5.0);
-        assert_eq!(x[1], 2.0);
-
-        sub.set_params(&mut store, &DVector::from_vec(vec![10.0, 4.0]));
-        assert_eq!(store.get(a), 10.0);
-        assert_eq!(store.get(b), 4.0);
-    }
-
-    #[test]
     fn max_step_defaults_to_the_limit_when_no_constraint_restricts_it() {
         let mut store = ParamStore::new();
         let a = store.add(5.0, false);

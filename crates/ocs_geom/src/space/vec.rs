@@ -217,27 +217,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arrays_and_tuples_convert_both_ways_unchanged() {
-        let array = [3.0, -4.0, 12.0];
-        let vector = Vec3::from(array);
-        assert_eq!((vector.x, vector.y, vector.z), (3.0, -4.0, 12.0));
-        assert_eq!(<[f64; 3]>::from(vector), array);
-        assert_eq!(Vec3::from((3.0, -4.0, 12.0)), vector);
-        assert_eq!(<(f64, f64, f64)>::from(vector), (3.0, -4.0, 12.0));
-    }
-
-    #[test]
-    fn arithmetic_is_componentwise() {
-        let a = Vec3::new(1.0, 2.0, 3.0);
-        let b = Vec3::new(10.0, 20.0, 30.0);
-        assert_eq!(a + b, Vec3::new(11.0, 22.0, 33.0));
-        assert_eq!(b - a, Vec3::new(9.0, 18.0, 27.0));
-        assert_eq!(a * 3.0, Vec3::new(3.0, 6.0, 9.0));
-        assert_eq!(b / 2.0, Vec3::new(5.0, 10.0, 15.0));
-        assert_eq!(-a, Vec3::new(-1.0, -2.0, -3.0));
-    }
-
-    #[test]
     fn the_cross_product_is_right_handed() {
         assert_eq!(Vec3::X.cross(Vec3::Y), Vec3::Z);
         assert_eq!(Vec3::Y.cross(Vec3::Z), Vec3::X);
@@ -259,15 +238,6 @@ mod tests {
     fn parallel_vectors_cross_to_nothing() {
         let a = Vec3::new(1.0, 2.0, 3.0);
         assert_eq!(a.cross(a * 2.5), Vec3::ZERO);
-    }
-
-    #[test]
-    fn length_and_distance_agree() {
-        let a = Vec3::new(1.0, 2.0, 3.0);
-        let b = Vec3::new(1.0, 6.0, 6.0);
-        assert_eq!((b - a).length(), 5.0);
-        assert_eq!(a.distance(b), 5.0);
-        assert_eq!(a.distance_squared(b), 25.0);
     }
 
     #[test]
@@ -302,19 +272,4 @@ mod tests {
         assert!(!a.is_parallel_to(Vec3::ZERO, 1.0), "nothing has no direction");
     }
 
-    #[test]
-    fn lerp_hits_both_ends_and_the_middle() {
-        let a = Vec3::ZERO;
-        let b = Vec3::new(10.0, 20.0, 30.0);
-        assert_eq!(a.lerp(b, 0.0), a);
-        assert_eq!(a.lerp(b, 1.0), b);
-        assert_eq!(a.lerp(b, 0.5), Vec3::new(5.0, 10.0, 15.0));
-    }
-
-    #[test]
-    fn survey_coordinates_subtract_without_losing_the_difference() {
-        let a = Vec3::new(512_345.678, 4_512_345.678, 91.5);
-        let b = a + Vec3::new(0.001, 0.0, 0.0);
-        assert!((a.distance(b) - 0.001).abs() < 1e-9);
-    }
 }

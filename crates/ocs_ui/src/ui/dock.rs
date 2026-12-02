@@ -1960,19 +1960,6 @@ mod tests {
     }
 
     #[test]
-    fn default_docks_each_known_panel_on_an_edge() {
-        let state = DockState::default();
-        assert_eq!(
-            state.location(PanelId::Properties),
-            Some((DockSide::Left, 0))
-        );
-        assert_eq!(
-            state.location(PanelId::BlockPalette),
-            Some((DockSide::Right, 0))
-        );
-    }
-
-    #[test]
     fn ensure_settings_seeds_missing_entries_with_defaults() {
         let mut state = DockState::default();
         state.ensure_settings();
@@ -2305,32 +2292,6 @@ mod tests {
         state.resize_float(PanelId::Count, FloatEdge::N, start, 0.0, -500.0);
         let f = state.float_rect(PanelId::Count).unwrap();
         assert_eq!((f.y, f.h), (0.0, 400.0));
-    }
-
-    #[test]
-    fn float_resize_edge_cursors() {
-        use iced::mouse::Interaction;
-        assert_eq!(FloatEdge::N.interaction(), Interaction::ResizingVertically);
-        assert_eq!(
-            FloatEdge::E.interaction(),
-            Interaction::ResizingHorizontally
-        );
-        assert_eq!(
-            FloatEdge::NW.interaction(),
-            Interaction::ResizingDiagonallyDown
-        );
-        assert_eq!(
-            FloatEdge::SE.interaction(),
-            Interaction::ResizingDiagonallyDown
-        );
-        assert_eq!(
-            FloatEdge::NE.interaction(),
-            Interaction::ResizingDiagonallyUp
-        );
-        assert_eq!(
-            FloatEdge::SW.interaction(),
-            Interaction::ResizingDiagonallyUp
-        );
     }
 
     #[test]

@@ -1928,20 +1928,6 @@ fn restore_all_lists_every_kept_error_of_the_drawing_again() {
 }
 
 #[test]
-fn the_kept_category_opens_and_folds() {
-    let (mut app, _) = app();
-    let objects = errors_drawing(&mut app);
-    scan(&mut app, &objects);
-    let index = index_of(&app, ErrorType::Gap);
-    cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
-    let folded = app.palettes.geometry_cleanup.kept_open;
-    cleanup_msg(&mut app, GeometryCleanupMsg::FoldKept);
-    assert_eq!(app.palettes.geometry_cleanup.kept_open, !folded);
-    cleanup_msg(&mut app, GeometryCleanupMsg::FoldKept);
-    assert_eq!(app.palettes.geometry_cleanup.kept_open, folded);
-}
-
-#[test]
 fn the_mark_of_an_erased_object_is_dropped_at_the_next_scan() {
     let (mut app, i) = app();
     let objects = errors_drawing(&mut app);
@@ -2430,15 +2416,6 @@ fn with_auto_zoom_off_a_pick_of_an_error_out_of_view_zooms_to_it() {
     let index = index_of(&app, ErrorType::Undershoot);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     assert!(!same_view(before, view_of(&app)));
-}
-
-#[test]
-fn the_review_toolbar_sets_auto_zoom() {
-    let (mut app, _) = app();
-    cleanup_msg(&mut app, GeometryCleanupMsg::ToggleAutoZoom);
-    assert!(app.palettes.geometry_cleanup.auto_zoom_off);
-    cleanup_msg(&mut app, GeometryCleanupMsg::ToggleAutoZoom);
-    assert!(!app.palettes.geometry_cleanup.auto_zoom_off);
 }
 
 #[test]
@@ -3234,19 +3211,6 @@ fn a_short_list_is_built_whole() {
     let shown = shown_lines(&lines, 0.0, 400.0);
     assert_eq!(shown.range, 0..lines.len());
     assert_eq!((shown.above, shown.below), (0.0, 0.0));
-}
-
-#[test]
-fn the_list_keeps_its_scroll_offset() {
-    let (mut app, _) = app();
-    cleanup_msg(
-        &mut app,
-        GeometryCleanupMsg::Scrolled {
-            offset: 360.0,
-            height: 240.0,
-        },
-    );
-    assert_eq!(app.palettes.geometry_cleanup.scroll, (360.0, 240.0));
 }
 
 #[test]

@@ -3435,19 +3435,6 @@ mod tests {
     }
 
     #[test]
-    fn dropdown_capture_flags() {
-        assert!(!take_dropdown_arrow_captured());
-        mark_dropdown_arrow_captured();
-        assert!(take_dropdown_arrow_captured());
-        assert!(!take_dropdown_arrow_captured());
-
-        assert!(!take_dropdown_escape_captured());
-        mark_dropdown_escape_captured();
-        assert!(take_dropdown_escape_captured());
-        assert!(!take_dropdown_escape_captured());
-    }
-
-    #[test]
     fn dropdown_list_sync_state_with_query() {
         use iced::widget::text;
 

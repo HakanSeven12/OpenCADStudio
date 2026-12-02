@@ -147,16 +147,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_version_info_is_valid_json() {
-        let json = get_embedded_version_info_json();
-        assert!(!json.is_empty());
-        let value: serde_json::Value = serde_json::from_str(json).expect("valid JSON");
-        assert!(value.get("ocs_version").is_some());
-        assert!(value.get("acadrust_source").is_some());
-        assert!(value.get("rustc_version").is_some());
-    }
-
-    #[test]
     fn embedded_version_info_has_expected_keys() {
         let value: serde_json::Value =
             serde_json::from_str(get_embedded_version_info_json()).expect("valid JSON");

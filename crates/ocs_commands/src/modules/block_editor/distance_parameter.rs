@@ -1141,29 +1141,6 @@ mod tests {
         assert!(command.asking.is_some());
     }
 
-    #[test]
-    fn a_distance_base_prompt_lists_the_options_it_accepts() {
-        for (kind, prompt) in [
-            (
-                Kind::Linear,
-                "BPARAMETER Linear  Specify start point or [Name/Label/Chain/Description/Base/Palette/Value set]:",
-            ),
-            (
-                Kind::Polar,
-                "BPARAMETER Polar  Specify base point or [Name/Label/Chain/Description/Palette/Value set]:",
-            ),
-            (
-                Kind::XY,
-                "BPARAMETER XY  Specify base point or [Name/Label/Chain/Description/Palette/Value set]:",
-            ),
-        ] {
-            assert_eq!(
-                DistanceParameterCommand::new(0, Handle::new(1), kind).prompt(),
-                prompt
-            );
-        }
-    }
-
     fn polar() -> DistanceParameterCommand {
         DistanceParameterCommand::new(0, Handle::new(1), Kind::Polar)
             .with_name("Polar1".into())

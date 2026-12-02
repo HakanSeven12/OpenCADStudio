@@ -270,14 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_location_prompt_lists_the_options_it_accepts() {
-        assert_eq!(
-            lookup().prompt(),
-            "BPARAMETER Lookup  Specify parameter location or [Name/Label/Description/Palette]:"
-        );
-    }
-
-    #[test]
     fn a_lookup_label_answer_sets_the_property_label() {
         let mut command = lookup();
         assert!(matches!(

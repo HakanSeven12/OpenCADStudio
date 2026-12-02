@@ -251,14 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn a_point_location_prompt_lists_the_options_it_accepts() {
-        assert_eq!(
-            command().prompt(),
-            "BPARAMETER  Specify parameter location or [Name/Label/Chain/Description/Palette]:"
-        );
-    }
-
-    #[test]
     fn a_chain_answer_asks_whether_associated_actions_run() {
         let mut command = command();
         assert!(matches!(

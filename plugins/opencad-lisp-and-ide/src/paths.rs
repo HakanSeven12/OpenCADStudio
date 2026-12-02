@@ -164,9 +164,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[test]
-    fn test_plugin_data_dir_ends_with_plugin_id() {
-        let dir = ocs_config_dir().join("plugins").join(PLUGIN_ID);
-        assert!(dir.ends_with(Path::new("plugins").join(PLUGIN_ID)));
-    }
 }

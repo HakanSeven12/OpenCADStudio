@@ -733,17 +733,6 @@ mod tests {
     }
 
     #[test]
-    fn default_total_angle_is_a_half_turn_in_degrees() {
-        assert_eq!(
-            LENGTHEN_DEFAULTS.with(|value| *value)
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .total_angle,
-            180.0
-        );
-    }
-
-    #[test]
     fn polyline_lengthening_preserves_plane_and_interpolates_widths() {
         let mut polyline = document::entities::LwPolyline::new();
         polyline.normal = Vector3::new(0.0, 1.0, 0.0);

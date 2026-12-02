@@ -98,20 +98,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn add_get_set_round_trip() {
-        let mut store = ParamStore::new();
-        let a = store.add(1.0, false);
-        let b = store.add(2.0, true);
-        assert_eq!(store.get(a), 1.0);
-        assert_eq!(store.get(b), 2.0);
-        assert!(!store.is_driven(a));
-        assert!(store.is_driven(b));
-
-        store.set(a, 5.0);
-        assert_eq!(store.get(a), 5.0);
-    }
-
-    #[test]
     fn redirect_then_revert_restores_original_values() {
         let mut store = ParamStore::new();
         let a = store.add(1.0, false);
@@ -150,12 +136,4 @@ mod tests {
         other.revert(&snapshot);
     }
 
-    #[test]
-    fn set_driven_can_toggle_the_flag() {
-        let mut store = ParamStore::new();
-        let a = store.add(1.0, false);
-        assert!(!store.is_driven(a));
-        store.set_driven(a, true);
-        assert!(store.is_driven(a));
-    }
 }

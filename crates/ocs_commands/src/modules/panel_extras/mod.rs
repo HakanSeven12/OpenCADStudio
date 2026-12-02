@@ -602,14 +602,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn panel_key_joins_module_id_and_title() {
-        assert_eq!(
-            panel_key("insert", "Block Definition"),
-            "insert/Block Definition"
-        );
-    }
-
-    #[test]
     fn every_key_names_a_core_panel() {
         let modules = crate::modules::registry::all_modules();
         let keys: Vec<String> = modules

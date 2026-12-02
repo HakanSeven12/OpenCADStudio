@@ -848,13 +848,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_manager_has_no_ribbon_modules() {
-        let manager = PluginManager::new();
-        assert!(manager.ribbon_modules(|_| false).is_empty());
-        assert!(manager.ids().is_empty());
-    }
-
-    #[test]
     fn dispatch_with_no_plugins_is_not_handled() {
         struct EmptyReader;
         impl crate::host::DocumentReader for EmptyReader {

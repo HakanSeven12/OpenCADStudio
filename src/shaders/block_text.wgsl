@@ -73,7 +73,7 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
     let aa = max(fwidth(sd_center), 1e-4);
     var alpha = smoothstep(0.5 - aa, 0.5 + aa, sd_center);
 
-    if footprint > 1.0 {
+    if footprint > 1.0 && in.pen <= 0.0 {
         // Average coverage over the pixel footprint so thin strokes survive minification.
         let samples = select(4, 2, footprint <= 4.0);
         var sum = 0.0;
@@ -89,15 +89,18 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
         alpha = sum / f32(samples * samples);
     }
     if in.pen > 0.0 {
-        // Stroke fonts have no width of their own: once the baked pen band
-        // is wider than a pixel, draw the centreline one pixel wide (the
-        // field holds pen - distance, SPREAD_UNITS per half range).
+        // Stroke fonts have no width of their own: the centreline draws one
+        // pixel wide at full strength at every zoom (the field holds
+        // pen - distance, SPREAD_UNITS per half range). Averaging the thin
+        // pen band instead left small text faint and soft (#4018).
         let units_per_px = max(footprint, 1e-4) / PX_PER_UNIT;
-        if in.pen > 0.5 * units_per_px {
-            let from_centre = in.pen - (sd_center - 0.5) * 2.0 * SPREAD_UNITS;
-            let half_width = max(0.5 * units_per_px, CENTRELINE_FLOOR_UNITS);
-            alpha = clamp((half_width - abs(from_centre)) / units_per_px + 0.5, 0.0, 1.0);
-        }
+        // Beyond the field's reach every texel reads as that far, so a pixel
+        // wider than the reach is measured against the reach: the saturated
+        // field around a glyph then stays empty.
+        let px = min(units_per_px, in.pen + SPREAD_UNITS);
+        let from_centre = in.pen - (sd_center - 0.5) * 2.0 * SPREAD_UNITS;
+        let half_width = max(0.5 * px, CENTRELINE_FLOOR_UNITS);
+        alpha = clamp((half_width - abs(from_centre)) / px + 0.5, 0.0, 1.0);
     }
     if alpha <= 0.0 {
         discard;

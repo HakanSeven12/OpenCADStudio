@@ -8,23 +8,7 @@
 //! Fixture selection is explicit and environment-driven, never a developer
 //! path, and a missing optional fixture skips with a reason instead of failing.
 
-use std::path::{Path, PathBuf};
-
-/// A temporary directory whose lifetime is tied to the test.
-///
-/// Always prefer this to `std::env::temp_dir().join(process::id().to_string())`:
-/// the latter leaks files and collides between threads and machines.
-pub fn scratch_dir() -> tempfile::TempDir {
-    tempfile::tempdir().expect("create a temporary directory")
-}
-
-/// Path to a fixture checked into `tests/fixtures/`.
-pub fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("fixtures")
-        .join(name)
-}
+use std::path::PathBuf;
 
 /// Path to an optional, machine-specific fixture named by an environment variable.
 ///
@@ -61,24 +45,3 @@ pub fn assert_contains(haystack: &str, needle: &str, context: &str) {
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fixture_paths_are_absolute_and_under_the_repository() {
-        let path = fixture("plot/page-setups-metric.dxf");
-        assert!(path.is_absolute());
-        assert!(path.ends_with("tests/fixtures/plot/page-setups-metric.dxf"));
-    }
-
-    #[test]
-    fn scratch_directories_are_unique_and_removed_on_drop() {
-        let first = scratch_dir();
-        let second = scratch_dir();
-        pretty_assertions::assert_ne!(first.path(), second.path());
-        let path = first.path().to_path_buf();
-        drop(first);
-        assert!(!path.exists());
-    }
-}

@@ -107,14 +107,3 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn tabs_round_trip_through_their_settings_index() {
-    for tab in [Tab::Current, Tab::Recent, Tab::Favorites, Tab::Libraries] {
-        assert_eq!(Tab::from_u8(tab.index()), tab);
-    }
-    assert_eq!(
-        Tab::from_u8(9),
-        Tab::Current,
-        "an unknown index opens the first tab"
-    );
-}

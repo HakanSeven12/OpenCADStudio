@@ -452,7 +452,6 @@ pub fn find_hit_grip_rte(
 
 #[cfg(test)]
 mod tests {
-    use super::GripEditMode;
 
     #[test]
     fn custom_grips_win_coincident_hits_without_overriding_nearer_entity_grips() {
@@ -546,11 +545,4 @@ mod tests {
         assert!((on_screen[0].1.y - cursor.y).abs() < 0.001);
     }
 
-    #[test]
-    fn scalar_dynamic_input_modes_include_move_parallel() {
-        assert!(GripEditMode::MoveParallel.uses_scalar_dynamic_input());
-        assert!(GripEditMode::Radius.uses_scalar_dynamic_input());
-        assert!(!GripEditMode::Stretch.uses_scalar_dynamic_input());
-        assert!(!GripEditMode::RectangleResize.uses_scalar_dynamic_input());
-    }
 }

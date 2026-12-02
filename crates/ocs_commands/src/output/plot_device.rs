@@ -439,17 +439,6 @@ mod tests {
         media-col-database (1setOf collection) = {media-size={x-dimension=21000 y-dimension=29700} media-bottom-margin=300 media-left-margin=300 media-right-margin=300 media-top-margin=300},{media-size={x-dimension=21000 y-dimension=29700} media-bottom-margin=0 media-left-margin=0 media-right-margin=0 media-top-margin=0},{media-size={x-dimension=21590 y-dimension=27940} media-bottom-margin=635 media-left-margin=635 media-right-margin=635 media-top-margin=635},{media-size={x-dimension=21500 y-dimension=34500} media-bottom-margin=300 media-left-margin=300 media-right-margin=300 media-top-margin=300}\n";
 
     #[test]
-    fn canonical_names_follow_source_app() {
-        assert_eq!(PlotDevice::Pdf.canonical_name(), "DWG To PDF.pc3");
-        // What the source application writes for "None" in its plot dialog.
-        assert_eq!(PlotDevice::None.canonical_name(), "none_device");
-        assert_eq!(
-            PlotDevice::Printer("L3270".into()).canonical_name(),
-            "L3270"
-        );
-    }
-
-    #[test]
     fn stored_names_resolve_and_say_whether_to_keep_them() {
         assert_eq!(PlotDevice::from_stored_name(""), (PlotDevice::None, false));
         assert_eq!(

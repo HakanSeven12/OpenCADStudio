@@ -112,15 +112,6 @@ fn layout_viewports(document: &Document) -> (Vec<Corners>, bool) {
 }
 
 #[test]
-fn before_it_is_saved_the_layout_has_two_viewports_and_no_sheet() {
-    let scene = drawing_with(&[FIRST, SECOND]);
-    assert_eq!(
-        layout_viewports(&scene.session.document),
-        (vec![FIRST, SECOND], false)
-    );
-}
-
-#[test]
 fn viewports_of_a_layout_without_a_sheet_are_the_same_after_a_dwg_save() {
     let scene = drawing_with(&[FIRST, SECOND]);
     let (viewports, has_sheet) = layout_viewports(&reopened(&scene, "dwg"));

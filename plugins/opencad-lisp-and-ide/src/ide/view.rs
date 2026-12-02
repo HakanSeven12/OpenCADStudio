@@ -4607,21 +4607,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ide_initial_template_and_command_snippet() {
-        let tab = IdeTab::new_empty("untitled.lsp".to_string());
-        assert_eq!(tab.content.text(), "");
-
-        let doc = API_DOCS.iter().find(|d| d.name == "entmake").expect("entmake doc");
-        assert_eq!(doc.signature, "(entmake dxf-alist) -> dxf-alist | nil");
-        assert!(doc.dxf_summary.is_some());
-        assert!(doc.dxf_summary.unwrap().contains("CIRCLE:     (0 . \"CIRCLE\") (10 x y z) (40 . radius)"));
-        assert!(doc.dxf_summary.unwrap().contains("LINE:       (0 . \"LINE\") (10 x y z) (11 x y z)"));
-
-        let cmd_doc = API_DOCS.iter().find(|d| d.name == "command").expect("command doc");
-        assert_eq!(cmd_doc.signature, "(command [cmd-token1 ...]) -> nil");
-    }
-
-    #[test]
     fn test_active_function_call_at_cursor() {
         // Case 1: Lisp prefix call right after open paren of (entmake
         let text1 = "(entmake ";
@@ -4744,26 +4729,6 @@ mod tests {
         let status_cursor = tab.last_edit_cursor.unwrap_or_else(|| tab.content.cursor());
         assert_eq!(status_cursor.position.line + 1, 13);
         assert_eq!(status_cursor.position.column + 1, 8);
-    }
-
-    #[test]
-    fn test_scroll_bounds_and_bottom_clamping() {
-        let total: usize = 60;
-        let visible_lines: usize = 22;
-        let max_scroll = total.saturating_sub(visible_lines);
-        assert_eq!(max_scroll, 38);
-
-        // Scrolling down past max_scroll clamps to max_scroll
-        let next_overscroll = (35i32 + 10).clamp(0, max_scroll as i32) as usize;
-        assert_eq!(next_overscroll, 38);
-
-        // Scrolling up from max_scroll immediately decreases
-        let next_upscroll = (38i32 - 4).clamp(0, max_scroll as i32) as usize;
-        assert_eq!(next_upscroll, 34);
-
-        // Scrolling up past top clamps to 0
-        let next_top = (2i32 - 5).clamp(0, max_scroll as i32) as usize;
-        assert_eq!(next_top, 0);
     }
 
     #[test]

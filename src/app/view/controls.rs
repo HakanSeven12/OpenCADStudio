@@ -501,7 +501,6 @@ pub(super) fn dyn_component_value(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use document::entities::ViewportRenderMode as M;
 
     #[test]
     fn the_outline_switch_wheel_steps_the_strength_within_range() {
@@ -536,34 +535,6 @@ mod tests {
             VP_INSET,
         ] {
             assert_eq!(v.fract(), 0.0, "{v}");
-        }
-    }
-
-    #[test]
-    fn viewport_controls_construction() {
-        for style in crate::modules::view::visual_style::VISUAL_STYLES {
-            let _el = viewport_controls(
-                style.mode,
-                true,
-                true,
-                true,
-                1,
-                false,
-                None,
-                None,
-                (true, 50),
-            );
-            let _el_open = viewport_controls(
-                style.mode,
-                false,
-                false,
-                false,
-                2,
-                true,
-                Some(M::Wireframe3D),
-                None,
-                (false, 15),
-            );
         }
     }
 

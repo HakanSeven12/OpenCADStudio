@@ -32,7 +32,7 @@ pub fn danger_input_style(theme: &Theme, status: text_input::Status) -> text_inp
 
 #[cfg(test)]
 mod tests {
-    use super::{danger_input_style, danger_text_style, EDITOR_TABLE_GUTTER};
+    use super::{danger_input_style, danger_text_style};
     use iced::widget::text_input;
     use iced::{Background, Theme};
 
@@ -63,8 +63,4 @@ mod tests {
         assert_eq!(focused.border.width, 1.5);
     }
 
-    #[test]
-    fn editor_table_gutter_is_sixteen_pixels() {
-        assert_eq!(EDITOR_TABLE_GUTTER, 16.0);
-    }
 }

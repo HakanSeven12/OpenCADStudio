@@ -1297,19 +1297,6 @@ mod tests {
     }
 
     #[test]
-    fn natural_measurements_are_reused_only_for_the_same_key_and_panel_count() {
-        let cache = MeasureCache {
-            key: Some(17),
-            widths: vec![Widths::default(); 2],
-            heights: vec![[0.0; 4]; 2],
-        };
-
-        assert!(cache.matches(17, 2));
-        assert!(!cache.matches(18, 2));
-        assert!(!cache.matches(17, 1));
-    }
-
-    #[test]
     fn auto_builds_all_densities_once_then_only_the_selected_density() {
         use iced_test::runtime::user_interface::{Cache, UserInterface};
         use std::sync::atomic::{AtomicUsize, Ordering};

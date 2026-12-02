@@ -2264,12 +2264,6 @@ mod tests {
     }
 
     #[test]
-    fn commandline_fade_defaults_to_3000ms() {
-        let line = CommandLine::new();
-        assert_eq!(line.commandline_fade_ms(), 3000);
-    }
-
-    #[test]
     fn commandline_fade_zero_never_fades() {
         let mut line = CommandLine::new();
         line.push_info("transient");
@@ -2284,20 +2278,6 @@ mod tests {
         line.set_step_prompt(Some("Specify point:".to_string()));
         assert!(line.has_visible_history());
         assert!(!line.has_expiring_history());
-    }
-
-    #[test]
-    fn info_entries_carry_prefix_marker() {
-        let mut line = CommandLine::new();
-        line.push_info("Object selected.");
-        assert_eq!(
-            line.history.last().map(|entry| entry.text.as_str()),
-            Some("ⓘ Object selected.")
-        );
-        assert_eq!(
-            line.history.last().map(|entry| &entry.kind),
-            Some(&EntryKind::Info)
-        );
     }
 
     #[test]

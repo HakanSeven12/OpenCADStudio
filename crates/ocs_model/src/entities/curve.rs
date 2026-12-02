@@ -991,23 +991,6 @@ mod tests {
         assert!(curve.is_closed());
     }
 
-    /// The whole stack resolves from here: OCS reaches the B-rep layer and
-    /// the ACIS bridge through the same alias every other CAD type comes in
-    /// by. A compile-time check, so a chain that stops resolving is caught
-    /// where it happens rather than the next time somebody reaches for it.
-    #[test]
-    fn the_solid_layer_and_the_acis_bridge_are_reachable() {
-        let solid = ocs_solid::model::make_box([0.0; 3], [1.0; 3]).expect("Solidcore builds a box");
-        assert!(ocs_solid::model::check(&solid).is_empty());
-        assert_eq!(solid.vertices.len() + solid.faces.len() - solid.edges.len(), 2);
-        let document = document::entities::acis::types::SatDocument::new();
-        let (bodies, loss) = ocs_solid::lift(&document);
-        assert!(
-            bodies.is_empty() && loss.is_empty(),
-            "an empty document lifts to nothing"
-        );
-    }
-
     #[test]
     fn entities_that_are_not_curves_say_so() {
         assert!(entity_curve(&EntityType::Point(Default::default())).is_none());

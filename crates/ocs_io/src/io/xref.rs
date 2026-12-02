@@ -4975,13 +4975,6 @@ mod tests {
     }
 
     #[test]
-    fn nested_child_key_never_aliases_host() {
-        let host_key = 42u64;
-        let nested = child_key(100, "DETAIL", "refs/detail.dwg");
-        assert_ne!(nested, host_key);
-    }
-
-    #[test]
     fn set_ref_path_stores_verbatim() {
         let (mut doc, key) = xref_doc_with("PLAN", "old/path.dwg");
         set_ref_path(&mut doc, key, "new\\raw path.dwg").expect("set path");

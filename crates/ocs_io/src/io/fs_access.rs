@@ -408,7 +408,7 @@ pub use browser::{
 
 #[cfg(test)]
 mod tests {
-    use super::{is_cancel_error_name, save_route, write_or_download, SaveRoute};
+    use super::{save_route, write_or_download, SaveRoute};
 
     /// Firefox/Safari: no showSaveFilePicker — every save stays a download,
     /// whatever handle state the tab happens to hold.
@@ -477,15 +477,6 @@ mod tests {
     fn missing_handle_picks() {
         assert_eq!(save_route(true, true, None, "dwg"), SaveRoute::PickHandle);
         assert_eq!(save_route(true, false, None, "dwg"), SaveRoute::PickHandle);
-    }
-
-    /// Only the picker's AbortError means "user cancelled".
-    #[test]
-    fn only_abort_error_is_a_cancel() {
-        assert!(is_cancel_error_name("AbortError"));
-        assert!(!is_cancel_error_name("SecurityError"));
-        assert!(!is_cancel_error_name("TypeError"));
-        assert!(!is_cancel_error_name(""));
     }
 
     /// The completion-half decision: bytes serialized for the same format

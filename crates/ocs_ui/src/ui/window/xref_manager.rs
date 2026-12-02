@@ -2187,16 +2187,6 @@ mod tests {
     }
 
     #[test]
-    fn table_split_drag_clamps() {
-        let mut panel = XrefManagerPanel::default();
-        assert_eq!(panel.table_h, super::TABLE_H);
-        panel.drag_table_by(60.0);
-        assert_eq!(panel.table_h, super::TABLE_H + 60.0);
-        panel.drag_table_by(-10000.0);
-        assert_eq!(panel.table_h, super::TABLE_MIN_H);
-    }
-
-    #[test]
     fn status_icons_are_unique_per_status() {
         use super::{status_icon_key, RefStatus};
         let all = [

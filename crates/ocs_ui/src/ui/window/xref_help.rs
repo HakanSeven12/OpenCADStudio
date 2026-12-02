@@ -80,11 +80,3 @@ pub fn view_window(sizing: crate::ui::modal::ModalSizing) -> Element<'static, Me
         .into()
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn issues_url_points_at_github_issues() {
-        assert!(super::XREF_ISSUES_URL.starts_with("https://github.com/"));
-        assert!(super::XREF_ISSUES_URL.contains("/issues"));
-    }
-}

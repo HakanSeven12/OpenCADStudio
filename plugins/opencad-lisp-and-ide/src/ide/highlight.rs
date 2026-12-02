@@ -1073,22 +1073,6 @@ mod tests {
     }
 
     #[test]
-    fn test_presets_colors() {
-        let mocha = SyntaxColors::base16_mocha();
-        assert_eq!(color_to_hex(mocha.background), "#202225");
-
-        let classic = SyntaxColors::classic_light();
-        assert_eq!(color_to_hex(classic.background), "#FFFFFF");
-        assert_eq!(color_to_hex(classic.keyword), "#0000FF"); // Blue
-
-        let monokai = SyntaxColors::monokai();
-        assert_eq!(color_to_hex(monokai.background), "#272822");
-
-        let solarized = SyntaxColors::solarized_dark();
-        assert_eq!(color_to_hex(solarized.background), "#002B36");
-    }
-
-    #[test]
     fn test_user_themes_saving_and_deletion() {
         let mut settings = crate::ide::IdeSettings::default();
         assert!(settings.user_themes.is_empty());

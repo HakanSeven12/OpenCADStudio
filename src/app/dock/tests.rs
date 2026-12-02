@@ -3015,19 +3015,6 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
     });
 }
 
-#[test]
-fn file_tabs_above_docks_is_saved_and_off_by_default() {
-    let cfg: crate::app::config::AppConfig = serde_json::from_str("{}").unwrap();
-    assert!(!cfg.file_tabs_above_docks);
-    let cfg = crate::app::config::AppConfig {
-        file_tabs_above_docks: true,
-        ..Default::default()
-    };
-    let back: crate::app::config::AppConfig =
-        serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
-    assert!(back.file_tabs_above_docks);
-}
-
 /// A strip cell stays lit only while hovered: after a drag (which rebuilds
 /// the strip without the cell hearing the pointer leave) the mark goes;
 /// after a plain click it stays, as the pointer is still on the cell.

@@ -1071,6 +1071,16 @@ impl OpenCADStudio {
         input: StepInput,
         viewport_selection_before: Option<(u64, usize)>,
     ) -> (Task<Message>, bool) {
+        // A COGO point's name asked for the command (point creation settings).
+        if matches!(self.point_ui.point_name, crate::app::civil::PointName::Asking)
+            && self.tabs[self.active_tab].active_cmd.as_ref().is_some_and(|c| c.point_field().is_some())
+        {
+            match &input {
+                StepInput::Text(t) => return (self.take_point_name(&t.clone()), true),
+                StepInput::Enter => return (self.take_point_name(""), true),
+                _ => {}
+            }
+        }
         if matches!(input, StepInput::Point(_)) {
             let _ = self.apply_dynamic_ucs(None);
         }

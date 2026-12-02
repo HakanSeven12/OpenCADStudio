@@ -908,6 +908,8 @@ impl OpenCADStudio {
     /// `finish_dispatch`), or `None` to defer to the next — equivalent to one
     /// sequential `match` over all arms.
     pub(in crate::app) fn dispatch_families(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        // A new command's first point has no name asked yet.
+        self.point_ui.point_name = Default::default();
         // Commands started by their name alone (crate::command::CommandStart).
         if let Some(start) = crate::command::command_start(cmd) {
             let command = (start.start)();

@@ -11401,6 +11401,8 @@ civil-cmd =
     .points-manual-location = Yeni noktanın konumunu belirtin:
     .points-manual-description = Nokta açıklamasını girin <__ocs_fmt_0__>:
     .points-manual-elevation = Nokta kotunu belirtin <.>:
+    .points-manual-name = Nokta adını girin:
+    .points-manual-name-taken = Benzersiz bir ad belirtilmelidir.
     .points-manual-invalid-input = Geçersiz giriş
     .points-manual-echo = K: __ocs_fmt_0__   D: __ocs_fmt_1__
 

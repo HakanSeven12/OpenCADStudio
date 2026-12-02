@@ -2693,7 +2693,10 @@ bg={bg_ms:.1}ms n={view_count}"
             let mut prompt = tab
                 .active_cmd
                 .as_ref()
-                .map(|c| c.prompt())
+                .map(|c| match (&self.point_ui.point_name, c.point_field()) {
+                    (crate::app::civil::PointName::Asking, Some(_)) => crate::t!("Enter a point name:").into_owned(),
+                    _ => c.prompt(),
+                })
                 .unwrap_or_default();
             // Dynamic input shows only the current prompt, not preceding
             // informational lines that also belong in command-line history.

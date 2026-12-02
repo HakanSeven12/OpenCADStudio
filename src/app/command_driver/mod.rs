@@ -1684,6 +1684,9 @@ impl OpenCADStudio {
 
     /// [`Self::handle_need_point`], leaving the prompt unprinted when `quiet`.
     fn handle_need_point_quietly(&mut self, quiet: bool) -> Option<Task<Message>> {
+        if let Some(task) = self.answer_point_field(quiet) {
+            return Some(task);
+        }
         let i = self.active_tab;
         // ATTEDIT finished its entity pick: hand the chosen block off to
         // the attribute editor dialog and end the command (open_attribute

@@ -11485,6 +11485,8 @@ civil-cmd =
     .points-manual-location = Please specify a location for the new point:
     .points-manual-description = Enter a point description <__ocs_fmt_0__>:
     .points-manual-elevation = Specify a point elevation <.>:
+    .points-manual-name = Enter a point name:
+    .points-manual-name-taken = Unique name must be specified.
     .points-manual-invalid-input = Invalid input
     .points-manual-echo = N: __ocs_fmt_0__   E: __ocs_fmt_1__
 

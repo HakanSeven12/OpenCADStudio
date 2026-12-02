@@ -408,6 +408,13 @@ impl SurfacePointCommand {
 }
 
 impl CadCommand for SurfacePointCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description => Some(crate::command::PointField::Description),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         self.kind.name()
     }

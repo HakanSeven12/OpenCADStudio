@@ -216,6 +216,14 @@ impl GeodeticDirectCommand {
 }
 
 impl CadCommand for GeodeticDirectCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description(_) => Some(crate::command::PointField::Description),
+            Step::Elevation(..) => Some(crate::command::PointField::Elevation),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         "CREATEPTGEODETICDIR"
     }

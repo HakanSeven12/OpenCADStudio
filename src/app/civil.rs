@@ -9,6 +9,23 @@ use crate::app::OpenCADStudio;
 use crate::modules::surface::command::{civil_class, SurfaceRequest};
 use crate::scene::ChangeKind;
 
+/// The point name template's counter field.
+const COUNTER: &str = "<[Next Counter(CP)]>";
+
+/// The drawing's name template node the point names count in (measured:
+/// node 307, its counter 4 after three named points).
+const POINT_NAMES: (i32, &str) = (307, "Point - (<[67112990(2449)]>)");
+
+/// The name asked of the COGO point a command is making.
+#[derive(Debug, Default)]
+pub(crate) enum PointName {
+    /// Not asked yet for this point.
+    #[default]
+    Due,
+    Asking,
+    Given(Option<String>),
+}
+
 /// "`base` n" with n one more than the drawing's objects of class `dxf`.
 fn next_name(document: &document::Document, dxf: &str, base: &str) -> String {
     let n = document.entities().filter(|e| civil_class(e) == Some(dxf)).count()
@@ -995,6 +1012,90 @@ impl OpenCADStudio {
         Ok(message)
     }
 
+    /// A COGO point command at a field of the point it makes, with the
+    /// drawing's point creation settings: Prompt For Point Names Manual asks
+    /// the name before the point's first field; a description or elevation
+    /// the settings do not leave to the user is answered for it (automatic:
+    /// the default, none: none — measured: the commands then ask only the
+    /// location and the values the object gives). `None` when the field is
+    /// the user's to answer.
+    pub(in crate::app) fn answer_point_field(&mut self, quiet: bool) -> Option<iced::Task<crate::app::Message>> {
+        use crate::command::{CmdResult, PointField};
+        use crate::command::result::DocumentEdit;
+        let i = self.active_tab;
+        let s = c3d::point_creation_settings(&self.tabs[i].scene.session.document)?;
+        let mut answered = false;
+        // A loop, not recursion: a divide of many points answers each.
+        loop {
+            let Some(field) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.point_field()) else {
+                return answered.then(|| self.apply_cmd_result(CmdResult::NeedPoint));
+            };
+            if matches!(self.point_ui.point_name, PointName::Asking) || (matches!(self.point_ui.point_name, PointName::Due) && s.prompt_names == 2) {
+                self.point_ui.point_name = PointName::Asking;
+                if !quiet || answered {
+                    self.command_line.push_info(&crate::t!("Enter a point name:"));
+                }
+                return Some(iced::Task::none());
+            }
+            let answer = match field {
+                PointField::Description if s.prompt_descriptions != 2 => {
+                    if s.prompt_descriptions == 3 || s.default_description.is_empty() { ".".to_string() } else { s.default_description.clone() }
+                }
+                PointField::Elevation if s.prompt_elevations != 2 => {
+                    if s.prompt_elevations == 3 { ".".to_string() } else { s.default_elevation.to_string() }
+                }
+                // The user's field: its prompt, as the command shows it.
+                _ => return answered.then(|| self.apply_cmd_result(CmdResult::NeedPoint)),
+            };
+            answered = true;
+            match self.tabs[i].active_cmd.as_mut()?.on_text_input(&answer).unwrap_or(CmdResult::NeedPoint) {
+                CmdResult::NeedPoint | CmdResult::NeedPointQuiet => {}
+                CmdResult::Edit(DocumentEdit::AddCogoPoint { position, description, elevation, echo, then }) => {
+                    self.add_created_cogo_point(position, description, elevation, echo);
+                    if let Some(line) = then {
+                        self.command_line.push_output(&line);
+                    }
+                }
+                r => return Some(self.apply_cmd_result(r)),
+            }
+        }
+    }
+
+    /// The name typed at "Enter a point name:" (Enter: none). Names are
+    /// unique, case ignored, and kept in lower case (measured).
+    pub(in crate::app) fn take_point_name(&mut self, typed: &str) -> iced::Task<crate::app::Message> {
+        let name = typed.trim().to_lowercase();
+        if !name.is_empty() {
+            let doc = &self.tabs[self.active_tab].scene.session.document;
+            if c3d::cogo_points(doc).iter().any(|p| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&name))) {
+                self.command_line.push_output(&crate::t!("Unique name must be specified."));
+                self.command_line.push_info(&crate::t!("Enter a point name:"));
+                return iced::Task::none();
+            }
+        }
+        self.point_ui.point_name = PointName::Given(Some(name).filter(|n| !n.is_empty()));
+        self.apply_cmd_result(crate::command::CmdResult::NeedPoint)
+    }
+
+    /// The name the next written point takes: the one typed, or with
+    /// Prompt For Point Names Automatic the point name template's next
+    /// (lower case, measured: "point - (1)", "point - (2)").
+    fn next_point_name(&mut self) -> Option<String> {
+        let given = std::mem::take(&mut self.point_ui.point_name);
+        if let PointName::Given(name) = given {
+            return name;
+        }
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
+        let s = c3d::point_creation_settings(doc)?;
+        if s.prompt_names == 3 || s.point_name_template.is_empty() {
+            return None;
+        }
+        let next = c3d::name_counter(doc, POINT_NAMES.0).unwrap_or(1).max(1);
+        let name = s.point_name_template.replace(COUNTER, &next.to_string()).to_lowercase();
+        let _ = c3d::set_name_counter(doc, POINT_NAMES, next + 1);
+        Some(name)
+    }
+
     /// A point of CREATEPOINTMANUAL: written at once on the layer the drawing's
     /// point creation settings name (else the current layer), then its
     /// northing and easting echoed. The command's points are one undo step.
@@ -1010,6 +1111,13 @@ impl OpenCADStudio {
         let z = elevation.unwrap_or(c3d::NO_ELEVATION);
         match c3d::create_cogo_point(doc, Vector3::new(at.x, at.y, z), description.as_deref(), Some(&layer)) {
             Ok((point, _)) => {
+                if let Some(name) = self.next_point_name() {
+                    let doc = &mut self.tabs[i].scene.session.document;
+                    if let Err(e) = c3d::set_cogo_point_name(doc, point, Some(&name)) {
+                        self.command_line.push_error(&e.to_string());
+                    }
+                }
+                let doc = &self.tabs[i].scene.session.document;
                 // Coordinates as the drawing's units show them: 4 places, m or '.
                 let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
                 let (n, e) = (format!("{:.4}{unit}", at.y), format!("{:.4}{unit}", at.x));

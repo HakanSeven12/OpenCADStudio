@@ -384,6 +384,14 @@ impl ObjectPointCommand {
 const DISTANCE_RANGE: &str = "Please enter a value greater than or equal to 2.220446E-16 and  less than or equal to 1.000000E+24";
 
 impl CadCommand for ObjectPointCommand {
+    fn point_field(&self) -> Option<crate::command::PointField> {
+        match self.step {
+            Step::Description => Some(crate::command::PointField::Description),
+            Step::Elevation(_) => Some(crate::command::PointField::Elevation),
+            _ => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         self.kind.name()
     }

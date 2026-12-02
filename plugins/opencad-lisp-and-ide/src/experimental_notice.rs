@@ -48,60 +48,9 @@ pub fn notice_state_file() -> PathBuf {
 
 /// Current local calendar date formatted as `YYYY-MM-DD` without extra crate dependencies.
 pub fn local_today_iso() -> String {
-    #[cfg(windows)]
-    {
-        #[repr(C)]
-        struct SystemTime {
-            year: u16,
-            month: u16,
-            day_of_week: u16,
-            day: u16,
-            hour: u16,
-            minute: u16,
-            second: u16,
-            milliseconds: u16,
-        }
-        extern "system" {
-            fn GetLocalTime(lp_system_time: *mut SystemTime);
-        }
-        let mut st = SystemTime {
-            year: 0,
-            month: 0,
-            day_of_week: 0,
-            day: 0,
-            hour: 0,
-            minute: 0,
-            second: 0,
-            milliseconds: 0,
-        };
-        // SAFETY: `st` is a valid writable `SYSTEMTIME` struct passed to Win32 `GetLocalTime`.
-        unsafe {
-            GetLocalTime(&mut st);
-        }
-        format!("{:04}-{:02}-{:02}", st.year, st.month, st.day)
-    }
-
-    #[cfg(unix)]
-    {
-        // SAFETY: standard POSIX `time` + `localtime_r` on stack-allocated structs.
-        unsafe {
-            let now: libc::time_t = libc::time(std::ptr::null_mut());
-            let mut tm: libc::tm = std::mem::zeroed();
-            if !libc::localtime_r(&now, &mut tm).is_null() {
-                return format!(
-                    "{:04}-{:02}-{:02}",
-                    tm.tm_year + 1900,
-                    tm.tm_mon + 1,
-                    tm.tm_mday
-                );
-            }
-        }
-        "1970-01-01".to_string()
-    }
-
-    #[cfg(not(any(windows, unix)))]
-    {
-        "1970-01-01".to_string()
+    match crate::clock::local_time() {
+        Some(now) => format!("{:04}-{:02}-{:02}", now.year, now.month, now.day),
+        None => "1970-01-01".to_string(),
     }
 }
 

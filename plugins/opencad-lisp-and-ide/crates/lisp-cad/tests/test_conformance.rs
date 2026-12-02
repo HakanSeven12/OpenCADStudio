@@ -565,7 +565,16 @@ fn test_issue_16_and_19_missing_builtins_and_activex() {
     assert_eq!(eval_str("(vl-list* 1 2)", &mut env).unwrap(), Value::cons(Value::Int(1), Value::Int(2)));
     assert_eq!(eval_str("(vl-list* 'x)", &mut env).unwrap(), Value::Sym(lisp_core::Symbol::new("X")));
 
-    // menucmd DIESEL edtime & fallback
+    // menucmd DIESEL: edtime, other functions & fallback
+    assert_eq!(
+        eval_str("(menucmd \"M=$(if,$(eq,$(getvar,clayer),0),$(rtos,1.256,2,2),no)\")", &mut env).unwrap(),
+        Value::Str("1.26".into())
+    );
+    eval_str("(setvar \"DATE\" 2451544.91568287)", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(menucmd \"m=$(edtime,0,DD.MO.YYYY)\")", &mut env).unwrap(),
+        Value::Str("31.12.1999".into())
+    );
     let yr = eval_str("(menucmd \"m=$(edtime,0,yyyy)\")", &mut env).unwrap();
     if let Value::Str(s) = yr {
         assert_eq!(s.len(), 4);

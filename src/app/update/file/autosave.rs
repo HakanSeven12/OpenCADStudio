@@ -552,13 +552,39 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn leave_keeping_recovery(&mut self) -> Task<Message> {
         self.lifecycle.exit_requested = true;
-        iced::exit()
+        self.quit()
     }
 
     /// Remove the autosave recovery files, then quit the application.
     pub(in crate::app) fn exit_app(&mut self) -> Task<Message> {
         self.cleanup_autosaves();
         self.lifecycle.exit_requested = true;
+        self.quit()
+    }
+
+    /// End the editor once its own cleanup is done. The desktop editor
+    /// leaves without tearing its windows and GPU device down: on some
+    /// drivers that teardown faults (#4033: DXGI, the NVIDIA OpenGL driver
+    /// and a C++ exception, one per backend), turning every quit into a
+    /// crash. What the drop order did for us (drawing locks, plugin
+    /// processes, the backend crash sentinel) is done here first. A Restart
+    /// keeps the ordinary exit so the new editor starts only after this one
+    /// has let go of its window and single-instance port; headless runs (no
+    /// main window) return to their caller as before.
+    fn quit(&mut self) -> Task<Message> {
+        #[cfg(not(any(test, target_arch = "wasm32")))]
+        if self.windows.main_window.is_some()
+            && !crate::app::bootstrap::RESTART_AFTER_EXIT
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            for tab in &mut self.tabs {
+                drop(tab.edit_lease.take());
+            }
+            self.pending.pending_save_leases.clear();
+            crate::plugin::external::shutdown_plugins();
+            crate::gpu_backend::disarm_sentinel();
+            std::process::exit(0);
+        }
         iced::exit()
     }
 

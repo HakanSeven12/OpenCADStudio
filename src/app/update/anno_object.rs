@@ -5,6 +5,9 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_anno_object(&mut self, msg: AnnoObjectMsg) -> Task<Message> {
+        let Some(msg) = self.anno_scale.anno_object_scale.edit(msg) else {
+            return Task::none();
+        };
         match msg {
             AnnoObjectMsg::ScaleOpen => {
                 // The dialog edits the selected objects' per-scale memberships.
@@ -49,45 +52,9 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            AnnoObjectMsg::ScaleCommon(common) => {
-                self.anno_scale.anno_object_scale.common_only = common;
-                // The shared list opens on its first scale when none of the
-                // selected ones is in it.
-                if common && self.anno_scale.anno_object_scale.selected_listed().is_empty() {
-                    self.anno_scale.anno_object_scale.selected = self
-                        .anno_scale.anno_object_scale
-                        .listed()
-                        .into_iter()
-                        .take(1)
-                        .collect();
-                }
-                Task::none()
-            }
             AnnoObjectMsg::ScaleSelect(name) => {
                 let (ctrl, shift) = (self.keys.ctrl_down, self.keys.shift_down);
                 self.anno_scale.anno_object_scale.click(name, ctrl, shift);
-                Task::none()
-            }
-            AnnoObjectMsg::ListScrolled(view) => {
-                self.anno_scale.anno_object_scale.list_view = Some(view);
-                Task::none()
-            }
-            AnnoObjectMsg::ScaleAdd => {
-                self.anno_scale.anno_object_scale.adding = Some(Vec::new());
-                Task::none()
-            }
-            AnnoObjectMsg::ScaleAddToggle(name) => {
-                if let Some(ticked) = self.anno_scale.anno_object_scale.adding.as_mut() {
-                    if let Some(at) = ticked.iter().position(|t| t.eq_ignore_ascii_case(&name)) {
-                        ticked.remove(at);
-                    } else {
-                        ticked.push(name);
-                    }
-                }
-                Task::none()
-            }
-            AnnoObjectMsg::ScaleAddCancel => {
-                self.anno_scale.anno_object_scale.adding = None;
                 Task::none()
             }
             AnnoObjectMsg::ScaleAddOk => {
@@ -104,12 +71,6 @@ impl OpenCADStudio {
                             scales.push(name.clone());
                         }
                     }
-                }
-                Task::none()
-            }
-            AnnoObjectMsg::ScaleDelete => {
-                if self.anno_scale.anno_object_scale.can_delete() {
-                    self.anno_scale.anno_object_scale.delete_picked();
                 }
                 Task::none()
             }
@@ -173,6 +134,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            // `State::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 

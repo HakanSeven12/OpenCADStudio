@@ -451,3 +451,39 @@ pub enum AnnoObjectMsg {
     /// Annotation Object Scale window: apply the staged edits.
     ScaleOk,
 }
+
+impl State {
+    /// Applies a message that only edits the window's list. Hands back the
+    /// messages that need the drawing or the keyboard, for the application.
+    pub fn edit(&mut self, msg: AnnoObjectMsg) -> Option<AnnoObjectMsg> {
+        match msg {
+            AnnoObjectMsg::ScaleCommon(common) => {
+                self.common_only = common;
+                // The shared list opens on its first scale when none of the
+                // selected ones is in it.
+                if common && self.selected_listed().is_empty() {
+                    self.selected = self.listed().into_iter().take(1).collect();
+                }
+            }
+            AnnoObjectMsg::ListScrolled(view) => self.list_view = Some(view),
+            AnnoObjectMsg::ScaleAdd => self.adding = Some(Vec::new()),
+            AnnoObjectMsg::ScaleAddToggle(name) => {
+                if let Some(ticked) = self.adding.as_mut() {
+                    if let Some(at) = ticked.iter().position(|t| t.eq_ignore_ascii_case(&name)) {
+                        ticked.remove(at);
+                    } else {
+                        ticked.push(name);
+                    }
+                }
+            }
+            AnnoObjectMsg::ScaleAddCancel => self.adding = None,
+            AnnoObjectMsg::ScaleDelete => {
+                if self.can_delete() {
+                    self.delete_picked();
+                }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}

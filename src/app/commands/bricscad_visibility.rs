@@ -293,7 +293,7 @@ fn start_visibility_states(app: &mut OpenCADStudio, _command_text: &str, i: usiz
     app.command_line.push_info(&command.prompt());
     app.command_line.set_step_options(command.options());
     app.tabs[i].active_cmd = Some(Box::new(command));
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

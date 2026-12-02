@@ -486,7 +486,7 @@ fn command_selection_policy(name: &str) -> &'static str {
 pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) -> Value {
     let options = command.options();
     let mut accepts = Vec::new();
-    if command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) {
+    if command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) {
         accepts.push("selection");
     }
     if command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) {
@@ -549,7 +549,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
         })).collect::<Vec<_>>(),
         "entity_pick":command.needs_entity_pick(),
         "structure_pick":command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()),
-        "selection":command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
+        "selection":command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()),
         "tangent_pick":command.tangent_input().is_some_and(|c| c.needs_tangent_pick()),
         "free_text":command.is_free_text_step()
     })
@@ -2910,7 +2910,7 @@ impl OpenCADStudio {
 }
 mod actions;
 pub(crate) mod vision;
-pub(crate) use actions::{color_value, control_color, property_json, row_id};
+pub(crate) use actions::{color_value, property_json, row_id};
 mod dgn_import;
 mod entities;
 #[cfg(not(target_arch = "wasm32"))]

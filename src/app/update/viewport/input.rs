@@ -635,8 +635,8 @@ impl OpenCADStudio {
         }
         self.push_ucs_to_cmd(i);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
-            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
+            if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
+            if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
         }
         let deferred_command = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
@@ -644,7 +644,7 @@ impl OpenCADStudio {
         let is_gathering = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+            .is_some_and(|command| command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
         let navigating = self.tabs[i].scene.selection.borrow().input.middle_down;
         if (self.tabs[i].active_cmd.is_some() && !deferred_command && !is_gathering) || navigating {
             self.clear_navigation_hover(i);

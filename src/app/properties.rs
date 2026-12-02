@@ -6104,8 +6104,6 @@ fn dim_lineweight_label(dimlwd: i16) -> String {
 
 pub(crate) use crate::entities::units::{insunits_name, insunits_to_mm};
 pub(crate) use crate::modules::insert::insert_block::insert_unit_scale;
-use crate::ui::ribbon::RibbonMsg;
-use crate::ui::properties::PropMsg;
 
 pub(in crate::app) fn format_unit_factor(factor: f64) -> String {
     let magnitude = factor.abs();

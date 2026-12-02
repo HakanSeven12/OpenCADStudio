@@ -988,7 +988,7 @@ impl AppHost<'_> {
                 && app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
+                    .is_some_and(|command| command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()))
             {
                 self.tasks
                     .push(app.feed_command(crate::command::StepInput::Enter));
@@ -1085,7 +1085,7 @@ impl AppHost<'_> {
             let (Some(h), Some(entity)) = (handle(value), self.entity(value).cloned()) else {
                 return Value::Null;
             };
-            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+            if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(entity) }
             let _ = command.on_entity_pick(h, at);
         }
         for &point in points {

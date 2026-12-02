@@ -1,6 +1,5 @@
 use super::*;
 use crate::ui::window::wblock::WblockMsg;
-use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
@@ -1914,12 +1913,12 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_blockinsert_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let name = cmd["_BLOCKINSERT ".len()..].trim().to_string();
-    return Some(
+    Some(
         app.palette_insert(
             crate::ui::window::block_palette::Item::Current(name),
             None,
         ),
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1992,7 +1991,7 @@ fn start_xopen_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             return Some(app.finish_dispatch(cmd));
         }
     };
-    return Some(
+    Some(
         match xref_source_path(
             &app.tabs[i].scene.session.document,
             &insert.block_name,
@@ -2009,7 +2008,7 @@ fn start_xopen_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                 app.finish_dispatch(cmd)
             }
         },
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2165,7 +2164,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_pdfimportfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
+    Some(Task::done(Message::Pdf(PdfMsg::ImportPick)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2571,7 +2570,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         }
         Err(error) => app.command_line.push_error(&error),
     }
-    return Some(app.finish_dispatch(cmd));
+    Some(app.finish_dispatch(cmd))
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {

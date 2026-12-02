@@ -954,7 +954,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// ADDSELECTED — draw a new object of the same type as the selected
 /// one, inheriting its general properties. (#239)
 fn start_addselected(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return Some(app.cmd_add_selected(i));
+    Some(app.cmd_add_selected(i))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -965,7 +965,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// QSELECT builds a selection set from one or a few conditions;
 /// FILTER is the advanced one, with groups and NOT (#2611).
 fn start_qselect(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::QSelect(QSelectMsg::Open)));
+    Some(Task::done(Message::QSelect(QSelectMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1250,7 +1250,7 @@ fn start_splinedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             if app.reject_locked_edit(i, *handle) {
                 return Some(Task::none());
             }
-            cmd_obj.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+            if let Some(c) = cmd_obj.pick_injection_mut() { c.inject_picked_entity(entity) }
             cmd_obj.on_entity_pick(*handle, glam::DVec3::ZERO);
         }
     }
@@ -1854,9 +1854,9 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_filter(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::FilterDialog(
+    Some(Task::done(Message::FilterDialog(
         crate::app::filter_dialog::FilterMsg::Open(None),
-    )));
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2196,7 +2196,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// FIND <search> REPLACE <rep> — replace first occurrence (case-insensitive)
 /// FINDALL <search> REPLACE <rep> — replace all occurrences
 fn start_find(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Find(FindMsg::Open)));
+    Some(Task::done(Message::Find(FindMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2223,7 +2223,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// spaces inside the expression don't end the input.
 /// QUICKCALC / QC show or hide the QuickCalc pallet.
 fn start_quickcalc(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.toggle_quick_calc());
+    Some(app.toggle_quick_calc())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2233,7 +2233,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ASSISTANT shows or hides the Assistant pallet.
 fn start_assistant(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.toggle_assistant());
+    Some(app.toggle_assistant())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2242,7 +2242,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_btestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return Some(app.open_block_test(i));
+    Some(app.open_block_test(i))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2251,7 +2251,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_bclosetestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return Some(app.close_block_test(i));
+    Some(app.close_block_test(i))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

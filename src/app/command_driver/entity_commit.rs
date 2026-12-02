@@ -148,7 +148,7 @@ impl OpenCADStudio {
             .filter_map(|handle| self.tabs[i].scene.session.document.get_entity(*handle).cloned())
             .collect();
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.document_feedback_mut().map(|c| c.on_entities_committed(&entities));
+            if let Some(c) = command.document_feedback_mut() { c.on_entities_committed(&entities) }
         }
     }
 
@@ -1309,7 +1309,7 @@ impl OpenCADStudio {
         {
             let tab = &mut self.tabs[i];
             if let Some(cmd) = tab.active_cmd.as_mut() {
-                cmd.attribute_request_mut().map(|c| c.attreq_set_document(&tab.scene.session.document));
+                if let Some(c) = cmd.attribute_request_mut() { c.attreq_set_document(&tab.scene.session.document) }
             }
         }
         // Collect the full AttributeDefinitions owned by this block
@@ -1401,7 +1401,7 @@ impl OpenCADStudio {
                 &block_name,
             );
             if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                cmd.attribute_request_mut().map(|c| c.attreq_set_block_base(block_base));
+                if let Some(c) = cmd.attribute_request_mut() { c.attreq_set_block_base(block_base) }
             }
             // A control client answers the attribute prompts itself; a form
             // would sit over the command it feeds.
@@ -1474,7 +1474,7 @@ impl OpenCADStudio {
             // by UpdateLiveEntity when the command completes.
             self.defer_live_entity_history_after(i, h);
             if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                cmd.document_feedback_mut().map(|c| c.set_live_handle(h));
+                if let Some(c) = cmd.document_feedback_mut() { c.set_live_handle(h) }
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());

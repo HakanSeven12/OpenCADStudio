@@ -341,7 +341,7 @@ impl super::OpenCADStudio {
                 )
                 .height as f64;
                 if let Some(command) = self.tabs[i].suspended_cmd.as_mut() {
-                    command.text_editing_mut().map(|c| c.on_editor_display_height(display_height));
+                    if let Some(c) = command.text_editing_mut() { c.on_editor_display_height(display_height) }
                 }
             }
             self.push_undo_snapshot(i, "TEXT");

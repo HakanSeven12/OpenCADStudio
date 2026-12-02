@@ -14,7 +14,6 @@ macro_rules! trp {
     };
 }
 use crate::io::xref_model::wildcard_match;
-use crate::ui::window::plot::PlotMsg;
 use crate::ui::messages::LayoutMsg;
 
 /// Run a flow written as straight-line prompts (`?` returns the step).
@@ -1750,7 +1749,7 @@ impl OpenCADStudio {
             _ => {}
         }
         let [name, font, height, width, oblique, backwards, upside_down, vertical, annotative, orientation] =
-            std::array::from_fn(|n| arg(n));
+            std::array::from_fn(arg);
         // The style, its orientation flag and the current style are one undo
         // step.
         let before = self.capture_style_state(false);
@@ -2150,7 +2149,6 @@ impl OpenCADStudio {
                         );
                     }
                 }
-                return;
             }
             "DELETE" => {
                 let Some(style_name) = self
@@ -2217,7 +2215,6 @@ impl OpenCADStudio {
                 self.command_line.push_output(
                     crate::tf!("DIMSTYLE: '{}' deleted.", style_name).as_ref(),
                 );
-                return;
             }
             "VARIABLES" => {
                 if args.len() >= 4 {
@@ -2261,16 +2258,13 @@ impl OpenCADStudio {
                                 .collect();
                         let resolve_block = move |text: &str| block_names.get(&text.to_lowercase()).cloned();
                         let resolve_style = move |text: &str| text_style_names.get(&text.to_lowercase()).cloned();
-                        match doc.dim_styles.get_mut(&style_name) {
-                            Some(s) => Some(crate::app::dim_variables::set(
+                        doc.dim_styles.get_mut(&style_name).map(|s| crate::app::dim_variables::set(
                                 s,
                                 &variable,
                                 arg(3).trim(),
                                 &resolve_block,
                                 &resolve_style,
-                            )),
-                            None => None,
-                        }
+                            ))
                     };
                     match result {
                         Some(Ok((_old, new_value))) => {
@@ -2386,7 +2380,6 @@ impl OpenCADStudio {
                         .as_ref(),
                     );
                 }
-                return;
             }
             _ => {
                 let current = self.tabs[i]

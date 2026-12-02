@@ -799,10 +799,10 @@ fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
         return Some(Task::none());
     }
     let format = crate::io::format_for_version(app.tabs[i].scene.session.document.version, true);
-    return Some(
+    Some(
         Task::done(Message::Save(SaveMsg::As))
             .chain(Task::done(Message::Save(SaveMsg::DialogFormatChanged(format)))),
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -894,12 +894,12 @@ fn start_undo_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Op
     let cmd = command_text;
     let arg = cmd["UNDO ".len()..].trim();
     match arg.parse::<usize>() {
-        Ok(0) => return Some(Task::none()),
-        Ok(n) => return Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
+        Ok(0) => Some(Task::none()),
+        Ok(n) => Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
         Err(_) => {
             app.command_line
                 .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
-            return Some(Task::none());
+            Some(Task::none())
         }
     }
 }
@@ -1276,10 +1276,10 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_exit_yes(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(match app.first_unsaved_drawing() {
+    Some(match app.first_unsaved_drawing() {
         Some(d) => app.save_then(d, true),
         None => app.exit_from_command_line(),
-    });
+    })
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1311,7 +1311,7 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (app, command_text, i);
-        return Some(Task::perform(
+        Some(Task::perform(
             async move {
                 crate::sys::file_dialog()
                     .add_filter("Script files (*.scr)", &["scr"])
@@ -1323,7 +1323,7 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
                 Some(p) => Message::Command(format!("SCRIPT \"{}\"", p.display())),
                 None => Message::Noop,
             },
-        ));
+        ))
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -1343,7 +1343,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.start_page.start_templates = None;
     let template_dir = app.template_dir();
-    return Some(Task::perform(
+    Some(Task::perform(
         async move {
             let dialog = crate::sys::file_dialog();
             let dialog = match template_dir {
@@ -1361,7 +1361,7 @@ fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<
                 .map(|handle| crate::sys::handle_path(&handle))
         },
         |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1410,10 +1410,10 @@ fn start_close(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         app.ask_save_changes("CLOSE", prompt.into_owned());
         return Some(app.finish_dispatch(cmd));
     }
-    return Some(match app.tabs.get(app.active_tab) {
+    Some(match app.tabs.get(app.active_tab) {
         Some(tab) => Task::done(Message::Tab(TabMsg::Close(tab.id))),
         None => Task::none(),
-    });
+    })
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1444,7 +1444,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// QNEW starts from the default template (Options > Files); NEW
 /// asks which template to start from (#1635).
 fn start_qnew(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Tab(TabMsg::New)))
+    Some(Task::done(Message::Tab(TabMsg::New)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1453,7 +1453,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_save(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Save(SaveMsg::File)))
+    Some(Task::done(Message::Save(SaveMsg::File)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1462,7 +1462,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_undo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::History(HistoryMsg::Undo)))
+    Some(Task::done(Message::History(HistoryMsg::Undo)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1471,7 +1471,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_redo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::History(HistoryMsg::Redo)))
+    Some(Task::done(Message::History(HistoryMsg::Redo)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1480,7 +1480,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_clear(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene)))
+    Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1493,7 +1493,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// Unsaved changes are asked about on the command line where a
 /// script can answer (FILEDIA 0 or a running script).
 fn start_close_yes(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return Some(app.save_then(i, false))
+    Some(app.save_then(i, false))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1506,7 +1506,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// projection is a separate concern: PARALLEL / PERSP, driven by the
 /// Projection ribbon group.
 fn start_ortho(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho)))
+    Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1515,7 +1515,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_parallel(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true))))
+    Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true))))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1524,7 +1524,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_persp(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false))))
+    Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false))))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1545,7 +1545,7 @@ fn start_vscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let label = crate::t!(visual_style::label_for(mode));
     app.command_line
         .push_output(crate::tf!("Visual style: {label}.").as_ref());
-    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode))));
+    Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode))))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

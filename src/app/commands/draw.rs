@@ -33,12 +33,12 @@ impl OpenCADStudio {
                     return Some(Task::done(Message::Image(ImageMsg::Pick)));
                 }
                 let path = std::path::PathBuf::from(rest.trim_matches('"'));
-                return Some(self.update(Message::Image(ImageMsg::PickResult(
+                Some(self.update(Message::Image(ImageMsg::PickResult(
                     crate::io::image_file_size(path),
-                ))));
+                ))))
             }
 
-            _ => return None,
+            _ => None,
         }
     }
 
@@ -356,7 +356,7 @@ impl OpenCADStudio {
             M::Annotative(on) => settings.annotative = on,
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+            if let Some(c) = command.hatch_panel_mut() { c.set_hatch_settings(settings) }
         }
         self.refresh_area_preview(i);
         self.refresh_hatch_panel_preview(i);
@@ -2294,7 +2294,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// SECTIONCULL — erase what lies outside a section object.
 fn start_sectioncull(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.section_cull());
+    Some(app.section_cull())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2304,7 +2304,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// INTERFERE — non-destructive intersect: solid from the overlap.
 fn start_interfere(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.solid_interfere());
+    Some(app.solid_interfere())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2314,7 +2314,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// FLATSHOT — flatten the selected solid's edges to 2D lines at Z=0.
 fn start_flatshot(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.solid_flatshot());
+    Some(app.solid_flatshot())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2324,7 +2324,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// CONVTOSURFACE — convert the selected solid(s) to surface entities.
 fn start_convtosurface(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.solid_convtosurface());
+    Some(app.solid_convtosurface())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2363,7 +2363,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// SPLINEFIT — fit a smooth spline through the selected polyline's points.
 fn start_splinefit(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.fit_spline());
+    Some(app.fit_spline())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -4586,7 +4586,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 fn start_imageembed_args(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Image(ImageMsg::EmbedPick)));
+    Some(Task::done(Message::Image(ImageMsg::EmbedPick)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

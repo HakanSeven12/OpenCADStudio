@@ -1114,7 +1114,7 @@ mod loader {
         };
         let mut manager = MANAGER
             .with(|m| m.borrow_mut().take())
-            .unwrap_or_else(PluginManager::new);
+            .unwrap_or_default();
         manager.unload(&desc.id);
         let mut host = crate::app::plugin_host::HostSession::new(app, 0);
         let res = manager

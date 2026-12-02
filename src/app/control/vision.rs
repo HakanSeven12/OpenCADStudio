@@ -691,7 +691,7 @@ pub(crate) fn compute_offscreen_grounding(
                 })
                 .filter(|ring| ring.len() >= 3);
             let front = vp.status.front_clipping && vp.status.front_clip_not_at_eye;
-            let depth_range = (front || vp.status.back_clipping).then(|| {
+            let depth_range = (front || vp.status.back_clipping).then_some({
                 (
                     if vp.status.back_clipping {
                         vp.back_clip_z

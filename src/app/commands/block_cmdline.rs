@@ -605,7 +605,7 @@ fn start_wblockwrite_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
         }
     };
     let unit = app.tabs[i].scene.session.document.header.insertion_units;
-    return Some(app.wblock_write(i, source, path, unit));
+    Some(app.wblock_write(i, source, path, unit))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -669,7 +669,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_attman_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     app.tabs[i].active_cmd = None;
-    return Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()));
+    Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -717,7 +717,7 @@ fn start_attman_args(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> 
         return Some(Task::none());
     }
     let preselected = app.tabs[i].scene.selected_handles_in_order();
-    return Some(app.open_attman(i, &preselected));
+    Some(app.open_attman(i, &preselected))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

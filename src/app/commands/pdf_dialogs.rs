@@ -1690,7 +1690,7 @@ fn read_for_attach_window(
                 return UnderlayAttachRead::Locked { stage, remembered };
             }
         }
-    } else if !underlay_vector::item_names(kind, path).is_some_and(|names| !names.is_empty()) {
+    } else if underlay_vector::item_names(kind, path).is_none_or(|names| names.is_empty()) {
         return UnderlayAttachRead::NoItems;
     }
     let pages = item_thumbs(kind, path);

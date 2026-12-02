@@ -1,20 +1,10 @@
 //! The application's message: what every view, subscription and task asks
 //! the application to do. Its payloads are ui-level types or below.
 
-use document::types::Color as AcadColor;
 use iced::time::Instant;
 use crate::ui::messages::ContextMenuEditMsg;
-use crate::ui::messages::ContextMenuNav;
 use crate::ui::messages::ModalKind;
-use crate::ui::messages::PasteFocus;
-use crate::ui::messages::RecentView;
-use crate::ui::messages::SystemClipboardText;
 use crate::ui::messages::ArrowKey;
-use crate::ui::messages::ColorPickTarget;
-use iced::Point;
-use iced::Theme;
-use iced::window;
-use std::path::PathBuf;
 
 
 #[derive(Debug, Clone)]

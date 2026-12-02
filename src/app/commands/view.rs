@@ -966,10 +966,10 @@ inventory::submit!(crate::command::CommandStart {
 fn start_donate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
         .push_info(crate::t!("Opening Patreon page...").as_ref());
-    return Some(crate::sys::open_url(
+    Some(crate::sys::open_url(
         "https://patreon.com/HakanSeven12",
         app.windows.main_window,
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -980,10 +980,10 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_webversion(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
         .push_info(crate::t!("Opening OCS Web...").as_ref());
-    return Some(crate::sys::open_url(
+    Some(crate::sys::open_url(
         "https://hakanseven12.github.io/OpenCADStudio/",
         app.windows.main_window,
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1041,7 +1041,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_about(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::About(AboutMsg::Open)));
+    Some(Task::done(Message::About(AboutMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1086,10 +1086,10 @@ fn start_checkforupdates(app: &mut OpenCADStudio, _command_text: &str, _i: usize
     }
     app.command_line
         .push_info(&crate::tr!("view", "checking-for-updates"));
-    return Some(Task::perform(
+    Some(Task::perform(
         crate::io::update_check::check_for_update(),
         |v0| Message::Update(UpdateMsg::CheckManual(v0)),
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1098,7 +1098,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_plugins(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Plugin(PluginMsg::ManagerOpen)));
+    Some(Task::done(Message::Plugin(PluginMsg::ManagerOpen)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1109,10 +1109,10 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_changelog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
         .push_info(crate::t!("Opening release notes...").as_ref());
-    return Some(crate::sys::open_url(
+    Some(crate::sys::open_url(
         "https://github.com/HakanSeven12/OpenCADStudio/releases",
         app.windows.main_window,
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1124,7 +1124,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// Opens the command-alias table editor (ocad.pgp). Keyboard
 /// key-bindings are edited separately via CUI (below).
 fn start_aliasedit(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Alias(AliasMsg::EditorOpen)));
+    Some(Task::done(Message::Alias(AliasMsg::EditorOpen)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1134,7 +1134,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ── CUI — keyboard shortcut / key-binding editor ───────────────
 fn start_cui(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Ribbon(RibbonMsg::CustomizeOpen)));
+    Some(Task::done(Message::Ribbon(RibbonMsg::CustomizeOpen)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1147,7 +1147,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// so typing either one answered "Unknown command" and the dialog
 /// could only be reached from the button on the start page.
 fn start_options(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Options(OptionsMsg::Open)));
+    Some(Task::done(Message::Options(OptionsMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1180,7 +1180,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ── Layout Manager GUI ─────────────────────────────────────────
 fn start_layoutmanager(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::LayoutManager(LayoutManagerMsg::Open)));
+    Some(Task::done(Message::LayoutManager(LayoutManagerMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1299,7 +1299,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ── MSPACE / PSPACE ───────────────────────────────────────────
 fn start_mspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)));
+    Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1308,7 +1308,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_pspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)));
+    Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1527,14 +1527,14 @@ fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         return Some(Task::none());
     }
     app.tabs[i].scene.replace_selection(handles);
-    return app.dispatch_families(
+    app.dispatch_families(
         if to_front {
             "DRAWORDER FRONT"
         } else {
             "DRAWORDER BACK"
         },
         i,
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2437,9 +2437,9 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// HIDE — hidden-line view of the active viewport.
 fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(
+    Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(
         document::entities::ViewportRenderMode::HiddenLine,
-    ))));
+    ))))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2508,7 +2508,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// matching VPORTS configuration so the Model/paper handling stays in
 /// one place.
 fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_families("VPORTS 2H", i);
+    app.dispatch_families("VPORTS 2H", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2517,7 +2517,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_families("VPORTS 2V", i);
+    app.dispatch_families("VPORTS 2V", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2526,7 +2526,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_families("VPORTS SINGLE", i);
+    app.dispatch_families("VPORTS SINGLE", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2535,7 +2535,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_families("VPORTS 4", i);
+    app.dispatch_families("VPORTS 4", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2904,7 +2904,7 @@ fn start_colorscheme_prompt(app: &mut OpenCADStudio, _command_text: &str, i: usi
     ));
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {
@@ -2976,7 +2976,7 @@ fn start_colorscheme_args(app: &mut OpenCADStudio, command_text: &str, _i: usize
         app.persist_settings_if_changed();
         app.command_line
             .push_output(crate::tf!("Color scheme set to '{name}'.").as_ref());
-        return Some(Task::none());
+        Some(Task::none())
     } else {
         app.command_line.push_error(
             crate::tf!(
@@ -2985,7 +2985,7 @@ fn start_colorscheme_args(app: &mut OpenCADStudio, command_text: &str, _i: usize
             )
             .as_ref(),
         );
-        return Some(Task::none());
+        Some(Task::none())
     }
 }
 

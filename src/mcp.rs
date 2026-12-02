@@ -932,11 +932,13 @@ struct CompareCapturesOptions {
     include_diff_image: bool,
 }
 
+type DiffOverlayPng = (String, Vec<u8>);
+
 fn compare_cached_captures(
     snap_a: &CachedSnapshot,
     snap_b: &CachedSnapshot,
     opts: CompareCapturesOptions,
-) -> Result<(Value, Option<(String, Vec<u8>)>), String> {
+) -> Result<(Value, Option<DiffOverlayPng>), String> {
     let CompareCapturesOptions {
         threshold,
         merge_distance,

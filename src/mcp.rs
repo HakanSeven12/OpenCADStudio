@@ -91,8 +91,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `check_clearances` gained `size`, `search_radius`, and `step` for clear-placement search near a point.
 /// `measure_text` joined `ocs_read` for exact rendered text/MText bounding-box measurement.
 /// `blocks` gained `include_definitions` for block definition local extents and entity counts.
+/// `hatch_patterns` joined `ocs_read` for offline catalog inspection with base line spacing.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "3916f0e56a678217465b501d6e0dbed37d6d40ab46da0111820348851ca3abe9";
+const TOOL_SCHEMA_DIGEST: &str = "835b8ffdfdd8d54c34dd47c70194b9c350c1493560ead2a06df7babd5bb8e55c";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -133,6 +134,7 @@ const READ_OPS: &[&str] = &[
     "batch_result",
     "guide",
     "entity_schema",
+    "hatch_patterns",
     "validate",
     "xdata_get",
     "audit",
@@ -3083,6 +3085,63 @@ fn call_tool(
                         json!({"ok":true,"types":crate::entity_creation::TYPES,"aliases":{"Polyline":"LwPolyline"},"next":"Set parameters.type for one creation schema and example."}),
                     ),
                 };
+            }
+            if op == "hatch_patterns" {
+                let name_filter = arguments["parameters"]["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let search_filter = arguments["parameters"]["search"]
+                    .as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty());
+                let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
+                    .iter()
+                    .filter(|entry| {
+                        if let Some(name) = name_filter {
+                            return entry.name.eq_ignore_ascii_case(name);
+                        }
+                        if let Some(ref needle) = search_filter {
+                            return entry.name.to_ascii_lowercase().contains(needle)
+                                || entry.description.to_ascii_lowercase().contains(needle);
+                        }
+                        true
+                    })
+                    .map(|entry| {
+                        let is_solid = matches!(
+                            entry.gpu,
+                            crate::display::hatch_model::HatchPattern::Solid
+                        );
+                        let mut min_sp = f64::INFINITY;
+                        let mut max_sp = 0.0_f64;
+                        for ln in &entry.pat_lines {
+                            let dy = f64::from(ln.dy).abs();
+                            if dy.is_finite() && dy > 1e-9 {
+                                min_sp = min_sp.min(dy);
+                                max_sp = max_sp.max(dy);
+                            }
+                        }
+                        let (base_spacing, max_spacing) = if min_sp.is_finite() {
+                            (json!(min_sp), json!(max_sp))
+                        } else {
+                            (Value::Null, Value::Null)
+                        };
+                        json!({
+                            "name": entry.name,
+                            "description": entry.description,
+                            "is_solid": is_solid,
+                            "line_count": entry.pat_lines.len(),
+                            "base_spacing": base_spacing,
+                            "max_spacing": max_spacing,
+                        })
+                    })
+                    .collect();
+                return Ok(json!({
+                    "ok": true,
+                    "status": "completed",
+                    "count": patterns.len(),
+                    "patterns": patterns,
+                }));
             }
             if op == "validate" {
                 return Ok(preflight_request(&arguments["parameters"]["request"]));

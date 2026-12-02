@@ -8,7 +8,7 @@ use crate::scene::model::wire_model::WireModel;
 use crate::ui::window::sheet_set::{
     BlockList, Category, FieldId, Form, FormKind, FoundLayout, ImportRead, ImportRow, MenuAction,
     NewSheetWrite, Placing, PropRow, Properties, RowKey, SelectBlock, SheetSetMsg, SheetStatus,
-    SsDialog, TemplatePick, ViewAction, Wizard, WizardMsg,
+    SsDialog, TemplatePick, ViewAction, Wizard,
 };
 use document::entities::Entity as _;
 use document::sheet_set::{
@@ -553,24 +553,6 @@ fn write_renamed_layout(path: &Path, from: &str, to: &str, backup: bool) -> Resu
 }
 
 /// Rename & Renumber: layout and file names follow the options.
-fn follow_rename(f: &mut Form) {
-    let name = |prefix: bool| {
-        if prefix {
-            format!("{} {}", f.number.trim(), f.title.trim())
-                .trim()
-                .to_string()
-        } else {
-            f.title.trim().to_string()
-        }
-    };
-    if f.rename[0] {
-        f.layout_name = name(f.rename[1]);
-    }
-    if f.rename[2] {
-        f.file_name = format!("{}.dwg", name(f.rename[3]));
-    }
-}
-
 fn view_form(db: &SheetSetDatabase, set: usize, id: &str) -> Form {
     let el = db.find(id);
     Form {
@@ -1254,7 +1236,7 @@ impl OpenCADStudio {
                     |p| Message::SheetSet(SheetSetMsg::TemplatePicked(p)),
                 )
             }
-            SheetSetMsg::Input(field, v) => self.dialog_input(field, v),
+            SheetSetMsg::Input(field, v) => self.sheet_sets.sheet_set.dialog_input(field, v),
             SheetSetMsg::Toggle(field, v) => {
                 let parent_folder = match self.sheet_sets.sheet_set.dialog.as_ref() {
                     Some(SsDialog::Form(f)) if f.kind == FormKind::NewSubset => {
@@ -1285,7 +1267,7 @@ impl OpenCADStudio {
                         if !f.rename[2] {
                             f.rename[3] = false;
                         }
-                        follow_rename(f);
+                        crate::ui::window::sheet_set::follow_rename(f);
                     }
                     (FieldId::CategoryBlock(k), Some(SsDialog::Category(c))) => {
                         if let Some(b) = c.blocks.get_mut(k) {
@@ -1300,24 +1282,11 @@ impl OpenCADStudio {
                     _ => {}
                 }
             }
-            SheetSetMsg::Choose(field, k) => match (field, self.sheet_sets.sheet_set.dialog.as_mut()) {
-                (FieldId::Layout, Some(SsDialog::Template(t))) => t.layout = k,
-                (FieldId::CustomOwner, Some(SsDialog::Properties(p))) => {
-                    if let Some(a) = p.adding.as_mut() {
-                        a.2 = k == 1;
-                    }
-                }
-                (FieldId::Row(r), Some(SsDialog::Properties(p))) => {
-                    if let Some(row) = p.rows.get_mut(r) {
-                        row.value = if k == 0 { "Yes" } else { "No" }.into();
-                    }
-                }
-                _ => {}
-            },
-            SheetSetMsg::Wizard(w) => self.on_wizard(w),
+            SheetSetMsg::Choose(field, k) => self.sheet_sets.sheet_set.choose(field, k),
+            SheetSetMsg::Wizard(w) => self.sheet_sets.sheet_set.on_wizard(w),
             SheetSetMsg::WizardProperties => {
                 if let Some(SsDialog::Wizard(mut w)) = self.sheet_sets.sheet_set.dialog.take() {
-                    sync_wizard_draft(&mut w);
+                    crate::ui::window::sheet_set::sync_wizard_draft(&mut w);
                     let set = w.draft.sheet_set().id().to_string();
                     let mut p = build_properties(&w.draft, &set, None);
                     // The set is not written yet: show where it will be.
@@ -1655,76 +1624,11 @@ impl OpenCADStudio {
         }
     }
 
-    fn dialog_input(&mut self, field: FieldId, v: String) {
-        match self.sheet_sets.sheet_set.dialog.as_mut() {
-            Some(SsDialog::Wizard(w)) => match field {
-                FieldId::Name => w.name = v,
-                FieldId::Description => w.description = v,
-                FieldId::Folder => w.folder = v,
-                _ => {}
-            },
-            Some(SsDialog::Properties(p)) => match field {
-                FieldId::Row(r) => {
-                    if let Some(row) = p.rows.get_mut(r) {
-                        row.value = v;
-                    }
-                }
-                FieldId::CustomName => {
-                    if let Some(a) = p.adding.as_mut() {
-                        a.0 = v;
-                    }
-                }
-                FieldId::CustomDefault => {
-                    if let Some(a) = p.adding.as_mut() {
-                        a.1 = v;
-                    }
-                }
-                _ => {}
-            },
-            Some(SsDialog::Category(c)) => {
-                if field == FieldId::Name {
-                    c.name = v;
-                }
-            }
-            Some(SsDialog::Confirm(..))
-            | Some(SsDialog::Template(_))
-            | Some(SsDialog::BlockList(_))
-            | Some(SsDialog::SelectBlock(_)) => {}
-            Some(SsDialog::Form(f)) => {
-                let file_follows = f.file_name == format!("{} {}", f.number, f.title).trim();
-                match field {
-                    FieldId::Number => f.number = v,
-                    FieldId::Title => {
-                        // A folder hierarchy follows the subset name.
-                        if f.kind == FormKind::NewSubset && f.hierarchy {
-                            if let Some(parent) = Path::new(&f.folder).parent() {
-                                f.folder = parent.join(v.trim()).to_string_lossy().to_string();
-                            }
-                        }
-                        f.title = v
-                    }
-                    FieldId::FileName => f.file_name = v,
-                    FieldId::Folder => f.folder = v,
-                    FieldId::LayoutName => f.layout_name = v,
-                    _ => {}
-                }
-                if f.kind == FormKind::Rename {
-                    follow_rename(f);
-                }
-                // The file name follows "Number Title" until edited.
-                if f.kind == FormKind::NewSheet && file_follows && field != FieldId::FileName {
-                    f.file_name = format!("{} {}", f.number, f.title).trim().to_string();
-                }
-            }
-            None => {}
-        }
-    }
-
     fn dialog_folder(&mut self, field: FieldId, path: PathBuf) -> Task<Message> {
         if field == FieldId::AddFolder {
             return self.wizard_add_folder(path);
         }
-        self.dialog_input(field, path.to_string_lossy().to_string());
+        self.sheet_sets.sheet_set.dialog_input(field, path.to_string_lossy().to_string());
         Task::none()
     }
 
@@ -1755,45 +1659,6 @@ impl OpenCADStudio {
         if !w.folders.contains(&folder) {
             w.layouts.extend(found);
             w.folders.push(folder);
-        }
-    }
-
-    fn on_wizard(&mut self, m: WizardMsg) {
-        let Some(SsDialog::Wizard(w)) = self.sheet_sets.sheet_set.dialog.as_mut() else {
-            return;
-        };
-        match m {
-            WizardMsg::Step(s) => {
-                w.error = None;
-                if s > 1 && w.step <= 1 {
-                    if w.name.trim().is_empty() {
-                        w.error =
-                            Some(crate::t!("The sheet set name cannot be empty.").into_owned());
-                        return;
-                    }
-                    if !Path::new(&w.folder).is_dir() {
-                        w.error = Some(
-                            crate::t!("The folder for the sheet set data file does not exist.")
-                                .into_owned(),
-                        );
-                        return;
-                    }
-                }
-                w.step = if s == 2 && !w.existing { 3 } else { s };
-                sync_wizard_draft(w);
-            }
-            WizardMsg::Existing(on) => w.existing = on,
-            WizardMsg::LayoutOn(k, on) => {
-                if let Some(l) = w.layouts.get_mut(k) {
-                    l.on = on;
-                }
-            }
-            WizardMsg::RemoveFolder(k) => {
-                if k < w.folders.len() {
-                    let folder = w.folders.remove(k);
-                    w.layouts.retain(|l| l.folder != folder);
-                }
-            }
         }
     }
 
@@ -2032,7 +1897,7 @@ impl OpenCADStudio {
         };
         let mut form = rename_form(db, f.set, id);
         form.rename = f.rename;
-        follow_rename(&mut form);
+        crate::ui::window::sheet_set::follow_rename(&mut form);
         self.sheet_sets.sheet_set.selected = Some(id.clone());
         self.sheet_sets.sheet_set.dialog = Some(SsDialog::Form(form));
         Task::none()
@@ -2951,7 +2816,7 @@ impl OpenCADStudio {
     }
 
     fn finish_wizard(&mut self, mut w: Wizard) -> Task<Message> {
-        sync_wizard_draft(&mut w);
+        crate::ui::window::sheet_set::sync_wizard_draft(&mut w);
         let path = crate::ui::window::sheet_set::wizard_dst_path(&w);
         if w.name.trim().is_empty() || !Path::new(&w.folder).is_dir() {
             w.error = Some(
@@ -3276,12 +3141,6 @@ fn dirs_next_documents() -> String {
 }
 
 /// Copy the wizard's name and description into its draft set.
-fn sync_wizard_draft(w: &mut Wizard) {
-    let set = w.draft.sheet_set_mut();
-    set.set_prop("Name", w.name.trim());
-    set.set_prop("Desc", &w.description);
-}
-
 /// The Properties rows for component `id` of `db` (`set` = its index among
 /// the open sets; `None` for the wizard's draft).
 pub(in crate::app) fn build_properties(

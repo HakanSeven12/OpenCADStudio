@@ -7,7 +7,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::model::wire_model::WireModel;
 use crate::ui::window::sheet_set::{
     BlockList, Category, FieldId, Form, FormKind, FoundLayout, ImportRead, ImportRow, MenuAction,
-    NewSheetWrite, Placing, PropRow, Properties, RowKey, SelectBlock, SheetSetMsg, SheetStatus,
+    NewSheetWrite, Placing, PropRow, Properties, RowKey, SelectBlock, SheetSetMsg,
     SsDialog, TemplatePick, ViewAction, Wizard,
 };
 use document::entities::Entity as _;
@@ -767,9 +767,9 @@ impl OpenCADStudio {
     fn sheet_sets_changed(&mut self) {
         crate::entities::field::set_sheet_sets(self.sheet_sets.sheet_set.sets.clone());
         self.sync_drawing_locks();
-        self.refresh_locations();
+        self.sheet_sets.sheet_set.refresh_locations();
         if self.sheet_sets.sheet_set.settings.sheet_status >= 1 {
-            self.refresh_sheet_status();
+            self.sheet_sets.sheet_set.refresh_sheet_status();
         } else {
             self.sheet_sets.sheet_set.status.clear();
         }
@@ -982,7 +982,7 @@ impl OpenCADStudio {
                 // SSMSHEETSTATUS 2: the status is taken again every SSMPOLLTIME seconds.
                 let every = iced::time::Duration::from_secs(u64::from(self.sheet_sets.sheet_set.settings.poll_time.max(20)));
                 if self.sheet_sets.sheet_set.settings.sheet_status == 2 && self.sheet_sets.sheet_set.status_at.is_none_or(|t| t.elapsed() >= every) {
-                    self.refresh_sheet_status();
+                    self.sheet_sets.sheet_set.refresh_sheet_status();
                 }
             }
             SheetSetMsg::BrowseDrawings => {
@@ -2585,83 +2585,7 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// Model Views: each location folder of the current set and its drawings.
-    pub(in crate::app) fn refresh_locations(&mut self) {
-        let Some(db) = self.sheet_sets.sheet_set.db() else {
-            self.sheet_sets.sheet_set.locations.clear();
-            return;
-        };
-        self.sheet_sets.sheet_set.locations = db
-            .sheet_set()
-            .named("Resources")
-            .map(|r| {
-                r.children
-                    .iter()
-                    .map(|c| {
-                        let folder = db.resolve_file(c);
-                        let mut files: Vec<String> = std::fs::read_dir(&folder)
-                            .map(|d| {
-                                d.filter_map(|e| e.ok())
-                                    .map(|e| e.file_name().to_string_lossy().to_string())
-                                    .filter(|n| n.to_ascii_lowercase().ends_with(".dwg"))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        files.sort_by_key(|n| n.to_lowercase());
-                        (c.id().to_string(), folder, files)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-    }
 
-    /// SSMSHEETSTATUS: a sheet whose drawing is missing, or open (its `.dwl`
-    /// lock file, or a tab of this application).
-    pub(in crate::app) fn refresh_sheet_status(&mut self) {
-        self.sheet_sets.sheet_set.status_at = Some(iced::time::Instant::now());
-        self.sheet_sets.sheet_set.status.clear();
-        if self.sheet_sets.sheet_set.settings.sheet_status == 0 {
-            return;
-        }
-        let Some(db) = self.sheet_sets.sheet_set.db() else {
-            return;
-        };
-        let folder = db
-            .path
-            .as_deref()
-            .and_then(|p| Path::new(p).parent().map(Path::to_path_buf));
-        let mut status = std::collections::HashMap::new();
-        for sheet in db.sheets() {
-            let Some(r) = db.layout_reference(sheet.id(), "Layout") else {
-                continue;
-            };
-            let path = Path::new(&r.file_name);
-            // The reference finds a sheet through its relative path: when that
-            // names no file the sheet is missing, even if the stored absolute
-            // path still exists.
-            let relative = sheet
-                .named("Layout")
-                .and_then(|l| l.prop("Relative_FileName"))
-                .zip(folder.as_deref());
-            let found = match relative {
-                Some((rel, folder)) => folder
-                    .join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR))
-                    .exists(),
-                None => path.exists(),
-            };
-            let state = if !found {
-                Some(SheetStatus::Missing)
-            } else if path.with_extension("dwl").exists() {
-                Some(SheetStatus::Locked)
-            } else {
-                None
-            };
-            if let Some(st) = state {
-                status.insert(sheet.id().to_string(), st);
-            }
-        }
-        self.sheet_sets.sheet_set.status = status;
-    }
 
     fn properties_template(&mut self, path: PathBuf) -> Task<Message> {
         let file = path.to_string_lossy().to_string();

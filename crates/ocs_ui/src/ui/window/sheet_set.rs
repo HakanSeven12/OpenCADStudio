@@ -2421,3 +2421,83 @@ pub fn sync_wizard_draft(w: &mut Wizard) {
     set.set_prop("Name", w.name.trim());
     set.set_prop("Desc", &w.description);
 }
+
+impl SheetSetManager {
+    /// Model Views: each location folder of the current set and its drawings.
+    pub fn refresh_locations(&mut self) {
+        let Some(db) = self.db() else {
+            self.locations.clear();
+            return;
+        };
+        self.locations = db
+            .sheet_set()
+            .named("Resources")
+            .map(|r| {
+                r.children
+                    .iter()
+                    .map(|c| {
+                        let folder = db.resolve_file(c);
+                        let mut files: Vec<String> = std::fs::read_dir(&folder)
+                            .map(|d| {
+                                d.filter_map(|e| e.ok())
+                                    .map(|e| e.file_name().to_string_lossy().to_string())
+                                    .filter(|n| n.to_ascii_lowercase().ends_with(".dwg"))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        files.sort_by_key(|n| n.to_lowercase());
+                        (c.id().to_string(), folder, files)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+
+    /// SSMSHEETSTATUS: a sheet whose drawing is missing, or open (its `.dwl`
+    /// lock file, or a tab of this application).
+    pub fn refresh_sheet_status(&mut self) {
+        self.status_at = Some(iced::time::Instant::now());
+        self.status.clear();
+        if self.settings.sheet_status == 0 {
+            return;
+        }
+        let Some(db) = self.db() else {
+            return;
+        };
+        let folder = db
+            .path
+            .as_deref()
+            .and_then(|p| std::path::Path::new(p).parent().map(std::path::Path::to_path_buf));
+        let mut status = std::collections::HashMap::new();
+        for sheet in db.sheets() {
+            let Some(r) = db.layout_reference(sheet.id(), "Layout") else {
+                continue;
+            };
+            let path = std::path::Path::new(&r.file_name);
+            // The reference finds a sheet through its relative path: when that
+            // names no file the sheet is missing, even if the stored absolute
+            // path still exists.
+            let relative = sheet
+                .named("Layout")
+                .and_then(|l| l.prop("Relative_FileName"))
+                .zip(folder.as_deref());
+            let found = match relative {
+                Some((rel, folder)) => folder
+                    .join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR))
+                    .exists(),
+                None => path.exists(),
+            };
+            let state = if !found {
+                Some(SheetStatus::Missing)
+            } else if path.with_extension("dwl").exists() {
+                Some(SheetStatus::Locked)
+            } else {
+                None
+            };
+            if let Some(st) = state {
+                status.insert(sheet.id().to_string(), st);
+            }
+        }
+        self.status = status;
+    }
+}

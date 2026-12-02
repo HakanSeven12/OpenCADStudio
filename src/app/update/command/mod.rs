@@ -264,6 +264,13 @@ impl OpenCADStudio {
     /// prompt on: that is taken too, or the same text was read again by the
     /// next step — ARRAYPOLAR's item count became its angle (#1571).
     fn offer_typed_text(&mut self, i: usize, text: &str) -> Option<Task<Message>> {
+        // A COGO point's name asked for the command (point creation
+        // settings) takes the typed text, as on the feed path.
+        if matches!(self.point_ui.point_name, crate::app::civil::PointName::Asking)
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|c| c.point_field().is_some())
+        {
+            return Some(self.take_point_name(text));
+        }
         self.push_ucs_to_cmd(i);
         let command = self.tabs[i].active_cmd.as_mut()?;
         let before = crate::command::step_signature(command.as_ref());

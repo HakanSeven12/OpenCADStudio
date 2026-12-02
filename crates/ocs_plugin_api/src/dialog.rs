@@ -54,6 +54,22 @@ pub enum TextStyle {
     Danger,
 }
 
+/// Look of a [`DialogControl::StyledButton`] (API v36).
+///
+/// The host draws each style the way it draws its own buttons, so plugins
+/// state intent, not colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonStyle {
+    /// An ordinary button, as [`DialogControl::Button`].
+    #[default]
+    Normal,
+    /// The emphasised button, in the theme's primary colour, as the host
+    /// draws a dialog's confirm button: the default action of a form, or the
+    /// selected one of a row of buttons (a tab strip).
+    Primary,
+}
+
 /// Maximum nesting depth accepted when decoding dialog/panel UI data. Real
 /// dialogs nest a handful of rows/fields deep; a hostile frame that nests
 /// `Row`/`Fields` controls tens of thousands deep previously overflowed the
@@ -337,6 +353,24 @@ pub enum DialogControl {
         #[serde(default)]
         format: String,
     },
+    /// Action button with a [`ButtonStyle`] (API v36): the same as
+    /// [`DialogControl::Button`] – it reports `"click"` with its `action` –
+    /// drawn in the given style, e.g. the selected tab of a row of buttons
+    /// as [`ButtonStyle::Primary`]. Appended for the same wire reason as
+    /// [`DialogControl::StyledText`]: a v35 host cannot decode it, so a
+    /// plugin that sends it declares v36.
+    StyledButton {
+        id: String,
+        label: String,
+        #[serde(default)]
+        style: ButtonStyle,
+        #[serde(default)]
+        action: Option<String>,
+        #[serde(default)]
+        align_h: Option<HorizontalAlign>,
+        #[serde(default)]
+        width: Option<f32>,
+    },
 }
 
 fn default_true() -> bool {
@@ -362,7 +396,8 @@ impl DialogControl {
             | Self::Date { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
-            | Self::Button { id, .. } => Some(id.as_str()),
+            | Self::Button { id, .. }
+            | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
     }
 
@@ -719,7 +754,8 @@ pub enum DialogActionResponse {
 ///   recursively reading its child controls. [`DialogControl::Row`] and
 ///   [`DialogControl::Column`] are transparent containers and are recursively read at
 ///   their location without producing values of their own.
-/// - [`DialogControl::InfoText`] and [`DialogControl::Button`] have no form value.
+/// - [`DialogControl::InfoText`], [`DialogControl::Button`] and
+///   [`DialogControl::StyledButton`] have no form value.
 ///   Button activation remains a panel action, not a snapshot entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanelSnapshot {
@@ -921,6 +957,47 @@ mod tests {
         let json = serde_json::json!({ "Date": { "id": "d", "label": "D", "default": "" } });
         let parsed: DialogControl = serde_json::from_value(json).expect("format defaults");
         assert!(matches!(parsed, DialogControl::Date { ref format, .. } if format.is_empty()));
+    }
+
+    #[test]
+    fn styled_button_roundtrips_and_is_appended_to_the_wire_enum() {
+        // API v36: after Date (v33), so every older variant keeps its tag.
+        let tab = DialogControl::StyledButton {
+            id: "page_text".to_string(),
+            label: "Text".to_string(),
+            style: ButtonStyle::Primary,
+            action: None,
+            align_h: None,
+            width: Some(140.0),
+        };
+        let bytes = bincode::serialize(&tab).expect("serialize control");
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 17);
+        assert_eq!(tab.id(), Some("page_text"));
+        let dialog = DialogDef::new("Tabs").with_control(tab);
+        let bytes = bincode::serialize(&dialog).expect("serialize dialog");
+        let restored: DialogDef = bincode::deserialize(&bytes).expect("deserialize dialog");
+        assert_eq!(dialog, restored);
+        // JSON tooling may leave the optional fields out: a normal button.
+        let json = serde_json::json!({ "StyledButton": { "id": "b", "label": "B" } });
+        let parsed: DialogControl = serde_json::from_value(json).expect("fields default");
+        assert!(matches!(
+            parsed,
+            DialogControl::StyledButton {
+                style: ButtonStyle::Normal,
+                action: None,
+                ..
+            }
+        ));
+        let json =
+            serde_json::json!({ "StyledButton": { "id": "b", "label": "B", "style": "primary" } });
+        let parsed: DialogControl = serde_json::from_value(json).expect("style by name");
+        assert!(matches!(
+            parsed,
+            DialogControl::StyledButton {
+                style: ButtonStyle::Primary,
+                ..
+            }
+        ));
     }
 
     #[test]

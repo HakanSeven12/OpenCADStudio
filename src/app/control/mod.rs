@@ -668,6 +668,7 @@ impl OpenCADStudio {
                     ocs_plugin_api::dialog::DialogControl::Number { id, label, .. } => json!({"id":id,"kind":"Number","label":label,"value":panel.text_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::InfoText { text, .. } => json!({"kind":"InfoText","text":text}),
                     ocs_plugin_api::dialog::DialogControl::Button { id, label, .. } => json!({"id":id,"kind":"Button","label":label}),
+                    ocs_plugin_api::dialog::DialogControl::StyledButton { id, label, style, .. } => json!({"id":id,"kind":"StyledButton","label":label,"style":style}),
                     // Structured drafts (additive): every kind also carries a
                     // `value` next to the legacy debug `kind` string so
                     // automation reads typed state without parsing Rust

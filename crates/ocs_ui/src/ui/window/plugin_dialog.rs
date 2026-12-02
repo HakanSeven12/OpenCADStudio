@@ -9,7 +9,7 @@ use iced::widget::{
 };
 use iced::{Element, Fill, Length, Theme};
 use ocs_plugin_api::dialog::{
-    DialogControl, DialogDef, DialogResponse, DialogValue, HorizontalAlign, TextStyle,
+    ButtonStyle, DialogControl, DialogDef, DialogResponse, DialogValue, HorizontalAlign, TextStyle,
     VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
@@ -263,7 +263,7 @@ impl PluginDialogState {
                 DialogControl::Label { id, text, .. } => {
                     text_values.insert(id.clone(), text.clone());
                 }
-                DialogControl::Button { .. } => {}
+                DialogControl::Button { .. } | DialogControl::StyledButton { .. } => {}
                 DialogControl::Text { id, default, .. }
                 | DialogControl::Date { id, default, .. } => {
                     text_values.insert(id.clone(), default.clone());
@@ -435,6 +435,7 @@ impl PluginDialogState {
             | DialogControl::StyledText { .. }
             | DialogControl::Svg { .. }
             | DialogControl::Button { .. }
+            | DialogControl::StyledButton { .. }
             | DialogControl::Row { .. }
             | DialogControl::Column { .. } => None,
             DialogControl::Text { id, default, .. } | DialogControl::Date { id, default, .. } => {
@@ -1122,7 +1123,24 @@ impl<'a> FormControlView<'a> {
                 action,
                 align_h,
                 width,
+            }
+            | DialogControl::StyledButton {
+                id,
+                label,
+                action,
+                align_h,
+                width,
+                ..
             } => {
+                // A styled button (API v36) in the primary style is drawn as
+                // the dialog's confirm button is.
+                let primary = matches!(
+                    control,
+                    DialogControl::StyledButton {
+                        style: ButtonStyle::Primary,
+                        ..
+                    }
+                );
                 let cid = id.clone();
                 let act = action.clone();
                 let pid = panel_id.clone();
@@ -1146,7 +1164,7 @@ impl<'a> FormControlView<'a> {
                     label_txt = label_txt.width(Fill);
                 }
                 let mut btn = button(label_txt)
-                    .style(button_style(false))
+                    .style(button_style(primary))
                     .padding([5, 10]);
                 if !is_disabled {
                     let msg = if let Some(p) = pid {
@@ -2079,6 +2097,40 @@ mod tests {
             )),
             "{messages:?}"
         );
+    }
+
+    /// API v36: a row of buttons as tabs, the selected one in the primary
+    /// style; every one of them clicks as a plain button does.
+    #[test]
+    fn a_styled_button_clicks_as_a_button() {
+        use iced_test::simulator::Simulator;
+        let tab = |id: &str, label: &str, style: ButtonStyle| DialogControl::StyledButton {
+            id: id.to_string(),
+            label: label.to_string(),
+            style,
+            action: None,
+            align_h: None,
+            width: Some(120.0),
+        };
+        let state =
+            PluginDialogState::new(DialogDef::new("Tabs").with_control(DialogControl::row(vec![
+                tab("page_files", "Files", ButtonStyle::Normal),
+                tab("page_text", "Text", ButtonStyle::Primary),
+                tab("page_layers", "Layers", ButtonStyle::Normal),
+            ])));
+        for (label, id) in [("Text", "page_text"), ("Layers", "page_layers")] {
+            let mut ui =
+                Simulator::with_size(iced::Settings::default(), (700.0, 300.0), state.view());
+            ui.click(label).expect("the tab");
+            let messages: Vec<_> = ui.into_messages().collect();
+            assert!(
+                messages.iter().any(|m| matches!(
+                    m,
+                    Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, None)) if cid == id
+                )),
+                "{messages:?}"
+            );
+        }
     }
 }
 

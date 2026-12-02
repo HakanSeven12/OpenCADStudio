@@ -136,7 +136,7 @@ fn seed_panel_defaults(panel_id: &str, controls: &[ocs_plugin_api::dialog::Dialo
                 let text = options.get(*default_index).cloned().unwrap_or_default();
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Choice { index: *default_index, text });
             }
-            DialogControl::Text { id, default, .. } => {
+            DialogControl::Text { id, default, .. } | DialogControl::Date { id, default, .. } => {
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Text(default.clone()));
             }
             DialogControl::Number { id, default, .. } => {
@@ -144,6 +144,13 @@ fn seed_panel_defaults(panel_id: &str, controls: &[ocs_plugin_api::dialog::Dialo
             }
             DialogControl::Color { id, default, .. } => {
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Color(*default));
+            }
+            DialogControl::FilePicker { id, default_path, .. }
+            | DialogControl::FolderPicker { id, default_path, .. } => {
+                map.insert(
+                    (pid.clone(), id.to_lowercase()),
+                    DialogValue::FilePath(default_path.clone()),
+                );
             }
             DialogControl::Row { controls: sub, .. }
             | DialogControl::Column { controls: sub, .. }
@@ -8879,5 +8886,126 @@ NEGF=empty"))
         let out = host.captured_output.lock().unwrap().join("|");
         assert!(out.contains("N=1"), "block-definition LINE leaked into ssget X: {out}");
         assert!(out.contains("CHAIN=1"), "block-definition LINE leaked into entnext: {out}");
+    }
+
+    #[test]
+    fn test_phase1_ui_types_wire_compat_with_ocs_plugin_api() {
+        use lisp_cad::ui_builtins::{lisp_to_action_response, lisp_to_dialog_def};
+        use lisp_cad::{create_cad_env, MockCadBridge};
+        use lisp_core::eval_str;
+
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock);
+
+        // 1. Build a dialog containing all Phase 1 controls and deserialize directly into ocs_plugin_api::dialog::DialogDef
+        let dlg_val = eval_str(
+            r##"
+            (oc-dialog "Wire Compat"
+              (oc-styled-text "Warning banner" '((style . "warning") (align-h . "right")))
+              (oc-svg "svg_1" '((width . 100) (height . 50) (shapes . ((line 0 0 100 50 ((stroke . "#fff")))))))
+              (oc-folder "dir_1" "Folder" "/tmp")
+              (oc-date "dt_1" "Date" "2026-12-01" '((format . "YYYY-MM-DD"))))
+            "##,
+            &mut env,
+        )
+        .unwrap();
+        let lisp_def = lisp_to_dialog_def(&dlg_val).unwrap();
+        let json = serde_json::to_string(&lisp_def).unwrap();
+        let host_def: ocs_plugin_api::dialog::DialogDef = serde_json::from_str(&json).unwrap();
+        assert_eq!(host_def.title, "Wire Compat");
+        assert_eq!(host_def.rows.len(), 4);
+        assert!(matches!(
+            host_def.rows[0].controls[0],
+            ocs_plugin_api::dialog::DialogControl::StyledText {
+                style: ocs_plugin_api::dialog::TextStyle::Warning,
+                align_h: Some(ocs_plugin_api::dialog::HorizontalAlign::Right),
+                ..
+            }
+        ));
+        assert!(matches!(
+            host_def.rows[1].controls[0],
+            ocs_plugin_api::dialog::DialogControl::Svg { height: Some(50.0), .. }
+        ));
+        assert!(matches!(
+            host_def.rows[2].controls[0],
+            ocs_plugin_api::dialog::DialogControl::FolderPicker { .. }
+        ));
+        assert!(matches!(
+            host_def.rows[3].controls[0],
+            ocs_plugin_api::dialog::DialogControl::Date { .. }
+        ));
+
+        // 2. Verify ReplaceDialog & property-alist UpdateValues deserialize cleanly into ocs_plugin_api::dialog::DialogActionResponse
+        let replace_resp = lisp_to_action_response(&dlg_val).unwrap();
+        let replace_json = serde_json::to_string(&replace_resp).unwrap();
+        let host_replace: ocs_plugin_api::dialog::DialogActionResponse =
+            serde_json::from_str(&replace_json).unwrap();
+        assert!(matches!(
+            host_replace,
+            ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(_)
+        ));
+
+        let upd_val = eval_str(
+            r#"
+            (list
+              (cons "eb_1" '((enabled . nil) (visible . T) (value . "abc")))
+              (cons "cmb_1" '((selected . 2))))
+            "#,
+            &mut env,
+        )
+        .unwrap();
+        let upd_resp = lisp_to_action_response(&upd_val).unwrap();
+        let upd_json = serde_json::to_string(&upd_resp).unwrap();
+        let host_upd: ocs_plugin_api::dialog::DialogActionResponse =
+            serde_json::from_str(&upd_json).unwrap();
+        match host_upd {
+            ocs_plugin_api::dialog::DialogActionResponse::UpdateValues(map) => {
+                assert_eq!(
+                    map.get("eb_1:enabled"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::Enabled(false))
+                );
+                assert_eq!(
+                    map.get("eb_1:visible"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::Visible(true))
+                );
+                assert_eq!(
+                    map.get("eb_1"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::Text("abc".into()))
+                );
+                assert_eq!(
+                    map.get("cmb_1"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::Choice {
+                        index: 2,
+                        text: String::new()
+                    })
+                );
+            }
+            other => panic!("Expected UpdateValues, got {other:?}"),
+        }
+
+        // 3. Verify seed_panel_defaults populates FolderPicker, FilePicker, and Date defaults
+        let panel_controls = vec![
+            ocs_plugin_api::dialog::DialogControl::FolderPicker {
+                id: "seed_dir".into(),
+                label: "Dir".into(),
+                default_path: "/out".into(),
+            },
+            ocs_plugin_api::dialog::DialogControl::Date {
+                id: "seed_dt".into(),
+                label: "Date".into(),
+                default: "2026-12-01".into(),
+                format: "YYYY-MM-DD".into(),
+            },
+        ];
+        seed_panel_defaults("phase1_seed_test", &panel_controls);
+        let map = get_panel_values().lock().unwrap();
+        assert_eq!(
+            map.get(&("phase1_seed_test".into(), "seed_dir".into())),
+            Some(&ocs_plugin_api::dialog::DialogValue::FilePath("/out".into()))
+        );
+        assert_eq!(
+            map.get(&("phase1_seed_test".into(), "seed_dt".into())),
+            Some(&ocs_plugin_api::dialog::DialogValue::Text("2026-12-01".into()))
+        );
     }
 }

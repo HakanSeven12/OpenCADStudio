@@ -17,6 +17,20 @@ pub enum VerticalAlign {
     Bottom,
 }
 
+/// Emphasis style for [`DialogControl::StyledText`], matching `ocs_plugin_api::dialog::TextStyle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextStyle {
+    #[default]
+    Normal,
+    Muted,
+    Strong,
+    Heading,
+    Success,
+    Warning,
+    Danger,
+}
+
 /// A single interactive control inside a dialog row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum DialogControl {
@@ -110,19 +124,54 @@ pub enum DialogControl {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         align_h: Option<HorizontalAlign>,
     },
+    /// Static text rendered with a semantic theme emphasis style.
+    StyledText {
+        text: String,
+        #[serde(default)]
+        style: TextStyle,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align_h: Option<HorizontalAlign>,
+    },
+    /// A static SVG vector image (loaded from file or generated from declarative LISP shapes).
+    Svg {
+        id: String,
+        svg: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+    },
+    /// A directory/folder path entry with a native Browse button.
+    FolderPicker {
+        id: String,
+        label: String,
+        default_path: String,
+    },
+    /// A date input field with a popup calendar picker.
+    Date {
+        id: String,
+        label: String,
+        default: String,
+        #[serde(default)]
+        format: String,
+    },
 }
 
 impl DialogControl {
     pub fn id(&self) -> Option<&str> {
         match self {
-            Self::InfoText { .. } | Self::Row { .. } | Self::Column { .. } => None,
+            Self::InfoText { .. }
+            | Self::StyledText { .. }
+            | Self::Row { .. }
+            | Self::Column { .. } => None,
             Self::Label { id, .. }
+            | Self::Svg { id, .. }
             | Self::Text { id, .. }
             | Self::Number { id, .. }
             | Self::Checkbox { id, .. }
             | Self::Choice { id, .. }
             | Self::Color { id, .. }
             | Self::FilePicker { id, .. }
+            | Self::FolderPicker { id, .. }
+            | Self::Date { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
             | Self::Button { id, .. } => Some(id.as_str()),

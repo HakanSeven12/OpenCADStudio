@@ -5,6 +5,13 @@ use crate::ui::window::wblock::WblockMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_wblock(&mut self, msg: WblockMsg) -> Task<Message> {
+        let msg = match self.dialogs.wblock.as_mut() {
+            Some(state) => match state.edit(msg) {
+                Some(msg) => msg,
+                None => return Task::none(),
+            },
+            None => msg,
+        };
         match msg {
             WblockMsg::Save(block_name) => {
                 if self.lifecycle.read_only {
@@ -51,70 +58,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            WblockMsg::SourceMode(mode) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.source_mode = mode;
-                }
-                Task::none()
-            }
-            WblockMsg::BlockName(name) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.block_name = name;
-                }
-                Task::none()
-            }
-            WblockMsg::BlockSelect(name) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.block_name = name.clone();
-                    let trimmed = name.trim();
-                    if !trimmed.is_empty() {
-                        let current_path = std::path::Path::new(&state.file_path);
-                        let file_stem = current_path.file_stem().and_then(|s| s.to_str());
-                        let is_default_or_block = file_stem == Some("new_block")
-                            || state
-                                .existing_blocks
-                                .iter()
-                                .any(|b| Some(b.as_str()) == file_stem);
-                        if is_default_or_block {
-                            let new_file_name = format!("{}.dwg", trimmed);
-                            if let Some(parent) = current_path.parent() {
-                                if !parent.as_os_str().is_empty() {
-                                    state.file_path =
-                                        parent.join(new_file_name).to_string_lossy().to_string();
-                                } else {
-                                    state.file_path = new_file_name;
-                                }
-                            } else {
-                                state.file_path = new_file_name;
-                            }
-                        }
-                    }
-                }
-                Task::none()
-            }
             WblockMsg::PickPoint => {
                 self.active_modal = None;
                 let cmd = crate::modules::insert::wblock::WblockPickBasePointCommand;
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[self.active_tab].active_cmd = Some(Box::new(cmd));
-                Task::none()
-            }
-            WblockMsg::BaseX(val) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.base_point_x = val;
-                }
-                Task::none()
-            }
-            WblockMsg::BaseY(val) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.base_point_y = val;
-                }
-                Task::none()
-            }
-            WblockMsg::BaseZ(val) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.base_point_z = val;
-                }
                 Task::none()
             }
             WblockMsg::SelectObjects => {
@@ -128,18 +76,6 @@ impl OpenCADStudio {
             WblockMsg::QuickSelect => {
                 self.active_modal = None;
                 self.on_qselect_open()
-            }
-            WblockMsg::ObjectMode(mode) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.object_mode = mode;
-                }
-                Task::none()
-            }
-            WblockMsg::FilePath(path) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.file_path = path;
-                }
-                Task::none()
             }
             WblockMsg::BrowsePath => {
                 let default_name = if let Some(state) = self.dialogs.wblock.as_ref() {
@@ -165,26 +101,6 @@ impl OpenCADStudio {
                     },
                     |v0| Message::Wblock(WblockMsg::BrowsePathResult(v0)),
                 )
-            }
-            WblockMsg::BrowsePathResult(opt_path) => {
-                if let Some(path) = opt_path {
-                    if let Some(state) = self.dialogs.wblock.as_mut() {
-                        state.file_path = path.to_string_lossy().to_string();
-                    }
-                }
-                Task::none()
-            }
-            WblockMsg::Unit(unit) => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.unit = unit;
-                }
-                Task::none()
-            }
-            WblockMsg::DismissError => {
-                if let Some(state) = self.dialogs.wblock.as_mut() {
-                    state.error_message = None;
-                }
-                Task::none()
             }
             WblockMsg::Help => {
                 self.command_line.push_info(
@@ -288,6 +204,8 @@ impl OpenCADStudio {
                 };
                 self.wblock_write(i, source, path, state.unit)
             }
+            // `WblockState::edit` applied the rest, or no dialog is open.
+            _ => Task::none(),
         }
     }
 }

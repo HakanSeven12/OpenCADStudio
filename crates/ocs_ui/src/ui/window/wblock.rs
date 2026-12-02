@@ -622,3 +622,56 @@ mod tests {
         assert_eq!(state.file_path, expected);
     }
 }
+
+impl WblockState {
+    /// Applies a message that only edits the dialog's fields. Hands back the
+    /// messages that need the drawing or a command, for the application.
+    pub fn edit(&mut self, msg: WblockMsg) -> Option<WblockMsg> {
+        match msg {
+            WblockMsg::SourceMode(mode) => self.source_mode = mode,
+            WblockMsg::BlockName(name) => self.block_name = name,
+            WblockMsg::BlockSelect(name) => self.select_block(name),
+            WblockMsg::BaseX(val) => self.base_point_x = val,
+            WblockMsg::BaseY(val) => self.base_point_y = val,
+            WblockMsg::BaseZ(val) => self.base_point_z = val,
+            WblockMsg::ObjectMode(mode) => self.object_mode = mode,
+            WblockMsg::FilePath(path) => self.file_path = path,
+            WblockMsg::BrowsePathResult(path) => {
+                if let Some(path) = path {
+                    self.file_path = path.to_string_lossy().to_string();
+                }
+            }
+            WblockMsg::Unit(unit) => self.unit = unit,
+            WblockMsg::DismissError => self.error_message = None,
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// A block picked from the list; a file still named after the default
+    /// or another block follows it.
+    fn select_block(&mut self, name: String) {
+        self.block_name = name.clone();
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let current_path = std::path::Path::new(&self.file_path);
+        let file_stem = current_path.file_stem().and_then(|s| s.to_str());
+        let is_default_or_block = file_stem == Some("new_block")
+            || self
+                .existing_blocks
+                .iter()
+                .any(|b| Some(b.as_str()) == file_stem);
+        if !is_default_or_block {
+            return;
+        }
+        let new_file_name = format!("{trimmed}.dwg");
+        self.file_path = match current_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => {
+                parent.join(new_file_name).to_string_lossy().to_string()
+            }
+            _ => new_file_name,
+        };
+    }
+}

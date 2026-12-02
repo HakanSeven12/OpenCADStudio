@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use document::DwgReader;
-use document::{DwgReadOptions, DxfReader, DxfReaderConfiguration};
+use document::{DxfReader, DxfReaderConfiguration};
 use js_sys::{Function, Uint8Array};
 use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
@@ -41,17 +41,11 @@ pub fn parse_document(
         );
     }
     let outcome_result = match ext.as_str() {
-        "dwg" => {
-            if recovery_mode {
-                DwgReader::from_stream_with_options(
-                    Cursor::new(Arc::clone(&bytes)),
-                    DwgReadOptions::failsafe(),
-                )
-                .read_with_stats()
-            } else {
-                DwgReader::from_stream(Cursor::new(Arc::clone(&bytes))).read_with_stats()
-            }
-        }
+        "dwg" => DwgReader::from_stream_with_options(
+            Cursor::new(Arc::clone(&bytes)),
+            ocs_save::dwg_read_options(recovery_mode, bytes.len() as u64),
+        )
+        .read_with_stats(),
         "dxf" => {
             if recovery_mode {
                 DxfReader::from_reader(Cursor::new(Arc::clone(&bytes))).and_then(|reader| {
@@ -77,10 +71,19 @@ pub fn parse_document(
     let mut outcome = match outcome_result {
         Ok(outcome) => outcome,
         Err(error) => {
-            let recoverable_parse_error = !recovery_mode && recoverable_reader_error(&error);
+            // A read stopped by the decompression budget is final: the
+            // failsafe retry has the same budget.
+            let over_budget = ocs_save::is_dwg_decompression_budget_error(&error);
+            let recoverable_parse_error =
+                !recovery_mode && !over_budget && recoverable_reader_error(&error);
             let source_sha256 = recovery_mode.then(|| sha256_document_bytes(&bytes));
+            let message = if over_budget {
+                ocs_save::dwg_decompression_budget_message(bytes.len() as u64)
+            } else {
+                error.to_string()
+            };
             return encode_result(
-                Err((error.to_string(), None)),
+                Err((message, None)),
                 source_sha256,
                 recoverable_parse_error,
                 &bytes,

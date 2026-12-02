@@ -18,9 +18,15 @@ use document::{
     ReadStage, ReadStats,
 };
 
+mod dwg_read_limits;
 mod dxf_reference_integrity;
 mod ifccad;
 
+pub use dwg_read_limits::{
+    dwg_decompressed_budget, dwg_decompression_budget_message, dwg_read_error_message,
+    dwg_read_options, is_dwg_decompression_budget_error, DWG_DECOMPRESSED_MIN_BYTES,
+    DWG_DECOMPRESSED_RATIO,
+};
 pub use dxf_reference_integrity::{has_omitted_dxf_records, prune_omitted_dxf_records};
 
 /// Worker protocol version. Bumped whenever a request/response payload shape

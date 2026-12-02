@@ -36,6 +36,11 @@ const SHELL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/shel
 const SLICE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/slice.svg");
 const INTERFERE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/interfere.svg");
 const THICKEN_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/thicken.svg");
+const SECTIONPLANE_ICON: &[u8] =
+    include_bytes!("../../../../../assets/icons/model/sectionplane.svg");
+const SECTION_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/section.svg");
+const SECTIONCULL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/sectioncull.svg");
+const FLATSHOT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/flatshot.svg");
 const EXTRACT_EDGES_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/extract_edges.svg");
 const IMPRINT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/imprint.svg");
 const COLOR_EDGES_ICON: &[u8] = include_bytes!("../../../../../assets/icons/model/color_edges.svg");
@@ -162,6 +167,23 @@ impl CadModule for ModelModule {
                     tools: vec![
                         RibbonItem::LargeTool(tool("FILLETEDGE", "Fillet Edge", FILLET_ICON)),
                         RibbonItem::LargeTool(tool("CHAMFEREDGE", "Chamfer", CHAMFER_ICON)),
+                    ],
+                },
+                RibbonGroup {
+                    title: "Section",
+                    tools: vec![
+                        RibbonItem::LargeTool(tool(
+                            "SECTIONPLANE",
+                            "Section Plane",
+                            SECTIONPLANE_ICON,
+                        )),
+                        RibbonItem::LabeledTool(tool("SECTION", "Section", SECTION_ICON)),
+                        RibbonItem::LabeledTool(tool(
+                            "SECTIONCULL",
+                            "Section Cull",
+                            SECTIONCULL_ICON,
+                        )),
+                        RibbonItem::LabeledTool(tool("FLATSHOT", "Flatshot", FLATSHOT_ICON)),
                     ],
                 },
             ]

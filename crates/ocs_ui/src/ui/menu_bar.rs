@@ -507,6 +507,16 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Revision Cloud", "REVCLOUD", ""),
             Sep,
             Sub(
+                "Section",
+                &[
+                    Cmd("Section Plane", "SECTIONPLANE", ""),
+                    Cmd("Section", "SECTION", ""),
+                    Cmd("Section Cull", "SECTIONCULL", ""),
+                    Cmd("Flatshot", "FLATSHOT", ""),
+                ],
+            ),
+            Sep,
+            Sub(
                 "Text",
                 &[
                     Cmd("Multiline Text...", "MTEXT", ""),

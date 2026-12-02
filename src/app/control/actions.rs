@@ -2039,7 +2039,14 @@ impl OpenCADStudio {
             "conversion_loss_save_anyway" => Message::SaveWarning(SaveWarningMsg::ConversionLossProceed),
             "conversion_loss_back" => Message::SaveWarning(SaveWarningMsg::ConversionLossBack),
             // Show a layout (or "Model"), as clicking its tab does.
-            "layout_switch" => Message::Layout(LayoutMsg::Switch(string(req, "value")?.into())),
+            // A name with no layout would become the current layout.
+            "layout_switch" => {
+                let name = super::sheets::canonical_layout_name(
+                    &self.tabs[self.active_tab].scene,
+                    string(req, "value")?,
+                )?;
+                Message::Layout(LayoutMsg::Switch(name))
+            }
             // Pick the Plot dialog's output device: a printer name, "pdf", "svg"
             // or "image".
             "plot_printer" => {

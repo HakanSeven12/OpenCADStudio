@@ -40,6 +40,9 @@ pub struct CloudPoints {
     /// Bounds from the scans' headers, placed like their points: the
     /// extents a definition records.
     pub bounds: Option<[[f64; 3]; 2]>,
+    /// The scans' finest point spacing, placed (the distance between
+    /// points a surface from the cloud starts with).
+    pub spacing: Option<f64>,
 }
 
 /// Short: a message that carries a cloud prints its size, not its points.
@@ -355,6 +358,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         scan_ranges: Vec::new(),
         preview: is_project.then(|| rcp::preview(&bytes)).flatten(),
         bounds: None,
+        spacing: None,
     };
     for (scan, [translation, rotation, scale], name, id) in scans {
         let rotate = euler(rotation.map(f64::to_radians));
@@ -367,6 +371,10 @@ fn decode(path: &Path) -> Option<CloudPoints> {
                 r[2] + translation[2],
             ]
         };
+        if scan.spacing < f64::MAX {
+            let placed = scan.spacing * scale[0].abs();
+            cloud.spacing = Some(cloud.spacing.map_or(placed, |s| s.min(placed)));
+        }
         let first = cloud.positions.len();
         cloud.positions.extend(scan.local.iter().map(place));
         let id = if id.is_empty() { name.clone() } else { id };

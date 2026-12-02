@@ -4055,6 +4055,26 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_createcropsurface,
 });
 
+fn start_createsurfacefrompointcloud(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_cloud_surface();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATESURFACEFROMPOINTCLOUD", "SURFACEFROMPOINTCLOUD"],
+    start: start_createsurfacefrompointcloud,
+});
+
+fn start_cloud_area_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.cloud_area_picked(&command_text[crate::modules::civil::cloud_pick::CLOUD_AREA_PICKED.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::cloud_pick::CLOUD_AREA_PICKED,
+    start: start_cloud_area_picked,
+});
+
 fn start_createsurfacegridfromdem(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(app.start_dem_surface())
 }

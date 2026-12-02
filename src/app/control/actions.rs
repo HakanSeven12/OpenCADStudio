@@ -3748,7 +3748,9 @@ impl OpenCADStudio {
             // "layer_new=<name>", "layer_list_ok", "layer_list_cancel",
             // "layer_ok", "layer_cancel", "grid_x=", "grid_y=",
             // "orientation=", "base=<surface>", "comparison=<surface>",
-            // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
+            // "cut=", "fill=", "ok"; from a point cloud also "cloud_add",
+            // "area_add", "row=<k>", "row_remove", "distance=<k>:<d>".
+            // Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
             // Surfaces: "pick=<k>:0|1", "select_all=on|off" (or "all="),
             // "filter=all|selected", "search=", "style=<k>:<style>",
@@ -3787,6 +3789,15 @@ impl OpenCADStudio {
                             "tin_volume" => SurfaceKind::TinVolume,
                             _ => return Err(bad()),
                         }),
+                        // Create Surface from Point Cloud's selections.
+                        (K::CreateSurface, "cloud_add") => D::CloudAddCloud,
+                        (K::CreateSurface, "area_add") => D::CloudAddArea,
+                        (K::CreateSurface, "row") => D::CloudRowPick(value.parse().map_err(|_| bad())?),
+                        (K::CreateSurface, "row_remove") => D::CloudRemove,
+                        (K::CreateSurface, "distance") => {
+                            let (k, d) = value.split_once(':').ok_or_else(bad)?;
+                            D::CloudDistance(k.parse().map_err(|_| bad())?, d.into())
+                        }
                         (K::CreateSurface, "name_open") => D::OpenName,
                         (K::CreateSurface, "name") => D::NameText(value.into()),
                         (K::CreateSurface, "insert_counter") => D::InsertCounter,

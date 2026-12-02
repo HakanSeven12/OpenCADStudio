@@ -42,16 +42,17 @@ fn outline(kind: &str, points: &[[f64; 2]]) -> CmdResult {
 }
 
 /// The vertices of a closed polyline, `None` for anything else.
-fn closed_outline(entity: &EntityType) -> Option<Vec<[f64; 2]>> {
+pub(crate) fn closed_outline(entity: &EntityType) -> Option<Vec<[f64; 2]>> {
     match entity {
         EntityType::LwPolyline(p) if p.is_closed && p.vertices.len() >= 3 => Some(p.vertices.iter().map(|v| [v.location.x, v.location.y]).collect()),
         EntityType::Polyline3D(p) if p.is_closed() && p.vertices.len() >= 3 => Some(p.vertices.iter().map(|v| [v.position.x, v.position.y]).collect()),
+        EntityType::Polyline2D(p) if p.is_closed() && p.vertices.len() >= 3 => Some(p.vertices.iter().map(|v| [v.location.x, v.location.y]).collect()),
         _ => None,
     }
 }
 
 /// Whether `p` lies inside the outline (even-odd).
-fn inside(o: &[[f64; 2]], p: [f64; 2]) -> bool {
+pub fn inside(o: &[[f64; 2]], p: [f64; 2]) -> bool {
     let mut c = false;
     for k in 0..o.len() {
         let (a, b) = (o[k], o[(k + 1) % o.len()]);

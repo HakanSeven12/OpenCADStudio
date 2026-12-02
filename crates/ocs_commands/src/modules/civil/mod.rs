@@ -17,6 +17,7 @@ pub mod point_group_query;
 pub mod point_convert;
 pub mod point_pick;
 pub mod surface_pick;
+pub mod cloud_pick;
 
 pub struct CivilModule;
 
@@ -39,13 +40,12 @@ fn tool(id: &'static str, label: &'static str, icon: IconKind) -> RibbonItem {
 /// "not yet implemented".
 // ponytail: drop each from here as its command lands.
 pub const SURFACES_PENDING: &[&str] = &[
-    "SURFACEFROMPOINTCLOUD",
     "CREATESURFACEFROMTIN",
     "CREATESURFACEFROMGISDATA",
 ];
 
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["CREATESURFACE", "CREATESURFACEGRIDFROMDEM", "-CREATESURFACE", "CREATEDETACHEDGRADINGSURF", "CORRIDOREXTRACTSURFACES", "CREATECROPSURFACE"]
+    names: &["CREATESURFACE", "CREATESURFACEFROMPOINTCLOUD", "SURFACEFROMPOINTCLOUD", "CREATESURFACEGRIDFROMDEM", "-CREATESURFACE", "CREATEDETACHEDGRADINGSURF", "CORRIDOREXTRACTSURFACES", "CREATECROPSURFACE"]
 });
 
 /// The civil commands this module runs.

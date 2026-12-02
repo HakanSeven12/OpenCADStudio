@@ -35,6 +35,9 @@ pub struct Scan {
     /// The scan's identifier ("{…}"), as its project and a cloud's hidden
     /// scans name it.
     pub id: String,
+    /// The finest spacing of its octree: the smallest node cube's edge
+    /// over its level count (local frame).
+    pub spacing: f64,
 }
 
 const NODE_RECORD: usize = 368;
@@ -137,10 +140,16 @@ pub fn decode(b: &[u8]) -> Option<Scan> {
         scale,
         bounds,
         id: header_id(b),
+        spacing: f64::MAX,
     };
     for node in 0..nodes {
         let record = directory + 8 + node * NODE_RECORD;
         let cube_min = vec3_at(b, record)?;
+        let levels = u32_at(b, record + 96)?;
+        let edge = f64_at(b, record + 24)? - cube_min[0];
+        if levels > 0 && edge > 0.0 {
+            scan.spacing = scan.spacing.min(edge / f64::from(1u32 << (levels - 1).min(31)));
+        }
         let points = u32_at(b, record + 100)? as usize;
         let size = u32_at(b, record + 104)? as usize;
         let mut entries = points;

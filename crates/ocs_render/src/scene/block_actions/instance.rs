@@ -1975,7 +1975,7 @@ pub fn materialize(
             super::actions(evaluated, def)
                 .iter()
                 .any(|(_, action, kind, _)| {
-                    matches!(kind, Kind::Stretch | Kind::Flip)
+                    matches!(kind, Kind::Stretch | Kind::Flip | Kind::PolarStretch)
                         && action.dependencies.contains(handle)
                         && action.action_ids.contains(&id)
                 })

@@ -682,6 +682,12 @@ pub fn apply_polar_frame(
         XyKeyPoint::Base => (old_end, old_base, new_end, new_base),
         _ => unreachable!(),
     };
+    // The action reads only its own key point's delta: dragging the other
+    // grip of the parameter leaves it alone. Applying it anyway turned the
+    // selection a second time when both grips carry an action (#3570).
+    if old_tip == new_tip {
+        return Ok(());
+    }
     apply_polar(
         entity,
         action,
@@ -694,6 +700,39 @@ pub fn apply_polar_frame(
         &crate::entities::transform::EntityTransform::Translate(new_pivot - pivot),
     );
     Ok(())
+}
+
+/// Where a Polar Stretch carries the block's base point parameter: turned
+/// with the selection, and stretched too when the action binds its node
+/// (the base point lies inside the stretch frame).
+pub fn polar_point(
+    action: &BlockPolarStretchAction,
+    node: i32,
+    point: DVec3,
+    old_base: DVec3,
+    old_end: DVec3,
+    new_base: DVec3,
+    new_end: DVec3,
+) -> Result<DVec3, &'static str> {
+    // A stand-in POINT, so the base point goes through the same frame logic
+    // as the geometry the action carries.
+    let handle = Handle::new(u64::MAX);
+    let mut entity = EntityType::Point(document::entities::Point::at(native(point)));
+    entity.common_mut().handle = handle;
+    let mut action = action.clone();
+    action.handles.clear();
+    action.bindings = action
+        .codes
+        .iter()
+        .any(|code| code.code == node && code.indexes == [0])
+        .then(|| BlockStretchHandle {
+            handle,
+            indexes: vec![0],
+        })
+        .into_iter()
+        .collect();
+    apply_polar_frame(&mut entity, &action, old_base, old_end, new_base, new_end)?;
+    Ok(control_points(&entity)?[0])
 }
 
 /// Rotate the selection first, then extend frozen vertices along the updated

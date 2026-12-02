@@ -1179,12 +1179,42 @@ impl Scene {
                     })
                     .map(|layer| layer.handle)
                     .collect();
+                // The viewport's own linetype, lineweight and transparency
+                // of each layer that overrides them.
+                let doc = &self.session.document;
+                let of = |kind| {
+                    doc.layers.iter().filter_map(move |layer| {
+                        doc.layer_viewport_overrides(layer.handle, kind)
+                            .into_iter()
+                            .find(|(viewport, _)| *viewport == handle)
+                            .map(|(_, value)| (layer.handle, value))
+                    })
+                };
+                use document::objects::KnownXRecordKind as Kind;
+                let linetypes = of(Kind::LayerViewportLinetypeOverride)
+                    .filter_map(|(layer, value)| {
+                        let lt = value.as_handle()?;
+                        Some((layer, doc.line_types.iter().find(|l| l.handle == lt)?.name.clone()))
+                    })
+                    .collect();
+                let lineweights = of(Kind::LayerViewportLineweightOverride)
+                    .filter_map(|(layer, value)| Some((layer, document::types::LineWeight::from_value(value.as_i32()? as i16))))
+                    .collect();
+                let transparencies = of(Kind::LayerViewportAlphaOverride)
+                    .filter_map(|(layer, value)| {
+                        let t = document::types::Transparency::from_alpha_value(value.as_i32()? as u32);
+                        Some((layer, (t.as_percent() * 100.0).round() as i32))
+                    })
+                    .collect();
                 ViewportLayers {
                     handle,
                     label,
                     frozen,
                     colors,
                     overridden,
+                    linetypes,
+                    lineweights,
+                    transparencies,
                 }
             })
             .collect()
@@ -1214,4 +1244,9 @@ pub struct ViewportLayers {
     /// Layers carrying any property override on this viewport: colour,
     /// linetype, lineweight or transparency. VP Freeze is separate.
     pub overridden: Vec<Handle>,
+    /// Per-viewport linetype (by name), lineweight and transparency (percent)
+    /// overrides, by layer.
+    pub linetypes: Vec<(Handle, String)>,
+    pub lineweights: Vec<(Handle, document::types::LineWeight)>,
+    pub transparencies: Vec<(Handle, i32)>,
 }

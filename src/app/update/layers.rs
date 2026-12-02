@@ -1,5 +1,6 @@
 //! How the application handles the Layer Properties Manager, layer states and the layer translator.
 
+use crate::app::commands::layers::LayerVpStyle;
 use super::*;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::window::layer_state_manager::LayerStateMsg;
@@ -221,6 +222,18 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.on_layer_toggle_vp_freeze(idx, vp_col_idx)
+            }
+            LayerMsg::VpLinetypeSet(name, vp, value) => {
+                self.set_layer_viewport_style(&name, vp, LayerVpStyle::Linetype(value));
+                Task::none()
+            }
+            LayerMsg::VpLineweightSet(name, vp, value) => {
+                self.set_layer_viewport_style(&name, vp, LayerVpStyle::Lineweight(value));
+                Task::none()
+            }
+            LayerMsg::VpTransparencySet(name, vp, value) => {
+                self.set_layer_viewport_style(&name, vp, LayerVpStyle::Transparency(value));
+                Task::none()
             }
             LayerMsg::New => self.on_layer_new(),
             LayerMsg::NewVpFrozen => self.on_layer_new_with(true),

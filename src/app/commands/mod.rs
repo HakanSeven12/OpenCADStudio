@@ -88,7 +88,7 @@ mod hyperlink;
 mod inquiry;
 pub(crate) mod layer_file_reads;
 mod layerprops;
-mod layers;
+pub(in crate::app) mod layers;
 mod model_import;
 #[doc(hidden)]
 #[cfg(any(test, not(target_arch = "wasm32")))]

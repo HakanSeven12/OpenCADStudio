@@ -990,13 +990,42 @@ impl OpenCADStudio {
             .push_info(crate::tf!("LAYISO: isolated {} layer(s).", selected_layers.len()).as_ref());
     }
 
-    /// Restore the saved layer state `name`, returning how many layers it
-    /// touched. Inside a layout viewport the state applies to that viewport
-    /// alone: its frozen layers become the viewport's freezes, and colour,
-    /// linetype, lineweight and transparency become viewport overrides where
-    /// they differ from the layer. Layers the state turns off are frozen in
-    /// the viewport; lock and plot have no per-viewport form and apply to the
-    /// drawing.
+    /// Give `layer` (by name) its own linetype, lineweight or transparency
+    /// in the viewport of the Layer Manager's column `vp`.
+    pub(in crate::app) fn set_layer_viewport_style(&mut self, layer: &str, vp: usize, style: LayerVpStyle) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let i = self.active_tab;
+        let Some(viewport) = self.tabs[i].layers.vp_cols.get(vp).map(|c| c.handle) else {
+            return;
+        };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(layer) = doc.layers.get(layer).map(|l| l.handle) else {
+            return;
+        };
+        let (kind, value, label) = match style {
+            LayerVpStyle::Linetype(name) => {
+                let Some(lt) = doc.line_types.iter().find(|l| l.name.eq_ignore_ascii_case(&name)) else {
+                    return;
+                };
+                (Kind::LayerViewportLinetypeOverride, Value::Handle(lt.handle), "VP Linetype")
+            }
+            LayerVpStyle::Lineweight(lw) => (Kind::LayerViewportLineweightOverride, Value::Int32(lw.value() as i32), "VP Lineweight"),
+            LayerVpStyle::Transparency(percent) => {
+                // The opacity byte under the "by alpha" method, as the format packs it.
+                let alpha = document::types::Transparency::from_percent(f64::from(percent.clamp(0, 90)) / 100.0).alpha();
+                (Kind::LayerViewportAlphaOverride, Value::Int32((0x0200_0000u32 | (255 - alpha) as u32) as i32), "VP Transparency")
+            }
+        };
+        self.push_undo_snapshot(i, label.to_string());
+        let scene = &mut self.tabs[i].scene;
+        scene.session.document.set_layer_viewport_override(layer, kind, viewport, value);
+        scene.bump_geometry();
+        self.tabs[i].dirty = true;
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
+        let vp_info = self.tabs[i].scene.viewport_list();
+        self.tabs[i].layers.sync_with_viewports(&doc_layers, vp_info);
+    }
+
     /// Give `layer` its own `color` in the layout viewport `viewport`.
     pub(in crate::app) fn set_layer_viewport_color(
         &mut self,
@@ -1035,6 +1064,13 @@ impl OpenCADStudio {
             .sync_with_viewports(&doc_layers, vp_info);
     }
 
+    /// Restore the saved layer state `name`, returning how many layers it
+    /// touched. Inside a layout viewport the state applies to that viewport
+    /// alone: its frozen layers become the viewport's freezes, and colour,
+    /// linetype, lineweight and transparency become viewport overrides where
+    /// they differ from the layer. Layers the state turns off are frozen in
+    /// the viewport; lock and plot have no per-viewport form and apply to the
+    /// drawing.
     pub(in crate::app) fn restore_layer_state_here(&mut self, i: usize, name: &str) -> usize {
         self.restore_layer_state_filtered(i, name, None)
     }
@@ -3053,3 +3089,11 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 150,
     dispatch: |app, cmd, i| app.dispatch_layers(cmd, i),
 });
+
+/// A layer's per-viewport style the Layer Manager sets.
+pub(in crate::app) enum LayerVpStyle {
+    Linetype(String),
+    Lineweight(document::types::LineWeight),
+    /// Percent, 0–90.
+    Transparency(i32),
+}

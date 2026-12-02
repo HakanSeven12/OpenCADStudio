@@ -400,6 +400,11 @@ pub struct Layer {
     /// Any per-viewport property override (colour, linetype, lineweight,
     /// transparency — but not VP Freeze), parallel to `vp_frozen`.
     pub vp_overridden: Vec<bool>,
+    /// Linetype, lineweight and transparency (percent) overrides
+    /// per-viewport, parallel to `vp_frozen`.
+    pub vp_linetypes: Vec<Option<String>>,
+    pub vp_lineweights: Vec<Option<LineWeight>>,
+    pub vp_transparency: Vec<Option<i32>>,
 }
 
 impl Layer {
@@ -422,6 +427,9 @@ impl Layer {
             vp_frozen: vec![],
             vp_colors: vec![],
             vp_overridden: vec![],
+            vp_linetypes: vec![],
+            vp_lineweights: vec![],
+            vp_transparency: vec![],
         }
     }
 }
@@ -1127,6 +1135,12 @@ impl LayerPanel {
                     .iter()
                     .map(|vp| vp.overridden.contains(&layer_handle))
                     .collect();
+                fn of<T: Clone>(list: &[(Handle, T)], layer: Handle) -> Option<T> {
+                    list.iter().find(|(h, _)| *h == layer).map(|(_, v)| v.clone())
+                }
+                let vp_linetypes = vp_info.iter().map(|vp| of(&vp.linetypes, layer_handle)).collect();
+                let vp_lineweights = vp_info.iter().map(|vp| of(&vp.lineweights, layer_handle)).collect();
+                let vp_transparency = vp_info.iter().map(|vp| of(&vp.transparencies, layer_handle)).collect();
                 Layer {
                     name: l.name.clone(),
                     visible: !l.flags.off,
@@ -1149,6 +1163,9 @@ impl LayerPanel {
                     vp_frozen,
                     vp_colors,
                     vp_overridden,
+                    vp_linetypes,
+                    vp_lineweights,
+                    vp_transparency,
                 }
             })
             .collect();
@@ -1447,7 +1464,7 @@ impl LayerPanel {
                     .line_height(ui_line())
                     .font(kit::SEMIBOLD)
                     .wrapping(iced::widget::text::Wrapping::None)
-                    .width(Length::Fixed(COL_ICON * 2.0 + km::TOOL_GAP))
+                    .width(Length::Fixed(vp_group_width(active_vp.is_some())))
                     .into(),
                 None,
             ));
@@ -1517,6 +1534,7 @@ impl LayerPanel {
                 lwc,
                 &self.vp_cols,
                 active_vp,
+                &self.linetype_items,
                 name_col_w,
                 col_w,
                 &columns,
@@ -2080,6 +2098,7 @@ fn layer_row<'a>(
     lw_combo_state: Option<&'a combo_box::State<LwItem>>,
     vp_cols: &'a [VpCol],
     active_vp: Option<Handle>,
+    linetype_items: &'a [LinetypeItem],
     name_col_w: f32,
     col_w: &HashMap<LayerSortCol, f32>,
     columns: &[LayerSortCol],
@@ -2396,20 +2415,60 @@ fn layer_row<'a>(
         )))
         .padding(km::LINE * 2.0)
         .style(button::text);
-        row_content = row_content.push(
-            row![
-                container(svg_btn(
-                    vp_frz_svg,
-                    Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
-                ))
+        let mut group = row![
+            container(svg_btn(
+                vp_frz_svg,
+                Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
+            ))
+            .width(Length::Fixed(COL_ICON))
+            .align_x(iced::Center),
+            container(vp_color_btn)
                 .width(Length::Fixed(COL_ICON))
                 .align_x(iced::Center),
-                container(vp_color_btn)
-                    .width(Length::Fixed(COL_ICON))
-                    .align_x(iced::Center),
-            ]
-            .spacing(km::TOOL_GAP),
-        );
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+        // In the active viewport: its linetype, lineweight and transparency
+        // for the layer, the layer's own where it has no override.
+        if active_vp.is_some() {
+            let (n1, n2, n3) = (lname.clone(), lname.clone(), lname.clone());
+            let lt = layer.vp_linetypes.get(vp_idx).cloned().flatten().unwrap_or_else(|| layer.linetype.clone());
+            let names: Vec<String> = linetype_items
+                .iter()
+                .map(|i| i.name.clone())
+                .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock"))
+                .collect();
+            let lw = layer.vp_lineweights.get(vp_idx).copied().flatten().unwrap_or(layer.lineweight);
+            let weights: Vec<LwItem> = lw_options()
+                .into_iter()
+                .filter(|i| !matches!(i.0, LineWeight::ByLayer | LineWeight::ByBlock))
+                .collect();
+            let tr = layer.vp_transparency.get(vp_idx).copied().flatten().unwrap_or(layer.transparency);
+            let amounts: Vec<i32> = (0..=90).step_by(10).collect();
+            group = group
+                .push(
+                    crate::ui::dropdown_list::pick_list(Some(lt), names, |n: &String| n.clone())
+                        .on_select(move |n| Message::Layer(LayerMsg::VpLinetypeSet(n1.clone(), vp_idx, n)))
+                        .text_size(ui_text::UI)
+                        .padding(kit::FIELD_PAD)
+                        .width(Length::Fixed(VP_LINETYPE_W)),
+                )
+                .push(
+                    crate::ui::dropdown_list::pick_list(Some(LwItem(lw)), weights, |i: &LwItem| i.to_string())
+                        .on_select(move |i: LwItem| Message::Layer(LayerMsg::VpLineweightSet(n2.clone(), vp_idx, i.0)))
+                        .text_size(ui_text::UI)
+                        .padding(kit::FIELD_PAD)
+                        .width(Length::Fixed(VP_LINEWEIGHT_W)),
+                )
+                .push(
+                    crate::ui::dropdown_list::pick_list(Some(tr), amounts, |v: &i32| v.to_string())
+                        .on_select(move |v| Message::Layer(LayerMsg::VpTransparencySet(n3.clone(), vp_idx, v)))
+                        .text_size(ui_text::UI)
+                        .padding(kit::FIELD_PAD)
+                        .width(Length::Fixed(VP_TRANSPARENCY_W)),
+                );
+        }
+        row_content = row_content.push(group);
     }
 
     // The eye: this layer's objects lit in the drawing, the selection kept.
@@ -2574,6 +2633,20 @@ pub fn iced_color_from_acad(c: &AcadColor) -> Color {
 // Name column width is user-adjustable via the header divider drag (#359);
 // the app passes the current width into `view_window`.
 const COL_ICON: f32 = 36.0;
+const VP_LINETYPE_W: f32 = 110.0;
+const VP_LINEWEIGHT_W: f32 = 84.0;
+const VP_TRANSPARENCY_W: f32 = 56.0;
+
+/// The width of a viewport's column group: VP Freeze and VP Color, and in
+/// the active viewport also VP Linetype, VP Lineweight and VP Transparency.
+fn vp_group_width(active: bool) -> f32 {
+    let base = COL_ICON * 2.0 + km::TOOL_GAP;
+    if active {
+        base + VP_LINETYPE_W + VP_LINEWEIGHT_W + VP_TRANSPARENCY_W + km::TOOL_GAP * 3.0
+    } else {
+        base
+    }
+}
 /// The narrowest a column can be dragged.
 pub const COL_MIN_W: f32 = 24.0;
 
@@ -2867,6 +2940,11 @@ pub enum LayerMsg {
     Sort(LayerSortCol),
     /// Toggle per-viewport freeze: (layer_name, vp_col_index)
     ToggleVpFreeze(String, usize),
+    /// A layer's linetype, lineweight or transparency (percent) in one
+    /// viewport: (layer name, viewport column, value).
+    VpLinetypeSet(String, usize, String),
+    VpLineweightSet(String, usize, LineWeight),
+    VpTransparencySet(String, usize, i32),
     New,
     /// Show a node of the Layer manager's filter tree.
     Show(TreeNode),

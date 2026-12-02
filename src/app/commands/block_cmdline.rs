@@ -42,6 +42,17 @@ impl OpenCADStudio {
         self.attsync_block_with(i, block, true);
     }
 
+    /// [`Self::attsync_block`] for several blocks in one undo step.
+    pub(in crate::app) fn attsync_blocks(&mut self, i: usize, blocks: &[String]) {
+        if let [block] = blocks {
+            return self.attsync_block(i, block);
+        }
+        self.push_undo_snapshot(i, "ATTSYNC");
+        for block in blocks {
+            self.attsync_block_with(i, block, false);
+        }
+    }
+
     /// [`Self::attsync_block`], opening its own undo step only when `undo`.
     pub(in crate::app) fn attsync_block_with(&mut self, i: usize, block: &str, undo: bool) {
         let changes = self.attsync_block_collect(i, block, undo);
@@ -594,7 +605,7 @@ fn start_wblockwrite_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
         }
     };
     let unit = app.tabs[i].scene.session.document.header.insertion_units;
-    return Some(app.wblock_write(i, source, path, unit));
+    Some(app.wblock_write(i, source, path, unit))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -605,8 +616,14 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_attsyncblock_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     app.tabs[i].active_cmd = None;
-    let block = cmd["_ATTSYNCBLOCK ".len()..].trim().to_string();
-    app.attsync_block(i, &block);
+    // Several blocks (a wildcard name) are separated by tabs and share one
+    // undo step.
+    let blocks: Vec<String> = cmd["_ATTSYNCBLOCK ".len()..]
+        .split('\t')
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty())
+        .collect();
+    app.attsync_blocks(i, &blocks);
     app.command_line.push_output("ATTSYNC complete.");
     Some(app.finish_dispatch(command_text))
 }
@@ -652,7 +669,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_attman_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     app.tabs[i].active_cmd = None;
-    return Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()));
+    Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -672,7 +689,11 @@ fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         .entities()
         .filter_map(|entity| match entity {
             document::EntityType::Insert(insert) => {
-                Some((insert.common.handle, insert.block_name.clone()))
+                let name = doc
+                    .dynamic_definition_for_insert(insert.common.handle)
+                    .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+                    .map_or_else(|| insert.block_name.clone(), |r| r.name.clone());
+                Some((insert.common.handle, name))
             }
             _ => None,
         })
@@ -696,7 +717,7 @@ fn start_attman_args(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> 
         return Some(Task::none());
     }
     let preselected = app.tabs[i].scene.selected_handles_in_order();
-    return Some(app.open_attman(i, &preselected));
+    Some(app.open_attman(i, &preselected))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

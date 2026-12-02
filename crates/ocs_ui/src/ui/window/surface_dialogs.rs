@@ -2,7 +2,7 @@
 //! layer list and Name Template steps), Select Grading Group and Create
 //! Corridor Surfaces.
 
-use iced::widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;

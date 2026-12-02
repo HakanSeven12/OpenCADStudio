@@ -13,7 +13,7 @@ use crate::calc::{CalcContext, SysVar, SysVars};
 use crate::command::CadCommand;
 use crate::modules::draw::inquiry::calc_pick::{CalcPickCommand, PickKind};
 use crate::ui::dock::PanelId;
-use crate::ui::window::quick_calc::{full_text, FormMsg, QuickCalcMsg, VarMsg, INPUT_ID};
+use crate::ui::window::quick_calc::{FormMsg, QuickCalcMsg, VarMsg, INPUT_ID};
 use crate::ui::command_line::CommandLineMsg;
 
 /// The drawing's system variables `getvar` can read, as of now.

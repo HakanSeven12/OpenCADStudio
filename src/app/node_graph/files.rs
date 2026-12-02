@@ -14,7 +14,6 @@ use iced::Task;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
 pub use crate::ui::messages::{FileContent, FileKind, FileRead};
 pub use crate::ui::messages::Stamp;
 use crate::ui::messages::BackgroundMsg;

@@ -2742,7 +2742,7 @@ fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) 
         }
         any = true;
         app.command_line
-            .push_output(&crate::tf!("Dimension {handle}:").as_ref());
+            .push_output(crate::tf!("Dimension {handle}:").as_ref());
         for (code, value) in pairs {
             let Some((name, _kind)) = dov::variable_for_code(code) else {
                 continue;

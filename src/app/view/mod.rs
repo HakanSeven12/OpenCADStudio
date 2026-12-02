@@ -2018,7 +2018,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 || tab
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|cmd| !cmd.needs_entity_pick() && !cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+                    .is_some_and(|cmd| !cmd.needs_entity_pick() && !cmd.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
             let constraint_cursor_badge = if is_paper {
                 None
             } else {
@@ -2364,7 +2364,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     hide_arms: tab
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.needs_entity_pick() || c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
+                        .is_some_and(|c| c.needs_entity_pick() || c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())),
                     // An infinite-line preview runs along the arms; keep them
                     // short so the preview stays visible past them (#1437)
                     // without hiding the cursor itself.
@@ -3660,8 +3660,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             let shown = x.x.hypot(x.y) * ed.height_value() as f32;
                             if shown < overlay::MTEXT_READABLE_BELOW_PX {
                                 let k = overlay::MTEXT_READABLE_PX / shown.max(1e-9);
-                                x = x * k;
-                                y = y * k;
+                                x *= k;
+                                y *= k;
                             }
                         }
                         let angle = overlay::editor_angle(ed);

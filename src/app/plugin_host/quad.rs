@@ -1,6 +1,5 @@
 // Quad menu panel conversion helpers.
 
-use super::*;
 
 /// Map the visible plugins' registered quad panels into the quad model's
 /// panels (docs/quad-menu.md §4): builtin panels first, then plugins in

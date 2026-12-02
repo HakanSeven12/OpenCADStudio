@@ -1551,7 +1551,7 @@ impl OpenCADStudio {
         let bad_kind = |expected: &str| {
             failure(
                 "invalid_request",
-                &format!("control {control_id} needs action '{expected}'"),
+                format!("control {control_id} needs action '{expected}'"),
             )
         };
         let panel = self
@@ -1821,7 +1821,7 @@ impl OpenCADStudio {
         let base = key.rsplit('+').next().unwrap_or("");
         let modifier = matches!(base, "CTRL" | "CMD" | "ALT" | "SHIFT");
         if modifier || !(is_named_key(base) || base.chars().count() == 1) {
-            return Err(failure("unknown_key", &format!("Unknown key name: {name}")));
+            return Err(failure("unknown_key", format!("Unknown key name: {name}")));
         }
         let task = self.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
         self.set_control_result(json!({"key": key}));

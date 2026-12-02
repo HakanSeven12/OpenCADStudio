@@ -34,7 +34,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .filter(|c| c.name() == "FROM")
-            .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
+            .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
         {
             return self.keys.angle_override.map(|dir| (base, dir));
         }
@@ -365,7 +365,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn push_ctrl_to_cmd(&mut self, i: usize) {
         let ctrl = self.keys.ctrl_down;
         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
-            c.modifier_keys_mut().map(|c| c.set_ctrl(ctrl));
+            if let Some(c) = c.modifier_keys_mut() { c.set_ctrl(ctrl) }
         }
     }
 
@@ -981,7 +981,7 @@ impl OpenCADStudio {
                 .as_mut()
                 .map(|c| {
                     if let Some(world_per_pixel) = tab.scene.world_per_pixel() {
-                        c.pointer_path_mut().map(|c| c.set_world_per_pixel(f64::from(world_per_pixel)));
+                        if let Some(c) = c.pointer_path_mut() { c.set_world_per_pixel(f64::from(world_per_pixel)) }
                     }
                     let mut wires = c.on_preview_wires(cur);
                     wires.extend(c.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));

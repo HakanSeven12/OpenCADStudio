@@ -100,7 +100,7 @@ impl OpenCADStudio {
     fn toggle_setting(&mut self, name: &str) {
         match name {
             "SURFACEASSOCIATIVITY" => {
-                use crate::scene::model::sweep_model;
+                
                 self.set_surface_associativity(!self.prefs.surface_associativity);
                 self.save_config();
             }

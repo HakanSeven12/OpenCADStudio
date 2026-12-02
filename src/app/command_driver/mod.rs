@@ -582,7 +582,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .filter(|c| matches!(c.name(), "FROM" | "TRACKING"))
-            .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
+            .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
             .or(self.point_input.last_point)
     }
 
@@ -794,7 +794,7 @@ impl OpenCADStudio {
                 if let Some(base) = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
+                    .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
                 {
                     self.point_input.last_point = Some(base);
                 }
@@ -1846,7 +1846,7 @@ impl OpenCADStudio {
             if let Some(point) = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|c| c.point_step_details().map_or(None, |cap| cap.modifier_restore_point()))
+                .and_then(|c| c.point_step_details().and_then(|cap| cap.modifier_restore_point()))
             {
                 self.point_input.last_point = point;
                 self.reset_tracking_after_point();
@@ -2310,14 +2310,14 @@ impl OpenCADStudio {
             let entities: Vec<_> = self.tabs[i].scene.session.document.entities().cloned().collect();
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
                 for entity in entities {
-                    command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                    if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(entity) }
                 }
             }
         }
         {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                command.document_feedback_mut().map(|c| c.on_document_undone(&tab.scene.session.document));
+                if let Some(c) = command.document_feedback_mut() { c.on_document_undone(&tab.scene.session.document) }
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());

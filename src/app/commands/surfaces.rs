@@ -51,7 +51,7 @@ fn crop_lists(doc: &document::Document) -> (Vec<String>, String, Vec<LayerRow>) 
         .objects
         .values()
         .filter_map(arch)
-        .find(|a| a.dxf_name == "AECC_SURFACE_STYLE" && !doc.objects.get(&a.owner).and_then(arch).is_some_and(|o| o.dxf_name == "AECC_SURFACE_STYLE"))
+        .find(|a| a.dxf_name == "AECC_SURFACE_STYLE" && doc.objects.get(&a.owner).and_then(arch).is_none_or(|o| o.dxf_name != "AECC_SURFACE_STYLE"))
         .and_then(|c| c.typed_handles().iter().rev().find(|r| r.1 == 4 && is_style(r.0)).map(|r| r.0))
         .or_else(|| c3d::default_surface_style(doc).map(|h| h.value()))
         .and_then(|h| styles.iter().find(|s| s.1 == h))
@@ -916,7 +916,7 @@ impl OpenCADStudio {
             let p = std::path::Path::new(p.trim());
             match self.tab_showing(p) {
                 Some(k) => Some(crop_lists(&self.tabs[k].scene.session.document)),
-                None => p.is_file().then(|| crate::io::load_file(&p.to_path_buf()).ok()).flatten().map(|d| crop_lists(&d)),
+                None => p.is_file().then(|| crate::io::load_file(p).ok()).flatten().map(|d| crop_lists(&d)),
             }
         };
         let lists = match c.target {

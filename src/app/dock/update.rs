@@ -2,7 +2,6 @@
 //! and drop targeting share.
 
 use crate::app::{Message, OpenCADStudio};
-use crate::ui::window::xref_manager::XrefMsg;
 
 /// Pointer travel (px) before pressing a title bar or icon becomes a drag,
 /// so a plain click never moves anything.

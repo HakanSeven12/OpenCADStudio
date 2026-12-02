@@ -1910,7 +1910,7 @@ impl OpenCADStudio {
                         .map(|view| (view, d.current_layout_after.clone()));
                 }
                 HistorySnapshot::ObjectVisibility(v) => {
-                    self.apply_object_visibility_state(i, &v, true);
+                    self.apply_object_visibility_state(i, v, true);
                 }
             }
             self.tabs[i].history.finish_replay(replay, true);
@@ -2019,7 +2019,7 @@ impl OpenCADStudio {
                         .map(|view| (view, d.current_layout_after.clone()));
                 }
                 HistorySnapshot::ObjectVisibility(v) => {
-                    self.apply_object_visibility_state(i, &v, false);
+                    self.apply_object_visibility_state(i, v, false);
                 }
             }
             self.tabs[i].history.finish_replay(replay, false);

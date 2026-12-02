@@ -1,6 +1,6 @@
 //! Quick Select: the dialog's messages, and read-only object sampling for the selection filter.
 
-use crate::app::{QSelectMode, QSelectOp, QSelectPropertyChoice, QSelectResult, QSelectScope};
+use crate::app::{QSelectMode, QSelectScope};
 use crate::app::{OpenCADStudio, QSelectCondition, QSelectState};
 use crate::command::{CadCommand, CmdResult};
 use document::Handle;

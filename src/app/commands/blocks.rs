@@ -1,6 +1,5 @@
 use super::*;
 use crate::ui::window::wblock::WblockMsg;
-use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
@@ -1885,19 +1884,22 @@ fn start_attsync_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     let arg = cmd.trim_start_matches("ATTSYNC").trim().to_string();
     let document = &app.tabs[i].scene.session.document;
     let table = crate::modules::insert::block_cmdline::BlockTable::of(document);
-    match table
+    // `*`, `?` and commas name several blocks; `ATTSYNC *` syncs them all.
+    let blocks: Vec<String> = table
         .attributed
-        .iter()
-        .find(|b| b.eq_ignore_ascii_case(&arg))
-    {
-        Some(block) => {
-            let block = block.clone();
-            app.attsync_block(i, &block);
-            app.command_line.push_output("ATTSYNC complete.");
-        }
-        None => app.command_line.push_output(&format!(
+        .into_iter()
+        .filter(|b| {
+            arg.split(',')
+                .any(|p| crate::io::xref_model::wildcard_match(b, p.trim()))
+        })
+        .collect();
+    if blocks.is_empty() {
+        app.command_line.push_output(&format!(
             "Block table contains no attributed block named {arg}."
-        )),
+        ));
+    } else {
+        app.attsync_blocks(i, &blocks);
+        app.command_line.push_output("ATTSYNC complete.");
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -1911,12 +1913,12 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_blockinsert_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let name = cmd["_BLOCKINSERT ".len()..].trim().to_string();
-    return Some(
+    Some(
         app.palette_insert(
             crate::ui::window::block_palette::Item::Current(name),
             None,
         ),
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1989,7 +1991,7 @@ fn start_xopen_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             return Some(app.finish_dispatch(cmd));
         }
     };
-    return Some(
+    Some(
         match xref_source_path(
             &app.tabs[i].scene.session.document,
             &insert.block_name,
@@ -2006,7 +2008,7 @@ fn start_xopen_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                 app.finish_dispatch(cmd)
             }
         },
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2162,7 +2164,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_pdfimportfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
+    Some(Task::done(Message::Pdf(PdfMsg::ImportPick)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2568,7 +2570,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         }
         Err(error) => app.command_line.push_error(&error),
     }
-    return Some(app.finish_dispatch(cmd));
+    Some(app.finish_dispatch(cmd))
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {

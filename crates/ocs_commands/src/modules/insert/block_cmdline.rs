@@ -921,7 +921,8 @@ enum AttsyncStep {
 pub struct AttsyncCommand {
     step: AttsyncStep,
     table: BlockTable,
-    /// Block name of each block reference, for picks.
+    /// Block name of each block reference, for picks: a dynamic block's
+    /// reference carries its definition's name, not its anonymous `*U` copy.
     reference_blocks: rustc_hash::FxHashMap<Handle, String>,
     picked: String,
 }
@@ -940,18 +941,25 @@ impl AttsyncCommand {
         format!("Attributed blocks: {}", self.table.attributed.join(", "))
     }
 
+    /// Sync the attributed blocks `name` names; `*`, `?` and commas match
+    /// several, so `*` syncs every attributed block.
     fn sync(&self, name: &str) -> CmdResult {
-        match self
+        let blocks: Vec<&str> = self
             .table
             .attributed
             .iter()
-            .find(|n| n.eq_ignore_ascii_case(name))
-        {
-            Some(block) => CmdResult::Dispatch(format!("_ATTSYNCBLOCK {block}")),
-            None => CmdResult::Measurement(format!(
+            .filter(|n| {
+                name.split(',')
+                    .any(|p| crate::io::xref_model::wildcard_match(n, p.trim()))
+            })
+            .map(String::as_str)
+            .collect();
+        if blocks.is_empty() {
+            return CmdResult::Measurement(format!(
                 "Block table contains no attributed block named {name}."
-            )),
+            ));
         }
+        CmdResult::Dispatch(format!("_ATTSYNCBLOCK {}", blocks.join("\t")))
     }
 }
 

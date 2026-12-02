@@ -1825,7 +1825,7 @@ fn setvar_cannoscale(
     value: &Option<String>,
     _cmd: &str,
 ) -> Option<Task<Message>> {
-    Some(app.annotation_setvar(i, &name, value.as_deref()))
+    Some(app.annotation_setvar(i, name, value.as_deref()))
 }
 
 /// GROUPDISPLAYMODE.
@@ -1848,7 +1848,7 @@ fn setvar_logfilemode(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    app.log_file_setvar(&name, value.as_deref());
+    app.log_file_setvar(name, value.as_deref());
     Some(app.finish_dispatch(cmd))
 }
 
@@ -1935,14 +1935,14 @@ fn setvar_xdwgfadectl(
                 app.command_line
                     .push_rejection("Requires an integer between -90 and 90.");
                 app.command_line.push_output(
-                    &crate::ui::command_line::value_prompt(&name, &current),
+                    &crate::ui::command_line::value_prompt(name, &current),
                 );
                 app.pending.pending_setvar = Some(name.clone());
             }
         }
     } else {
         app.command_line.push_output(
-            &crate::ui::command_line::value_prompt(&name, &current),
+            &crate::ui::command_line::value_prompt(name, &current),
         );
         app.pending.pending_setvar = Some(name.clone());
     }
@@ -2030,7 +2030,7 @@ fn setvar_pdfimportmode(
     } else {
         app.command_line
             .push_output(&crate::ui::command_line::value_prompt(
-                &name, &current,
+                name, &current,
             ));
         app.pending.pending_setvar = Some(name.clone());
     }
@@ -2121,13 +2121,13 @@ fn setvar_pdfshxlayer(
                 crate::t!("Requires 0 or 1 only, or option keyword.").as_ref(),
             );
             app.command_line.push_output(
-                &crate::ui::command_line::value_prompt(&name, &current),
+                &crate::ui::command_line::value_prompt(name, &current),
             );
             app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
-                &crate::ui::command_line::value_prompt(&name, &current),
+                &crate::ui::command_line::value_prompt(name, &current),
             );
             app.pending.pending_setvar = Some(name.clone());
         }
@@ -2168,13 +2168,13 @@ fn setvar_ucsortho(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(
-                &crate::ui::command_line::value_prompt(&name, &current),
+                &crate::ui::command_line::value_prompt(name, &current),
             );
             app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
-                &crate::ui::command_line::value_prompt(&name, &current),
+                &crate::ui::command_line::value_prompt(name, &current),
             );
             app.pending.pending_setvar = Some(name.clone());
         }
@@ -2240,7 +2240,7 @@ fn setvar_surfaceassociativity(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    use crate::scene::model::sweep_model;
+    
     let current = i16::from(app.prefs.surface_associativity);
     match value
         .as_deref()
@@ -2661,7 +2661,7 @@ fn setvar_pdfosnap(
     } else {
         app.command_line
             .push_output(&crate::ui::command_line::value_prompt(
-                &name, &current,
+                name, &current,
             ));
         app.pending.pending_setvar = Some(name.clone());
     }
@@ -3470,7 +3470,7 @@ fn setvar_frame(
                 app.pending.pending_setvar = Some(name.clone());
             }
         }
-        return Some(app.finish_dispatch(cmd));
+        Some(app.finish_dispatch(cmd))
     
 }
 
@@ -3714,7 +3714,7 @@ fn setvar_pellipse(
 ) -> Option<Task<Message>> {
     let name = name.clone();
     let value = value.clone();
-    if !(name == "PELLIPSE") {
+    if name != "PELLIPSE" {
         return None;
     }
     use crate::modules::draw::defaults;
@@ -3902,7 +3902,7 @@ fn setvar_view_grid(
             .command_line
             .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 /// COLORSCHEME, the interface theme (`commands::view`).

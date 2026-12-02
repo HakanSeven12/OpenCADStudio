@@ -5,8 +5,8 @@
 
 use crate::app::OpenCADStudio;
 pub(crate) use crate::ui::log_file::{
-    log_file_folder, log_file_folder_setting, log_file_mode, log_file_path, set_log_file_folder,
-    set_log_file_mode, write_line,
+    log_file_folder, log_file_mode, log_file_path, set_log_file_folder,
+    set_log_file_mode,
 };
 
 impl OpenCADStudio {

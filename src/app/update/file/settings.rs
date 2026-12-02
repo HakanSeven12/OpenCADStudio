@@ -603,7 +603,7 @@ impl OpenCADStudio {
         if let Some(mut cmd) = self.tabs[i].suspended_cmd.take() {
             if committed {
                 if let Some(value) = self.pending.pending_command_editor_text.take() {
-                    cmd.text_editing_mut().map(|c| c.on_editor_text(value));
+                    if let Some(c) = cmd.text_editing_mut() { c.on_editor_text(value) }
                 }
             } else {
                 self.pending.pending_command_editor_text = None;

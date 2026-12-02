@@ -2458,9 +2458,9 @@ type AnnotationSelectedEntry = (
 
 pub struct Scene {
     /// Per-drawing memos the scene keeps between frames (`DrawingMemos`).
-    pub memos: DrawingMemos,
+    pub memos: Box<DrawingMemos>,
     /// The drawing session (`Session`).
-    pub session: Session,
+    pub session: Box<Session>,
     /// How layouts made in this session are set up on first opening (`LayoutSetup`).
     pub layout_setup: LayoutSetup,
     /// What this session's annotation edits carry between commands (`AnnotationEdits`).
@@ -2474,24 +2474,24 @@ pub struct Scene {
     /// Conservative hints of what the drawing holds (`ContentHints`).
     pub content_hints: ContentHints,
     /// How the scene turns the drawing into wires frame to frame (`Tessellation`).
-    pub tessellation: Tessellation,
+    pub tessellation: Box<Tessellation>,
     /// The counters the caches key on (`Epochs`).
     pub epochs: Epochs,
     /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
-    pub models: EntityModels,
+    pub models: Box<EntityModels>,
     /// How the scene draws what it shows (`DisplaySettings`).
     pub display_settings: DisplaySettings,
     /// The drawing's parametric state as the session keeps it (`Parametrics`).
-    pub parametrics: Parametrics,
+    pub parametrics: Box<Parametrics>,
     /// What the view highlights beyond the selection (`Highlights`).
-    pub highlights: Highlights,
+    pub highlights: Box<Highlights>,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
-    pub view_state: ViewState,
+    pub view_state: Box<ViewState>,
     /// What commands and tools show before they change the drawing (`Previews`).
-    pub previews: Previews,
+    pub previews: Box<Previews>,
     /// The caches the renderer and the pickers derive from the drawing;
     /// none of them is part of the drawing (`RenderCaches`).
-    pub caches: RenderCaches,
+    pub caches: Box<RenderCaches>,
     pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
 }
 
@@ -3914,23 +3914,23 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
-            memos: DrawingMemos::new(),
-            session: Session::new(),
+            memos: Box::new(DrawingMemos::new()),
+            session: Box::new(Session::new()),
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),
             content_hints: ContentHints::new(),
-            tessellation: Tessellation::new(),
+            tessellation: Box::new(Tessellation::new()),
             epochs: Epochs::new(),
-            models: EntityModels::new(),
+            models: Box::new(EntityModels::new()),
             display_settings: DisplaySettings::new(),
-            parametrics: Parametrics::new(),
-            highlights: Highlights::new(),
-            view_state: ViewState::new(),
-            previews: Previews::new(),
-            caches: RenderCaches::new(),
+            parametrics: Box::new(Parametrics::new()),
+            highlights: Box::new(Highlights::new()),
+            view_state: Box::new(ViewState::new()),
+            previews: Box::new(Previews::new()),
+            caches: Box::new(RenderCaches::new()),
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
         }
     }

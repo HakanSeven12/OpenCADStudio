@@ -376,7 +376,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn command_picks_on_press(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
         tab.active_cmd.as_ref().is_some_and(|command| {
-            !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) && !command.drag_selection().is_some_and(|c| c.accepts_drag_selection())
+            !command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) && !command.drag_selection().is_some_and(|c| c.accepts_drag_selection())
         }) && tab.scene.selection.borrow().gesture.box_anchor.is_none()
     }
 
@@ -401,8 +401,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_cursor_for_press(&mut self, position: Point) {
         let i = self.active_tab;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
-            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
+            if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
+            if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
         }
         // This position supersedes anything the gate withheld; answering the
         // older one after the press would send the cursor backwards, the

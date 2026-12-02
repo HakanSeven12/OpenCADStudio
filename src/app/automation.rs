@@ -35,7 +35,6 @@ use sha2::{Digest, Sha256};
 
 use super::OpenCADStudio;
 use super::control::{layout_listing, page_setup_read};
-use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::PlatformMsg;
 

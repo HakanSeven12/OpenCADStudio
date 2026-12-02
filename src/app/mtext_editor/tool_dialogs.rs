@@ -157,7 +157,7 @@ impl OpenCADStudio {
                     M::DictWord(word) => d.word = word,
                     M::DictAdd => {
                         let word = d.word.trim().to_string();
-                        if !word.is_empty() && !d.words.iter().any(|w| *w == word) {
+                        if !word.is_empty() && !d.words.contains(&word) {
                             d.words.push(word);
                             d.words.sort_by_key(|w| w.to_lowercase());
                         }

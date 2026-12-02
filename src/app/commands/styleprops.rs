@@ -2075,7 +2075,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// COMPARE — overlay what differs from another drawing. Bare picks
 /// the drawing; with a path it compares at once.
 fn start_compare(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::perform(
+    Some(Task::perform(
         async {
             crate::sys::file_dialog()
                 .set_title(crate::t!("Compare with drawing").as_ref())
@@ -2088,7 +2088,7 @@ fn start_compare(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
             Some(path) => Message::Command(format!("COMPARE {}", path.display())),
             None => Message::Noop,
         },
-    ));
+    ))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2254,9 +2254,9 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// ── LINETYPE management ───────────────────────────────────────
 fn start_linetype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(
+    Some(
         app.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
-    );
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2265,7 +2265,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_cetransparency(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR CETRANSPARENCY", i);
+    app.dispatch_system_variable("SETVAR CETRANSPARENCY", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2274,7 +2274,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR FRAME 0", i);
+    app.dispatch_system_variable("SETVAR FRAME 0", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2283,7 +2283,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR FRAME 1", i);
+    app.dispatch_system_variable("SETVAR FRAME 1", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2292,7 +2292,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR FRAME 2", i);
+    app.dispatch_system_variable("SETVAR FRAME 2", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2302,7 +2302,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// The mixed state is shown, never chosen.
 fn start_frames3(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2311,7 +2311,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_uosnap0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR UOSNAP 0", i);
+    app.dispatch_system_variable("SETVAR UOSNAP 0", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2320,7 +2320,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_uosnap1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_system_variable("SETVAR UOSNAP 1", i);
+    app.dispatch_system_variable("SETVAR UOSNAP 1", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

@@ -81,7 +81,7 @@ impl OpenCADStudio {
             LineWeight::ByLayer | LineWeight::ByBlock | LineWeight::Default => document
                 .layers
                 .get(&tab.active_layer)
-                .map(|layer| layer.line_weight.clone())
+                .map(|layer| layer.line_weight)
                 .unwrap_or(LineWeight::Default),
             other => other,
         };

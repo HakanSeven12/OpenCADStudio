@@ -262,7 +262,7 @@ impl OpenCADStudio {
             return Some(crate::command::CmdResult::NeedPoint);
         }
         let command = self.tabs[i].active_cmd.as_mut()?;
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(pick.paper_entity));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(pick.paper_entity) }
         let result = command.on_entity_pick(pick.entity_handle, pick.paper_point);
         self.record_dimension_entity_points(
             i,

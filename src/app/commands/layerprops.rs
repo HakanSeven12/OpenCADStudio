@@ -415,7 +415,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// ── MLeader Style management ──────────────────────────────────
 /// The multi-line editor opened by the style window's Default text.
 fn start_mleaderstyle_text(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.mleader_style_text_back());
+    Some(app.mleader_style_text_back())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2169,7 +2169,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_view_args_3(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return Some(app.run_dash_view(&cmd["-VIEW >".len()..], i));
+    Some(app.run_dash_view(&cmd["-VIEW >".len()..], i))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2179,7 +2179,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_view_args_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return Some(app.run_command_line(cmd));
+    Some(app.run_command_line(cmd))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

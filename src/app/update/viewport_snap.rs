@@ -120,7 +120,7 @@ impl OpenCADStudio {
                     crate::command::DynField::Distance | crate::command::DynField::Angle
                 ))
                 && !c.needs_entity_pick()
-                && !c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
+                && !c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
         })
     }
 
@@ -255,7 +255,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|c| {
-                !c.needs_entity_pick() && !c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) && !c.wants_text_input()
+                !c.needs_entity_pick() && !c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) && !c.wants_text_input()
             });
         if at_point {
             if let Some(key) = override_key(ch) {

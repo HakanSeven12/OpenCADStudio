@@ -1,6 +1,5 @@
 // Constraints, parametric chains, grips and quad registration.
 
-use super::validation::validated_symbol_name;
 use super::*;
 use crate::command::result::DocumentEdit;
 

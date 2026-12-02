@@ -163,7 +163,7 @@ impl MTextEditorState {
         let cells = doc_to_cells(&self.doc);
         let range = self.selected_range();
         let at = if range.is_empty() {
-            range.start.checked_sub(1).unwrap_or(0)
+            range.start.saturating_sub(1)
         } else {
             range.start
         };
@@ -297,7 +297,7 @@ impl OpenCADStudio {
                         if t.tracking.is_some() {
                             want.tracking = t.tracking;
                         }
-                        want.stroke = t.stroke.clone();
+                        want.stroke = t.stroke;
                     },
                 )?
             };

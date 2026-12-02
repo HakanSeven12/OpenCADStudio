@@ -1308,7 +1308,7 @@ impl OpenCADStudio {
                 "DESC" => p.full_description().unwrap_or_default(),
                 _ => def.default_value.clone(),
             };
-            let mut a = document::entities::AttributeEntity::from_definition(&def, Some(value));
+            let mut a = document::entities::AttributeEntity::from_definition(def, Some(value));
             document::entities::Entity::apply_transform(&mut a, &transform);
             insert.attributes.push(a);
         }
@@ -1342,9 +1342,9 @@ impl OpenCADStudio {
             .into_iter()
             .filter_map(|(h, e)| {
                 let document::EntityType::Insert(ins) = e else { return None };
-                let number = attribute(&ins, "POINT")?.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
-                let z = attribute(&ins, "ELEV").and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(ins.insert_point.z);
-                let description = attribute(&ins, "DESC").map(str::to_string).filter(|d| !d.is_empty());
+                let number = attribute(ins, "POINT")?.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
+                let z = attribute(ins, "ELEV").and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(ins.insert_point.z);
+                let description = attribute(ins, "DESC").map(str::to_string).filter(|d| !d.is_empty());
                 Some(Legacy { insert: h, number, position: [ins.insert_point.x, ins.insert_point.y, z], description })
             })
             .collect();

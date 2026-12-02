@@ -1093,8 +1093,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// the command line instead of showing a file dialog.
 fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.file_prompts_on_command_line() {
-        use crate::command::ValuePromptCommand;
-        let c = ValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
+        use crate::command::FreeTextValuePromptCommand;
+        let c = FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
     } else {
@@ -1327,8 +1327,8 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     }
     #[cfg(target_arch = "wasm32")]
     {
-        use crate::command::ValuePromptCommand;
-        let c = ValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
+        use crate::command::FreeTextValuePromptCommand;
+        let c = FreeTextValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
         Some(app.finish_dispatch(command_text))

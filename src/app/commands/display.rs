@@ -5016,7 +5016,7 @@ mod landxml_read_tests {
 
 inventory::submit!(crate::command::CommandStart {
     names: &["LANDXMLIMPORT"],
-    start: || Box::new(crate::command::ValuePromptCommand::new("LANDXMLIMPORT", "LANDXMLIMPORT  path to the .xml file:")),
+    start: || Box::new(crate::command::FreeTextValuePromptCommand::new("LANDXMLIMPORT", "LANDXMLIMPORT  path to the .xml file:")),
 });
 
 inventory::submit!(crate::command::CommandStart {

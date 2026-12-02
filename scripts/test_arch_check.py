@@ -470,6 +470,15 @@ class CrateModules(unittest.TestCase):
         self.assertEqual((found, unlayered), ({"helpers -> modules": {"crates/ocs_commands/src/helpers.rs": 1}}, []))
         self.assertEqual(arch_check.layer_note("helpers -> modules"), "`helpers` uses `modules`, which is in a higher layer")
 
+    def test_a_crate_module_named_like_another_crates_module_keeps_its_crates_layer(self):
+        # ocs_session's `display` is its own module (layer 2), not ocs_model's (layer 1).
+        found, _ = arch_check.measure(tree({
+            "app/a.rs": "",
+            "../crates/ocs_session/src/display.rs": "use crate::selection::Set;\n",
+            "../crates/ocs_session/src/selection.rs": "",
+        }))
+        self.assertEqual(found, {})
+
     def test_crates_outside_the_plan_are_not_read(self):
         self.assertEqual(edges({"app/a.rs": "", "../crates/ocs_geom/src/scene.rs": "use crate::app::x;\n"}), {})
 

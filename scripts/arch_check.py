@@ -345,13 +345,15 @@ def read_tree(root: Path, base: str = "src"):
 
 
 def module_trees(root: Path):
-    """(folder, layer) for each folder the module check reads: src/, where
-    every module needs a layer in LAYERS, and the src/ of each planned crate
-    that exists, where a module LAYERS does not name is in the crate's layer."""
-    yield "src", None
-    for name, layer, _ in CRATES:
+    """(folder, layer, modules) for each folder the module check reads: src/,
+    where every module needs a layer in LAYERS, and the src/ of each planned
+    crate that exists, where a module takes its LAYERS layer only when the
+    crate lists it, and the crate's layer otherwise (ocs_session's `display`
+    is not ocs_model's)."""
+    yield "src", None, []
+    for name, layer, mods in CRATES:
         if (root / "crates" / name / "src").is_dir():
-            yield f"crates/{name}/src", layer
+            yield f"crates/{name}/src", layer, mods
 
 
 def measure(root: Path):
@@ -359,11 +361,12 @@ def measure(root: Path):
     layer. The pairs are module pairs and crate pairs (crate_edges)."""
     edges = defaultdict(dict)
     unlayered = set()
-    for base, crate_layer in module_trees(root):
+    for base, crate_layer, crate_mods in module_trees(root):
         files, _, codes, test_files = read_tree(root, base)
         layers = LAYERS
         if crate_layer is not None:
-            layers = {**{m: crate_layer for m in map(top_module, files) if m is not None}, **LAYERS}
+            layers = {**LAYERS, **{m: LAYERS.get(m, crate_layer) if m in crate_mods else crate_layer
+                                   for m in map(top_module, files) if m is not None}}
         for rel in files:
             mod = top_module(rel)
             if mod is None:

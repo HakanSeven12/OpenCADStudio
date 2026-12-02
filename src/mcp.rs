@@ -6295,8 +6295,10 @@ mod tests {
             .unwrap()
         };
         let catalog = call("entity_schema", json!({}));
-        // TABLE joined the creatable types (fd9811c1b).
-        assert_eq!(catalog["types"].as_array().unwrap().len(), 16);
+        assert_eq!(
+            catalog["types"].as_array().unwrap().len(),
+            crate::entity_creation::TYPES.len()
+        );
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
         assert_eq!(

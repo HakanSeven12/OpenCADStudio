@@ -861,4 +861,147 @@ mod tests {
     fn parse_hex_handles_text_and_whitespace(#[case] value: &str, #[case] expected: Option<[u8; 3]>) {
         assert_eq!(parse_hex(value), expected, "{value}");
     }
+
+    /// A config with one value changed from the default, to tell files apart.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn marked_config(limit: usize) -> AppConfig {
+        let mut config = AppConfig::default();
+        config.recent.limit = limit;
+        config
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn entries(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn atomic_write_replaces_the_file_and_leaves_no_temporary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("settings.json");
+        for limit in [3, 7] {
+            let json = serde_json::to_string_pretty(&marked_config(limit)).unwrap();
+            write_atomic(&path, json.as_bytes()).unwrap();
+            match load_file(&path) {
+                FileLoad::Loaded(config) => assert_eq!(config.recent.limit, limit),
+                _ => panic!("the file just written must load"),
+            }
+        }
+        assert_eq!(entries(path.parent().unwrap()), ["settings.json"]);
+    }
+
+    /// A save cut off before its rename leaves only a temporary file behind:
+    /// the settings that were there still load, untouched.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_interrupted_save_keeps_the_previous_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let json = serde_json::to_string_pretty(&marked_config(5)).unwrap();
+        write_atomic(&path, json.as_bytes()).unwrap();
+        // What a crash part-way through writing the next save leaves.
+        let partial = serde_json::to_string_pretty(&marked_config(9)).unwrap();
+        std::fs::write(
+            dir.path()
+                .join(format!(".settings.json.{}.tmp", std::process::id())),
+            &partial[..partial.len() / 2],
+        )
+        .unwrap();
+        match load_file(&path) {
+            FileLoad::Loaded(config) => assert_eq!(config.recent.limit, 5),
+            _ => panic!("the previous settings must still load"),
+        }
+        // The next save goes through, over the stale temporary.
+        write_atomic(&path, partial.as_bytes()).unwrap();
+        assert_eq!(entries(dir.path()), ["settings.json"]);
+    }
+
+    /// When the rename cannot happen, the save fails and cleans up after
+    /// itself instead of leaving a temporary file behind.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_save_removes_its_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A non-empty folder where the file should go: the rename fails on
+        // every platform.
+        let path = dir.path().join("settings.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep"), "x").unwrap();
+        assert!(write_atomic(&path, b"{}").is_err());
+        assert_eq!(entries(dir.path()), ["settings.json"]);
+    }
+
+    /// A save that fails before its rename leaves the old settings as they
+    /// were: the new contents never go into `settings.json` directly.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_save_keeps_the_old_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let old = serde_json::to_string_pretty(&marked_config(5)).unwrap();
+        write_atomic(&path, old.as_bytes()).unwrap();
+        // A folder where the temporary file goes: creating it fails on
+        // every platform, before anything is written.
+        std::fs::create_dir(
+            dir.path()
+                .join(format!(".settings.json.{}.tmp", std::process::id())),
+        )
+        .unwrap();
+        let new = serde_json::to_string_pretty(&marked_config(9)).unwrap();
+        assert!(write_atomic(&path, new.as_bytes()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_missing_file_is_a_first_run_not_a_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            load_file(&dir.path().join("settings.json")),
+            FileLoad::Missing
+        ));
+    }
+
+    /// A corrupt file is kept under another name before the defaults are
+    /// used, so the next save cannot destroy it, and the message names the
+    /// copy.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[rstest]
+    #[case::truncated_json(b"{\"recent\": {\"limit\": 4".to_vec())]
+    #[case::not_utf8(vec![0xff, 0xfe, 0x00, 0x7b])]
+    fn a_corrupt_file_is_kept_and_reported(#[case] body: Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, &body).unwrap();
+        let FileLoad::Unreadable { error, backup } = load_file(&path) else {
+            panic!("a corrupt file must be reported");
+        };
+        let backup = backup.expect("the corrupt file must be kept");
+        assert!(
+            !path.exists(),
+            "the corrupt file must be moved out of the way"
+        );
+        assert_eq!(std::fs::read(&backup).unwrap(), body);
+        let name = backup.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("settings.unreadable-") && name.ends_with(".json"),
+            "{name}"
+        );
+        let notice = unreadable_notice(&path, &error, Some(&backup));
+        assert!(notice.contains(&backup.display().to_string()), "{notice}");
+
+        // A second corrupt file does not replace the first copy.
+        std::fs::write(&path, b"not json").unwrap();
+        let FileLoad::Unreadable { backup: second, .. } = load_file(&path) else {
+            panic!("a corrupt file must be reported");
+        };
+        assert_ne!(second.unwrap(), backup);
+        assert_eq!(std::fs::read(&backup).unwrap(), body);
+    }
 }

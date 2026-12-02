@@ -1775,7 +1775,17 @@ pub static QUERY: OpDef = OpDef {
     params: &[
         opt("handles", Ty::ArrayOf(&Ty::Str), "Exact entity handles."),
         opt("type", Ty::Str, "Entity type filter."),
-        opt("layer", Ty::Str, "Layer name filter for query."),
+        opt("layer", Ty::Str, "Layer name or wildcard filter for query."),
+        opt(
+            "layer_prefix",
+            Ty::Str,
+            "Layer prefix filter for query (case-insensitive; optional trailing '*' ignored).",
+        ),
+        opt(
+            "layers",
+            Ty::ArrayOf(&Ty::Str),
+            "List of layer names or wildcard patterns for query (matches if any pattern matches).",
+        ),
         opt(
             "layout",
             Ty::Raw(r#"{"type":"string","minLength":1}"#),

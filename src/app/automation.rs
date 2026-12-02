@@ -2018,6 +2018,24 @@ impl OpenCADStudio {
 
         let type_filter = req["type"].as_str();
         let layer_filter = req["layer"].as_str();
+        let layer_prefix_lower: Option<String> = req
+            .get("layer_prefix")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .map(|s| s.trim_end_matches('*'))
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
+        let layers_filter: Option<Vec<&str>> = req
+            .get("layers")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| !v.is_empty());
         let xdata_filter = req["xdata_app"].as_str();
         let handles: Option<std::collections::HashSet<u64>> = req["handles"]
             .as_array()
@@ -2142,6 +2160,14 @@ impl OpenCADStudio {
             if type_filter.is_some_and(|value| !entity_type_matches(e, value))
                 || layer_filter.is_some_and(|pattern| {
                     !crate::io::xref_model::wildcard_match(&e.common().layer, pattern)
+                })
+                || layer_prefix_lower
+                    .as_deref()
+                    .is_some_and(|pfx| !e.common().layer.to_ascii_lowercase().starts_with(pfx))
+                || layers_filter.as_ref().is_some_and(|patterns| {
+                    !patterns
+                        .iter()
+                        .any(|pat| crate::io::xref_model::wildcard_match(&e.common().layer, pat))
                 })
                 || xdata_filter
                     .is_some_and(|app| e.common().extended_data.get_record(app).is_none())

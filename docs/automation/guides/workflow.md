@@ -6,7 +6,7 @@ Use commands with parameters.name for a command manifest. Use batch when several
 
 ## Space-Locked Layout Targeting & Declarative Sheet Ops
 
-- `layout`: Pass `"Model"` or a Paper Space layout name on `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`, `set_properties`, and `embed_image` to read or mutate a specific space deterministically without switching the user's active tab.
+- `layout`: Pass `"Model"` or a Paper Space layout name on `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`, `set_properties`, and `embed_image` to read or mutate a specific space deterministically without switching the user's active tab. `query` also supports `layer`, `layer_prefix`, and `layers: [...]` (exact names or wildcard globs).
 - `entities_create`: Supports `true_color: [r, g, b]` (or ACI `color`), `MText` `attachment`/`justify` (with `\n` automatically converted to CAD `\P`), `LwPolyline` vertex arc `bulge` (via `{x, y, bulge}` vertex objects or a parallel `bulges` array), `Hatch` `scale`/`angle_deg` aliases and optional `islands` cutout loops, and native `Table` creation (`rows`, `cols`, `column_widths`, `row_heights`, `cells`).
 - `entities_delete`: Accepts explicit `handles` or `layer` / `layer_prefix` (with optional `layout`) to wipe a layer group in one undo step without paginating handles.
 - `records_create`: Generically creates any `document::EntityType` record via serde deserialization (partial `properties` merged onto defaults, optional JSON Pointer `updates`, `records_file` bulk ingest, and optional `layout` targeting) in one atomic undo step — use `record_schema` to inspect fields for entity types not covered by `entities_create`.

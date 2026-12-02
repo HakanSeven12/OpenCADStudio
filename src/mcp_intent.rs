@@ -734,6 +734,8 @@ mod tests {
                     "offset",
                     "limit",
                     "layout",
+                    "layer_prefix",
+                    "layers",
                 ],
             ),
             (

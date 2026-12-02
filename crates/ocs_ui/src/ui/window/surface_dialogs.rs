@@ -595,21 +595,26 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
     ]
     .spacing(6);
     let mut rows = column![row![
-        small(t!("Selection").into_owned()).width(110),
+        small(t!("Selection").into_owned()).width(95),
         small(t!("Point Cloud Name").into_owned()).width(Fill),
-        small(t!("Points Selected").into_owned()).width(90),
-        small(t!("Percentage to Import").into_owned()).width(120),
-        small(t!("Distance Between Points").into_owned()).width(130),
+        small(t!("Points Selected").into_owned()).width(80),
+        small(t!("Percentage to Import").into_owned()).width(115),
+        small(t!("Distance Between Points").into_owned()).width(110),
     ]
     .spacing(8)]
     .spacing(4);
     for (k, r) in selection.rows.iter().enumerate() {
-        let name = if r.cloud.is_empty() { String::new() } else { format!("<{}>", r.cloud) };
+        // A long name is cut, as the reference's column cuts it.
+        let name = match r.cloud.chars().count() {
+            0 => String::new(),
+            n if n > 20 => format!("<{}…", r.cloud.chars().take(20).collect::<String>()),
+            _ => format!("<{}>", r.cloud),
+        };
         let line = row![
-            small(t!(r.area.label()).into_owned()).width(110),
+            small(t!(r.area.label()).into_owned()).width(95),
             small(name).width(Fill),
-            small(r.kept.len().to_string()).width(90),
-            small(format!("{}%", r.percentage())).width(120),
+            small(r.kept.len().to_string()).width(80),
+            small(format!("{}%", r.percentage())).width(115),
         ]
         .spacing(8)
         .align_y(iced::Center);
@@ -617,7 +622,7 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
         rows = rows.push(
             row![
                 button(line).on_press(msg(SurfaceDialogMsg::CloudRowPick(k))).style(button_style(picked)).padding([2, 4]).width(Fill),
-                text_input("", &r.distance).size(11).padding([3, 6]).width(130).style(field_style).on_input(move |s| msg(SurfaceDialogMsg::CloudDistance(k, s))),
+                text_input("", &r.distance).size(11).padding([3, 6]).width(110).style(field_style).on_input(move |s| msg(SurfaceDialogMsg::CloudDistance(k, s))),
             ]
             .spacing(8)
             .align_y(iced::Center),

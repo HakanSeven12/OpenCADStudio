@@ -12,56 +12,34 @@ use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::RecoveryMsg;
-use crate::ui::messages::PointStyleMsg;
-use crate::ui::messages::TableMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::ModalMsg;
-use crate::ui::messages::StyleRenameMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::ExternalChangeMsg;
 use crate::ui::messages::ToleranceDialogMsg;
 use crate::ui::messages::BlockCycleMsg;
 use crate::ui::messages::BlockActionBarMsg;
 use crate::ui::messages::UpdateMsg;
-use crate::ui::messages::RecentMsg;
-use crate::ui::messages::TabMsg;
-use crate::ui::messages::ImageMsg;
-use crate::ui::messages::PdfMsg;
-use crate::ui::messages::FileOpenMsg;
 use crate::ui::window::overkill::OverkillMsg;
 use crate::ui::window::visual_styles::VisualStylesMsg;
-use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
 use crate::ui::popup::cycle_popup::SelectionCycleMsg;
 use crate::ui::style::scale_manager::ScaleRenameMsg;
-use crate::ui::messages::SaveWarningMsg;
 use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::messages::ThumbnailCaptureMsg;
 use crate::ui::messages::FileAssociationMsg;
-use crate::ui::messages::ClipboardMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::BlockSaveAsMsg;
 use crate::ui::messages::SelectSimilarSettingsMsg;
 use crate::ui::messages::PerfMsg;
-use crate::ui::messages::FramePulseMsg;
 use crate::ui::messages::PolarCustomMsg;
 use crate::ui::messages::HistoryMsg;
-use crate::ui::window::about::AboutMsg;
-use crate::ui::messages::ToolWindowFrameMsg;
 use crate::ui::messages::ColorWindowMsg;
 use crate::ui::messages::AttachFileMsg;
-use crate::ui::messages::ShortcutsPanelMsg;
-use crate::ui::messages::WindowMsg;
 use crate::ui::messages::BlockStatePickMsg;
-use crate::ui::messages::SpaceMsg;
 use crate::ui::messages::GestureMsg;
 use crate::ui::messages::BlockWindowsMsg;
-use crate::ui::messages::SelectionEditMsg;
-use crate::ui::messages::DocumentFileMsg;
-use crate::ui::messages::ChromeMsg;
-use crate::ui::messages::RenderMenuMsg;
-use crate::ui::messages::ScriptMsg;
 use crate::ui::messages::ContextMenuMsg;
 
 impl OpenCADStudio {
@@ -79,314 +57,14 @@ impl OpenCADStudio {
 
             Message::FileOpen(msg) => self.update_file_open(msg),
             Message::StartPage(msg) => self.update_start_page(msg),
-            Message::Chrome(ChromeMsg::ScrollLayoutTabs(dx)) => iced::widget::operation::scroll_by(
-                iced::advanced::widget::Id::new(crate::ui::statusbar::LAYOUT_TABS_SCROLL_ID),
-                iced::widget::scrollable::AbsoluteOffset { x: dx, y: 0.0 },
-            ),
-
+            Message::Chrome(msg) => self.update_chrome(msg),
             Message::Snap(msg) => self.update_snap(msg),
-            Message::DocumentFile(DocumentFileMsg::FileDropped(path)) => {
-                // Desktop drag & drop (#344): accept the formats the Open
-                // dialog accepts — a drop has no picker filter, so anything
-                // else reports instead of failing silently in the parser.
-                let ext = path
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                #[cfg(not(target_arch = "wasm32"))]
-                if ext == "pdf"
-                    && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start)
-                {
-                    return self.open_pdf_import_file(&path.to_string_lossy());
-                }
-                if ext == "scr" {
-                    return self.dispatch_command(&format!("SCRIPT \"{}\"", path.display()));
-                }
-                if matches!(ext.as_str(), "svg" | "svgz") {
-                    return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if ext == "docx" && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start) {
-                    return self.offer_docx_drop(path);
-                }
-                // A picture is attached as IMAGEATTACH attaches it.
-                if matches!(
-                    ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif"
-                ) {
-                    return self.update(Message::Image(ImageMsg::PickResult(crate::io::image_file_size(path))));
-                }
-                if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
-                    && ocs_save::external_format(&ext).is_none()
-                {
-                    self.command_line.push_error(
-                        crate::tf!("Unsupported file type: {}", path.display()).as_ref(),
-                    );
-                    return Task::none();
-                }
-                // A load or recovery report owns the open slot; queue another
-                // drop until that state is acknowledged.
-                if self.file_jobs.opening.is_some() || self.dialog_open(super::super::ModalKind::Recovery) {
-                    self.pending.pending_opens.push_back(path);
-                    Task::none()
-                } else if let Some(idx) = self.tab_showing(&path) {
-                    self.update(Message::Tab(TabMsg::Switch(idx)))
-                } else {
-                    self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
-                }
-            }
-
-            Message::Recent(RecentMsg::Remove(path)) => {
-                self.remove_recent(&path);
-                Task::none()
-            }
-
-            Message::Recent(RecentMsg::TogglePin(path)) => {
-                self.toggle_recent_pin(&path);
-                Task::none()
-            }
-
-            Message::Recent(RecentMsg::LimitInput(s)) => {
-                // Keep only digits while typing; applied on Enter (SetRecentLimit).
-                self.recent.recent_limit_input = s.chars().filter(|c| c.is_ascii_digit()).collect();
-                Task::none()
-            }
-
-            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, Ok((name, path, doc, caches, ifccad_session)))) => {
-                if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
-                    return Task::none();
-                }
-                #[cfg(target_arch = "wasm32")]
-                let loaded_name = name.clone();
-                let task = self.on_file_opened(name, path, doc, caches, ifccad_session);
-                #[cfg(target_arch = "wasm32")]
-                if crate::io::host_bridge::is_embed_mode() {
-                    crate::io::host_bridge::emit_loaded(&loaded_name);
-                    let dirty = self.tabs.get(self.active_tab).is_some_and(|tab| tab.dirty);
-                    crate::io::host_bridge::emit_dirty(dirty);
-                }
-                // DXEVAL: an open compares the drawing's extraction tables.
-                let task = match self.evaluate_extraction_tables(
-                    self.active_tab,
-                    crate::app::commands::extraction_eval::EVENT_OPEN,
-                    None,
-                ) {
-                    Some(prompt) => Task::batch([task, prompt]),
-                    None => task,
-                };
-                // Web: raster files dropped while this open was in flight
-                // registered after its caches were built — re-resolve any
-                // image the (possibly new) drawing references by name.
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let names = crate::scene::model::image_model::registered_image_names();
-                    if !names.is_empty() {
-                        for tab in self.tabs.iter_mut() {
-                            tab.scene.resolve_registered_image_names(&names);
-                        }
-                    }
-                }
-                // Images in (or dropped alongside) the opened drawing that
-                // exceeded the decode budget refused with a note; surface
-                // them now that the open has settled — the entities
-                // themselves show the broken-reference placeholder.
-                for note in crate::scene::model::image_model::take_decode_refusals() {
-                    self.command_line.push_error(&note);
-                }
-                task
-            }
-
-            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, Err(e))) => {
-                if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
-                    return Task::none();
-                }
-                #[cfg(target_arch = "wasm32")]
-                if crate::io::host_bridge::is_embed_mode() {
-                    crate::io::host_bridge::emit_error("open_failed", &e.message);
-                }
-                // An automation open has nobody to answer the recovery
-                // prompt, so it takes the recovery read straight away, as a
-                // headless read does.
-                let controlled = crate::app::control::controlled_open_pending(self);
-                if e.recovery_available {
-                    if let Some(opening) = self.file_jobs.opening.as_mut() {
-                        opening.recovery_error = Some(e.message);
-                        opening.recovery_read_stats = e.read_stats;
-                        if controlled {
-                            return self.update(Message::Recovery(RecoveryMsg::Attempt));
-                        }
-                        self.active_modal = Some(super::super::ModalKind::RecoveryPrompt);
-                        return Task::none();
-                    }
-                }
-                // If the user cancelled, the overlay was already cleared and
-                // we suppress the noise.
-                let opening = self.file_jobs.opening.take();
-                if let Some(opening) = opening.filter(|_| e.message != "Cancelled") {
-                    self.command_line
-                        .push_error(crate::tf!("Open failed: {e}").as_ref());
-                    let total_ms = opening.started.elapsed().as_millis() as u32;
-                    let failure_phase = crate::io::open_phase_name(
-                        opening
-                            .state
-                            .phase
-                            .load(std::sync::atomic::Ordering::Acquire),
-                    )
-                    .to_string();
-                    let mut report = crate::io::recovery::RecoveryReport::failed(
-                        opening.source_path,
-                        opening.name,
-                        opening.size_bytes,
-                        e.source_sha256,
-                        e.read_stats,
-                        failure_phase,
-                        e.message,
-                        total_ms,
-                    );
-                    report.persist(&crate::BUILD_INFO);
-                    self.file_jobs.recovery_report = Some(report);
-                    // The report modal holds the open queue; an automation
-                    // client already has the error and must be able to open
-                    // the next drawing.
-                    if !controlled {
-                        self.active_modal = Some(super::super::ModalKind::Recovery);
-                        return Task::none();
-                    }
-                }
-                // A drawing that fails to parse must not strand the ones queued
-                // behind it.
-                self.drain_pending_open()
-            }
-
-            Message::Image(ImageMsg::Pick) => {
-                Task::perform(crate::io::pick_image_file(), |v0| Message::Image(ImageMsg::PickResult(v0)))
-            }
-
-            Message::Image(ImageMsg::PickResult(Ok((path, pw, ph)))) => {
-                use crate::command::CadCommand;
-                use crate::modules::draw::draw::raster_image::ImageCommand;
-                let path_str = path.to_string_lossy().into_owned();
-                let short = std::path::Path::new(&path_str)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&path_str)
-                    .to_string();
-                self.command_line
-                    .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
-                let cmd = ImageCommand::new(path_str, pw, ph);
-                let i = self.active_tab;
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-                Task::none()
-            }
-
-            Message::Image(ImageMsg::PickResult(Err(e))) => {
-                if e != "Cancelled" {
-                    self.command_line
-                        .push_error(crate::tf!("IMAGE: {e}").as_ref());
-                }
-                Task::none()
-            }
-
-            Message::Image(ImageMsg::EmbedPick) => Task::perform(
-                crate::io::pick_embedded_image_file(),
-                |v0| Message::Image(ImageMsg::EmbedPickResult(v0)),
-            ),
-
-            Message::Image(ImageMsg::EmbedPickResult(Ok(image))) => {
-                use crate::command::CadCommand;
-                use crate::modules::draw::draw::raster_image::ImageCommand;
-                self.command_line.push_output(
-                    crate::tf!(
-                        "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
-                        name = image.name.as_str(),
-                        w = image.pixel_width,
-                        h = image.pixel_height,
-                    )
-                    .as_ref(),
-                );
-                let cmd = ImageCommand::new_embedded(image);
-                let i = self.active_tab;
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-                Task::none()
-            }
-
+            Message::DocumentFile(msg) => self.update_document_file(msg),
+            Message::Recent(msg) => self.update_recent(msg),
+            Message::Image(msg) => self.update_image(msg),
             Message::FileImport(msg) => self.update_file_import(msg),
-            Message::Image(ImageMsg::EmbedPickResult(Err(e))) => {
-                if e != "Cancelled" {
-                    self.command_line
-                        .push_error(crate::tf!("IMAGEEMBED: {e}").as_ref());
-                }
-                Task::none()
-            }
             Message::MissingFonts(msg) => self.update_missing_fonts(msg),
-            Message::Pdf(PdfMsg::AttachPick) => Task::perform(
-                async {
-                    let handle = crate::sys::file_dialog()
-                        .set_title(crate::t!("Select PDF Underlay").as_ref())
-                        .add_filter(crate::t!("PDF Files").as_ref(), &["pdf", "PDF"])
-                        .pick_file()
-                        .await;
-
-                    match handle {
-                        Some(h) => {
-                            let path = crate::sys::handle_path(&h);
-                            let bytes = std::sync::Arc::new(h.read().await);
-                            Ok((path, bytes))
-                        }
-                        None => Err("Cancelled".to_string()),
-                    }
-                },
-                |v0| Message::Pdf(PdfMsg::AttachPickResult(v0)),
-            ),
-
-            Message::Pdf(PdfMsg::AttachPickResult(Ok((path, bytes)))) => {
-                let path_str = path.to_string_lossy().into_owned();
-                crate::scene::model::pdf_raster::register_source(&path_str, bytes);
-                // Pages, placement and path type are chosen in the Attach
-                // dialog; the definition is created with the underlay.
-                self.open_pdf_attach_dialog(&path_str)
-            }
-
-            Message::Pdf(PdfMsg::ImportPick) => Task::perform(
-                async {
-                    // A file named by automation comes back without the picker.
-                    if let Some(path) = crate::sys::take_pdf_import_pick() {
-                        return std::fs::read(&path)
-                            .map(|bytes| (path, std::sync::Arc::new(bytes)))
-                            .map_err(|e| e.to_string());
-                    }
-                    let handle = crate::sys::file_dialog()
-                        .set_title(crate::t!("Select PDF File").as_ref())
-                        .add_filter(crate::t!("PDF Files").as_ref(), &["pdf", "PDF"])
-                        .pick_file()
-                        .await;
-                    match handle {
-                        Some(h) => {
-                            let path = crate::sys::handle_path(&h);
-                            let bytes = std::sync::Arc::new(h.read().await);
-                            Ok((path, bytes))
-                        }
-                        None => Err("Cancelled".to_string()),
-                    }
-                },
-                |v0| Message::Pdf(PdfMsg::ImportPickResult(v0)),
-            ),
-            Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))) => {
-                let path_str = path.to_string_lossy().into_owned();
-                crate::scene::model::pdf_raster::register_source(&path_str, bytes);
-                self.open_pdf_import_file(&path_str)
-            }
-            Message::Pdf(PdfMsg::ImportPickResult(Err(_))) => Task::none(),
-            Message::Pdf(PdfMsg::AttachPickResult(Err(e))) => {
-                if e != "Cancelled" {
-                    self.command_line
-                        .push_error(crate::tf!("PDFATTACH: {e}").as_ref());
-                }
-
-                Task::none()
-            }
+            Message::Pdf(msg) => self.update_pdf(msg),
             Message::AttachFile(AttachFileMsg::XAttachPick) => {
                 // Web: the browser hands back bytes, not a path — read them,
                 // register them name-keyed (so reloads and re-opens of the
@@ -455,76 +133,8 @@ impl OpenCADStudio {
 
             Message::ModelExchange(msg) => self.update_model_exchange(msg),
             Message::Save(msg) => self.update_save(msg),
-            Message::DocumentFile(DocumentFileMsg::ClearScene) => {
-                let i = self.active_tab;
-                if self.tabs[i]
-                    .ifccad_session
-                    .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_native_context)
-                {
-                    self.command_line.push_info(
-                        crate::t!("This drawing has retained IFCCAD content. Create a new drawing instead.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                self.push_undo_snapshot(i, "CLEAR");
-                self.tabs[i].scene.reset_to_new_drawing();
-                self.tabs[i].note_drawing_cleared();
-                *self.tabs[i].properties = PropertiesPanel::empty();
-                let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-                let vp_info = self.tabs[i].scene.viewport_list();
-                self.tabs[i]
-                    .layers
-                    .sync_with_viewports(&doc_layers, vp_info);
-                self.command_line
-                    .push_output(crate::t!("Scene cleared. Standard linetypes loaded.").as_ref());
-                self.tabs[i].current_path = None;
-                self.tabs[i].dirty = true;
-                self.sync_ribbon_layers();
-                Task::none()
-            }
-
-            Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode)) => {
-                self.render_menu.render_mode_menu_open = false;
-                self.render_menu.render_mode_preview = None;
-                self.on_set_render_mode(mode)
-            }
-
+            Message::RenderMenu(msg) => self.update_render_menu(msg),
             Message::Panels(msg) => self.update_panels(msg),
-            Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu) => {
-                self.render_menu.render_mode_menu_open = false;
-                self.render_menu.render_mode_preview = None;
-                Task::none()
-            }
-
-            Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(mode)) => {
-                if self.render_menu.render_mode_menu_open {
-                    self.render_menu.render_mode_preview = Some(mode);
-                }
-                Task::none()
-            }
-
-            Message::RenderMenu(RenderMenuMsg::SetProjection(ortho)) => {
-                use crate::scene::Projection;
-                let proj = if ortho {
-                    Projection::Orthographic
-                } else {
-                    Projection::Perspective
-                };
-                let i = self.active_tab;
-                self.tabs[i].scene.set_projection_preserving_frame(proj);
-                self.ribbon.set_ortho(ortho);
-                self.command_line.push_output(
-                    crate::t!(if ortho {
-                        "Projection: Orthographic"
-                    } else {
-                        "Projection: Perspective"
-                    })
-                    .as_ref(),
-                );
-                Task::none()
-            }
-
             Message::PdfDialog(message) => self.update_pdf_dialog(message),
             Message::HatchDialog(message) => self.update_hatch_dialog(message),
             Message::ImportDialog(message) => self.update_import_dialog(message),
@@ -663,205 +273,9 @@ impl OpenCADStudio {
             Message::PluginDialog(msg) => self.update_plugin_dialog(msg),
             Message::PluginPanel(msg) => self.update_plugin_panel(msg),
 
-            // ── Document tabs ─────────────────────────────────────────────
-            Message::Tab(TabMsg::New) => {
-                if self.mtext_editor.is_some() {
-                    self.mtext_cancel();
-                }
-                self.close_table_cell_editor();
-                // Preserve the outgoing drawing's Ortho / running OSNAP.
-                self.stamp_header_sysvars(self.active_tab);
-                // The quad does not survive the switch to the fresh
-                // drawing either (same TabSwitch rule): its window state
-                // is per-tab while the panels are app-global.
-                self.close_quad();
-                self.tab_counter += 1;
-                let new_tab = super::super::tab_document::DocumentTab::new_drawing(self.tab_counter);
-                self.tabs.push(new_tab);
-                self.active_tab = self.tabs.len() - 1;
-                let idx = self.active_tab;
-                // A fresh drawing inherits the app's current Ortho / OSNAP so
-                // creating one doesn't silently reset them (its header default is
-                // 0 = no snaps); saving then persists them into the file.
-                self.stamp_header_sysvars(idx);
-                self.apply_display_defaults(idx);
-                self.sync_ribbon_layers();
-                self.sync_ribbon_styles();
-                // #21: reset ribbon Color / Linetype / Lineweight to the
-                // fresh tab's defaults (ByLayer) instead of inheriting the
-                // previous tab's last selection.
-                self.sync_ribbon_from_selection();
-                // A fresh drawing starts with grid/snap off (its tile defaults).
-                self.adopt_view_display(self.active_tab);
-                // QNEW: start from the default template when one is set (#1113).
-                let template = self.prefs.qnew_template.trim().to_string();
-                if !template.is_empty() {
-                    match self.apply_template(&template) {
-                        Ok(_) => {
-                            self.tabs[idx].dirty = false;
-                            self.refresh_layer_panel();
-                            self.sync_ribbon_styles();
-                        }
-                        Err(error) => self
-                            .command_line
-                            .push_error(error["error"].as_str().unwrap_or("template")),
-                    }
-                }
-                Task::none()
-            }
-
-            Message::Tab(TabMsg::Switch(idx)) => {
-                self.doc_tabs_ui.doc_tab_layouts = None;
-                if idx != self.active_tab {
-                    self.close_table_cell_editor();
-                    self.release_pointer_navigation();
-                }
-                if self.dialog_open(super::super::ModalKind::Recovery) {
-                    return Task::none();
-                }
-                if idx < self.tabs.len() && idx != self.active_tab && self.mtext_editor.is_some() {
-                    self.mtext_cancel();
-                }
-                self.layout_ui.layout_list_open = false;
-                self.layout_ui.layout_rename_state = None;
-                for tab in &mut self.tabs {
-                    tab.properties.open_block_picker = None;
-                    tab.properties.open_choice = None;
-                }
-                self.block_dialogs.block_picker_dismissed = false;
-                if idx < self.tabs.len() {
-                    if idx != self.active_tab {
-                        // The attribute editor is tab-scoped; leaving its tab
-                        // drops it (its handle is that document's, not this one's).
-                        self.cancel_attr_editor();
-                        // Tool dialogs working on the outgoing drawing close
-                        // with it; program-wide ones (Options, …) stay.
-                        self.close_document_tools(None);
-                        // The quad is cursor UI: like the legacy menu on the
-                        // disrupted transitions, it does not ride a tab
-                        // switch (its per-tab window state rides
-                        // app-global panels, so leaving it open would let a
-                        // pick re-target the outgoing drawing's handles).
-                        self.close_quad();
-                        // The Block Properties Table list is tab-scoped for the
-                        // same reason: it names an insert of the outgoing drawing.
-                        self.table_edit_ui.table_popup = None;
-                        // Persist the outgoing drawing's Ortho / running OSNAP
-                        // before leaving it, so switching back restores them.
-                        let prev = self.active_tab;
-                        self.stamp_header_sysvars(prev);
-                    }
-                    self.active_tab = idx;
-                    if self.tabs[idx].is_start {
-                        self.ribbon.close_dropdown();
-                    }
-                    if self.tabs[idx].is_start
-                        && matches!(
-                            self.active_modal,
-                            Some(
-                                super::super::ModalKind::LayoutManager
-                                    | super::super::ModalKind::LayerStateManager
-                                    | super::super::ModalKind::LayerStateEditor
-                            )
-                        )
-                    {
-                        self.close_active_modal();
-                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateEditor) {
-                        self.close_active_modal();
-                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateManager) {
-                        let mut names: Vec<String> = self.tabs[idx]
-                            .scene
-                            .session.document
-                            .layer_states()
-                            .into_iter()
-                            .map(|state| state.name)
-                            .collect();
-                        names.sort_by_key(|name| name.to_lowercase());
-                        self.load_layer_state_editor(names.into_iter().next());
-                    }
-                    self.sync_ribbon_layers();
-                    self.sync_ribbon_styles();
-                    // #21: also re-seed ribbon Color / Linetype / Lineweight
-                    // from the newly active tab so they reflect that doc's
-                    // CECOLOR / CELTYPE / CELWEIGHT (or its current selection
-                    // if there is one), not the prior tab's choice.
-                    self.sync_ribbon_from_selection();
-                    // Grid/snap follow the newly active drawing's viewport.
-                    self.adopt_view_display(idx);
-                    // Ortho / running OSNAP follow the newly active drawing.
-                    self.adopt_header_sysvars(idx);
-                    // Shared CJK ideographs follow the newly active drawing's
-                    // language; re-tessellate if it differs from the last. (#141)
-                    if crate::scene::text::web_font::set_cjk_lang_from_codepage(
-                        &self.tabs[idx].scene.session.document.header.code_page,
-                    ) {
-                        crate::scene::text::ttf_glyph::clear_fallback_cache();
-                        self.tabs[idx].scene.invalidate_text_geometry_dependencies();
-                    }
-                }
-                Task::none()
-            }
-
+            Message::Tab(msg) => self.update_tab(msg),
             Message::DocTab(msg) => self.update_doc_tab(msg),
-            Message::Chrome(ChromeMsg::DocTabsAboveDocks(on)) => {
-                self.doc_tabs_ui.doc_tab_menu = false;
-                self.doc_tabs_ui.file_tabs_above_docks = on;
-                self.save_config();
-                Task::none()
-            }
-
-            Message::Tab(TabMsg::Reorder { from, to, after }) => {
-                // The layouts list belongs to a tab index the move shifts.
-                self.doc_tabs_ui.doc_tab_layouts = None;
-                let Some(insertion) = reorder_insertion_index(from, to, after, self.tabs.len())
-                else {
-                    return Task::none();
-                };
-                if self.tabs.get(from).is_some_and(|tab| tab.is_start)
-                    || self.tabs.get(to).is_some_and(|tab| tab.is_start)
-                {
-                    return Task::none();
-                }
-
-                let active_id = self.tabs[self.active_tab].id;
-                let moved = self.tabs.remove(from);
-                self.tabs.insert(insertion, moved);
-                if let Some(index) = self.tabs.iter().position(|tab| tab.id == active_id) {
-                    self.active_tab = index;
-                }
-                self.doc_tabs_ui.hovered_doc_tab = None;
-                Task::none()
-            }
-
-            Message::Tab(TabMsg::Close(tab_id)) => {
-                if self
-                    .table_edit_ui.table_cell_editor
-                    .as_ref()
-                    .is_some_and(|cell| cell.tab_id == tab_id)
-                {
-                    self.close_table_cell_editor();
-                }
-                self.doc_tabs_ui.hovered_doc_tab = None;
-                self.doc_tabs_ui.doc_tab_layouts = None;
-                self.release_pointer_navigation();
-                // Resolve the stable id when the message is handled, not when
-                // it was built: an earlier close in the same batch may have
-                // shifted or removed the tab a captured index referred to.
-                match self.tabs.iter().position(|tab| tab.id == tab_id) {
-                    Some(idx) => self.on_tab_close(idx),
-                    // Already closed by an earlier message — nothing to do.
-                    None => Task::none(),
-                }
-            }
-
-            Message::Window(WindowMsg::RetryWindowView(window_id)) => {
-                self.lifecycle.failed_views
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .retain(|failed| *failed != window_id);
-                Task::none()
-            }
-
+            Message::Window(msg) => self.update_window(msg),
             Message::CommandInput(s) => {
                 // Space submits (acts like Enter) so a command advances
                 // token-by-token, matching CAD convention. A leading `>` switches
@@ -965,22 +379,7 @@ impl OpenCADStudio {
 
 
 
-            Message::Space(SpaceMsg::SplitModelViewport(horizontal)) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.split_active_pane(horizontal);
-                self.tabs[i].scene.epochs.camera_generation += 1;
-                Task::none()
-            }
-
-            Message::Space(SpaceMsg::CloseModelViewport) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.close_active_pane();
-                self.tabs[i].scene.epochs.camera_generation += 1;
-                self.sync_render_mode_to_active_tile(i);
-                self.adopt_view_display(i);
-                Task::none()
-            }
-
+            Message::Space(msg) => self.update_space(msg),
             Message::CommandHistory(msg) => self.update_command_history(msg),
             Message::CommandLine(msg) => self.update_command_line(msg),
 
@@ -1062,36 +461,11 @@ impl OpenCADStudio {
                 self.dispatch_command(&cmd)
             }
 
-            Message::Script(ScriptMsg::Line(line)) => self.feed_script_line(&line),
-            Message::Script(ScriptMsg::Pump) => self.pump_script(),
-
-            // Web SCRIPT: the picked .scr file arrived — run it through the
-            // same runner the native path feeds.
-            #[cfg(target_arch = "wasm32")]
-            Message::Script(ScriptMsg::FilePicked(Some((name, text)))) => self.run_script(&name, &text),
-            #[cfg(target_arch = "wasm32")]
-            Message::Script(ScriptMsg::FilePicked(None)) => Task::none(),
-
+            Message::Script(msg) => self.update_script(msg),
             Message::LayerState(msg) => self.update_layer_state(msg),
             Message::LayerTranslator(msg) => self.update_layer_translator(msg),
-            Message::ShortcutsPanel(ShortcutsPanelMsg::ShortcutsFileRead(path, rows)) => {
-                self.finish_shortcuts_import(&path, rows);
-                Task::none()
-            }
+            Message::ShortcutsPanel(msg) => self.update_shortcuts_panel(msg),
             Message::Layer(msg) => self.update_layer(msg),
-            Message::Window(WindowMsg::CloseRequested(id)) => {
-                if self.windows.main_window == Some(id) {
-                    // A plain quit after a cancelled Restart quits only.
-                    #[cfg(not(target_arch = "wasm32"))]
-                    super::super::RESTART_AFTER_EXIT.store(false, std::sync::atomic::Ordering::Relaxed);
-                    return self.request_quit_with_block_edits();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                return self.os_window_close_requested(id);
-                #[cfg(target_arch = "wasm32")]
-                Task::none()
-            }
-
             Message::OsWindow(msg) => self.update_os_window(msg),
             Message::LayerImport(msg) => self.on_layer_import(msg),
 
@@ -1518,59 +892,9 @@ impl OpenCADStudio {
 
             Message::Viewport(ViewportMsg::Click(viewport)) => self.on_viewport_click(viewport),
 
-            // The ribbon knows the window's width from the start, not only
-            // after the first resize.
-            Message::Window(WindowMsg::Opened(id, w, h)) => {
-                if Some(id) == self.windows.main_window {
-                    let resized = self.update(Message::Window(WindowMsg::Resized(w, h)));
-                    // The drawn maximize button answers as the system's own,
-                    // for the Snap Layouts flyout.
-                    #[cfg(target_os = "windows")]
-                    if self.draws_title_bar() {
-                        use iced::window::raw_window_handle::RawWindowHandle;
-                        let snap = iced::window::run(id, |window| {
-                            if let Ok(handle) = window.window_handle() {
-                                if let RawWindowHandle::Win32(handle) = handle.as_raw() {
-                                    // Without it the app draws the edges
-                                    // and the button stays its own.
-                                    if !crate::ui::title_bar::windows::install(handle.hwnd.get()) {
-                                        log::warn!("title bar: subclassing the main window failed");
-                                    }
-                                }
-                            }
-                        })
-                        .discard();
-                        return Task::batch([resized, snap]);
-                    }
-                    return resized;
-                }
-                Task::none()
-            }
-            Message::Window(WindowMsg::Resized(w, h)) => {
-                self.vp_size = ((w - 440.0).max(200.0), h);
-                self.win_size = (w, h);
-                self.ribbon.set_window_size((w, h));
-                // A resize may have maximized or restored the window (a
-                // double click, a snap, the system menu): the title bar's
-                // maximize button follows.
-                match self.windows.main_window {
-                    Some(id) if self.draws_title_bar() => {
-                        iced::window::is_maximized(id).map(|max| {
-                            Message::TitleBar(crate::ui::title_bar::TitleBarMsg::Maximized(max))
-                        })
-                    }
-                    _ => Task::none(),
-                }
-            }
-
             Message::Layout(msg) => self.update_layout(msg),
             Message::Grip(msg) => self.update_grip(msg),
-            Message::FramePulse(FramePulseMsg::HoverDwellTick) => self.on_hover_dwell_tick(),
-            Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => self.on_move_coalesce_tick(),
-            Message::FramePulse(FramePulseMsg::BoxPreviewTick) => self.on_box_preview_tick(),
-            Message::FramePulse(FramePulseMsg::PropertiesRefreshTick) => self.on_properties_refresh_tick(),
-            Message::FramePulse(FramePulseMsg::QSelectInputTick) => self.on_qselect_input_tick(),
-
+            Message::FramePulse(msg) => self.update_frame_pulse(msg),
             Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)) => {
                 if let Some(popup) = self.block_dialogs.visibility_popup.take() {
                     self.apply_visibility_state(popup.insert_handle, idx);
@@ -1940,17 +1264,6 @@ impl OpenCADStudio {
             }
             // ── Drafting Settings Dialog ──────────────────────────────────
             Message::Drafting(msg) => self.update_drafting(msg),
-            Message::Chrome(ChromeMsg::QuickPropertiesGrab) => {
-                if !self.prefs.quick_properties_float {
-                    // Lift the panel from the cursor where it was drawn.
-                    self.prefs.quick_properties_float = true;
-                    self.quick_properties_pos =
-                        self.quick_properties_anchor + iced::Vector::new(12.0, 12.0);
-                }
-                self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::QuickProperties);
-                self.dock_ui.dock_drag_last = None;
-                Task::none()
-            }
             Message::AutoConstrain(AutoConstrainMsg::SelectRow(index)) => {
                 if index < self.prefs.auto_constrain.priority.len() {
                     self.auto_constrain.auto_constrain_selected_row = index;
@@ -2074,63 +1387,7 @@ impl OpenCADStudio {
                 self.dispatch_ribbon_command(cmd)
             }
 
-            Message::SelectionEdit(SelectionEditMsg::DeleteSelected) => {
-                // In the MText preview, Delete removes text at the caret.
-                if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
-                    self.mtext_delete();
-                    return Task::none();
-                }
-                let i = self.active_tab;
-                self.tabs[i].scene.selection.borrow_mut().menu.close();
-                // A selected constraint-glyph pill takes Delete before entity
-                // erase — the two selections are mutually exclusive (see
-                // `Scene::selected_constraint`).
-                if let Some(id) = self.tabs[i].scene.session.selection_set.selected_constraint {
-                    self.delete_parametric_constraint(id);
-                    return Task::none();
-                }
-                if let (Some(handle), Some(session)) = (
-                    self.tabs[i].selected_authoring,
-                    self.tabs[i].active_block_edit_session(),
-                ) {
-                    let definition = session.br_handle;
-                    let mut staged = self.tabs[i].scene.session.document.clone();
-                    match crate::scene::block_authoring::edit::remove_parameter(
-                        &mut staged,
-                        definition,
-                        handle,
-                    ) {
-                        Ok(()) => {
-                            self.push_undo_snapshot(i, "Delete block parameter");
-                            // Deleting a visibility parameter unhides objects.
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .record_all_entities_for_transaction();
-                            self.tabs[i].scene.session.document = staged;
-                            self.tabs[i].selected_authoring = None;
-                            self.tabs[i].scene.bump_geometry();
-                            self.tabs[i].dirty = true;
-                            self.finish_pending_history(i);
-                            self.refresh_properties();
-                        }
-                        Err(message) => self.command_line.push_error(crate::t!(message).as_ref()),
-                    }
-                    return Task::none();
-                }
-                // Picked table cells: Delete empties them, not the table.
-                if self.tabs[i].scene.session.selection_set.table_cells.is_some() {
-                    if let Some(task) = self.dispatch_table_cells("_TCELLCLEAR", i) {
-                        return task;
-                    }
-                }
-                let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
-                if !handles.is_empty() {
-                    self.erase_selected_handles(i, &handles);
-                }
-                Task::none()
-            }
-
+            Message::SelectionEdit(msg) => self.update_selection_edit(msg),
             Message::SetModifiers { shift, ctrl, alt } => {
                 self.keys.alt_down = alt;
                 let ctrl_changed = self.keys.ctrl_down != ctrl;
@@ -2179,159 +1436,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            // Ctrl+V. The MText editor and (on the web) the TEXT editor read the
-            // system clipboard asynchronously — the only paste path that works
-            // in the browser, where the synchronous clipboard the iced
-            // text_input expects is empty. With no editor open, drawing objects
-            // take priority and system text is used when that clipboard is empty.
-            Message::Clipboard(ClipboardMsg::PasteShortcut) => self.on_paste_shortcut(),
-
-            // A focused text input pastes text natively: another field keeps
-            // Ctrl+V to itself, and the command line must not get the text a
-            // second time. Copied objects still paste over the command line.
-            // The paste shortcut already places the drawing's own copy; only
-            // markup from another program is read back to come in as a picture.
-
-            Message::Clipboard(ClipboardMsg::PasteShortcutResolved(focus)) => {
-                use super::super::PasteFocus;
-                if focus == PasteFocus::Field {
-                    Task::none()
-                } else if self.mtext_editor.is_none()
-                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
-                {
-                    // Selected cells take the clipboard text; the command
-                    // line's own paste of it is undone.
-                    if focus == PasteFocus::CommandLine {
-                        self.command_line.input.clear();
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    return Task::perform(
-                        crate::sys::read_clipboard_text(),
-                        |v0| Message::Table(TableMsg::CellsPaste(v0)),
-                    );
-                    #[cfg(not(target_arch = "wasm32"))]
-                    iced::clipboard::read_text().map(|result| {
-                        Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
-                    })
-                } else if !self.copied.clipboard.is_empty() {
-                    self.update(Message::Command("PASTECLIP".to_string()))
-                } else if focus == PasteFocus::CommandLine
-                    && !(self.dyn_capturing()
-                        && self.text_inline.is_none()
-                        && !self.mtext_editor.as_ref().is_some_and(|e| e.show_preview))
-                {
-                    // The command line pasted it natively. While dynamic input
-                    // holds the keystrokes the field is read-only, so the
-                    // text is read here and typed in as rows. (#1883)
-                    Task::none()
-                } else {
-                    self.read_system_clipboard_for_paste()
-                }
-            }
-
-            Message::Clipboard(ClipboardMsg::PasteAsHyperlink(text)) => self.paste_as_hyperlink(text),
-
-            Message::Clipboard(ClipboardMsg::PasteSpecial(text, picture, link)) => {
-                let i = self.active_tab;
-                let waiting = self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|command| command.name() == "PASTESPEC");
-                if !waiting {
-                    return Task::none();
-                }
-                let text = text.filter(|text| !text.trim().is_empty());
-                let nothing = text.is_none() && picture.is_none() && link.is_none();
-                if nothing && self.copied.clipboard.is_empty() {
-                    // Nothing to paste in any format.
-                    self.tabs[i].active_cmd = None;
-                    self.command_line
-                        .push_error(crate::tr!("clipboard", "no-supported-content").as_ref());
-                    return Task::none();
-                }
-                // Every format is known now: ask for one of them.
-                let command = self.paste_special_command(i, text.as_deref(), link, picture);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(command);
-                self.push_ucs_to_cmd(i);
-                Task::none()
-            }
-
-            Message::Clipboard(ClipboardMsg::SystemClipboardPaste(result)) => {
-                use super::super::SystemClipboardText as Text;
-
-                match result {
-                    // SVG markup (from another program, or another OCS)
-                    // comes in as drawing, placed by the insertion prompts.
-                    Text::Text(text)
-                        if text.trim_start().starts_with('<') && text.contains("<svg") =>
-                    {
-                        self.paste_svg_text(self.active_tab, text)
-                    }
-                    Text::Text(text) => {
-                        // As if typed: rows submit one after another.
-                        let typed = format!("{}{text}", self.command_line.input);
-                        Task::batch([
-                            self.update(Message::CommandInput(typed)),
-                            self.focus_cmd_input(),
-                        ])
-                    }
-                    Text::EmptyOrUnsupported => {
-                        // No text — the clipboard may still hold an IMAGE (a
-                        // pasted screenshot). Read it and attach it the way the
-                        // IMAGE command's pick does; only when that also finds
-                        // nothing does the unsupported-content error surface.
-                        self.read_system_clipboard_image()
-                    }
-                    Text::Unavailable => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "unavailable").as_ref());
-                        Task::none()
-                    }
-                    Text::Occupied => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "occupied").as_ref());
-                        Task::none()
-                    }
-                    Text::ConversionFailed => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "conversion-failed").as_ref());
-                        Task::none()
-                    }
-                }
-            }
-
-            // The clipboard-image fallback of a text-less paste either
-            // attaches the image or falls back to the same error the text
-            // path reports when nothing readable was on the clipboard.
-            Message::Clipboard(ClipboardMsg::SystemClipboardPasteImage(image)) => match image {
-                Some((name, bytes)) => self.paste_clipboard_image(name, bytes),
-                None => {
-                    self.command_line
-                        .push_error(crate::tr!("clipboard", "no-supported-content").as_ref());
-                    Task::none()
-                }
-            },
-
-            Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut) => {
-                let i = self.active_tab;
-                if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
-                    // Ctrl+A in the MText editor selects all of its text.
-                    self.mtext_select_all();
-                    Task::none()
-                } else if self.dock_panel_visible(crate::ui::dock::PanelId::Layers)
-                    && self.tabs[i].layers.selected.is_some()
-                {
-                    // Select every row in the Layer Manager (#236) while the
-                    // user is working in it (a layer row is selected).
-                    let n = self.tabs[i].layers.layers.len();
-                    self.tabs[i].layers.selected_multi = (0..n).collect();
-                    self.tabs[i].layers.selected = (n > 0).then_some(0);
-                    Task::none()
-                } else {
-                    self.dispatch_command("SELECTALL")
-                }
-            }
+            Message::Clipboard(msg) => self.update_clipboard(msg),
             Message::Find(message) => self.on_find_message(message),
             Message::Overkill(OverkillMsg::SettingsChanged(settings)) => {
                 if let Some(state) = &mut self.dialogs.overkill_dialog {
@@ -2377,44 +1482,6 @@ impl OpenCADStudio {
             Message::Quad(quad) => self.on_quad_msg(quad),
             Message::QuadOption(option) => self.on_quad_option(option),
 
-            Message::SelectionEdit(SelectionEditMsg::DrawOrderPickRef(above)) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let to_move: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
-                if to_move.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("DRAWORDER: select entities first.").as_ref());
-                } else {
-                    use crate::command::CadCommand;
-                    let cmd = super::super::commands::DrawOrderCommand::for_reference_pick(to_move, above);
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-                Task::none()
-            }
-
-            Message::SelectionEdit(SelectionEditMsg::SelectSimilar) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
-                self.command_line
-                    .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
-                if added != 0 {
-                    self.queue_properties_refresh(i);
-                }
-                Task::none()
-            }
-
-            Message::SelectionEdit(SelectionEditMsg::InvertSelection) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let count = self.tabs[i].scene.invert_selection();
-                self.command_line.push_output(
-                    crate::tf!("Invert Selection: {} object(s) selected.", count).as_ref(),
-                );
-                self.refresh_properties();
-                Task::none()
-            }
             Message::QSelect(msg) => self.update_quick_select(msg),
 
             Message::FilterDialog(msg) => self.on_filter_message(msg),
@@ -2425,105 +1492,12 @@ impl OpenCADStudio {
             // ── Layout Manager Panel ──────────────────────────────────────────
             Message::LayoutManager(msg) => self.update_layout_manager(msg),
 
-            Message::Chrome(ChromeMsg::SetTheme(theme)) => {
-                if self.theme.ui_theme.name == "Custom" {
-                    self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
-                }
-                self.theme.ui_theme.name = theme.to_string();
-                self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(theme.seed());
-                self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
-                self.theme.active_theme = theme;
-                self.sync_model_space_theme(true);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-
-            // ── Keyboard Shortcuts Panel ──────────────────────────────────────
-            Message::ShortcutsPanel(ShortcutsPanelMsg::Open) => {
-                let mut rows: Vec<(String, String)> = self
-                    .shortcut_editor.shortcut_bindings
-                    .iter()
-                    .map(|(key, command)| (key.clone(), command.clone()))
-                    .collect();
-                rows.sort_by(|a, b| a.0.cmp(&b.0));
-                self.shortcut_editor.shortcut_editor_rows = rows;
-                self.shortcut_editor.shortcut_filter.clear();
-                self.shortcut_editor.shortcut_capture_row = None;
-                self.shortcut_editor.shortcut_pending_add = false;
-                self.shortcut_editor.shortcut_suggest = None;
-                self.shortcut_editor.shortcut_reset_confirm = false;
-                self.shortcut_editor.shortcut_close_confirm = false;
-                self.active_modal = Some(super::super::ModalKind::Shortcuts);
-                Task::none()
-            }
             Message::Shortcut(msg) => self.update_shortcut(msg),
-            Message::ShortcutsPanel(ShortcutsPanelMsg::Close) => {
-                if !self.shortcut_editor.shortcut_close_confirm && self.shortcut_editor_dirty() {
-                    self.shortcut_editor.shortcut_close_confirm = true;
-                    return Task::none();
-                }
-                self.shortcut_editor.shortcut_close_confirm = false;
-                self.close_active_modal();
-                Task::none()
-            }
-
             // ── Command Alias Editor (ALIASEDIT) ──────────────────────────────
             Message::Alias(msg) => self.update_alias(msg),
             Message::HatchPanel(msg) => self.on_hatch_panel(msg),
             Message::RibbonCustomize(msg) => self.on_ribbon_customize(msg),
             Message::ContextMenuEdit(msg) => self.on_context_menu_edit(msg),
-            Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExport(aliases)) => {
-                let (header, rows, name) = if aliases {
-                    (
-                        [crate::t!("Alias"), crate::t!("Command")],
-                        &self.alias_editor.alias_editor_rows,
-                        "aliases",
-                    )
-                } else {
-                    (
-                        [crate::t!("Key"), crate::t!("Command")],
-                        &self.shortcut_editor.shortcut_editor_rows,
-                        "shortcuts",
-                    )
-                };
-                let table: Vec<Vec<String>> =
-                    std::iter::once(header.map(|h| h.into_owned()).to_vec())
-                        .chain(rows.iter().map(|(a, b)| vec![a.clone(), b.clone()]))
-                        .collect();
-                #[cfg(target_arch = "wasm32")]
-                {
-                    // The web build downloads it as a workbook.
-                    let path = std::path::PathBuf::from(format!("{name}.xlsx"));
-                    return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(Some(path), table)));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                Task::perform(
-                    async move {
-                        let path = crate::sys::file_dialog()
-                            .set_file_name(format!("{name}.xlsx"))
-                            .add_filter("Excel (*.xlsx)", &["xlsx"])
-                            .add_filter("CSV (*.csv)", &["csv"])
-                            .add_filter("Text (*.txt)", &["txt"])
-                            .save_file()
-                            .await
-                            .map(|handle| crate::sys::handle_path(&handle));
-                        (path, table)
-                    },
-                    |(path, table)| Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)),
-                )
-            }
-            Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)) => {
-                if let Some(path) = path {
-                    match crate::app::annotation_data::write_extraction_file(&path, &table) {
-                        Ok(()) => self
-                            .command_line
-                            .push_info(crate::tf!("Exported: {}", path.display()).as_ref()),
-                        Err(error) => self.command_line.push_error(&error),
-                    }
-                }
-                Task::none()
-            }
-
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
             Message::NamedParameters(msg) => self.update_named_parameters(msg),
             Message::BlockCycle(BlockCycleMsg::Select(index)) => {
@@ -2614,68 +1588,7 @@ impl OpenCADStudio {
             Message::VisualStyles(VisualStylesMsg::OccludedEdges(on)) => {
                 self.run_one_command_line(&format!("SETVAR VSOCCLUDEDEDGES {}", u8::from(on)))
             }
-            Message::BlockEditorSettings(BlockEditorSettingsMsg::Input(index, value)) => {
-                if let Some(state) = &mut self.block_dialogs.block_editor_settings {
-                    if let Some(field) = state.values.get_mut(index) {
-                        *field = value;
-                    }
-                    state.error = None;
-                }
-                Task::none()
-            }
-            Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(index, value)) => {
-                if let Some(state) = &mut self.block_dialogs.block_editor_settings {
-                    if let Some(color) = state.constraint_colors.get_mut(index) {
-                        *color = value;
-                    }
-                    state.error = None;
-                }
-                Task::none()
-            }
-            Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus) => self.dispatch_command("BCONSTATUSMODE TOGGLE"),
-            Message::BlockEditorSettings(BlockEditorSettingsMsg::Reset) => {
-                if self.block_dialogs.block_editor_settings.is_some() {
-                    self.block_dialogs.block_editor_settings =
-                        Some(crate::ui::window::block_editor_settings::State::new(
-                            &super::super::settings::BlockEditorPreferences::default(),
-                        ));
-                }
-                Task::none()
-            }
-            Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply) => {
-                if self.active_modal == Some(super::super::ModalKind::BlockEditorSettings) {
-                    if let Some(state) = &mut self.block_dialogs.block_editor_settings {
-                        let mut staged = self.prefs.block_editor.clone();
-                        for ((name, _), value) in super::super::settings::BLOCK_DISPLAY_VARIABLES
-                            .iter()
-                            .zip(&state.values)
-                        {
-                            if let Err(error) = staged.set_display_variable(name, value) {
-                                state.error = Some(format!("{name}: {}", crate::t!(error)));
-                                return Task::none();
-                            }
-                        }
-                        for (index, value) in state.constraint_colors.iter().enumerate() {
-                            let normalized = crate::ui::overlay::authoring::normalize_color(value);
-                            let Some(color) =
-                                normalized.filter(|value| value != "BYLAYER" && value != "BYBLOCK")
-                            else {
-                                state.error = Some(crate::t!("Constraint colors require an index from 1 to 255 or RGB:r,g,b.").into_owned());
-                                return Task::none();
-                            };
-                            staged.constraint_colors[index] = color;
-                        }
-                        self.prefs.block_editor = staged;
-                        self.sync_block_constraint_colors();
-                        self.refresh_properties();
-                        self.persist_settings_if_changed();
-                        self.block_dialogs.block_editor_settings = None;
-                        self.close_active_modal();
-                    }
-                }
-                Task::none()
-            }
-
+            Message::BlockEditorSettings(msg) => self.update_block_editor_settings(msg),
             // ── Parameters / Constraints sections embedded in the
             // Properties panel ──────────────────────────────────────────────
             // ── Options / About windows ───────────────────────────────────
@@ -2692,23 +1605,6 @@ impl OpenCADStudio {
 
 
 
-            Message::DocumentFile(DocumentFileMsg::NewFromTemplate(Some(path))) => {
-                self.start_page.start_templates = None;
-                let task = self.update(Message::Tab(TabMsg::New));
-                let idx = self.active_tab;
-                match self.apply_template(&path.to_string_lossy()) {
-                    Ok(_) => {
-                        self.tabs[idx].dirty = false;
-                        self.refresh_layer_panel();
-                        self.sync_ribbon_styles();
-                    }
-                    Err(error) => self
-                        .command_line
-                        .push_error(error["error"].as_str().unwrap_or("template")),
-                }
-                task
-            }
-            Message::DocumentFile(DocumentFileMsg::NewFromTemplate(None)) => Task::none(),
             Message::TitleBar(msg) => self.on_title_bar(msg),
 
             Message::Interface(msg) => self.on_interface(msg),
@@ -2735,21 +1631,7 @@ impl OpenCADStudio {
             // off and back on has to return to the mode that was chosen — the
             // same convention the status-bar pill uses when it negates.
 
-            Message::About(AboutMsg::Open) => {
-                self.active_modal = Some(super::super::ModalKind::About);
-                Task::none()
-            }
-
-            Message::About(AboutMsg::GpuWarningOpen) => {
-                self.active_modal = Some(super::super::ModalKind::GpuWarning);
-                Task::none()
-            }
-            Message::About(AboutMsg::GpuWarningSilence) => {
-                self.prefs.gpu_warning_silenced = self.gpu.gpu_status.identity().unwrap_or_default();
-                self.close_active_modal();
-                Task::none()
-            }
-
+            Message::About(msg) => self.update_about(msg),
             // ✕ on the outdated extraction table window leaves every table
             // as it is; the event goes on.
             Message::CloseModal
@@ -2973,151 +1855,7 @@ impl OpenCADStudio {
                     Task::none()
                 }
             }
-            Message::Recovery(RecoveryMsg::Close) => {
-                self.close_active_modal();
-                self.drain_pending_open()
-            }
-            Message::Recovery(RecoveryMsg::Attempt) => {
-                let open_id = self.next_open_id();
-                let Some(opening) = self.file_jobs.opening.as_mut() else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let model_bg = self
-                    .theme.default_bg_color
-                    .unwrap_or_else(|| self.theme.model_space.resolve_model_bg(&self.theme.active_theme));
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(path) = opening.source_path.clone() {
-                    let current_fingerprint =
-                        crate::io::edit_lock::FileFingerprint::capture(&path).ok();
-                    if current_fingerprint.as_ref() != opening.fingerprint.as_ref() {
-                        let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                            super::super::OPEN_PHASE_READING,
-                        ));
-                        opening.id = open_id;
-                        opening.state = progress.clone();
-                        opening.started = Instant::now();
-                        opening.recovery_error = None;
-                        opening.recovery_read_stats = None;
-                        opening.fingerprint = current_fingerprint;
-                        opening.size_bytes = std::fs::metadata(&path)
-                            .map(|metadata| metadata.len())
-                            .unwrap_or(0);
-                        self.close_active_modal();
-                        return Task::perform(
-                            crate::loader::open_path_with_phase(path, progress, model_bg),
-                            move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
-                        );
-                    }
-                }
-                let Some(initial_error) = opening.recovery_error.take() else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let initial_stats = opening.recovery_read_stats.take();
-                let Some(path) = opening.source_path.clone() else {
-                    // Nothing on disk to read again: the open fails with the
-                    // strict read's error.
-                    self.file_jobs.opening = None;
-                    let e = initial_error;
-                    self.command_line
-                        .push_error(crate::tf!("Open failed: {e}").as_ref());
-                    self.close_active_modal();
-                    return self.drain_pending_open();
-                };
-                let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                    super::super::OPEN_PHASE_READING,
-                ));
-                opening.id = open_id;
-                opening.state = progress.clone();
-                opening.started = Instant::now();
-                #[cfg(target_arch = "wasm32")]
-                let recovery_bytes = opening.recovery_bytes.take();
-                self.close_active_modal();
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Task::perform(
-                        crate::loader::recover_path_with_phase(
-                            path,
-                            progress,
-                            model_bg,
-                            initial_error,
-                            initial_stats,
-                        ),
-                        move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
-                    )
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = model_bg;
-                    let Some(bytes) = recovery_bytes else {
-                        self.file_jobs.opening = None;
-                        return self.drain_pending_open();
-                    };
-                    Task::perform(
-                        crate::loader::recover_web_bytes(
-                            path.to_string_lossy().into_owned(),
-                            bytes,
-                            progress,
-                            initial_error,
-                            initial_stats,
-                        ),
-                        move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
-                    )
-                }
-            }
-            Message::Recovery(RecoveryMsg::Decline) => {
-                let declined = self.file_jobs.opening.take();
-                self.close_active_modal();
-                if let Some(opening) = declined {
-                    self.command_line
-                        .push_info(crate::tf!("Recovery cancelled: \"{}\"", opening.name).as_ref());
-                }
-                self.drain_pending_open()
-            }
-            Message::Recovery(RecoveryMsg::SaveAs) => {
-                if !self.pending.pending_opens.is_empty() {
-                    self.close_active_modal();
-                    return self.drain_pending_open();
-                }
-                let Some(tab_id) = self
-                    .file_jobs.recovery_report
-                    .as_ref()
-                    .and_then(|report| report.tab_id)
-                else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                self.close_active_modal();
-                self.active_tab = i;
-                self.open_save_dialog_window(i)
-            }
-            Message::Recovery(RecoveryMsg::ShowLog) => {
-                let Some(report) = self.file_jobs.recovery_report.as_ref() else {
-                    return Task::none();
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    if let Some(path) = &report.log_path {
-                        if let Err(error) = crate::sys::reveal_in_file_manager(path) {
-                            self.command_line.push_error(
-                                crate::tf!("Could not show recovery log: {error}").as_ref(),
-                            );
-                        }
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let name = report.suggested_download_name();
-                    let body = report.log_text(&crate::BUILD_INFO);
-                    crate::sys::download_bytes(&name, body.as_bytes());
-                }
-                Task::none()
-            }
+            Message::Recovery(msg) => self.update_recovery(msg),
             Message::Attr(msg) => self.update_attr(msg),
             Message::ToolWindow(kind, inner) => {
                 // Working in a dialog gives it the keyboard; its own layout
@@ -3128,252 +1866,9 @@ impl OpenCADStudio {
                 self.on_tool_window_msg(kind, *inner)
             }
             Message::ToolWindowTask(kind, inner) => self.on_tool_window_task(kind, *inner),
-            Message::ToolWindowFrame(ToolWindowFrameMsg::Grab(kind)) => {
-                self.windows.keyboard_tool = Some(kind);
-                self.on_tool_grab(kind, false)
-            }
-            Message::ToolWindowFrame(ToolWindowFrameMsg::ResizeGrab(kind)) => self.on_tool_grab(kind, true),
-            Message::ToolWindowFrame(ToolWindowFrameMsg::DragMove(point)) => self.on_tool_drag_move(point),
-            Message::ToolWindowFrame(ToolWindowFrameMsg::DragRelease) => self.on_tool_drag_release(),
-            Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(kind)) => {
-                self.windows.keyboard_tool = Some(kind);
-                self.raise_tool(kind)
-            }
-            Message::Modal(ModalMsg::Grab) => {
-                // Start a drag; the first ModalDragMove seeds the reference.
-                self.modal_frame.modal_dragging = true;
-                self.modal_frame.modal_drag_last = None;
-                Task::none()
-            }
-            Message::Modal(ModalMsg::ResizeGrab) => {
-                // Start a resize; the first ModalDragMove seeds the reference.
-                self.modal_frame.modal_resizing = true;
-                self.modal_frame.modal_drag_last = None;
-                Task::none()
-            }
-            Message::Modal(ModalMsg::ContentResized(size)) => {
-                if !size.width.is_finite()
-                    || !size.height.is_finite()
-                    || size.width <= 0.0
-                    || size.height <= 0.0
-                {
-                    return Task::none();
-                }
-                let first_measurement = self.modal_frame.modal_content_size.replace(size).is_none();
-                self.mark_startup_modal_shown();
-                if first_measurement {
-                    let initial_width = self.mtext_editor.as_ref().and_then(|editor| {
-                        (editor.editing.is_none() && !editor.keep_width).then(|| {
-                            (size.width - 2.0 * super::super::view::overlay::MTEXT_PREVIEW_PAD).max(80.0)
-                                / editor.preview_scale()
-                        })
-                    });
-                    if let (Some(editor), Some(width)) = (self.mtext_editor.as_mut(), initial_width)
-                    {
-                        editor.rect_width = f64::from(width.max(1e-6));
-                        self.rebuild_mtext_preview();
-                    }
-                }
-                Task::none()
-            }
-            Message::Modal(ModalMsg::DragMove(p)) => {
-                if let Some(last) = self.modal_frame.modal_drag_last {
-                    let (dx, dy) = (p.x - last.x, p.y - last.y);
-                    if self.modal_frame.modal_resizing {
-                        // The grip sits bottom-right, so dragging out grows the
-                        // box. The delta is added to each dialog's natural size,
-                        // so clamp it at zero — dragging in past the natural size
-                        // does nothing (the natural size is the floor).
-                        let nx = (self.modal_frame.modal_resize.x + dx).max(0.0);
-                        let ny = (self.modal_frame.modal_resize.y + dy).max(0.0);
-                        let (rx, ry) = (nx - self.modal_frame.modal_resize.x, ny - self.modal_frame.modal_resize.y);
-                        self.modal_frame.modal_resize.x = nx;
-                        self.modal_frame.modal_resize.y = ny;
-                        // The box is centred, so shift the centre by half the
-                        // growth to pin the top-left corner — the grip then
-                        // tracks the cursor instead of drifting at half speed.
-                        self.modal_frame.modal_offset.x += rx * 0.5;
-                        self.modal_frame.modal_offset.y += ry * 0.5;
-                    } else if self.modal_frame.modal_dragging {
-                        self.modal_frame.modal_offset.x += dx;
-                        self.modal_frame.modal_offset.y += dy;
-                        // Clamp so the dialog stops at the window edge instead
-                        // of being squeezed (the off-centre padding shrinks the
-                        // dialog once it overlaps a border).
-                        if let Some((cw, ch)) = self.modal_outer_size() {
-                            let (ww, wh) = if self.mtext_editor.is_some() {
-                                self.vp_size
-                            } else {
-                                self.win_size
-                            };
-                            let max_x = ((ww - cw) * 0.5).max(0.0);
-                            let max_y = ((wh - ch) * 0.5).max(0.0);
-                            self.modal_frame.modal_offset.x = self.modal_frame.modal_offset.x.clamp(-max_x, max_x);
-                            self.modal_frame.modal_offset.y = self.modal_frame.modal_offset.y.clamp(-max_y, max_y);
-                        }
-                    }
-                }
-                if self.modal_frame.modal_dragging || self.modal_frame.modal_resizing {
-                    self.modal_frame.modal_drag_last = Some(p);
-                }
-                Task::none()
-            }
-            Message::Modal(ModalMsg::DragRelease) => {
-                self.modal_frame.modal_dragging = false;
-                self.modal_frame.modal_resizing = false;
-                self.modal_frame.modal_drag_last = None;
-                Task::none()
-            }
-
-            Message::About(AboutMsg::CopyInfo) => {
-                let info = crate::ui::window::about::report(&crate::BUILD_INFO);
-                crate::sys::clipboard_write(info)
-            }
-
-            Message::Recent(RecentMsg::ThumbsLoaded(thumbs)) => {
-                for (path, handle) in thumbs {
-                    self.recent_thumbs.insert(path, handle);
-                }
-                Task::none()
-            }
-            Message::PointStyle(PointStyleMsg::SetMode(mode)) => {
-                self.point_ui.point_style_keys_active = true;
-                self.set_point_mode_bits(!0, mode);
-                Task::none()
-            }
-            Message::PointStyle(PointStyleMsg::SizeRelative(relative)) => {
-                self.point_ui.point_size_relative = relative;
-                Task::none()
-            }
-            Message::PointStyle(PointStyleMsg::SizeInput(s)) => {
-                // The size field keeps the arrows until a cell is picked again.
-                self.point_ui.point_style_keys_active = false;
-                self.point_ui.point_size_buf = s;
-                Task::none()
-            }
-            Message::PointStyle(PointStyleMsg::ApplySize) => {
-                self.validate_point_size_input();
-                Task::none()
-            }
-            Message::PointStyle(PointStyleMsg::Ok) => {
-                if self.commit_point_style_dialog() {
-                    self.close_active_modal();
-                }
-                Task::none()
-            }
-
-            Message::Space(SpaceMsg::EnterViewport(handle)) => {
-                let i = self.active_tab;
-                let context_changed = self.tabs[i].scene.session.active_viewport != Some(handle);
-                // Ctrl+R and CHSPACE's target choice move within the command.
-                let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command)
-                    || self.pending.chspace_pending.is_some();
-                let cancel_task = if context_changed && !keep_command {
-                    self.cancel_active_command_for_space_change()
-                } else {
-                    Task::none()
-                };
-                let perf = crate::perf::enabled();
-                let total = Instant::now();
-                if context_changed {
-                    self.tabs[i].scene.clear_preview_wire();
-                }
-                // Clear paper-space selection before entering model space.
-                if !keep_command {
-                    self.tabs[i].scene.session.deselect_all();
-                }
-                self.tabs[i].scene.session.active_viewport = Some(handle);
-                // Fold a stale UTM saved view onto the effective (auto-fit)
-                // centre so pan/zoom, paper↔model and the display all agree —
-                // otherwise the camera auto-fits to the model while the cursor
-                // math stays at the origin, jittering as pan toggles the two.
-                let phase = Instant::now();
-                self.tabs[i].scene.normalize_active_viewport_view();
-                let normalize_ms = phase.elapsed().as_secs_f64() * 1000.0;
-                // Grid/snap follow the entered viewport.
-                let phase = Instant::now();
-                self.adopt_view_display(i);
-                let display_ms = phase.elapsed().as_secs_f64() * 1000.0;
-                // Adopt the entered viewport's own per-viewport UCS.
-                let phase = Instant::now();
-                self.tabs[i].refresh_active_ucs();
-                let ucs_ms = phase.elapsed().as_secs_f64() * 1000.0;
-                let phase = Instant::now();
-                self.refresh_properties();
-                let properties_ms = phase.elapsed().as_secs_f64() * 1000.0;
-                // The entered viewport is now the space being walked.
-                self.walk_space_changed();
-                self.command_line.push_output(crate::t!("MSPACE").as_ref());
-                if perf {
-                    crate::perf_record!(
-                        "[perf] viewport-enter total={:.2}ms normalize={:.2}ms display={:.2}ms ucs={:.2}ms properties={:.2}ms handle={}",
-                        total.elapsed().as_secs_f64() * 1000.0,
-                        normalize_ms,
-                        display_ms,
-                        ucs_ms,
-                        properties_ms,
-                        handle.value(),
-                    );
-                }
-                if context_changed {
-                    self.sync_dyn_fields();
-                }
-                cancel_task
-            }
-
-            Message::Space(SpaceMsg::ExitViewport) => {
-                let i = self.active_tab;
-                let context_changed = self.tabs[i].scene.session.active_viewport.is_some();
-                let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command);
-                let cancel_task = if context_changed && !keep_command {
-                    self.cancel_active_command_for_space_change()
-                } else {
-                    Task::none()
-                };
-                if context_changed {
-                    self.tabs[i].scene.clear_preview_wire();
-                }
-                // Clear model-space selection before returning to paper space.
-                self.tabs[i].scene.session.deselect_all();
-                self.tabs[i].scene.session.active_viewport = None;
-                // Grid/snap return to the paper sheet's own state.
-                self.adopt_view_display(i);
-                // Paper space has no UCS — drop the viewport's UCS.
-                self.tabs[i].refresh_active_ucs();
-                self.refresh_properties();
-                // Back on the sheet, the walk follows the space it belongs to.
-                self.walk_space_changed();
-                self.command_line.push_output(crate::t!("PSPACE").as_ref());
-                if context_changed {
-                    self.sync_dyn_fields();
-                }
-                cancel_task
-            }
-
-            Message::Space(SpaceMsg::MspaceCommand) => {
-                let i = self.active_tab;
-                if self.tabs[i].scene.session.current_layout == "Model" {
-                    self.command_line.push_error(
-                        crate::t!("MS is only available in paper space layouts.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                if self.tabs[i].scene.session.active_viewport.is_some() {
-                    // Already in MSPACE — nothing to do.
-                    return Task::none();
-                }
-                match self.tabs[i].scene.first_user_viewport() {
-                    Some(handle) => Task::done(Message::Space(SpaceMsg::EnterViewport(handle))),
-                    None => {
-                        self.command_line
-                            .push_error(crate::t!("No viewport found in this layout.").as_ref());
-                        Task::none()
-                    }
-                }
-            }
-
-            Message::Space(SpaceMsg::PspaceCommand) => Task::done(Message::Space(SpaceMsg::ExitViewport)),
-
+            Message::ToolWindowFrame(msg) => self.update_tool_window_frame(msg),
+            Message::Modal(msg) => self.update_modal(msg),
+            Message::PointStyle(msg) => self.update_point_style(msg),
             Message::History(HistoryMsg::Undo) => {
                 if self.table_edit_ui.table_cell_editor.is_some() {
                     self.mtext_undo();
@@ -3427,14 +1922,6 @@ impl OpenCADStudio {
             }
 
             Message::Noop => Task::none(),
-            Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(hidden)) => {
-                self.status_ui.status_menu_tooltip_hidden = hidden;
-                if hidden {
-                    self.status_ui.polar_custom_input.clear();
-                }
-                Task::none()
-            }
-
             // ── Unsaved-changes dialog ────────────────────────────────────
             Message::UnsavedDialog(UnsavedDialogMsg::Cancel) => {
                 self.pending.pending_close = None;
@@ -3478,21 +1965,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::SaveWarning(SaveWarningMsg::AecDropSameVersion) => self.on_aec_drop_same_version(),
-            Message::SaveWarning(SaveWarningMsg::AecDropProceed) => self.on_aec_drop_proceed(),
-            Message::SaveWarning(SaveWarningMsg::AecDropBack) => {
-                self.active_modal = Some(crate::app::ModalKind::SaveDialog);
-                Task::none()
-            }
-            Message::SaveWarning(SaveWarningMsg::ConversionLossProceed) => self.on_conversion_loss_proceed(),
-            Message::SaveWarning(SaveWarningMsg::IfccadAlphaProceed) => self.on_ifccad_alpha_proceed(),
-            Message::SaveWarning(SaveWarningMsg::ConversionLossBack) => {
-                self.active_modal = None;
-                self.pending.pending_conversion_save = None;
-                self.save_warnings.conversion_losses.clear();
-                Task::none()
-            }
-
+            Message::SaveWarning(msg) => self.update_save_warning(msg),
             Message::AutoSave => self.on_autosave(),
 
             Message::ThumbnailCapture(ThumbnailCaptureMsg::Frame) => self.on_thumbnail_capture_frame(),
@@ -3555,11 +2028,6 @@ impl OpenCADStudio {
                 self.active_modal = Some(super::super::ModalKind::UpdateNotice);
                 self.reset_modal_geometry();
                 Task::none()
-            }
-            Message::About(AboutMsg::DonationPromptDonate) => {
-                self.close_active_modal();
-                self.dispatch_families("DONATE", self.active_tab)
-                    .unwrap_or_else(Task::none)
             }
             Message::Update(UpdateMsg::NoticeClose) => {
                 self.close_active_modal();
@@ -4007,45 +2475,7 @@ impl OpenCADStudio {
             Message::TextStyle(msg) => self.update_text_style(msg),
             Message::StyleImport(msg) => self.update_style_imports(msg),
             Message::TextStyleCard(message) => self.on_text_style_card(message),
-            // ── Shared inline rename (all style managers) ─────────────────
-            Message::StyleRename(StyleRenameMsg::Start(crate::app::StyleKind::Text, name))
-                if self.active_modal == Some(super::super::ModalKind::TextStyle) =>
-            {
-                if self.style_editor_blocked(crate::app::StyleKind::Text) {
-                    return Task::none();
-                }
-                self.text_style_go_on(crate::ui::style::textstyle::Pending::Rename(name))
-            }
-            Message::StyleRename(StyleRenameMsg::Start(kind, name)) => {
-                self.style_rename_start(kind, name);
-                // Focus the freshly-shown rename field so the user can type
-                // immediately after the double click.
-                iced::widget::operation::focus(crate::ui::style::style_list::rename_input_id())
-            }
-            Message::StyleRename(StyleRenameMsg::Edit(s)) => {
-                self.style_manager.style_rename_buf = s;
-                Task::none()
-            }
-            Message::StyleRename(StyleRenameMsg::Commit(kind)) => {
-                self.style_rename_commit(kind);
-                Task::none()
-            }
-            Message::StyleRename(StyleRenameMsg::Focus(focused)) => {
-                let typed = self
-                    .style_manager.style_rename
-                    .as_ref()
-                    .is_some_and(|name| *name != self.style_manager.style_rename_buf);
-                if typed && focused != Some(crate::ui::style::style_list::rename_input_id()) {
-                    if let Some(kind) = self.style_manager.style_rename_kind {
-                        self.style_rename_commit(kind);
-                    }
-                }
-                Task::none()
-            }
-            Message::StyleRename(StyleRenameMsg::Cancel) => {
-                self.style_rename_cancel();
-                Task::none()
-            }
+            Message::StyleRename(msg) => self.update_style_rename(msg),
             // ── TableStyle Dialog ─────────────────────────────────────────────
             Message::TableStyle(msg) => self.update_table_style(msg),
 
@@ -4061,43 +2491,7 @@ impl OpenCADStudio {
 
             // ── DimStyle Dialog ───────────────────────────────────────────────
             Message::DimStyleDlg(message) => self.on_dim_style_dlg(message),
-            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target, color)) => {
-                if matches!(
-                    target,
-                    crate::app::ColorPickTarget::GraphicAttributesLine
-                        | crate::app::ColorPickTarget::GraphicAttributesSolid
-                ) {
-                    self.palettes.graphic_attributes.open_menu = None;
-                }
-                let (current, varies, name) = self.color_picker_current(&target, color);
-                let mut picker = crate::ui::color_select::ColorPicker::new(target, current, varies);
-                if !matches!(picker.target, crate::app::ColorPickTarget::Interface(_)) {
-                    self.read_color_books();
-                    let by_layer = self.color_picker_layer_color(&picker.target);
-                    let tab = &self.tabs[self.active_tab];
-                    picker = picker.with_drawing(
-                        crate::ui::color_select::drawing_colors::collect(&tab.scene.session.document),
-                        &tab.recent_colors,
-                        std::sync::Arc::clone(&self.colors.color_books),
-                        name,
-                        by_layer,
-                    );
-                }
-                self.colors.color_picker = Some(picker);
-                self.modal_frame.modal_offset = iced::Vector::ZERO;
-                self.style_dialogs.dsd.open_list = None;
-                self.mleader_style_dialog.mls_color_open = None;
-                self.table_style_dialog.ts_color_open = None;
-                self.ribbon.close_dropdown();
-
-                let i = self.active_tab;
-                self.tabs[i].properties.color_picker_open = false;
-                self.tabs[i].properties.open_color_field = None;
-                self.tabs[i].layers.color_picker_row = None;
-
-                Task::none()
-            }
-
+            Message::ColorWindow(msg) => self.update_color_window(msg),
             Message::ColorPicker(msg) => {
                 let Some(picker) = self.colors.color_picker.as_mut() else {
                     return Task::none();
@@ -4129,39 +2523,6 @@ impl OpenCADStudio {
                     }
                     None => Task::none(),
                 }
-            }
-            Message::ColorWindow(ColorWindowMsg::CloseColorPicker) => {
-                self.colors.color_picker = None;
-                Task::none()
-            }
-
-            Message::ColorWindow(ColorWindowMsg::ColorWindowPick(color, name)) => {
-                // Interface colours are not drawing colours: keep them out of
-                // the recent list.
-                if !matches!(
-                    self.colors.color_picker.as_ref().map(|picker| &picker.target),
-                    Some(crate::app::ColorPickTarget::Interface(_))
-                ) {
-                    self.note_recent_color(color);
-                }
-                self.on_color_window_pick(color, name)
-            }
-            Message::ColorWindow(ColorWindowMsg::ColorBookLoaded(Ok(book))) => {
-                // A book loaded again replaces the earlier copy.
-                let index = crate::ui::color_select::book::add_or_replace(
-                    std::sync::Arc::make_mut(&mut self.colors.color_books),
-                    book,
-                );
-                if let Some(picker) = self.colors.color_picker.as_mut() {
-                    picker.show_book(std::sync::Arc::clone(&self.colors.color_books), index);
-                }
-                Task::none()
-            }
-            Message::ColorWindow(ColorWindowMsg::ColorBookLoaded(Err(error))) => {
-                if let Some(picker) = self.colors.color_picker.as_mut().filter(|_| error != "Cancelled") {
-                    picker.set_status(error);
-                }
-                Task::none()
             }
         }
     }

@@ -231,23 +231,33 @@ thread_local! {
 }
 
 impl AppConfig {
-    /// Read the saved config, or all-defaults when the file is missing or
-    /// unreadable. Unknown or missing fields fall back to their section defaults
-    /// via `#[serde(default)]`.
-    pub fn load() -> Self {
+    /// Read the saved config, or all-defaults when there is none.
+    ///
+    /// Unknown or missing fields fall back to their section defaults via
+    /// `#[serde(default)]`. A file that is there but cannot be read at all is
+    /// not overwritten: it is kept under another name first, and the second
+    /// value is a message for the person saying their settings were reset
+    /// and where the old file went.
+    pub fn load() -> (Self, Option<String>) {
         #[cfg(not(target_arch = "wasm32"))]
-        let body = config_path().and_then(|p| std::fs::read_to_string(p).ok());
+        let (config, notice) = match config_path() {
+            Some(path) => match load_file(&path) {
+                FileLoad::Loaded(config) => (config, None),
+                FileLoad::Missing => (Self::default(), None),
+                FileLoad::Unreadable { error, backup } => (
+                    Self::default(),
+                    Some(unreadable_notice(&path, &error, backup.as_deref())),
+                ),
+            },
+            None => (Self::default(), None),
+        };
 
         #[cfg(target_arch = "wasm32")]
-        let body = web_sys::window()
-            .and_then(|window| window.local_storage().ok().flatten())
-            .and_then(|storage| storage.get_item(WEB_CONFIG_KEY).ok().flatten());
+        let (config, notice) = load_web();
 
-        let mut config: Self = body
-            .and_then(|body| serde_json::from_str(&body).ok())
-            .unwrap_or_default();
+        let mut config = config;
         config.migrate();
-        config
+        (config, notice)
     }
 
     /// Bring settings read from an older file up to date, so they look the
@@ -265,8 +275,10 @@ impl AppConfig {
         }
     }
 
-    /// Persist the config as JSON. Best-effort; silent on unavailable or
-    /// read-only storage.
+    /// Persist the config as JSON. Best-effort: a failed write is logged and
+    /// otherwise ignored. On native builds the file is replaced in one step
+    /// (see [`write_atomic`]), so a crash or power cut mid-save leaves the
+    /// previous settings intact rather than a truncated file.
     ///
     /// Does nothing under `cfg(test)`. The path is the developer's own
     /// settings file, and the suite builds whole applications and changes
@@ -282,11 +294,10 @@ impl AppConfig {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = config_path() else { return };
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
             if let Ok(json) = serde_json::to_string_pretty(self) {
-                let _ = std::fs::write(path, json);
+                if let Err(error) = write_atomic(&path, json.as_bytes()) {
+                    eprintln!("Unable to save settings to {}: {error}", path.display());
+                }
             }
         }
 
@@ -326,6 +337,150 @@ const WEB_CONFIG_KEY: &str = "opencadstudio.settings";
 #[cfg(not(target_arch = "wasm32"))]
 fn config_path() -> Option<std::path::PathBuf> {
     Some(ocs_base::config::config_dir()?.join("settings.json"))
+}
+
+/// What reading the settings file found.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum FileLoad {
+    Loaded(AppConfig),
+    /// No settings file yet: a first run.
+    Missing,
+    /// The file is there but could not be read or parsed. It was moved aside
+    /// to `backup` (or copied there, when it could not be moved), so the next
+    /// save does not destroy it; `None` when neither worked.
+    Unreadable {
+        error: String,
+        backup: Option<std::path::PathBuf>,
+    },
+}
+
+/// Read the settings file at `path`, keeping a copy of it when it cannot be
+/// read.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_file(path: &std::path::Path) -> FileLoad {
+    let error = match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return FileLoad::Missing,
+        Err(error) => error.to_string(),
+        Ok(body) => match serde_json::from_str(&body) {
+            Ok(config) => return FileLoad::Loaded(config),
+            Err(error) => error.to_string(),
+        },
+    };
+    FileLoad::Unreadable {
+        error,
+        backup: keep_unreadable(path),
+    }
+}
+
+/// Move an unreadable settings file out of the way, to
+/// `settings.unreadable-<unix seconds>.json` beside it, so that a later
+/// unreadable file does not replace an earlier copy. Falls back to copying
+/// when the move fails.
+#[cfg(not(target_arch = "wasm32"))]
+fn keep_unreadable(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    let mut backup = path.with_file_name(format!("{stem}.unreadable-{stamp}.json"));
+    let mut suffix = 1;
+    while backup.exists() {
+        backup = path.with_file_name(format!("{stem}.unreadable-{stamp}-{suffix}.json"));
+        suffix += 1;
+    }
+    if std::fs::rename(path, &backup).is_ok() || std::fs::copy(path, &backup).is_ok() {
+        Some(backup)
+    } else {
+        None
+    }
+}
+
+/// The message shown when the settings file could not be read.
+#[cfg(not(target_arch = "wasm32"))]
+fn unreadable_notice(
+    path: &std::path::Path,
+    error: &str,
+    backup: Option<&std::path::Path>,
+) -> String {
+    let path = path.display().to_string();
+    match backup {
+        Some(backup) => ocs_base::tf!(
+            "Your settings could not be read ({error}), so the defaults are in use. The old file was kept as {backup}.",
+            backup = backup.display()
+        )
+        .into_owned(),
+        None => ocs_base::tf!(
+            "Your settings could not be read ({error}), so the defaults are in use. A copy of {path} could not be kept, and it will be replaced when settings are next saved."
+        )
+        .into_owned(),
+    }
+}
+
+/// Replace the file at `path` with `contents` in one step: write a temporary
+/// file in the same folder, flush it to disk, then rename it over `path`. A
+/// crash, power cut or full disk part-way through leaves either the old file
+/// or the new one, never a truncated mix. The temporary file is removed when
+/// any step fails.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let dir = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?
+        .to_string_lossy();
+    // The process id keeps two running copies of the app from writing the
+    // same temporary file.
+    let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        // Replaces an existing file on every platform std supports
+        // (MoveFileExW with MOVEFILE_REPLACE_EXISTING on Windows).
+        std::fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+/// The web counterpart of [`load_file`]: a value that cannot be parsed is
+/// kept under a second key before the defaults are used.
+#[cfg(target_arch = "wasm32")]
+fn load_web() -> (AppConfig, Option<String>) {
+    let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten())
+    else {
+        return (AppConfig::default(), None);
+    };
+    let Some(body) = storage.get_item(WEB_CONFIG_KEY).ok().flatten() else {
+        return (AppConfig::default(), None);
+    };
+    match serde_json::from_str(&body) {
+        Ok(config) => (config, None),
+        Err(error) => {
+            let error = error.to_string();
+            let backup_key = format!("{WEB_CONFIG_KEY}.unreadable");
+            let notice = if storage.set_item(&backup_key, &body).is_ok() {
+                ocs_base::tf!(
+                    "Your settings could not be read ({error}), so the defaults are in use. The old settings were kept in browser storage as {backup_key}."
+                )
+            } else {
+                ocs_base::tf!(
+                    "Your settings could not be read ({error}), so the defaults are in use."
+                )
+            };
+            (AppConfig::default(), Some(notice.into_owned()))
+        }
+    }
 }
 
 #[cfg(test)]

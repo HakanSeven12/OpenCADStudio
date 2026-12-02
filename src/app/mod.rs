@@ -2705,7 +2705,7 @@ impl OpenCADStudio {
 
     pub(crate) fn new() -> Self {
         crate::sys::startup_times::mark("App::new: begin");
-        let config = config::AppConfig::load();
+        let (config, config_notice) = config::AppConfig::load();
         crate::sys::startup_times::mark("App::new: config loaded");
         if let Err(error) = crate::i18n::set_language(config.settings.language) {
             eprintln!("Unable to apply saved UI language: {error}");
@@ -3561,6 +3561,12 @@ impl OpenCADStudio {
         // options survive across sessions (issue #68). `last_saved_config` is
         // seeded below so the first change — not the boot — triggers a write.
         app.apply_config(config);
+        // A settings file that could not be read was kept aside and the
+        // defaults used: say so, rather than resetting silently.
+        if let Some(notice) = config_notice {
+            eprintln!("{notice}");
+            app.command_line.push_error(&notice);
+        }
         // MCP control starts as the button was left (#3126); `--http` needs it.
         #[cfg(not(target_arch = "wasm32"))]
         let forced = crate::app::control::http_bridge::gui_http_requested();

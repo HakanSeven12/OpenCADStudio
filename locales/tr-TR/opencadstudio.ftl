@@ -10824,6 +10824,7 @@ civil-cmd =
     .surf-dem-title = DEM'den Izgara Yüzey
     .surf-dem-asc = ESRI ASCII Izgara (*.asc)
     .surf-dem-txt = ESRI ASCII Izgara (*.txt)
+    .surf-dem-adf = ESRI İkili Izgara (*.adf)
     .surf-dem-usgs = USGS DEM (*.dem)
     .surf-dem-tif = GEOTIFF (*.tif)
     .surf-dem-unreadable = DEM dosyası okunamadı: __ocs_fmt_0__

@@ -820,7 +820,8 @@ impl OpenCADStudio {
                     .add_filter(crate::t!("ESRI ASCII Grid (*.asc)").as_ref(), &["asc"])
                     .add_filter(crate::t!("USGS DEM (*.dem)").as_ref(), &["dem"])
                     .add_filter(crate::t!("GEOTIFF (*.tif)").as_ref(), &["tif"])
-                    .add_filter(crate::t!("ESRI ASCII Grid (*.txt)").as_ref(), &["txt"]);
+                    .add_filter(crate::t!("ESRI ASCII Grid (*.txt)").as_ref(), &["txt"])
+                    .add_filter(crate::t!("ESRI Binary Grid (*.adf)").as_ref(), &["adf"]);
                 let handle = dialog.pick_file().await?;
                 Some(crate::sys::handle_path(&handle).to_string_lossy().into_owned())
             },

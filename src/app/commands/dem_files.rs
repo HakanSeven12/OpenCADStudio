@@ -13,6 +13,7 @@ pub(super) fn read_dem(path: &str, insunits: i16) -> Result<c3d::GridSurface, St
     match ext.as_str() {
         "tif" | "tiff" => read_geotiff(path, drawing),
         "dem" => read_usgs_dem(&std::fs::read(path).map_err(|e| e.to_string())?, drawing),
+        "adf" => read_esri_binary_grid(std::path::Path::new(path).parent().ok_or("no folder")?, drawing),
         _ => read_esri_ascii_grid(&std::fs::read_to_string(path).map_err(|e| e.to_string())?),
     }
 }
@@ -129,8 +130,8 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
     }
     // A projected system's lengths go to the drawing's units (elevations
     // stay as stored; measured): its linear unit key, metres when it names
-    // none (measured in a metre drawing: no change); a geographic system's
-    // are not lengths.
+    // none (measured in a feet drawing); a geographic system's are not
+    // lengths.
     let keys = d.get_tag_u16_vec(Tag::GeoKeyDirectoryTag).unwrap_or_default();
     let key = |id: u16| keys.chunks(4).skip(1).find(|k| k.len() == 4 && k[0] == id && k[1] == 0).map(|k| k[3]);
     let file = match key(3076) {
@@ -147,6 +148,58 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
     let none = nodata.is_some_and(f64::is_nan);
     let columns = grid_columns((0..w).map(|c| (0, (0..h).map(|r| Some(values[(h - 1 - r) * w + c]).filter(|v| !none && v.is_finite() && Some(*v) != nodata)).collect())));
     Ok(grid(Vector2::new(left, top - h as f64 * sy), Vector2::new(sx, sy), h, columns))
+}
+
+/// An ESRI binary grid (the coverage folder of the `.adf` picked): the
+/// header's cell type, pixel size and tile layout, the bounds and the
+/// tiles the index lists. Floating-point grids are read; integer grids
+/// are refused (measured on two: no surface). Placement as a GeoTIFF's
+/// (measured: the lower left node at the bounds' lower left corner); the
+/// no-data value (-FLT_MAX) leaves holes. Lengths in the projection file's
+/// units, none when it names none.
+fn read_esri_binary_grid(dir: &std::path::Path, drawing: Option<f64>) -> Result<c3d::GridSurface, String> {
+    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let be_i32 = |b: &[u8], at: usize| b.get(at..at + 4).map(|v| i32::from_be_bytes(v.try_into().unwrap()));
+    let be_f64 = |b: &[u8], at: usize| b.get(at..at + 8).map(|v| f64::from_be_bytes(v.try_into().unwrap()));
+    let hdr = read("hdr.adf")?;
+    if be_i32(&hdr, 16) != Some(2) {
+        return Err("integer grids are not read".into());
+    }
+    let (cx, cy) = (be_f64(&hdr, 256).ok_or("short header")?, be_f64(&hdr, 264).ok_or("short header")?);
+    let (per_row, tile_w, tile_h) = (be_i32(&hdr, 288).ok_or("short header")?, be_i32(&hdr, 296).ok_or("short header")?, be_i32(&hdr, 304).ok_or("short header")?);
+    let bnd = read("dblbnd.adf")?;
+    let b: Vec<f64> = (0..4).map(|k| be_f64(&bnd, k * 8)).collect::<Option<_>>().ok_or("short bounds")?;
+    if !(cx > 0.0 && cy > 0.0 && per_row > 0 && tile_w > 0 && tile_h > 0) {
+        return Err("no placement".into());
+    }
+    let (w, h) = (((b[2] - b[0]) / cx).round() as usize, ((b[3] - b[1]) / cy).round() as usize);
+    let (per_row, tile_w, tile_h) = (per_row as usize, tile_w as usize, tile_h as usize);
+    let index = read("w001001x.adf")?;
+    let data = read("w001001.adf")?;
+    let mut values = vec![None; w * h];
+    for (t, entry) in index.get(100..).unwrap_or_default().chunks_exact(8).enumerate() {
+        let offset = u32::from_be_bytes(entry[..4].try_into().unwrap()) as usize * 2 + 2;
+        let size = u32::from_be_bytes(entry[4..].try_into().unwrap()) as usize * 2;
+        let Some(tile) = data.get(offset..offset + size) else { continue };
+        let (tr, tc) = (t / per_row, t % per_row);
+        for (k, v) in tile.chunks_exact(4).enumerate() {
+            let (r, c) = (tr * tile_h + k / tile_w, tc * tile_w + k % tile_w);
+            let v = f32::from_be_bytes(v.try_into().unwrap());
+            if r < h && c < w && v > -f32::MAX && v.is_finite() {
+                values[r * w + c] = Some(f64::from(v));
+            }
+        }
+    }
+    let prj = std::fs::read_to_string(dir.join("prj.adf")).unwrap_or_default();
+    let unit = prj.lines().find_map(|l| l.strip_prefix("Units")).map(|u| u.trim().to_ascii_uppercase());
+    let file = match unit.as_deref() {
+        Some("METERS") => Some(1.0),
+        Some("FEET") => Some(0.3048),
+        _ => None,
+    };
+    let k = scale(file, drawing);
+    let columns = grid_columns((0..w).map(|c| (0, (0..h).map(|r| values[(h - 1 - r) * w + c]).collect())));
+    Ok(grid(Vector2::new(b[0] * k, b[1] * k), Vector2::new(cx * k, cy * k), h, columns))
 }
 
 /// A USGS DEM: the A record's x, y and z resolution (bytes 817–852), then

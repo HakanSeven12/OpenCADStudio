@@ -1540,6 +1540,17 @@ mod shortcut;
 mod wblock;
 mod block_def;
 mod xref;
+mod selection;
+mod save;
+mod layer_translator;
+mod data_link;
+mod panels;
+mod text_style;
+mod attr;
+mod web;
+mod plugin;
+mod status_bar;
+mod mtext;
 
 impl OpenCADStudio {
 

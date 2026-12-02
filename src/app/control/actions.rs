@@ -2930,7 +2930,12 @@ impl OpenCADStudio {
                         F::SsScaleFormat(index(document::fields::PLOT_SCALE_FORMATS.len())?)
                     }
                     "placeholder" => F::PlaceholderProperty(index(
-                        document::fields::BLOCK_PLACEHOLDER_PROPERTIES.len(),
+                        document::fields::BLOCK_PLACEHOLDER_PROPERTIES.len()
+                            + self
+                                .field_dialogs
+                                .field_dialog
+                                .as_ref()
+                                .map_or(0, |state| state.placeholder_parameters.len()),
                     )?),
                     "table_function" => F::TableFunction(
                         ["Average", "Sum", "Count", "Cell"]

@@ -92,8 +92,13 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `measure_text` joined `ocs_read` for exact rendered text/MText bounding-box measurement.
 /// `blocks` gained `include_definitions` for block definition local extents and entity counts.
 /// `hatch_patterns` joined `ocs_read` for offline catalog inspection with base line spacing.
+/// `records_create` joined execute for generic serde-backed creation of any document entity type.
+/// `script_run` joined execute for synchronous multi-line CAD command scripts in one undo step.
+/// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
+/// `batch` now allows read-only inspection ops as steps so batches can read, bind, and mutate in one call.
+/// `ocs_render` gained `document_id`; `ocs_capture`/`ocs_render` gained `include_spatial` and `fit_layer`; `entities_delete` gained `layer`, `layer_prefix`, and `layout`.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "835b8ffdfdd8d54c34dd47c70194b9c350c1493560ead2a06df7babd5bb8e55c";
+const TOOL_SCHEMA_DIGEST: &str = "7ebe088bdcdf7297410681189268d802a2cf76ed6372edcdd95daf19f2c0a960";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -152,6 +157,8 @@ const EXECUTE_OPS: &[&str] = &[
     "activate",
     "switch_document",
     "run",
+    "script_run",
+    "command",
     "start",
     "input",
     "cancel",
@@ -174,6 +181,7 @@ const EXECUTE_OPS: &[&str] = &[
     "wblock",
     "plot",
     "entities_create",
+    "records_create",
     "entities_set",
     "xref_reload",
     "xref_unload",
@@ -2175,15 +2183,32 @@ impl GuiClient {
                 ] {
                     step.remove(key);
                 }
-                step.insert("request_id".into(), Value::String(step_id.clone()));
-                self.request(
-                    Value::Object(step),
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_secs_f64(),
-                    pump,
-                    mcp_id,
-                )
+                let step_op = step.get("op").and_then(Value::as_str);
+                let is_hatch_patterns = step_op == Some("hatch_patterns");
+                let is_copy_to = step_op == Some("entities_copy_to");
+                let step_is_read = step_op.is_some_and(crate::mcp_ops::is_batchable_read_op);
+                if is_hatch_patterns {
+                    Ok(hatch_patterns_catalog_response(&Value::Object(step)))
+                } else {
+                    if !step.contains_key("document_id") && !is_copy_to {
+                        if let Some(doc_id) =
+                            batch.request.get("document_id").filter(|v| !v.is_null())
+                        {
+                            step.insert("document_id".into(), doc_id.clone());
+                        }
+                    }
+                    if !step_is_read {
+                        step.insert("request_id".into(), Value::String(step_id.clone()));
+                    }
+                    self.request(
+                        Value::Object(step),
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .as_secs_f64(),
+                        pump,
+                        mcp_id,
+                    )
+                }
             };
             let response = match response {
                 Ok(response) => response,
@@ -2233,6 +2258,9 @@ impl GuiClient {
             if let Some(object) = compact.as_object_mut() {
                 object.remove("state");
                 object.remove("changes");
+                if object.get("status").is_none() && object.get("ok") == Some(&Value::Bool(true)) {
+                    object.insert("status".into(), Value::String("completed".into()));
+                }
                 object.insert("step".into(), Value::from(batch.next));
                 object.insert("op".into(), batch.steps[batch.next]["op"].clone());
             }
@@ -2542,7 +2570,9 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
             let previous = results
                 .get(source["step"].as_u64().unwrap() as usize)
                 .ok_or("source step result unavailable")?;
-            if previous["status"] != "completed" || previous["ok"] == false {
+            if previous["ok"] == false
+                || (previous["status"] != "completed" && !previous["status"].is_null())
+            {
                 return Err("binding source step has not completed successfully".into());
             }
             let path = source["path"].as_str().unwrap();
@@ -2554,6 +2584,64 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
     }
     crate::mcp_ops::validate_request(&resolved, true)?;
     Ok(resolved)
+}
+
+fn hatch_patterns_catalog_response(params: &Value) -> Value {
+    let name_filter = params["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let search_filter = params["search"]
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
+        .iter()
+        .filter(|entry| {
+            if let Some(name) = name_filter {
+                return entry.name.eq_ignore_ascii_case(name);
+            }
+            if let Some(ref needle) = search_filter {
+                return entry.name.to_ascii_lowercase().contains(needle)
+                    || entry.description.to_ascii_lowercase().contains(needle);
+            }
+            true
+        })
+        .map(|entry| {
+            let is_solid = matches!(
+                entry.gpu,
+                crate::display::hatch_model::HatchPattern::Solid
+            );
+            let mut min_sp = f64::INFINITY;
+            let mut max_sp = 0.0_f64;
+            for ln in &entry.pat_lines {
+                let dy = f64::from(ln.dy).abs();
+                if dy.is_finite() && dy > 1e-9 {
+                    min_sp = min_sp.min(dy);
+                    max_sp = max_sp.max(dy);
+                }
+            }
+            let (base_spacing, max_spacing) = if min_sp.is_finite() {
+                (json!(min_sp), json!(max_sp))
+            } else {
+                (Value::Null, Value::Null)
+            };
+            json!({
+                "name": entry.name,
+                "description": entry.description,
+                "is_solid": is_solid,
+                "line_count": entry.pat_lines.len(),
+                "base_spacing": base_spacing,
+                "max_spacing": max_spacing,
+            })
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "status": "completed",
+        "count": patterns.len(),
+        "patterns": patterns,
+    })
 }
 
 fn preflight_request(request: &Value) -> Value {
@@ -3087,61 +3175,7 @@ fn call_tool(
                 };
             }
             if op == "hatch_patterns" {
-                let name_filter = arguments["parameters"]["name"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let search_filter = arguments["parameters"]["search"]
-                    .as_str()
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty());
-                let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
-                    .iter()
-                    .filter(|entry| {
-                        if let Some(name) = name_filter {
-                            return entry.name.eq_ignore_ascii_case(name);
-                        }
-                        if let Some(ref needle) = search_filter {
-                            return entry.name.to_ascii_lowercase().contains(needle)
-                                || entry.description.to_ascii_lowercase().contains(needle);
-                        }
-                        true
-                    })
-                    .map(|entry| {
-                        let is_solid = matches!(
-                            entry.gpu,
-                            crate::display::hatch_model::HatchPattern::Solid
-                        );
-                        let mut min_sp = f64::INFINITY;
-                        let mut max_sp = 0.0_f64;
-                        for ln in &entry.pat_lines {
-                            let dy = f64::from(ln.dy).abs();
-                            if dy.is_finite() && dy > 1e-9 {
-                                min_sp = min_sp.min(dy);
-                                max_sp = max_sp.max(dy);
-                            }
-                        }
-                        let (base_spacing, max_spacing) = if min_sp.is_finite() {
-                            (json!(min_sp), json!(max_sp))
-                        } else {
-                            (Value::Null, Value::Null)
-                        };
-                        json!({
-                            "name": entry.name,
-                            "description": entry.description,
-                            "is_solid": is_solid,
-                            "line_count": entry.pat_lines.len(),
-                            "base_spacing": base_spacing,
-                            "max_spacing": max_spacing,
-                        })
-                    })
-                    .collect();
-                return Ok(json!({
-                    "ok": true,
-                    "status": "completed",
-                    "count": patterns.len(),
-                    "patterns": patterns,
-                }));
+                return Ok(hatch_patterns_catalog_response(&arguments["parameters"]));
             }
             if op == "validate" {
                 return Ok(preflight_request(&arguments["parameters"]["request"]));
@@ -3648,6 +3682,8 @@ pub(crate) fn capture_input_schema() -> Value {
             "focus_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to zoom and fit in view before capturing."},
             "highlight_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to select/highlight before capturing."},
             "annotate":{"type":"boolean","default":false,"description":"Overlay Set-of-Marks numbered tags on visible entities for visual grounding."},
+            "include_spatial":{"type":"boolean","default":true,"description":"Include _spatial grounding metadata, annotations, and visible_entities in the capture result (set false to reduce response size when only inspecting the rendered image)."},
+            "fit_layer":{"type":"string","minLength":1,"description":"Fit the off-screen capture camera to the bounds of entities on this layer (case-insensitive) in the target layout."},
             "layout":{"type":"string","minLength":1,"description":"Capture a specific layout ('Model' or any paper-space layout name) headlessly off-screen without switching the active GUI tab, moving the live camera, or mutating selection. Defaults aspect_fit to true unless aspect_fit: false is explicitly passed."},
             "aspect_fit":{"type":"boolean","default":false,"description":"Render off-screen with output pixel dimensions fitted to the aspect ratio of the framed bounds/extents (longest edge = max_dimension) instead of the live GUI viewport aspect ratio. On layout captures, defaults to true unless explicitly set false."},
             "renderer":{"type":"string","enum":["auto","gpu","cpu"],"default":"auto","description":"Off-screen rendering backend: 'auto' uses headless wgpu (WYSIWYG canvas) when available and falls back to CPU SVG/resvg, 'gpu' requires headless wgpu, 'cpu' forces vector SVG/resvg rasterization."},
@@ -6295,8 +6331,10 @@ mod tests {
             .unwrap()
         };
         let catalog = call("entity_schema", json!({}));
-        // TABLE joined the creatable types (fd9811c1b).
-        assert_eq!(catalog["types"].as_array().unwrap().len(), 16);
+        assert_eq!(
+            catalog["types"].as_array().unwrap().len(),
+            crate::entity_creation::TYPES.len()
+        );
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
         assert_eq!(
@@ -6713,11 +6751,11 @@ mod tests {
         assert!(schema["$defs"]["window"].is_object());
         assert!(schema["$defs"]["batch_step"].is_object());
         let json_str = schema.to_string();
-        // Generates cleanly without exponential blowup: compact ~15KB to 48KB
-        // (the catalogue's 13th execute op, plugin_panel_action, sits inside
-        // the deliberate 2026-11 budget revisit)
+        // Generates cleanly without exponential blowup: compact schema budget
+        // accounts for the execute ops (including records_create, script_run,
+        // command) and batch read-step schema without duplicating $defs.
         assert!(
-            json_str.len() < 52_000,
+            json_str.len() < 56_000,
             "schema size is {} bytes",
             json_str.len()
         );
@@ -7044,5 +7082,38 @@ mod tests {
         assert_eq!(mismatch["width_a"], 64);
         assert_eq!(mismatch["width_b"], 32);
         assert!(mismatch_png.is_none());
+    }
+
+    #[test]
+    fn batch_allows_read_steps_and_resolves_read_bindings() {
+        let batch_req = json!({
+            "op": "batch",
+            "request_id": "rb-1",
+            "steps": [
+                {"op": "query", "layer": "WALLS"},
+                {
+                    "op": "set_properties",
+                    "collection": "entities",
+                    "bindings": {
+                        "handle": {"step": 0, "path": "/entities/0/handle"}
+                    },
+                    "updates": [{"path": "/common/color", "value": 1}]
+                }
+            ]
+        });
+        assert!(
+            validate_execute_request(&batch_req, "batch").is_ok(),
+            "batch containing read step + bound mutation must validate"
+        );
+
+        let read_reply = json!({
+            "ok": true,
+            "step": 0,
+            "op": "query",
+            "entities": [{"handle": "2A", "type": "Line"}]
+        });
+        let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
+            .expect("binding from read step must resolve");
+        assert_eq!(resolved["handle"], json!("2A"));
     }
 }

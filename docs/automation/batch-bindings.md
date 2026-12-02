@@ -4,6 +4,11 @@ Each batch step may bind operation parameters to an earlier completed step's
 response. `step` is zero-based; `path` is an RFC 6901 JSON Pointer into the
 corresponding entry in `results`. Values retain their JSON types.
 
+Read-only inspection operations (`query`, `blocks`, `takeoff`, `check_clearances`,
+`measure`, `measure_text`, `records`, `state`, `layers`, `layouts`, `hatch_patterns`,
+etc.) are also valid batch steps, so a single batch can inspect, bind fields from the
+read response, and mutate without extra round-trips.
+
 For example, after a step that returns `result.handles`, group those entities:
 
 ```json

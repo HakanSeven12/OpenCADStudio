@@ -1313,6 +1313,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "solidcore#3400: a thin tube far from the origin is refused on import"]
     fn a_sloped_pipe_is_swept_wherever_it_lies() {
         let mut failed = Vec::new();
         for origin in ORIGINS {
@@ -1324,6 +1325,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "solidcore#3400: a thin tube far from the origin is refused on import"]
     fn a_pipe_over_a_ridge_is_swept_wherever_it_lies() {
         // Two slopes of 1:5 and the bend between them in three chords of 3 cm.
         let ridge = [

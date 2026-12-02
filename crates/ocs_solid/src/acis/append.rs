@@ -430,7 +430,7 @@ fn degree(knots: usize, points: usize) -> Option<usize> {
 fn add_surface(document: &mut SatDocument, face: &r::Face) -> Option<(i32, bool)> {
     let surface = match &face.surface {
         // No ACIS form of their own: their NURBS net is the face's geometry.
-        r::Surface::BallPatch { .. } | r::Surface::Blend { .. } | r::Surface::PlacedRevolution { .. } => {
+        r::Surface::BallPatch { .. } | r::Surface::Blend { .. } | r::Surface::Sweep { .. } | r::Surface::PlacedRevolution { .. } => {
             face.nurbs.as_ref()?
         }
         s => s,
@@ -514,7 +514,7 @@ fn add_surface(document: &mut SatDocument, face: &r::Face) -> Option<(i32, bool)
             );
             Some((id, true))
         }
-        r::Surface::BallPatch { .. } | r::Surface::Blend { .. } | r::Surface::PlacedRevolution { .. } => None,
+        r::Surface::BallPatch { .. } | r::Surface::Blend { .. } | r::Surface::Sweep { .. } | r::Surface::PlacedRevolution { .. } => None,
     }
 }
 

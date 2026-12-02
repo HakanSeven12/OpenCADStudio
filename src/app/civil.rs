@@ -1023,6 +1023,9 @@ impl OpenCADStudio {
         use crate::command::{CmdResult, PointField};
         use crate::command::result::DocumentEdit;
         let i = self.active_tab;
+        // Every command's prompt comes through here: read the settings only
+        // for a command at a point field.
+        self.tabs[i].active_cmd.as_ref()?.point_field()?;
         let s = c3d::point_creation_settings(&self.tabs[i].scene.session.document)?;
         let mut answered = false;
         // A loop, not recursion: a divide of many points answers each.

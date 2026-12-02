@@ -25,11 +25,17 @@ pub(super) fn read(
     let mut context = None;
     let outcome = match format {
         IfccadExternalSourceFormat::Dwg => {
-            let mut reader = document::DwgReader::from_stream(std::io::Cursor::new(bytes.to_vec()));
+            let file_len = bytes.len() as u64;
+            let mut reader = document::DwgReader::from_stream_with_options(
+                std::io::Cursor::new(bytes.to_vec()),
+                ocs_save::dwg_read_options(false, file_len),
+            );
             if let Some(progress) = progress {
                 reader.set_progress_callback(progress);
             }
-            reader.read_with_stats().map_err(|error| error.to_string())
+            reader
+                .read_with_stats()
+                .map_err(|error| ocs_save::dwg_read_error_message(&error, file_len))
         }
         IfccadExternalSourceFormat::Dxf => {
             document::DxfReader::from_reader(std::io::Cursor::new(bytes.to_vec()))

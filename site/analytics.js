@@ -21,6 +21,7 @@
     var CONSENT_KEY = 'openaec_statistics_consent_v1';
     var CID_KEY = 'openaec_statistics_cid_v1';
     var SID_KEY = 'openaec_statistics_sid_v1';
+    var SCT_KEY = 'openaec_statistics_sct_v1';
 
     if (
         global.OpenAECStatistics ||
@@ -38,6 +39,10 @@
     var scheduled = false;
     var hitCount = 0;
     var pageId = randomUint32();
+    // First hit for a new client / session carries GA4's first_visit and
+    // session_start flags, which new-user and session reports are built from.
+    var firstVisit = false;
+    var sessionStart = false;
     var panel = null;
     var settingsButton = null;
 
@@ -83,6 +88,7 @@
         if (existing && /^\d+\.\d+$/.test(existing)) return existing;
         var cid = String(randomUint32()) + '.' + String(Math.floor(Date.now() / 1000));
         writeStorage(global.localStorage, CID_KEY, cid);
+        firstVisit = true;
         return cid;
     }
 
@@ -91,6 +97,9 @@
         if (existing && /^\d+$/.test(existing)) return existing;
         var sid = String(Math.floor(Date.now() / 1000));
         writeStorage(global.sessionStorage, SID_KEY, sid);
+        var count = (parseInt(readStorage(global.localStorage, SCT_KEY), 10) || 0) + 1;
+        writeStorage(global.localStorage, SCT_KEY, String(count));
+        sessionStart = true;
         return sid;
     }
 
@@ -115,7 +124,14 @@
         params.set('tid', CONFIG.measurementId);
         params.set('cid', getOrCreateClientId());
         params.set('sid', getOrCreateSessionId());
-        params.set('sct', '1');
+        params.set('sct', readStorage(global.localStorage, SCT_KEY) || '1');
+        if (firstVisit) params.set('_fv', '1');
+        if (sessionStart) {
+            params.set('_ss', '1');
+            params.set('_nsi', '1');
+        }
+        firstVisit = false;
+        sessionStart = false;
         params.set('seg', '1');
         params.set('_p', String(pageId));
         params.set('_s', String(hitCount));
@@ -207,6 +223,7 @@
         } else {
             lastPage = null;
             removeStorage(global.localStorage, CID_KEY);
+            removeStorage(global.localStorage, SCT_KEY);
             removeStorage(global.sessionStorage, SID_KEY);
             clearCookies();
         }
@@ -224,9 +241,10 @@
 
         var body = doc.createElement('p');
         body.textContent =
-            'With your permission, we send anonymous page-view counts to Google Analytics ' +
-            '(no third-party scripts are loaded). We do not send search terms, form content, ' +
-            'or document names. You can change your choice using Statistics.';
+            'With your permission, we send page-view counts to Google Analytics. ' +
+            'This stores a random visitor ID in your browser and sends technical visit ' +
+            'data to Google; no third-party scripts are loaded. We do not send search ' +
+            'terms, form content, or document names. You can change your choice using Statistics.';
 
         var actions = doc.createElement('div');
         actions.className = 'analytics-actions';

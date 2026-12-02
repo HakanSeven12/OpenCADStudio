@@ -1629,6 +1629,7 @@ fn build_selection_overlay_element(
             isometric: false,
             iso_plane: IsoPlane::Top,
             snap_angle_deg: 0.0,
+            ucs_angles: None,
             point_mode: false,
             pick_pending: false,
             matchprop_source_pick: false,

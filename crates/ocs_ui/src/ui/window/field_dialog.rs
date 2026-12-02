@@ -596,8 +596,12 @@ pub struct FieldDialogState {
     /// The block being edited in the block editor; block placeholders are
     /// only offered there.
     pub placeholder_block: Option<String>,
-    /// Index into codec BLOCK_PLACEHOLDER_PROPERTIES.
+    /// Index into codec BLOCK_PLACEHOLDER_PROPERTIES, then into
+    /// `placeholder_parameters`.
     pub placeholder_property: usize,
+    /// The edited block's parameters a placeholder can read: list label,
+    /// property path (`Parameter(N).UpdatedDistance`) and format.
+    pub placeholder_parameters: Vec<(String, String, &'static str)>,
     pub preview: String,
     /// Where Insert Field puts its operand in the formula (a byte offset);
     /// the end when the caret was never placed.
@@ -657,6 +661,25 @@ impl FieldDialogState {
             thousands_separator: self.thousands_separator,
             zeros: self.zeros,
         })
+    }
+
+    /// Block placeholder entry `i`: a reference property, or past those one of
+    /// the edited block's parameters, as (label, property path, format).
+    pub fn placeholder_entry(&self, i: usize) -> (String, String, String) {
+        let general = document::fields::BLOCK_PLACEHOLDER_PROPERTIES;
+        match i.checked_sub(general.len()) {
+            None => {
+                let (label, property, format) = general[i];
+                (label.into(), property.into(), format.into())
+            }
+            Some(k) => self.placeholder_parameters.get(k).map_or_else(
+                || {
+                    let (label, property, format) = general[7];
+                    (label.into(), property.into(), format.into())
+                },
+                |(label, property, format)| (label.clone(), property.clone(), (*format).into()),
+            ),
+        }
     }
 
     pub fn set_number_format(&mut self, format: &NumberFormat) {
@@ -728,6 +751,7 @@ impl FieldDialogState {
             count_expression: String::new(),
             placeholder_block: None,
             placeholder_property: 7,
+            placeholder_parameters: Vec::new(),
             preview: String::new(),
             formula_caret: None,
             parent_formula: None,
@@ -854,10 +878,9 @@ impl FieldDialogState {
                 }
             }
             FieldKind::BlockPlaceholder => {
-                let (_, property, format) =
-                    document::fields::BLOCK_PLACEHOLDER_PROPERTIES[self.placeholder_property];
+                let (_, property, format) = self.placeholder_entry(self.placeholder_property);
                 // Text properties take the chosen case; the others keep their own format.
-                let format = match (format, self.text_case) {
+                let format = match (format.as_str(), self.text_case) {
                     ("%tc4", 0) => String::new(),
                     ("%tc4", n) => format!("%tc{n}"),
                     (other, _) => other.to_string(),
@@ -1510,8 +1533,7 @@ fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
             ]
             .into(),
             Some(block) => {
-                let (_, _, format) =
-                    document::fields::BLOCK_PLACEHOLDER_PROPERTIES[state.placeholder_property];
+                let (_, _, format) = state.placeholder_entry(state.placeholder_property);
                 let mut panel = column![
                     row![
                         text(t!("Block name")).size(12).width(Length::Fixed(110.0)),
@@ -1525,10 +1547,17 @@ fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
                     list(
                         document::fields::BLOCK_PLACEHOLDER_PROPERTIES
                             .iter()
+                            .map(|(label, _, _)| t!(*label).into_owned())
+                            .chain(
+                                state
+                                    .placeholder_parameters
+                                    .iter()
+                                    .map(|(label, _, _)| label.clone()),
+                            )
                             .enumerate()
-                            .map(|(i, (label, _, _))| {
+                            .map(|(i, label)| {
                                 (
-                                    t!(*label).into_owned(),
+                                    label,
                                     state.placeholder_property == i,
                                     FieldDialogMsg::PlaceholderProperty(i),
                                 )

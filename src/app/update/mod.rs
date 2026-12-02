@@ -1319,10 +1319,12 @@ impl OpenCADStudio {
         let prompt = self
             .plugin_frame_prompt()
             .or_else(|| {
-                self.tabs[self.active_tab]
-                    .active_cmd
-                    .as_ref()
-                    .map(|c| c.prompt())
+                self.tabs[self.active_tab].active_cmd.as_ref().map(|c| match (&self.point_ui.point_name, c.point_field()) {
+                    // The point name the point creation settings ask is
+                    // the step's line, not the command's own field.
+                    (crate::app::civil::PointName::Asking, Some(_)) => crate::t!("Enter a point name:").into_owned(),
+                    _ => c.prompt(),
+                })
             })
             // A step with nothing to ask yet keeps no line.
             .filter(|prompt| !prompt.is_empty())

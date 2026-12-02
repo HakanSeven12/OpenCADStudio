@@ -4738,8 +4738,8 @@ impl CadBridge for OpenCadRustBridge {
     fn gr_read(&mut self, track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<lisp_cad::GrReadEvent>, String> {
         if let Some(bridge) = active_interactive() {
             let event = bridge.gr_read(track);
-                bridge.check_cancelled()?;
-                return Ok(event);
+            bridge.check_cancelled()?;
+            return Ok(event);
         }
         // Only start an interactive session when a GUI host worker channel is active;
         // in headless mode return None cleanly so scripts never block indefinitely.

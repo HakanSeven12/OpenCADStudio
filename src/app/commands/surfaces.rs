@@ -218,7 +218,7 @@ impl OpenCADStudio {
             purpose,
             kind: SurfaceKind::Tin,
             kinds,
-            layer: SurfaceKind::Tin.layer().into(),
+            layer: surface_layer(&self.tabs[self.active_tab].scene.session.document, SurfaceKind::Tin),
             modifier: Modifier::None,
             modifier_value: String::new(),
             layer_set: false,
@@ -392,13 +392,14 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
+        let layer_of = |k: SurfaceKind| surface_layer(&self.tabs[self.active_tab].scene.session.document, k);
         let w = self.dialogs.surface_dialogs.create.as_mut();
         match message {
             M::Kind(k) => {
                 if let Some(w) = w {
                     w.kind = k;
                     if !w.layer_set {
-                        w.layer = k.layer().into();
+                        w.layer = layer_of(k);
                     }
                 }
             }
@@ -668,14 +669,22 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// The name the template gives: the lowest counter from the starting
-    /// number, in steps of the increment, that names no surface yet.
-    fn next_surface_name(&self, w: &CreateSurfaceWindow) -> String {
-        let taken: Vec<String> = surfaces(&self.tabs[self.active_tab].scene.session.document).into_iter().map(|s| s.0).collect();
+    /// The name the template gives and the counter it used: the lowest
+    /// counter from the drawing's surface name counter (the starting number
+    /// when it has none), in steps of the increment, that names no surface
+    /// yet.
+    fn next_surface_name(&self, w: &CreateSurfaceWindow) -> (String, Option<u64>) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
         if !w.name.contains(NEXT_COUNTER) {
-            return w.name.clone();
+            return (w.name.clone(), None);
         }
-        (0..).map(|k| template_name(&w.name, w.number_style, w.start + k * w.increment)).find(|n| !taken.contains(n)).unwrap_or_default()
+        let start = c3d::name_counter(doc, c3d::SURFACE_NAMES.0).map_or(w.start, |n| u64::try_from(n).unwrap_or(0).max(w.start));
+        (0..)
+            .map(|k| start + k * w.increment)
+            .map(|c| (template_name(&w.name, w.number_style, c), Some(c)))
+            .find(|(n, _)| !taken.contains(n))
+            .unwrap_or_default()
     }
 
     /// The layer `name` (made when missing, as the application makes the
@@ -723,7 +732,7 @@ impl OpenCADStudio {
         let factors = (number(&w.cut).unwrap_or(1.0), number(&w.fill).unwrap_or(1.0));
         let volume = |k: Option<usize>| k.and_then(|k| w.surfaces.get(k)).map(|s| Handle::new(s.1));
         let (base, comparison) = (volume(w.base), volume(w.comparison));
-        let name = self.next_surface_name(&w);
+        let (name, counter) = self.next_surface_name(&w);
         let layer = object_layer(&w.layer, w.modifier, &w.modifier_value).replace('*', &name);
         let props = c3d::SurfaceProperties {
             name: name.clone(),
@@ -774,6 +783,10 @@ impl OpenCADStudio {
         };
         match made {
             Ok(h) => {
+                // The drawing's counter goes on past the name used.
+                if let Some(c) = counter.and_then(|c| i32::try_from(c + w.increment).ok()) {
+                    let _ = c3d::set_name_counter(doc, c3d::SURFACE_NAMES, c);
+                }
                 if let Some(e) = doc.get_entity_mut(h) {
                     let common = e.common_mut();
                     match material.0.as_str() {
@@ -800,10 +813,13 @@ impl OpenCADStudio {
     pub(in crate::app) fn start_dem_surface(&mut self) -> Task<Message> {
         Task::perform(
             async move {
-                // Measured: the window's title and its ESRI ASCII types.
+                // Measured: the window's title and its file types (ESRI
+                // ASCII first, as the window starts on it).
                 let dialog = crate::sys::file_dialog()
                     .set_title(crate::t!("Grid Surface from DEM").as_ref())
                     .add_filter(crate::t!("ESRI ASCII Grid (*.asc)").as_ref(), &["asc"])
+                    .add_filter(crate::t!("USGS DEM (*.dem)").as_ref(), &["dem"])
+                    .add_filter(crate::t!("GEOTIFF (*.tif)").as_ref(), &["tif"])
                     .add_filter(crate::t!("ESRI ASCII Grid (*.txt)").as_ref(), &["txt"]);
                 let handle = dialog.pick_file().await?;
                 Some(crate::sys::handle_path(&handle).to_string_lossy().into_owned())
@@ -819,7 +835,7 @@ impl OpenCADStudio {
     /// file, with the Create Surface style, on the grid surface layer.
     fn dem_surface(&mut self, path: &str) {
         let i = self.active_tab;
-        let grid = match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| read_esri_ascii_grid(&t)) {
+        let grid = match super::dem_files::read_dem(path) {
             Ok(g) => g,
             Err(e) => {
                 self.command_line.push_error(&crate::tf!("Unable to read the DEM file: {}", e));
@@ -834,10 +850,11 @@ impl OpenCADStudio {
             name: format!("Grid from DEM file {stem}"),
             description: format!("Full file path: {path}"),
             style: c3d::command_surface_style(doc, "AeccCreateSurface").or_else(|| c3d::default_surface_style(doc)),
-            layer: Some(SurfaceKind::Grid.layer().into()),
+            layer: Some(surface_layer(doc, SurfaceKind::Grid)),
         };
+        let layer = props.layer.clone().unwrap_or_default();
         self.push_undo_snapshot(i, "CREATESURFACEGRIDFROMDEM");
-        if !self.ensure_layer(i, SurfaceKind::Grid.layer()) {
+        if !self.ensure_layer(i, &layer) {
             return;
         }
         let doc = &mut self.tabs[i].scene.session.document;
@@ -1106,7 +1123,8 @@ impl OpenCADStudio {
                 _ => None,
             });
             let style = surface_styles(doc).into_iter().find(|s| s.0 == style).map(|s| Handle::new(s.1));
-            let layer = SurfaceKind::Tin.layer();
+            let layer = surface_layer(doc, SurfaceKind::Tin);
+            let layer = layer.as_str();
             let Some(tin) = tin else {
                 self.command_line.push_error(&crate::tf!("Surface '{}' is not built; nothing to create.", name));
                 continue;
@@ -1213,6 +1231,14 @@ fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::typ
     out
 }
 
+/// The object layer the drawing's settings give a surface of `kind` (TIN
+/// and TIN volume surfaces the TIN class, grid and grid volume surfaces the
+/// grid class), the usual layer when the drawing has none.
+fn surface_layer(doc: &document::Document, kind: SurfaceKind) -> String {
+    let class = if kind.is_grid() { "AeccDbSurfaceGrid" } else { "AeccDbSurfaceTin" };
+    c3d::object_layer(doc, class).unwrap_or_else(|| kind.layer().into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::numbered;
@@ -1222,55 +1248,4 @@ mod tests {
         assert_eq!(numbered("S1", &[]), "S1 (1)");
         assert_eq!(numbered("S1", &["S1 (1)".into()]), "S1 (2)");
     }
-}
-
-/// An ESRI ASCII grid (`ncols`, `nrows`, `xllcorner`/`xllcenter`,
-/// `yllcorner`/`yllcenter`, `cellsize`, optional `nodata_value`, then the
-/// rows from the top) as a grid: origin the lower left cell's centre,
-/// columns from the left, each upward; no-data cells are holes.
-fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, String> {
-    let mut words = text.split_whitespace().peekable();
-    let mut head = std::collections::HashMap::new();
-    while let Some(w) = words.peek() {
-        if w.parse::<f64>().is_ok() {
-            break;
-        }
-        let key = words.next().unwrap_or_default().to_ascii_lowercase();
-        let value = words.next().and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("bad header value for {key}"))?;
-        head.insert(key, value);
-    }
-    let get = |k: &str| head.get(k).copied();
-    let (Some(cols), Some(rows), Some(size)) = (get("ncols"), get("nrows"), get("cellsize")) else { return Err("missing ncols, nrows or cellsize".into()) };
-    let (cols, rows) = (cols as usize, rows as usize);
-    if cols == 0 || rows == 0 || !(size > 0.0) {
-        return Err("empty grid".into());
-    }
-    let centre = |center: Option<f64>, corner: Option<f64>| center.or(corner.map(|c| c + size / 2.0));
-    let (Some(x), Some(y)) = (centre(get("xllcenter"), get("xllcorner")), centre(get("yllcenter"), get("yllcorner"))) else { return Err("missing the lower left corner".into()) };
-    let nodata = get("nodata_value");
-    let values: Vec<f64> = words.map(|v| v.parse::<f64>().map_err(|_| format!("bad value {v}"))).collect::<Result<_, _>>()?;
-    if values.len() < cols * rows {
-        return Err(format!("{} values for {cols} x {rows} cells", values.len()));
-    }
-    let columns = (0..cols)
-        .map(|c| {
-            let nodes: Vec<Option<f64>> = (0..rows).map(|r| Some(values[(rows - 1 - r) * cols + c]).filter(|v| Some(*v) != nodata)).collect();
-            // A column runs from its first to its last value, holes between.
-            match (nodes.iter().position(Option::is_some), nodes.iter().rposition(Option::is_some)) {
-                (Some(a), Some(b)) => c3d::GridColumn { first_row: a as i32, nodes: nodes[a..=b].to_vec() },
-                _ => c3d::GridColumn { first_row: 0, nodes: Vec::new() },
-            }
-        })
-        .collect();
-    Ok(c3d::GridSurface {
-        origin: document::types::Vector2::new(x, y),
-        spacing: document::types::Vector2::new(size, size),
-        orientation: 0.0,
-        first_column: 0,
-        first_row: 0,
-        rows: rows as u32,
-        columns,
-        stored: [0.0; 3],
-        stored_options: (0, 0.0, 0.0),
-    })
 }

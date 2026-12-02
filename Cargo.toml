@@ -98,6 +98,7 @@ flate2 = "1"
 # also appear in the IMAGE picker filter (io::pick_image_file) and the web
 # drop filter (io::web_drop::is_image_name).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
+tiff = "0.11"
 hayro = "0.9.0"
 kurbo = "0.13"
 # Pure-Rust CRS resolution and projection for document GEODATA. The embedded
@@ -691,4 +692,4 @@ path = "tests/entity_roundtrip.rs"
 # Grid and volume surfaces (hakanaktt/acadrust#840); drop once the
 # document pin carries it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "c287623731198d0a80b9316c90209aec9d67fd04" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "9185bb40ebf6f9daee51010eb02cc424e7525071" }

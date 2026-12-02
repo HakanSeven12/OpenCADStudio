@@ -102,6 +102,7 @@ dependencies = [
  "step-export",
  "svgtypes 0.16.2",
  "tempfile",
+ "tiff",
  "tiny-skia",
  "ttf-parser",
  "unicode-bidi",
@@ -135,7 +136,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/ramox81/cadcodec.git?rev=c287623731198d0a80b9316c90209aec9d67fd04#c287623731198d0a80b9316c90209aec9d67fd04"
+source = "git+https://github.com/ramox81/cadcodec.git?rev=9185bb40ebf6f9daee51010eb02cc424e7525071#9185bb40ebf6f9daee51010eb02cc424e7525071"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",

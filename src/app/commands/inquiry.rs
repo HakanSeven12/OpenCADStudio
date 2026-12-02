@@ -1982,7 +1982,18 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             }
         }
     }
-    Some(app.finish_dispatch(command_text))
+    // The report runs past the few overlay lines (a solid's Volume line
+    // scrolled out of sight, #4004): show it in the expanded history.
+    let finish = app.finish_dispatch(command_text);
+    if app.command_line.history_open {
+        return Some(finish);
+    }
+    Some(Task::batch([
+        finish,
+        Task::done(Message::CommandHistory(
+            crate::ui::command_line::CommandHistoryMsg::Toggle,
+        )),
+    ]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

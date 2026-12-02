@@ -546,6 +546,8 @@ pub(crate) fn entity_json(
         E::Insert(ins) => {
             map.insert("block".into(), json!(ins.block_name));
             map.insert("position".into(), v3(ins.insert_point));
+            map.insert("scale".into(), json!([ins.x_scale(), ins.y_scale(), ins.z_scale()]));
+            map.insert("rotation_deg".into(), json!(ins.rotation.to_degrees()));
             let attributes: serde_json::Map<String, Value> = ins
                 .attributes
                 .iter()

@@ -466,7 +466,31 @@ fn build_schema(name: &str) -> Result<Value, String> {
             (vec!["location"], json!({"type":"Point","location":[0,0]}))
         }
         "LwPolyline" => {
-            properties["vertices"] = json!({"type":"array","minItems":2,"items":point(2,3),"description":"XY coordinates; optional Z is ignored."});
+            properties["vertices"] = json!({
+                "type":"array",
+                "minItems":2,
+                "items":{
+                    "anyOf":[
+                        point(2,3),
+                        {
+                            "type":"object",
+                            "required":["x","y"],
+                            "additionalProperties":false,
+                            "properties":{
+                                "x":{"type":"number"},
+                                "y":{"type":"number"},
+                                "bulge":{"type":"number","description":"Vertex arc bulge (tan(sweep/4)); 0 for straight segment."}
+                            }
+                        }
+                    ]
+                },
+                "description":"XY coordinates [x,y] (optional Z ignored) or {x, y, bulge} vertex objects."
+            });
+            properties["bulges"] = json!({
+                "type":"array",
+                "items":{"type":"number"},
+                "description":"Optional per-vertex bulge values parallel to vertices (tan(sweep/4); 0 = straight segment)."
+            });
             properties["closed"] = boolean.clone();
             properties["constant_width"] = number.clone();
             (
@@ -1200,14 +1224,78 @@ pub fn build_entity(
                 .filter(|v| v.len() >= 2)
                 .ok_or_else(|| failure("invalid_vertices", "polyline needs vertices:[[x,y],…]"))?;
             let mut pline = LwPolyline::new();
-            for point in vertices {
-                let x = point[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                    failure("invalid_vertices", "polyline vertices must be finite [x,y]")
-                })?;
-                let y = point[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                    failure("invalid_vertices", "polyline vertices must be finite [x,y]")
-                })?;
+            for (idx, point) in vertices.iter().enumerate() {
+                let (x, y, bulge) = if let Some(obj) = point.as_object() {
+                    let x = obj
+                        .get("x")
+                        .and_then(Value::as_f64)
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| {
+                            failure_at(
+                                "invalid_vertices",
+                                &format!("/vertices/{idx}/x"),
+                                "polyline vertex object requires finite x",
+                            )
+                        })?;
+                    let y = obj
+                        .get("y")
+                        .and_then(Value::as_f64)
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| {
+                            failure_at(
+                                "invalid_vertices",
+                                &format!("/vertices/{idx}/y"),
+                                "polyline vertex object requires finite y",
+                            )
+                        })?;
+                    let bulge = match obj.get("bulge") {
+                        None | Some(Value::Null) => 0.0,
+                        Some(v) => v.as_f64().filter(|b| b.is_finite()).ok_or_else(|| {
+                            failure_at(
+                                "invalid_vertices",
+                                &format!("/vertices/{idx}/bulge"),
+                                "polyline vertex bulge must be a finite number",
+                            )
+                        })?,
+                    };
+                    (x, y, bulge)
+                } else {
+                    let x = point[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                        failure("invalid_vertices", "polyline vertices must be finite [x,y]")
+                    })?;
+                    let y = point[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                        failure("invalid_vertices", "polyline vertices must be finite [x,y]")
+                    })?;
+                    (x, y, 0.0)
+                };
                 pline.add_point(document::types::Vector2::new(x, y));
+                if bulge != 0.0 {
+                    if let Some(v) = pline.vertices.last_mut() {
+                        v.bulge = bulge;
+                    }
+                }
+            }
+            if let Some(bulges_val) = spec.get("bulges").filter(|v| !v.is_null()) {
+                let bulges = bulges_val.as_array().ok_or_else(|| {
+                    failure_at("invalid_bulges", "/bulges", "bulges must be an array of numbers")
+                })?;
+                if bulges.len() > pline.vertices.len() {
+                    return Err(failure_at(
+                        "invalid_bulges",
+                        "/bulges",
+                        "bulges cannot have more entries than vertices",
+                    ));
+                }
+                for (idx, bval) in bulges.iter().enumerate() {
+                    let b = bval.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                        failure_at(
+                            "invalid_bulges",
+                            &format!("/bulges/{idx}"),
+                            "bulges entries must be finite numbers",
+                        )
+                    })?;
+                    pline.vertices[idx].bulge = b;
+                }
             }
             if spec["closed"].as_bool().unwrap_or(false) {
                 pline.close();

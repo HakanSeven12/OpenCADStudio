@@ -964,9 +964,9 @@ pub struct OpenCadRustBridge {
     pub dict_parents: HashMap<u64, (u64, String)>,
     pub dict_cursors: HashMap<u64, usize>,
     pub next_dict_obj_seq: u64,
-    /// `entmake` of BLOCK ... ENDBLK in progress (246).
+    /// `entmake` of BLOCK ... ENDBLK in progress.
     pub pending_block: Option<PendingBlock>,
-    /// `entmake` of INSERT(66 . 1), ATTRIB..., SEQEND in progress (247c).
+    /// `entmake` of INSERT(66 . 1), ATTRIB..., SEQEND in progress.
     pub pending_insert: Option<Insert>,
     /// Name of the block the last ENDBLK defined, taken by `entmake` as its return value.
     pub made_block_name: Option<String>,
@@ -4727,9 +4727,9 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
-    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, _highlight: i32) -> Result<(), String> {
+    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, highlight: i32) -> Result<(), String> {
         if let Some(bridge) = active_interactive() {
-            let rgba = aci_to_rgba(color);
+            let rgba = gr_vector_rgba(color, highlight);
             bridge.push_gr_vector(ocs_plugin_api::host::PreviewWire::line(from, to, Some(rgba)));
         }
         Ok(())
@@ -5091,6 +5091,21 @@ fn xrecord_entries_to_dxf(handle: u64, owner: u64, entries: &[XRecordEntry]) -> 
         out.push((entry.code as i16, val));
     }
     out
+}
+
+/// Colour of a grdraw/grvecs vector. A negative colour is the reference CAD's "highlighted" vector:
+/// drawn in a bright selection blue instead of its ACI colour.
+fn gr_vector_rgba(color: i32, highlight: i32) -> [f32; 4] {
+    if color < 0 || highlight != 0 {
+        [0.35, 0.65, 1.0, 1.0]
+    } else {
+        aci_to_rgba(color)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn gr_vector_rgba_for_test(color: i32, highlight: i32) -> [f32; 4] {
+    gr_vector_rgba(color, highlight)
 }
 
 fn aci_to_rgba(aci: i32) -> [f32; 4] {

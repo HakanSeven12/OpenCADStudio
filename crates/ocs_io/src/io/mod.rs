@@ -2432,6 +2432,9 @@ where
         return Err(SaveFailure::replacing(path, error));
     }
     remove_stale_save_temps(path);
+    if ext == "dwg" {
+        crate::entities::civil::write_file_grids(&doc, path);
+    }
     if perf {
         crate::perf_record!(
             "[perf] save total={:.1}ms clone={:.1} styles={:.1} dimensions={:.1} write={:.1} entities={} objects={} path={}",

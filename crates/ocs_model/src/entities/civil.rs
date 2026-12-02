@@ -194,6 +194,37 @@ pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::G
     })
 }
 
+/// Keeps the grid of a surface just made whose nodes go to a file beside
+/// the drawing (written with it, see [`write_file_grids`]).
+pub fn register_file_grid(data: &ArchEntityData, grid: document::classes::civil::GridSurface) {
+    if data.grid_surface_file().is_some() {
+        if let Ok(mut grids) = file_grids().lock() {
+            grids.insert(data.decode().strings, std::sync::Arc::new(grid));
+        }
+    }
+}
+
+/// Writes the files of the drawing's grids kept beside it, named after the
+/// drawing saved at `path` (the reference writes them on every save, a new
+/// name included).
+pub fn write_file_grids(doc: &document::Document, path: &std::path::Path) {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else { return };
+    for e in doc.entities() {
+        let EntityType::Extended(x) = e else { continue };
+        let ExtendedEntityData::Arch(data) = &x.data else { continue };
+        let Some(suffix) = data.grid_surface_file() else { continue };
+        let Some(grid) = grid_surface(data) else { continue };
+        let member = document::classes::civil::grid_file_member(&grid);
+        let write = || -> zip::result::ZipResult<()> {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{}{suffix}", stem.to_string_lossy())))?);
+            zip.start_file(format!("tmp{:X}.tmp", e.common().handle.value() & 0xFFFF), zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
+            std::io::Write::write_all(&mut zip, &member)?;
+            zip.finish().map(|_| ())
+        };
+        let _ = write();
+    }
+}
+
 /// Reads the grid files of the drawing at `path`'s grid surfaces
 /// (`<drawing name>_<handle>.grs`, a zip archive of one member), before
 /// anything draws them.

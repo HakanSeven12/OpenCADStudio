@@ -569,20 +569,6 @@ fn loaded_identities() -> &'static Mutex<HashMap<(String, Handle), String>> {
     IDS.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
-/// Record `loaded` as the drawing behind `br_handle`; true when the block
-/// held a different known drawing before.
-#[cfg(test)]
-fn replaced_by_other_drawing(host_guid: &str, br_handle: Handle, loaded: &str) -> bool {
-    if host_guid.is_empty() || loaded.is_empty() {
-        return false;
-    }
-    let Ok(mut ids) = loaded_identities().lock() else {
-        return false;
-    };
-    ids.insert((host_guid.to_string(), br_handle), loaded.to_string())
-        .is_some_and(|previous| !previous.eq_ignore_ascii_case(loaded))
-}
-
 /// Point every dimension reference at an old xref copy to the copy of the
 /// same source entity the reload just merged.
 fn relink_reloaded_references(

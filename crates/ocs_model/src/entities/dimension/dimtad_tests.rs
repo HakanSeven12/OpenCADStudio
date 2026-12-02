@@ -1,6 +1,5 @@
 // Tests for dimtad.
 use super::*;
-use crate::t;
 
 use super::text_on_dim_line;
 

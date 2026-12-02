@@ -1,4 +1,3 @@
-use crate::scene::modify::*;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::entities::transform::EntityTransform;

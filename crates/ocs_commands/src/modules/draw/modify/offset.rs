@@ -210,7 +210,7 @@ fn offset_lwpolylines(p: &LwPolyline, dist: f64, side_pt: Vec3) -> Vec<EntityTyp
         .collect()
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn offset_lwpolyline(p: &LwPolyline, dist: f64, side_pt: Vec3) -> Option<EntityType> {
     offset_lwpolylines(p, dist, side_pt).into_iter().next()
 }

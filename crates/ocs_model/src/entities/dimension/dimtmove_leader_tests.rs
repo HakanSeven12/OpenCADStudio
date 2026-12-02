@@ -1,8 +1,6 @@
 // Tests for dimtmove_leader.
 use super::*;
-use crate::t;
 
-use super::*;
 
 fn v(x: f64, y: f64) -> Vector3 {
     Vector3::new(x, y, 0.0)

@@ -1,6 +1,4 @@
 // Tests for dim_color_overrid.
-use super::*;
-use crate::t;
 
 use super::dim_color_index;
 use crate::entities::dim_override::{DIMCLRD, DIMCLRE, DIMCLRT};

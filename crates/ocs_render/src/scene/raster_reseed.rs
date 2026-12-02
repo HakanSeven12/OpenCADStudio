@@ -254,6 +254,7 @@ impl Scene {
     /// Handles of the OLE frames and underlays in `entities()` order, found
     /// once per `geometry_epoch` instead of walking every entity at each
     /// zoom step (#3992).
+    #[cfg(not(target_arch = "wasm32"))]
     fn raster_source_handles(&self) -> Vec<Handle> {
         let epoch = self.epochs.geometry_epoch;
         if let Some((at, handles)) = self.raster_refresh.raster_sources.borrow().as_ref() {

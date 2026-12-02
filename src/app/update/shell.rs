@@ -1135,6 +1135,7 @@ impl OpenCADStudio {
             }
             #[cfg(not(target_arch = "wasm32"))]
             BackgroundMsg::OleEditPoll => self.poll_ole_edits(),
+            #[cfg(not(target_arch = "wasm32"))]
             BackgroundMsg::XrefNotifyPoll => {
                 self.poll_xref_changes();
                 Task::none()
@@ -1144,7 +1145,9 @@ impl OpenCADStudio {
                 self.on_ole_edit_rendered(tab, handle, result)
             }
             #[cfg(target_arch = "wasm32")]
-            BackgroundMsg::OleEditPoll | BackgroundMsg::OleEditRendered(..) => Task::none(),
+            BackgroundMsg::OleEditPoll
+            | BackgroundMsg::OleEditRendered(..)
+            | BackgroundMsg::XrefNotifyPoll => Task::none(),
             BackgroundMsg::InteractionIndexReady {
                 document_generation,
                 model_space,

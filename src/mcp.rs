@@ -351,10 +351,12 @@ fn live_pids_invalidate() {}
 /// Descriptors younger than this are never deleted, even when their pid is
 /// missing from the snapshot: the snapshot may predate the spawn, and slow
 /// starters write late. Deletion stays for genuinely old corpses.
+#[cfg(any(windows, target_os = "macos", test))]
 const DESCRIPTOR_GRACE: Duration = Duration::from_secs(120);
 
 /// Whether a pid missing from the snapshot authorizes deletion. Pure
 /// predicate so the staleness rule is unit-testable: only old files go.
+#[cfg(any(windows, target_os = "macos", test))]
 fn stale_snapshot_may_delete(missing_from_snapshot: bool, file_age: Duration) -> bool {
     missing_from_snapshot && file_age >= DESCRIPTOR_GRACE
 }
@@ -1680,6 +1682,7 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         // Deletion waits out DESCRIPTOR_GRACE: the PID snapshot may predate
         // a spawn, and a newborn pid missing from it must never read "dead".
         // Unknown file age counts as newborn (fail open, probe instead).
+        #[cfg(any(windows, target_os = "macos"))]
         let file_age = std::fs::metadata(&path)
             .and_then(|meta| meta.modified())
             .ok()
@@ -3634,6 +3637,7 @@ fn batch_step_schema() -> Value {
     crate::mcp_ops::batch_step_schema()
 }
 
+#[cfg(test)]
 fn execute_request_schema() -> Value {
     crate::mcp_ops::execute_request_schema()
 }

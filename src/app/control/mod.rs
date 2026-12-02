@@ -3509,6 +3509,7 @@ mod embed_image_tests;
 mod p1_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod save_tests;
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn action_names() -> &'static [&'static str] {
     actions::NAMES
 }

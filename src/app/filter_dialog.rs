@@ -12,6 +12,7 @@ use crate::filter::{Condition, Filter, Group, Item, Match, Op};
 use document::Handle;
 use iced::Task;
 use std::borrow::Cow;
+#[cfg(test)]
 use crate::app::update::qselect::QSelectMsg;
 pub use crate::ui::messages::{FilterMsg, FilterRowEdit};
 use crate::command::result::HostRequest;

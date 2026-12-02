@@ -13,6 +13,7 @@ use crate::filter::QSelectTarget;
 use crate::filter::dialog_state::FilterBucket;
 use crate::filter::dialog_state::FilterRow;
 use crate::filter::dialog_state::FilterSeed;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::filter::Filter;
 use std::path::PathBuf;
 use std::sync::Arc;

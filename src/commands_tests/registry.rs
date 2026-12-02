@@ -1,9 +1,4 @@
 use crate::command::*;
-use crate::scene::model::hatch_model::HatchModel;
-use crate::scene::model::wire_model::WireModel;
-use crate::scene::Scene;
-use document::{EntityType, Handle};
-use glam::DVec3;
 
 #[test]
 fn default_block_alias_targets_are_registered() {

@@ -155,6 +155,7 @@ impl OpenCADStudio {
         let Some(mut state) = self.dialogs.design_center.take() else {
             return Task::none();
         };
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut task = Task::none();
         match msg {
             DesignCenterMsg::Source(index) => {

@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use crate::plugin_catalog::acadrust_source_compatible;
 
 /// `<config>/OpenCADStudio/plugins`, matching the settings/recent-files store.

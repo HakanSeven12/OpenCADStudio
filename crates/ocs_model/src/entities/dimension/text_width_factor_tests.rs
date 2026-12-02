@@ -1,8 +1,6 @@
 // Tests for text_width_factor.
 use super::*;
-use crate::t;
 
-use super::*;
 use document::tables::{DimStyle as DimStyleRecord, TextStyle};
 
 #[test]

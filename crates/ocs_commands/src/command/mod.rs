@@ -2574,6 +2574,7 @@ pub trait CadCommand: Send {
     /// What kind of input the current step expects from the command line.
     /// Default is [`InputKind::Point`].
     fn input_kind(&self) -> InputKind {
+        #[allow(deprecated)]
         if self.wants_text_input() {
             InputKind::SingleToken
         } else {

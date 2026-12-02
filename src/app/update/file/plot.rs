@@ -1648,7 +1648,9 @@ impl OpenCADStudio {
         if selected.is_empty() {
             return Err(crate::t!("Select at least one layout.").into_owned());
         }
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut pages = self.plot_layout_pages(&selected)?;
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
         let names: Vec<String> = selected.into_iter().map(|(name, _)| name).collect();
         #[cfg(not(target_arch = "wasm32"))]
         link_layouts_within(

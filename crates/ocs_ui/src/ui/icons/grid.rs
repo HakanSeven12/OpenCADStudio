@@ -105,7 +105,7 @@ struct Grid {
 
 impl Grid {
     /// The grid with lines as thick as the scale makes them (tests).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     fn new(art: u32, n: u32) -> Self {
         Self::with_cap(art, n, u32::MAX)
     }

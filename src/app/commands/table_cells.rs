@@ -8,6 +8,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::entities::table::{CellRange, CellStateFlags, TableCell, TableRow};
 use document::entities::Table;
 use iced::Task;
+#[cfg(test)]
 use crate::ui::ribbon::RibbonMsg;
 
 /// A blank cell carrying `cell`'s own style and state, not its content.

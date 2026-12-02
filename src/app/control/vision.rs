@@ -1,4 +1,5 @@
 use crate::app::OpenCADStudio;
+#[cfg(not(target_arch = "wasm32"))]
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -836,15 +837,8 @@ pub(crate) fn compute_offscreen_grounding(
     }
 }
 
-pub(crate) fn encode_image_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
-    use std::io::Cursor;
-    let mut buf = Cursor::new(Vec::new());
-    img.write_to(&mut buf, image::ImageFormat::Png)
-        .map_err(|e| format!("Failed to encode PNG: {e}"))?;
-    Ok(buf.into_inner())
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg(not(target_arch = "wasm32"))]
 pub struct PyramidLevelInfo {
     pub level: u32,
     pub grid: [u32; 2],
@@ -853,6 +847,7 @@ pub struct PyramidLevelInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg(not(target_arch = "wasm32"))]
 pub struct PyramidManifest {
     pub crs: String,
     pub unit: String,
@@ -863,6 +858,7 @@ pub struct PyramidManifest {
     pub levels: Vec<PyramidLevelInfo>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn compute_pyramid_manifest(
     session_id: &str,
     unit: &str,
@@ -905,6 +901,7 @@ pub fn compute_pyramid_manifest(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn compute_tile_bounds(
     manifest_world_bounds: [f64; 4],
     level: u32,

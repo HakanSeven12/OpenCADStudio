@@ -41,7 +41,9 @@ mod raw_stack;
 mod raw_style;
 mod style_from;
 pub(in crate::app) use raw_edit::FormatState;
-pub(in crate::app) use raw_field::{locates_fields, operand_ranges};
+pub(in crate::app) use raw_field::locates_fields;
+#[cfg(test)]
+pub(in crate::app) use raw_field::operand_ranges;
 pub(in crate::app) use raw_list::ListKind;
 pub(in crate::app) use raw_stack::{FractionPart, Script};
 pub(in crate::app) use raw_style::{sets_whole_text, ValueOrigin};

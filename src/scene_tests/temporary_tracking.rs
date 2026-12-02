@@ -1,12 +1,5 @@
 use crate::snap::*;
-use glam::{DVec3, Mat4, Vec3};
-use iced::time::Instant;
-use iced::{Point, Rectangle};
-use document::types::Handle;
-use ocs_geom::geom2d::Curve;
-use crate::scene::model::wire_model::{SnapHint, TangentGeom, WireModel};
-use crate::scene::pick::interaction_index::WireSource;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use glam::DVec3;
 
 use crate::command::{is_temporary_tracking_token, CadCommand, CmdResult, TemporaryTrackingCommand};
 

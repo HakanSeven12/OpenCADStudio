@@ -1,5 +1,3 @@
-use crate::scene::pipeline::circle_gpu::*;
-use iced::wgpu;
 
 #[test]
 fn donut_polyline_tessellates_to_analytical_arcs() {

@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 use super::OpenCADStudio;
 use super::control::{layout_listing, page_setup_read};
 use crate::ui::messages::HistoryMsg;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::PlatformMsg;
 
 /// Run the headless JSON server. Default transport is stdin/stdout; with
@@ -1020,6 +1021,7 @@ impl OpenCADStudio {
 
     /// Serve what plugins posted from their worker threads since the last
     /// request; the window's timer does this in the GUI.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pump_plugin_requests(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -2852,7 +2854,7 @@ mod tests {
         let event_part = |entry: &str| {
             let (_seq, event) = entry
                 .split_once(", seq ")
-                .map(|(head, rest)| rest.split_once(", ").map_or((rest, ""), |parts| parts))
+                .map(|(_, rest)| rest.split_once(", ").map_or((rest, ""), |parts| parts))
                 .expect("seq split");
             event.to_string()
         };

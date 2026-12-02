@@ -23,8 +23,10 @@ use rustc_hash::FxHashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 pub(crate) use crate::command::aliases::{
-    default_alias_rows, default_map, parse_pgp, pgp, DEFAULT_ALIASES_PGP,
+    default_alias_rows, default_map, parse_pgp, pgp,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use crate::command::aliases::DEFAULT_ALIASES_PGP;
 
 /// Path to the user's alias file, `<config>/ocad.pgp`. `None` when the platform
 /// config base can't be resolved (headless, no `HOME`).

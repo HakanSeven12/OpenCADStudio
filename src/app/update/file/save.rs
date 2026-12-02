@@ -621,6 +621,7 @@ impl OpenCADStudio {
     /// so without this a Save As left them naming the file the drawing came
     /// from (and a new drawing stuck on `Drawing1.dwg`). The save event is
     /// re-raised so the displayed text follows the new name.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn adopt_saved_path(&mut self, i: usize, path: &std::path::Path) {
         self.tabs[i].scene.session.document.source_path = Some(path.to_string_lossy().into_owned());
         self.tabs[i].scene.update_fields(2, None);

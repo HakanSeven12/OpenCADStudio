@@ -32,16 +32,3 @@ pub fn read_optional_env_fixture(var: &str, what: &str) -> Option<Vec<u8>> {
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display())))
 }
 
-/// Print a skip reason. Used by tests gated on external tools or hardware.
-pub fn skip(what: &str) {
-    eprintln!("SKIP: {what}");
-}
-
-/// Assert that `haystack` contains `needle`, with a readable message.
-pub fn assert_contains(haystack: &str, needle: &str, context: &str) {
-    assert!(
-        haystack.contains(needle),
-        "{context}: expected to find {needle:?} in:\n{haystack}"
-    );
-}
-

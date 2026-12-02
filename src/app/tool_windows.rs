@@ -17,10 +17,15 @@ use super::{Message, ModalKind, OpenCADStudio};
 use iced::widget::{container, row};
 use iced::widget::{mouse_area, Space};
 use iced::{Element, Fill, Point, Size, Task, Vector};
+#[cfg(not(target_arch = "wasm32"))]
 pub use crate::ui::dock::WindowPlacement;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::window::shortcuts::ShortcutMsg;
+#[cfg(test)]
 use crate::ui::window::plot::PlotMsg;
+#[cfg(test)]
 use crate::ui::window::layer_state_manager::LayerStateMsg;
+#[cfg(test)]
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 pub use crate::ui::messages::ToolScope;
@@ -29,6 +34,7 @@ use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ModalMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ToolWindowFrameMsg;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::ColorWindowMsg;
 
 /// One open tool dialog.

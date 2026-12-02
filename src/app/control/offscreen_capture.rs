@@ -24,6 +24,7 @@ enum RequestedRenderer {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum EffectiveBackend {
     Gpu,
     Cpu,

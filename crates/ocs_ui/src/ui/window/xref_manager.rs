@@ -576,7 +576,7 @@ impl XrefManagerPanel {
     }
 
     /// Decode the asked-for preview here, as the app's worker does.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     fn read_preview_now(&mut self) {
         if let Some(request) = self.take_preview_request() {
             let preview = read_preview(&request.entry);

@@ -120,7 +120,7 @@ fn grid_svg(source: &[u8], fit: Option<(u32, u32)>) -> Option<Vec<u8>> {
 }
 
 /// [`sharpen_text`] on any SVG: `None` unless it is pixel-grid art.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn sharpen_grid_svg(source: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(source).ok()?;
     grid::art_size(text)?;

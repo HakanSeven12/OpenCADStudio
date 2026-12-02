@@ -822,6 +822,7 @@ impl OpenCADStudio {
                 }
             }
         }
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let (mut raw_hits, timing, mut ordered_hits) = match cached_hits {
             Some(cached) => cached,
             None => {

@@ -108,8 +108,8 @@ fn main() {
     assert_eq!(mesh.indices.len() / 3, TRIS, "the fixture triangle count");
 
     for _ in 0..WARMUP {
-        black_box(build_stl(&[&mesh]));
-        black_box(build_step(&mesh));
+        let _ = black_box(build_stl(&[&mesh]));
+        let _ = black_box(build_step(&mesh));
     }
 
     let mut stl_best = f64::MAX;

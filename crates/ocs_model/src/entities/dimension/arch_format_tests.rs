@@ -1,6 +1,4 @@
 // Tests for arch_forma.
-use super::*;
-use crate::t;
 
 use super::{format_architectural, format_engineering, format_fractional};
 

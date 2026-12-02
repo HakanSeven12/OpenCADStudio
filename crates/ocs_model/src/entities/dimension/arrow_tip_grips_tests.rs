@@ -1,8 +1,6 @@
 // Tests for arrow_tip_grip.
 use super::*;
-use crate::t;
 
-use super::*;
 use crate::entities::object::{GripMenuAction, GripShape};
 
 fn rotated() -> Dimension {

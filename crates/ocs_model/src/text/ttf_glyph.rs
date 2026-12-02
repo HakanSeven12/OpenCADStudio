@@ -370,6 +370,7 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
 /// glyph must use the same box, not the Latin cap height. Cap-height scaling
 /// makes ideographs ~1.3–1.5× too big (1 em ≈ 1.3–1.5 cap heights in CJK
 /// fonts), so every line of substituted Chinese text ran past its frame.
+#[cfg(not(target_arch = "wasm32"))]
 fn em_scale(face: &ttf_parser::Face) -> f32 {
     CAP_UNITS / face.units_per_em().max(1) as f32
 }
@@ -467,6 +468,7 @@ pub fn descent_ratio(family: &str) -> Option<f32> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg(not(target_arch = "wasm32"))]
 struct GlyphTopologyKey {
     font: cosmic_text::fontdb::ID,
     weight: u16,
@@ -476,11 +478,13 @@ struct GlyphTopologyKey {
 }
 
 #[derive(Clone)]
+#[cfg(not(target_arch = "wasm32"))]
 struct CachedTopology {
     pt_count: usize,
     indices: Option<Arc<[u32]>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn glyph_topology_cache() -> &'static Mutex<LruCache<GlyphTopologyKey, CachedTopology>> {
     static CACHE: OnceLock<Mutex<LruCache<GlyphTopologyKey, CachedTopology>>> = OnceLock::new();
     CACHE.get_or_init(|| {
@@ -490,6 +494,7 @@ fn glyph_topology_cache() -> &'static Mutex<LruCache<GlyphTopologyKey, CachedTop
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn contour_point_count(contours: &[Vec<[f32; 2]>]) -> usize {
     contours
         .iter()
@@ -498,6 +503,7 @@ fn contour_point_count(contours: &[Vec<[f32; 2]>]) -> usize {
         .sum()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn triangulate_contours_cached(key: GlyphTopologyKey, contours: &[Vec<[f32; 2]>]) -> Vec<[f32; 2]> {
     if contours.is_empty() {
         return Vec::new();
@@ -1427,6 +1433,7 @@ fn primary_metrics_cache() -> &'static Mutex<PrimaryMetricsCache> {
     CACHE.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn cached_primary_metrics(family: &str) -> Option<(f32, f32)> {
     if let Some(&hit) = primary_metrics_cache()
         .lock()

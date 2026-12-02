@@ -393,7 +393,7 @@ fn dict_entry(doc: &Document, dict: Handle, key: &str) -> Option<Handle> {
 /// explicit polygon.
 /// Build the clip boundary in absolute f64 world coordinates so clipping at
 /// large coordinate values remains precise.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn world_clip_polygon_f64(sf: &SpatialFilter, ins: &Insert) -> Vec<[f64; 2]> {
     world_clip_polygon_for_transform(sf, &ins.get_transform())
 }
@@ -897,7 +897,7 @@ fn point_in_poly(x: f32, y: f32, poly: &[[f32; 2]]) -> bool {
 
 /// Clip a NaN-separated polyline to `poly`, returning a NaN-separated polyline
 /// of only the inside portions.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn clip_polyline(pts: &[[f32; 3]], poly: &[[f32; 2]]) -> Vec<[f32; 3]> {
     clip_polyline_stationed(pts, poly, None, None, None).0
 }
@@ -994,7 +994,7 @@ fn clip_polyline_stationed(
 /// Return the inside-the-polygon sub-segments of `p0`→`p1` as endpoint pairs.
 /// Handles convex and concave boundaries by testing the midpoint of every
 /// interval between consecutive boundary crossings.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn clip_segment(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<([f32; 3], [f32; 3])> {
     let lerp = |t: f32| {
         [

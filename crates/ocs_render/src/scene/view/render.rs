@@ -2224,6 +2224,7 @@ impl Primitive {
     /// The signature `prepare` takes of each viewport's frame when the
     /// canvas is `bounds` in a window of its own size at scale 1, with no
     /// preview drawn over the scene and nothing hovered.
+    #[cfg(test)]
     pub(in crate::scene) fn frame_signatures(&self, bounds: Rectangle) -> Vec<u64> {
         let window = Size::new(bounds.width.ceil() as u32, bounds.height.ceil() as u32);
         self.viewports

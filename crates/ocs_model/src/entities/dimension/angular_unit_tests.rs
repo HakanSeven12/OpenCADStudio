@@ -1,6 +1,5 @@
 // Tests for angular_uni.
 use super::*;
-use crate::t;
 
 use super::format_angular_value;
 

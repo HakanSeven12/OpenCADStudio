@@ -16,6 +16,7 @@ pub(crate) mod alias;
 pub(crate) mod alt_code;
 mod automation;
 pub(crate) mod control;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn automation_action_names() -> &'static [&'static str] {
     control::action_names()
 }
@@ -119,10 +120,6 @@ mod meshing;
 mod surfacing;
 mod sysvars;
 
-/// SURFACEMODELINGMODE: 0 makes procedural surfaces, 1 NURBS surfaces.
-pub(crate) fn surface_modeling_mode() -> i16 {
-    surfacing::modeling_mode()
-}
 mod solid_edit_ops;
 mod mtext_editor;
 pub(crate) use mtext_editor::prefs as mtext_prefs;
@@ -232,8 +229,6 @@ pub use settings::{CursorType, IsoPlane};
 use crate::io::plot_style::PlotStyleTableExt as _;
 use tab_document::DocumentTab;
 
-use crate::modules::ModuleEvent;
-use crate::scene::CubeRegion;
 
 /// Which UCS-icon grip is being dragged. `Origin` slides the UCS origin within
 /// its own plane; `XAxis`/`YAxis` rotate the UCS so that axis points at the
@@ -425,13 +420,10 @@ use document::types::{Color as AcadColor, LineWeight};
 
 use iced::time::Instant;
 use iced::window;
-use iced::{mouse, Point, Task, Theme};
+use iced::{Point, Task, Theme};
 use std::sync::Arc;
 
 pub(super) const POLY_START_DELAY_MS: u128 = 250;
-/// Squared screen distance (12 px) past which a left press is a drag
-/// without waiting for `POLY_START_DELAY_MS`.
-pub(super) const DRAG_START_FAST_PX2: f32 = 144.0;
 pub(super) const VARIES_LABEL: &str = "*VARIES*";
 
 // ── File-open progress ─────────────────────────────────────────────────────
@@ -582,7 +574,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) status_ui: StatusUi,
     /// The Start page's section, action width and templates (`StartPageUi`).
     pub(crate) start_page: StartPageUi,
-    /// The web host (`WebState`).
+    /// The web host (`WebState`); only the wasm build reads it.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) web: WebState,
     /// Point clouds' attach and colour map, the point tools and the Point Style dialog (`PointUi`).
     pub(crate) point_ui: PointUi,
@@ -2486,6 +2479,7 @@ pub(crate) struct PluginHost {
     /// click on the same row within 400 ms is a double click.
     pub(crate) last_list_click: Option<(String, usize, std::time::Instant)>,
     /// Numeric mapping for PanelId::Plugin(u32).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) plugin_panel_ids: std::collections::HashMap<String, u32>,
     pub(crate) plugin_panel_by_num: std::collections::HashMap<u32, String>,
     /// AI tools each loaded plugin offers (API v25), read when the Plugin
@@ -2496,6 +2490,7 @@ pub(crate) struct PluginHost {
     /// to distinguish an installed-but-failed package from one awaiting restart.
     plugin_load_errors: rustc_hash::FxHashMap<String, String>,
     /// Summary when `plugin.lock.json` cannot be parsed or read, surfaced in the Plugin Manager.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     plugin_lockfile_error: Option<String>,
     /// The UI language changed since the loaded plugins started: they are
     /// started again once none of them is in a command or dialog.
@@ -4264,7 +4259,6 @@ use std::path::PathBuf;
 
 mod bootstrap;
 pub use self::bootstrap::*;
-use crate::app::update::qselect::QSelectMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
 #[cfg(not(target_arch = "wasm32"))]
@@ -4275,6 +4269,7 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::StartPageMsg;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::ScriptMsg;
 
 #[cfg(test)]

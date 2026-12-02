@@ -377,6 +377,7 @@ pub(super) struct DocumentTab {
     pub(super) xref_stat_cache: crate::io::xref_model::RefStatCache,
     /// References already reported as changed on disk (XREFNOTIFY), until
     /// they are current again.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) xref_notified: rustc_hash::FxHashSet<u64>,
     /// NotFound count from the last file-open xref resolution (Task 8b).
     /// The palette renders a neutral "open EXTERNALREFERENCES" notice while non-zero;

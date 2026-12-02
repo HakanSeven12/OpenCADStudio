@@ -1,5 +1,4 @@
 use crate::io::*;
-use document::tables::layer::Layer as DocLayer;
 
 // #252: an entity added (as a plugin does) on a layer that no LAYER command
 // ever created must keep that layer across a DWG save — `Scene::add_entity`

@@ -8,6 +8,7 @@ use crate::entities::ole2frame::{self, FrameState};
 use document::{EntityType, Handle};
 use iced::Task;
 use crate::ui::messages::FileImportMsg;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::BackgroundMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and

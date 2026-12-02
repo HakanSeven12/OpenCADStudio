@@ -522,12 +522,6 @@ mod tests {
         att
     }
 
-    fn one_character_attribute(tag: &str, x: f64) -> AttributeEntity {
-        let mut att = attribute(tag, x, 0.0);
-        att.value = "X".into();
-        att
-    }
-
     fn block_with(attributes: Vec<AttributeEntity>) -> Insert {
         let mut ins = Insert::new("BLOCK", Vector3::new(0.0, 0.0, 0.0));
         ins.attributes = attributes;

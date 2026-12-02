@@ -254,6 +254,7 @@ pub(super) const NAMES: &[&str] = &[
 ];
 
 /// Parse the `at` placement point for `embed_image`: `[x,y]` or `[x,y,z]`.
+#[cfg(not(target_arch = "wasm32"))]
 fn embed_point(req: &Value) -> Result<document::types::Vector3, Value> {
     let values = req["at"]
         .as_array()
@@ -268,6 +269,7 @@ fn embed_point(req: &Value) -> Result<document::types::Vector3, Value> {
     }
     Ok(document::types::Vector3::new(p[0], p[1], p[2]))
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_point_2d(val: &Value) -> Result<[f64; 2], Value> {
     let arr = val
         .as_array()
@@ -284,6 +286,7 @@ fn parse_point_2d(val: &Value) -> Result<[f64; 2], Value> {
     Ok([x, y])
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_calibrate(
     cal: &Value,
     pixel_width: u32,
@@ -396,6 +399,7 @@ use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::HistoryMsg;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::ContextMenuMsg;
 

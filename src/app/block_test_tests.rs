@@ -1257,7 +1257,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
 /// open before the panel went away.
 #[test]
 fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
-    use crate::ui::window::drafting_settings::DraftingSettingsState;
+    
 
     let (mut app, test) = lookup_choice_tab();
     app.prefs.quick_properties = true;
@@ -1291,7 +1291,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
 /// the same way as a block picker.
 #[test]
 fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
-    use crate::ui::window::drafting_settings::DraftingSettingsState;
+    
 
     let (mut app, test) = lookup_choice_tab();
     app.prefs.quick_properties = true;
@@ -1318,7 +1318,7 @@ fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
 /// so a list open there stays open.
 #[test]
 fn drafting_settings_keeps_the_docked_list_when_quick_properties_goes_off() {
-    use crate::ui::window::drafting_settings::DraftingSettingsState;
+    
 
     let (mut app, test) = lookup_choice_tab();
     let key = open_lookup_list(&mut app, test);

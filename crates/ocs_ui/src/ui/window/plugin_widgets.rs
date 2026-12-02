@@ -172,24 +172,6 @@ fn render_level<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocs_plugin_api::widget::{WidgetRevision, WidgetRow, WidgetSurface};
-
-    fn surface_with_unloaded_parent() -> WidgetSurface {
-        let mut surface = WidgetSurface::new(WidgetRevision(1));
-        surface
-            .rows
-            .insert(StableId(1), row("parent", WidgetChildren::Unloaded));
-        surface.roots = vec![StableId(1)];
-        surface
-    }
-
-    fn row(label: &str, children: WidgetChildren) -> WidgetRow {
-        WidgetRow {
-            label: label.to_owned(),
-            children,
-            action: None,
-        }
-    }
 
     #[test]
     fn expanding_an_unloaded_row_requests_a_page_exactly_once() {

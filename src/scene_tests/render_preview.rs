@@ -1,21 +1,4 @@
 use crate::scene::view::render::*;
-use std::hash::Hasher;
-use crate::catalog::plot_style::PlotStyleTableExt as _;
-use document::types::{Color as AcadColor, LineWeight};
-use document::{Document, EntityType, Handle};
-use glam::Mat4;
-use iced::mouse;
-use iced::widget::shader::{self, Viewport};
-use iced::{Rectangle, Size};
-use std::sync::Arc;
-use crate::scene::convert::tess_util;
-use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
-use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
-use crate::scene::pipeline::MultiPipeline;
-use crate::scene::{
-    vp_effective_scale, Camera, HatchModel, ImageModel, MeshLodSet, NavPerfSample, Scene,
-    SceneLight, Uniforms, ViewportInstance, WireModel,
-};
 
 #[test]
 fn from_guide_uses_tracking_pixel_dashes_at_each_viewport_scale() {

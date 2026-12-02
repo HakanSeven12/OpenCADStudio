@@ -9,6 +9,7 @@
 use super::*;
 use crate::modules::draw::layers::laytrans::{self, TargetLayer};
 use std::path::PathBuf;
+#[cfg(test)]
 use crate::ui::window::layer_translator::LayerTranslatorMsg;
 use crate::ui::window::layers::LayerMsg;
 pub use crate::ui::window::layers::{LayerFileJob, LayerFileRead, LayerFiles, LayerFilesRead};

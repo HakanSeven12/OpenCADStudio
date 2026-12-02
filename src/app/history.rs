@@ -652,6 +652,7 @@ impl OpenCADStudio {
     /// scope is open: like the XRecord methods, a designation change must open
     /// its own scope before mutating, so by the time this runs a scope either
     /// covers it or the caller owns one.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn record_reference_designation_before_pending(
         &mut self,
         i: usize,

@@ -243,7 +243,7 @@ impl OpenCADStudio {
             || self.tabs[self.active_tab]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|c| c.wants_text_input())
+                .is_some_and(|c| c.input_kind().wants_text())
         {
             return None;
         }
@@ -255,7 +255,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|c| {
-                !c.needs_entity_pick() && !c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) && !c.wants_text_input()
+                !c.needs_entity_pick() && !c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) && !c.input_kind().wants_text()
             });
         if at_point {
             if let Some(key) = override_key(ch) {

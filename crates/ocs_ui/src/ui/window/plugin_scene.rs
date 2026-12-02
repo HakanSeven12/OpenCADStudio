@@ -24,10 +24,10 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// Number of times the cache re-projected a scene (test hook: proves
-/// repaints are free and a patch costs exactly one re-projection).
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
+    /// Number of times the cache re-projected a scene (test hook: proves
+    /// repaints are free and a patch costs exactly one re-projection).
     static PROJECT_COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -433,7 +433,7 @@ pub fn scene_view<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocs_plugin_api::scene::{Rect2D, StableId, Stroke, Vec2};
+    use ocs_plugin_api::scene::{StableId, Vec2};
 
     fn rect(id: u64, x: f64, y: f64, w: f64, h: f64, fill: Option<SceneColor>) -> SceneElement {
         SceneElement::Rect {

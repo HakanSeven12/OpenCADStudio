@@ -1963,6 +1963,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_annoautoscale_args,
 });
 
+#[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
 fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let path = cmd.trim_start_matches("DATALINK").trim();

@@ -2,6 +2,7 @@
 //! Plugin Manager shows for each. A first read starts the catalog fetch.
 //! `plugin_call` execute: run one of a plugin's AI tools (API v25).
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::failure;
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;

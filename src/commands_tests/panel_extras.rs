@@ -1,6 +1,4 @@
 use crate::modules::panel_extras::*;
-use std::sync::OnceLock;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 
 #[test]
 fn every_tool_command_is_registered() {

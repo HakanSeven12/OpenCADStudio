@@ -21,12 +21,9 @@ pub const BUILD_INFO: ocs_base::BuildInfo = ocs_base::BuildInfo {
     features: env!("OCS_BUILD_FEATURES"),
 };
 
-/// The Quad display-option message, re-exported at the crate root so every
-/// surface reaches it as `crate::QuadOptionMsg` (see `app/mod.rs`).
-pub(crate) use ui::messages::QuadOptionMsg;
 
 #[cfg(test)]
-pub(crate) use ui::{headless_ui_lock, with_headless_ui};
+pub(crate) use ui::headless_ui_lock;
 pub use ocs_model::calc;
 pub use ocs_model::catalog;
 #[cfg(not(target_arch = "wasm32"))]

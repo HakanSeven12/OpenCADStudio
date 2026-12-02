@@ -9,7 +9,9 @@
 //! itself, so opening the pallet is all the user does. No model, key or
 //! vendor is built into the app.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{SocketAddr, TcpStream};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -31,9 +33,11 @@ pub const INPUT_ID: &str = "assistant-input";
 const LOG_ID: &str = "assistant-log";
 
 /// Where the service listens (`OCS_ASSISTANT_PORT` overrides).
+#[cfg(not(target_arch = "wasm32"))]
 const DEFAULT_PORT: u16 = 8766;
 /// How long to keep trying while a service the panel started comes up
 /// (it connects to OCS and to its model provider first).
+#[cfg(not(target_arch = "wasm32"))]
 const CONNECT_PATIENCE: Duration = Duration::from_secs(40);
 
 /// Quick requests offered as chips under the conversation.
@@ -117,6 +121,7 @@ enum Link {
     Down(String),
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Incoming {
     Connected,
     Event(serde_json::Value),
@@ -429,6 +434,7 @@ fn decode_image(data_url: &str) -> Option<image::Handle> {
 
 /// Split a command line into program and arguments: whitespace separates,
 /// double quotes group (paths with spaces).
+#[cfg(not(target_arch = "wasm32"))]
 fn split_command(line: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -458,10 +464,12 @@ fn split_command(line: &str) -> Vec<String> {
     parts
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn service_log_path() -> std::path::PathBuf {
     std::env::temp_dir().join("ocs-assistant-service.log")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn service_port() -> u16 {
     std::env::var("OCS_ASSISTANT_PORT")
         .ok()

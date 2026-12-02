@@ -3,8 +3,10 @@
 use super::{Message, OpenCADStudio};
 use iced::Task;
 use rustc_hash::FxHashMap;
+#[cfg(test)]
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::messages::MTextMsg;
@@ -40,7 +42,7 @@ pub(crate) fn space_rebound_off_commandspace(bindings: &FxHashMap<String, String
     matches!(bindings.get("SPACE"), Some(cmd) if cmd != "COMMANDSPACE")
 }
 
-pub(super) use ocs_prefs::shortcuts::{ACCEL, PLATFORM_BINDINGS};
+pub(super) use ocs_prefs::shortcuts::ACCEL;
 
 pub(super) use ocs_prefs::shortcuts::default_bindings;
 

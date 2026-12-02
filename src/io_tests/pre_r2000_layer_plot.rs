@@ -1,6 +1,5 @@
 use crate::io::test_support::*;
 use crate::io::*;
-use document::tables::layer::Layer as DocLayer;
 use document::types::DxfVersion;
 
 /// The plot pass keeps a wire only when it is marked plottable, so an R14

@@ -1,4 +1,3 @@
-use crate::ui::properties::PropMsg;
 
 #[cfg(test)]
 mod parametric_constraint_undo_tests {

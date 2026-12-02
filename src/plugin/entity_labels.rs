@@ -14,10 +14,12 @@
 // been removed, or whose process has died contributes nothing — its entities
 // display as their bare native type. No snapshot of declarations is cached.
 
+#[cfg(not(target_arch = "wasm32"))]
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::EntityType;
 use rustc_hash::FxHashSet;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::entities::owner_stamp::selectable_custom_record;
 
 /// A resolved custom type label and the façade requested by its owner stamp.

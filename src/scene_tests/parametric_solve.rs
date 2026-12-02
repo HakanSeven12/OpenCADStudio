@@ -1,37 +1,11 @@
-use crate::scene::parametric_solve::*;
 use crate::scene::named_parameters::DrivingValue;
 use crate::scene::parametric_constraints::{
-        ConstraintKind, ParametricConstraint, ParametricConstraintSet, ParametricRef,
+        ConstraintKind, ParametricRef,
         ParametricScope,
     };
 use crate::scene::{ChangeKind, Scene};
 use document::entities::EntityType;
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
-use document::types::{Handle, Vector3};
-use ocs_constraints::constraints::angle_distance::L2LAngle;
-use ocs_constraints::constraints::bspline::{Coord as SplineCoord, PointOnBSpline};
-use ocs_constraints::constraints::circle_arc::{C2LDistance, P2CDistance, TangentCircumf};
-use ocs_constraints::constraints::conic::{
-    EqualMajorAxesConic, PointOnEllipse, TangentEllipseLine,
-};
-use ocs_constraints::constraints::curve_generic::{BoundedArcValue, CurveValue};
-use ocs_constraints::constraints::point_line::{
-    CenterOfGravity, Difference, Equal, EqualLineLength, MidpointOnLine, P2PDistance,
-    Parallel as ParallelConstraint, Perpendicular as PerpendicularConstraint, PointOnLine,
-    ProjectedDistance, ProjectedDistanceAlongLine, SymmetricLineDirections,
-};
-use ocs_constraints::constraints::Constraint;
-use ocs_constraints::geo::{
-    Arc as GArc, BSpline as GBSpline, Circle as GCircle, Conic as GConic, Ellipse as GEllipse,
-    Line as GLine, Point as GPoint,
-};
-use ocs_constraints::solvers::dogleg::solve_dl;
-use ocs_constraints::solvers::lm::solve_lm;
-use ocs_constraints::solvers::SolveStatus;
-use ocs_constraints::system::System;
-use ocs_constraints::util::ParamId;
-use crate::scene::named_parameters::ParameterTable;
+use document::types::Vector3;
 
 /// A constraint addition's solve can move geometry the command never
 /// named. The scene records exactly that geometry: never the command's own

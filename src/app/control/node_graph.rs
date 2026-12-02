@@ -7,6 +7,7 @@ use super::*;
 use crate::app::node_graph::ops;
 use crate::ui::node_graph::{GraphMsg, NodeRow, ObjectKind, PaletteItem};
 use graph::{Kind, NodeId, Port};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::BackgroundMsg;
 
 type Parsed<T> = Result<T, Value>;

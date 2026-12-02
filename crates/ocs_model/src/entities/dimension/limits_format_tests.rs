@@ -1,8 +1,6 @@
 // Tests for limits_forma.
 use super::*;
-use crate::t;
 
-use super::*;
 
 /// A horizontal linear dimension measuring 10 units along X.
 fn horizontal() -> Dimension {

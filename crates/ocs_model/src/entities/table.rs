@@ -301,6 +301,7 @@ fn whole_text_inline_height_code(text: &str) -> Option<(f64, bool)> {
 
 /// An absolute inline height that sets the whole text. A factor
 /// (`\H<n>x;`) is not absolute and gives None.
+#[cfg(test)]
 fn whole_text_inline_height(text: &str) -> Option<f64> {
     whole_text_inline_height_code(text).and_then(|(height, factor)| (!factor).then_some(height))
 }

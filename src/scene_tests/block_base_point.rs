@@ -38,7 +38,6 @@ use document::entities::{AttributeDefinition, AttributeEntity, Circle, Insert, L
 use document::types::{Handle, Matrix4, Transform, Vector3};
 use document::{Document, EntityType};
 use glam::DVec3;
-use crate::ui::window::block_definition::BlockDefMsg;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 

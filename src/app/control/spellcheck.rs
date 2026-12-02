@@ -102,6 +102,7 @@ impl SystemSpeller {
     ///
     /// Returns `(is_correct, suggestions)`.
     /// When `is_correct` is false, `suggestions` contains system-suggested corrections.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     pub fn check_word(&self, word: &str, want_suggestions: bool) -> (bool, Vec<String>) {
         if word.trim().is_empty() {
             return (true, Vec::new());

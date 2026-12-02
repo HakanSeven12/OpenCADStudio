@@ -686,20 +686,6 @@ mod tests {
         assert_eq!(s.user, [1, 2]);
     }
 
-    /// A file whose trailer holds the encryption dictionary `dict`.
-    fn with_encrypt(dict: &str) -> Vec<u8> {
-        format!("%PDF-1.4\ntrailer\n<< /Encrypt {dict} >>\n%%EOF\n").into_bytes()
-    }
-
-    /// `f`'s result, run on its own thread, so that a read that never ends
-    /// fails the test instead of stopping the run.
-    fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(f()));
-        rx.recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the read did not end")
-    }
-
     #[test]
     fn arrays_nested_too_deeply_end_the_read() {
         let entries = |depth: usize| {

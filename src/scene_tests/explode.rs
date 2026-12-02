@@ -1,17 +1,8 @@
 use crate::scene::explode::*;
 use document::entities::DimensionLinear;
-use ocs_geom::geom2d::normalize_angle as norm_angle;
-use document::entities::EntityCommon;
-use document::entities::{
-    Arc as ArcEnt, AttributeDefinition, AttributeEntity, Block, BlockEnd, Circle as CircleEnt,
-    Dimension, Line as LineEnt, LwPolyline, MLine, Text,
-};
-use document::entities::{Polyline, Polyline2D};
-use document::tables::BlockRecord;
+use document::entities::Dimension;
 use document::types::Vector3;
-use document::{Document, EntityType, Handle};
-use crate::entities::transform::WorkingPlane;
-use crate::entities::curve::lwpolyline_world_xy;
+use document::{Document, EntityType};
 use glam::DVec3;
 
 /// EXPLODE of a linear dimension in a working plane off world Z leaves

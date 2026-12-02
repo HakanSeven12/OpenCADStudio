@@ -2700,6 +2700,7 @@ pub struct RasterRefresh {
     fresh_images: HashSet<Handle>,
     /// Handles of the OLE frames and underlays, in `entities()` order, for
     /// the `geometry_epoch` they were found at (`raster_source_handles`).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     raster_sources: std::cell::RefCell<Option<(u64, Vec<Handle>)>>,
     /// Shared copies of OLE frames handed to raster workers, each with the
     /// `geometry_epoch` it was taken at (`shared_ole`).

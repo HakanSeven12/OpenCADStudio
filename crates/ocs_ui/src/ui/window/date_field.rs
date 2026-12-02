@@ -144,6 +144,7 @@ fn days_from_civil((year, month, day): Day) -> i64 {
 }
 
 /// The day `days` after 1970-01-01 (`civil_from_days`).
+#[cfg(not(target_arch = "wasm32"))]
 fn civil_from_days(days: i64) -> Day {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

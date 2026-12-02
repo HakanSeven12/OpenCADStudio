@@ -1054,17 +1054,6 @@ pub fn acis_record(acis: &document::entities::AcisData) -> Option<Brep> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocs_geom::geom2d::{Curve, Line};
-
-    fn ring(points: &[[f64; 2]]) -> Vec<Curve> {
-        points
-            .iter()
-            .copied()
-            .zip(points.iter().copied().cycle().skip(1))
-            .take(points.len())
-            .map(|(start, end)| Curve::Line(Line { start, end }))
-            .collect()
-    }
 
     /// `Surface.u/v_isolines` are raw `i16` — a file can carry 32767 and the
     /// native property editor only floors at 0 — and the counts go straight

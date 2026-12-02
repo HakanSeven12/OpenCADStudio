@@ -1,6 +1,7 @@
 //! Per-drawing, transient inquiry UI; never serialized into document entities.
 use super::OpenCADStudio;
 use iced::Point;
+#[cfg(test)]
 use crate::ui::ribbon::RibbonMsg;
 
 #[derive(Clone, Debug)]

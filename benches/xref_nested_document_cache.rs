@@ -132,7 +132,7 @@ fn measure(
     source: &Document,
     iterations: usize,
     warmup: usize,
-    mut op: impl Fn(Document) -> usize,
+    op: impl Fn(Document) -> usize,
 ) -> f64 {
     let mut sink = 0usize;
     for _ in 0..warmup {

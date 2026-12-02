@@ -565,8 +565,6 @@ mod tests {
     /// stalls forever between poll ticks (P1-9).
     #[test]
     fn polled_request_respects_total_deadline() {
-        use std::io::Read as _;
-
         struct Stalled;
         impl Read for Stalled {
             fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {

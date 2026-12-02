@@ -5165,7 +5165,7 @@ fn ucs_icon_geometry(
 }
 
 /// Where the icon is anchored for the given rectangle (test seam).
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn ucs_icon_anchor(bounds: iced::Rectangle, origin: Option<Point>) -> Option<Point> {
     ucs_icon_geometry(Mat4::IDENTITY, bounds, (Vec3::X, Vec3::Y, Vec3::Z), origin)
         .map(|(o, _, _)| o)

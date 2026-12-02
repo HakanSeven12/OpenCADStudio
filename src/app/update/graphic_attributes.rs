@@ -12,6 +12,7 @@ use document::types::{Color as AcadColor, LineWeight, Transparency};
 use document::{EntityType, Handle};
 use iced::Task;
 use rustc_hash::{FxHashMap, FxHashSet};
+#[cfg(test)]
 use crate::ui::properties::PropMsg;
 use crate::command::result::DocumentEdit;
 

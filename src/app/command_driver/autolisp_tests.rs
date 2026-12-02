@@ -11,11 +11,7 @@ mod tests {
         pub category: &'static str,
         pub command: &'static str,
         pub option: &'static str,
-        pub cmd_input: String,
         pub status: &'static str, // PASS, DROPPED_TOKENS, STRANDED, ERROR, UNEXPECTED
-        pub added_entities: i64,
-        pub unconsumed: Vec<String>,
-        pub error: Option<String>,
         pub details: String,
     }
 
@@ -79,11 +75,7 @@ mod tests {
             category: cat,
             command: cmd,
             option: opt,
-            cmd_input: input.to_string(),
             status: final_status,
-            added_entities: added,
-            unconsumed,
-            error,
             details,
         }
     }

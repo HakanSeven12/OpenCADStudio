@@ -168,7 +168,7 @@ pub fn tessellate_sat(
 /// ACIS treats points as row vectors — `p' = scale·(p·M) + T` — so the stored
 /// 3×3 is indexed transposed from a column-vector multiply. Getting that the
 /// wrong way round mirrors a placed solid rather than moving it.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 fn placed(point: [f64; 3], xform: Option<([f64; 9], [f64; 3], f64)>) -> [f64; 3] {
     let Some((m, translation, scale)) = xform else {
         return point;

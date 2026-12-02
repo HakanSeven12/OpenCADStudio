@@ -1,4 +1,3 @@
-use crate::ui::window::block_definition::BlockDefMsg;
 
 #[cfg(test)]
 mod block_base_point_tests {

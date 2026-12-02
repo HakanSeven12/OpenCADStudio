@@ -96,8 +96,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `script_run` joined execute for synchronous multi-line CAD command scripts in one undo step.
 /// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
 /// `batch` now allows read-only inspection ops as steps so batches can read, bind, and mutate in one call.
+/// `ocs_render` gained `document_id`; `ocs_capture`/`ocs_render` gained `include_spatial` and `fit_layer`; `entities_delete` gained `layer`, `layer_prefix`, and `layout`.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "47e918c651ae0a163333a417d11a70071d295a58ff2150b04cf1c1de4f304be6";
+const TOOL_SCHEMA_DIGEST: &str = "7ebe088bdcdf7297410681189268d802a2cf76ed6372edcdd95daf19f2c0a960";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -3681,6 +3682,8 @@ pub(crate) fn capture_input_schema() -> Value {
             "focus_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to zoom and fit in view before capturing."},
             "highlight_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to select/highlight before capturing."},
             "annotate":{"type":"boolean","default":false,"description":"Overlay Set-of-Marks numbered tags on visible entities for visual grounding."},
+            "include_spatial":{"type":"boolean","default":true,"description":"Include _spatial grounding metadata, annotations, and visible_entities in the capture result (set false to reduce response size when only inspecting the rendered image)."},
+            "fit_layer":{"type":"string","minLength":1,"description":"Fit the off-screen capture camera to the bounds of entities on this layer (case-insensitive) in the target layout."},
             "layout":{"type":"string","minLength":1,"description":"Capture a specific layout ('Model' or any paper-space layout name) headlessly off-screen without switching the active GUI tab, moving the live camera, or mutating selection. Defaults aspect_fit to true unless aspect_fit: false is explicitly passed."},
             "aspect_fit":{"type":"boolean","default":false,"description":"Render off-screen with output pixel dimensions fitted to the aspect ratio of the framed bounds/extents (longest edge = max_dimension) instead of the live GUI viewport aspect ratio. On layout captures, defaults to true unless explicitly set false."},
             "renderer":{"type":"string","enum":["auto","gpu","cpu"],"default":"auto","description":"Off-screen rendering backend: 'auto' uses headless wgpu (WYSIWYG canvas) when available and falls back to CPU SVG/resvg, 'gpu' requires headless wgpu, 'cpu' forces vector SVG/resvg rasterization."},

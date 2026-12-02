@@ -966,14 +966,31 @@ pub static ENTITIES_SET: OpDef = OpDef {
 
 pub static ENTITIES_DELETE: OpDef = OpDef {
     name: "entities_delete",
-    doc: "Delete entities by their handles.",
+    doc: "Delete entities by explicit handles or by layer/layer_prefix filter in one undo step.",
     batchable: true,
-    params: &[req(
-        "handles",
-        Ty::Handles,
-        "Handles of entities to delete.",
-    )],
-    rules: &[],
+    params: &[
+        opt(
+            "handles",
+            Ty::Handles,
+            "Handles of entities to delete.",
+        ),
+        opt(
+            "layer",
+            Ty::Str,
+            "Delete all entities on this exact layer name (case-insensitive) in the target/active layout.",
+        ),
+        opt(
+            "layer_prefix",
+            Ty::Str,
+            "Delete all entities whose layer starts with this prefix (case-insensitive; optional trailing '*' ignored) in the target/active layout.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) to scope deletion.",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["handles", "layer", "layer_prefix"])],
     rest_envelope: true,
     example: r#"{"op":"entities_delete","handles":["2A"]}"#,
 };

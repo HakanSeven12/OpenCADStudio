@@ -8083,6 +8083,7 @@ ole-props =
     .render-failed = nie można osadzić: LibreOffice nie mógł go otworzyć.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Otworzyć osadzony plik { $name }? Otworzy się w programie dla jego typu i może uruchomić kod na tym komputerze; otwieraj go tylko, jeśli ufasz temu rysunkowi. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

@@ -157,15 +157,25 @@ fn frame(
         instance::frame(doc, insert, p)
     }
 }
+/// An XY parameter's distances are measured toward the side its definition's
+/// end lies on, so they read and are typed as positive lengths.
+fn xy_sense(p: &Parameter) -> DVec3 {
+    let sense = |d: f64| if d < 0.0 { -1.0 } else { 1.0 };
+    DVec3::new(sense(p.end.x - p.base.x), sense(p.end.y - p.base.y), 1.0)
+}
+
 pub fn number(
     p: &Parameter,
     frame: instance::ParameterFrame,
     component: Component,
 ) -> Result<f64, &'static str> {
     let delta = frame.end - frame.base;
+    let sense = xy_sense(p);
     let value = match component {
-        Component::X if p.point || p.xy => delta.x,
-        Component::Y if p.point || p.xy => delta.y,
+        Component::X if p.xy => delta.x * sense.x,
+        Component::Y if p.xy => delta.y * sense.y,
+        Component::X if p.point => delta.x,
+        Component::Y if p.point => delta.y,
         Component::Distance if p.linear || p.polar => delta.length(),
         Component::Angle if p.polar || p.rotation => delta
             .y
@@ -352,6 +362,13 @@ pub fn evaluate(
             number(&p, frame, key.component)?;
             let delta = frame.end - frame.base;
             match key.component {
+                // Like the reference, a negative XY distance keeps its side.
+                Component::X if p.xy => {
+                    frame.end.x = frame.base.x + input.abs() * xy_sense(&p).x
+                }
+                Component::Y if p.xy => {
+                    frame.end.y = frame.base.y + input.abs() * xy_sense(&p).y
+                }
                 Component::X => frame.end.x = frame.base.x + input,
                 Component::Y => frame.end.y = frame.base.y + input,
                 Component::Distance => {

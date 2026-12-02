@@ -350,6 +350,139 @@ class ReadinessCommand(unittest.TestCase):
         self.assertIn("- `io -> scene`: 1 file, first `src/io/a.rs:1`", out)
 
 
+def cargo_tree(crates, root_deps=None, files=None):
+    """A checkout with a Cargo workspace: one crate under crates/ for each
+    {name: Cargo.toml text after [package]}, plus a root package named `app`
+    with the dependency text root_deps if given. `files` adds .rs files as
+    tree() does. A path dependency on crate x is written `{ path = "../x" }`."""
+    root = tree(dict(files or {}, **({"lib.rs": ""} if root_deps is not None else {})))
+    members = ", ".join(f'"crates/{name}"' for name in crates)
+    head = f"[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"
+    if root_deps is not None:
+        head += f'\n[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n{textwrap.dedent(root_deps)}'
+    (root / "Cargo.toml").write_text(head, encoding="utf-8")
+    for name, body in crates.items():
+        folder = root / "crates" / name
+        (folder / "src").mkdir(parents=True, exist_ok=True)
+        (folder / "src" / "lib.rs").touch()
+        (folder / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n\n{textwrap.dedent(body)}',
+            encoding="utf-8")
+    return root
+
+
+class CrateDependencies(unittest.TestCase):
+    def test_a_same_layer_dependency_not_in_may_use_is_reported_with_its_line(self):
+        # The dependency that let the renderer reach the file formats.
+        root = cargo_tree({"ocs_io": "", "ocs_render": '[dependencies]\nocs_io = { path = "../ocs_io" }\n'})
+        self.assertEqual(arch_check.measure(root), ({"ocs_render -> ocs_io": {"crates/ocs_render/Cargo.toml": 7}}, []))
+
+    def test_lower_crates_and_may_use_pairs_are_allowed(self):
+        root = cargo_tree({
+            "ocs_plugin_api": "", "ocs_model": "", "ocs_session": "", "ocs_geom": "",
+            "ocs_base": '[dependencies]\nocs_plugin_api = { path = "../ocs_plugin_api" }\n',
+            "ocs_solid": '[dependencies]\nocs_geom = { path = "../ocs_geom" }\n',
+            "ocs_render": '[dependencies]\nocs_model = { path = "../ocs_model" }\n'
+                          'ocs_session = { path = "../ocs_session" }\n',
+        })
+        self.assertEqual(arch_check.measure(root), ({}, []))
+
+    def test_a_dev_dependency_may_also_use_test_may_use(self):
+        root = cargo_tree({"ocs_io": "", "ocs_render": '[dev-dependencies]\nocs_io = { path = "../ocs_io" }\n'})
+        self.assertEqual(arch_check.measure(root), ({}, []))
+
+    def test_a_dev_dependency_on_a_higher_crate_is_reported_at_the_dev_entry(self):
+        root = cargo_tree({"ocs_render": "", "ocs_model": '[dependencies]\n\n[dev-dependencies]\n'
+                                                         'ocs_render = { path = "../ocs_render" }\n'})
+        self.assertEqual(arch_check.measure(root)[0], {"ocs_model -> ocs_render": {"crates/ocs_model/Cargo.toml": 9}})
+
+    def test_target_tables_and_renamed_dependencies_count(self):
+        root = cargo_tree({"ocs_ui": "", "ocs_io": "[target.'cfg(unix)'.dependencies]\n"
+                                                   'ui = { package = "ocs_ui", path = "../ocs_ui" }\n'})
+        self.assertEqual(arch_check.measure(root)[0], {"ocs_io -> ocs_ui": {"crates/ocs_io/Cargo.toml": 7}})
+
+    def test_the_root_package_may_depend_on_every_crate(self):
+        root = cargo_tree({"ocs_prefs": "", "ocs_base": ""}, root_deps='[dependencies]\n'
+                          'ocs_prefs = { path = "crates/ocs_prefs" }\nocs_base = { path = "crates/ocs_base" }\n')
+        self.assertEqual(arch_check.measure(root), ({}, []))
+
+    def test_a_crate_with_no_layer_is_listed_and_fails_the_diff(self):
+        base = cargo_tree({"ocs_base": ""})
+        head = cargo_tree({"ocs_base": "", "ocs_new": '[dependencies]\nocs_base = { path = "../ocs_base" }\n'})
+        self.assertEqual(arch_check.measure(head), ({}, ["ocs_new"]))
+        code, out = run(["diff", str(base)], head)
+        self.assertEqual(code, 1)
+        self.assertIn("no layer", out)
+        self.assertIn("ocs_new", out)
+
+    def test_the_diff_fails_on_an_added_crate_dependency(self):
+        base = cargo_tree({"ocs_io": "", "ocs_render": ""})
+        head = cargo_tree({"ocs_io": "", "ocs_render": '[dependencies]\nocs_io = { path = "../ocs_io" }\n'})
+        code, out = run(["diff", str(base)], head, github_actions=True)
+        self.assertEqual(code, 1)
+        self.assertIn("added    ocs_render -> ocs_io", out)
+        self.assertIn("::warning file=crates/ocs_render/Cargo.toml,line=7,", out)
+        self.assertIn("ocs_render (layer 2) uses ocs_io (layer 2)", out)
+        self.assertEqual(run(["diff", str(head)], base)[0], 0)
+
+    def test_a_checkout_with_no_cargo_toml_has_no_crates(self):
+        self.assertEqual(arch_check.workspace(tree({"app/a.rs": ""})), (None, []))
+
+
+class DependencyLine(unittest.TestCase):
+    TEXT = textwrap.dedent("""\
+        [package]
+        name = "x"
+
+        [dependencies]
+        ocs_io = { path = "../ocs_io" }
+
+        [dev-dependencies]
+        ocs_io = { path = "../ocs_io" }
+
+        [dependencies.ocs_ui]
+        path = "../ocs_ui"
+
+        [target.'cfg(unix)'.dev-dependencies]
+        "ocs_model" = { path = "../ocs_model" }
+        """)
+
+    def test_finds_the_entry_in_the_right_kind_of_table(self):
+        line = arch_check.dependency_line
+        self.assertEqual(line(self.TEXT, "ocs_io", False), 5)
+        self.assertEqual(line(self.TEXT, "ocs_io", True), 8)
+        self.assertEqual(line(self.TEXT, "ocs_ui", False), 10)
+        self.assertEqual(line(self.TEXT, "ocs_model", True), 14)
+        self.assertEqual(line(self.TEXT, "ocs_model", False), 1)
+
+
+class CrateModules(unittest.TestCase):
+    def test_upward_use_inside_a_planned_crate_is_reported(self):
+        found = edges({"app/a.rs": "", "../crates/ocs_render/src/scene/a.rs": "\nuse crate::io::linetypes;\n"})
+        self.assertEqual(found, {"scene -> io": {"crates/ocs_render/src/scene/a.rs": 2}})
+
+    def test_a_module_layers_does_not_name_is_in_its_crates_layer(self):
+        found, unlayered = arch_check.measure(tree({
+            "app/a.rs": "",
+            "../crates/ocs_commands/src/helpers.rs": "use crate::modules::draw;\n",
+            "../crates/ocs_session/src/undo_recording.rs": "use crate::selection::Set;\n",
+        }))
+        self.assertEqual((found, unlayered), ({"helpers -> modules": {"crates/ocs_commands/src/helpers.rs": 1}}, []))
+        self.assertEqual(arch_check.layer_note("helpers -> modules"), "`helpers` uses `modules`, which is in a higher layer")
+
+    def test_a_crate_module_named_like_another_crates_module_keeps_its_crates_layer(self):
+        # ocs_session's `display` is its own module (layer 2), not ocs_model's (layer 1).
+        found, _ = arch_check.measure(tree({
+            "app/a.rs": "",
+            "../crates/ocs_session/src/display.rs": "use crate::selection::Set;\n",
+            "../crates/ocs_session/src/selection.rs": "",
+        }))
+        self.assertEqual(found, {})
+
+    def test_crates_outside_the_plan_are_not_read(self):
+        self.assertEqual(edges({"app/a.rs": "", "../crates/ocs_geom/src/scene.rs": "use crate::app::x;\n"}), {})
+
+
 class TargetDocument(unittest.TestCase):
     def test_crates_match_the_target_and_the_layers(self):
         doc = (Path(__file__).resolve().parents[1] / "docs/architecture/TARGET.md").read_text(encoding="utf-8")
@@ -374,9 +507,22 @@ class TargetDocument(unittest.TestCase):
 class RulesDocument(unittest.TestCase):
     def test_layer_table_matches_the_script(self):
         doc = (Path(__file__).resolve().parents[1] / "docs/architecture/RULES.md").read_text(encoding="utf-8")
-        rows = re.findall(r"^\| (\d) [^|]*\| ([^|]*)\|", doc, re.M)
+        section = doc.split("## The layers", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| (\d) [^|]*\| ([^|]*)\|", section, re.M)
         documented = {name.strip("` "): int(layer) for layer, names in rows for name in names.split(",")}
         self.assertEqual(documented, arch_check.LAYERS)
+
+    def test_crate_table_matches_the_script(self):
+        doc = (Path(__file__).resolve().parents[1] / "docs/architecture/RULES.md").read_text(encoding="utf-8")
+        section = doc.split("## Crates", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| (\d) \| ([^|]*)\|", section, re.M)
+        documented = {name.strip("` "): int(layer) for layer, names in rows for name in names.split(",")}
+        self.assertEqual(documented, arch_check.CRATE_LAYERS)
+
+    def test_every_crate_of_this_workspace_has_a_layer(self):
+        root_package, crates = arch_check.workspace(Path(__file__).resolve().parents[1])
+        self.assertEqual(root_package, "OpenCADStudio")
+        self.assertEqual([name for name, _, _ in crates if name != root_package and name not in arch_check.CRATE_LAYERS], [])
 
 
 if __name__ == "__main__":

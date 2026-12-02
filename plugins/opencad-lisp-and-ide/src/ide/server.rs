@@ -209,9 +209,46 @@ pub fn ide_selection_changed(handles: Vec<u64>) {
 
 static SERVER_ONCE: std::sync::Once = std::sync::Once::new();
 
+/// The secret an IDE must send as its first line; it reaches the IDE only
+/// through the user-only port file, so another local user or a process that
+/// merely finds the port cannot run LISP here.
+static SERVER_TOKEN: OnceLock<String> = OnceLock::new();
+
+fn new_token() -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && std::hint::black_box(a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y))) == 0
+}
+
+/// `port` and the token on two lines, readable by this user only.
+fn write_port_file(path: &std::path::Path, port: u16, token: &str) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(format!("{port}\n{token}\n").as_bytes())
+}
+
 /// Start the background IPC server listening on localhost ephemeral port.
+/// Called when OCIDE is launched, not at plugin load, so nothing listens
+/// for a user who never opens the IDE.
+// ponytail: once started it listens until OCS exits; stopping it when the
+// last IDE disconnects needs a non-blocking accept loop.
 pub fn start_ide_server() {
     SERVER_ONCE.call_once(|| {
+        let Some(token) = new_token() else {
+            eprintln!("[plugin] [OCIDE Server] No random source for the connection token; the IDE server stays off.");
+            return;
+        };
+        let _ = SERVER_TOKEN.set(token.clone());
         thread::spawn(move || {
             let listener = match TcpListener::bind("127.0.0.1:0") {
                 Ok(l) => l,
@@ -234,7 +271,7 @@ pub fn start_ide_server() {
             if let Some(parent) = port_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            if let Err(e) = std::fs::write(&port_path, port.to_string()) {
+            if let Err(e) = write_port_file(&port_path, port, &token) {
                 eprintln!("[plugin] [OCIDE Server] Failed to write port file {}: {e}", port_path.display());
             } else {
                 crate::paths::cleanup_stale_legacy_file(
@@ -283,10 +320,21 @@ fn handle_client(stream_arc: Arc<Mutex<TcpStream>>) {
         }
     };
 
-    let reader = BufReader::new(reader_stream);
-    for line in reader.lines() {
+    let mut lines = BufReader::new(reader_stream).lines();
+    let authorised = match (lines.next(), SERVER_TOKEN.get()) {
+        (Some(Ok(first)), Some(token)) => constant_time_eq(first.trim().as_bytes(), token.as_bytes()),
+        _ => false,
+    };
+    if !authorised {
+        if let Ok(stream) = stream_arc.lock() {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        return;
+    }
+    for line in lines {
         let Ok(line) = line else { break };
-        let Ok(req) = serde_json::from_str::<IdeToPlugin>(&line) else { continue };
+        // A line that is not the protocol ends the connection.
+        let Ok(req) = serde_json::from_str::<IdeToPlugin>(&line) else { break };
 
         match req {
             IdeToPlugin::Ping => {

@@ -1,6 +1,7 @@
 //! Interactive Coincident input: ordered point/curve picks, repeated
 //! point-to-curve placement, and Coincident-only automatic inference.
 
+#[cfg(test)]
 use crate::command::SelectionGathering;
 use document::{EntityType, Handle};
 use glam::DVec3;

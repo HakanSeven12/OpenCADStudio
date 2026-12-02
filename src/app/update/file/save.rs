@@ -729,7 +729,7 @@ impl OpenCADStudio {
                 crate::io::thumbnail::from_screenshot(
                     screenshot,
                     bounds,
-                    version >= document::DxfVersion::AC1027,
+                    version >= document::DxfVersion::AC1027 && !ext.eq_ignore_ascii_case("dxf"),
                 )
             })
         });
@@ -1275,8 +1275,10 @@ impl OpenCADStudio {
         let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let revision = self.tabs[i].edit_revision;
         let camera_generation = self.tabs[i].scene.epochs.camera_generation;
+        // A DXF's THUMBNAILIMAGE is a bitmap; a DWG from 2013 on stores a PNG.
+        let dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
         let thumbnail = (purpose != crate::app::SavePurpose::Autosave && i == self.active_tab)
-            .then_some(version >= document::DxfVersion::AC1027);
+            .then_some(version >= document::DxfVersion::AC1027 && !dxf);
         let capture_bounds = thumbnail.and_then(|_| {
             crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
         });

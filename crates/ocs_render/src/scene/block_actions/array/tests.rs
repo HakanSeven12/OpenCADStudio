@@ -67,7 +67,7 @@ fn block_array_plans_bound_extreme_spans_and_aggregate_generated_entities() {
     }
     let (_, _, p, action) = setup(distance::Kind::Linear, 2, 1);
     let mut remaining = MAX_GENERATED_ENTITIES;
-    let boundary = Plan::new(&p, p.base, DVec3::X * 50_000., &action, 2, &mut remaining).unwrap();
+    let boundary = Plan::new(&p, p.base, DVec3::X * 50_001., &action, 2, &mut remaining).unwrap();
     assert_eq!(remaining, 0);
     assert_eq!(boundary.displacements().size_hint(), (50_000, Some(50_000)));
     assert_eq!(
@@ -75,13 +75,13 @@ fn block_array_plans_bound_extreme_spans_and_aggregate_generated_entities() {
         Some((50_000, DVec3::X * 50_000.))
     );
     assert_eq!(
-        Plan::new(&p, p.base, DVec3::X, &action, 1, &mut remaining).unwrap_err(),
+        Plan::new(&p, p.base, DVec3::X * 2., &action, 1, &mut remaining).unwrap_err(),
         LIMIT_ERROR
     );
     assert_eq!(remaining, 0);
     let mut remaining = MAX_GENERATED_ENTITIES;
     assert_eq!(
-        Plan::new(&p, p.base, DVec3::X * 50_001., &action, 2, &mut remaining).unwrap_err(),
+        Plan::new(&p, p.base, DVec3::X * 50_002., &action, 2, &mut remaining).unwrap_err(),
         LIMIT_ERROR
     );
     assert_eq!(remaining, MAX_GENERATED_ENTITIES);
@@ -109,7 +109,7 @@ fn block_array_plans_preserve_signed_row_order_and_omit_self_grip_copies() {
     let plan = Plan::new(
         &p,
         base,
-        base + DVec3::new(-2., -1., 0.),
+        base + DVec3::new(-3., -2., 0.),
         &action,
         2,
         &mut remaining,
@@ -130,7 +130,7 @@ fn block_array_plans_preserve_signed_row_order_and_omit_self_grip_copies() {
     assert_eq!(empty.displacements().count(), 0);
     assert_eq!(remaining, MAX_GENERATED_ENTITIES - 10);
     let (_, _, p, action) = setup(distance::Kind::Polar, 1, 1);
-    let polar = Plan::new(&p, base, base - DVec3::Y * 2., &action, 1, &mut remaining).unwrap();
+    let polar = Plan::new(&p, base, base - DVec3::Y * 3., &action, 1, &mut remaining).unwrap();
     assert_eq!(
         polar.displacements().collect::<Vec<_>>(),
         vec![(1, -DVec3::Y), (2, -DVec3::Y * 2.)]
@@ -157,7 +157,7 @@ fn block_array_over_budget_evaluation_is_atomic_across_actions_and_reference_con
                 .unwrap();
             let baseline = doc.clone();
             // Each of two actions fits separately (60000 copies), but not together.
-            let span = if actions == 1 { 50_001. } else { 30_000. };
+            let span = if actions == 1 { 50_002. } else { 30_000. };
             let end = DVec3::new(span, 0., 0.);
             let error = evaluate(&mut doc, &baseline, definition, p.handle, end).unwrap_err();
             assert_eq!(error, LIMIT_ERROR, "{kind:?}, {actions}");
@@ -201,7 +201,7 @@ fn block_array_clone_tags_do_not_overflow_for_large_valid_arrays() {
         &baseline,
         definition,
         p.handle,
-        DVec3::X * 21_475.,
+        DVec3::X * 21_476.,
     )
     .unwrap();
     let members = authoring::members(&doc, definition);

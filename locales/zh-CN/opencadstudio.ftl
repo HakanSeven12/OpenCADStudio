@@ -8060,6 +8060,7 @@ ole-props =
     .render-failed = 无法嵌入：LibreOffice 无法打开它。
     .create-new = 新对象需要其自己的应用程序；请选择“从文件创建”。
     .preview-unavailable = Page preview unavailable
+    .open-package = 打开嵌入的文件 { $name }？它会在对应类型的程序中打开，并可能在此计算机上运行代码；仅在信任此图形时打开。 [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

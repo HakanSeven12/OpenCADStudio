@@ -1931,3 +1931,98 @@ pub enum DataLinkMsg {
     Insert,
     Close,
 }
+
+impl DataExtractionState {
+    /// A field of the wizard. `default_output` is the file an output to a
+    /// file starts with when none is named yet. Answers whether the Refine
+    /// page's preview has to be made again.
+    pub fn set_field(&mut self, field: DataExtractionField, default_output: Option<String>) -> bool {
+        match field {
+            DataExtractionField::Begin(value) => self.begin = value,
+            DataExtractionField::SettingsPath(value) => self.settings_path = value,
+            DataExtractionField::Source(value) => self.source = value,
+            DataExtractionField::IncludeCurrent(value) => {
+                self.include_current = value
+            }
+            DataExtractionField::IncludeSubfolders(value) => {
+                self.include_subfolders = value
+            }
+            DataExtractionField::Object(index, value) => {
+                if let Some(item) = self.objects.get_mut(index) {
+                    item.checked = value;
+                }
+            }
+            DataExtractionField::Property(index, value) => {
+                if let Some(item) = self.properties.get_mut(index) {
+                    item.checked = value;
+                }
+            }
+            DataExtractionField::Category(category, value) => {
+                if value {
+                    self.hidden_categories.remove(&category);
+                    self.categories.insert(category);
+                } else {
+                    self
+                        .hidden_categories
+                        .insert(category.clone());
+                    self.categories.remove(&category);
+                }
+            }
+            DataExtractionField::CombineIdentical(value) => {
+                self.combine_identical = value
+            }
+            DataExtractionField::ShowCount(value) => self.show_count = value,
+            DataExtractionField::ShowName(value) => self.show_name = value,
+            DataExtractionField::OutputTable(value) => self.output_table = value,
+            DataExtractionField::OutputFile(value) => {
+                self.output_file = value;
+                if let Some(path) = default_output.filter(|_| self.output_path.trim().is_empty()) {
+                    self.output_path = path;
+                }
+            }
+            DataExtractionField::OutputPath(value) => self.output_path = value,
+            DataExtractionField::TableStyle(value) => self.table_style = value,
+            DataExtractionField::TableTitle(value) => self.table_title = value,
+            DataExtractionField::DisplayAllTypes(value) => {
+                self.display_all_types = value
+            }
+            DataExtractionField::BlocksOnly(value) => self.blocks_only = value,
+            DataExtractionField::AttributedBlocksOnly(value) => {
+                self.attributed_blocks_only = value
+            }
+            DataExtractionField::InUseOnly(value) => self.in_use_only = value,
+            DataExtractionField::TitleCellStyle(value) => {
+                self.title_cell_style = value
+            }
+            DataExtractionField::HeaderCellStyle(value) => {
+                self.header_cell_style = value
+            }
+            DataExtractionField::DataCellStyle(value) => {
+                self.data_cell_style = value
+            }
+            DataExtractionField::PropertyHeaders(value) => {
+                self.property_headers = value
+            }
+        }
+        self.error.clear();
+        self.page == ExtractionPage::Refine
+    }
+
+    /// Back: the page before this one.
+    pub fn back(&mut self) {
+        self.page = match self.page {
+            ExtractionPage::Begin => ExtractionPage::Begin,
+            ExtractionPage::Source => ExtractionPage::Begin,
+            ExtractionPage::Objects => ExtractionPage::Source,
+            ExtractionPage::Properties => ExtractionPage::Objects,
+            ExtractionPage::Refine => ExtractionPage::Properties,
+            ExtractionPage::Output => ExtractionPage::Refine,
+            ExtractionPage::TableStyle => ExtractionPage::Output,
+            ExtractionPage::Finish if self.output_table => {
+                ExtractionPage::TableStyle
+            }
+            ExtractionPage::Finish => ExtractionPage::Output,
+        };
+        self.error.clear();
+    }
+}

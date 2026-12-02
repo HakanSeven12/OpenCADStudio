@@ -905,3 +905,166 @@ pub enum DraftingMsg {
     /// "… Settings..." entry.
     OpenDraftingSettings(DraftingSettingsTab),
 }
+
+impl DraftingSettingsState {
+    /// Apply a message that edits the open dialog's form to `state`, the
+    /// dialog's working copy when it is open. Returns the message back when
+    /// it is not a form edit (apply, OK, close, the rotation reset, opening).
+    pub fn edit(state: Option<&mut Self>, msg: DraftingMsg) -> Option<DraftingMsg> {
+        if !Self::is_form_edit(&msg) {
+            return Some(msg);
+        }
+        if let Some(state) = state {
+            state.apply_edit(msg);
+        }
+        None
+    }
+
+    fn is_form_edit(msg: &DraftingMsg) -> bool {
+        matches!(
+            msg,
+            DraftingMsg::SettingsTabChanged(..)
+            | DraftingMsg::SettingsToggleGrid
+            | DraftingMsg::SettingsToggleSnap
+            | DraftingMsg::SettingsSnapXChanged(..)
+            | DraftingMsg::SettingsSnapYChanged(..)
+            | DraftingMsg::SettingsGridXChanged(..)
+            | DraftingMsg::SettingsGridYChanged(..)
+            | DraftingMsg::SettingsGridMajorChanged(..)
+            | DraftingMsg::SettingsToggleAdaptiveGrid
+            | DraftingMsg::SettingsToggleBeyondLimits
+            | DraftingMsg::SettingsToggleGridAxes
+            | DraftingMsg::SettingsToggleEqualSnap
+            | DraftingMsg::SettingsToggleIsometric
+            | DraftingMsg::SettingsSetIsoPlane(..)
+            | DraftingMsg::SettingsResetRotation
+            | DraftingMsg::SettingsTogglePolar
+            | DraftingMsg::SettingsToggleOrtho
+            | DraftingMsg::SettingsOsnapApertureChanged(..)
+            | DraftingMsg::SettingsToggleOsnap
+            | DraftingMsg::SettingsToggleOtrack
+            | DraftingMsg::SettingsToggleSnapMode(..)
+            | DraftingMsg::SettingsToggleSnapMode3d(..)
+            | DraftingMsg::SettingsSnapSelectAll
+            | DraftingMsg::SettingsSnapClearAll
+            | DraftingMsg::SettingsToggle3dOsnap
+            | DraftingMsg::SettingsDynPrefs(..)
+            | DraftingMsg::SettingsToggleDynInput
+            | DraftingMsg::SettingsToggleQuickProps
+            | DraftingMsg::SettingsQuickPropsFloat(..)
+            | DraftingMsg::SettingsToggleSelCycling
+        )
+    }
+
+    fn apply_edit(&mut self, msg: DraftingMsg) {
+        match msg {
+            DraftingMsg::SettingsTabChanged(tab) => {
+            self.active_tab = tab;
+            }
+            DraftingMsg::SettingsToggleGrid => {
+            self.grid_on = !self.grid_on;
+            }
+            DraftingMsg::SettingsToggleSnap => {
+            self.snap_on = !self.snap_on;
+            }
+            DraftingMsg::SettingsSnapXChanged(value) => {
+            self.snap_x_input = value.clone();
+            if self.snap_equal {
+                self.snap_y_input = value;
+            }
+            }
+            DraftingMsg::SettingsSnapYChanged(value) => {
+            self.snap_y_input = value.clone();
+            if self.snap_equal {
+                self.snap_x_input = value;
+            }
+            }
+            DraftingMsg::SettingsGridXChanged(value) => {
+            self.grid_x_input = value;
+            }
+            DraftingMsg::SettingsGridYChanged(value) => {
+            self.grid_y_input = value;
+            }
+            DraftingMsg::SettingsGridMajorChanged(value) => {
+            self.grid_major_input = value;
+            }
+            DraftingMsg::SettingsToggleAdaptiveGrid => {
+            self.grid_adaptive = !self.grid_adaptive;
+            }
+            DraftingMsg::SettingsToggleBeyondLimits => {
+            self.grid_beyond_limits = !self.grid_beyond_limits;
+            }
+            DraftingMsg::SettingsToggleGridAxes => {
+            self.grid_axes = !self.grid_axes;
+            }
+            DraftingMsg::SettingsToggleEqualSnap => {
+            self.snap_equal = !self.snap_equal;
+            if self.snap_equal {
+                self.snap_y_input = self.snap_x_input.clone();
+            }
+            }
+            DraftingMsg::SettingsToggleIsometric => {
+            self.isometric = !self.isometric;
+            }
+            DraftingMsg::SettingsSetIsoPlane(plane) => {
+            self.isometric = true;
+            self.iso_plane = plane;
+            }
+            DraftingMsg::SettingsResetRotation => {
+            self.snap_angle_deg = 0.0;
+            }
+            DraftingMsg::SettingsTogglePolar => {
+            self.polar_on = !self.polar_on;
+            }
+            DraftingMsg::SettingsToggleOrtho => {
+            self.ortho_on = !self.ortho_on;
+            }
+            DraftingMsg::SettingsOsnapApertureChanged(value) => {
+            self.osnap_aperture_input = value;
+            }
+            DraftingMsg::SettingsToggleOsnap => {
+            self.osnap_on = !self.osnap_on;
+            }
+            DraftingMsg::SettingsToggleOtrack => {
+            self.otrack_on = !self.otrack_on;
+            }
+            DraftingMsg::SettingsToggleSnapMode(snap_type) => {
+            if !self.snap_modes.remove(&snap_type) {
+                self.snap_modes.insert(snap_type);
+            }
+            }
+            DraftingMsg::SettingsToggleSnapMode3d(snap_type) => {
+            if !self.snap3d_modes.remove(&snap_type) {
+                self.snap3d_modes.insert(snap_type);
+            }
+            }
+            DraftingMsg::SettingsSnapSelectAll => {
+            for &(snap_type, _, _) in crate::snap::ALL_SNAP_MODES {
+                self.snap_modes.insert(snap_type);
+            }
+            }
+            DraftingMsg::SettingsSnapClearAll => {
+            self.snap_modes.clear();
+            }
+            DraftingMsg::SettingsToggle3dOsnap => {
+            self.osnap3d_on = !self.osnap3d_on;
+            }
+            DraftingMsg::SettingsDynPrefs(prefs) => {
+            self.dyn_prefs = prefs;
+            }
+            DraftingMsg::SettingsToggleDynInput => {
+            self.dyn_input_on = !self.dyn_input_on;
+            }
+            DraftingMsg::SettingsToggleQuickProps => {
+            self.quick_props_on = !self.quick_props_on;
+            }
+            DraftingMsg::SettingsQuickPropsFloat(float) => {
+            self.quick_props_float = float;
+            }
+            DraftingMsg::SettingsToggleSelCycling => {
+            self.selection_cycling_on = !self.selection_cycling_on;
+            }
+            _ => {}
+        }
+    }
+}

@@ -2898,6 +2898,7 @@ dependencies = [
  "fluent",
  "fluent-syntax",
  "fontdb",
+ "getrandom 0.4.3",
  "i18n-embed",
  "iced",
  "iced_aw",

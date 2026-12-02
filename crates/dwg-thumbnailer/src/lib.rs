@@ -40,7 +40,7 @@ impl PreviewData {
         let mut ver = [0u8; 6];
         reader.read_exact(&mut ver).ok()?;
         if &ver[..2] != b"AC" {
-            return None; // not a DWG (DXF/other)
+            return Self::read_dxf(reader);
         }
         // Preview seeker: absolute file offset at header byte 0x0D.
         reader.seek(SeekFrom::Start(0x0D)).ok()?;
@@ -74,6 +74,50 @@ impl PreviewData {
         })
     }
 
+    /// An ASCII DXF's `THUMBNAILIMAGE` section: group 90 is the byte count,
+    /// the 310 groups carry the image (a DIB, or a PNG) as hex.
+    fn read_dxf<R: std::io::Read + std::io::Seek>(reader: &mut R) -> Option<Self> {
+        use std::io::BufRead;
+        reader.seek(SeekFrom::Start(0)).ok()?;
+        let mut lines = std::io::BufReader::new(reader);
+        let mut code = String::new();
+        let mut value = String::new();
+        let mut next = |code: &mut String, value: &mut String| -> Option<()> {
+            code.clear();
+            value.clear();
+            (lines.read_line(code).ok()? > 0 && lines.read_line(value).ok()? > 0).then_some(())
+        };
+        // A binary DXF has no line structure: its first line is not a group code.
+        let mut in_section = false;
+        let mut found = false;
+        while !found {
+            next(&mut code, &mut value)?;
+            let c = code.trim().parse::<i32>().ok()?;
+            found = in_section && c == 2 && value.trim() == "THUMBNAILIMAGE";
+            in_section = c == 0 && value.trim() == "SECTION";
+        }
+        let mut hex = Vec::new();
+        loop {
+            next(&mut code, &mut value)?;
+            match code.trim() {
+                "310" => {
+                    hex.extend_from_slice(value.trim().as_bytes());
+                    if hex.len() > 2 * MAX_PREVIEW_CONTAINER_BYTES {
+                        return None;
+                    }
+                }
+                "0" => break,
+                _ => {}
+            }
+        }
+        let bytes = hex
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        let format = if bytes.starts_with(b"\x89PNG") { Fmt::Png } else { Fmt::Bmp };
+        (!bytes.is_empty()).then_some(Self { format, bytes })
+    }
+
     /// Decode the extracted preview payload under strict dimension/allocation limits
     /// and scale it so the longest edge is at most `max_dim.clamp(1, MAX_THUMBNAIL_DIM)`.
     pub fn decode_scaled(&self, max_dim: u32) -> Option<RgbaImage> {
@@ -84,8 +128,8 @@ impl PreviewData {
 
 /// Read the DWG at `path`, extract its embedded preview, and scale it so the
 /// longest edge is at most `max_dim` pixels (aspect preserved, clamped to
-/// `1..=MAX_THUMBNAIL_DIM`). Returns `None` for a DXF/other file, a missing or
-/// empty preview, or a preview in a format this crate can't decode (WMF).
+/// `1..=MAX_THUMBNAIL_DIM`). An ASCII DXF's `THUMBNAILIMAGE` is read too.
+/// Returns `None` for a binary DXF/other file, a missing or empty preview, or a preview in a format this crate can't decode (WMF).
 pub fn extract(path: &Path, max_dim: u32) -> Option<RgbaImage> {
     let mut f = std::fs::File::open(path).ok()?;
     PreviewData::read_from(&mut f)?.decode_scaled(max_dim)
@@ -106,9 +150,8 @@ const BAND_RGBA: [u8; 4] = [0xB0, 0x30, 0x20, 0xFF];
 
 /// Append a full-width "DWG" band below a thumbnail (rectangular, spanning the
 /// whole width) so DWG files read at a glance in the file manager. Grows the
-/// image height by the band. Only DWG files ever produce a thumbnail (DXF has no
-/// embedded preview and falls back to its file-type icon), so the label is
-/// always "DWG".
+/// image height by the band. The file-manager thumbnailer is registered for DWG
+/// only, so the label is always "DWG".
 pub fn badge_dwg(img: &mut RgbaImage) {
     badge_dwg_clear_of(img, 0.0);
 }

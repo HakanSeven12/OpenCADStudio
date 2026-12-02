@@ -8072,6 +8072,7 @@ ole-props =
     .render-failed = एम्बेड नहीं किया जा सकता: LibreOffice इसे खोल नहीं सका।
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = एम्बेड की गई फ़ाइल { $name } खोलें? यह अपने प्रकार के प्रोग्राम में खुलती है और इस कंप्यूटर पर कोड चला सकती है; इसे तभी खोलें जब आपको इस ड्रॉइंग पर भरोसा हो। [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

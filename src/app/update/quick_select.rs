@@ -5,6 +5,25 @@ use crate::app::update::qselect::QSelectMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_quick_select(&mut self, msg: QSelectMsg) -> Task<Message> {
+        use crate::ui::window::quick_select::{edit, QSelectRefresh};
+        let msg = match self.dialogs.qselect.as_mut() {
+            Some(state) => match edit(state, msg) {
+                Ok(refresh) => {
+                    match refresh {
+                        QSelectRefresh::Nothing => {}
+                        QSelectRefresh::Matches => self.qselect_refresh_live(),
+                        QSelectRefresh::ValuesAndMatches => {
+                            self.qselect_refresh_values();
+                            self.qselect_refresh_live();
+                        }
+                        QSelectRefresh::TypedValue => self.dialogs.qselect_input_pending = true,
+                    }
+                    return Task::none();
+                }
+                Err(msg) => msg,
+            },
+            None => msg,
+        };
         match msg {
             QSelectMsg::Open => self.on_qselect_open(),
             QSelectMsg::Advanced => self.qselect_advanced(),
@@ -86,116 +105,12 @@ impl OpenCADStudio {
                 self.qselect_refresh_live();
                 Task::none()
             }
-            QSelectMsg::SetProperty(p) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.property = p;
-                    state.value.clear();
-                    state.error = None;
-                    state.normalize_operator();
-                }
-                self.qselect_refresh_values();
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::SetOperator(op) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.operator = op;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::InputValue(value) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.value = value;
-                    state.error = None;
-                    self.dialogs.qselect_input_pending = true;
-                }
-                Task::none()
-            }
-            QSelectMsg::SetValue(v) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.value = v;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::SetMode(mode) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.mode = mode;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::SetResult(result) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.result = result;
-                }
-                Task::none()
-            }
-            QSelectMsg::SetTarget(target) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.target = target;
-                }
-                Task::none()
-            }
-            QSelectMsg::SetSetName(name) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.set_name = name;
-                }
-                Task::none()
-            }
-            QSelectMsg::SetShow(show) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.show = show;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::SampleToggle(index) => {
-                if let Some(row) = self
-                    .dialogs.qselect
-                    .as_mut()
-                    .and_then(|state| state.sample.as_mut())
-                    .and_then(|sample| sample.rows.get_mut(index))
-                {
-                    row.1 = !row.1;
-                }
-                Task::none()
-            }
             QSelectMsg::SampleAdd => {
                 self.on_qselect_sample_add();
                 Task::none()
             }
-            QSelectMsg::SampleCancel => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.sample = None;
-                }
-                Task::none()
-            }
             QSelectMsg::PickObject => self.on_qselect_pick_object(),
             QSelectMsg::Window => self.scope_window_pick(true),
-            QSelectMsg::AddCondition => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    let condition = state.draft_condition();
-                    if let Some(error) = condition.validation_error() {
-                        state.error = Some(error);
-                        return Task::none();
-                    }
-                    if let Some(index) = state.editing_condition.take() {
-                        if let Some(existing) = state.conditions.get_mut(index) {
-                            *existing = condition;
-                        }
-                    } else {
-                        state.conditions.push(condition);
-                    }
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
             QSelectMsg::EditCondition(index) => {
                 let condition = self
                     .dialogs.qselect
@@ -216,37 +131,6 @@ impl OpenCADStudio {
                         state.error = None;
                     }
                     self.qselect_refresh_values();
-                }
-                Task::none()
-            }
-            QSelectMsg::RemoveCondition(index) => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    if index < state.conditions.len() {
-                        state.conditions.remove(index);
-                        state.editing_condition = match state.editing_condition {
-                            Some(editing) if editing == index => None,
-                            Some(editing) if editing > index => Some(editing - 1),
-                            other => other,
-                        };
-                    }
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::ClearConditions => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.conditions.clear();
-                    state.editing_condition = None;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            QSelectMsg::CancelEdit => {
-                if let Some(state) = self.dialogs.qselect.as_mut() {
-                    state.editing_condition = None;
-                    state.error = None;
                 }
                 Task::none()
             }
@@ -311,6 +195,8 @@ impl OpenCADStudio {
                 // on the resulting pick-first selection, not on that input.
                 self.unfocus_widgets()
             }
+            // `quick_select::edit` applied the rest, or no dialog is open.
+            _ => Task::none(),
         }
     }
 }

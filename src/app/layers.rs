@@ -27,14 +27,14 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if let Some(name) = selected {
             if let Some(state) = self.tabs[i].scene.session.document.layer_state(&name) {
-                self.layer_manager.layer_state_name_buf = state.name.clone();
-                self.layer_manager.layer_state_description_buf = state.description;
-                self.layer_manager.layer_state_selected = Some(state.name);
+                self.layer_manager.layer_state.name_buf = state.name.clone();
+                self.layer_manager.layer_state.description_buf = state.description;
+                self.layer_manager.layer_state.selected = Some(state.name);
                 return;
             }
         }
-        self.layer_manager.layer_state_selected = None;
-        self.layer_manager.layer_state_description_buf.clear();
+        self.layer_manager.layer_state.selected = None;
+        self.layer_manager.layer_state.description_buf.clear();
         let names: Vec<String> = self.tabs[i]
             .scene
             .session.document
@@ -50,7 +50,7 @@ impl OpenCADStudio {
                     .any(|name| name.eq_ignore_ascii_case(&candidate))
             })
             .unwrap_or(1);
-        self.layer_manager.layer_state_name_buf = format!("Layer State {n}");
+        self.layer_manager.layer_state.name_buf = format!("Layer State {n}");
     }
 
     /// Reload the `LayerPanel` cache from the document and push the

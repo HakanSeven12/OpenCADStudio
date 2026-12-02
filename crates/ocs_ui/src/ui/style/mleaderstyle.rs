@@ -2542,3 +2542,99 @@ pub enum MLeaderMsg {
         value: String,
     },
 }
+
+impl Dialog {
+    /// Applies a message that only edits the window's own state. Hands back
+    /// the messages that need the drawing, for the application to handle.
+    pub fn edit(&mut self, message: MlsMsg) -> Option<MlsMsg> {
+        match message {
+            MlsMsg::ListFilter(in_use) => self.in_use_only = in_use,
+            MlsMsg::CreateCancel => self.create = None,
+            MlsMsg::LoadCancel => self.load = None,
+            MlsMsg::PickCancel => self.pick = None,
+            MlsMsg::CreateName(name) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.name = name;
+                    draft.name_edited = true;
+                }
+            }
+            MlsMsg::CreateAnnotative(on) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.annotative = on;
+                }
+            }
+            MlsMsg::Constraint(key, on) => {
+                if let Some(m) = self.modify.as_mut() {
+                    match key {
+                        "max_points" => m.max_points_on = on,
+                        "first_angle" => m.first_angle_on = on,
+                        _ => m.second_angle_on = on,
+                    }
+                }
+            }
+            MlsMsg::LoadToggle(name) => {
+                if let Some(load) = self.load.as_mut() {
+                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
+                        load.picked.remove(at);
+                    } else {
+                        load.picked.push(name);
+                    }
+                }
+            }
+            MlsMsg::PickChoice(value) => match self.pick.as_mut() {
+                Some(Pick::Linetype(name) | Pick::UserArrow(name) | Pick::UserBlock(name)) => {
+                    *name = value;
+                }
+                None => {}
+            },
+            other => return Some(other),
+        }
+        None
+    }
+}
+
+/// The Multileader Style dialog's text fields.
+#[derive(Debug, Default)]
+pub struct MleaderStyleDialog {
+    /// Colour field whose expanded palette is open (line/text/block).
+    pub mls_color_open: Option<&'static str>,
+    pub mls_landing_distance: String,
+    pub mls_landing_gap: String,
+    pub mls_arrowhead_size: String,
+    pub mls_text_height: String,
+    pub mls_scale_factor: String,
+    pub mls_break_gap: String,
+    pub mls_max_points: String,
+    pub mls_default_text: String,
+    pub mls_line_color: String,
+    pub mls_text_color: String,
+    pub mls_block_color: String,
+    pub mls_block_scale: String,
+}
+
+impl MleaderStyleDialog {
+    /// A typed field of the Modify face; it closes an open palette.
+    pub fn set_field(&mut self, field: &str, value: String) {
+        self.mls_color_open = None;
+        match field {
+            "landing_distance" => self.mls_landing_distance = value,
+            "landing_gap" => self.mls_landing_gap = value,
+            "arrowhead_size" => self.mls_arrowhead_size = value,
+            "text_height" => self.mls_text_height = value,
+            "scale_factor" => self.mls_scale_factor = value,
+            "break_gap" => self.mls_break_gap = value,
+            "max_points" => self.mls_max_points = value,
+            "default_text" => self.mls_default_text = value,
+            "line_color" => self.mls_line_color = value,
+            "text_color" => self.mls_text_color = value,
+            "block_color" => self.mls_block_color = value,
+            "block_scale" => self.mls_block_scale = value,
+            _ => {}
+        }
+    }
+
+    /// Opens a color field's palette, or shuts it when it is open.
+    pub fn toggle_color(&mut self, field: &'static str) {
+        self.mls_color_open = (self.mls_color_open != Some(field)).then_some(field);
+    }
+}

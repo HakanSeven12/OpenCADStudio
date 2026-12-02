@@ -107,7 +107,7 @@ fn fixture(kind: Kind) -> Fixture {
         Kind::Rotate => Value::Point(DVec3::new(0., 10., 0.)),
         Kind::Scale => Value::Point(DVec3::new(20., 0., 0.)),
         Kind::Flip => Value::Flip(true),
-        Kind::Array => Value::Point(DVec3::new(15., 0., 0.)),
+        Kind::Array => Value::Point(DVec3::new(20., 0., 0.)),
     };
     Fixture {
         doc,
@@ -224,7 +224,7 @@ fn block_action_self_grip_dependencies_preserve_frames_and_native_records() {
             }
             assert_eq!(
                 lines(&reset, f.first).len(),
-                if kind == Kind::Array { 3 } else { 1 }
+                if kind == Kind::Array { 2 } else { 1 }
             );
             check(
                 &instance::evaluate_value(&reset, f.first, f.parameter.handle, f.input)

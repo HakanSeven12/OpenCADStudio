@@ -102,7 +102,7 @@ impl OpenCADStudio {
         }
         // An embedded document opens in its own program.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(task) = self.edit_ole_package(i, handle) {
+        if let Some(task) = self.ask_open_ole_package(i, handle) {
             return Some(task);
         }
         // Table double-click: shared TABLEDIT editor setup. A

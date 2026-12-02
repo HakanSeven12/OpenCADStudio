@@ -317,3 +317,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+impl FilesPalette {
+    /// Applies a message that only changes the palette's own lists. Hands
+    /// back the messages that open, insert or pick, for the application.
+    pub fn edit(&mut self, msg: FilesMsg) -> Option<FilesMsg> {
+        match msg {
+            FilesMsg::Refresh => {
+                if let Some(dir) = self.folder.clone() {
+                    self.open_folder(dir);
+                }
+            }
+            FilesMsg::Filter(filter) => self.filter = filter,
+            FilesMsg::Thumbnails(read) => self.thumbs.extend(read),
+            other => return Some(other),
+        }
+        None
+    }
+}

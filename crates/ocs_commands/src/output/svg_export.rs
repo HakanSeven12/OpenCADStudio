@@ -42,7 +42,7 @@ fn non_scaling_stroke_attr(options: PlotOptions) -> &'static str {
 const PT_TO_MM: f64 = 25.4 / 72.0;
 /// Helvetica cap-height fraction of em, same value the PDF backend uses to
 /// size its fallback font from a run's cap height.
-const HELVETICA_CAP_RATIO: f64 = 0.72;
+pub(crate) const HELVETICA_CAP_RATIO: f64 = 0.72;
 
 // ── Public entry points ────────────────────────────────────────────────────
 
@@ -1222,7 +1222,7 @@ fn emit_searchable_text(
     }
 }
 
-fn svg_font_family(name: &str) -> String {
+pub(crate) fn svg_font_family(name: &str) -> String {
     let trimmed = name.trim();
     // Resolved SHX identities can carry a legacy code page and a big-font
     // path; neither belongs in an SVG font-family attribute.
@@ -1495,7 +1495,7 @@ fn fmt(v: f64) -> String {
 /// Escape markup and replace code points that XML 1.0 forbids outright.
 /// Character references do not help for those code points: even `&#x2;` is
 /// invalid XML, so the replacement character is the only representable marker.
-fn xml_escape(s: &str) -> String {
+pub(crate) fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

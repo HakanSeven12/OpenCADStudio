@@ -868,7 +868,7 @@ mod tests {
             app.active_modal,
             Some(crate::app::ModalKind::LayerStateEditor)
         ));
-        let draft = app.layer_manager.layer_state_edit_draft.as_ref().expect("a draft");
+        let draft = app.layer_manager.layer_state.edit_draft.as_ref().expect("a draft");
         let off = |name: &str| {
             draft
                 .layers

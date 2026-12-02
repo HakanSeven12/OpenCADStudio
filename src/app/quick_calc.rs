@@ -210,81 +210,33 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_quick_calc(&mut self, msg: QuickCalcMsg) -> Task<Message> {
-        // Only these evaluate the input; building the context (every
-        // variable, the drawing's system variables) for a keystroke is waste.
-        let ctx = matches!(
-            msg,
-            QuickCalcMsg::Submit
-                | QuickCalcMsg::Key(crate::ui::window::quick_calc::Key::Eval)
-                | QuickCalcMsg::PasteToCommandLine
-                | QuickCalcMsg::Copy
-                | QuickCalcMsg::Memory(_)
-        )
-        .then(|| self.quick_calc_context());
-        let ctx = || ctx.as_ref().expect("built for this message");
-        let qc = &mut self.palettes.quick_calc;
-        // Doing anything else in the pallet closes an open flyout.
-        if !matches!(
-            msg,
-            QuickCalcMsg::Flyout(_)
-                | QuickCalcMsg::CloseFlyout
-                | QuickCalcMsg::Key(_)
-                | QuickCalcMsg::Memory(_)
-                | QuickCalcMsg::MemoryInsert(_)
-                | QuickCalcMsg::FlashExpired
-                | QuickCalcMsg::HistoryStep(_)
-        ) {
-            qc.flyout = None;
-        }
-        match msg {
-            QuickCalcMsg::Input(text) => {
-                qc.input = text;
-                qc.hist_idx = None;
-                qc.typing = true;
+        use crate::ui::window::quick_calc::{QuickCalcEffect as Effect, QuickCalcPalette};
+        // Only the messages that evaluate the input build the context: every
+        // variable and the drawing's system variables, waste for a keystroke.
+        let ctx = QuickCalcPalette::needs_context(&msg).then(|| self.quick_calc_context());
+        match self.palettes.quick_calc.update(msg, ctx.as_ref()) {
+            Effect::None => Task::none(),
+            Effect::FocusInput => focus_input(),
+            Effect::CursorToEnd => {
+                iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(INPUT_ID))
+            }
+            Effect::Save => {
+                self.save_quick_calc_settings();
                 Task::none()
             }
-            QuickCalcMsg::Submit | QuickCalcMsg::Key(crate::ui::window::quick_calc::Key::Eval) => {
-                qc.typing = true;
-                if qc.submit(ctx()).is_some_and(|done| done.assign.is_some()) {
-                    self.save_quick_calc_settings();
-                }
+            Effect::SaveAndFocus => {
+                self.save_quick_calc_settings();
                 focus_input()
             }
-            QuickCalcMsg::PasteToCommandLine => {
-                let Some(value) = qc.current_value(ctx()) else {
-                    qc.set_flash(crate::t!("Nothing to paste yet").into_owned());
-                    return Task::none();
-                };
-                let text = full_text(&value);
-                qc.set_flash(
-                    crate::tf!("Sent {} to the command line", value.display()).into_owned(),
-                );
-                qc.typing = false;
+            Effect::PasteToCommandLine(text) => {
                 self.command_line.input.push_str(&text);
                 iced::widget::operation::focus(iced::widget::Id::new(
                     crate::ui::command_line::CMD_INPUT_ID,
                 ))
             }
-            QuickCalcMsg::Copy => match qc.current_value(ctx()) {
-                Some(value) => {
-                    qc.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
-                    copy_to_clipboard(full_text(&value))
-                }
-                None => {
-                    qc.set_flash(crate::t!("Nothing to copy yet").into_owned());
-                    Task::none()
-                }
-            },
-            QuickCalcMsg::HistoryCopy(i) => match qc.history.get(i) {
-                Some(entry) => {
-                    let value = entry.value;
-                    qc.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
-                    copy_to_clipboard(full_text(&value))
-                }
-                None => Task::none(),
-            },
-            QuickCalcMsg::Pick(kind) => self.quick_calc_pick(kind),
-            QuickCalcMsg::CancelPick => {
+            Effect::Copy(text) => copy_to_clipboard(text),
+            Effect::Pick(kind) => self.quick_calc_pick(kind),
+            Effect::CancelPick => {
                 let i = self.active_tab;
                 if self.tabs[i]
                     .active_cmd
@@ -296,103 +248,7 @@ impl OpenCADStudio {
                 self.palettes.quick_calc.pick = None;
                 Task::none()
             }
-            QuickCalcMsg::Picked(value) => {
-                qc.pick = None;
-                qc.insert_value(&value);
-                qc.typing = true;
-                focus_input()
-            }
-            QuickCalcMsg::ToggleAngleMode => {
-                qc.toggle_angle_mode();
-                self.save_quick_calc_settings();
-                Task::none()
-            }
-            QuickCalcMsg::ClearHistory => {
-                qc.history.clear();
-                qc.hist_idx = None;
-                Task::none()
-            }
-            QuickCalcMsg::HistoryLoad(i) => {
-                if let Some(entry) = qc.history.get(i) {
-                    qc.input = entry.expr.clone();
-                    qc.hist_idx = Some(i);
-                    qc.typing = true;
-                }
-                focus_input()
-            }
-            QuickCalcMsg::HistoryStep(up) => {
-                qc.history_step(up);
-                iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(INPUT_ID))
-            }
-            QuickCalcMsg::Key(key) => {
-                if let Some(status) = qc.press(key) {
-                    qc.set_flash(status);
-                }
-                qc.typing = true;
-                focus_input()
-            }
-            QuickCalcMsg::Memory(op) => {
-                if let Some(status) = qc.memory_op(op, ctx()) {
-                    qc.set_flash(status);
-                }
-                qc.typing = true;
-                focus_input()
-            }
-            QuickCalcMsg::MemoryInsert(index) => {
-                qc.memory_insert(index);
-                qc.typing = true;
-                focus_input()
-            }
-            QuickCalcMsg::SetKeypadMode(mode) => {
-                qc.set_keypad_mode(mode);
-                self.save_quick_calc_settings();
-                Task::none()
-            }
-            QuickCalcMsg::Flyout(flyout) => {
-                qc.toggle_flyout(flyout);
-                Task::none()
-            }
-            QuickCalcMsg::CloseFlyout => {
-                qc.flyout = None;
-                Task::none()
-            }
-            QuickCalcMsg::Toggle(section) => {
-                qc.toggle(section);
-                self.save_quick_calc_settings();
-                Task::none()
-            }
-            QuickCalcMsg::UnitCat(cat) => {
-                qc.set_unit_cat(cat);
-                Task::none()
-            }
-            QuickCalcMsg::UnitFrom(unit) => {
-                qc.unit_from = unit;
-                Task::none()
-            }
-            QuickCalcMsg::UnitTo(unit) => {
-                qc.unit_to = unit;
-                Task::none()
-            }
-            QuickCalcMsg::UnitValue(value) => {
-                qc.unit_value = value;
-                Task::none()
-            }
-            QuickCalcMsg::UnitSwap => {
-                (qc.unit_from, qc.unit_to) = (qc.unit_to, qc.unit_from);
-                Task::none()
-            }
-            QuickCalcMsg::UnitInsert => {
-                if let Some(literal) = qc.converted_literal() {
-                    qc.append(&literal);
-                    qc.typing = true;
-                }
-                focus_input()
-            }
-            QuickCalcMsg::Var(msg) => self.on_quick_calc_variable(msg),
-            QuickCalcMsg::FlashExpired => {
-                qc.expire_flash();
-                Task::none()
-            }
+            Effect::Var(msg) => self.on_quick_calc_variable(msg),
         }
     }
 

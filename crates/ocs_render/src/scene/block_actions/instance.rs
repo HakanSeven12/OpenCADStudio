@@ -148,8 +148,14 @@ pub fn frame(
         }
     } else {
         let b = *points.get(1).ok_or(missing)?;
-        if p.xy {
-            // Native XY caches retain the Y and X corners, respectively.
+        // An XY cache holds the endpoints the way the definition does. Caches
+        // written by earlier builds hold the Y and X corners instead; those
+        // keep the base's X in the first point and its Y in the second.
+        let corners = p.xy
+            && a.distance(p.base) > 1e-8
+            && (a.x - p.base.x).abs() <= 1e-8
+            && (b.y - p.base.y).abs() <= 1e-8;
+        if corners {
             ParameterFrame {
                 base: DVec3::new(a.x, b.y, a.z),
                 end: DVec3::new(b.x, a.y, b.z),
@@ -402,9 +408,6 @@ pub fn save_frame(
     };
     if p.point {
         put(frame.end)?;
-    } else if p.xy {
-        put(DVec3::new(frame.base.x, frame.end.y, frame.base.z))?;
-        put(DVec3::new(frame.end.x, frame.base.y, frame.end.z))?;
     } else {
         put(frame.base)?;
         put(frame.end)?;
@@ -1975,7 +1978,7 @@ pub fn materialize(
             super::actions(evaluated, def)
                 .iter()
                 .any(|(_, action, kind, _)| {
-                    matches!(kind, Kind::Stretch | Kind::Flip)
+                    matches!(kind, Kind::Stretch | Kind::Flip | Kind::PolarStretch)
                         && action.dependencies.contains(handle)
                         && action.action_ids.contains(&id)
                 })

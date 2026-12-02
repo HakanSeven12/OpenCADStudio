@@ -491,3 +491,38 @@ pub enum MlMsg {
     StyleElementAdd,
     StyleElementDelete(usize),
 }
+
+/// The Multiline Style dialog's working copy.
+#[derive(Debug)]
+pub struct MlineStyleDialog {
+    pub mln_description: String,
+    pub mln_start_angle: String,
+    pub mln_end_angle: String,
+    pub mln_fill_color: String,
+    pub mln_elements: Vec<[String; 3]>,
+}
+
+impl MlineStyleDialog {
+    /// A typed field of the style.
+    pub fn set_field(&mut self, field: &str, value: String) {
+        match field {
+            "description" => self.mln_description = value,
+            "start_angle" => self.mln_start_angle = value,
+            "end_angle" => self.mln_end_angle = value,
+            "fill_color" => self.mln_fill_color = value,
+            _ => {}
+        }
+    }
+
+    /// A typed field of an element row: offset, color or linetype.
+    pub fn set_element(&mut self, index: usize, field: &str, value: String) {
+        if let Some(element) = self.mln_elements.get_mut(index) {
+            match field {
+                "offset" => element[0] = value,
+                "color" => element[1] = value,
+                "linetype" => element[2] = value,
+                _ => {}
+            }
+        }
+    }
+}

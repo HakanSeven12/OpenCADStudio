@@ -11,18 +11,18 @@ Open CAD Studio measures its own code health on every release and on every pull 
 
 Goals, baselines and the reason for each measure are in [`health-goals.json`](health-goals.json). Goals are milestones: each count's next milestone is half the previous one, so progress shows release by release. Changing a goal is a reviewed pull request, like changing the layer rules.
 
-The source measures (size, robustness, process-wide state) and coverage read the root package's code: `src/` and each crate of [`TARGET.md`](TARGET.md) that exists under `crates/`, such as `crates/ocs_base`. Code that moves into one of these crates is still counted, so a move does not change a value. The other workspace crates are not counted. The upward dependencies are counted in `src/` only: between crates, Cargo enforces the layers.
+The source measures (size, robustness, process-wide state) read the root package's code: `src/` and each crate of [`TARGET.md`](TARGET.md) that exists under `crates/`, such as `crates/ocs_base`. Code that moves into one of these crates is still counted, so a move does not change a value. The other workspace crates are not counted in the source measures. Coverage reads every workspace crate (see [Coverage](#coverage)). The upward dependencies are counted in `src/`, in the `src/` of each crate of `TARGET.md`, and between the workspace crates (see [`RULES.md`](RULES.md#crates)): Cargo itself only forbids cycles.
 
 ### Structure
 
 - **Upward dependencies**: code that uses a module in a higher layer, counted in files and in module pairs. The layers and how they are counted are in [`RULES.md`](RULES.md).
 - <a id="modules-that-use-each-other"></a>**Modules that use each other**: top-level modules A and B where A uses B and B uses A (any reference, not only upward ones). Such modules can only be changed and understood together.
-- <a id="size"></a>**Files over 3,000 lines** and **functions over 150 lines** (from `fn` to the closing brace, production code only). Large units are hard to review and collect merge conflicts. Generated files (an opening comment that says `Generated` or `@generated`, such as `src/locale_catalog.rs`) are left out of both size measures: their size comes from the generator. **Top-level `Message` variants** counts the variants of the app's message enum.
+- <a id="size"></a>**Files over 3,000 lines** and **functions over 150 lines** (from `fn` to the closing brace, production code only). Large units are hard to review and collect merge conflicts. Generated files (an opening comment that says `Generated` or `@generated`, such as `src/locale_catalog.rs`) are left out of both size measures: their size comes from the generator. **Top-level `Message` variants** counts the variants of the app's message enum (`pub enum Message`, now in `crates/ocs_ui`). A variant that holds a nested `...Msg` enum counts once.
 - <a id="process-wide-state"></a>**Process-wide mutable statics** and **`thread_local!` blocks**: state held for the whole process or for one thread, in production code. A static counts when its value can change after start: `static mut`, or a type with `Atomic…`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `Cell`, `RefCell`, `UnsafeCell` or `Condvar` in it. A constant table (`static NAMES: &[&str]`) does not count. Each `thread_local!` block counts once; the statics inside it are not counted again. Step 3 of [`TARGET.md`](TARGET.md) moves this state into the session or the app state. The wiki page lists it by module.
 
 ### Robustness
 
-- <a id="robustness"></a>**unwrap/expect/panic!** in production code (comments, strings and test code are skipped). A panic closes the app; returning an error lets the user recover. Counted separately for `src/io`, where file import and export run on input the app does not control.
+- <a id="robustness"></a>**unwrap/expect/panic!** in production code (comments, strings and test code are skipped). A panic closes the app; returning an error lets the user recover. Counted separately for the `io` module (`crates/ocs_io/src/io`), where file import and export run on input the app does not control.
 - **unsafe without a SAFETY note**: an `unsafe` block needs a `// SAFETY:` comment on its line or directly above it; an `unsafe fn` or `unsafe impl` needs `SAFETY:` or a `# Safety` doc section directly above it (attributes in between are fine). These follow clippy's `undocumented_unsafe_blocks` and `missing_safety_doc`.
 
 ### Hygiene
@@ -35,7 +35,7 @@ The source measures (size, robustness, process-wide state) and coverage read the
 
 ### Coverage
 
-- <a id="coverage"></a>**Line coverage of the core layers**: the share of production lines in layers 0 to 4 (see [`RULES.md`](RULES.md)) that the test suite runs, measured with `cargo llvm-cov` on each release. The long-term target is 100%; milestones are every 5 points.
+- <a id="coverage"></a>**Line coverage of the core layers**: the share of production lines in layers 0 to 4 (see [`RULES.md`](RULES.md)) that the test suite runs, measured with `cargo llvm-cov` on each release. A file in a crate of `TARGET.md` counts in the layer of its module when the crate lists that module, and in the crate's layer otherwise (all of `ocs_session` is layer 2). A file in any other workspace crate counts in that crate's layer from `OTHER_CRATES` in [`scripts/arch_check.py`](../../scripts/arch_check.py): the geometry, solid, constraint and expression kernels, the plugin API, the save code, STEP export and the thumbnail reader are layer 0; the user profile, the web worker and the Windows thumbnail handler are layer 6, so they count in the whole-workspace figure only. The architecture check fails a workspace crate that has no layer, so a new crate cannot drop out of the figure unseen. The long-term target is 100%; milestones are every 5 points.
 - **What counts:** production lines only. Test files and lines inside `#[cfg(test)]` / `#[cfg(all(test, ...))]` modules are left out (counting them would read about six points high), and so are generated files and the paths listed under `coverage.exclude` in [`health-goals.json`](health-goals.json), each with its reason (today: GPU rendering, which needs a graphics device). An exclusion is a folder (it ends with a slash) or one exact file, so a new file is never excluded by accident. The release measurement runs on Linux; code for other platforms is not compiled there and not counted.
 - **On the wiki page:** coverage per layer, and **Add tests here**: the core files with the most lines no test runs, weighted by how often each changed in the last 28 days, plus the files no test runs at all.
 - Coverage is measured on releases only, because it runs the whole test suite again. Pull requests see the test functions they add instead.
@@ -43,6 +43,10 @@ The source measures (size, robustness, process-wide state) and coverage read the
 ## Thanks
 
 On each release the wiki job replays every commit merged since the previous release with the source measures (structure, robustness and test functions) and thanks each contributor whose merged work improved one: removing a panic site, or adding tests, both count. The list has one line per contributor, in alphabetical order, with the totals and the pull requests they came from; it is never a ranking, and nobody is listed for making a number worse. If the replay does not finish in its time limit, the page says the list was not computed. Hygiene and coverage are compared release to release only, because rebuilding and testing every commit would take hours.
+
+## Changes to the measures
+
+- **December 2026: two measures follow their code into the crates.** The `Message` enum moved to `crates/ocs_ui` and the `io` module to `crates/ocs_io`, but the two measures still read the old paths in `src/`. So the releases up to v2026.48 show no value for top-level `Message` variants, and v2026.48 shows 0 for panics in file import and export. Both measures now find their code in the crates: on 2026-12-01 they read 184 and 10. The step in the trend comes from this fix, not from a change in the code.
 
 ## Running it yourself
 

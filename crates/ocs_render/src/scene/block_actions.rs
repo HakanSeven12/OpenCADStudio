@@ -2103,13 +2103,24 @@ fn evaluate_impl(
         let mut point = v(baseline_point.point);
         for &index in &order {
             let (action, binding, kind, _) = all[index];
-            if !matches!(kind, Kind::Stretch | Kind::Flip)
+            if !matches!(kind, Kind::Stretch | Kind::Flip | Kind::PolarStretch)
                 || !binding.dependencies.contains(&handle)
                 || !binding.action_ids.contains(&node)
             {
                 continue;
             }
-            match &prepared[&action].3 {
+            let (q, base, end, transform) = &prepared[&action];
+            if kind == Kind::PolarStretch {
+                let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) else {
+                    unreachable!()
+                };
+                let DynamicBlockData::PolarStretchAction(polar) = &object.data else {
+                    unreachable!()
+                };
+                point = stretch::polar_point(polar, node, point, q.base, q.end, *base, *end)?;
+                continue;
+            }
+            match transform {
                 crate::entities::transform::EntityTransform::Translate(delta) => point += *delta,
                 crate::entities::transform::EntityTransform::Mirror {
                     p1,

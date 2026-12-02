@@ -8062,6 +8062,7 @@ ole-props =
     .render-failed = nem ágyazható be: a LibreOffice nem tudta megnyitni.
     .create-new = új objektum létrehozásához a saját alkalmazása szükséges; válassza a Létrehozás fájlból lehetőséget.
     .preview-unavailable = Page preview unavailable
+    .open-package = Megnyitja a beágyazott { $name } fájlt? A típusához tartozó programban nyílik meg, és kódot futtathat ezen a számítógépen; csak akkor nyissa meg, ha megbízik ebben a rajzban. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

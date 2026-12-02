@@ -320,7 +320,7 @@ impl OpenCADStudio {
                         self.prefs.show_constraint_values,
                         &self.theme.ui_theme,
                         &self.theme.theme_color_inputs,
-                        self.language,
+                        self.prefs.language,
                         self.prefs.options_tab,
                         self.prefs.cursor_size,
                         crate::ui::window::options::SelectionPrefs {
@@ -379,9 +379,9 @@ impl OpenCADStudio {
                             quad_on_right_click: self.prefs.quad_on_right_click,
                             quad_suppress_hover_when_selection: self
                                 .prefs.quad_suppress_hover_when_selection,
-                            quad_width: self.quad_menu.quad_width,
+                            quad_width: self.prefs.quad_width,
                             quad_command_launch: self.prefs.quad_command_launch,
-                            quad_hover_delay_ms: self.quad_menu.quad_hover_delay_ms,
+                            quad_hover_delay_ms: self.prefs.quad_hover_delay_ms,
                         },
                         crate::ui::window::options::spacemouse::view(
                             self.prefs.spacemouse,
@@ -1064,17 +1064,17 @@ impl OpenCADStudio {
                 sized_flow(ex, 720, 420, |flow| {
                     crate::ui::window::layer_state_manager::view_window(
                         states.clone(),
-                        self.layer_manager.layer_state_selected.as_deref(),
-                        &self.layer_manager.layer_state_name_buf,
-                        &self.layer_manager.layer_state_description_buf,
-                        &self.layer_manager.layer_state_filter,
+                        self.layer_manager.layer_state.selected.as_deref(),
+                        &self.layer_manager.layer_state.name_buf,
+                        &self.layer_manager.layer_state.description_buf,
+                        &self.layer_manager.layer_state.filter,
                         flow,
                     )
                 })
             }
             super::super::ModalKind::LayerStateEditor => {
                 let tab = &self.tabs[self.active_tab];
-                if let Some(state) = self.layer_manager.layer_state_edit_draft.as_ref() {
+                if let Some(state) = self.layer_manager.layer_state.edit_draft.as_ref() {
                     let mut linetypes: Vec<String> = tab
                         .scene
                         .session.document
@@ -1102,8 +1102,8 @@ impl OpenCADStudio {
                         move |flow| {
                             crate::ui::window::layer_state_manager::view_editor(
                                 state,
-                                &self.layer_manager.layer_state_edit_filter,
-                                self.layer_manager.layer_state_edit_color_open,
+                                &self.layer_manager.layer_state.edit_filter,
+                                self.layer_manager.layer_state.edit_color_open,
                                 std::sync::Arc::clone(&linetypes),
                                 flow,
                             )

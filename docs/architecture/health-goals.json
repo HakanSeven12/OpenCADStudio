@@ -29,7 +29,7 @@
    "why": "Per-thread state is hidden from the code that calls it and differs between the UI thread and the workers; it belongs in the session or the app state (TARGET.md, step 3).", "learn": "docs/architecture/HEALTH.md#process-wide-state"},
   {"id": "panic_sites", "area": "Robustness", "label": "unwrap/expect/panic! in production code", "direction": "down", "baseline": 671, "target": null,
    "why": "A panic closes the app and can lose unsaved work; returning an error lets the user recover.", "learn": "https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html"},
-  {"id": "panic_sites_file_load", "area": "Robustness", "label": "unwrap/expect/panic! in file import and export (src/io)", "direction": "down", "baseline": 8, "target": 0,
+  {"id": "panic_sites_file_load", "area": "Robustness", "label": "unwrap/expect/panic! in file import and export (io module)", "direction": "down", "baseline": 8, "target": 0,
    "why": "A damaged or unusual drawing, or a failed export, should give an error message, never a crash.", "learn": "docs/architecture/HEALTH.md#robustness"},
   {"id": "unsafe_undocumented", "area": "Robustness", "label": "unsafe without a SAFETY note", "direction": "down", "baseline": 105, "target": 0,
    "why": "A SAFETY note records why the code is sound, so later changes keep it sound.", "learn": "https://rust-lang.github.io/rust-clippy/master/index.html#undocumented_unsafe_blocks"},

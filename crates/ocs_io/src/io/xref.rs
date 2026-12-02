@@ -955,9 +955,12 @@ fn read_outcome_from_bytes(
     } else {
         ext.clone()
     };
+    let file_len = bytes.len() as u64;
     let outcome = match effective.as_str() {
         "dwg" => {
-            let mut reader = DwgReader::from_stream(std::io::Cursor::new(bytes));
+            let options = ocs_save::dwg_read_options(false, file_len);
+            let mut reader =
+                DwgReader::from_stream_with_options(std::io::Cursor::new(bytes), options);
             if let Some(progress) = progress {
                 reader.set_progress_callback(progress);
             }
@@ -967,7 +970,7 @@ fn read_outcome_from_bytes(
             .and_then(|reader| reader.read_with_stats()),
         _ => return Err(format!("Unsupported file format: .{ext}")),
     };
-    let outcome = outcome.map_err(|error| error.to_string())?;
+    let outcome = outcome.map_err(|error| ocs_save::dwg_read_error_message(&error, file_len))?;
     if !outcome.stats.has_usable_drawing_data() {
         return Err("initial read returned no source drawing records".to_string());
     }

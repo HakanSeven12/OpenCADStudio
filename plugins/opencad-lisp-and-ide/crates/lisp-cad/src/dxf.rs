@@ -216,7 +216,8 @@ pub fn dxf_wildcard_match(actual: &str, pattern: &str) -> bool {
     if pattern == "*" {
         return true;
     }
-    for sub_pat in pattern.split(',') {
+    let mut has_positive = false;
+    for sub_pat in lisp_core::builtins::string::split_wc_patterns(pattern) {
         let sub = sub_pat.trim();
         if sub.is_empty() {
             continue;
@@ -231,44 +232,21 @@ pub fn dxf_wildcard_match(actual: &str, pattern: &str) -> bool {
             if matched {
                 return false;
             }
-        } else if matched {
-            return true;
+        } else {
+            has_positive = true;
+            if matched {
+                return true;
+            }
         }
     }
-    false
+    // A pattern made only of negations accepts everything it does not exclude.
+    !has_positive
 }
 
 fn glob_match(actual: &str, pattern: &str) -> bool {
-    let a_chars: Vec<char> = actual.to_uppercase().chars().collect();
-    let p_chars: Vec<char> = pattern.to_uppercase().chars().collect();
-    glob_match_slices(&a_chars, &p_chars)
-}
-
-fn glob_match_slices(a: &[char], p: &[char]) -> bool {
-    let mut i = 0;
-    let mut j = 0;
-    let mut star_j = None;
-    let mut match_i = 0;
-    while i < a.len() {
-        if j < p.len() && (p[j] == '?' || p[j] == a[i]) {
-            i += 1;
-            j += 1;
-        } else if j < p.len() && p[j] == '*' {
-            star_j = Some(j);
-            j += 1;
-            match_i = i;
-        } else if let Some(sj) = star_j {
-            j = sj + 1;
-            match_i += 1;
-            i = match_i;
-        } else {
-            return false;
-        }
-    }
-    while j < p.len() && p[j] == '*' {
-        j += 1;
-    }
-    j == p.len()
+    // Filters read the full wildcard set (`#`, `@`, `.`, `[...]`, backquote),
+    // ignoring case.
+    lisp_core::builtins::string::wc_single(actual, pattern, true)
 }
 
 fn compare_point_coords(a: [f64; 3], op: &str, t: [f64; 3]) -> bool {
@@ -576,6 +554,16 @@ pub fn check_spatial(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_negated_only_pattern_matches_everything_else() {
+        assert!(dxf_wildcard_match("INSERT", "~VIEWPORT"));
+        assert!(!dxf_wildcard_match("VIEWPORT", "~VIEWPORT"));
+        assert!(dxf_wildcard_match("LINE", "~VIEWPORT,~TEXT"));
+        assert!(!dxf_wildcard_match("TEXT", "~VIEWPORT,~TEXT"));
+        assert!(dxf_wildcard_match("LINE", "LINE,~TEXT"));
+        assert!(!dxf_wildcard_match("CIRCLE", "LINE,~TEXT"));
+    }
 
     #[test]
     fn test_dxf_roundtrip() {

@@ -221,14 +221,12 @@ mod keytips;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod dimstyle_dialog;
-mod title_bar;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use file::native_paths_match;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use file::panic_detail;
-mod page_setup_import;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) mod panic_guard;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -580,11 +578,7 @@ impl OpenCADStudio {
                 self.shortcut_editor.shortcut_reset_confirm = false;
                 self.shortcut_editor.shortcut_close_confirm = false;
             }
-            Some(LayerStateEditor) => {
-                self.layer_manager.layer_state_edit_draft = None;
-                self.layer_manager.layer_state_edit_filter.clear();
-                self.layer_manager.layer_state_edit_color_open = None;
-            }
+            Some(LayerStateEditor) => self.layer_manager.layer_state.close_editor(),
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
             Some(Recovery) => self.file_jobs.recovery_report = None,
             _ => {}
@@ -1517,31 +1511,25 @@ impl OpenCADStudio {
 }
 
 mod dispatch;
+mod small_dialogs;
+mod plugins;
+mod plot;
+mod layers;
+mod panels;
+mod pointer;
+mod shell;
+mod documents;
+mod styles;
+mod blocks;
 mod quick_select;
 mod command_line;
-mod style_imports;
-mod named_parameters;
-mod missing_fonts;
-mod anno_object;
-mod m_leader;
 mod scale_manager;
-mod data_extraction;
-mod plugin_panel;
-mod plugin_dialog;
 mod layout_manager;
-mod table_style;
 mod prop;
-mod ribbon;
-mod ml;
-mod drafting;
-mod layer;
-mod layer_state;
 mod options;
-mod parameters;
-mod print;
-mod alias;
-mod shortcut;
-mod wblock;
+mod xref;
+mod attr;
+mod mtext;
 
 impl OpenCADStudio {
 

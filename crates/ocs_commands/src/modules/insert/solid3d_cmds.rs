@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 // Profile-based kernel solid commands stored as exact ACIS data.
 

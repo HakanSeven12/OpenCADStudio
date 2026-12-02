@@ -16,6 +16,13 @@ pub enum DxfValue {
     XData(Vec<(String, Vec<(i16, DxfValue)>)>),
 }
 
+/// A colour for [`CadBridge::vp_layer_color`]: an index 1-255 or RGB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VpColor {
+    Index(u8),
+    Rgb([u8; 3]),
+}
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -25,10 +32,27 @@ pub trait CadBridge: Send + Sync {
     fn reg_app(&mut self, _name: &str) -> Result<bool, String> {
         Ok(true)
     }
+    /// Per-viewport layer colour (VPLAYER COLOR) for every layer matching the
+    /// comma-separated patterns `layers`, in the floating viewports of
+    /// `layout` (every paper-space layout when `None`) minus `except`, in one
+    /// undo step.
+    fn vp_layer_color(
+        &mut self,
+        _layers: &str,
+        _color: VpColor,
+        _layout: Option<&str>,
+        _except: &[u64],
+    ) -> Result<(), String> {
+        Err("per-viewport layer colour is not available in this host".into())
+    }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;
     fn ent_mod(&mut self, elist: &[(i16, DxfValue)]) -> Result<(), String>;
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String>;
+    /// Name of the block the last `ent_make` of an ENDBLK defined (`entmake` returns it, as in AutoLISP).
+    fn take_made_block_name(&mut self) -> Option<String> {
+        None
+    }
     fn ent_del(&mut self, handle: u64) -> Result<(), String>;
     fn ent_next(&self, handle: Option<u64>) -> Option<u64>;
     fn ent_last(&self) -> Option<u64>;

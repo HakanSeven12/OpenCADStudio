@@ -8084,6 +8084,7 @@ ole-props =
     .render-failed = no se puede incrustar: LibreOffice no pudo abrirlo.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = ¿Abrir el archivo incrustado { $name }? Se abre en el programa de su tipo y puede ejecutar código en este equipo; ábralo solo si confía en este dibujo. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

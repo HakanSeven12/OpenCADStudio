@@ -11,6 +11,7 @@ use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::draw::defaults;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
+use crate::entities::prompt_values;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -78,15 +79,6 @@ impl DonutCommand {
     }
 }
 
-fn prompt_with_default(prompt: &str, value: f64) -> String {
-    match prompt.char_indices().next_back() {
-        Some((index, suffix @ (':' | '：'))) => {
-            format!("{} <{value:.4}>{suffix}", &prompt[..index])
-        }
-        _ => format!("{prompt} <{value:.4}>"),
-    }
-}
-
 impl CadCommand for DonutCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
@@ -98,14 +90,16 @@ impl CadCommand for DonutCommand {
 
     fn prompt(&self) -> String {
         match self.state {
-            DonutState::AskInner => t!("DONUT  Specify inside diameter <0>:")
-                .replace("<0>", &format!("<{:.4}>", self.inner_r * 2.0)),
+            DonutState::AskInner => t!("DONUT  Specify inside diameter <0>:").replace(
+                "<0>",
+                &format!("<{}>", prompt_values::length(self.inner_r * 2.0)),
+            ),
             DonutState::AskInnerSecond(_) => {
                 t!("DONUT  Specify second point for inside diameter:").into_owned()
             }
-            DonutState::AskOuter => prompt_with_default(
+            DonutState::AskOuter => prompt_values::with_default(
                 t!("DONUT  Specify outside diameter:").as_ref(),
-                self.outer_r * 2.0,
+                &prompt_values::length(self.outer_r * 2.0),
             ),
             DonutState::AskOuterSecond(_) => {
                 t!("DONUT  Specify second point for outside diameter:").into_owned()
@@ -288,3 +282,54 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DONUT"],
     start: || Box::new(DonutCommand::new()),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    fn architectural() -> UnitContext {
+        UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..unit_context()
+        }
+    }
+
+    fn prompt_in(ctx: UnitContext, command: &DonutCommand) -> String {
+        let saved = unit_context();
+        set_unit_context(ctx);
+        let prompt = command.prompt();
+        set_unit_context(saved);
+        prompt
+    }
+
+    #[test]
+    fn defaults_follow_the_drawing_units() {
+        let mut command = DonutCommand {
+            state: DonutState::AskInner,
+            inner_r: 0.25,
+            outer_r: 9.0,
+            plane: WorkingPlane::default(),
+        };
+        assert_eq!(
+            prompt_in(architectural(), &command),
+            "DONUT  Specify inside diameter <0 1/2\">:"
+        );
+        command.state = DonutState::AskOuter;
+        assert_eq!(
+            prompt_in(architectural(), &command),
+            "DONUT  Specify outside diameter <1'-6\">:"
+        );
+        let decimal = UnitContext {
+            lunits: 2,
+            luprec: 4,
+            dimzin: 8,
+            ..unit_context()
+        };
+        assert_eq!(
+            prompt_in(decimal, &command),
+            "DONUT  Specify outside diameter <18.0000>:"
+        );
+    }
+}

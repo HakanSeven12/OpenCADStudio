@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 use super::*;
 use crate::ui::window::alias_editor::AliasMsg;
@@ -957,8 +958,8 @@ fn assign_back_group_keys(
 inventory::submit!(crate::command::CommandStart {
     names: &["CUIEXPORT"],
     start: || {
-        use crate::command::ValuePromptCommand;
-        Box::new(ValuePromptCommand::new("CUIEXPORT", "CUIEXPORT  file to save shortcuts to:"))
+        use crate::command::FreeTextValuePromptCommand;
+        Box::new(FreeTextValuePromptCommand::new("CUIEXPORT", "CUIEXPORT  file to save shortcuts to:"))
     },
 });
 
@@ -4671,5 +4672,5 @@ mod viewport_highlight_tests {
 
 inventory::submit!(crate::command::CommandStart {
     names: &["CUIIMPORT", "CUILOAD"],
-    start: || Box::new(crate::command::ValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
+    start: || Box::new(crate::command::FreeTextValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
 });

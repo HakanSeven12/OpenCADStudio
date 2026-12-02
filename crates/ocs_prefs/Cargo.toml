@@ -1,0 +1,34 @@
+[package]
+name = "ocs_prefs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's user profile: the settings and the saved configuration file, without the application."
+publish = false
+
+[features]
+# Set by the application's dev-dependency: a test build never writes the
+# user's settings file and counts the writes it would make.
+test-hooks = []
+
+[lints]
+workspace = true
+
+[dependencies]
+ocs_base = { path = "../ocs_base" }
+ocs_model = { path = "../ocs_model" }
+ocs_io = { path = "../ocs_io" }
+ocs_render = { path = "../ocs_render" }
+ocs_commands = { path = "../ocs_commands" }
+ocs_ui = { path = "../ocs_ui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["image", "svg", "advanced", "canvas", "smol", "markdown"] }
+
+[dev-dependencies]
+rstest = "0.29"
+tempfile = "3.27"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The web build keeps the config in the browser's local storage.
+web-sys = { version = "=0.3.85", features = ["Window", "Storage"] }

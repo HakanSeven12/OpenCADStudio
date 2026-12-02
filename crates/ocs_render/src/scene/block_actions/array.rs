@@ -39,7 +39,9 @@ impl Plan {
             return Ok(result);
         }
         let count = |span: f64, spacing: f64| -> Result<usize, &'static str> {
-            let cells = ((span + 1e-9) / spacing).floor() + 1.;
+            // Only whole cells up to the grip: a span of one spacing is the
+            // source alone.
+            let cells = ((span + 1e-9) / spacing).floor().max(1.);
             if !span.is_finite()
                 || !cells.is_finite()
                 || cells < 1.

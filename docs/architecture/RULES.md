@@ -20,6 +20,28 @@ Where the layers are going (crates, and the order of the work) is in [`TARGET.md
 
 The rule of thumb: code that many things depend on sits low and changes rarely; code that changes often sits high, and nothing depends on it.
 
+## Crates
+
+Each workspace crate has a layer too. A crate may depend on the crates of a lower layer. It may depend on a crate of its own layer only if the pair is in `MAY_USE`. Its dev-dependencies may also use the pairs in `TEST_MAY_USE`. The root package (`OpenCADStudio`, layer 6) may depend on every crate. Cargo itself only forbids cycles, so `scripts/arch_check.py` checks the rest.
+
+| Layer | Crates |
+| --- | --- |
+| 0 | `ocs_base`, `ocs_plugin_api`, `ocs_geom`, `ocs_solid`, `ocs_constraints`, `ocs_expr`, `ocs_save`, `step-export`, `dwg-thumbnailer` |
+| 1 | `ocs_model` |
+| 2 | `ocs_io`, `ocs_session`, `ocs_render` |
+| 3 | `ocs_commands` |
+| 5 | `ocs_ui` |
+| 6 | `ocs_prefs`, `ocs_web_worker`, `dwg-thumbnailer-win` |
+
+The crates [`TARGET.md`](TARGET.md) plans are in `CRATES`; the others are in `OTHER_CRATES`. The same-layer pairs allowed are:
+
+- `ocs_render` uses `ocs_session`: rendering reads a session.
+- `ocs_base` uses `ocs_plugin_api`: the base sets the language of the plugin processes.
+- `ocs_solid` uses `ocs_geom`: solids are built on the geometry crate.
+- In tests only, `ocs_render` uses `ocs_io`: the renderer's tests save and reopen drawings.
+
+The module check also runs inside the `src/` of each crate in `CRATES`. There a module that `LAYERS` does not name is in the crate's layer.
+
 ## Exceptions and choices
 
 - **The message type is `ui`'s.** iced views return the application's message, so `Message` and the data its variants carry live in `ui::message` and `ui::messages`; `app` handles them. `ALLOWED` in `scripts/arch_check.py` is empty.
@@ -32,7 +54,8 @@ The rule of thumb: code that many things depend on sits low and changes rarely; 
 
 ## What counts
 
-- A file that refers to a higher module counts once for that pair, however many references it has.
+- A file that refers to a higher module counts once for that pair, however many references it has. A crate dependency counts once, as its `Cargo.toml`, with the line of the dependency.
+- The crate dependencies are read with `cargo metadata --no-deps`, so the check needs cargo.
 - Test code is skipped: files named `tests.rs`, `test_support.rs` or `*_tests.rs`, files under a `tests/` or `*_tests/` folder, `#[cfg(test)] mod` blocks, and files declared with `#[cfg(test)] mod name;`.
 - Comments and the contents of strings are ignored.
 - Only `crate::` paths are read. A `super::` path that climbs out of a top-level module is not seen.
@@ -58,4 +81,6 @@ The job fails and lists each new reference with its file and line. Some ways to 
 3. **Change the layer.** If a module is in the wrong layer, change `LAYERS` in `scripts/arch_check.py` in the same pull request and say why in the description.
 4. **Allow it.** If the dependency is by design, add the items to `ALLOWED` in `scripts/arch_check.py` in the same pull request and say why in the description.
 
-New top-level modules need a layer. The report lists any module that has none, and the `architecture` job fails until it has one.
+For a crate dependency, the same choices apply: move the code to a lower crate, or pass it in. To change a crate's layer or allow a same-layer pair, change `CRATES`, `OTHER_CRATES` or `MAY_USE` in the same pull request, update the crate table above, and say why in the description.
+
+New top-level modules and new workspace crates need a layer. The report lists any module or crate that has none, and the `architecture` job fails until it has one.

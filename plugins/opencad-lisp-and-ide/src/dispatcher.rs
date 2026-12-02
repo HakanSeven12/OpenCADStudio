@@ -230,6 +230,7 @@ pub fn launch_ide() {
     if crate::ide::server::focus_or_check_alive() {
         return;
     }
+    crate::ide::server::start_ide_server();
 
     let mut exe_candidates = Vec::new();
     if let Ok(path) = std::env::var("OCS_PLUGIN_CDYLIB_PATH") {

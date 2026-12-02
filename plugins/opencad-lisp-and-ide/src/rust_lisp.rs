@@ -912,6 +912,21 @@ pub struct OpenCadRustBridge {
     pub dict_parents: HashMap<u64, (u64, String)>,
     pub dict_cursors: HashMap<u64, usize>,
     pub next_dict_obj_seq: u64,
+    /// `entmake` of BLOCK ... ENDBLK in progress (246).
+    pub pending_block: Option<PendingBlock>,
+    /// `entmake` of INSERT(66 . 1), ATTRIB..., SEQEND in progress (247c).
+    pub pending_insert: Option<Insert>,
+    /// Name of the block the last ENDBLK defined, taken by `entmake` as its return value.
+    pub made_block_name: Option<String>,
+    /// Stand-in handles for entities that exist only inside an unfinished BLOCK or INSERT sequence.
+    pub next_pending_seq: u64,
+}
+
+/// A block definition being built by `entmake`: BLOCK, its entities, then ENDBLK.
+pub struct PendingBlock {
+    pub name: String,
+    pub base_point: [f64; 3],
+    pub entities: Vec<EntityType>,
 }
 
 fn dxf_to_str(val: &DxfValue) -> String {
@@ -1889,6 +1904,10 @@ impl OpenCadRustBridge {
             dict_parents: HashMap::new(),
             dict_cursors: HashMap::new(),
             next_dict_obj_seq: 1,
+            pending_block: None,
+            pending_insert: None,
+            made_block_name: None,
+            next_pending_seq: 1,
         }
     }
 
@@ -2308,11 +2327,67 @@ fn entity_to_dxf_with_xdata(
     dxf
 }
 
+fn apply_elist_to_attrib(
+    a: &mut ocs_plugin_api::host::codec::entities::AttributeEntity,
+    elist: &[(i16, DxfValue)],
+) {
+    for (code, val) in elist {
+        match (*code, val) {
+            (1, DxfValue::Str(s)) => a.value = s.clone(),
+            (2, DxfValue::Str(s)) => a.tag = s.clone(),
+            (7, DxfValue::Str(s)) => a.text_style = s.clone(),
+            (8, DxfValue::Str(s)) => a.common.layer = s.clone(),
+            (10, DxfValue::Point(pt)) => a.insertion_point = Vector3::new(pt[0], pt[1], pt[2]),
+            (40, v) => {
+                if let Some(r) = dxf_to_f64(v) {
+                    a.height = r;
+                }
+            }
+            (50, v) => {
+                if let Some(r) = dxf_to_f64(v) {
+                    a.rotation = r;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The ATTRIB an entmod edits, as the host stores it: the INSERT's `idx`-th attribute with
+/// the edit applied (when `elist` is not empty), its own handle and the INSERT as owner.
+fn attrib_for_host(
+    insert: Option<&EntityType>,
+    attrib_idx: Option<usize>,
+    insert_handle: Handle,
+    attrib_handle: u64,
+    elist: &[(i16, DxfValue)],
+) -> Option<EntityType> {
+    let idx = attrib_idx?;
+    let EntityType::Insert(ins) = insert? else {
+        return None;
+    };
+    let mut a = ins.attributes.get(idx)?.clone();
+    if !elist.is_empty() {
+        apply_elist_to_attrib(&mut a, elist);
+    }
+    a.common.handle = Handle::new(attrib_handle);
+    a.common.owner_handle = insert_handle;
+    Some(EntityType::AttributeEntity(a))
+}
+
 fn apply_elist_to_entity(
     ent: &mut EntityType,
     elist: &[(i16, DxfValue)],
     xdata_apps: Option<&[(String, Vec<(i16, DxfValue)>)]>,
+    attrib_idx: Option<usize>,
 ) {
+    // An entmod list naming one of this INSERT's ATTRIBs edits that attribute only.
+    if let (EntityType::Insert(ins), Some(i)) = (&mut *ent, attrib_idx) {
+        if let Some(a) = ins.attributes.get_mut(i) {
+            apply_elist_to_attrib(a, elist);
+            return;
+        }
+    }
     if let Some(apps) = xdata_apps {
         for (app_name, records) in apps {
             if records.is_empty() {
@@ -2824,6 +2899,205 @@ impl OpenCadRustBridge {
     }
 }
 
+impl OpenCadRustBridge {
+    /// Put a made entity into the drawing (or the interactive command's pending list).
+    fn commit_entity(
+        &mut self,
+        entity: EntityType,
+        xdata_apps: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
+    ) -> Result<u64, String> {
+        if let Some(bridge) = active_interactive() {
+            let handle = bridge.add_pending_entity(entity);
+            Ok(handle)
+        } else {
+            match with_host(|h| {
+                let layer = entity.common().layer.clone();
+                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
+                    let _ = h.add_layer(LayerConfig {
+                        name: layer,
+                        ..Default::default()
+                    });
+                }
+                let handle = h.add_entity(entity);
+                if let Some(apps) = &xdata_apps {
+                    for (app_name, records) in apps {
+                        if !records.is_empty() {
+                            let rec = dxf_to_xdata_record(app_name, records);
+                            let _ = h.write_record(handle, rec);
+                        }
+                    }
+                }
+                h.set_dirty();
+                h.bump_geometry();
+                handle.value()
+            }) {
+                Ok(h) => Ok(h),
+                Err(_) => {
+                    static OFFLINE_HANDLE_SEQ: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1000);
+                    Ok(OFFLINE_HANDLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                }
+            }
+        }
+    }
+
+    fn pending_stand_in_handle(&mut self) -> u64 {
+        let h = PENDING_MAKE_PREFIX | self.next_pending_seq;
+        self.next_pending_seq += 1;
+        h
+    }
+
+    /// An entity made while a BLOCK or an INSERT with attributes is open goes into that
+    /// sequence instead of the drawing; the sequence is committed by ENDBLK / SEQEND.
+    fn place_made_entity(&mut self, entity: EntityType) -> Result<u64, String> {
+        if let Some(pb) = self.pending_block.as_mut() {
+            pb.entities.push(entity);
+            return Ok(self.pending_stand_in_handle());
+        }
+        self.commit_entity(entity, None)
+    }
+
+    /// BLOCK, ENDBLK, INSERT(66 . 1), ATTRIB, SEQEND and the entities between BLOCK and ENDBLK.
+    /// `Ok(None)`: not part of a sequence, make the entity as usual.
+    fn make_sequence_member(
+        &mut self,
+        elist: &[(i16, DxfValue)],
+        obj_type: Option<&str>,
+    ) -> Result<Option<u64>, String> {
+        let str_of = |code: i16| {
+            elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+        };
+        match obj_type {
+            Some("BLOCK") => {
+                if self.pending_block.is_some() {
+                    self.pending_block = None;
+                    self.pending_insert = None;
+                    return Err("entmake BLOCK: the previous BLOCK was not closed with ENDBLK".into());
+                }
+                let name = str_of(2)
+                    .filter(|n| !n.trim().is_empty())
+                    .ok_or("entmake BLOCK needs a name (group 2)")?;
+                let base = elist
+                    .iter()
+                    .find_map(|(c, v)| match (c, v) {
+                        (10, DxfValue::Point(p)) => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or([0.0; 3]);
+                self.pending_block = Some(PendingBlock { name, base_point: base, entities: Vec::new() });
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("ENDBLK") => {
+                self.pending_insert = None;
+                let pb = self.pending_block.take().ok_or("entmake ENDBLK without a BLOCK")?;
+                self.define_pending_block(pb)?;
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("INSERT") => {
+                let with_attribs = elist.iter().any(|(c, v)| *c == 66 && dxf_to_i64(v).unwrap_or(0) != 0);
+                if !with_attribs {
+                    if self.pending_insert.take().is_some() {
+                        return Err("entmake INSERT: the previous INSERT was not closed with SEQEND".into());
+                    }
+                    if self.pending_block.is_some() {
+                        let layer = self.current_layer();
+                        let e = dxf_to_entity(elist, &layer, self.current_color)?;
+                        return self.place_made_entity(e).map(Some);
+                    }
+                    return Ok(None);
+                }
+                self.pending_insert = None;
+                let layer = self.current_layer();
+                match dxf_to_entity(elist, &layer, self.current_color)? {
+                    EntityType::Insert(ins) => self.pending_insert = Some(ins),
+                    _ => return Err("entmake INSERT failed".into()),
+                }
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("ATTRIB") => {
+                let layer = self.current_layer();
+                let ins = self
+                    .pending_insert
+                    .as_mut()
+                    .ok_or("entmake ATTRIB needs an INSERT (66 . 1) before it")?;
+                let mut a = ocs_plugin_api::host::codec::entities::AttributeEntity::new(
+                    str_of(2).unwrap_or_default(),
+                    str_of(1).unwrap_or_default(),
+                );
+                a.common.layer = layer;
+                a.height = 2.5;
+                apply_elist_to_attrib(&mut a, elist);
+                ins.attributes.push(a);
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("SEQEND") => {
+                let ins = self
+                    .pending_insert
+                    .take()
+                    .ok_or("entmake SEQEND without an INSERT (66 . 1)")?;
+                self.place_made_entity(EntityType::Insert(ins)).map(Some)
+            }
+            _ => {
+                if self.pending_insert.take().is_some() {
+                    return Err("entmake: an INSERT (66 . 1) must end with ATTRIB entities and SEQEND".into());
+                }
+                if self.pending_block.is_some() && !matches!(obj_type, Some("DICTIONARY") | Some("XRECORD")) {
+                    let layer = self.current_layer();
+                    let e = dxf_to_entity(elist, &layer, self.current_color)?;
+                    return self.place_made_entity(e).map(Some);
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// ENDBLK: define the block from the entities made since BLOCK.
+    fn define_pending_block(&mut self, pb: PendingBlock) -> Result<(), String> {
+        if pb.entities.is_empty() {
+            return Err(format!("entmake BLOCK \"{}\": a block needs at least one entity", pb.name));
+        }
+        if active_interactive().is_some() {
+            return Err("entmake BLOCK is not available inside an interactive command".into());
+        }
+        let PendingBlock { name, base_point, entities } = pb;
+        let created = with_host(|h| {
+            let mut handles = Vec::with_capacity(entities.len());
+            for entity in entities {
+                let layer = entity.common().layer.clone();
+                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
+                    let _ = h.add_layer(LayerConfig { name: layer, ..Default::default() });
+                }
+                handles.push(h.add_entity(entity));
+            }
+            let r = h.table_operation(ocs_plugin_api::host::TableOperation::BlockCreate {
+                name: name.clone(),
+                entities: handles.clone(),
+                base_point,
+                erase_originals: false,
+                description: None,
+            });
+            // The temporary copies are removed here, success or not, so the result does not
+            // depend on how a host build treats `erase_originals`.
+            for hd in handles {
+                h.remove_entity(hd);
+            }
+            h.set_dirty();
+            h.bump_geometry();
+            r
+        })
+        .map_err(|e| e.to_string())?;
+        created.map_err(|e| format!("entmake BLOCK \"{name}\": {e}"))?;
+        self.made_block_name = Some(name);
+        Ok(())
+    }
+}
+
+/// Handle space for entities that exist only inside an unfinished BLOCK or INSERT sequence.
+const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
+
 impl CadBridge for OpenCadRustBridge {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
         let tokens: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();
@@ -2896,6 +3170,29 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn vp_layer_color(
+        &mut self,
+        layers: &str,
+        color: lisp_cad::bridge::VpColor,
+        layout: Option<&str>,
+        except: &[u64],
+    ) -> Result<(), String> {
+        let color = match color {
+            lisp_cad::bridge::VpColor::Index(i) => ocs_plugin_api::host::codec::types::Color::Index(i),
+            lisp_cad::bridge::VpColor::Rgb([r, g, b]) => ocs_plugin_api::host::codec::types::Color::Rgb { r, g, b },
+        };
+        let operation = ocs_plugin_api::host::TableOperation::LayerViewportColor {
+            layers: layers.to_owned(),
+            layout: layout.map(str::to_owned),
+            viewports: Vec::new(),
+            except: except.iter().map(|h| Handle::new(*h)).collect(),
+            color,
+        };
+        with_host(|h| h.table_operation(operation))
+            .map_err(|e| e.to_string())?
+            .map(|_| ())
+    }
+
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
         let is_new = self.registered_apps.insert(name.to_ascii_uppercase());
         let _ = with_host(|h| {
@@ -2949,6 +3246,11 @@ impl CadBridge for OpenCadRustBridge {
         let mut result = None;
 
         if let Some(bridge) = active_interactive() {
+            if let Ok(guard) = bridge.doc_snapshot.lock() {
+                if let Some(dxf) = guard.as_ref().and_then(|doc| insert_child_to_dxf(doc, handle)) {
+                    return Ok(dxf);
+                }
+            }
             result = bridge.query_entity(handle, |ent| entity_to_dxf_with_xdata(ent, h, app_list, None));
             if let Some(dxf) = result {
                 return Ok(dxf);
@@ -2958,7 +3260,10 @@ impl CadBridge for OpenCadRustBridge {
 
         if result.is_none() {
             let _ = with_host(|host| {
-                if let Some(ent) = host.document().get_entity(h) {
+                // An ATTRIB inside an INSERT is read from the INSERT, so 330 and edits are right.
+                if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
+                    result = Some(dxf);
+                } else if let Some(ent) = host.document().get_entity(h) {
                     result = Some(entity_to_dxf_with_xdata(ent, h, app_list, Some(host)));
                 }
             });
@@ -2978,7 +3283,19 @@ impl CadBridge for OpenCadRustBridge {
                 _ => None,
             })
             .ok_or_else(|| "No entity handle specified in entmod list".to_string())?;
-        let handle = Handle::new(handle_val);
+        let mut handle = Handle::new(handle_val);
+        let mut attrib_idx: Option<usize> = None;
+
+        if !self.dict_objects.contains_key(&handle_val) {
+            // An ATTRIB inside an INSERT is edited through its owner (see apply_elist_to_entity).
+            if let Some((owner, idx, is_seqend)) = insert_child_owner(handle_val) {
+                if is_seqend {
+                    return Ok(());
+                }
+                handle = owner;
+                attrib_idx = idx;
+            }
+        }
 
         if self.dict_objects.contains_key(&handle_val) {
             let existing_owner = self
@@ -3043,7 +3360,7 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
             if let Some(mut ent) = target_ent {
-                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref());
+                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 if is_pending {
                     if let Ok(mut list) = active.coordinator.pending_entities.lock() {
                         if let Some(slot) = list.iter_mut().find(|e| e.common().handle == handle) {
@@ -3059,10 +3376,15 @@ impl CadBridge for OpenCadRustBridge {
                     }
                 }
                 if !is_pending {
-                    if let Some(existing) = self.deferred_entmods.iter_mut().find(|(h, _, _)| *h == handle) {
-                        *existing = (handle, ent, xdata_apps);
+                    // An ATTRIB edit goes to the host as the attribute itself (see the direct path below).
+                    let (qh, qent) = match attrib_for_host(Some(&ent), attrib_idx, handle, handle_val, &[]) {
+                        Some(attr) => (Handle::new(handle_val), attr),
+                        None => (handle, ent),
+                    };
+                    if let Some(existing) = self.deferred_entmods.iter_mut().find(|(h, _, _)| *h == qh) {
+                        *existing = (qh, qent, xdata_apps);
                     } else {
-                        self.deferred_entmods.push((handle, ent, xdata_apps));
+                        self.deferred_entmods.push((qh, qent, xdata_apps));
                     }
                 }
             }
@@ -3083,10 +3405,18 @@ impl CadBridge for OpenCadRustBridge {
 
             let existing = h.document().get_entity(handle).cloned();
             if let Some(mut ent) = existing {
-                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref());
+                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 h.update_entity(ent);
                 h.set_dirty();
                 h.bump_geometry();
+            }
+            // The host stores an attribute edit through the attribute itself (its own handle, owned by
+            // the INSERT): an INSERT whose nested copy changed is not enough, so send the attribute too.
+            if let Some(attr) = attrib_for_host(h.document().get_entity(handle), attrib_idx, handle, handle_val, elist) {
+                if h.update_entity(attr) {
+                    h.set_dirty();
+                    h.bump_geometry();
+                }
             }
         })
         .map_err(|e| e.to_string())
@@ -3118,6 +3448,12 @@ impl CadBridge for OpenCadRustBridge {
             return Ok(handle);
         }
 
+        if obj_type.as_deref() == Some("LAYER") {
+            return make_layer_record(elist);
+        }
+        if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
+            return Ok(done);
+        }
         let default_layer = self.current_layer();
         let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
@@ -3127,40 +3463,11 @@ impl CadBridge for OpenCadRustBridge {
                 None
             }
         });
+        self.commit_entity(entity, xdata_apps)
+    }
 
-        if let Some(bridge) = active_interactive() {
-            let handle = bridge.add_pending_entity(entity);
-            Ok(handle)
-        } else {
-            match with_host(|h| {
-                let layer = entity.common().layer.clone();
-                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
-                    let _ = h.add_layer(LayerConfig {
-                        name: layer,
-                        ..Default::default()
-                    });
-                }
-                let handle = h.add_entity(entity);
-                if let Some(apps) = &xdata_apps {
-                    for (app_name, records) in apps {
-                        if !records.is_empty() {
-                            let rec = dxf_to_xdata_record(app_name, records);
-                            let _ = h.write_record(handle, rec);
-                        }
-                    }
-                }
-                h.set_dirty();
-                h.bump_geometry();
-                handle.value()
-            }) {
-                Ok(h) => Ok(h),
-                Err(_) => {
-                    static OFFLINE_HANDLE_SEQ: std::sync::atomic::AtomicU64 =
-                        std::sync::atomic::AtomicU64::new(1000);
-                    Ok(OFFLINE_HANDLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                }
-            }
-        }
+    fn take_made_block_name(&mut self) -> Option<String> {
+        self.made_block_name.take()
     }
 
     fn ent_del(&mut self, handle: u64) -> Result<(), String> {
@@ -3208,8 +3515,22 @@ impl CadBridge for OpenCadRustBridge {
     fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
         let mut all_handles: Vec<u64> = Vec::new();
         let _ = with_host(|h| {
-            for ent in h.document().entities() {
-                all_handles.push(ent.common().handle.value());
+            let chains = attrib_chains(h.document());
+            let flat: std::collections::HashSet<u64> =
+                chains.iter().flat_map(|c| c.flat.iter().copied()).collect();
+            for ent in canvas_entities(h.document()) {
+                let hv = ent.common().handle.value();
+                if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
+                    continue; // listed with its INSERT
+                }
+                all_handles.push(hv);
+                if let EntityType::Insert(_) = ent {
+                    // An INSERT's ATTRIBs and closing SEQEND follow it, as in a drawing database.
+                    if let Some(c) = chains.iter().find(|c| c.insert.value() == hv) {
+                        all_handles.extend(c.attribs.iter().copied());
+                        all_handles.push(c.seqend);
+                    }
+                }
             }
         });
         if let Some(bridge) = active_interactive() {
@@ -3242,7 +3563,7 @@ impl CadBridge for OpenCadRustBridge {
         }
         if last.is_none() {
             let _ = with_host(|h| {
-                if let Some(ent) = h.document().entities().last() {
+                if let Some(ent) = canvas_entities(h.document()).last().copied() {
                     last = Some(ent.common().handle.value());
                 }
             });
@@ -3368,7 +3689,7 @@ impl CadBridge for OpenCadRustBridge {
                 } else {
                     // Headless fallback: no interactive host listening, read document entities
                     let _ = with_host(|host| {
-                        for ent in host.document().entities() {
+                        for ent in canvas_entities(host.document()) {
                             let mut elist = entity_to_dxf(ent);
                             if let Some(apps) = app_list {
                                 let mut xdata_apps = Vec::new();
@@ -3397,7 +3718,7 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
             let _ = with_host(|host| {
-                for ent in host.document().entities() {
+                for ent in canvas_entities(host.document()) {
                     let mut elist = entity_to_dxf(ent);
                     if let Some(apps) = app_list {
                         let mut xdata_apps = Vec::new();
@@ -4551,6 +4872,56 @@ fn aci_to_rgba(aci: i32) -> [f32; 4] {
     }
 }
 
+/// `(entmake '((0 . "LAYER") (2 . name) (70 . flags) (62 . color) (6 . ltype) ...))`:
+/// a new layer table record. 70: 1 frozen, 4 locked; 62 < 0 = off;
+/// 420 true colour; 370 lineweight; 290 plot flag.
+fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+    use ocs_plugin_api::host::codec::types::Color;
+    let int = |code: i16| {
+        elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+            DxfValue::Int(n) => Some(*n),
+            DxfValue::Real(r) => Some(*r as i64),
+            _ => None,
+        })
+    };
+    let name = elist
+        .iter()
+        .find_map(|(c, v)| match (c, v) {
+            (2, DxfValue::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+            _ => None,
+        })
+        .ok_or_else(|| "entmake LAYER needs a name (group 2)".to_string())?;
+    let mut config = ocs_plugin_api::host::LayerConfig { name, ..Default::default() };
+    if let Some(flags) = int(70) {
+        config.frozen = Some(flags & 1 != 0);
+        config.locked = Some(flags & 4 != 0);
+    }
+    if let Some(c) = int(62) {
+        let index = c.unsigned_abs().clamp(1, 255) as u8;
+        config.color = Some(Color::Index(index));
+        config.off = Some(c < 0);
+    }
+    if let Some(rgb) = int(420) {
+        config.color = Some(Color::Rgb {
+            r: ((rgb >> 16) & 0xFF) as u8,
+            g: ((rgb >> 8) & 0xFF) as u8,
+            b: (rgb & 0xFF) as u8,
+        });
+    }
+    if let Some((_, DxfValue::Str(lt))) = elist.iter().find(|(c, _)| *c == 6) {
+        config.linetype = Some(lt.clone());
+    }
+    if let Some(lw) = int(370) {
+        config.lineweight = Some(ocs_plugin_api::host::codec::types::LineWeight::from_value(lw as i16));
+    }
+    if let Some(plot) = int(290) {
+        config.plottable = Some(plot != 0);
+    }
+    with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
+        .map_err(|e| e.to_string())?
+        .map(|h| h.value())
+}
+
 fn layer_to_dxf(layer: &ocs_plugin_api::host::codec::tables::Layer) -> Vec<(i16, DxfValue)> {
     let col_idx = match layer.color {
         ocs_plugin_api::host::codec::types::Color::Index(idx) => idx as i64,
@@ -4929,6 +5300,194 @@ fn dimension_dxf_name(d: &CadDimension) -> &'static str {
     }
 }
 
+/// Handle space for the SEQEND that closes an INSERT's attribute chain when the
+/// drawing did not carry a handle for it (the DXF reader never does).
+const SEQEND_HANDLE_PREFIX: u64 = 0xFA00_0000_0000_0000;
+
+fn insert_seqend_handle(ins: &Insert) -> u64 {
+    ins.seqend_handle
+        .map(|h| h.value())
+        .filter(|v| *v != 0)
+        .unwrap_or(SEQEND_HANDLE_PREFIX | ins.common.handle.value())
+}
+
+/// Append the ATTRIB groups to `list` (which already holds 5/8/62).
+fn fill_attrib_dxf(
+    list: &mut Vec<(i16, DxfValue)>,
+    a: &ocs_plugin_api::host::codec::entities::AttributeEntity,
+    owner: Option<u64>,
+) {
+    let tau = std::f64::consts::TAU;
+    list.insert(0, (0, DxfValue::Str("ATTRIB".into())));
+    list.push((10, DxfValue::Point([a.insertion_point.x, a.insertion_point.y, a.insertion_point.z])));
+    list.push((40, DxfValue::Real(a.height)));
+    list.push((1, DxfValue::Str(a.value.clone())));
+    list.push((2, DxfValue::Str(a.tag.clone())));
+    list.push((50, DxfValue::Real(a.rotation.rem_euclid(tau))));
+    list.push((7, DxfValue::Str(a.text_style.clone())));
+    if let Some(o) = owner {
+        list.push((330, DxfValue::Handle(o)));
+    }
+}
+
+/// Which child of an INSERT's attribute chain a handle names.
+enum InsertChild {
+    Attrib(usize),
+    Seqend,
+}
+
+/// The attribute chain of one INSERT: the handles entnext walks and entget/entmod accept.
+struct AttribChain {
+    insert: Handle,
+    /// One handle per nested attribute, in order.
+    attribs: Vec<u64>,
+    seqend: u64,
+    /// Flat ATTRIB entities of the document that stand for the nested attributes.
+    flat: Vec<u64>,
+}
+
+/// Entities that belong to model space or a paper-space layout. `Document::entities()` also
+/// returns the geometry stored inside block definitions, which a drawing scan (ssget "X",
+/// entnext, entlast) must not see. An entity with no owner (handle 0) counts as drawn.
+fn canvas_entities(doc: &CadDocument) -> Vec<&EntityType> {
+    let layouts: std::collections::HashSet<u64> = doc
+        .block_records
+        .iter()
+        .filter(|r| r.is_layout())
+        .map(|r| r.handle.value())
+        .collect();
+    doc.entities()
+        .filter(|e| {
+            let o = e.common().owner_handle.value();
+            o == 0 || layouts.contains(&o)
+        })
+        .collect()
+}
+
+/// Handle space for nested attributes the host never gave a handle.
+const ATTRIB_HANDLE_PREFIX: u64 = 0xFB00_0000_0000_0000;
+
+/// Chains of every INSERT that carries attributes. The host document can hold an INSERT whose
+/// nested attributes have handle 0 while the document also lists a flat ATTRIB (owner = model
+/// space) right after it. That flat entity supplies the handle entget/entnext show for the nested
+/// attribute, but the nested attribute is where an edit has to land.
+fn attrib_chains(doc: &CadDocument) -> Vec<AttribChain> {
+    let all: Vec<&EntityType> = doc.entities().collect();
+    let mut out = Vec::new();
+    for (i, ent) in all.iter().enumerate() {
+        let EntityType::Insert(ins) = ent else { continue };
+        if ins.attributes.is_empty() {
+            continue;
+        }
+        let run: Vec<&ocs_plugin_api::host::codec::entities::AttributeEntity> = all[i + 1..]
+            .iter()
+            .map_while(|e| match e {
+                EntityType::AttributeEntity(a) => Some(a),
+                _ => None,
+            })
+            .collect();
+        let mut used = vec![false; run.len()];
+        let mut attribs = Vec::with_capacity(ins.attributes.len());
+        for (k, a) in ins.attributes.iter().enumerate() {
+            let own = a.common.handle.value();
+            if own != 0 {
+                attribs.push(own);
+                continue;
+            }
+            let pick = (0..run.len())
+                .find(|&j| !used[j] && run[j].tag.eq_ignore_ascii_case(&a.tag))
+                .or_else(|| (k < run.len() && !used[k]).then_some(k));
+            match pick {
+                Some(j) => {
+                    used[j] = true;
+                    attribs.push(run[j].common.handle.value());
+                }
+                None => attribs.push(ATTRIB_HANDLE_PREFIX | (ins.common.handle.value() << 8) | k as u64),
+            }
+        }
+        out.push(AttribChain {
+            insert: ins.common.handle,
+            seqend: insert_seqend_handle(ins),
+            flat: run.iter().map(|a| a.common.handle.value()).collect(),
+            attribs,
+        });
+    }
+    out
+}
+
+/// Find the INSERT that owns `handle` as one of its attributes or as its SEQEND.
+fn find_insert_child(doc: &CadDocument, handle: u64) -> Option<(&Insert, InsertChild)> {
+    if handle == 0 {
+        return None;
+    }
+    // Only an ATTRIB or a SEQEND can be a child: any other entity skips the
+    // walk over the whole drawing, which entget and entmod would otherwise
+    // pay on every call.
+    if doc
+        .get_entity(Handle::new(handle))
+        .is_some_and(|e| !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_)))
+    {
+        return None;
+    }
+    for chain in attrib_chains(doc) {
+        let child = if chain.seqend == handle {
+            Some(InsertChild::Seqend)
+        } else {
+            chain.attribs.iter().position(|h| *h == handle).map(InsertChild::Attrib)
+        };
+        if let Some(child) = child {
+            if let Some(EntityType::Insert(ins)) = doc.get_entity(chain.insert) {
+                return Some((ins, child));
+            }
+        }
+    }
+    None
+}
+
+/// entget of an ATTRIB / SEQEND that lives inside an INSERT (not a document entity itself).
+fn insert_child_to_dxf(doc: &CadDocument, handle: u64) -> Option<Vec<(i16, DxfValue)>> {
+    let (ins, child) = find_insert_child(doc, handle)?;
+    let owner = ins.common.handle.value();
+    let mut list = vec![
+        (5, DxfValue::Handle(handle)),
+        (8, DxfValue::Str(ins.common.layer.clone())),
+    ];
+    match child {
+        InsertChild::Attrib(i) => {
+            let a = &ins.attributes[i];
+            list[1] = (8, DxfValue::Str(a.common.layer.clone()));
+            if let ocs_plugin_api::host::codec::types::Color::Index(idx) = a.common.color {
+                list.push((62, DxfValue::Int(idx as i64)));
+            }
+            fill_attrib_dxf(&mut list, a, Some(owner));
+        }
+        InsertChild::Seqend => {
+            list.insert(0, (0, DxfValue::Str("SEQEND".into())));
+            list.push((330, DxfValue::Handle(owner)));
+        }
+    }
+    Some(list)
+}
+
+/// The INSERT that owns an ATTRIB / SEQEND handle, the attribute index, and whether it is the SEQEND.
+fn insert_child_owner(handle: u64) -> Option<(Handle, Option<usize>, bool)> {
+    let pick = |doc: &CadDocument| {
+        find_insert_child(doc, handle).map(|(ins, c)| match c {
+            InsertChild::Attrib(i) => (ins.common.handle, Some(i), false),
+            InsertChild::Seqend => (ins.common.handle, None, true),
+        })
+    };
+    if let Some(bridge) = active_interactive() {
+        if let Ok(guard) = bridge.doc_snapshot.lock() {
+            if let Some(doc) = guard.as_ref() {
+                return pick(doc);
+            }
+        }
+        return None;
+    }
+    with_host(|h| pick(h.document())).ok().flatten()
+}
+
 /// Convert an `EntityType` back to DXF records
 fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
@@ -5001,6 +5560,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Insert(ins) => {
             let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("INSERT".into())));
+            if !ins.attributes.is_empty() {
+                list.push((66, DxfValue::Int(1)));
+            }
             list.push((2, DxfValue::Str(ins.block_name.clone())));
             list.push((10, DxfValue::Point([ins.insert_point.x, ins.insert_point.y, ins.insert_point.z])));
             list.push((41, DxfValue::Real(ins.x_scale())));
@@ -5087,6 +5649,16 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((42, DxfValue::Real(d.measurement())));
             list.push((53, DxfValue::Real(base.text_rotation)));
             list.push((70, DxfValue::Int(dim_type_code)));
+        }
+        EntityType::AttributeEntity(a) => {
+            let owner = a.common.owner_handle;
+            fill_attrib_dxf(&mut list, a, if owner.value() != 0 { Some(owner.value()) } else { None });
+        }
+        EntityType::Seqend(sq) => {
+            list.insert(0, (0, DxfValue::Str("SEQEND".into())));
+            if sq.common.owner_handle.value() != 0 {
+                list.push((330, DxfValue::Handle(sq.common.owner_handle.value())));
+            }
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));
@@ -5177,13 +5749,18 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -5198,9 +5775,7 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -5244,7 +5819,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
@@ -5256,6 +5833,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
                 }
                 return Ok(None);
             }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             _ => {}
         }
         match rx.try_recv() {
@@ -5263,9 +5843,7 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -5774,11 +6352,16 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
                 }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -5787,9 +6370,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -5908,13 +6489,18 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -5932,9 +6518,7 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -7944,7 +8528,356 @@ mod tests {
             out2
         );
     }
+
+    #[test]
+    fn test_text_then_selection_then_point_session_switch() {
+        use ocs_plugin_api::host::{CommandStep, InteractiveInputKind};
+
+        let code = r#"
+            (defun c:txtselpt (/ r ss p b)
+              (setq r (getreal "
+Increment: "))
+              (setq ss (ssget "_:L" '((0 . "~VIEWPORT"))))
+              (setq p (getpoint "
+Base: "))
+              (setq b (getpoint p "
+Second: "))
+              (princ (strcat "
+TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
+              (princ)
+            )
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval {
+            code: code.to_string(),
+            resp: tx,
+            worker_tx,
+        });
+        assert!(rx.recv().unwrap().is_ok());
+
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand {
+            lisp_call: "(c:txtselpt)".to_string(),
+            worker_tx,
+            done: done_tx,
+        });
+        let mut mock_host = crate::context::DebugHost::new(None);
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
+            }
+        };
+        // Text step
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::SingleToken);
+        assert!(!cmd.is_selection_gathering());
+        let step = cmd.on_text_input("2");
+        assert!(matches!(step, CommandStep::NeedPoint), "text step: {}", step_name(&step));
+        // Selection step: the host must now see a selection session
+        assert!(cmd.is_selection_gathering(), "reused bridge must switch to Selection mode");
+        let step = cmd.on_selection_complete(vec![]);
+        assert!(matches!(step, CommandStep::NeedPoint), "sel complete: {}", step_name(&step));
+        let step = cmd.on_enter();
+        assert!(matches!(step, CommandStep::NeedPoint), "sel enter: {}", step_name(&step));
+        // Point step
+        assert!(!cmd.is_selection_gathering());
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        let step = cmd.on_point([1.0, 1.0, 0.0]);
+        assert!(matches!(step, CommandStep::NeedPoint), "point 1: {}", step_name(&step));
+        let step = cmd.on_point([2.0, 2.0, 0.0]);
+        match step {
+            CommandStep::Dispatch(d) => {
+                let ticket = d.strip_prefix(FLUSH_OUTPUT_COMMAND).expect("flush").trim().to_string();
+                flush_pending_command_output(&mut mock_host, &ticket);
+            }
+            // With a host sender present (other tests install one) the output is pushed
+            // directly and the command ends without an LSPFLUSH dispatch.
+            CommandStep::Done => {}
+            other => panic!("final: {}", step_name(&other)),
+        }
+        done_rx.recv().unwrap();
+        let out = mock_host.captured_output.lock().unwrap().clone();
+        if !out.is_empty() {
+            assert!(out.iter().any(|l| l.contains("TSP=2.00|nil|pt")), "output: {:?}", out);
+        }
+    }
+
+    #[test]
+    fn test_negated_type_filter_keeps_picked_insert_before_base_point() {
+        // A command that reads a number, picks objects with a negated type filter and then asks
+        // for a base point. The picked INSERT must survive "~VIEWPORT", so the command reaches
+        // its base-point prompt instead of ending silently on an empty selection.
+        use ocs_plugin_api::host::{CommandStep, Handle, InteractiveInputKind};
+
+        let mut mock_host = crate::context::DebugHost::new(None);
+        let ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let ins_h = mock_host.add_entity(EntityType::Insert(ins)).value();
+        assert_ne!(ins_h, 0);
+
+        let code = r#"
+            (defun c:negfilt (/ r ss p)
+              (setq r (getreal "
+Increment: "))
+              (setq ss (ssget "_:L" '((0 . "~VIEWPORT"))))
+              (if ss
+                (progn
+                  (setq p (getpoint "
+Specify base point: "))
+                  (princ (strcat "
+NEGF=" (itoa (sslength ss)) "|" (if p "pt" "nil"))))
+                (princ "
+NEGF=empty"))
+              (princ)
+            )
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval {
+            code: code.to_string(),
+            resp: tx,
+            worker_tx,
+        });
+        assert!(rx.recv().unwrap().is_ok());
+
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand {
+            lisp_call: "(c:negfilt)".to_string(),
+            worker_tx,
+            done: done_tx,
+        });
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
+            }
+        };
+        let step = cmd.on_text_input("2");
+        assert!(matches!(step, CommandStep::NeedPoint), "text step: {}", step_name(&step));
+        assert!(cmd.is_selection_gathering());
+        let step = cmd.on_selection_complete(vec![Handle::new(ins_h)]);
+        assert!(matches!(step, CommandStep::NeedPoint), "sel complete: {}", step_name(&step));
+        let step = cmd.on_enter();
+        assert!(matches!(step, CommandStep::NeedPoint), "sel enter: {}", step_name(&step));
+        // The command must now ask for the base point; before the fix it had ended with an empty set.
+        assert!(!cmd.is_selection_gathering());
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        let step = cmd.on_point([1.0, 1.0, 0.0]);
+        match step {
+            CommandStep::Dispatch(d) => {
+                let ticket = d.strip_prefix(FLUSH_OUTPUT_COMMAND).expect("flush").trim().to_string();
+                flush_pending_command_output(&mut mock_host, &ticket);
+            }
+            CommandStep::Done => {}
+            other => panic!("final: {}", step_name(&other)),
+        }
+        done_rx.recv().unwrap();
+        let out = mock_host.captured_output.lock().unwrap().clone();
+        if !out.is_empty() {
+            assert!(out.iter().any(|l| l.contains("NEGF=1|pt")), "output: {:?}", out);
+        }
+    }
+
+    fn step_name(s: &ocs_plugin_api::host::CommandStep) -> &'static str {
+        use ocs_plugin_api::host::CommandStep as C;
+        match s {
+            C::NeedPoint => "NeedPoint",
+            C::Done => "Done",
+            C::Cancel => "Cancel",
+            C::Dispatch(_) => "Dispatch",
+            _ => "Other",
+        }
+    }
+    #[test]
+    fn test_insert_attributes_entget_entnext_seqend_entmod() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        for (tag, val, h) in [("TAG1", "v1", 0x7001u64), ("TAG2", "v2", 0x7002u64)] {
+            let mut a = AttributeEntity::new(tag.to_string(), val.to_string());
+            a.common.handle = Handle::new(h);
+            a.insertion_point = Vector3::new(3.0, 4.0, 0.0);
+            a.height = 2.5;
+            a.text_style = "Standard".to_string();
+            ins.attributes.push(a);
+        }
+        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        assert_ne!(ins_h, 0);
+        let hex = |h: u64| format!("{:X}", h);
+        let code = r#"
+          (setq i (entnext))
+          (setq gi (entget i))
+          (princ (strcat "I66=" (if (assoc 66 gi) (itoa (cdr (assoc 66 gi))) "none"))) (terpri)
+          (setq a1 (entnext i))
+          (setq g1 (entget a1))
+          (princ (strcat "A1=" (cdr (assoc 0 g1)) "/" (cdr (assoc 2 g1)) "/" (cdr (assoc 1 g1)) "/" (cdr (assoc 7 g1)))) (terpri)
+          (princ (strcat "A1own=" (if (assoc 330 g1) "yes" "no"))) (terpri)
+          (setq a2 (entnext a1))
+          (princ (strcat "A2=" (cdr (assoc 0 (entget a2))) "/" (cdr (assoc 2 (entget a2))))) (terpri)
+          (setq sq (entnext a2))
+          (princ (strcat "SQ=" (cdr (assoc 0 (entget sq))))) (terpri)
+          (princ (strcat "AFTER=" (if (entnext sq) "more" "end"))) (terpri)
+          (entmod (subst (cons 1 "NEW") (assoc 1 g1) g1))
+          (entupd i)
+          (princ (strcat "MOD=" (cdr (assoc 1 (entget a1))))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("I66=1"), "INSERT lacks 66: {out}");
+        assert!(out.contains("A1=ATTRIB/TAG1/v1/Standard"), "ATTRIB dxf: {out}");
+        assert!(out.contains("A1own=yes"), "ATTRIB lacks owner: {out}");
+        assert!(out.contains("A2=ATTRIB/TAG2"), "second ATTRIB: {out}");
+        assert!(out.contains("SQ=SEQEND"), "no SEQEND: {out}");
+        assert!(out.contains("AFTER=end"), "chain continues past SEQEND: {out}");
+        assert!(out.contains("MOD=NEW"), "entmod group 1 not applied: {out}");
+        let _ = hex(ins_h);
+    }
+
+    #[test]
+    fn test_insert_attributes_real_host_shape_flat_orphan_attrib() {
+        // The real host lists the INSERT with nested attributes of handle 0 and, after it, a flat
+        // ATTRIB owned by model space. entnext/entget/entmod must still follow the INSERT chain.
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut nested = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        nested.height = 2.5;
+        nested.text_style = "Standard".to_string();
+        ins.attributes.push(nested);
+        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let mut flat = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        flat.height = 2.5;
+        flat.text_style = "Standard".to_string();
+        let flat_h = host.add_entity(EntityType::AttributeEntity(flat)).value();
+        assert_ne!(ins_h, 0);
+        assert_ne!(flat_h, 0);
+        let code = r#"
+          (setq i (entnext))
+          (setq a1 (entnext i))
+          (setq g1 (entget a1))
+          (princ (if (equal (cdr (assoc 330 g1)) i) "OWN=INS" "OWN=other")) (terpri)
+          (setq sq (entnext a1))
+          (princ (strcat "SQ=" (if sq (cdr (assoc 0 (entget sq))) "nil"))) (terpri)
+          (princ (strcat "AFTER=" (if (and sq (entnext sq)) "more" "end"))) (terpri)
+          (entmod (subst (cons 1 "NEW") (assoc 1 g1) g1))
+          (princ (strcat "MOD=" (cdr (assoc 1 (entget a1))))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("OWN=INS"), "330 is not the INSERT: {out}");
+        assert!(out.contains("SQ=SEQEND"), "no SEQEND after the ATTRIB: {out}");
+        assert!(out.contains("AFTER=end"), "chain continues past SEQEND: {out}");
+        assert!(out.contains("MOD=NEW"), "entmod not visible through entget: {out}");
+        // The edit must land inside the INSERT, which is what the host keeps.
+        let doc_ins = host.document().get_entity(Handle::new(ins_h)).cloned();
+        match doc_ins {
+            Some(EntityType::Insert(i)) => assert_eq!(i.attributes[0].value, "NEW", "nested attribute not updated"),
+            _ => panic!("INSERT missing"),
+        }
+        // The flat ATTRIB the host also lists is its stored copy and has to carry the edit too.
+        match host.document().get_entity(Handle::new(flat_h)).cloned() {
+            Some(EntityType::AttributeEntity(a)) => assert_eq!(a.value, "NEW", "flat ATTRIB not updated"),
+            _ => panic!("flat ATTRIB missing"),
+        }
+    }
+
+    #[test]
+    fn test_entmake_insert_with_attribs_seqend_creates_copy() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut a = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        a.height = 2.5;
+        a.text_style = "Standard".to_string();
+        ins.attributes.push(a);
+        host.add_entity(EntityType::Insert(ins));
+        let code = r#"
+          (setq i (entnext))
+          (setq g (entget i))
+          (setq n (entmakex g))
+          (princ (strcat "N=" (if n "ename" "nil"))) (terpri)
+          (setq a1 (entnext i))
+          (setq ga (entget a1))
+          (setq na (entmakex ga))
+          (princ (strcat "NA=" (if na "ename" "nil"))) (terpri)
+          (setq sq (entnext a1))
+          (setq ns (entmakex (entget sq)))
+          (princ (strcat "NS=" (if ns "ename" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("N=ename"), "INSERT(66 . 1) not accepted: {out}");
+        assert!(out.contains("NS=ename"), "SEQEND did not commit: {out}");
+        let inserts: Vec<_> = host
+            .document()
+            .entities()
+            .filter_map(|e| match e { EntityType::Insert(i) => Some(i.clone()), _ => None })
+            .collect();
+        let with_attr = inserts.iter().filter(|i| i.attributes.len() == 1 && i.attributes[0].tag == "TAG1").count();
+        assert!(with_attr >= 2, "copy with its attribute missing, inserts={}: {out}", inserts.len());
+    }
+
+    #[test]
+    fn test_entmake_block_endblk_defines_block() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq r1 (entmake '((0 . "BLOCK") (2 . "W2BLK") (70 . 0) (10 0.0 0.0 0.0))))
+          (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0)))
+          (setq r2 (entmake '((0 . "ENDBLK"))))
+          (princ (strcat "R2=" (if (= (type r2) 'STR) r2 "notstr"))) (terpri)
+        "#;
+        // DebugHost stubs BlockCreate, so the block table itself is checked on the real exe.
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("R2=W2BLK"), "ENDBLK did not return the name: {out}");
+    }
+
+    #[test]
+    fn test_arc_angles_are_radians_roundtrip() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq e (entmakex '((0 . "ARC") (10 0.0 0.0 0.0) (40 . 5.0) (50 . 0.5) (51 . 1.5))))
+          (setq g (entget e))
+          (princ (strcat "A50=" (rtos (cdr (assoc 50 g)) 2 4) " A51=" (rtos (cdr (assoc 51 g)) 2 4))) (terpri)
+          (setq t1 (entmakex '((0 . "TEXT") (10 0.0 0.0 0.0) (40 . 2.0) (1 . "x") (50 . 0.5))))
+          (princ (strcat "T50=" (rtos (cdr (assoc 50 (entget t1))) 2 4))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("A50=0.5000 A51=1.5000"), "ARC angles not radians: {out}");
+        assert!(out.contains("T50=0.5000"), "TEXT rotation not radians: {out}");
+    }
+
+    #[test]
+    fn test_ssget_x_and_entnext_skip_block_definition_geometry() {
+        use ocs_plugin_api::host::codec::tables::BlockRecord;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut rec = BlockRecord::new("W2DEF");
+        rec.handle = Handle::new(0x7F00);
+        host.document_mut().block_records.add(rec).unwrap();
+        let mut inside = Line::new();
+        inside.start = Vector3::new(0.0, 0.0, 0.0);
+        inside.end = Vector3::new(5.0, 0.0, 0.0);
+        inside.common.owner_handle = Handle::new(0x7F00);
+        host.add_entity(EntityType::Line(inside));
+        let mut drawn = Line::new();
+        drawn.start = Vector3::new(0.0, 1.0, 0.0);
+        drawn.end = Vector3::new(5.0, 1.0, 0.0);
+        host.add_entity(EntityType::Line(drawn));
+        let code = r#"
+          (setq s (ssget "X" '((0 . "LINE"))))
+          (princ (strcat "N=" (itoa (if s (sslength s) 0)))) (terpri)
+          (setq e (entnext) k 0)
+          (while e (setq k (1+ k) e (entnext e)))
+          (princ (strcat "CHAIN=" (itoa k))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("N=1"), "block-definition LINE leaked into ssget X: {out}");
+        assert!(out.contains("CHAIN=1"), "block-definition LINE leaked into entnext: {out}");
+    }
 }
-
-
-

@@ -371,6 +371,39 @@ class PlannedCrates(unittest.TestCase):
         root = full_tree({"src/io/a.rs": "fn f() {}\n", "crates/ocs_solid/src/lib.rs": "fn g() { a.unwrap(); }\n"})
         self.assertEqual(health.measure_source(root)[0]["panic_sites"], 0)
 
+    def test_file_load_count_follows_io_into_its_crate(self):
+        files = {"io/a.rs": "fn f() { a.unwrap(); }\nfn g() { b.expect(\"x\"); }\n",
+                 "scene/a.rs": "fn h() { c.unwrap(); }\n"}
+        before = full_tree({f"src/{k}": v for k, v in files.items()})
+        after = full_tree({"crates/ocs_io/src/io/a.rs": files["io/a.rs"],
+                           "crates/ocs_render/src/scene/a.rs": files["scene/a.rs"]})
+        for root in (before, after):
+            v = health.measure_source(root)[0]
+            self.assertEqual((v["panic_sites"], v["panic_sites_file_load"]), (3, 2))
+
+    def test_file_load_count_skips_other_modules_of_the_io_crate(self):
+        root = full_tree({"crates/ocs_io/src/lib.rs": "fn f() { a.unwrap(); }\n",
+                          "crates/ocs_io/src/ifc_plan/a.rs": "fn g() { b.unwrap(); }\n",
+                          "crates/ocs_io/src/io/a.rs": "fn h() { c.unwrap(); }\n"})
+        v = health.measure_source(root)[0]
+        self.assertEqual((v["panic_sites"], v["panic_sites_file_load"]), (3, 1))
+
+    def test_message_variants_follow_the_enum_into_its_crate(self):
+        enum = "pub enum Message {\n    Open(String),\n    // Old,\n    Close,\n}\n"
+        root = full_tree({"src/app/mod.rs": "pub struct App;\n", "crates/ocs_ui/src/ui/message.rs": enum})
+        self.assertEqual(health.measure_source(root)[0]["message_variants"], 2)
+
+    def test_message_variants_skip_other_workspace_crates_and_test_code(self):
+        enum = "pub enum Message {\n    Open,\n}\n"
+        root = full_tree({"src/app/mod.rs": enum, "crates/ocs_solid/src/lib.rs": enum,
+                          "src/app/tests.rs": enum, "src/ui/a.rs": "#[cfg(test)]\nmod t {\npub enum Message {\n    X,\n}\n}\n"})
+        self.assertEqual(health.measure_source(root)[0]["message_variants"], 1)
+
+    def test_two_message_enums_give_no_count(self):
+        enum = "pub enum Message {\n    Open,\n}\n"
+        root = full_tree({"src/app/mod.rs": enum, "crates/ocs_ui/src/ui/message.rs": enum})
+        self.assertIsNone(health.measure_source(root)[0]["message_variants"])
+
     def test_coverage_counts_a_planned_crate_by_the_layer_of_its_module(self):
         root = full_tree({"src/io/a.rs": "fn i() {}\n", "crates/ocs_base/src/i18n.rs": "fn t() {}\nfn u() {}\n",
                           "crates/ocs_solid/src/lib.rs": "fn s() {}\n"})
@@ -379,8 +412,47 @@ class PlannedCrates(unittest.TestCase):
         v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
         self.assertEqual(d["coverage_files"]["crates/ocs_base/src/i18n.rs"],
                          {"layer": 0, "lines": 2, "covered": 1, "uncovered_lines": [2]})
-        self.assertEqual(set(d["coverage_files"]), {"src/io/a.rs", "crates/ocs_base/src/i18n.rs"})
-        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 66.7, 66.7))
+        self.assertEqual(set(d["coverage_files"]),
+                         {"src/io/a.rs", "crates/ocs_base/src/i18n.rs", "crates/ocs_solid/src/lib.rs"})
+        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (33.3, 50.0, 50.0))
+
+    def test_coverage_counts_every_other_workspace_crate_by_its_layer(self):
+        # The geometry kernels and the plugin API are core (layer 0); the user
+        # profile sits with the root package (layer 6), so it counts in the
+        # whole-workspace figure only. A crate with no layer is not read.
+        files = {"src/io/a.rs": "fn i() {}\n", "crates/ocs_geom/src/lib.rs": "fn g() {}\nfn h() {}\n",
+                 "crates/ocs_plugin_api/src/ipc/client.rs": "fn c() {}\n",
+                 "crates/step-export/src/lib.rs": "fn s() {}\n",
+                 "crates/ocs_prefs/src/lib.rs": "fn p() {}\n", "crates/unplanned/src/lib.rs": "fn u() {}\n"}
+        root = full_tree(files)
+        text = lcov({str(root / "src/io/a.rs"): {1: 1}, str(root / "crates/ocs_geom/src/lib.rs"): {1: 1, 2: 0},
+                     str(root / "crates/ocs_plugin_api/src/ipc/client.rs"): {1: 0},
+                     str(root / "crates/step-export/src/lib.rs"): {1: 1},
+                     str(root / "crates/ocs_prefs/src/lib.rs"): {1: 0},
+                     str(root / "crates/unplanned/src/lib.rs"): {1: 0}})
+        v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
+        layers = {k: f["layer"] for k, f in d["coverage_files"].items()}
+        self.assertEqual(layers, {"src/io/a.rs": 2, "crates/ocs_geom/src/lib.rs": 0,
+                                  "crates/ocs_plugin_api/src/ipc/client.rs": 0, "crates/step-export/src/lib.rs": 0})
+        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 60.0, 50.0))
+
+    def test_coverage_counts_a_crate_module_with_no_layer_by_the_crate_layer(self):
+        # ocs_session's modules are its own: none is in arch_check.LAYERS, and
+        # `display` is ocs_model's name there (layer 1), not the session's.
+        root = full_tree({"src/io/a.rs": "fn i() {}\n", "crates/ocs_session/src/lib.rs": "fn r() {}\n",
+                          "crates/ocs_session/src/selection.rs": "fn s() {}\nfn t() {}\n",
+                          "crates/ocs_session/src/display.rs": "fn d() {}\n",
+                          "crates/ocs_commands/src/modules/m.rs": "fn m() {}\n"})
+        text = lcov({str(root / "src/io/a.rs"): {1: 1}, str(root / "crates/ocs_session/src/lib.rs"): {1: 1},
+                     str(root / "crates/ocs_session/src/selection.rs"): {1: 1, 2: 0},
+                     str(root / "crates/ocs_session/src/display.rs"): {1: 1},
+                     str(root / "crates/ocs_commands/src/modules/m.rs"): {1: 0}})
+        v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
+        layers = {k: f["layer"] for k, f in d["coverage_files"].items()}
+        self.assertEqual(layers, {"src/io/a.rs": 2, "crates/ocs_session/src/lib.rs": 2,
+                                  "crates/ocs_session/src/selection.rs": 2, "crates/ocs_session/src/display.rs": 2,
+                                  "crates/ocs_commands/src/modules/m.rs": 4})
+        self.assertEqual((v["coverage_layer_1"], v["coverage_layer_2"], v["coverage_layer_4"]), (None, 80.0, 0.0))
 
     def test_churn_and_edited_files_include_a_planned_crate(self):
         root = git_repo()
@@ -396,6 +468,18 @@ class PlannedCrates(unittest.TestCase):
         head = full_tree({"src/io/a.rs": "fn f() {}\n", "crates/ocs_base/src/i18n.rs": "fn t() { }\n",
                           "crates/ocs_solid/src/lib.rs": "fn s() {}\n"})
         self.assertEqual(health.edited_files(base, head), ["crates/ocs_base/src/i18n.rs"])
+
+    def test_churn_includes_another_workspace_crate(self):
+        # Churn weights the coverage files on the wiki page, so it reads the
+        # same crates as coverage does.
+        root = git_repo()
+        path = root / "crates/ocs_geom/src/lib.rs"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fn g() {}\n")
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=M", "-c", "user.email=m@example.com", "commit", "-q", "-m", "geom"],
+                       cwd=root, check=True, capture_output=True)
+        self.assertEqual(health.churn(root)["crates/ocs_geom/src/lib.rs"], 1)
 
 
 class ProcessState(unittest.TestCase):
@@ -628,8 +712,17 @@ class Page(unittest.TestCase):
         self.assertIn("Move `io::font::load`", tasks)
         self.assertNotIn("command -> ui", tasks)
         self.assertNotIn("filter -> app", tasks)
-        self.assertIn("1 place in `src/io`", tasks)
+        self.assertIn("1 place in the `io` module", tasks)
         self.assertNotIn("src/scene/a.rs", tasks)
+
+    def test_cleanup_tasks_find_io_panics_in_the_io_crate(self):
+        root = full_tree({"crates/ocs_io/src/io/a.rs": "fn f() { a.unwrap(); }\n",
+                          "crates/ocs_io/src/ifc_plan/a.rs": "fn g() { b.unwrap(); }\n"})
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+        tasks = "\n".join(code_health.cleanup_tasks(cur, cur["commit"]))
+        self.assertIn("1 place in the `io` module", tasks)
+        self.assertIn("crates/ocs_io/src/io/a.rs#L1", tasks)
+        self.assertNotIn("ifc_plan", tasks)
 
     def test_rebuilding_a_release_replaces_its_history_entry(self):
         wiki = Path(tempfile.mkdtemp())

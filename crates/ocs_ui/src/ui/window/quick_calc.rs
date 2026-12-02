@@ -475,5 +475,203 @@ pub use keypad::{Flyout, Key, KeypadMode, MemoryOp};
 pub use variables::{FormMsg, StoredValue, VarForm, VarKind, VarMsg, Variable};
 pub use view::{ICON, Inputs, float_height, view};
 
+
+/// What a QuickCalc message asks of the application around the pallet.
+#[derive(Debug, Clone)]
+pub enum QuickCalcEffect {
+    None,
+    /// Give the input field the focus.
+    FocusInput,
+    /// Put the input field's cursor at its end.
+    CursorToEnd,
+    /// The profile keeps the pallet's settings.
+    Save,
+    /// Both of the above.
+    SaveAndFocus,
+    /// Append this text to the command line and focus it.
+    PasteToCommandLine(String),
+    /// Put this text on the clipboard.
+    Copy(String),
+    /// Start a pick in the drawing.
+    Pick(PickKind),
+    /// End the pick under way.
+    CancelPick,
+    /// A variable-list message, which reads the drawing.
+    Var(VarMsg),
+}
+
+impl QuickCalcPalette {
+    /// Whether `msg` evaluates the input, and so needs the calculator's
+    /// context (every variable, the drawing's system variables).
+    pub fn needs_context(msg: &QuickCalcMsg) -> bool {
+        matches!(
+            msg,
+            QuickCalcMsg::Submit
+                | QuickCalcMsg::Key(Key::Eval)
+                | QuickCalcMsg::PasteToCommandLine
+                | QuickCalcMsg::Copy
+                | QuickCalcMsg::Memory(_)
+        )
+    }
+
+    /// Apply `msg` to the pallet; `ctx` is there when [`Self::needs_context`]
+    /// says so. Returns what the application has to do around it.
+    pub fn update(&mut self, msg: QuickCalcMsg, ctx: Option<&CalcContext>) -> QuickCalcEffect {
+        let ctx = || ctx.expect("the context, built for this message");
+        // Doing anything else in the pallet closes an open flyout.
+        if !matches!(
+            msg,
+            QuickCalcMsg::Flyout(_)
+                | QuickCalcMsg::CloseFlyout
+                | QuickCalcMsg::Key(_)
+                | QuickCalcMsg::Memory(_)
+                | QuickCalcMsg::MemoryInsert(_)
+                | QuickCalcMsg::FlashExpired
+                | QuickCalcMsg::HistoryStep(_)
+        ) {
+            self.flyout = None;
+        }
+        match msg {
+            QuickCalcMsg::Input(text) => {
+                self.input = text;
+                self.hist_idx = None;
+                self.typing = true;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::Submit | QuickCalcMsg::Key(Key::Eval) => {
+                self.typing = true;
+                if self.submit(ctx()).is_some_and(|done| done.assign.is_some()) {
+                    QuickCalcEffect::SaveAndFocus
+                } else {
+                    QuickCalcEffect::FocusInput
+                }
+            }
+            QuickCalcMsg::PasteToCommandLine => {
+                let Some(value) = self.current_value(ctx()) else {
+                    self.set_flash(crate::t!("Nothing to paste yet").into_owned());
+                    return QuickCalcEffect::None;
+                };
+                self.set_flash(crate::tf!("Sent {} to the command line", value.display()).into_owned());
+                self.typing = false;
+                QuickCalcEffect::PasteToCommandLine(full_text(&value))
+            }
+            QuickCalcMsg::Copy => match self.current_value(ctx()) {
+                Some(value) => {
+                    self.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
+                    QuickCalcEffect::Copy(full_text(&value))
+                }
+                None => {
+                    self.set_flash(crate::t!("Nothing to copy yet").into_owned());
+                    QuickCalcEffect::None
+                }
+            },
+            QuickCalcMsg::HistoryCopy(i) => match self.history.get(i) {
+                Some(entry) => {
+                    let value = entry.value;
+                    self.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
+                    QuickCalcEffect::Copy(full_text(&value))
+                }
+                None => QuickCalcEffect::None,
+            },
+            QuickCalcMsg::Pick(kind) => QuickCalcEffect::Pick(kind),
+            QuickCalcMsg::CancelPick => QuickCalcEffect::CancelPick,
+            QuickCalcMsg::Picked(value) => {
+                self.pick = None;
+                self.insert_value(&value);
+                self.typing = true;
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::ToggleAngleMode => {
+                self.toggle_angle_mode();
+                QuickCalcEffect::Save
+            }
+            QuickCalcMsg::ClearHistory => {
+                self.history.clear();
+                self.hist_idx = None;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::HistoryLoad(i) => {
+                if let Some(entry) = self.history.get(i) {
+                    self.input = entry.expr.clone();
+                    self.hist_idx = Some(i);
+                    self.typing = true;
+                }
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::HistoryStep(up) => {
+                self.history_step(up);
+                QuickCalcEffect::CursorToEnd
+            }
+            QuickCalcMsg::Key(key) => {
+                if let Some(status) = self.press(key) {
+                    self.set_flash(status);
+                }
+                self.typing = true;
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::Memory(op) => {
+                if let Some(status) = self.memory_op(op, ctx()) {
+                    self.set_flash(status);
+                }
+                self.typing = true;
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::MemoryInsert(index) => {
+                self.memory_insert(index);
+                self.typing = true;
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::SetKeypadMode(mode) => {
+                self.set_keypad_mode(mode);
+                QuickCalcEffect::Save
+            }
+            QuickCalcMsg::Flyout(flyout) => {
+                self.toggle_flyout(flyout);
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::CloseFlyout => {
+                self.flyout = None;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::Toggle(section) => {
+                self.toggle(section);
+                QuickCalcEffect::Save
+            }
+            QuickCalcMsg::UnitCat(cat) => {
+                self.set_unit_cat(cat);
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::UnitFrom(unit) => {
+                self.unit_from = unit;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::UnitTo(unit) => {
+                self.unit_to = unit;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::UnitValue(value) => {
+                self.unit_value = value;
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::UnitSwap => {
+                (self.unit_from, self.unit_to) = (self.unit_to, self.unit_from);
+                QuickCalcEffect::None
+            }
+            QuickCalcMsg::UnitInsert => {
+                if let Some(literal) = self.converted_literal() {
+                    self.append(&literal);
+                    self.typing = true;
+                }
+                QuickCalcEffect::FocusInput
+            }
+            QuickCalcMsg::Var(msg) => QuickCalcEffect::Var(msg),
+            QuickCalcMsg::FlashExpired => {
+                self.expire_flash();
+                QuickCalcEffect::None
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

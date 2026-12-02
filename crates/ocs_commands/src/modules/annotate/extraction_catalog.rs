@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 /// One extractable property: its key, display name and category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Property {
+pub struct Property {
     pub key: &'static str,
     pub name: &'static str,
     pub category: &'static str,
@@ -34,7 +34,7 @@ fn leaked(tag: &str) -> &'static str {
 ///
 /// The `Attribute.` prefix is ours; the rest is the upper-cased tag so the
 /// key never shadows a built-in one.
-pub(crate) const ATTRIBUTE_PREFIX: &str = "Attribute.";
+pub const ATTRIBUTE_PREFIX: &str = "Attribute.";
 
 /// The properties for an object's block attributes: one per tag the block
 /// declares, whether the value is placed on this instance or falls back to
@@ -307,7 +307,7 @@ const BLOCK: [Property; 7] = [
 
 /// The name an object is listed and extracted under, and whether it is a
 /// block reference (listed by block name).
-pub(crate) fn object_name(entity: &EntityType) -> (String, bool) {
+pub fn object_name(entity: &EntityType) -> (String, bool) {
     let name = match entity {
         EntityType::Insert(insert) => return (insert.block_name.clone(), true),
         EntityType::Line(_) => "Line",
@@ -336,7 +336,7 @@ pub(crate) fn object_name(entity: &EntityType) -> (String, bool) {
 }
 
 /// The properties an object offers, in no particular order.
-pub(crate) fn properties(entity: &EntityType, doc: &Document) -> Vec<Property> {
+pub fn properties(entity: &EntityType, doc: &Document) -> Vec<Property> {
     let mut list: Vec<Property> = ENTITY_PROPERTIES.to_vec();
     list.extend(DRAWING_PROPERTIES);
     match entity {
@@ -374,7 +374,7 @@ pub(crate) fn properties(entity: &EntityType, doc: &Document) -> Vec<Property> {
 }
 
 /// Drawing-wide values: file facts and the summary information.
-pub(crate) struct DrawingFacts {
+pub struct DrawingFacts {
     pub location: String,
     pub file_name: String,
     pub size: String,
@@ -395,7 +395,7 @@ pub(crate) struct DrawingFacts {
 }
 
 impl DrawingFacts {
-    pub(crate) fn of(doc: &Document, path: Option<&std::path::Path>) -> Self {
+    pub fn of(doc: &Document, path: Option<&std::path::Path>) -> Self {
         let info = &doc.summary_info;
         let mut facts = Self {
             location: String::new(),
@@ -485,7 +485,7 @@ fn lineweight_text(weight: &document::types::LineWeight) -> String {
 }
 
 /// The value of property `key` for an object, as the extraction shows it.
-pub(crate) fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Document) -> String {
+pub fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Document) -> String {
     let lin = |v: f64| format!("{v:.prec$}", prec = facts.linear_precision);
     let ang = |radians: f64| {
         // Degrees at the angular precision; a full turn reads as zero.

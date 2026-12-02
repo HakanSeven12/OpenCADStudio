@@ -803,7 +803,7 @@ impl OpenCADStudio {
         let mut panels = quad_panels_for_target(
             &target,
             &self.quad_menu.quad_mru,
-            self.quad_menu.quad_width as usize,
+            self.prefs.quad_width as usize,
             &plugin_panels,
         );
         // Beside an object's own commands, the ones run last on anything.
@@ -931,11 +931,11 @@ impl OpenCADStudio {
                 self.prefs.quad_suppress_hover_when_selection = on
             }
             QuadOptionMsg::Width(width) => {
-                self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(width)
+                self.prefs.quad_width = crate::app::settings::clamp_quad_width(width)
             }
             QuadOptionMsg::CommandLaunch(on) => self.prefs.quad_command_launch = on,
             QuadOptionMsg::HoverDelay(ms) => {
-                self.quad_menu.quad_hover_delay_ms = crate::app::settings::clamp_quad_hover_delay_ms(ms)
+                self.prefs.quad_hover_delay_ms = crate::app::settings::clamp_quad_hover_delay_ms(ms)
             }
         }
         // Turning the quad off must not leave an open quad behind.
@@ -1170,13 +1170,13 @@ impl OpenCADStudio {
         }
         let due = match self.quad_menu.quad_hover_since {
             Some(since) => {
-                (since.elapsed().as_millis() as u64).max(rest_ms) >= self.quad_menu.quad_hover_delay_ms
+                (since.elapsed().as_millis() as u64).max(rest_ms) >= self.prefs.quad_hover_delay_ms
             }
             // A fresh qualifying rest: the idle rollover itself only reports
             // after its own dwell, so an already-rested cursor can be due at
             // this first settle.
             None => {
-                let already_due = rest_ms >= self.quad_menu.quad_hover_delay_ms;
+                let already_due = rest_ms >= self.prefs.quad_hover_delay_ms;
                 self.quad_menu.quad_hover_since = Some(std::time::Instant::now());
                 already_due
             }
@@ -2425,9 +2425,9 @@ mod quad_tests {
         with_stack(|| {
             let (mut app, _) = quadded_line_app();
             let _ = app.update(Message::QuadOption(QuadOptionMsg::Width(99)));
-            assert_eq!(app.quad_menu.quad_width, crate::app::settings::clamp_quad_width(99));
+            assert_eq!(app.prefs.quad_width, crate::app::settings::clamp_quad_width(99));
             let _ = app.update(Message::QuadOption(QuadOptionMsg::HoverDelay(9_999)));
-            assert_eq!(app.quad_menu.quad_hover_delay_ms, 2_000);
+            assert_eq!(app.prefs.quad_hover_delay_ms, 2_000);
             let _ = app.update(Message::QuadOption(QuadOptionMsg::Quad(false)));
             assert!(!app.prefs.quad);
         });
@@ -2627,5 +2627,18 @@ mod quad_tests {
             assert!(app.quad_menu.quad_panels.is_empty());
             assert_eq!(active(&app), None, "the stale pick ran nothing");
         });
+    }
+}
+
+// ── context_menu_msg ──
+// How the application handles `ContextMenuMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_context_menu_msg(&mut self, msg: ContextMenuMsg) -> Task<Message> {
+        match msg {
+            ContextMenuMsg::Pick(action) => self.on_context_menu_pick(action),
+            ContextMenuMsg::SubmenuToggle(id) => self.on_context_menu_submenu_toggle(id),
+            ContextMenuMsg::Navigate(nav) => self.on_context_menu_navigate(nav),
+        }
     }
 }

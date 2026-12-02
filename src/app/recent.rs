@@ -10,7 +10,7 @@ use crate::ui::messages::RecentMsg;
 /// Bounds and default for how many recent files are kept.
 pub(super) const RECENT_MIN: usize = 5;
 pub(super) const RECENT_MAX: usize = 100;
-pub(super) const RECENT_DEFAULT: usize = 20;
+pub(super) use ocs_prefs::config::RECENT_DEFAULT;
 
 impl OpenCADStudio {
     /// Record a freshly opened file at the top of the recents list. Returns

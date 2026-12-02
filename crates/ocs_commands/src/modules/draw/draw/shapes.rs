@@ -419,20 +419,19 @@ impl RectCommand {
 
     /// `Current rectangle modes:` while a chamfer, fillet or elevation is set.
     pub fn modes_line(&self) -> Option<String> {
-        // The prompts show four decimals, as the reference does.
-        let format_length = |value: f64| format!("{value:.4}");
+        let length = crate::entities::prompt_values::length;
         let mut modes = Vec::new();
         if self.fillet_radius > 0.0 {
-            modes.push(format!("Fillet={}", format_length(self.fillet_radius)));
+            modes.push(format!("Fillet={}", length(self.fillet_radius)));
         } else if self.chamfer_first > 0.0 || self.chamfer_second > 0.0 {
             modes.push(format!(
                 "Chamfer={} x {}",
-                format_length(self.chamfer_first),
-                format_length(self.chamfer_second)
+                length(self.chamfer_first),
+                length(self.chamfer_second)
             ));
         }
         if self.elevation != 0.0 {
-            modes.push(format!("Elevation={}", format_length(self.elevation)));
+            modes.push(format!("Elevation={}", length(self.elevation)));
         }
         (!modes.is_empty()).then(|| {
             crate::tr!(
@@ -445,7 +444,7 @@ impl RectCommand {
 
     /// The prompt of the current step as HATCH asks it.
     pub fn hatch_prompt(&self) -> String {
-        let format_length = |value: f64| format!("{value:.4}");
+        let length = crate::entities::prompt_values::length;
         match self.step {
             RectStep::FirstCorner => crate::tr!("hatch-cmd", "rect-first"),
             RectStep::Opposite | RectStep::PlaceSized { .. } => {
@@ -454,35 +453,35 @@ impl RectCommand {
             RectStep::ChamferFirst => crate::tr!(
                 "hatch-cmd",
                 "rect-chamfer-first",
-                value = format_length(self.chamfer_first)
+                value = length(self.chamfer_first)
             ),
             RectStep::ChamferSecond => crate::tr!(
                 "hatch-cmd",
                 "rect-chamfer-second",
-                value = format_length(self.chamfer_second)
+                value = length(self.chamfer_second)
             ),
             RectStep::Elevation => crate::tr!(
                 "hatch-cmd",
                 "rect-elevation",
-                value = format_length(self.elevation)
+                value = length(self.elevation)
             ),
             RectStep::Fillet => crate::tr!(
                 "hatch-cmd",
                 "rect-fillet",
-                value = format_length(self.fillet_radius)
+                value = length(self.fillet_radius)
             ),
             RectStep::Thickness | RectStep::Width => self.prompt(),
             RectStep::Rotation => crate::tr!(
                 "hatch-cmd",
                 "rect-rotation",
-                value = crate::entities::common::format_direction(self.rotation_deg.to_radians())
+                value = crate::entities::prompt_values::direction(self.rotation_deg.to_radians())
             ),
             RectStep::RotationPick(None) => crate::tr!("hatch-cmd", "first-point"),
             RectStep::RotationPick(Some(_)) => crate::tr!("hatch-cmd", "second-point"),
             RectStep::AreaValue => crate::tr!(
                 "hatch-cmd",
                 "rect-area",
-                value = format_length(defaults::get_rect_area())
+                value = crate::entities::prompt_values::area(defaults::get_rect_area())
             ),
             RectStep::AreaBasis(_) => crate::tr!("hatch-cmd", "rect-area-basis"),
             RectStep::AreaDimension {
@@ -490,24 +489,24 @@ impl RectCommand {
             } => crate::tr!(
                 "hatch-cmd",
                 "rect-area-length",
-                value = format_length(defaults::get_rect_length())
+                value = length(defaults::get_rect_length())
             ),
             RectStep::AreaDimension {
                 by_length: false, ..
             } => crate::tr!(
                 "hatch-cmd",
                 "rect-area-width",
-                value = format_length(defaults::get_rect_side())
+                value = length(defaults::get_rect_side())
             ),
             RectStep::DimensionsLength => crate::tr!(
                 "hatch-cmd",
                 "rect-length",
-                value = format_length(defaults::get_rect_length())
+                value = length(defaults::get_rect_length())
             ),
             RectStep::DimensionsWidth(_) => crate::tr!(
                 "hatch-cmd",
                 "rect-width",
-                value = format_length(defaults::get_rect_side())
+                value = length(defaults::get_rect_side())
             ),
         }
     }
@@ -611,37 +610,37 @@ impl CadCommand for RectCommand {
             RectStep::Opposite => crate::t!("RECT  Specify opposite corner:").into_owned(),
             RectStep::ChamferFirst => crate::tf!(
                 "RECT  Specify first chamfer distance <{}>:",
-                crate::entities::common::format_length(self.chamfer_first)
+                crate::entities::prompt_values::length(self.chamfer_first)
             )
             .into_owned(),
             RectStep::ChamferSecond => crate::tf!(
                 "RECT  Specify second chamfer distance <{}>:",
-                crate::entities::common::format_length(self.chamfer_second)
+                crate::entities::prompt_values::length(self.chamfer_second)
             )
             .into_owned(),
             RectStep::Elevation => crate::tf!(
                 "RECT  Specify elevation <{}>:",
-                crate::entities::common::format_length(self.elevation)
+                crate::entities::prompt_values::length(self.elevation)
             )
             .into_owned(),
             RectStep::Fillet => crate::tf!(
                 "RECT  Specify fillet radius <{}>:",
-                crate::entities::common::format_length(self.fillet_radius)
+                crate::entities::prompt_values::length(self.fillet_radius)
             )
             .into_owned(),
             RectStep::Thickness => crate::tf!(
                 "RECT  Specify thickness <{}>:",
-                crate::entities::common::format_length(self.thickness)
+                crate::entities::prompt_values::length(self.thickness)
             )
             .into_owned(),
             RectStep::Width => crate::tf!(
                 "RECT  Specify width <{}>:",
-                crate::entities::common::format_length(self.width)
+                crate::entities::prompt_values::length(self.width)
             )
             .into_owned(),
             RectStep::Rotation => crate::tf!(
                 "RECT  Specify rotation angle <{}>:",
-                crate::entities::common::format_direction(self.rotation_deg.to_radians())
+                crate::entities::prompt_values::direction(self.rotation_deg.to_radians())
             )
             .into_owned(),
             RectStep::RotationPick(None) => crate::t!("RECT  Specify first point:").into_owned(),
@@ -1849,6 +1848,31 @@ mod tests {
 
         let _ = edge.on_text_input("2");
         assert_eq!(PolyCommand::new().sides, 9);
+    }
+
+    /// RECT's defaults and its modes line use the drawing's units, not `{:.4}`.
+    #[test]
+    fn rect_values_show_in_the_drawing_units() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..saved
+        });
+        let rect = RectCommand {
+            step: RectStep::Fillet,
+            fillet_radius: 9.0,
+            elevation: 18.0,
+            ..RectCommand::new()
+        };
+        let prompt = rect.prompt();
+        let modes = rect.modes_line();
+        set_unit_context(saved);
+        assert_eq!(prompt, "RECT  Specify fillet radius <9\">:");
+        let modes = modes.expect("a fillet and an elevation are set");
+        assert!(modes.contains("Fillet=9\""), "{modes}");
+        assert!(modes.contains("Elevation=1'-6\""), "{modes}");
     }
 }
 

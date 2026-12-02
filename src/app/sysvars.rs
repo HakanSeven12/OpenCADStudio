@@ -503,7 +503,7 @@ fn setvar_quadwidth(
         Some(v) => match v.parse::<u8>() {
             Ok(width) => {
                 let width = crate::app::settings::clamp_quad_width(width);
-                app.quad_menu.quad_width = width;
+                app.prefs.quad_width = width;
                 Ok((format!("QUADWIDTH = {width}"), true))
             }
             _ => Err(format!(
@@ -512,7 +512,7 @@ fn setvar_quadwidth(
                 crate::app::settings::QUAD_WIDTH_MAX
             )),
         },
-        None => Ok((format!("QUADWIDTH = {}", app.quad_menu.quad_width), false)),
+        None => Ok((format!("QUADWIDTH = {}", app.prefs.quad_width), false)),
     }
 }
 

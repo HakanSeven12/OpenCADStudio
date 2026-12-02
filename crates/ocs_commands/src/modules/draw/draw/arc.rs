@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::PointStepDetails;
 // Arc creation commands.
 

@@ -40,97 +40,10 @@ pub(crate) fn space_rebound_off_commandspace(bindings: &FxHashMap<String, String
     matches!(bindings.get("SPACE"), Some(cmd) if cmd != "COMMANDSPACE")
 }
 
-#[cfg(target_os = "macos")]
-pub(super) const ACCEL: &str = "CMD";
-#[cfg(not(target_os = "macos"))]
-pub(super) const ACCEL: &str = "CTRL";
+pub(super) use ocs_prefs::shortcuts::{ACCEL, PLATFORM_BINDINGS};
 
-/// Every active binding shipped with a fresh configuration. Values are command
-/// names where possible; the small set of input actions is resolved below.
-pub(super) fn default_bindings() -> BTreeMap<String, String> {
-    [
-        ("F1".to_string(), "HELP"),
-        ("F2".to_string(), "COMMANDHISTORY"),
-        // The text window: the Command History pallet, which can go into a
-        // window of its own.
-        ("CTRL+F2".to_string(), "TEXTSCR"),
-        ("F3".to_string(), "TOGGLEOSNAP"),
-        ("F4".to_string(), "TOGGLE3DOSNAP"),
-        ("F5".to_string(), "ISOPLANE"),
-        ("F6".to_string(), "TOGGLEDUCS"),
-        ("F7".to_string(), "GRID"),
-        ("F8".to_string(), "ORTHO"),
-        ("F9".to_string(), "SNAP"),
-        ("F10".to_string(), "POLAR"),
-        ("F11".to_string(), "OTRACK"),
-        ("F12".to_string(), "DYNINPUT"),
-        // F12 itself is Dynamic Input (as in the commercial solutions this
-        // application mirrors), so the quad's master toggle rides the
-        // nearest free seat beside it: Shift+F12.
-        ("SHIFT+F12".to_string(), "QUADTOGGLE"),
-        // Right-click with a modifier, the CUI mouse buttons (#3955).
-        ("SHIFT+RIGHTCLICK".to_string(), "SNAPMENU"),
-        // The next and the previous open drawing.
-        ("CTRL+TAB".to_string(), "NEXTDRAWING"),
-        ("CTRL+SHIFT+TAB".to_string(), "PREVDRAWING"),
-        // The next and the previous layout tab of the drawing.
-        (format!("{ACCEL}+PAGEDOWN"), "NEXTLAYOUT"),
-        (format!("{ACCEL}+PAGEUP"), "PREVLAYOUT"),
-        (format!("{ACCEL}+0"), "CLEANSCREEN"),
-        (format!("{ACCEL}+9"), "COMMANDLINETOGGLE"),
-        (format!("{ACCEL}+1"), "PROPERTIES"),
-        (format!("{ACCEL}+K"), "HYPERLINK"),
-        (format!("{ACCEL}+N"), "NEW"),
-        (format!("{ACCEL}+O"), "OPEN"),
-        (format!("{ACCEL}+P"), "PLOT"),
-        (format!("{ACCEL}+W"), "TOGGLESELECTIONCYCLING"),
-        (format!("{ACCEL}+R"), "NEXTVIEWPORT"),
-        (format!("{ACCEL}+Q"), "QUIT"),
-        (format!("{ACCEL}+S"), "SAVE"),
-        (format!("{ACCEL}+SHIFT+S"), "SAVEAS"),
-        (format!("{ACCEL}+Z"), "UNDO"),
-        (format!("{ACCEL}+SHIFT+Z"), "REDO"),
-        (format!("{ACCEL}+Y"), "REDO"),
-        (format!("{ACCEL}+F"), "FIND"),
-        (format!("{ACCEL}+A"), "SELECTALL"),
-        (format!("{ACCEL}+C"), "COPYCLIP"),
-        (format!("{ACCEL}+SHIFT+C"), "COPYBASE"),
-        (format!("{ACCEL}+X"), "CUTCLIP"),
-        (format!("{ACCEL}+SHIFT+X"), "CUTBASE"),
-        (format!("{ACCEL}+V"), "PASTECLIP"),
-        (format!("{ACCEL}+SHIFT+V"), "PASTEBLOCK"),
-        // Group selection on and off (PICKSTYLE bit 1), as in AutoCAD.
-        (format!("{ACCEL}+SHIFT+A"), "TOGGLEGROUPS"),
-        (format!("{ACCEL}+H"), "TOGGLEGROUPS"),
-        ("ENTER".to_string(), "FINALIZE"),
-        ("SPACE".to_string(), "COMMANDSPACE"),
-        ("ESCAPE".to_string(), "CANCEL"),
-        ("DELETE".to_string(), "DELETESELECTED"),
-        ("BACKSPACE".to_string(), "BACKSPACE"),
-        ("TAB".to_string(), "DYNTAB"),
-        ("SHIFT+TAB".to_string(), "DYNTABPREV"),
-        ("UP".to_string(), "HISTORYPREV"),
-        ("DOWN".to_string(), "HISTORYNEXT"),
-        ("LEFT".to_string(), "CARETLEFT"),
-        ("RIGHT".to_string(), "CARETRIGHT"),
-    ]
-    .into_iter()
-    .chain(
-        PLATFORM_BINDINGS
-            .iter()
-            .map(|(key, action)| (key.to_string(), *action)),
-    )
-    .map(|(key, action)| (key, action.to_string()))
-    .collect()
-}
+pub(super) use ocs_prefs::shortcuts::default_bindings;
 
-/// Bindings a platform expects of every application.
-#[cfg(target_os = "macos")]
-pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CMD+,", "OPTIONS")];
-/// Ctrl+click is the right-click of a one-button macOS mouse, so only the
-/// other platforms give Ctrl+right-click the snap menu.
-#[cfg(not(target_os = "macos"))]
-pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CTRL+RIGHTCLICK", "SNAPMENU")];
 
 /// Split one leading CSV field off `text`: either a quoted field (with `""`
 /// as an escaped quote) or a bare one running to the next comma. Returns the
@@ -288,54 +201,7 @@ pub(super) fn merge_shortcut_rows(
     }
 }
 
-/// Canonical form used by the editor, command interface, config and key event
-/// resolver. Modifier order is stable so equivalent user input shares one row.
-pub(super) fn normalize_key(value: &str) -> String {
-    let mut ctrl = false;
-    let mut cmd = false;
-    let mut alt = false;
-    let mut shift = false;
-    let mut key = String::new();
-
-    for part in value
-        .split('+')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-    {
-        match part.to_uppercase().as_str() {
-            "CTRL" | "CONTROL" => ctrl = true,
-            "CMD" | "COMMAND" | "META" | "SUPER" => cmd = true,
-            "ALT" | "OPTION" => alt = true,
-            "SHIFT" => shift = true,
-            "ESC" => key = "ESCAPE".to_string(),
-            "RETURN" => key = "ENTER".to_string(),
-            "ARROWUP" => key = "UP".to_string(),
-            "ARROWDOWN" => key = "DOWN".to_string(),
-            "ARROWLEFT" => key = "LEFT".to_string(),
-            "ARROWRIGHT" => key = "RIGHT".to_string(),
-            other => key = other.to_string(),
-        }
-    }
-
-    let mut parts = Vec::with_capacity(5);
-    if ctrl {
-        parts.push("CTRL");
-    }
-    if cmd {
-        parts.push("CMD");
-    }
-    if alt {
-        parts.push("ALT");
-    }
-    if shift {
-        parts.push("SHIFT");
-    }
-    if !key.is_empty() {
-        parts.push(&key);
-    }
-    parts.join("+")
-}
-
+pub(super) use crate::ui::window::shortcuts::normalize_key;
 /// Keys that used to bypass focused widgets. Clipboard and selection commands
 /// intentionally stay out so text fields retain their native shortcuts.
 pub(super) fn is_global_key(key: &str) -> bool {

@@ -3907,3 +3907,30 @@ impl CadModule for UserModule {
         &self.groups
     }
 }
+
+impl Ribbon {
+    /// Applies a message that only changes the ribbon itself. Hands back the
+    /// messages that reach the drawing or the settings, for the application.
+    pub fn edit(&mut self, msg: RibbonMsg) -> Option<RibbonMsg> {
+        match msg {
+            RibbonMsg::Wheel(delta) => {
+                self.on_wheel(delta, iced::time::Instant::now());
+            }
+            RibbonMsg::Refit => {
+                self.refit();
+            }
+            RibbonMsg::Tick => {
+                self.tick(iced::time::Instant::now());
+            }
+            RibbonMsg::TextFind(value) => self.text_find = value,
+            RibbonMsg::TextHeight(value) => {
+                self.text_height = value;
+                self.text_height_editing = true;
+            }
+            RibbonMsg::ColorPaletteToggle => self.prop_color_palette_open ^= true,
+            RibbonMsg::LayerFilterChanged(filter) => self.layer_filter = filter,
+            other => return Some(other),
+        }
+        None
+    }
+}

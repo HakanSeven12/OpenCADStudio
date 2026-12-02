@@ -1,0 +1,1390 @@
+//! How the application handles its windows and platform: the OS windows and title bar, modals, About, updates, background work, the web build, gestures, the SpaceMouse and the Start page.
+
+use super::*;
+use crate::ui::messages::WindowMsg;
+use crate::ui::messages::OsWindowMsg;
+use crate::ui::messages::ChromeMsg;
+use crate::ui::title_bar::{DoubleClick, TitleBarMsg};
+use crate::ui::messages::ToolWindowFrameMsg;
+use crate::ui::messages::ModalMsg;
+use crate::ui::window::about::AboutMsg;
+use crate::ui::messages::UpdateMsg;
+use crate::ui::messages::PerfMsg;
+use crate::ui::messages::FramePulseMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::ControlMsg;
+use crate::ui::messages::WebMsg;
+use crate::ui::messages::PlatformMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::GestureMsg;
+use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::messages::StartPageMsg;
+
+// ── window ──
+// How the application handles `WindowMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_window(&mut self, msg: WindowMsg) -> Task<Message> {
+        match msg {
+            WindowMsg::RetryWindowView(window_id) => {
+                self.lifecycle.failed_views
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|failed| *failed != window_id);
+                Task::none()
+            }
+            WindowMsg::CloseRequested(id) => {
+                if self.windows.main_window == Some(id) {
+                    // A plain quit after a cancelled Restart quits only.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    super::super::RESTART_AFTER_EXIT.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return self.request_quit_with_block_edits();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                return self.os_window_close_requested(id);
+                #[cfg(target_arch = "wasm32")]
+                Task::none()
+            }
+            // The ribbon knows the window's width from the start, not only
+            // after the first resize.
+            WindowMsg::Opened(id, w, h) => {
+                if Some(id) == self.windows.main_window {
+                    let resized = self.update(Message::Window(WindowMsg::Resized(w, h)));
+                    // The drawn maximize button answers as the system's own,
+                    // for the Snap Layouts flyout.
+                    #[cfg(target_os = "windows")]
+                    if self.draws_title_bar() {
+                        use iced::window::raw_window_handle::RawWindowHandle;
+                        let snap = iced::window::run(id, |window| {
+                            if let Ok(handle) = window.window_handle() {
+                                if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+                                    // Without it the app draws the edges
+                                    // and the button stays its own.
+                                    if !crate::ui::title_bar::windows::install(handle.hwnd.get()) {
+                                        log::warn!("title bar: subclassing the main window failed");
+                                    }
+                                }
+                            }
+                        })
+                        .discard();
+                        return Task::batch([resized, snap]);
+                    }
+                    return resized;
+                }
+                Task::none()
+            }
+            WindowMsg::Resized(w, h) => {
+                self.vp_size = ((w - 440.0).max(200.0), h);
+                self.win_size = (w, h);
+                self.ribbon.set_window_size((w, h));
+                // A resize may have maximized or restored the window (a
+                // double click, a snap, the system menu): the title bar's
+                // maximize button follows.
+                match self.windows.main_window {
+                    Some(id) if self.draws_title_bar() => {
+                        iced::window::is_maximized(id).map(|max| {
+                            Message::TitleBar(crate::ui::title_bar::TitleBarMsg::Maximized(max))
+                        })
+                    }
+                    _ => Task::none(),
+                }
+            }
+        }
+    }
+}
+
+// ── os_window ──
+// How the application handles `OsWindowMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_os_window(&mut self, msg: OsWindowMsg) -> Task<Message> {
+        match msg {
+            OsWindowMsg::Closed(id) => {
+                // Closing the main window exits; a window of its own (a tool
+                // dialog or pallet) only goes away.
+                if self.windows.main_window == Some(id) {
+                    return self.exit_app();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                self.os_window_closed(id);
+                Task::none()
+            }
+
+            // ── Layer panel messages ───────────────────────────────────────
+            #[cfg(not(target_arch = "wasm32"))]
+            OsWindowMsg::Return(id) => self.return_os_window(id),
+            #[cfg(not(target_arch = "wasm32"))]
+            OsWindowMsg::Key(id, key) => self.os_window_key(id, key),
+            #[cfg(not(target_arch = "wasm32"))]
+            OsWindowMsg::Resized(id, w, h) => {
+                self.os_window_resized(id, w, h);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            OsWindowMsg::Moved(id, at) => {
+                self.os_window_moved(id, at);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            OsWindowMsg::Scale(id, scale) => self.os_window_scale(id, scale),
+            #[cfg(target_arch = "wasm32")]
+            OsWindowMsg::Return(_)
+            | OsWindowMsg::Key(..)
+            | OsWindowMsg::Resized(..)
+            | OsWindowMsg::Moved(..)
+            | OsWindowMsg::Scale(..) => Task::none(),
+        }
+    }
+}
+
+// ── chrome ──
+// How the application handles `ChromeMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_chrome(&mut self, msg: ChromeMsg) -> Task<Message> {
+        match msg {
+            ChromeMsg::ScrollLayoutTabs(dx) => iced::widget::operation::scroll_by(
+                iced::advanced::widget::Id::new(crate::ui::statusbar::LAYOUT_TABS_SCROLL_ID),
+                iced::widget::scrollable::AbsoluteOffset { x: dx, y: 0.0 },
+            ),
+            ChromeMsg::DocTabsAboveDocks(on) => {
+                self.doc_tabs_ui.doc_tab_menu = false;
+                self.doc_tabs_ui.file_tabs_above_docks = on;
+                self.save_config();
+                Task::none()
+            }
+            ChromeMsg::QuickPropertiesGrab => {
+                if !self.prefs.quick_properties_float {
+                    // Lift the panel from the cursor where it was drawn.
+                    self.prefs.quick_properties_float = true;
+                    self.quick_properties_pos =
+                        self.quick_properties_anchor + iced::Vector::new(12.0, 12.0);
+                }
+                self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::QuickProperties);
+                self.dock_ui.dock_drag_last = None;
+                Task::none()
+            }
+            ChromeMsg::SetTheme(theme) => {
+                if self.theme.ui_theme.name == "Custom" {
+                    self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
+                }
+                self.theme.ui_theme.name = theme.to_string();
+                self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(theme.seed());
+                self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+                self.theme.active_theme = theme;
+                self.sync_model_space_theme(true);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            ChromeMsg::StatusMenuTooltipHidden(hidden) => {
+                self.status_ui.status_menu_tooltip_hidden = hidden;
+                if hidden {
+                    self.status_ui.polar_custom_input.clear();
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── title_bar ──
+// The app's own title bar over the ribbon: moving, maximizing, minimizing and closing the main window, and resizing it from its edges.
+
+impl OpenCADStudio {
+    pub(in crate::app) fn on_title_bar(&mut self, msg: TitleBarMsg) -> Task<Message> {
+        let Some(id) = self.windows.main_window else {
+            return Task::none();
+        };
+        match msg {
+            TitleBarMsg::Press => {
+                self.windows.title_bar_pressed = true;
+                Task::none()
+            }
+            // The first move of a press hands the drag to the system, which
+            // also snaps the window to the screen's edges.
+            TitleBarMsg::Move if self.windows.title_bar_pressed => {
+                self.windows.title_bar_pressed = false;
+                iced::window::drag(id)
+            }
+            TitleBarMsg::Move => Task::none(),
+            TitleBarMsg::Release => {
+                self.windows.title_bar_pressed = false;
+                Task::none()
+            }
+            TitleBarMsg::DoubleClick => {
+                self.windows.title_bar_pressed = false;
+                match crate::ui::title_bar::double_click() {
+                    DoubleClick::Maximize => self.on_title_bar(TitleBarMsg::ToggleMaximize),
+                    DoubleClick::Minimize => iced::window::minimize(id, true),
+                    DoubleClick::Nothing => Task::none(),
+                }
+            }
+            TitleBarMsg::ToggleMaximize => {
+                self.windows.title_bar_pressed = false;
+                self.windows.main_maximized = !self.windows.main_maximized;
+                iced::window::toggle_maximize(id)
+            }
+            TitleBarMsg::Minimize => iced::window::minimize(id, true),
+            // As the system's ✕: unsaved drawings are asked about first.
+            TitleBarMsg::Close => self.update(Message::Window(WindowMsg::CloseRequested(id))),
+            TitleBarMsg::Resize(direction) => iced::window::drag_resize(id, direction),
+            TitleBarMsg::Maximized(maximized) => {
+                self.windows.main_maximized = maximized;
+                Task::none()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod title_bar_tests {
+    use crate::ui::window::options::OptionsMsg;
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::title_bar::TitleBarMsg;
+
+    fn app() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.windows.main_window = Some(iced::window::Id::unique());
+        // As in the app, where the ribbon reads it from `title_bar::drawn`.
+        app.ribbon.set_in_title_bar(app.draws_title_bar());
+        app
+    }
+
+    #[test]
+    fn the_window_frame_builds_under_a_dialog_and_maximized() {
+        let mut app = app();
+        for maximized in [true, false] {
+            app.windows.main_maximized = maximized;
+            std::hint::black_box(app.view_main());
+            let _ = app.update_root(Message::Options(OptionsMsg::Open));
+            std::hint::black_box(app.view_main());
+            let _ = app.update_root(Message::Options(OptionsMsg::CloseDiscard));
+        }
+        // The toolbar below the ribbon and the menus in the title bar.
+        app.prefs.show_menu_bar = true;
+        app.prefs.menu_bar_position = crate::app::settings::MenuBarPosition::TitleBar;
+        let mut layout = app.ribbon.layout().clone();
+        layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
+        app.ribbon.set_layout(layout);
+        std::hint::black_box(app.view_main());
+        // A clean screen with the menu bar keeps the title bar on top.
+        app.clean_screen_saved.clean_screen = true;
+        app.prefs.show_menu_bar = true;
+        std::hint::black_box(app.view_main());
+    }
+
+    #[test]
+    fn a_press_moves_the_window_on_its_first_move_only() {
+        let mut app = app();
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::Press));
+        assert!(app.windows.title_bar_pressed);
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::Move));
+        assert!(!app.windows.title_bar_pressed, "the drag went to the system");
+        // A press that ends, or leaves the bar, moves nothing later.
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::Press));
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::Release));
+        assert!(!app.windows.title_bar_pressed);
+    }
+
+    #[test]
+    fn the_maximize_button_follows_the_window() {
+        let mut app = app();
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::Maximized(false)));
+        assert!(!app.windows.main_maximized);
+        let _ = app.update_root(Message::TitleBar(TitleBarMsg::ToggleMaximize));
+        assert!(app.windows.main_maximized);
+    }
+}
+
+// ── tool_window_frame ──
+// How the application handles `ToolWindowFrameMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_tool_window_frame(&mut self, msg: ToolWindowFrameMsg) -> Task<Message> {
+        match msg {
+            ToolWindowFrameMsg::Grab(kind) => {
+                self.windows.keyboard_tool = Some(kind);
+                self.on_tool_grab(kind, false)
+            }
+            ToolWindowFrameMsg::ResizeGrab(kind) => self.on_tool_grab(kind, true),
+            ToolWindowFrameMsg::DragMove(point) => self.on_tool_drag_move(point),
+            ToolWindowFrameMsg::DragRelease => self.on_tool_drag_release(),
+            ToolWindowFrameMsg::Raise(kind) => {
+                self.windows.keyboard_tool = Some(kind);
+                self.raise_tool(kind)
+            }
+        }
+    }
+}
+
+// ── modal ──
+// How the application handles `ModalMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_modal(&mut self, msg: ModalMsg) -> Task<Message> {
+        match msg {
+            ModalMsg::Grab => {
+                // Start a drag; the first ModalDragMove seeds the reference.
+                self.modal_frame.modal_dragging = true;
+                self.modal_frame.modal_drag_last = None;
+                Task::none()
+            }
+            ModalMsg::ResizeGrab => {
+                // Start a resize; the first ModalDragMove seeds the reference.
+                self.modal_frame.modal_resizing = true;
+                self.modal_frame.modal_drag_last = None;
+                Task::none()
+            }
+            ModalMsg::ContentResized(size) => {
+                if !size.width.is_finite()
+                    || !size.height.is_finite()
+                    || size.width <= 0.0
+                    || size.height <= 0.0
+                {
+                    return Task::none();
+                }
+                let first_measurement = self.modal_frame.modal_content_size.replace(size).is_none();
+                self.mark_startup_modal_shown();
+                if first_measurement {
+                    let initial_width = self.mtext_editor.as_ref().and_then(|editor| {
+                        (editor.editing.is_none() && !editor.keep_width).then(|| {
+                            (size.width - 2.0 * super::super::view::overlay::MTEXT_PREVIEW_PAD).max(80.0)
+                                / editor.preview_scale()
+                        })
+                    });
+                    if let (Some(editor), Some(width)) = (self.mtext_editor.as_mut(), initial_width)
+                    {
+                        editor.rect_width = f64::from(width.max(1e-6));
+                        self.rebuild_mtext_preview();
+                    }
+                }
+                Task::none()
+            }
+            ModalMsg::DragMove(p) => {
+                if let Some(last) = self.modal_frame.modal_drag_last {
+                    let (dx, dy) = (p.x - last.x, p.y - last.y);
+                    if self.modal_frame.modal_resizing {
+                        // The grip sits bottom-right, so dragging out grows the
+                        // box. The delta is added to each dialog's natural size,
+                        // so clamp it at zero — dragging in past the natural size
+                        // does nothing (the natural size is the floor).
+                        let nx = (self.modal_frame.modal_resize.x + dx).max(0.0);
+                        let ny = (self.modal_frame.modal_resize.y + dy).max(0.0);
+                        let (rx, ry) = (nx - self.modal_frame.modal_resize.x, ny - self.modal_frame.modal_resize.y);
+                        self.modal_frame.modal_resize.x = nx;
+                        self.modal_frame.modal_resize.y = ny;
+                        // The box is centred, so shift the centre by half the
+                        // growth to pin the top-left corner — the grip then
+                        // tracks the cursor instead of drifting at half speed.
+                        self.modal_frame.modal_offset.x += rx * 0.5;
+                        self.modal_frame.modal_offset.y += ry * 0.5;
+                    } else if self.modal_frame.modal_dragging {
+                        self.modal_frame.modal_offset.x += dx;
+                        self.modal_frame.modal_offset.y += dy;
+                        // Clamp so the dialog stops at the window edge instead
+                        // of being squeezed (the off-centre padding shrinks the
+                        // dialog once it overlaps a border).
+                        if let Some((cw, ch)) = self.modal_outer_size() {
+                            let (ww, wh) = if self.mtext_editor.is_some() {
+                                self.vp_size
+                            } else {
+                                self.win_size
+                            };
+                            let max_x = ((ww - cw) * 0.5).max(0.0);
+                            let max_y = ((wh - ch) * 0.5).max(0.0);
+                            self.modal_frame.modal_offset.x = self.modal_frame.modal_offset.x.clamp(-max_x, max_x);
+                            self.modal_frame.modal_offset.y = self.modal_frame.modal_offset.y.clamp(-max_y, max_y);
+                        }
+                    }
+                }
+                if self.modal_frame.modal_dragging || self.modal_frame.modal_resizing {
+                    self.modal_frame.modal_drag_last = Some(p);
+                }
+                Task::none()
+            }
+            ModalMsg::DragRelease => {
+                self.modal_frame.modal_dragging = false;
+                self.modal_frame.modal_resizing = false;
+                self.modal_frame.modal_drag_last = None;
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── about ──
+// How the application handles `AboutMsg`, the messages of `crate::ui::window::about`.
+
+impl OpenCADStudio {
+    pub(super) fn update_about(&mut self, msg: AboutMsg) -> Task<Message> {
+        match msg {
+            AboutMsg::Open => {
+                self.active_modal = Some(super::super::ModalKind::About);
+                Task::none()
+            }
+            AboutMsg::GpuWarningOpen => {
+                self.active_modal = Some(super::super::ModalKind::GpuWarning);
+                Task::none()
+            }
+            AboutMsg::GpuWarningSilence => {
+                self.prefs.gpu_warning_silenced = self.gpu.gpu_status.identity().unwrap_or_default();
+                self.close_active_modal();
+                Task::none()
+            }
+            AboutMsg::CopyInfo => {
+                let info = crate::ui::window::about::report(&crate::BUILD_INFO);
+                crate::sys::clipboard_write(info)
+            }
+            AboutMsg::DonationPromptDonate => {
+                self.close_active_modal();
+                self.dispatch_families("DONATE", self.active_tab)
+                    .unwrap_or_else(Task::none)
+            }
+        }
+    }
+}
+
+// ── app_update ──
+// How the application handles `UpdateMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_app_update(&mut self, msg: UpdateMsg) -> Task<Message> {
+        match msg {
+            // ── Page Setup ────────────────────────────────────────────────
+            UpdateMsg::CheckResult(latest) => {
+                let Some(info) = latest else {
+                    return Task::none();
+                };
+                self.lifecycle.update_notice_version = Some(info.version);
+                self.lifecycle.update_notice_body = Some(info.body);
+                self.pending.pending_startup_modals
+                    .push_back(super::super::ModalKind::UpdateNotice);
+                Task::none()
+            }
+            UpdateMsg::CheckManual(latest) => {
+                let Some(info) = latest else {
+                    self.command_line.push_output(&crate::tr!(
+                        "view",
+                        "no-newer-release",
+                        version = env!("OCS_APP_VERSION")
+                    ));
+                    return Task::none();
+                };
+                self.lifecycle.update_notice_version = Some(info.version);
+                self.lifecycle.update_notice_body = Some(info.body);
+                self.active_modal = Some(super::super::ModalKind::UpdateNotice);
+                self.reset_modal_geometry();
+                Task::none()
+            }
+            UpdateMsg::NoticeClose => {
+                self.close_active_modal();
+                Task::none()
+            }
+            UpdateMsg::NoticeOpenRelease => {
+                let open =
+                    crate::sys::open_url(crate::io::update_check::DOWNLOAD_PAGE, self.windows.main_window);
+                self.close_active_modal();
+                open
+            }
+        }
+    }
+}
+
+// ── perf ──
+// How the application handles `PerfMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_perf(&mut self, msg: PerfMsg) -> Task<Message> {
+        match msg {
+            PerfMsg::Copy => {
+                let text = crate::perf::snapshot_text();
+                if text.is_empty() {
+                    Task::none()
+                } else {
+                    crate::sys::clipboard_write(text)
+                }
+            }
+            PerfMsg::Clear => {
+                crate::perf::clear();
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── frame_pulse ──
+// How the application handles `FramePulseMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_frame_pulse(&mut self, msg: FramePulseMsg) -> Task<Message> {
+        match msg {
+            FramePulseMsg::HoverDwellTick => self.on_hover_dwell_tick(),
+            FramePulseMsg::MoveCoalesceTick => self.on_move_coalesce_tick(),
+            FramePulseMsg::BoxPreviewTick => self.on_box_preview_tick(),
+            FramePulseMsg::PropertiesRefreshTick => self.on_properties_refresh_tick(),
+            FramePulseMsg::QSelectInputTick => self.on_qselect_input_tick(),
+        }
+    }
+}
+
+// ── platform ──
+// How the application handles `PlatformMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_platform(&mut self, msg: PlatformMsg) -> Task<Message> {
+        match msg {
+            #[cfg(target_arch = "wasm32")]
+            PlatformMsg::PollWebControl => {
+                let control = if let Some(request) = super::super::control::web_request() {
+                    self.update(Message::Control(ControlMsg::Request(request)))
+                } else {
+                    Task::none()
+                };
+                // Dragged-in drawings ride the same poll (#344): start one
+                // only while the open slot is free — the same guard as a
+                // desktop drop — and leave the rest queued, so a multi-file
+                // drop opens sequentially without its own subscription.
+                let dropped =
+                    if self.file_jobs.opening.is_none() && !self.dialog_open(super::super::ModalKind::Recovery) {
+                        crate::io::web_drop::take_dropped()
+                            .map(|file| {
+                                self.update(Message::Web(WebMsg::FileDropped(
+                                    file.name,
+                                    file.bytes,
+                                    file.restore_key,
+                                    file.cache_recent,
+                                )))
+                            })
+                            .unwrap_or_else(Task::none)
+                    } else {
+                        Task::none()
+                    };
+                // Dropped raster images register their bytes (name-keyed) and
+                // re-resolve any RasterImage the open drawings reference but
+                // couldn't load — the web stand-in for the drawing folder the
+                // images live beside natively.
+                let mut registered: Vec<String> = Vec::new();
+                while let Some((name, bytes)) = crate::io::web_drop::take_dropped_image() {
+                    crate::scene::model::image_model::register_source(
+                        &name,
+                        std::sync::Arc::new(bytes),
+                    );
+                    registered.push(name);
+                }
+                // Remote http(s) raster refs the background fetch settled:
+                // successes already registered their bytes under the URL (the
+                // fetch task does it), failures surface on the command line —
+                // a network/CORS block, an HTTP status, the size cap, or the
+                // deadline reads differently to the user.
+                use crate::scene::model::image_model::{RemoteFetchError, RemoteFetchOutcome};
+                let mut fetched: Vec<String> = Vec::new();
+                while let Some(outcome) =
+                    crate::scene::model::image_model::take_remote_fetch_outcome()
+                {
+                    match outcome {
+                        RemoteFetchOutcome::Loaded(url) => fetched.push(url),
+                        RemoteFetchOutcome::Failed(url, reason) => {
+                            let note = match reason {
+                                RemoteFetchError::Network => crate::tf!(
+                                    "Remote image \"{url}\" could not be fetched: the network request failed (offline, DNS, or CORS)."
+                                )
+                                .into_owned(),
+                                RemoteFetchError::Status(status) => crate::tf!(
+                                    "Remote image \"{url}\" could not be fetched: the server returned HTTP {status}."
+                                )
+                                .into_owned(),
+                                RemoteFetchError::TooLarge => crate::tf!(
+                                    "Remote image \"{url}\" was not loaded: it exceeds the 64 MB remote-image limit."
+                                )
+                                .into_owned(),
+                                RemoteFetchError::Timeout => crate::tf!(
+                                    "Remote image \"{url}\" could not be fetched: the request timed out."
+                                )
+                                .into_owned(),
+                            };
+                            self.command_line.push_error(&note);
+                        }
+                    }
+                }
+                registered.extend(fetched);
+                if crate::scene::model::image_model::take_overflowed() {
+                    // A settled fetch's rebuild trigger was dropped at the
+                    // outcome cap; do one unconditional catch-up pass over
+                    // every registered name.
+                    registered.extend(crate::scene::model::image_model::registered_image_names());
+                }
+                if !registered.is_empty() {
+                    for tab in self.tabs.iter_mut() {
+                        tab.scene.resolve_registered_image_names(&registered);
+                    }
+                }
+                // Over-budget decode refusals from this poll's re-resolves
+                // reach the command line; the affected images keep their
+                // broken-reference placeholders.
+                for note in crate::scene::model::image_model::take_decode_refusals() {
+                    self.command_line.push_error(&note);
+                }
+                let embed_task = self.poll_embed_bridge();
+                Task::batch([control, dropped, embed_task])
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            PlatformMsg::PollWebControl => Task::none(),
+            // Drain plugin-to-host requests that arrived outside of a host call.
+            // This runs on a periodic timer so long-lived plugin sessions such
+            // as the Python REPL can mutate the document without requiring a
+            // user-generated message. Desktop only.
+            #[cfg(not(target_arch = "wasm32"))]
+            PlatformMsg::DrainPluginRequests => {
+                for tab in 0..self.tabs.len() {
+                    let mut host = crate::app::plugin_host::HostSession::new(self, tab);
+                    crate::plugin::external::with_manager(|mgr| {
+                        mgr.drain_requests(&mut host, &mut |_| {});
+                    });
+                }
+                // API v13: process queued ChannelReady attach acks on the
+                // main thread — the manager lock is free here (the reader
+                // thread only enqueues), boot-window broadcasts flush.
+                crate::plugin::v4_support::drain_channel_ready_acks();
+                // Custom grips live exactly as long as their declaring
+                // plugin: reap the sets of dead/unloaded plugins (and cancel
+                // a drag or hover the dying plugin owned).
+                self.reap_plugin_grips();
+                crate::plugin::external::with_manager(|mgr| {
+                    for line in mgr.drain_io() {
+                        let prefixed =
+                            format!("[{} {}] {}", line.plugin_id, line.source, line.text);
+                        // Every line reaches the host's stderr (the gui.log),
+                        // which a headless or automation session can read;
+                        // the runner's own trace stays off the command line.
+                        eprintln!("{prefixed}");
+                        if line.text.starts_with("[runner]")
+                            || line.text.starts_with("[plugin] ")
+                            || line.text.starts_with("[python-repl]")
+                        {
+                            continue;
+                        }
+                        // A plugin's stderr is its ordinary trace, not an
+                        // error; real failures come through push_error.
+                        self.command_line.push_output(&prefixed);
+                    }
+                });
+                // A language change waits here for open plugin commands and
+                // dialogs to finish.
+                self.restart_plugins_when_idle();
+                Task::none()
+            }
+            // Web: fetch every script queued by startup language selection or
+            // drawing text discovery. Each script has one shared store entry.
+            PlatformMsg::PollWebFonts => {
+                #[cfg(target_arch = "wasm32")]
+                let autosave =
+                    if !crate::io::host_bridge::is_embed_mode() && web_autosave_due(self.prefs.savetime_min) {
+                        self.on_autosave()
+                    } else {
+                        Task::none()
+                    };
+                #[cfg(not(target_arch = "wasm32"))]
+                let autosave = Task::none();
+                let pending = crate::scene::text::web_font::take_pending();
+                if pending.is_empty() {
+                    return autosave;
+                }
+                Task::batch(
+                    std::iter::once(autosave).chain(pending.into_iter().map(|script| {
+                        Task::perform(crate::scene::text::web_font::fetch(script), move |res| {
+                            Message::Web(WebMsg::FontLoaded(script, res))
+                        })
+                    })),
+                )
+            }
+            PlatformMsg::ApplyWebFont(script) => {
+                let Some(bytes) = crate::scene::text::web_font::loaded(script) else {
+                    return Task::none();
+                };
+                iced::font::load((*bytes).clone()).map(move |result| {
+                    Message::Web(WebMsg::UiFontLoaded(script, result.map_err(|error| format!("{error:?}"))))
+                })
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            PlatformMsg::UiFontSettingsChanged => Task::perform(
+                async { crate::sys::ui_font::detect() },
+                |v0| Message::Platform(PlatformMsg::UiFontDetected(v0)),
+            ),
+            #[cfg(target_arch = "wasm32")]
+            PlatformMsg::UiFontSettingsChanged => Task::none(),
+            // Re-setting the defaults recreates the renderers and lays out
+            // every window again with the remapped sans-serif family.
+            #[cfg(not(target_arch = "wasm32"))]
+            PlatformMsg::UiFontDetected(system) => {
+                if crate::sys::ui_font::apply(system.as_ref()) {
+                    iced::font::set_defaults(iced::Font::DEFAULT, 16.0)
+                } else {
+                    Task::none()
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            PlatformMsg::UiFontDetected(_) => Task::none(),
+        }
+    }
+}
+
+// ── web ──
+// How the application handles `WebMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_web(&mut self, msg: WebMsg) -> Task<Message> {
+        match msg {
+            // Web: a per-script font arrived. The same bytes feed drawing text,
+            // the UI renderer, and the navigation-cube label atlas.
+            WebMsg::FontLoaded(script, res) => {
+                match res {
+                    Ok(bytes) => {
+                        crate::scene::text::web_font::insert(script, Some(bytes));
+                        crate::scene::text::ttf_glyph::clear_fallback_cache();
+                        for tab in self.tabs.iter_mut() {
+                            tab.scene.invalidate_text_geometry_dependencies();
+                        }
+                        return Task::done(Message::Platform(PlatformMsg::ApplyWebFont(script)));
+                    }
+                    Err(e) => {
+                        crate::scene::text::web_font::insert(script, None);
+                        self.command_line
+                            .push_error(crate::tf!("Font load failed ({script:?}): {e}").as_ref());
+                    }
+                }
+                Task::none()
+            }
+            WebMsg::UiFontLoaded(script, result) => {
+                if let Err(error) = result {
+                    self.command_line
+                        .push_error(crate::tf!("Font load failed ({script:?}): {error}").as_ref());
+                    return Task::none();
+                }
+                if script == crate::scene::text::web_font::primary_script() {
+                    let family = iced::font::Family::name(script.family());
+                    return iced::font::set_defaults(iced::Font::with_family(family), 16.0);
+                }
+                Task::none()
+            }
+            WebMsg::FieldPaste => {
+                // The MText / inline-TEXT editors have their own web paste
+                // paths — don't double-feed them.
+                if self.mtext_editor.is_some() || self.text_inline.is_some() {
+                    return self.on_paste_shortcut();
+                }
+                #[cfg(target_arch = "wasm32")]
+                return Task::perform(
+                    crate::sys::read_clipboard_text(),
+                    |v0| Message::Web(WebMsg::FieldPasteText(v0)),
+                );
+                #[cfg(not(target_arch = "wasm32"))]
+                Task::none()
+            }
+            WebMsg::FieldPasteText(text) => {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(t) = &text {
+                    crate::sys::synthesize_typing(t);
+                }
+                let _ = text;
+                Task::none()
+            }
+            WebMsg::FieldCopy => {
+                // Walk the widget tree for the focused text input's visible
+                // text. iced calls `text_input` then `focusable` back-to-back
+                // on the same widget, so remembering the last text seen pairs
+                // it with the focus check. (An empty field reports its
+                // placeholder — that's iced's "visible text" contract.)
+                use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
+                use iced::advanced::widget::{Id, Operation};
+                #[derive(Default)]
+                struct FocusedText {
+                    last_text: Option<String>,
+                    found: Option<String>,
+                }
+                impl Operation<Option<String>> for FocusedText {
+                    fn text_input(
+                        &mut self,
+                        _id: Option<&Id>,
+                        _bounds: iced::Rectangle,
+                        state: &mut dyn TextInput,
+                    ) {
+                        self.last_text = Some(state.text().to_owned());
+                    }
+                    fn focusable(
+                        &mut self,
+                        _id: Option<&Id>,
+                        _bounds: iced::Rectangle,
+                        state: &mut dyn Focusable,
+                    ) {
+                        let text = self.last_text.take();
+                        if state.is_focused() && self.found.is_none() {
+                            self.found = text;
+                        }
+                    }
+                    fn traverse(
+                        &mut self,
+                        operate: &mut dyn FnMut(&mut dyn Operation<Option<String>>),
+                    ) {
+                        operate(self);
+                    }
+                    fn finish(&self) -> Outcome<Option<String>> {
+                        Outcome::Some(self.found.clone())
+                    }
+                }
+                iced::advanced::widget::operate(FocusedText::default())
+                    .map(|v0| Message::Web(WebMsg::FieldCopyText(v0)))
+            }
+            WebMsg::FieldCopyText(text) => {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(t) = &text {
+                    if !t.is_empty() {
+                        crate::sys::write_clipboard_text(t);
+                    }
+                }
+                let _ = text;
+                Task::none()
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::FileDropped(name, bytes, restore_key, cache_recent) => {
+                // A dropped IFC supplies or replaces a reference source.
+                // It is not an editable CAD drawing to open in another tab.
+                if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&name)) {
+                    crate::io::xref::register_source(&name, std::sync::Arc::new(bytes));
+                    self.command_line.push_info(&crate::tr!(
+                        "ifc2plan",
+                        "web-source-registered",
+                        name = name
+                    ));
+                    return Task::none();
+                }
+                // Bytes are already in hand (no picker round-trip), so this is
+                // `on_open_file`'s web branch with the real name and size on
+                // the overlay from the start. An open already in flight must
+                // not be clobbered (its bytes are gone once dequeued), so the
+                // entry goes back to the queue for the next poll tick.
+                if self.file_jobs.opening.is_some() {
+                    // A full queue rejects the bytes here; io-side console
+                    // warning only (the drop path has no user-facing
+                    // surface for rejections by design — see QUEUE_CAP).
+                    let _ = match restore_key {
+                        Some(key) => crate::io::web_drop::enqueue_restore(name, bytes, key),
+                        None if cache_recent => crate::io::web_drop::enqueue_open(name, bytes),
+                        None => crate::io::web_drop::enqueue_open_uncached(name, bytes),
+                    };
+                    return Task::none();
+                }
+                let state = std::sync::Arc::new(crate::io::OpenProgressState::new(
+                    crate::app::OPEN_PHASE_READING,
+                ));
+                let open_id = self.next_open_id();
+                // Identity, not display name: only this exact open may delete
+                // the snapshot the restore came from.
+                if let Some(key) = restore_key {
+                    self.web.web_autosave_consumed = Some((key, open_id));
+                }
+                self.file_jobs.opening = Some(crate::app::OpenProgress {
+                    id: open_id,
+                    name: name.clone(),
+                    source_path: Some(std::path::PathBuf::from(&name)),
+                    size_bytes: bytes.len() as u64,
+                    state: state.clone(),
+                    started: Instant::now(),
+                    recovery_error: None,
+                    recovery_read_stats: None,
+                    recovery_bytes: None,
+                });
+                Task::perform(
+                    crate::loader::open_dropped(name, bytes, state, cache_recent),
+                    move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
+                )
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::FileOpened(open_id, mut outcome) => {
+                if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
+                    return Task::none();
+                }
+                // A crash-recovery open settling here: success deletes its
+                // OPFS snapshot (the only copy, kept until now); a parse
+                // failure keeps it for the next boot. Either way the next
+                // queued snapshot can be offered again.
+                if self
+                    .web.web_autosave_consumed
+                    .as_ref()
+                    .is_some_and(|(_, recorded)| *recorded == open_id)
+                {
+                    if outcome.result.is_ok() {
+                        self.web_autosave_opened(&outcome.name);
+                    } else {
+                        self.web.web_autosave_consumed = None;
+                        self.queue_next_web_autosave_prompt();
+                    }
+                }
+                // A browser tab has a few GB of memory at most; a very large
+                // drawing that fails here usually opens in the desktop app.
+                const WEB_LARGE_DRAWING: u64 = 150 * 1024 * 1024;
+                if outcome.result.is_err() && outcome.size_bytes > WEB_LARGE_DRAWING {
+                    self.command_line.push_info(
+                        crate::tf!(
+                            "This drawing is {} MB, more than the browser version handles reliably. Open it in the desktop app.",
+                            outcome.size_bytes / (1024 * 1024)
+                        )
+                        .as_ref(),
+                    );
+                }
+                if let Some(opening) = self.file_jobs.opening.as_mut() {
+                    opening.name = outcome.name.clone();
+                    opening.source_path = Some(std::path::PathBuf::from(&outcome.name));
+                    if outcome.size_bytes > 0 || opening.size_bytes == 0 {
+                        opening.size_bytes = outcome.size_bytes;
+                    }
+                    opening.recovery_bytes = outcome.recovery_bytes.take();
+                }
+                if let Some(bytes) = outcome
+                    .cache_bytes
+                    .take()
+                    .filter(|_| !crate::io::host_bridge::is_embed_mode())
+                {
+                    let name = outcome.name.clone();
+                    return Task::perform(
+                        async move {
+                            let result =
+                                crate::io::web_recent::store_open(&name, bytes, open_id).await;
+                            (outcome, result)
+                        },
+                        move |(outcome, result)| Message::Web(WebMsg::FileCached(open_id, outcome, result)),
+                    );
+                }
+                let recent_task = if outcome.record_recent && outcome.result.is_ok() {
+                    self.push_recent(std::path::PathBuf::from(&outcome.name))
+                } else {
+                    Task::none()
+                };
+                let opened_task = self.update(Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, outcome.result)));
+                Task::batch([recent_task, opened_task])
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::FileCached(open_id, outcome, cache_result) => {
+                if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
+                    return Task::none();
+                }
+                let recent_task = match cache_result {
+                    Ok(()) => self.push_recent(std::path::PathBuf::from(&outcome.name)),
+                    Err(error) => {
+                        self.command_line.push_error(
+                            crate::tf!(
+                                "Opened drawing, but recent copy could not be stored: {error}"
+                            )
+                            .as_ref(),
+                        );
+                        Task::none()
+                    }
+                };
+                let opened_task = self.update(Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, outcome.result)));
+                Task::batch([recent_task, opened_task])
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::RecentStored(result) => match result {
+                Ok(path) => self.push_recent(path),
+                Err(error) => {
+                    self.command_line.push_error(
+                        crate::tf!("Saved download, but recent copy could not be stored: {error}")
+                            .as_ref(),
+                    );
+                    Task::none()
+                }
+            },
+            // The `?file=` boot deep link settled. Queued bytes are drained by
+            // the control poll's drop queue like any drop — nothing to say
+            // until that open starts (or its parse error surfaces there).
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::LinkSettled(outcome) => {
+                use crate::io::web_link::LinkOutcome;
+                match outcome {
+                    LinkOutcome::Queued => {}
+                    LinkOutcome::Info(text) => self.command_line.push_info(&text),
+                    LinkOutcome::Error(text) => self.command_line.push_error(&text),
+                }
+                Task::none()
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosavesScanned(result) => self.on_web_autosaves_scanned(result),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveRestore => self.on_web_autosave_restore(),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveRestoreAll => self.on_web_autosave_restore_all(),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveDiscard => self.on_web_autosave_discard(),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveDefer => self.on_web_autosave_defer(),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveBytes(name, key, result) => {
+                self.on_web_autosave_bytes(name, key, result)
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::AutosaveSnapshotFinished(result) => self.on_web_autosave_finished(result),
+            // Web WBLOCK completion: the download is the only artifact of
+            // the save — fire it even if the source tab was closed while
+            // serialization ran — then reuse the WblockWriteFinished
+            // bookkeeping for the command-line report.
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::WblockSerialized {
+                block_name,
+                path,
+                filename,
+                result,
+            } => {
+                if let Ok(bytes) = &result {
+                    crate::sys::download_bytes(&filename, bytes);
+                }
+                self.update(Message::Wblock(WblockMsg::WriteFinished(
+                    block_name,
+                    path,
+                    result.map(|_| ()),
+                )))
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::SaveScreenshot {
+                tab_id,
+                filename,
+                ext,
+                version,
+                bounds,
+                screenshot,
+            } => self.on_web_save_screenshot(tab_id, filename, ext, version, bounds, screenshot),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::SaveSerialized {
+                tab_id,
+                filename,
+                autosave_key,
+                version,
+                geometry_epoch,
+                edit_revision,
+                camera_generation,
+                result,
+            } => self.on_web_save_serialized(
+                tab_id,
+                filename,
+                autosave_key,
+                version,
+                geometry_epoch,
+                edit_revision,
+                camera_generation,
+                result,
+            ),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::SaveHandlePicked {
+                tab_id,
+                filename,
+                ext,
+                version,
+                picked,
+            } => self.on_web_save_handle_picked(tab_id, filename, ext, version, picked),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::SaveWritten {
+                tab_id,
+                filename,
+                autosave_key,
+                version,
+                geometry_epoch,
+                edit_revision,
+                camera_generation,
+                result,
+                bytes,
+            } => self.on_web_save_written(
+                tab_id,
+                filename,
+                autosave_key,
+                version,
+                geometry_epoch,
+                edit_revision,
+                camera_generation,
+                result,
+                bytes,
+            ),
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::SaveallSerialized { skipped, results } => {
+                self.on_web_saveall_serialized(skipped, results)
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebMsg::ArchiveSerialized {
+                cmd,
+                zip_name,
+                filename,
+                deps,
+                skipped,
+                warnings,
+                result,
+            } => self.on_web_archive_serialized(
+                cmd, zip_name, filename, deps, skipped, warnings, result,
+            ),
+        }
+    }
+}
+
+// ── background ──
+// How the application handles `BackgroundMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_background(&mut self, msg: BackgroundMsg) -> Task<Message> {
+        match msg {
+            BackgroundMsg::GraphFileRead(read) => self.finish_graph_file_read(*read),
+            BackgroundMsg::GraphLoadRead(tab_id, generation, read) => {
+                self.finish_control_graph_load(tab_id, generation, read)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            BackgroundMsg::OleEditPoll => self.poll_ole_edits(),
+            #[cfg(not(target_arch = "wasm32"))]
+            BackgroundMsg::OleEditRendered(tab, handle, result) => {
+                self.on_ole_edit_rendered(tab, handle, result)
+            }
+            #[cfg(target_arch = "wasm32")]
+            BackgroundMsg::OleEditPoll | BackgroundMsg::OleEditRendered(..) => Task::none(),
+            BackgroundMsg::InteractionIndexReady {
+                document_generation,
+                model_space,
+                tab_id,
+                epoch,
+                source,
+                wires,
+                index,
+                build_ms,
+            } => {
+                if self.interaction_index.active_interaction_index == Some((tab_id, epoch, source)) {
+                    self.interaction_index.active_interaction_index = None;
+                }
+                let installed = self
+                    .tabs
+                    .iter()
+                    .position(|tab| {
+                        tab.id == tab_id && tab.document_generation == document_generation
+                    })
+                    .is_some_and(|i| {
+                        self.tabs[i]
+                            .scene
+                            .install_prepared_interaction_index_for_space(
+                                epoch, source, wires, index, model_space,
+                            )
+                    });
+                if crate::perf::enabled() {
+                    crate::perf_record!(
+                        "[perf] interaction-index-bg {:>7.1}ms installed={installed}",
+                        build_ms,
+                    );
+                }
+                while let Some((
+                    queued_tab,
+                    queued_epoch,
+                    queued_source,
+                    queued_wires,
+                    screen_height,
+                )) = self.interaction_index.queued_interaction_indices.pop_front()
+                {
+                    let Some(i) = self.tabs.iter().position(|tab| tab.id == queued_tab) else {
+                        continue;
+                    };
+                    if self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
+                        || queued_wires.as_ptr() as usize != queued_source
+                    {
+                        continue;
+                    }
+                    let Some(wires) = queued_wires.upgrade() else {
+                        continue;
+                    };
+                    if let Some(task) = self.prepare_interaction_index_task(i, wires, screen_height)
+                    {
+                        return task;
+                    }
+                }
+                Task::none()
+            }
+            BackgroundMsg::BackgroundIoFinished(result, reopen_plot) => {
+                // Same reporting as a foreground plot, so a background preview
+                // opens its Plot Preview window too.
+                self.report_plot_result(result, reopen_plot);
+                Task::none()
+            }
+            BackgroundMsg::BackgroundTaskFailed { context, detail } => {
+                self.command_line
+                    .push_error(crate::tf!("{context} failed: {detail}").as_ref());
+                if context == crate::app::commands::GEOMETRY_CLEANUP_SCAN_TASK {
+                    self.geometry_cleanup_stop_scan();
+                }
+                Task::none()
+            }
+            BackgroundMsg::UnderlayRastersDrawn(tab_id, generation, done) => {
+                self.finish_underlay_reseed(tab_id, generation, *done);
+                Task::none()
+            }
+            BackgroundMsg::PointCloudRead(done) => {
+                self.finish_point_cloud_display_read(&done);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            BackgroundMsg::EmbedImageRead(tab_id, generation, read) => {
+                self.finish_control_embed_image(tab_id, generation, *read);
+                Task::none()
+            }
+
+            // ── Print to system printer ───────────────────────────────────────
+        }
+    }
+}
+
+// ── gesture ──
+// How the application handles `GestureMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_gesture(&mut self, msg: GestureMsg) -> Task<Message> {
+        match msg {
+            GestureMsg::TrackpadPinch(magnification) => self.on_pinch_zoom(magnification),
+            GestureMsg::Touch(event) => self.on_touch(event),
+        }
+    }
+}
+
+// ── space_mouse ──
+// How the application handles `SpaceMouseMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_space_mouse(&mut self, msg: SpaceMouseMsg) -> Task<Message> {
+        match msg {
+            SpaceMouseMsg::Wake => self.on_spacemouse_wake(),
+            SpaceMouseMsg::Frame(time) => {
+                self.space_mouse.spacemouse
+                    .frame(time.saturating_duration_since(self.lifecycle.start).as_secs_f64() * 1000.);
+                Task::none()
+            }
+            SpaceMouseMsg::Focus(id, focused) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                let float = {
+                    if focused {
+                        self.windows.focused_window = Some(id);
+                    } else if self.windows.focused_window == Some(id) {
+                        self.windows.focused_window = None;
+                    }
+                    // Moving between the app's own windows sends Unfocused then
+                    // Focused, so they end up floating again.
+                    crate::app::tool_windows::float_os_windows(
+                        &self.windows.os_windows,
+                        focused,
+                        self.windows.focused_window,
+                    )
+                };
+                #[cfg(target_arch = "wasm32")]
+                let float = Task::none();
+                if Some(id) == self.windows.main_window {
+                    self.space_mouse.spacemouse_focused = focused;
+                    if !focused {
+                        self.release_pointer_navigation();
+                    }
+                }
+                // Key tips close when the window loses focus, and an Alt
+                // held while it left or arrived (Alt+Tab, window activation)
+                // no longer counts as a lone tap.
+                crate::ui::ribbon::keytip_note_focus_changed();
+                if !focused && self.ribbon.keytips_active() {
+                    return Task::batch([float, self.hide_keytips()]);
+                }
+                float
+            }
+            SpaceMouseMsg::Enabled(enabled) => {
+                self.prefs.spacemouse.enabled = enabled;
+                Task::none()
+            }
+            SpaceMouseMsg::Mode(mode) => {
+                self.prefs.spacemouse.mode = mode;
+                Task::none()
+            }
+            SpaceMouseMsg::PanSpeed(speed) => {
+                self.prefs.spacemouse.pan_speed = speed.clamp(10, 300);
+                Task::none()
+            }
+            SpaceMouseMsg::PanReversed(reversed) => {
+                self.prefs.spacemouse.pan_reversed = reversed;
+                Task::none()
+            }
+            SpaceMouseMsg::Pause => {
+                self.space_mouse.spacemouse_paused = !self.space_mouse.spacemouse_paused;
+                Task::none()
+            }
+            SpaceMouseMsg::Preferences => {
+                self.open_spacemouse_preferences();
+                Task::none()
+            }
+            SpaceMouseMsg::DriverSettings => self.open_spacemouse_driver_settings(),
+            SpaceMouseMsg::Details => {
+                self.space_mouse.spacemouse_details = !self.space_mouse.spacemouse_details;
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── start_page ──
+// How the application handles `StartPageMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_start_page(&mut self, msg: StartPageMsg) -> Task<Message> {
+        match msg {
+            StartPageMsg::StartSectionSelect(section) => {
+                self.start_page.start_section = section;
+                self.save_config();
+                Task::none()
+            }
+            StartPageMsg::Limit(limit) => {
+                self.set_recent_limit(limit);
+                // Resync the input box to the clamped, applied value.
+                self.recent.recent_limit_input = self.recent.recent_limit.to_string();
+                Task::none()
+            }
+            StartPageMsg::View(view) => {
+                self.recent.recent_view = view;
+                self.save_config();
+                Task::none()
+            }
+            StartPageMsg::StartTemplates(open) => {
+                self.start_page.start_templates = open.then(|| self.template_folder_files());
+                if self.start_page.start_templates.as_ref().is_some_and(Vec::is_empty) {
+                    // No folder of templates: ask for one the usual way.
+                    self.start_page.start_templates = None;
+                    return self.dispatch_command("NEW");
+                }
+                Task::none()
+            }
+            StartPageMsg::PatronsFetched(Ok(names)) => {
+                // Merge the hand-maintained supporters and rank everyone by
+                // amount (also sorts the web list, which arrives unsorted).
+                self.start_feeds.patrons = crate::patreon::merge_manual(names);
+                Task::none()
+            }
+            // No token / offline: still show any hand-maintained supporters
+            // (Start page shows a "Support on Patreon" prompt when empty).
+            StartPageMsg::PatronsFetched(Err(_)) => {
+                self.start_feeds.patrons = crate::patreon::merge_manual(Vec::new());
+                Task::none()
+            }
+            StartPageMsg::VideosFetched(Ok(videos)) => {
+                self.start_feeds.videos_loading = false;
+                self.set_videos(videos);
+                Task::none()
+            }
+            // Offline / markup change: keep whatever the on-disk cache seeded.
+            StartPageMsg::VideosFetched(Err(_)) => {
+                self.start_feeds.videos_loading = false;
+                Task::none()
+            }
+            StartPageMsg::DiscussionsFetched(Ok(discussions)) => {
+                self.start_feeds.discussions_loading = false;
+                self.start_feeds.discussions = discussions;
+                Task::none()
+            }
+            // Offline: keep the native cache (web leaves the panel empty).
+            StartPageMsg::DiscussionsFetched(Err(_)) => {
+                self.start_feeds.discussions_loading = false;
+                Task::none()
+            }
+        }
+    }
+}

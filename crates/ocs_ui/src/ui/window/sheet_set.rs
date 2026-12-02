@@ -2268,3 +2268,236 @@ pub fn dialog_view<'a>(
     };
     container(body).padding([10, 12]).width(sizing.width).into()
 }
+
+impl SheetSetManager {
+    /// A typed field of the open dialog.
+    pub fn dialog_input(&mut self, field: FieldId, v: String) {
+        match self.dialog.as_mut() {
+            Some(SsDialog::Wizard(w)) => match field {
+                FieldId::Name => w.name = v,
+                FieldId::Description => w.description = v,
+                FieldId::Folder => w.folder = v,
+                _ => {}
+            },
+            Some(SsDialog::Properties(p)) => match field {
+                FieldId::Row(r) => {
+                    if let Some(row) = p.rows.get_mut(r) {
+                        row.value = v;
+                    }
+                }
+                FieldId::CustomName => {
+                    if let Some(a) = p.adding.as_mut() {
+                        a.0 = v;
+                    }
+                }
+                FieldId::CustomDefault => {
+                    if let Some(a) = p.adding.as_mut() {
+                        a.1 = v;
+                    }
+                }
+                _ => {}
+            },
+            Some(SsDialog::Category(c)) => {
+                if field == FieldId::Name {
+                    c.name = v;
+                }
+            }
+            Some(SsDialog::Confirm(..))
+            | Some(SsDialog::Template(_))
+            | Some(SsDialog::BlockList(_))
+            | Some(SsDialog::SelectBlock(_)) => {}
+            Some(SsDialog::Form(f)) => {
+                let file_follows = f.file_name == format!("{} {}", f.number, f.title).trim();
+                match field {
+                    FieldId::Number => f.number = v,
+                    FieldId::Title => {
+                        // A folder hierarchy follows the subset name.
+                        if f.kind == FormKind::NewSubset && f.hierarchy {
+                            if let Some(parent) = std::path::Path::new(&f.folder).parent() {
+                                f.folder = parent.join(v.trim()).to_string_lossy().to_string();
+                            }
+                        }
+                        f.title = v
+                    }
+                    FieldId::FileName => f.file_name = v,
+                    FieldId::Folder => f.folder = v,
+                    FieldId::LayoutName => f.layout_name = v,
+                    _ => {}
+                }
+                if f.kind == FormKind::Rename {
+                    follow_rename(f);
+                }
+                // The file name follows "Number Title" until edited.
+                if f.kind == FormKind::NewSheet && file_follows && field != FieldId::FileName {
+                    f.file_name = format!("{} {}", f.number, f.title).trim().to_string();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// A list choice in the open dialog.
+    pub fn choose(&mut self, field: FieldId, k: usize) {
+        match (field, self.dialog.as_mut()) {
+            (FieldId::Layout, Some(SsDialog::Template(t))) => t.layout = k,
+            (FieldId::CustomOwner, Some(SsDialog::Properties(p))) => {
+                if let Some(a) = p.adding.as_mut() {
+                    a.2 = k == 1;
+                }
+            }
+            (FieldId::Row(r), Some(SsDialog::Properties(p))) => {
+                if let Some(row) = p.rows.get_mut(r) {
+                    row.value = if k == 0 { "Yes" } else { "No" }.into();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A step or choice of the New Sheet Set wizard.
+    pub fn on_wizard(&mut self, m: WizardMsg) {
+        let Some(SsDialog::Wizard(w)) = self.dialog.as_mut() else {
+            return;
+        };
+        match m {
+            WizardMsg::Step(s) => {
+                w.error = None;
+                if s > 1 && w.step <= 1 {
+                    if w.name.trim().is_empty() {
+                        w.error =
+                            Some(crate::t!("The sheet set name cannot be empty.").into_owned());
+                        return;
+                    }
+                    if !std::path::Path::new(&w.folder).is_dir() {
+                        w.error = Some(
+                            crate::t!("The folder for the sheet set data file does not exist.")
+                                .into_owned(),
+                        );
+                        return;
+                    }
+                }
+                w.step = if s == 2 && !w.existing { 3 } else { s };
+                sync_wizard_draft(w);
+            }
+            WizardMsg::Existing(on) => w.existing = on,
+            WizardMsg::LayoutOn(k, on) => {
+                if let Some(l) = w.layouts.get_mut(k) {
+                    l.on = on;
+                }
+            }
+            WizardMsg::RemoveFolder(k) => {
+                if k < w.folders.len() {
+                    let folder = w.folders.remove(k);
+                    w.layouts.retain(|l| l.folder != folder);
+                }
+            }
+        }
+    }
+}
+
+/// A renamed sheet's layout and file names follow its number and title,
+/// as the Rename options tick them.
+pub fn follow_rename(f: &mut Form) {
+    let name = |prefix: bool| {
+        if prefix {
+            format!("{} {}", f.number.trim(), f.title.trim())
+                .trim()
+                .to_string()
+        } else {
+            f.title.trim().to_string()
+        }
+    };
+    if f.rename[0] {
+        f.layout_name = name(f.rename[1]);
+    }
+    if f.rename[2] {
+        f.file_name = format!("{}.dwg", name(f.rename[3]));
+    }
+}
+
+/// The wizard's name and description written into its draft sheet set.
+pub fn sync_wizard_draft(w: &mut Wizard) {
+    let set = w.draft.sheet_set_mut();
+    set.set_prop("Name", w.name.trim());
+    set.set_prop("Desc", &w.description);
+}
+
+impl SheetSetManager {
+    /// Model Views: each location folder of the current set and its drawings.
+    pub fn refresh_locations(&mut self) {
+        let Some(db) = self.db() else {
+            self.locations.clear();
+            return;
+        };
+        self.locations = db
+            .sheet_set()
+            .named("Resources")
+            .map(|r| {
+                r.children
+                    .iter()
+                    .map(|c| {
+                        let folder = db.resolve_file(c);
+                        let mut files: Vec<String> = std::fs::read_dir(&folder)
+                            .map(|d| {
+                                d.filter_map(|e| e.ok())
+                                    .map(|e| e.file_name().to_string_lossy().to_string())
+                                    .filter(|n| n.to_ascii_lowercase().ends_with(".dwg"))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        files.sort_by_key(|n| n.to_lowercase());
+                        (c.id().to_string(), folder, files)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+
+    /// SSMSHEETSTATUS: a sheet whose drawing is missing, or open (its `.dwl`
+    /// lock file, or a tab of this application).
+    pub fn refresh_sheet_status(&mut self) {
+        self.status_at = Some(iced::time::Instant::now());
+        self.status.clear();
+        if self.settings.sheet_status == 0 {
+            return;
+        }
+        let Some(db) = self.db() else {
+            return;
+        };
+        let folder = db
+            .path
+            .as_deref()
+            .and_then(|p| std::path::Path::new(p).parent().map(std::path::Path::to_path_buf));
+        let mut status = std::collections::HashMap::new();
+        for sheet in db.sheets() {
+            let Some(r) = db.layout_reference(sheet.id(), "Layout") else {
+                continue;
+            };
+            let path = std::path::Path::new(&r.file_name);
+            // The reference finds a sheet through its relative path: when that
+            // names no file the sheet is missing, even if the stored absolute
+            // path still exists.
+            let relative = sheet
+                .named("Layout")
+                .and_then(|l| l.prop("Relative_FileName"))
+                .zip(folder.as_deref());
+            let found = match relative {
+                Some((rel, folder)) => folder
+                    .join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR))
+                    .exists(),
+                None => path.exists(),
+            };
+            let state = if !found {
+                Some(SheetStatus::Missing)
+            } else if path.with_extension("dwl").exists() {
+                Some(SheetStatus::Locked)
+            } else {
+                None
+            };
+            if let Some(st) = state {
+                status.insert(sheet.id().to_string(), st);
+            }
+        }
+        self.status = status;
+    }
+}

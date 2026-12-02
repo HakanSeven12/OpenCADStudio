@@ -13,15 +13,26 @@ use super::*;
 use crate::scene::Scene;
 use document::objects::{AssociativeData, AssociativeObject};
 
+/// The fixture `name`, opened through the file code. Only the tests here
+/// have it: the file code is a dev-dependency of this crate, so the
+/// application's tests open the drawing themselves and use [`scene_for`].
+#[cfg(test)]
 pub fn fixture(name: &str) -> Scene {
     let path = format!(
         "{}/../../tests/fixtures/bricscad/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("read {path}"));
-    let mut scene = Scene::new();
-    scene.session.document = crate::io::load_bytes_finalized(std::path::Path::new(name), bytes)
+    let document = crate::io::load_bytes_finalized(std::path::Path::new(name), bytes)
         .unwrap_or_else(|error| panic!("open {name}: {error}"));
+    scene_for(document)
+}
+
+/// A scene on an opened fixture, with its named parameters and parametric
+/// constraints loaded.
+pub fn scene_for(document: Document) -> Scene {
+    let mut scene = Scene::new();
+    scene.session.document = document;
     scene.load_named_parameters_from_document();
     scene.load_parametric_constraints_from_document();
     scene

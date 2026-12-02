@@ -8096,6 +8096,7 @@ ole-props =
     .render-failed = لا يمكن تضمينه: تعذّر على LibreOffice فتحه.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = هل تريد فتح الملف المضمّن { $name }؟ يُفتح في البرنامج المخصص لنوعه ويمكنه تشغيل تعليمات برمجية على هذا الحاسوب؛ لا تفتحه إلا إذا كنت تثق بهذا الرسم. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

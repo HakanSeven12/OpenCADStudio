@@ -1910,3 +1910,132 @@ pub enum TableStyleMsg {
     /// Drop the style's starting table.
     TemplateRemove,
 }
+
+/// The Table Style dialog's working copy.
+pub struct TableStyleDialog {
+    /// General table-style description buffer.
+    pub ts_description: String,
+    /// The cell style being edited ("_DATA", "_HEADER", "_TITLE" or a
+    /// user cell style).
+    pub ts_cell: String,
+    /// Text buffers of the edited cell style: text height, text angle and
+    /// margins.
+    pub ts_cell_height: String,
+    pub ts_cell_angle: String,
+    pub ts_cell_hmargin: String,
+    pub ts_cell_vmargin: String,
+    /// The Borders page's line properties and the cards over the window
+    /// (New / Manage cell styles, Select Linetype, Load).
+    pub ts_border: BorderDraft,
+    pub ts_cards: TsCards,
+    /// The Cell Data Format window / Text Style manager is open from the
+    /// table style window and returns to it.
+    pub ts_format_return: bool,
+    pub ts_text_return: bool,
+    /// Colour field ("textcolor" / "fillcolor") whose expanded palette is
+    /// open.
+    pub ts_color_open: Option<&'static str>,
+}
+
+impl TableStyleDialog {
+    /// Applies a cell-style message that only edits the window's own
+    /// state. Hands back the messages that need the drawing, for the
+    /// application to handle.
+    pub fn edit(&mut self, message: TsCellMsg) -> Option<TsCellMsg> {
+        match message {
+            TsCellMsg::CreateCancel => self.ts_cards.create = None,
+            TsCellMsg::BorderColor(color) => self.ts_border.color = color,
+            TsCellMsg::BorderDouble(on) => self.ts_border.double = on,
+            TsCellMsg::BorderSpacing(value) => self.ts_border.spacing = value,
+            TsCellMsg::LinetypeCancel => self.ts_cards.linetype = None,
+            TsCellMsg::LoadCancel => self.ts_cards.load = None,
+            TsCellMsg::CreateName(name) => {
+                if let Some(create) = self.ts_cards.create.as_mut() {
+                    create.name = name;
+                }
+            }
+            TsCellMsg::CreateStart(start) => {
+                if let Some(create) = self.ts_cards.create.as_mut() {
+                    create.start = start;
+                }
+            }
+            TsCellMsg::NoticeClose => {
+                if let Some(create) = self.ts_cards.create.as_mut() {
+                    create.notice = None;
+                } else if let Some(manage) = self.ts_cards.manage.as_mut() {
+                    manage.notice = None;
+                }
+            }
+            TsCellMsg::ManageSelect(name) => {
+                if let Some(manage) = self.ts_cards.manage.as_mut() {
+                    manage.selected = name;
+                    manage.rename = None;
+                }
+            }
+            TsCellMsg::RenameText(value) => {
+                // Typing in the name field renames in place.
+                if let Some(manage) = self.ts_cards.manage.as_mut() {
+                    if !document::objects::is_row_cell_style(&manage.selected) {
+                        manage.rename = Some(value);
+                    }
+                }
+            }
+            TsCellMsg::DeleteAsk => {
+                if let Some(manage) = self.ts_cards.manage.as_mut() {
+                    if !document::objects::is_row_cell_style(&manage.selected) {
+                        manage.delete_ask = true;
+                    }
+                }
+            }
+            TsCellMsg::BorderLineweight(value) => {
+                if let Ok(weight) = value.parse() {
+                    self.ts_border.line_weight = weight;
+                }
+            }
+            TsCellMsg::LinetypePick(name) => {
+                if let Some(selected) = self.ts_cards.linetype.as_mut() {
+                    *selected = name;
+                }
+            }
+            TsCellMsg::LoadToggle(name) => {
+                if let Some(load) = self.ts_cards.load.as_mut() {
+                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name))
+                    {
+                        load.picked.remove(at);
+                    } else {
+                        load.picked.push(name);
+                    }
+                }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}
+
+/// The Table Style manager.
+#[derive(Debug)]
+pub struct TableStyleManager {
+    // ── TableStyle Dialog ─────────────────────────────────────────────────
+    pub tablestyle_selected: String,
+    pub tablestyle_tab: u8,
+    pub tablestyle_compare: String,
+    /// The Table Style dialog was opened from Insert Table and returns there.
+    pub tablestyle_parent_table: bool,
+    /// The Table Style list shows only the styles in use.
+    pub tablestyle_in_use_only: bool,
+}
+
+impl TableStyleManager {
+    /// Applies a message that only changes the list or the page shown.
+    /// Hands back the messages that need the drawing.
+    pub fn edit(&mut self, msg: TableStyleMsg) -> Option<TableStyleMsg> {
+        match msg {
+            TableStyleMsg::ListInUse(on) => self.tablestyle_in_use_only = on,
+            TableStyleMsg::DialogTab(tab) => self.tablestyle_tab = tab,
+            TableStyleMsg::DialogCompare(name) => self.tablestyle_compare = name,
+            other => return Some(other),
+        }
+        None
+    }
+}

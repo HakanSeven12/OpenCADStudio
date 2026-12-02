@@ -8084,6 +8084,7 @@ ole-props =
     .render-failed = не може да се вгради: LibreOffice не успя да го отвори.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Да се отвори ли вграденият файл { $name }? Той се отваря в програмата за своя тип и може да изпълни код на този компютър; отваряйте го само ако имате доверие на този чертеж. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

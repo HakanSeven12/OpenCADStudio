@@ -367,3 +367,117 @@ pub enum AliasMsg {
     /// Keep editing: hide the discard confirmation.
     EditorCloseKeep,
 }
+
+/// The command alias editor.
+#[derive(Debug, Clone, Default)]
+pub struct AliasEditor {
+    /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
+    /// edited. Seeded from `command_aliases` on open, committed back on close.
+    pub alias_editor_rows: Vec<(String, String)>,
+    /// True while a freshly added (top) row is an unfinished draft: it exists
+    /// only until its alias and command are filled (accept) or it is cancelled
+    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
+    /// Mirrors `shortcut_pending_add`.
+    pub alias_pending_add: bool,
+    /// True while the "Reset to default" confirmation is showing.
+    pub alias_reset_confirm: bool,
+    /// True while the "unsaved changes will be discarded" confirmation
+    /// overlays the editor: the user tried to close with un-applied rows.
+    pub alias_close_confirm: bool,
+    /// Summary of the most recent PGP import; never activates the working rows.
+    pub alias_import_report: String,
+}
+
+
+/// What an alias editor message asks of the application around the editor.
+#[derive(Debug, Clone)]
+pub enum AliasEffect {
+    None,
+    /// Seed the rows from the alias table and show the editor.
+    Open,
+    /// Pick a PGP or Excel file to import.
+    PickImport,
+    /// The picked file's bytes, or why they could not be read.
+    Imported(Option<Result<Vec<u8>, String>>),
+    /// Finish the draft row.
+    FinishDraft,
+    /// Commit the rows to the alias table; `close` also closes the editor.
+    Apply { close: bool },
+    /// Put the default aliases back.
+    ResetToDefaults,
+    /// Close the editor without applying.
+    Close,
+}
+
+impl AliasEditor {
+    /// Apply `msg` to the editor's working rows and confirmations; returns
+    /// what the application has to do around them.
+    pub fn update(&mut self, msg: AliasMsg) -> AliasEffect {
+        match msg {
+            AliasMsg::EditorOpen => AliasEffect::Open,
+            AliasMsg::EditorInput { idx, field, value } => {
+                // Aliases and commands are stored uppercase; uppercasing as the
+                // user types keeps display and the committed table consistent.
+                let value = value.to_uppercase();
+                if let Some(row) = self.alias_editor_rows.get_mut(idx) {
+                    match field {
+                        AliasField::Alias => row.0 = value,
+                        AliasField::Command => row.1 = value,
+                    }
+                }
+                // Typing never finishes the addition — only the draft row's
+                // check button does, so no half-visible "ghost" row appears.
+                AliasEffect::None
+            }
+            AliasMsg::EditorImport => AliasEffect::PickImport,
+            AliasMsg::EditorImported(result) => AliasEffect::Imported(result),
+            AliasMsg::EditorAdd => {
+                // One draft at a time, at the top of the list so it is visible
+                // without scrolling.
+                if !self.alias_pending_add {
+                    self.alias_editor_rows.insert(0, (String::new(), String::new()));
+                    self.alias_pending_add = true;
+                }
+                AliasEffect::None
+            }
+            AliasMsg::EditorDraftAccept => AliasEffect::FinishDraft,
+            AliasMsg::EditorDraftCancel => {
+                // Esc backs out and abandons an unfinished draft.
+                if self.alias_pending_add && !self.alias_editor_rows.is_empty() {
+                    self.alias_editor_rows.remove(0);
+                    self.alias_pending_add = false;
+                }
+                AliasEffect::None
+            }
+            AliasMsg::EditorRemove(idx) => {
+                if idx < self.alias_editor_rows.len() {
+                    self.alias_editor_rows.remove(idx);
+                }
+                if idx == 0 {
+                    // Removing the draft row is the ✕ cancel path.
+                    self.alias_pending_add = false;
+                }
+                AliasEffect::None
+            }
+            AliasMsg::EditorApply => AliasEffect::Apply { close: false },
+            AliasMsg::EditorApplyExit => AliasEffect::Apply { close: true },
+            AliasMsg::EditorResetAsk => {
+                self.alias_reset_confirm = true;
+                AliasEffect::None
+            }
+            AliasMsg::EditorResetDeny => {
+                self.alias_reset_confirm = false;
+                AliasEffect::None
+            }
+            AliasMsg::EditorResetConfirm => AliasEffect::ResetToDefaults,
+            AliasMsg::EditorCloseDiscard => {
+                self.alias_close_confirm = false;
+                AliasEffect::Close
+            }
+            AliasMsg::EditorCloseKeep => {
+                self.alias_close_confirm = false;
+                AliasEffect::None
+            }
+        }
+    }
+}

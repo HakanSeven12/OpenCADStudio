@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 // SelectObjectsCommand — generic "select objects then run command" gather phase.
 //

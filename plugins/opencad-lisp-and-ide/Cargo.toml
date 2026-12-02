@@ -43,6 +43,7 @@ ide-gui = ["dep:iced", "dep:iced_aw", "dep:fontdb", "dep:rfd"]
 [dependencies]
 ocs_plugin_api = { path = "../../crates/ocs_plugin_api", features = ["host"] }
 libc = "0.2"
+getrandom = "0.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }

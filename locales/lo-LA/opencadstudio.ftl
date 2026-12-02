@@ -8085,6 +8085,7 @@ ole-props =
     .render-failed = ບໍ່ສາມາດຝັງໄດ້: LibreOffice ເປີດມັນບໍ່ໄດ້.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = ເປີດໄຟລ໌ທີ່ຝັງໄວ້ { $name } ບໍ? ມັນຈະເປີດໃນໂປຣແກຣມສຳລັບປະເພດຂອງມັນ ແລະ ອາດແລ່ນໂຄດໃນຄອມພິວເຕີນີ້; ເປີດສະເພາະເມື່ອທ່ານເຊື່ອຖືແບບແຕ້ມນີ້. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

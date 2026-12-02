@@ -695,3 +695,120 @@ pub enum LayerStateMsg {
     EditorSave,
     EditorCancel,
 }
+
+/// The Layer States Manager and editor's working state.
+#[derive(Debug, Default)]
+pub struct LayerStateEditor {
+    /// The saved state the manager has selected.
+    pub selected: Option<String>,
+    pub name_buf: String,
+    pub description_buf: String,
+    pub filter: String,
+    /// The state the editor is changing; `None` while the editor is shut.
+    pub edit_draft: Option<LayerState>,
+    pub edit_filter: String,
+    /// The layer row whose color picker is open.
+    pub edit_color_open: Option<usize>,
+}
+
+impl LayerStateEditor {
+    /// Drops the editor's draft and its view state.
+    pub fn close_editor(&mut self) {
+        self.edit_draft = None;
+        self.edit_filter.clear();
+        self.edit_color_open = None;
+    }
+
+    /// Applies a message that only edits this state. Hands back the
+    /// messages that need the drawing, for the application to handle.
+    pub fn edit(&mut self, msg: LayerStateMsg) -> Option<LayerStateMsg> {
+        fn layer(
+            draft: &mut Option<LayerState>,
+            index: usize,
+        ) -> Option<&mut document::LayerStateLayer> {
+            draft.as_mut().and_then(|state| state.layers.get_mut(index))
+        }
+        match msg {
+            LayerStateMsg::ManagerFilter(value) => self.filter = value,
+            LayerStateMsg::ManagerName(value) => self.name_buf = value,
+            LayerStateMsg::ManagerDescription(value) => self.description_buf = value,
+            LayerStateMsg::EditorMaskToggle(property) => {
+                let flag = match property {
+                    LayerStateProperty::On => LayerStateMask::ON,
+                    LayerStateProperty::Frozen => LayerStateMask::FROZEN,
+                    LayerStateProperty::Locked => LayerStateMask::LOCKED,
+                    LayerStateProperty::Plot => LayerStateMask::PLOT,
+                    LayerStateProperty::NewViewport => LayerStateMask::NEW_VIEWPORT,
+                    LayerStateProperty::Color => LayerStateMask::COLOR,
+                    LayerStateProperty::LineType => LayerStateMask::LINE_TYPE,
+                    LayerStateProperty::LineWeight => LayerStateMask::LINE_WEIGHT,
+                    LayerStateProperty::PlotStyle => LayerStateMask::PLOT_STYLE,
+                    LayerStateProperty::Transparency => LayerStateMask::TRANSPARENCY,
+                };
+                if let Some(state) = self.edit_draft.as_mut() {
+                    state.mask = LayerStateMask::from_bits(state.mask.bits() ^ flag.bits());
+                }
+            }
+            LayerStateMsg::EditorLayerFlagToggle(index, flag) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    match flag {
+                        LayerStateLayerFlag::On => layer.off = !layer.off,
+                        LayerStateLayerFlag::Frozen => layer.frozen = !layer.frozen,
+                        LayerStateLayerFlag::Locked => layer.locked = !layer.locked,
+                        LayerStateLayerFlag::Plot => layer.plottable = !layer.plottable,
+                        LayerStateLayerFlag::NewViewport => {
+                            layer.new_viewport_frozen = !layer.new_viewport_frozen
+                        }
+                    }
+                }
+            }
+            LayerStateMsg::EditorLayerColorToggle(index) => {
+                self.edit_color_open = (self.edit_color_open != Some(index)).then_some(index);
+            }
+            LayerStateMsg::EditorLayerColor(index, color) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    layer.color = color;
+                }
+                self.edit_color_open = None;
+            }
+            LayerStateMsg::EditorLayerLinetype(index, value) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    layer.line_type = value;
+                }
+            }
+            LayerStateMsg::EditorLayerLineweight(index, value) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    layer.line_weight = value;
+                }
+            }
+            LayerStateMsg::EditorLayerPlotStyle(index, value) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    layer.plot_style = value;
+                }
+            }
+            LayerStateMsg::EditorLayerTransparency(index, value) => {
+                if let Some(layer) = layer(&mut self.edit_draft, index) {
+                    layer.transparency = value;
+                }
+            }
+            LayerStateMsg::EditorName(value) => {
+                if let Some(state) = self.edit_draft.as_mut() {
+                    state.name = value;
+                }
+            }
+            LayerStateMsg::EditorDescription(value) => {
+                if let Some(state) = self.edit_draft.as_mut() {
+                    state.description = value;
+                }
+            }
+            LayerStateMsg::EditorCurrentLayer(value) => {
+                if let Some(state) = self.edit_draft.as_mut() {
+                    state.current_layer = value;
+                }
+            }
+            LayerStateMsg::EditorFilter(value) => self.edit_filter = value,
+            other => return Some(other),
+        }
+        None
+    }
+}

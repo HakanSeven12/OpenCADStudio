@@ -1,7 +1,12 @@
-//! How the application handles `LayerMsg`, the messages of `crate::ui::window::layers`.
+//! How the application handles the Layer Properties Manager, layer states and the layer translator.
 
 use super::*;
 use crate::ui::window::layers::LayerMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layer_translator::LayerTranslatorMsg;
+
+// ── layer ──
+// How the application handles `LayerMsg`, the messages of `crate::ui::window::layers`.
 
 impl OpenCADStudio {
     pub(super) fn update_layer(&mut self, msg: LayerMsg) -> Task<Message> {
@@ -624,6 +629,417 @@ impl OpenCADStudio {
                 self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(Some(col)));
                 self.dock_ui.dock_drag_last = None;
                 Task::none()
+            }
+        }
+    }
+}
+
+// ── layer_state ──
+// How the application handles `LayerStateMsg`, the messages of `crate::ui::window::layer_state_manager`.
+
+impl OpenCADStudio {
+    pub(super) fn update_layer_state(&mut self, msg: LayerStateMsg) -> Task<Message> {
+        let Some(msg) = self.layer_manager.layer_state.edit(msg) else {
+            return Task::none();
+        };
+        match msg {
+            LayerStateMsg::ManagerOpen => {
+                let i = self.active_tab;
+                self.ribbon.close_dropdown();
+                if self.tabs[i].is_start {
+                    self.command_line.push_info(
+                        crate::t!("Open or create a drawing to manage layer states.").as_ref(),
+                    );
+                    return Task::none();
+                }
+                let mut names: Vec<String> = self.tabs[i]
+                    .scene
+                    .session.document
+                    .layer_states()
+                    .into_iter()
+                    .map(|state| state.name)
+                    .collect();
+                names.sort_by_key(|name| name.to_lowercase());
+                self.load_layer_state_editor(names.into_iter().next());
+                self.active_modal = Some(super::super::ModalKind::LayerStateManager);
+                Task::none()
+            }
+            LayerStateMsg::ManagerSelect(name) => {
+                self.load_layer_state_editor(Some(name));
+                Task::none()
+            }
+            LayerStateMsg::ManagerNew => {
+                self.load_layer_state_editor(None);
+                Task::none()
+            }
+            LayerStateMsg::ManagerSave => {
+                let i = self.active_tab;
+                let name = self.layer_manager.layer_state.name_buf.trim().to_string();
+                if name.is_empty() {
+                    self.command_line
+                        .push_error(crate::t!("Layer state name cannot be empty.").as_ref());
+                    return Task::none();
+                }
+                let old_name = self.layer_manager.layer_state.selected.clone();
+                let duplicate =
+                    self.tabs[i]
+                        .scene
+                        .session.document
+                        .layer_states()
+                        .into_iter()
+                        .any(|state| {
+                            state.name.eq_ignore_ascii_case(&name)
+                                && old_name
+                                    .as_deref()
+                                    .is_none_or(|old| !state.name.eq_ignore_ascii_case(old))
+                        });
+                if duplicate {
+                    self.command_line
+                        .push_error(crate::tf!("Layer state \"{name}\" already exists.").as_ref());
+                    return Task::none();
+                }
+
+                self.push_undo_snapshot(i, "LAYERSTATE SAVE");
+                if let Some(old_name) = old_name.as_deref() {
+                    if !old_name.eq_ignore_ascii_case(&name) {
+                        self.tabs[i]
+                            .scene
+                            .session.document
+                            .rename_layer_state(old_name, &name);
+                    }
+                }
+                self.tabs[i]
+                    .scene
+                    .session.document
+                    .capture_layer_state(&name, self.layer_manager.layer_state.description_buf.trim());
+                self.tabs[i].dirty = true;
+                self.layer_manager.layer_state.selected = Some(name.clone());
+                self.layer_manager.layer_state.name_buf = name.clone();
+                self.command_line.push_output(
+                    crate::tf!("LAYERSTATE: saved \"{name}\" in the drawing.").as_ref(),
+                );
+                Task::none()
+            }
+            LayerStateMsg::ManagerRestore => {
+                let i = self.active_tab;
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
+                    return Task::none();
+                };
+                let layer_names: Vec<String> = self.tabs[i]
+                    .scene
+                    .session.document
+                    .layers
+                    .iter()
+                    .map(|layer| layer.name.clone())
+                    .collect();
+                self.push_undo_snapshot(i, "LAYERSTATE RESTORE");
+                let restored = self.restore_layer_state_here(i, &name);
+                let active = self.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .current_layer_name
+                    .clone();
+                self.tabs[i].active_layer = active;
+                self.tabs[i]
+                    .scene
+                    .invalidate_layer_dependencies(&layer_names);
+                self.tabs[i].dirty = true;
+                self.refresh_layer_panel();
+                self.command_line.push_output(
+                    crate::tf!("LAYERSTATE: restored \"{name}\" ({restored} layer(s)).").as_ref(),
+                );
+                Task::none()
+            }
+            LayerStateMsg::ManagerDelete => {
+                let i = self.active_tab;
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
+                    return Task::none();
+                };
+                self.push_undo_snapshot(i, "LAYERSTATE DELETE");
+                if self.tabs[i].scene.session.document.delete_layer_state(&name) {
+                    self.tabs[i].dirty = true;
+                    let mut names: Vec<String> = self.tabs[i]
+                        .scene
+                        .session.document
+                        .layer_states()
+                        .into_iter()
+                        .map(|state| state.name)
+                        .collect();
+                    names.sort_by_key(|name| name.to_lowercase());
+                    self.load_layer_state_editor(names.into_iter().next());
+                    self.command_line
+                        .push_output(crate::tf!("LAYERSTATE: deleted \"{name}\".").as_ref());
+                }
+                Task::none()
+            }
+            LayerStateMsg::ManagerEdit => {
+                let i = self.active_tab;
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
+                    return Task::none();
+                };
+                let Some(state) = self.tabs[i].scene.session.document.layer_state(&name) else {
+                    self.command_line
+                        .push_error(crate::tf!("Layer state \"{name}\" was not found.").as_ref());
+                    return Task::none();
+                };
+                self.layer_manager.layer_state.edit_draft = Some(state);
+                self.layer_manager.layer_state.edit_filter.clear();
+                self.layer_manager.layer_state.edit_color_open = None;
+                self.active_modal = Some(super::super::ModalKind::LayerStateEditor);
+                Task::none()
+            }
+            LayerStateMsg::EditorSave => {
+                let i = self.active_tab;
+                let Some(draft) = self.layer_manager.layer_state.edit_draft.as_ref() else {
+                    return Task::none();
+                };
+                let name = draft.name.trim().to_string();
+                if name.is_empty() {
+                    self.command_line
+                        .push_error(crate::t!("Layer state name cannot be empty.").as_ref());
+                    return Task::none();
+                }
+                let old_name = self.layer_manager.layer_state.selected.clone();
+                let duplicate =
+                    self.tabs[i]
+                        .scene
+                        .session.document
+                        .layer_states()
+                        .into_iter()
+                        .any(|state| {
+                            state.name.eq_ignore_ascii_case(&name)
+                                && old_name
+                                    .as_deref()
+                                    .is_none_or(|old| !state.name.eq_ignore_ascii_case(old))
+                        });
+                if duplicate {
+                    self.command_line
+                        .push_error(crate::tf!("Layer state \"{name}\" already exists.").as_ref());
+                    return Task::none();
+                }
+                let Some(state) = self.layer_manager.layer_state.edit_draft.take() else {
+                    return Task::none();
+                };
+                let mut state = state;
+                state.name.clone_from(&name);
+                state.description = state.description.trim().to_string();
+                let description = state.description.clone();
+                let linetypes: Vec<String> = state
+                    .layers
+                    .iter()
+                    .map(|layer| layer.line_type.clone())
+                    .collect();
+                self.push_undo_snapshot(i, "LAYERSTATE EDIT");
+                for lt in &linetypes {
+                    let _ = self.ensure_tab_catalog_linetype(i, lt);
+                }
+                if let Some(old_name) = old_name.as_deref() {
+                    if !old_name.eq_ignore_ascii_case(&name) {
+                        self.tabs[i]
+                            .scene
+                            .session.document
+                            .rename_layer_state(old_name, &name);
+                    }
+                }
+                self.tabs[i].scene.session.document.store_layer_state(state);
+                self.tabs[i].dirty = true;
+                self.layer_manager.layer_state.selected = Some(name.clone());
+                self.layer_manager.layer_state.name_buf = name.clone();
+                self.layer_manager.layer_state.description_buf = description;
+                self.layer_manager.layer_state.edit_filter.clear();
+                self.layer_manager.layer_state.edit_color_open = None;
+                self.active_modal = Some(super::super::ModalKind::LayerStateManager);
+                self.command_line
+                    .push_output(crate::tf!("LAYERSTATE: updated \"{name}\".").as_ref());
+                Task::none()
+            }
+            LayerStateMsg::EditorCancel => {
+                self.layer_manager.layer_state.close_editor();
+                self.active_modal = Some(super::super::ModalKind::LayerStateManager);
+                Task::none()
+            }
+            // `LayerStateEditor::edit` applied the rest.
+            _ => Task::none(),
+        }
+    }
+}
+
+// ── layer_translator ──
+// How the application handles `LayerTranslatorMsg`, the messages of `crate::ui::window::layer_translator`.
+
+impl OpenCADStudio {
+    pub(super) fn update_layer_translator(&mut self, msg: LayerTranslatorMsg) -> Task<Message> {
+        match msg {
+            // ── Layer Translator (#624) ──────────────────────────────────
+            LayerTranslatorMsg::Load => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Task::perform(crate::io::pick_layer_standard_path(), |path| match path {
+                        Some(path) => Message::LayerTranslator(LayerTranslatorMsg::Loaded(path)),
+                        None => Message::Noop,
+                    })
+                }
+                // Web: read the picked file's bytes and parse them on the
+                // worker right away — a name-only path has nothing behind it
+                // for `load_targets` to read later.
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Task::perform(
+                        async {
+                            crate::io::pick_and_parse_web(
+                                crate::t!("Load layer standard").as_ref(),
+                                crate::t!("Drawings and standards").as_ref(),
+                                &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+                            )
+                            .await
+                            .and_then(|picked| {
+                                picked.map_or(Ok(None), |(name, document)| {
+                                    crate::modules::draw::layers::laytrans::targets_from_document(
+                                        &document,
+                                    )
+                                    .map(|targets| Some((name, targets)))
+                                })
+                            })
+                        },
+                        |loaded| Message::LayerTranslator(LayerTranslatorMsg::LoadedWeb(loaded)),
+                    )
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            LayerTranslatorMsg::LoadedWeb(loaded) => {
+                match loaded {
+                    Ok(Some((source_file, targets))) => {
+                        let state = self.layer_manager.layer_translator.get_or_insert_with(Default::default);
+                        state.source_file = source_file;
+                        state.targets = targets;
+                        // A target set that no longer contains a mapped name
+                        // would translate onto nothing.
+                        let names: Vec<String> =
+                            state.targets.iter().map(|t| t.name.clone()).collect();
+                        state
+                            .mappings
+                            .retain(|m| names.iter().any(|n| n.eq_ignore_ascii_case(&m.to)));
+                        state.selected_to = None;
+                    }
+                    Err(why) => self
+                        .command_line
+                        .push_error(crate::tf!("LAYTRANS: {why}.").as_ref()),
+                    Ok(None) => {}
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::Loaded(path) => {
+                use crate::app::commands::layer_file_reads::{LayerFileJob, LayerFiles};
+                let files = LayerFiles {
+                    standards: Some(path),
+                    ..LayerFiles::default()
+                };
+                self.read_layer_files(self.active_tab, LayerFileJob::WindowStandards, files)
+            }
+            LayerTranslatorMsg::SelectFrom(name) => {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    state.selected_from = Some(name);
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::SelectTo(name) => {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    state.selected_to = Some(name);
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::Map => {
+                use crate::modules::draw::layers::laytrans::Mapping;
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    if let (Some(from), Some(to)) =
+                        (state.selected_from.take(), state.selected_to.clone())
+                    {
+                        state
+                            .mappings
+                            .retain(|m| !m.from.eq_ignore_ascii_case(&from));
+                        state.mappings.push(Mapping { from, to });
+                    }
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::MapSame => {
+                use crate::modules::draw::layers::laytrans;
+                let i = self.active_tab;
+                let current = self.tabs[i].active_layer.clone();
+                let sources = laytrans::source_layers(&self.tabs[i].scene, &current);
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    for mapping in laytrans::map_same(&sources, &state.targets) {
+                        if !state
+                            .mappings
+                            .iter()
+                            .any(|m| m.from.eq_ignore_ascii_case(&mapping.from))
+                        {
+                            state.mappings.push(mapping);
+                        }
+                    }
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::Unmap(from) => {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    state.mappings.retain(|m| m.from != from);
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::ForceByLayer(value) => {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    state.force_bylayer = value;
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::WriteLog(value) => {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
+                    state.write_log = value;
+                }
+                Task::none()
+            }
+            LayerTranslatorMsg::SaveMappings => Task::perform(
+                crate::io::pick_layer_mapping_path(true),
+                |path| match path {
+                    Some(path) => Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(path, true)),
+                    None => Message::Noop,
+                },
+            ),
+            LayerTranslatorMsg::LoadMappings => Task::perform(
+                crate::io::pick_layer_mapping_path(false),
+                |path| match path {
+                    Some(path) => Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(path, false)),
+                    None => Message::Noop,
+                },
+            ),
+            LayerTranslatorMsg::MappingsPath(path, save) => {
+                self.layer_translator_mappings_file(&path, save)
+            }
+            LayerTranslatorMsg::Translate => {
+                use crate::modules::draw::layers::laytrans;
+                let Some(state) = self.layer_manager.layer_translator.take() else {
+                    return Task::none();
+                };
+                self.active_modal = None;
+                let i = self.active_tab;
+                let current = self.tabs[i].active_layer.clone();
+                self.push_undo_snapshot(i, "LAYTRANS");
+                let report = laytrans::translate(
+                    &mut self.tabs[i].scene,
+                    &state.mappings,
+                    &state.targets,
+                    &current,
+                    laytrans::Options {
+                        force_bylayer: state.force_bylayer,
+                    },
+                );
+                let write_log = state.write_log;
+                let task = self.finish_layer_translation(i, report);
+                if write_log {
+                    self.write_layer_translation_log(i);
+                }
+                task
             }
         }
     }

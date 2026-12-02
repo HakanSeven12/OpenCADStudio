@@ -1,0 +1,1502 @@
+//! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs, drawing tabs, layouts and the ribbon.
+
+use super::*;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::ShortcutsPanelMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::properties::PropMsg;
+use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::messages::TabMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::DocTabMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::ribbon::RibbonMsg;
+
+// ── panels ──
+// How the application handles `PanelsMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_panels(&mut self, msg: PanelsMsg) -> Task<Message> {
+        match msg {
+            PanelsMsg::ToggleRenderModeMenu(mode) => {
+                self.render_menu.render_mode_menu_open = !self.render_menu.render_mode_menu_open;
+                self.render_menu.render_mode_preview = self.render_menu.render_mode_menu_open.then_some(mode);
+                Task::none()
+            }
+            PanelsMsg::ToggleLayers => {
+                if self.panels_shown.show_layers {
+                    // In a window of its own it may be behind the main one,
+                    // the only place this can be pressed from: bring it up.
+                    if let Some(raise) = self.raise_pallet_window(crate::ui::dock::PanelId::Layers)
+                    {
+                        return raise;
+                    }
+                    return self.on_dock(crate::ui::dock::DockMsg::Close(
+                        crate::ui::dock::PanelId::Layers,
+                    ));
+                }
+                self.open_layers_pallet();
+                Task::none()
+            }
+            PanelsMsg::ToggleXrefManager => {
+                if !self.panels_shown.show_external_references {
+                    self.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
+                }
+                self.panels_shown.show_external_references ^= true;
+                if self.panels_shown.show_external_references {
+                    self.dock_open_at_default(crate::ui::dock::PanelId::ExternalReferences);
+                    self.refresh_xref_manager();
+                }
+                Task::none()
+            }
+            PanelsMsg::ToggleViewCube => {
+                self.prefs.show_viewcube ^= true;
+                self.ribbon.set_viewcube(self.prefs.show_viewcube);
+                Task::none()
+            }
+            PanelsMsg::ToggleProperties => {
+                let id = crate::ui::dock::PanelId::Properties;
+                // Open but tucked away (an auto-hiding edge, another group
+                // shown): the shortcut brings it into view (#2251).
+                if self.dock_panel_visible(id) && !self.dock_panel_on_screen(id) {
+                    self.dock_reveal(id);
+                    return Task::none();
+                }
+                let open = !self.dock_panel_visible(id);
+                // Hiding the panel takes its lists with it; a flag left behind
+                // would keep the keyboard guard swallowing keys.
+                self.tabs[self.active_tab].properties.open_block_picker = None;
+                self.tabs[self.active_tab].properties.open_choice = None;
+                if self.clean_screen_saved.clean_screen {
+                    // Shown over clean screen without changing the panel's
+                    // normal state.
+                    self.clean_screen_saved.clean_screen_properties = open;
+                    if !open {
+                        return Task::none();
+                    }
+                }
+                self.dock_set_open(id, open)
+            }
+            PanelsMsg::ToggleGraphicAttributes => {
+                let id = crate::ui::dock::PanelId::GraphicAttributes;
+                let open = !self.panels_shown.show_graphic_attributes;
+                if open {
+                    self.dock_ui.dock.dock_below_properties(id);
+                }
+                self.dock_set_open(id, open)
+            }
+            PanelsMsg::ToggleFileTabs => {
+                self.panels_shown.show_file_tabs ^= true;
+                self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
+                self.save_config();
+                Task::none()
+            }
+            PanelsMsg::ToggleLayoutTabs => {
+                self.panels_shown.show_layout_tabs ^= true;
+                self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
+                self.save_config();
+                Task::none()
+            }
+            PanelsMsg::ToggleCleanScreen => {
+                self.clean_screen_saved.clean_screen ^= true;
+                self.clean_screen_saved.clean_screen_properties = false;
+                self.clean_screen_saved.clean_screen_parameters_manager = false;
+                self.clean_screen_saved.clean_screen_authoring_palettes = false;
+                self.clean_screen_saved.clean_screen_tool_palettes = false;
+                if self.clean_screen_saved.clean_screen {
+                    // The panel goes with the chrome; its list cannot stay open.
+                    self.tabs[self.active_tab].properties.open_block_picker = None;
+                    self.tabs[self.active_tab].properties.open_choice = None;
+                }
+                Task::none()
+            }
+            // ── Ribbon dropdowns ──────────────────────────────────────────
+            PanelsMsg::ToggleRibbonDropdown(id) => {
+                let mut task = Task::none();
+                // The minimize button's menu works without a drawing.
+                if self.tabs[self.active_tab].is_start
+                    && !crate::ui::ribbon::works_without_drawing(&id)
+                {
+                    self.ribbon.close_dropdown();
+                } else {
+                    if id == crate::modules::insert::insert_block::GALLERY_ID
+                        && self.ribbon.open_dropdown.as_deref() != Some(id.as_str())
+                    {
+                        if self.block_palette_stale() {
+                            self.refresh_block_palette();
+                        }
+                        // Its previews in view are worked out after this
+                        // message, like the palette's.
+                        task = self.block_dialogs.block_palette.open_gallery();
+                    }
+                    // The per-viewport freeze column follows the active viewport.
+                    if crate::ui::ribbon::qat_list_source(&id).unwrap_or(&id)
+                        == crate::ui::ribbon::widgets::LAYER_COMBO_ID
+                    {
+                        self.refresh_layer_panel();
+                        // Refreshing the table restores creation defaults;
+                        // the combo must still show the selected object's layer.
+                        self.sync_ribbon_from_selection();
+                        if self.ribbon.open_dropdown.as_deref() != Some(id.as_str()) {
+                            self.ribbon.layer_filter.clear();
+                        }
+                    }
+                    self.ribbon.toggle_dropdown(&id);
+                    // Typing goes straight to the layer list's search box.
+                    if self.ribbon.open_dropdown.as_deref().is_some_and(|open| {
+                        crate::ui::ribbon::qat_list_source(open).unwrap_or(open)
+                            == crate::ui::ribbon::widgets::LAYER_COMBO_ID
+                    }) {
+                        task = task.chain(iced::widget::operation::focus(iced::widget::Id::new(
+                            crate::ui::ribbon::widgets::LAYER_SEARCH_ID,
+                        )));
+                    }
+                }
+                task
+            }
+            PanelsMsg::ToggleRibbonPanel(id) => {
+                if self.tabs[self.active_tab].is_start {
+                    self.ribbon.close_dropdown();
+                } else {
+                    self.ribbon.toggle_collapsed_panel(&id);
+                }
+                Task::none()
+            }
+            PanelsMsg::CloseRibbonDropdown => {
+                self.ribbon.close_dropdown();
+                Task::none()
+            }
+            PanelsMsg::ShowViewCubeChanged(show) => {
+                self.prefs.show_viewcube = show;
+                self.ribbon.set_viewcube(show);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            PanelsMsg::ShowUcsIconChanged(show) => {
+                self.prefs.show_ucs_icon = show;
+                self.ribbon.set_ucs_icon(show);
+                let i = self.active_tab;
+                self.tabs[i]
+                    .scene
+                    .session.set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+
+
+            // ISOLINES is baked into solid meshes, so rebuild once on release.
+            PanelsMsg::ShowHistChanged(mode) => {
+                self.set_drawing_var(|header| header.show_solid_history = mode.clamp(0, 2));
+                let i = self.active_tab;
+                if let Some(tab) = self.tabs.get_mut(i) {
+                    tab.scene.bump_geometry();
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── shortcuts_panel ──
+// How the application handles `ShortcutsPanelMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_shortcuts_panel(&mut self, msg: ShortcutsPanelMsg) -> Task<Message> {
+        match msg {
+            ShortcutsPanelMsg::ShortcutsFileRead(path, rows) => {
+                self.finish_shortcuts_import(&path, rows);
+                Task::none()
+            }
+            // ── Keyboard Shortcuts Panel ──────────────────────────────────────
+            ShortcutsPanelMsg::Open => {
+                let mut rows: Vec<(String, String)> = self
+                    .shortcut_editor.shortcut_bindings
+                    .iter()
+                    .map(|(key, command)| (key.clone(), command.clone()))
+                    .collect();
+                rows.sort_by(|a, b| a.0.cmp(&b.0));
+                self.shortcut_editor.shortcut_editor_rows = rows;
+                self.shortcut_editor.shortcut_filter.clear();
+                self.shortcut_editor.shortcut_capture_row = None;
+                self.shortcut_editor.shortcut_pending_add = false;
+                self.shortcut_editor.shortcut_suggest = None;
+                self.shortcut_editor.shortcut_reset_confirm = false;
+                self.shortcut_editor.shortcut_close_confirm = false;
+                self.active_modal = Some(super::super::ModalKind::Shortcuts);
+                Task::none()
+            }
+            ShortcutsPanelMsg::Close => {
+                if !self.shortcut_editor.shortcut_close_confirm && self.shortcut_editor_dirty() {
+                    self.shortcut_editor.shortcut_close_confirm = true;
+                    return Task::none();
+                }
+                self.shortcut_editor.shortcut_close_confirm = false;
+                self.close_active_modal();
+                Task::none()
+            }
+            ShortcutsPanelMsg::KeyListExport(aliases) => {
+                let (header, rows, name) = if aliases {
+                    (
+                        [crate::t!("Alias"), crate::t!("Command")],
+                        &self.alias_editor.alias_editor_rows,
+                        "aliases",
+                    )
+                } else {
+                    (
+                        [crate::t!("Key"), crate::t!("Command")],
+                        &self.shortcut_editor.shortcut_editor_rows,
+                        "shortcuts",
+                    )
+                };
+                let table: Vec<Vec<String>> =
+                    std::iter::once(header.map(|h| h.into_owned()).to_vec())
+                        .chain(rows.iter().map(|(a, b)| vec![a.clone(), b.clone()]))
+                        .collect();
+                #[cfg(target_arch = "wasm32")]
+                {
+                    // The web build downloads it as a workbook.
+                    let path = std::path::PathBuf::from(format!("{name}.xlsx"));
+                    return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(Some(path), table)));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                Task::perform(
+                    async move {
+                        let path = crate::sys::file_dialog()
+                            .set_file_name(format!("{name}.xlsx"))
+                            .add_filter("Excel (*.xlsx)", &["xlsx"])
+                            .add_filter("CSV (*.csv)", &["csv"])
+                            .add_filter("Text (*.txt)", &["txt"])
+                            .save_file()
+                            .await
+                            .map(|handle| crate::sys::handle_path(&handle));
+                        (path, table)
+                    },
+                    |(path, table)| Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)),
+                )
+            }
+            ShortcutsPanelMsg::KeyListExportTo(path, table) => {
+                if let Some(path) = path {
+                    match crate::app::annotation_data::write_extraction_file(&path, &table) {
+                        Ok(()) => self
+                            .command_line
+                            .push_info(crate::tf!("Exported: {}", path.display()).as_ref()),
+                        Err(error) => self.command_line.push_error(&error),
+                    }
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── status_bar ──
+// How the application handles `StatusBarMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_status_bar(&mut self, msg: StatusBarMsg) -> Task<Message> {
+        match msg {
+            // ── Snap / mode toggles ───────────────────────────────────────
+            StatusBarMsg::ToggleSnapEnabled => {
+                self.snapper.toggle_global();
+                self.sync_vport_display(self.active_tab);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::ToggleSnap3dEnabled => {
+                self.snapper.toggle_snap3d();
+                self.sync_vport_display(self.active_tab);
+                Task::none()
+            }
+            StatusBarMsg::ToggleGridSnap => {
+                self.snapper.toggle_grid_snap();
+                self.sync_vport_display(self.active_tab);
+                let snap_on = self.snapper.grid_snap();
+                self.show_toggle_in_drafting_settings(|state| state.snap_on = snap_on);
+                Task::none()
+            }
+            StatusBarMsg::ToggleIsometricDrafting => {
+                self.prefs.isometric_drafting = !self.prefs.isometric_drafting;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::SetIsoPlane(plane) => {
+                self.prefs.isometric_drafting = true;
+                self.prefs.iso_plane = plane;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::CycleIsoPlane => {
+                if self.prefs.isometric_drafting {
+                    self.prefs.iso_plane = self.prefs.iso_plane.next();
+                } else {
+                    self.prefs.isometric_drafting = true;
+                }
+                self.command_line.push_output(
+                    crate::tf!("Isometric plane: {}.", self.prefs.iso_plane.label()).as_ref(),
+                );
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::ToggleGrid => {
+                self.panels_shown.show_grid ^= true;
+                self.sync_vport_display(self.active_tab);
+                let grid_on = self.panels_shown.show_grid;
+                self.show_toggle_in_drafting_settings(|state| state.grid_on = grid_on);
+                Task::none()
+            }
+            StatusBarMsg::ToggleOrtho => {
+                if self.mtext_suspends_ortho() {
+                    return Task::none();
+                }
+                self.drafting_settings.ortho_mode ^= true;
+                if self.drafting_settings.ortho_mode {
+                    self.prefs.polar = false;
+                }
+                // If the user manually toggles ortho during a command that
+                // suppressed it (e.g. RECTANG), the toggle is permanent —
+                // don't restore the pre-command state when the command ends.
+                self.drafting_settings.rect_suppressed_ortho = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleLineweightDisplay => {
+                let i = self.active_tab;
+                if i < self.tabs.len() {
+                    let h = &mut self.tabs[i].scene.session.document.header;
+                    h.lineweight_display = !h.lineweight_display;
+                    // No retessellate — the wire shader reads the flag from uniforms.
+                    self.tabs[i].dirty = true;
+                }
+                Task::none()
+            }
+            StatusBarMsg::CycleCoordsMode => {
+                // $COORDS 0 (static) → 1 (live absolute) → 2 (polar) → 0.
+                let i = self.active_tab;
+                if i < self.tabs.len() {
+                    let mode = {
+                        let h = &mut self.tabs[i].scene.session.document.header;
+                        h.coords_mode = (h.coords_mode + 1).rem_euclid(3);
+                        h.coords_mode
+                    };
+                    self.tabs[i].dirty = true;
+                    let label = match mode {
+                        0 => "static",
+                        2 => "polar",
+                        _ => "live",
+                    };
+                    self.command_line
+                        .push_output(crate::tf!("COORDS = {mode} ({label})").as_ref());
+                }
+                Task::none()
+            }
+            StatusBarMsg::TogglePolar => {
+                self.prefs.polar ^= true;
+                if self.prefs.polar {
+                    self.drafting_settings.ortho_mode = false;
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleDynInput => {
+                self.set_dyn_input(!self.prefs.dyn_input);
+                Task::none()
+            }
+            StatusBarMsg::ToggleOTrack => {
+                self.snapper.otrack_enabled ^= true;
+                if !self.snapper.otrack_enabled {
+                    self.snapper.clear_tracking();
+                    self.otrack.otrack_active = None;
+                    self.otrack.otrack_cross = None;
+                    self.otrack.otrack_kind = None;
+                }
+                Task::none()
+            }
+            StatusBarMsg::SetPolarAngle(deg) => {
+                self.prefs.polar_increment_deg = deg;
+                self.prefs.polar = true;
+                self.drafting_settings.ortho_mode = false;
+                self.status_ui.polar_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::TogglePolarPopup => {
+                // MenuBar owns its open state. Reset only the transient field
+                // whenever the caret starts a fresh interaction.
+                self.status_ui.polar_custom_input.clear();
+                Task::none()
+            }
+            StatusBarMsg::ClosePolarPopup => {
+                self.status_ui.polar_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::SetAnnotationScale(scale) => {
+                self.scale_list.scale_popup_open = false;
+                let auto_scale = self.anno_scale.annotation_auto_scale;
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    let previous = tab.scene.displayed_annotation_scale_handle();
+                    if let Some(handle) = tab.scene.set_annotation_scale_named(&scale) {
+                        if auto_scale > 0 {
+                            tab.scene.add_annotation_scale_to_objects(
+                                handle,
+                                previous,
+                                auto_scale as u8,
+                            );
+                        }
+                        tab.dirty = true;
+                    }
+                }
+                Task::none()
+            }
+            StatusBarMsg::SetViewportScale(scale) => {
+                self.scale_list.scale_popup_open = false;
+                let auto_scale = self.anno_scale.annotation_auto_scale;
+                // Say why nothing changed instead of leaving the list silent
+                // (#2626).
+                if let Some(tab) = self.tabs.get(self.active_tab) {
+                    match tab.scene.scale_target_viewport() {
+                        None => {
+                            self.command_line.push_error(
+                                crate::t!(
+                                    "Select a viewport or double-click into one to set its scale."
+                                )
+                                .as_ref(),
+                            );
+                            return Task::none();
+                        }
+                        Some(viewport) if tab.scene.session.viewport_display_locked(viewport) => {
+                            self.command_line.push_error(
+                                crate::t!("The viewport's display is locked; unlock it to change its scale.")
+                                    .as_ref(),
+                            );
+                            return Task::none();
+                        }
+                        Some(_) => {}
+                    }
+                }
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    let previous = tab.scene.displayed_annotation_scale_handle();
+                    if let Some(handle) = tab.scene.set_viewport_scale_named(&scale) {
+                        if auto_scale > 0 {
+                            tab.scene.add_annotation_scale_to_objects(
+                                handle,
+                                previous,
+                                auto_scale as u8,
+                            );
+                        }
+                        tab.dirty = true;
+                    }
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleAnnotationVisibility => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    let value = !tab.scene.annotation_all_visible();
+                    tab.scene.set_annotation_all_visible(value);
+                    tab.dirty = true;
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleAnnotationAutoAdd => {
+                self.anno_scale.annotation_auto_scale = match self.anno_scale.annotation_auto_scale {
+                    0 => 4,
+                    value => -value,
+                };
+                Task::none()
+            }
+            StatusBarMsg::ToggleViewportLock => {
+                let i = self.active_tab;
+                let scene = &self.tabs[i].scene;
+                let lock = scene.viewports_display_locked() == Some(false);
+                let handles = scene.lockable_viewports();
+                self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+                    if let Some(document::EntityType::Viewport(vp)) =
+                        app.tabs[i].scene.session.document.get_entity_mut(handle)
+                    {
+                        vp.status.locked = lock;
+                    }
+                });
+                Task::none()
+            }
+            StatusBarMsg::ToggleScalePopup => {
+                self.scale_list.scale_popup_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseScalePopup => {
+                self.scale_list.scale_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleLayoutList => {
+                if self.tabs[self.active_tab].is_start {
+                    self.layout_ui.layout_list_open = false;
+                    return Task::none();
+                }
+                self.layout_ui.layout_list_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseLayoutList => {
+                self.layout_ui.layout_list_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleStatusBarMenu => {
+                self.status_ui.statusbar_menu_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseStatusBarMenu => {
+                self.status_ui.statusbar_menu_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleStatusPill(pill) => {
+                // Keep the menu open so several pills can be toggled in a row.
+                self.status_ui.statusbar_config.toggle(pill);
+                self.save_config();
+                Task::none()
+            }
+            StatusBarMsg::ToggleTransparencyDisplay => {
+                let i = self.active_tab;
+                if i < self.tabs.len() {
+                    // No retessellate — the wire shader reads the flag from uniforms.
+                    self.tabs[i].scene.display_settings.transparency_display ^= true;
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleQuickProperties => {
+                self.prefs.quick_properties ^= true;
+                // The Quick Properties copy of the row, and its list, go with
+                // the panel.
+                self.tabs[self.active_tab].properties.open_block_picker = None;
+                self.tabs[self.active_tab].properties.open_choice = None;
+                if self.prefs.quick_properties {
+                    self.quick_properties_anchor = self.tabs[self.active_tab].last_cursor_screen;
+                }
+                self.save_config();
+                Task::none()
+            }
+            StatusBarMsg::ToggleSelectionCycling => {
+                self.toggle_selection_cycling(self.selection_ui.selection_cycling <= 0);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::ToggleSelectionFilterPopup => {
+                self.selection_ui.selection_filter_popup_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseSelectionFilterPopup => {
+                self.selection_ui.selection_filter_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleSelectionFilterType(name) => {
+                let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
+                if !f.remove(&name) {
+                    f.insert(name);
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleUnitsPopup => {
+                self.status_ui.units_popup_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseUnitsPopup => {
+                self.status_ui.units_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::SetLinearFormat(code) => {
+                self.status_ui.units_popup_open = false;
+                let i = self.active_tab;
+                if self.tabs[i].scene.session.document.header.linear_unit_format == code {
+                    return Task::none();
+                }
+                // Every displayed length is written through this, so the whole
+                // drawing re-reads at once — no geometry moves, only the way it
+                // is written down.
+                self.push_undo_snapshot(i, "LUNITS");
+                self.tabs[i].scene.session.document.header.linear_unit_format = code;
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_geometry();
+                self.refresh_properties();
+                crate::entities::common::set_unit_context(
+                    crate::entities::common::UnitContext::from_header(
+                        &self.tabs[i].scene.session.document.header,
+                    ),
+                );
+                let label = crate::modules::draw::units::linear_format_label(code);
+                self.command_line
+                    .push_output(crate::tf!("Length format is now {label}.").as_ref());
+                Task::none()
+            }
+            StatusBarMsg::SetDrawingUnits(code) => {
+                self.status_ui.units_popup_open = false;
+                let i = self.active_tab;
+                let current = self.tabs[i].scene.session.document.header.insertion_units;
+                if current == code {
+                    return Task::none();
+                }
+                // Relabelling only: the geometry keeps every number it had, and
+                // now says they count something else. Say so, because picking a
+                // unit and seeing the drawing sit still otherwise reads as the
+                // menu having done nothing. (#668)
+                self.push_undo_snapshot(i, "UNITS");
+                self.tabs[i].scene.session.document.header.insertion_units = code;
+                self.tabs[i].scene.insertion_units_changed(current);
+                self.tabs[i].dirty = true;
+                let label = crate::modules::draw::units::label(code);
+                self.command_line.push_output(
+                    crate::tf!(
+                        "Drawing unit is now {label}. Geometry unchanged — use DWGUNITS to convert it."
+                    )
+                    .as_ref(),
+                );
+                // Engineering / Architectural lengths read as feet and inches
+                // whatever the unit, so a metric unit alone still shows inches
+                // while drawing (#3683).
+                let metric = matches!(code, 4..=7 | 12..=17);
+                let lunits = self.tabs[i].scene.session.document.header.linear_unit_format;
+                if metric && matches!(lunits, 3 | 4) {
+                    self.command_line.push_output(
+                        crate::t!(
+                            "Lengths still show in feet and inches: set Length type to Decimal in UNITS."
+                        )
+                        .as_ref(),
+                    );
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleIsolatePopup => {
+                self.status_ui.isolate_popup_open ^= true;
+                Task::none()
+            }
+            StatusBarMsg::CloseIsolatePopup => {
+                self.status_ui.isolate_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleSnap(t) => {
+                self.snapper.toggle(t);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            StatusBarMsg::ToggleSnapPopup => {
+                if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
+                    if !self.drafting_settings.drafting_settings_close_confirm && self.drafting_settings_dirty() {
+                        self.drafting_settings.drafting_settings_close_confirm = true;
+                        return Task::none();
+                    }
+                    self.close_active_modal();
+                    self.snap_ui.snap_popup_open = false;
+                } else {
+                    let st =
+                        crate::app::drafting_settings::drafting_settings_from_app(self);
+                    self.drafting_settings.drafting_settings_saved = Some(st.clone());
+                    self.drafting_settings.drafting_settings_state = Some(st);
+                    self.drafting_settings.drafting_settings_close_confirm = false;
+                    self.active_modal = Some(super::super::ModalKind::DraftingSettings);
+                    self.snap_ui.snap_popup_open = true;
+                }
+                Task::none()
+            }
+            StatusBarMsg::CloseSnapPopup => {
+                self.snap_ui.snap_popup_open = false;
+                if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
+            StatusBarMsg::ToggleDynamicUcs => {
+                self.prefs.dynamic_ucs = !self.prefs.dynamic_ucs;
+                self.command_line.push_output(
+                    if self.prefs.dynamic_ucs {
+                        crate::t!("Dynamic UCS: on")
+                    } else {
+                        crate::t!("Dynamic UCS: off")
+                    }
+                    .as_ref(),
+                );
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── command_history ──
+// How the application handles `CommandHistoryMsg`, the messages of `crate::ui::command_line`.
+
+impl OpenCADStudio {
+    pub(super) fn update_command_history(&mut self, msg: CommandHistoryMsg) -> Task<Message> {
+        match msg {
+            CommandHistoryMsg::Prev => {
+                if self.tabs[self.active_tab]
+                    .properties
+                    .hatch_pattern_picker_open
+                    || self.palettes.graphic_attributes.hatch_editor.is_some()
+                {
+                    return self.update(Message::Prop(PropMsg::HatchPatternNavigate(-2)));
+                }
+                // Grip popup wins first — arrow keys walk its items.
+                if let Some(popup) = self.grip_edit.grip_popup.as_mut() {
+                    if !popup.items.is_empty() {
+                        popup.selected = if popup.selected == 0 {
+                            popup.items.len() - 1
+                        } else {
+                            popup.selected - 1
+                        };
+                    }
+                    return Task::none();
+                }
+                let i = self.active_tab;
+                if !self.command_line.history_navigation_active()
+                    && !self.box_corner_prompt_pending()
+                    && (self.tabs[i].active_cmd.is_none()
+                        || self.command_line.has_contextual_suggestions())
+                    && self.command_line.autocomplete_prev()
+                {
+                    return Task::none();
+                }
+                self.command_line.history_prev();
+                iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                    crate::ui::command_line::CMD_INPUT_ID,
+                ))
+            }
+            CommandHistoryMsg::Next => {
+                if self.tabs[self.active_tab]
+                    .properties
+                    .hatch_pattern_picker_open
+                    || self.palettes.graphic_attributes.hatch_editor.is_some()
+                {
+                    return self.update(Message::Prop(PropMsg::HatchPatternNavigate(2)));
+                }
+                if let Some(popup) = self.grip_edit.grip_popup.as_mut() {
+                    if !popup.items.is_empty() {
+                        popup.selected = (popup.selected + 1) % popup.items.len();
+                    }
+                    return Task::none();
+                }
+                let i = self.active_tab;
+                if !self.command_line.history_navigation_active()
+                    && !self.box_corner_prompt_pending()
+                    && (self.tabs[i].active_cmd.is_none()
+                        || self.command_line.has_contextual_suggestions())
+                    && self.command_line.autocomplete_next()
+                {
+                    return Task::none();
+                }
+                self.command_line.history_next();
+                iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                    crate::ui::command_line::CMD_INPUT_ID,
+                ))
+            }
+            CommandHistoryMsg::Hover(hovered) => {
+                self.command_line.set_history_hover(hovered);
+                Task::none()
+            }
+            CommandHistoryMsg::Toggle => {
+                self.command_line.toggle_history();
+                if !self.command_line.history_open {
+                    self.command_line_ui.command_history_resizing = false;
+                    self.command_line_ui.command_history_drag_last = None;
+                }
+                self.sync_open_command_history();
+                Task::none()
+            }
+            CommandHistoryMsg::ResizeGrab => {
+                if self.command_line.history_open {
+                    self.command_line_ui.command_history_resizing = true;
+                    self.command_line_ui.command_history_drag_last = None;
+                }
+                Task::none()
+            }
+            CommandHistoryMsg::ResizeMove(point) => {
+                if self.command_line_ui.command_history_resizing {
+                    if let Some(last) = self.command_line_ui.command_history_drag_last {
+                        let dy = point.y - last.y;
+                        let max_height =
+                            crate::ui::command_line::history_max_height(self.win_size.1);
+                        self.command_line.history_height = (self.command_line.history_height - dy)
+                            .clamp(crate::ui::command_line::HISTORY_HEIGHT_MIN, max_height);
+                    }
+                    self.command_line_ui.command_history_drag_last = Some(point);
+                }
+                Task::none()
+            }
+            CommandHistoryMsg::ResizeRelease => {
+                let changed = self.command_line_ui.command_history_resizing;
+                self.command_line_ui.command_history_resizing = false;
+                self.command_line_ui.command_history_drag_last = None;
+                if changed {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            CommandHistoryMsg::HeightReset => {
+                self.command_line.history_height = crate::ui::command_line::HISTORY_HEIGHT_DEFAULT;
+                self.save_config();
+                Task::none()
+            }
+            CommandHistoryMsg::Copy => {
+                let text = self.command_line.history_plain_text();
+                if text.is_empty() {
+                    return Task::none();
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let promise = crate::sys::copy_history_text(
+                        &text,
+                        crate::t!("Clipboard access is unavailable. Press Ctrl+C or Command+C to copy the selected history.").as_ref(),
+                        crate::t!("Close").as_ref(),
+                    );
+                    Task::perform(
+                        async move {
+                            wasm_bindgen_futures::JsFuture::from(promise)
+                                .await
+                                .ok()
+                                .and_then(|value| value.as_bool())
+                                .unwrap_or(false)
+                        },
+                        |v0| Message::CommandHistory(CommandHistoryMsg::Copied(v0)),
+                    )
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                iced::clipboard::write(text).discard()
+            }
+            #[cfg(target_arch = "wasm32")]
+            CommandHistoryMsg::Copied(copied) => {
+                if copied {
+                    self.command_line.push_info(crate::t!("Copied").as_ref());
+                } else {
+                    self.command_line.push_error(crate::t!("Clipboard access is unavailable. Press Ctrl+C or Command+C to copy the selected history.").as_ref());
+                }
+                Task::none()
+            }
+            CommandHistoryMsg::Clear => {
+                self.command_line.clear_history();
+                self.command_line_ui.history_content = iced::widget::text_editor::Content::new();
+                Task::none()
+            }
+            CommandHistoryMsg::Edit(action) => {
+                // Read-only: drop edits, keep selection/cursor actions, and
+                // route wheel input to the outer scrollbar. The text editor
+                // remains one selectable buffer while the scrollbar stays
+                // visible and draggable.
+                if let iced::widget::text_editor::Action::Scroll { lines } = action {
+                    iced::widget::operation::scroll_by(
+                        iced::widget::Id::new(crate::ui::command_line::HISTORY_SCROLL_ID),
+                        iced::widget::scrollable::AbsoluteOffset {
+                            x: 0.0,
+                            y: lines as f32 * 14.0,
+                        },
+                    )
+                } else {
+                    if !action.is_edit() {
+                        self.command_line_ui.history_content.perform(action);
+                    }
+                    Task::none()
+                }
+            }
+        }
+    }
+}
+
+// ── tab ──
+// How the application handles `TabMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_tab(&mut self, msg: TabMsg) -> Task<Message> {
+        match msg {
+            // ── Document tabs ─────────────────────────────────────────────
+            TabMsg::New => {
+                if self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                self.close_table_cell_editor();
+                // Preserve the outgoing drawing's Ortho / running OSNAP.
+                self.stamp_header_sysvars(self.active_tab);
+                // The quad does not survive the switch to the fresh
+                // drawing either (same TabSwitch rule): its window state
+                // is per-tab while the panels are app-global.
+                self.close_quad();
+                self.tab_counter += 1;
+                let new_tab = super::super::tab_document::DocumentTab::new_drawing(self.tab_counter);
+                self.tabs.push(new_tab);
+                self.active_tab = self.tabs.len() - 1;
+                let idx = self.active_tab;
+                // A fresh drawing inherits the app's current Ortho / OSNAP so
+                // creating one doesn't silently reset them (its header default is
+                // 0 = no snaps); saving then persists them into the file.
+                self.stamp_header_sysvars(idx);
+                self.apply_display_defaults(idx);
+                self.sync_ribbon_layers();
+                self.sync_ribbon_styles();
+                // #21: reset ribbon Color / Linetype / Lineweight to the
+                // fresh tab's defaults (ByLayer) instead of inheriting the
+                // previous tab's last selection.
+                self.sync_ribbon_from_selection();
+                // A fresh drawing starts with grid/snap off (its tile defaults).
+                self.adopt_view_display(self.active_tab);
+                // QNEW: start from the default template when one is set (#1113).
+                let template = self.prefs.qnew_template.trim().to_string();
+                if !template.is_empty() {
+                    match self.apply_template(&template) {
+                        Ok(_) => {
+                            self.tabs[idx].dirty = false;
+                            self.refresh_layer_panel();
+                            self.sync_ribbon_styles();
+                        }
+                        Err(error) => self
+                            .command_line
+                            .push_error(error["error"].as_str().unwrap_or("template")),
+                    }
+                }
+                Task::none()
+            }
+            TabMsg::Switch(idx) => {
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                if idx != self.active_tab {
+                    self.close_table_cell_editor();
+                    self.release_pointer_navigation();
+                }
+                if self.dialog_open(super::super::ModalKind::Recovery) {
+                    return Task::none();
+                }
+                if idx < self.tabs.len() && idx != self.active_tab && self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                self.layout_ui.layout_list_open = false;
+                self.layout_ui.layout_rename_state = None;
+                for tab in &mut self.tabs {
+                    tab.properties.open_block_picker = None;
+                    tab.properties.open_choice = None;
+                }
+                self.block_dialogs.block_picker_dismissed = false;
+                if idx < self.tabs.len() {
+                    if idx != self.active_tab {
+                        // The attribute editor is tab-scoped; leaving its tab
+                        // drops it (its handle is that document's, not this one's).
+                        self.cancel_attr_editor();
+                        // Tool dialogs working on the outgoing drawing close
+                        // with it; program-wide ones (Options, …) stay.
+                        self.close_document_tools(None);
+                        // The quad is cursor UI: like the legacy menu on the
+                        // disrupted transitions, it does not ride a tab
+                        // switch (its per-tab window state rides
+                        // app-global panels, so leaving it open would let a
+                        // pick re-target the outgoing drawing's handles).
+                        self.close_quad();
+                        // The Block Properties Table list is tab-scoped for the
+                        // same reason: it names an insert of the outgoing drawing.
+                        self.table_edit_ui.table_popup = None;
+                        // Persist the outgoing drawing's Ortho / running OSNAP
+                        // before leaving it, so switching back restores them.
+                        let prev = self.active_tab;
+                        self.stamp_header_sysvars(prev);
+                    }
+                    self.active_tab = idx;
+                    if self.tabs[idx].is_start {
+                        self.ribbon.close_dropdown();
+                    }
+                    if self.tabs[idx].is_start
+                        && matches!(
+                            self.active_modal,
+                            Some(
+                                super::super::ModalKind::LayoutManager
+                                    | super::super::ModalKind::LayerStateManager
+                                    | super::super::ModalKind::LayerStateEditor
+                            )
+                        )
+                    {
+                        self.close_active_modal();
+                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateEditor) {
+                        self.close_active_modal();
+                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateManager) {
+                        let mut names: Vec<String> = self.tabs[idx]
+                            .scene
+                            .session.document
+                            .layer_states()
+                            .into_iter()
+                            .map(|state| state.name)
+                            .collect();
+                        names.sort_by_key(|name| name.to_lowercase());
+                        self.load_layer_state_editor(names.into_iter().next());
+                    }
+                    self.sync_ribbon_layers();
+                    self.sync_ribbon_styles();
+                    // #21: also re-seed ribbon Color / Linetype / Lineweight
+                    // from the newly active tab so they reflect that doc's
+                    // CECOLOR / CELTYPE / CELWEIGHT (or its current selection
+                    // if there is one), not the prior tab's choice.
+                    self.sync_ribbon_from_selection();
+                    // Grid/snap follow the newly active drawing's viewport.
+                    self.adopt_view_display(idx);
+                    // Ortho / running OSNAP follow the newly active drawing.
+                    self.adopt_header_sysvars(idx);
+                    // Shared CJK ideographs follow the newly active drawing's
+                    // language; re-tessellate if it differs from the last. (#141)
+                    if crate::scene::text::web_font::set_cjk_lang_from_codepage(
+                        &self.tabs[idx].scene.session.document.header.code_page,
+                    ) {
+                        crate::scene::text::ttf_glyph::clear_fallback_cache();
+                        self.tabs[idx].scene.invalidate_text_geometry_dependencies();
+                    }
+                }
+                Task::none()
+            }
+            TabMsg::Reorder { from, to, after } => {
+                // The layouts list belongs to a tab index the move shifts.
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                let Some(insertion) = reorder_insertion_index(from, to, after, self.tabs.len())
+                else {
+                    return Task::none();
+                };
+                if self.tabs.get(from).is_some_and(|tab| tab.is_start)
+                    || self.tabs.get(to).is_some_and(|tab| tab.is_start)
+                {
+                    return Task::none();
+                }
+
+                let active_id = self.tabs[self.active_tab].id;
+                let moved = self.tabs.remove(from);
+                self.tabs.insert(insertion, moved);
+                if let Some(index) = self.tabs.iter().position(|tab| tab.id == active_id) {
+                    self.active_tab = index;
+                }
+                self.doc_tabs_ui.hovered_doc_tab = None;
+                Task::none()
+            }
+            TabMsg::Close(tab_id) => {
+                if self
+                    .table_edit_ui.table_cell_editor
+                    .as_ref()
+                    .is_some_and(|cell| cell.tab_id == tab_id)
+                {
+                    self.close_table_cell_editor();
+                }
+                self.doc_tabs_ui.hovered_doc_tab = None;
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                self.release_pointer_navigation();
+                // Resolve the stable id when the message is handled, not when
+                // it was built: an earlier close in the same batch may have
+                // shifted or removed the tab a captured index referred to.
+                match self.tabs.iter().position(|tab| tab.id == tab_id) {
+                    Some(idx) => self.on_tab_close(idx),
+                    // Already closed by an earlier message — nothing to do.
+                    None => Task::none(),
+                }
+            }
+        }
+    }
+}
+
+// ── doc_tab ──
+// How the application handles `DocTabMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_doc_tab(&mut self, msg: DocTabMsg) -> Task<Message> {
+        match msg {
+            DocTabMsg::Hover(index) => {
+                let index = index.filter(|&idx| idx < self.tabs.len());
+                if index == self.doc_tabs_ui.hovered_doc_tab {
+                    return Task::none();
+                }
+                self.doc_tabs_ui.hovered_doc_tab = index;
+                self.doc_tabs_ui.doc_tab_hover_gen = self.doc_tabs_ui.doc_tab_hover_gen.wrapping_add(1);
+                // Another tab's rest closes the open list; leaving for the
+                // list itself keeps it.
+                if index.is_some() && index != self.doc_tabs_ui.doc_tab_layouts {
+                    self.doc_tabs_ui.doc_tab_layouts = None;
+                }
+                match index {
+                    // Not while a menu is open.
+                    Some(idx) if !self.doc_tabs_ui.doc_tab_menu => {
+                        let gen = self.doc_tabs_ui.doc_tab_hover_gen;
+                        let delay = std::time::Duration::from_millis(
+                            crate::ui::style::kit_metrics::TAB_HOVER_MS,
+                        );
+                        Task::perform(rest(delay), move |_| {
+                            Message::DocTab(DocTabMsg::LayoutsSettled(idx, gen))
+                        })
+                    }
+                    _ => Task::none(),
+                }
+            }
+            DocTabMsg::LayoutsSettled(idx, gen) => {
+                if gen == self.doc_tabs_ui.doc_tab_hover_gen
+                    && self.doc_tabs_ui.hovered_doc_tab == Some(idx)
+                    && !self.doc_tabs_ui.doc_tab_menu
+                {
+                    self.doc_tabs_ui.doc_tab_layouts = Some(idx);
+                }
+                Task::none()
+            }
+            DocTabMsg::LayoutsClose => {
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                Task::none()
+            }
+            DocTabMsg::Layout(idx, layout) => {
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                if idx >= self.tabs.len() {
+                    return Task::none();
+                }
+                let switch = if idx == self.active_tab {
+                    Task::none()
+                } else {
+                    self.update(Message::Tab(TabMsg::Switch(idx)))
+                };
+                // The switch can be refused (a recovery prompt is open); the
+                // layout belongs to that tab, not to the one still active.
+                if self.active_tab != idx {
+                    return switch;
+                }
+                let layout = if self.tabs[self.active_tab].scene.session.current_layout == layout {
+                    Task::none()
+                } else {
+                    self.update(Message::Layout(LayoutMsg::Switch(layout)))
+                };
+                Task::batch([switch, layout])
+            }
+            DocTabMsg::Menu(open, pick) => {
+                self.doc_tabs_ui.doc_tab_menu = open;
+                self.doc_tabs_ui.doc_tab_layouts = None;
+                match pick {
+                    Some(idx) if idx < self.tabs.len() && idx != self.active_tab => {
+                        self.update(Message::Tab(TabMsg::Switch(idx)))
+                    }
+                    _ => Task::none(),
+                }
+            }
+            DocTabMsg::SaveAll => self.dispatch_command("SAVEALL"),
+            // Both close-* variants resolve ids against the live tab list at
+            // handling time (like `TabClose` above), so a batch that closed
+            // tabs earlier cannot leave them stale.
+            DocTabMsg::CloseAll => {
+                let ids = self
+                    .tabs
+                    .iter()
+                    .filter(|tab| !tab.is_start)
+                    .map(|tab| tab.id)
+                    .collect();
+                self.begin_tab_close_queue(ids)
+            }
+            DocTabMsg::CloseOthers(idx) => {
+                let Some(keep_id) = self.tabs.get(idx).filter(|tab| !tab.is_start).map(|t| t.id)
+                else {
+                    return Task::none();
+                };
+                let switch = self.update(Message::Tab(TabMsg::Switch(idx)));
+                let ids = self
+                    .tabs
+                    .iter()
+                    .filter(|tab| !tab.is_start && tab.id != keep_id)
+                    .map(|tab| tab.id)
+                    .collect();
+                Task::batch([switch, self.begin_tab_close_queue(ids)])
+            }
+            DocTabMsg::CopyFullPath(idx) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let Some(path) = self.tabs.get(idx).and_then(|tab| tab.current_path.clone())
+                    else {
+                        self.command_line.push_error(
+                            crate::t!("Save the drawing before copying its file path.").as_ref(),
+                        );
+                        return Task::none();
+                    };
+                    let full_path = path.canonicalize().unwrap_or_else(|_| {
+                        if path.is_absolute() {
+                            path
+                        } else {
+                            std::env::current_dir()
+                                .map(|dir| dir.join(&path))
+                                .unwrap_or(path)
+                        }
+                    });
+                    self.command_line
+                        .push_output(crate::tf!("Copied path: {}", full_path.display()).as_ref());
+                    iced::clipboard::write(full_path.to_string_lossy().into_owned()).discard()
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = idx;
+                    self.command_line.push_error(
+                        crate::t!("Full file paths are unavailable in the web application.")
+                            .as_ref(),
+                    );
+                    Task::none()
+                }
+            }
+            DocTabMsg::OpenFileLocation(idx) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let Some(path) = self.tabs.get(idx).and_then(|tab| tab.current_path.clone())
+                    else {
+                        self.command_line.push_error(
+                            crate::t!("Save the drawing before opening its file location.")
+                                .as_ref(),
+                        );
+                        return Task::none();
+                    };
+                    match crate::sys::reveal_in_file_manager(&path) {
+                        Ok(()) => self.command_line.push_output(
+                            crate::tf!("Opened file location: {}", path.display()).as_ref(),
+                        ),
+                        Err(error) => self.command_line.push_error(
+                            crate::tf!("Could not open file location: {error}").as_ref(),
+                        ),
+                    }
+                    Task::none()
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = idx;
+                    self.command_line.push_error(
+                        crate::t!("File locations are unavailable in the web application.")
+                            .as_ref(),
+                    );
+                    Task::none()
+                }
+            }
+        }
+    }
+}
+
+// ── layout ──
+// How the application handles `LayoutMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_layout(&mut self, msg: LayoutMsg) -> Task<Message> {
+        match msg {
+            LayoutMsg::Settled => {
+                // Restore the scene after the notice redraw.
+                self.layout_ui.layout_settling = false;
+                Task::none()
+            }
+            LayoutMsg::Switch(name) => {
+                self.layout_ui.layout_list_open = false;
+                self.on_layout_switch(name)
+            }
+            LayoutMsg::Reorder { from, to, after } => {
+                let i = self.active_tab;
+                if self.tabs[i].is_start {
+                    return Task::none();
+                }
+                let mut paper: Vec<String> = self.tabs[i]
+                    .scene
+                    .layout_names()
+                    .into_iter()
+                    .skip(1)
+                    .collect();
+                let Some(from_index) = paper.iter().position(|name| name == &from) else {
+                    return Task::none();
+                };
+                let Some(to_index) = paper.iter().position(|name| name == &to) else {
+                    return Task::none();
+                };
+                let Some(insertion) =
+                    reorder_insertion_index(from_index, to_index, after, paper.len())
+                else {
+                    return Task::none();
+                };
+
+                let moved = paper.remove(from_index);
+                paper.insert(insertion, moved);
+                self.push_undo_snapshot(i, "LAYOUT REORDER");
+                self.tabs[i].scene.set_layout_tab_order(&paper);
+                self.tabs[i].dirty = true;
+                Task::none()
+            }
+            LayoutMsg::Create => self.on_layout_create(),
+            LayoutMsg::Copy(name) => self.on_layout_copy(name),
+            LayoutMsg::PageSetup(name) => {
+                let switch_task = self.on_layout_switch(name);
+                Task::batch([switch_task, self.on_plot_dialog_open()])
+            }
+            LayoutMsg::Plot(name) => {
+                let switch_task = self.on_layout_switch(name);
+                Task::batch([switch_task, Task::done(Message::Command("PLOT".into()))])
+            }
+            LayoutMsg::Delete(name) => {
+                let i = self.active_tab;
+                let deleting_current = self.tabs[i].scene.session.current_layout == name;
+                let cancel_task = if deleting_current {
+                    self.cancel_active_command_for_space_change()
+                } else {
+                    Task::none()
+                };
+                self.push_undo_snapshot(i, "LAYOUT DEL");
+                let switch_task = if deleting_current {
+                    self.on_layout_switch("Model".to_string())
+                } else {
+                    Task::none()
+                };
+                if self.tabs[i].scene.delete_layout(&name) {
+                    self.layout_ui.layout_rename_state = None;
+                    self.command_line
+                        .push_output(crate::tf!("Layout \"{name}\" silindi").as_ref());
+                    self.tabs[i].dirty = true;
+                }
+                Task::batch([cancel_task, switch_task])
+            }
+            LayoutMsg::RenameStart(name) => {
+                if name != "Model" {
+                    self.layout_ui.layout_rename_state = Some((name.clone(), name));
+                    // Focus the inline field so the user types into it
+                    // directly instead of the command line (issue #86).
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        crate::ui::statusbar::LAYOUT_RENAME_INPUT_ID,
+                    ));
+                }
+                Task::none()
+            }
+            LayoutMsg::RenameEdit(val) => {
+                if let Some((orig, _)) = &self.layout_ui.layout_rename_state {
+                    let orig = orig.clone();
+                    self.layout_ui.layout_rename_state = Some((orig, val));
+                }
+                Task::none()
+            }
+            LayoutMsg::RenameCommit => self.on_layout_rename_commit(),
+            LayoutMsg::RenameCancel => {
+                self.layout_ui.layout_rename_state = None;
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── ribbon ──
+// How the application handles `RibbonMsg`, the messages of `crate::ui::ribbon`.
+
+impl OpenCADStudio {
+    pub(super) fn update_ribbon(&mut self, msg: RibbonMsg) -> Task<Message> {
+        let Some(msg) = self.ribbon.edit(msg) else {
+            return Task::none();
+        };
+        match msg {
+            RibbonMsg::SelectTab(idx) => {
+                if self.ribbon.click_tab(idx, iced::time::Instant::now()) {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            RibbonMsg::FloatPanel {
+                module,
+                title,
+                x,
+                y,
+            } => {
+                if self.ribbon.float_panel(module, &title, x, y) {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            RibbonMsg::ReorderPanels { module, titles } => {
+                self.ribbon.reorder_panels(module, &titles);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::ToolClick { tool_id, event } => {
+                // A tool clicked in a minimized ribbon's popup closes it.
+                self.ribbon.close_popup();
+                let sweep = self.sync_active_field_if_any();
+                Task::batch(vec![sweep, self.on_ribbon_tool_click(tool_id, event)])
+            }
+            RibbonMsg::LayerStateRestore(name) => {
+                self.ribbon.close_dropdown();
+                self.layer_manager.layer_state.selected = Some(name);
+                self.update(Message::LayerState(LayerStateMsg::ManagerRestore))
+            }
+            RibbonMsg::TextFindSubmit => {
+                let search = self.ribbon.text_find.trim().to_string();
+                if search.is_empty() {
+                    return Task::none();
+                }
+                self.find_text_from_ribbon(search)
+            }
+            RibbonMsg::TextHeightSubmit => {
+                self.ribbon.text_height_editing = false;
+                let i = self.active_tab;
+                let typed = self.ribbon.text_height.trim().replace(',', ".");
+                match typed.parse::<f64>() {
+                    Ok(height) if height.is_finite() && height > 0.0 => {
+                        if (self.tabs[i].scene.session.document.header.text_height - height).abs() > 1e-12 {
+                            self.tabs[i].scene.session.document.header.text_height = height;
+                            self.tabs[i].dirty = true;
+                        }
+                    }
+                    _ => self
+                        .command_line
+                        .push_rejection(crate::t!("Cannot set TEXTSIZE to that value.").as_ref()),
+                }
+                self.sync_frame_dropdown();
+                Task::none()
+            }
+            RibbonMsg::TextHeightFocus => iced::widget::operation::focus(
+                iced::widget::Id::new(crate::ui::ribbon::widgets::TEXT_HEIGHT_ID),
+            ),
+            RibbonMsg::DimLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("DIMLAYER {value}"))
+            }
+            RibbonMsg::MLeaderLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("MLEADERLAYER {value}"))
+            }
+            RibbonMsg::CenterLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("CENTERLAYER {value}"))
+            }
+            RibbonMsg::TextLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("TEXTLAYER {value}"))
+            }
+            RibbonMsg::LayerChanged(layer) => self.on_ribbon_layer_changed(layer),
+            RibbonMsg::ColorChanged(color) => self.on_ribbon_color_changed(color),
+            RibbonMsg::LayerColorChanged { layer, color } => {
+                self.set_ribbon_layer_color(&layer, color, None)
+            }
+            RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
+            RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
+            RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            RibbonMsg::CustomizeOpen => {
+                let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
+                self.menus.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
+                    selected,
+                    ..Default::default()
+                });
+                self.active_modal = Some(crate::app::ModalKind::RibbonCustomize);
+                Task::none()
+            }
+            RibbonMsg::VisibleChanged(shown) => {
+                self.prefs.ribbon_closed = !shown;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            RibbonMsg::CenteredChanged(centered) => {
+                self.ribbon.set_centered(centered);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::WheelTabsChanged(on) => {
+                self.ribbon.set_wheel_switches_tabs(on);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::KeyTip(input) => self.on_keytip(input),
+            // `Ribbon::edit` applied the rest.
+            _ => Task::none(),
+        }
+    }
+}

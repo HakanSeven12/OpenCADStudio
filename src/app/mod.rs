@@ -19,7 +19,7 @@ pub(crate) mod control;
 pub(crate) fn automation_action_names() -> &'static [&'static str] {
     control::action_names()
 }
-pub(crate) mod config;
+pub(crate) use ocs_prefs::config;
 #[cfg(not(target_arch = "wasm32"))]
 pub use automation::{export_headless, run_batch, serve};
 mod annotation_data;
@@ -55,7 +55,7 @@ mod bricscad_visibility_tests;
 mod visibilitystates_tests;
 pub(crate) use crate::calc;
 mod command_driver;
-mod extraction_catalog;
+pub(crate) use crate::modules::annotate::extraction_catalog;
 mod attr_editor;
 mod insert_attributes;
 #[cfg(test)]
@@ -167,7 +167,9 @@ mod record_api;
 mod rename_dialog;
 mod design_center;
 mod saved_filters;
-pub(crate) mod settings;
+pub(crate) use ocs_prefs::settings;
+#[cfg(test)]
+mod config_tests;
 mod shortcuts;
 mod startup;
 pub(crate) mod style_ops;
@@ -770,8 +772,6 @@ pub(super) struct OpenCADStudio {
     pub(super) sdi: bool,
     /// OS window for the unsaved-changes confirmation dialog.
 
-    /// Persisted interface language selection.
-    language: crate::i18n::Language,
 
     /// The next EnterViewport moves to another viewport within a running
     /// command (Ctrl+R) and must not cancel it.
@@ -1761,47 +1761,13 @@ pub(crate) struct DataLinks {
 }
 
 
-/// The command alias editor.
-pub(crate) struct AliasEditor {
-    /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
-    /// edited. Seeded from `command_aliases` on open, committed back on close.
-    alias_editor_rows: Vec<(String, String)>,
-    /// True while a freshly added (top) row is an unfinished draft: it exists
-    /// only until its alias and command are filled (accept) or it is cancelled
-    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
-    /// Mirrors `shortcut_pending_add`.
-    alias_pending_add: bool,
-    /// True while the "Reset to default" confirmation is showing.
-    alias_reset_confirm: bool,
-    /// True while the "unsaved changes will be discarded" confirmation
-    /// overlays the editor: the user tried to close with un-applied rows.
-    alias_close_confirm: bool,
-    /// Summary of the most recent PGP import; never activates the working rows.
-    alias_import_report: String,
-}
+pub(crate) use crate::ui::window::alias_editor::AliasEditor;
 
 
-/// The Table Style manager.
-pub(crate) struct TableStyleManager {
-    // ── TableStyle Dialog ─────────────────────────────────────────────────
-    tablestyle_selected: String,
-    tablestyle_tab: u8,
-    tablestyle_compare: String,
-    /// The Table Style dialog was opened from Insert Table and returns there.
-    tablestyle_parent_table: bool,
-    /// The Table Style list shows only the styles in use.
-    tablestyle_in_use_only: bool,
-}
+pub(crate) use crate::ui::style::tablestyle::TableStyleManager;
 
 
-/// The Multiline Style dialog's working copy.
-pub(crate) struct MlineStyleDialog {
-    mln_description: String,
-    mln_start_angle: String,
-    mln_end_angle: String,
-    mln_fill_color: String,
-    mln_elements: Vec<[String; 3]>,
-}
+pub(crate) use crate::ui::style::mlstyle::MlineStyleDialog;
 
 
 /// The Save dialog and the save jobs it starts.
@@ -1869,19 +1835,7 @@ pub(crate) struct HatchUi {
 }
 
 
-/// The External References palette and attach.
-pub(crate) struct XrefUi {
-    /// Working copy of the Attach External Reference dialog; None while closed.
-    xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
-    /// Reference-table column currently being width-resized (column index),
-    /// with the last pointer position. Mirrors the Layers Name-column drag.
-    pub(crate) xref_col_drag: Option<usize>,
-    pub(crate) xref_col_last: Option<iced::Point>,
-    /// Table/lower-pane split divider drag in progress.
-    pub(crate) xref_split_drag: bool,
-    /// Reference Manager palette state (display-only in Task 7).
-    pub(crate) xref_manager: crate::ui::window::xref_manager::XrefManagerPanel,
-}
+pub(crate) use crate::ui::window::xref_manager::XrefUi;
 
 
 /// What Clean Screen hid, to show it again.
@@ -2088,14 +2042,7 @@ pub(crate) struct LayerManagerUi {
     layer_col_w: std::collections::HashMap<crate::ui::window::layers::LayerSortCol, f32>,
     /// Widths of Layer Walk's name and object-count columns.
     layer_walk_col_w: [f32; 2],
-    // ── Layer State Manager ───────────────────────────────────────────────
-    layer_state_selected: Option<String>,
-    layer_state_name_buf: String,
-    layer_state_description_buf: String,
-    layer_state_filter: String,
-    layer_state_edit_draft: Option<document::LayerState>,
-    layer_state_edit_filter: String,
-    layer_state_edit_color_open: Option<usize>,
+    layer_state: crate::ui::window::layer_state_manager::LayerStateEditor,
     /// What the last layer translation did, kept so the log can be written
     /// after the fact rather than forcing a path out of the user up front.
     last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
@@ -2304,22 +2251,7 @@ pub(crate) struct RecentFiles {
 }
 
 
-/// Printing every layout: the options chosen and the settings they replaced.
-pub(crate) struct PrintAll {
-    /// Paper layouts shown by Print All, in tab order with their selection.
-    print_all_layouts: Vec<(String, bool)>,
-    /// True while the Plot dialog is editing settings for Print All.
-    print_all_options: bool,
-    /// True when Print All should override each layout's page setup.
-    print_all_settings_override: bool,
-    /// Settings restored when the Print All options dialog is cancelled.
-    print_all_options_prev: Option<crate::ui::window::plot::PlotDialogState>,
-    /// Plot style restored together with cancelled Print All options.
-    print_all_plot_style_prev: Option<Option<crate::io::plot_style::PlotStyleTable>>,
-    /// Plot window restored together with cancelled Print All options.
-    print_all_plot_window_prev: Option<Option<(f64, f64, f64, f64)>>,
-    print_all_plot_setup_prev: Option<Option<document::objects::PlotSettings>>,
-}
+pub(crate) use crate::ui::window::print_all::PrintAll;
 
 
 /// The Enhanced Attribute Editor.
@@ -2348,53 +2280,10 @@ pub(crate) struct AttributeEditor {
 }
 
 
-/// The Linetype Manager.
-pub(crate) struct LinetypeManager {
-    // ── MLineStyle Dialog ─────────────────────────────────────────────────
-    linetype_selected: String,
-    linetype_tab: u8,
-    linetype_in_use_only: bool,
-    /// Up and Down step the list. Off once a field is typed in, so an arrow
-    /// there does not change the linetype; a press on a row turns it back on.
-    linetype_keys_active: bool,
-    /// `None` until the list reports a scroll position; a list that fits
-    /// never does.
-    linetype_list_view: Option<crate::ui::style::linetype::ListView>,
-    linetype_counts: rustc_hash::FxHashMap<String, usize>,
-    linetype_draft: crate::ui::style::linetype::LinetypeDraft,
-    linetype_library_status: String,
-}
+pub(crate) use crate::ui::style::linetype::LinetypeManager;
 
 
-/// The keyboard shortcut editor.
-pub(crate) struct ShortcutEditor {
-    // ── Keyboard Shortcut Editor ──────────────────────────────────────────
-    /// Complete editable key → command/action table.
-    shortcut_bindings: rustc_hash::FxHashMap<String, String>,
-    /// Working rows shown by the shortcut editor until Apply is pressed.
-    shortcut_editor_rows: Vec<(String, String)>,
-    /// Search text of the shortcut editor; filters the displayed rows only.
-    shortcut_filter: String,
-    /// Row whose Key cell is armed for capture: the next key combination
-    /// pressed anywhere fills that row's key. While set, the keyboard
-    /// subscription swallows every key so captured shortcuts do not run in
-    /// the drawing.
-    shortcut_capture_row: Option<usize>,
-    /// True while a freshly added (top) row is an unfinished draft: it exists
-    /// only until its key and command are filled (success) or it is cancelled
-    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
-    shortcut_pending_add: bool,
-    /// The row whose Command box offers its suggestion list, with the text
-    /// the list was opened for. Typing in a Command box sets it; the list
-    /// shows only while that row still holds that text, so a row that moved
-    /// or changed in any other way never shows a stale list.
-    shortcut_suggest: Option<(usize, String)>,
-    /// True while the "Reset to default" confirmation is showing.
-    shortcut_reset_confirm: bool,
-    /// True while the "unsaved changes will be discarded" confirmation
-    /// overlays the editor: the user tried to close with un-applied rows.
-    shortcut_close_confirm: bool,
-}
+pub(crate) use crate::ui::window::shortcuts::ShortcutEditor;
 
 
 /// The Text Style manager: the selected style, its draft and the preview.
@@ -2425,50 +2314,10 @@ pub(crate) struct TextStyleManager {
 }
 
 
-/// The Table Style dialog's working copy.
-pub(crate) struct TableStyleDialog {
-    /// General table-style description buffer.
-    ts_description: String,
-    /// The cell style being edited ("_DATA", "_HEADER", "_TITLE" or a
-    /// user cell style).
-    ts_cell: String,
-    /// Text buffers of the edited cell style: text height, text angle and
-    /// margins.
-    ts_cell_height: String,
-    ts_cell_angle: String,
-    ts_cell_hmargin: String,
-    ts_cell_vmargin: String,
-    /// The Borders page's line properties and the cards over the window
-    /// (New / Manage cell styles, Select Linetype, Load).
-    ts_border: crate::ui::style::tablestyle::BorderDraft,
-    ts_cards: crate::ui::style::tablestyle::TsCards,
-    /// The Cell Data Format window / Text Style manager is open from the
-    /// table style window and returns to it.
-    ts_format_return: bool,
-    ts_text_return: bool,
-    /// Colour field ("textcolor" / "fillcolor") whose expanded palette is
-    /// open.
-    ts_color_open: Option<&'static str>,
-}
+pub(crate) use crate::ui::style::tablestyle::TableStyleDialog;
 
 
-/// The Multileader Style dialog's text fields.
-pub(crate) struct MleaderStyleDialog {
-    /// Colour field whose expanded palette is open (line/text/block).
-    mls_color_open: Option<&'static str>,
-    mls_landing_distance: String,
-    mls_landing_gap: String,
-    mls_arrowhead_size: String,
-    mls_text_height: String,
-    mls_scale_factor: String,
-    mls_break_gap: String,
-    mls_max_points: String,
-    mls_default_text: String,
-    mls_line_color: String,
-    mls_text_color: String,
-    mls_block_color: String,
-    mls_block_scale: String,
-}
+pub(crate) use crate::ui::style::mleaderstyle::MleaderStyleDialog;
 
 
 /// The Hyperlink dialog: the objects it edits and the link it shows.
@@ -2498,11 +2347,6 @@ pub(crate) struct SpaceMouseState {
 
 /// The quad menu: when it opens, its panels, recent picks and dwell.
 pub(crate) struct QuadMenu {
-    /// QUADWIDTH: columns the expanded quad lays out (2..=12).
-    quad_width: u8,
-    /// Milliseconds the cursor must rest on an entity before the hover quad
-    /// opens (0..=2000).
-    quad_hover_delay_ms: u64,
     /// The panels the open quad currently shows — the pure model built by
     /// `quad_panels_for_target` when the quad opened. Cleared on close.
     pub quad_panels: Vec<crate::ui::popup::quad_menu::QuadPanel>,
@@ -2817,7 +2661,7 @@ impl OpenCADStudio {
 
     pub(crate) fn new() -> Self {
         crate::sys::startup_times::mark("App::new: begin");
-        let config = config::AppConfig::load();
+        let (config, config_notice) = config::AppConfig::load();
         crate::sys::startup_times::mark("App::new: config loaded");
         if let Err(error) = crate::i18n::set_language(config.settings.language) {
             eprintln!("Unable to apply saved UI language: {error}");
@@ -3254,13 +3098,7 @@ impl OpenCADStudio {
                 data_link_parent_table: false,
                 data_extraction: Default::default(),
             }),
-            alias_editor: AliasEditor {
-                alias_editor_rows: Vec::new(),
-                alias_pending_add: false,
-                alias_reset_confirm: false,
-                alias_close_confirm: false,
-                alias_import_report: String::new(),
-            },
+            alias_editor: AliasEditor::default(),
             table_style_manager: TableStyleManager {
                 tablestyle_parent_table: false,
                 tablestyle_in_use_only: false,
@@ -3395,13 +3233,7 @@ impl OpenCADStudio {
                 layer_name_col_w: 130.0,
                 layer_col_w: std::collections::HashMap::new(),
                 layer_walk_col_w: crate::ui::window::layer_walk::DEFAULT_COL_W,
-                layer_state_selected: None,
-                layer_state_name_buf: String::new(),
-                layer_state_description_buf: String::new(),
-                layer_state_filter: String::new(),
-                layer_state_edit_draft: None,
-                layer_state_edit_filter: String::new(),
-                layer_state_edit_color_open: None,
+                layer_state: Default::default(),
                 last_layer_translation: None,
                 restoring_layer_previous: false,
             }),
@@ -3489,15 +3321,7 @@ impl OpenCADStudio {
                 recent_limit_input: recent::RECENT_DEFAULT.to_string(),
                 recent_view: RecentView::default(),
             },
-            print_all: PrintAll {
-                print_all_layouts: Vec::new(),
-                print_all_options: false,
-                print_all_settings_override: false,
-                print_all_options_prev: None,
-                print_all_plot_style_prev: None,
-                print_all_plot_window_prev: None,
-                print_all_plot_setup_prev: None,
-            },
+            print_all: PrintAll::default(),
             attribute_editor: AttributeEditor {
                 attr_editor_handle: None,
                 attr_editor_block: String::new(),
@@ -3509,28 +3333,8 @@ impl OpenCADStudio {
                 attr_editor_asking: false,
                 attr_editor_editing: None,
             },
-            linetype_manager: LinetypeManager {
-                // MLineStyle dialog
-                linetype_selected: String::new(),
-                linetype_tab: 0,
-                linetype_in_use_only: false,
-                linetype_keys_active: true,
-                linetype_list_view: None,
-                linetype_counts: Default::default(),
-                linetype_draft: Default::default(),
-                linetype_library_status: String::new(),
-            },
-            shortcut_editor: ShortcutEditor {
-                // Keyboard shortcuts
-                shortcut_bindings: rustc_hash::FxHashMap::default(),
-                shortcut_editor_rows: Vec::new(),
-                shortcut_filter: String::new(),
-                shortcut_capture_row: None,
-                shortcut_pending_add: false,
-                shortcut_suggest: None,
-                shortcut_reset_confirm: false,
-                shortcut_close_confirm: false,
-            },
+            linetype_manager: LinetypeManager::default(),
+            shortcut_editor: ShortcutEditor::default(),
             text_style_manager: Box::new(TextStyleManager {
                 textstyle_selected: "Standard".to_string(),
                 textstyle_counts: Default::default(),
@@ -3557,21 +3361,7 @@ impl OpenCADStudio {
                 ts_text_return: false,
                 ts_color_open: None,
             }),
-            mleader_style_dialog: MleaderStyleDialog {
-                mls_color_open: None,
-                mls_landing_distance: String::new(),
-                mls_landing_gap: String::new(),
-                mls_arrowhead_size: String::new(),
-                mls_text_height: String::new(),
-                mls_scale_factor: String::new(),
-                mls_break_gap: String::new(),
-                mls_max_points: String::new(),
-                mls_default_text: String::new(),
-                mls_line_color: String::new(),
-                mls_text_color: String::new(),
-                mls_block_color: String::new(),
-                mls_block_scale: String::new(),
-            },
+            mleader_style_dialog: MleaderStyleDialog::default(),
             hyperlink_dialog: HyperlinkDialog {
                 hyperlink_editor_handles: Vec::new(),
                 hyperlink_editor_block: None,
@@ -3595,8 +3385,6 @@ impl OpenCADStudio {
                 },
             },
             quad_menu: QuadMenu {
-                quad_width: crate::ui::popup::quad_menu::QUAD_WIDTH_DEFAULT,
-                quad_hover_delay_ms: 300,
                 quad_panels: Vec::new(),
                 quad_hover_since: None,
                 quad_dwell_pick: None,
@@ -3707,7 +3495,6 @@ impl OpenCADStudio {
             mtext_editor: None,
             text_inline: None,
             sdi: false,
-            language: crate::i18n::Language::default(),
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             named_parameter_editor_rows: Vec::new(),
@@ -3719,6 +3506,12 @@ impl OpenCADStudio {
         // options survive across sessions (issue #68). `last_saved_config` is
         // seeded below so the first change — not the boot — triggers a write.
         app.apply_config(config);
+        // A settings file that could not be read was kept aside and the
+        // defaults used: say so, rather than resetting silently.
+        if let Some(notice) = config_notice {
+            eprintln!("{notice}");
+            app.command_line.push_error(&notice);
+        }
         // MCP control starts as the button was left (#3126); `--http` needs it.
         #[cfg(not(target_arch = "wasm32"))]
         let forced = crate::app::control::http_bridge::gui_http_requested();

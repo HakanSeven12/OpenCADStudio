@@ -1196,7 +1196,11 @@ impl OpenCADStudio {
             }
             // The web plots through the PLOT dialog's download.
             #[cfg(target_arch = "wasm32")]
-            "-PLOT" => return Some(Task::done(Message::Plot(PlotMsg::DialogOpen))),
+            "-PLOT" => {
+                return Some(Task::done(Message::Plot(
+                    crate::ui::window::plot::PlotMsg::DialogOpen,
+                )))
+            }
             #[cfg(not(target_arch = "wasm32"))]
             "-PLOT" if rest.is_empty() => {
                 let stem = self.tabs[i]

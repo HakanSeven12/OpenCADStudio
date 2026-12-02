@@ -495,7 +495,23 @@ pub fn entity_with_lwpolyline_world_xy_owned(entity: EntityType) -> EntityType {
 
 /// World-space wire points sampled by the kernel's angular policy.
 pub fn curve_points(curve: &PlanarCurve) -> Vec<[f64; 3]> {
-    curve.tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+    // An arc wider than the analytical cap is drawn from these points at every
+    // zoom, so it takes the step a circle that size gets: 7.5 degrees left a
+    // shallow arc of radius 2 km as one straight chord (#4049).
+    let radius = match &curve.curve {
+        Curve::Arc(arc) => arc.radius,
+        Curve::Polyline(polyline) => (0..polyline.vertices.len())
+            .filter_map(|index| polyline.segment_arc(index))
+            .map(|arc| arc.radius)
+            .fold(0.0, f64::max),
+        _ => 0.0,
+    };
+    let angle = if radius > crate::entities::circle::ANALYTIC_MAX_RADIUS && radius.is_finite() {
+        std::f64::consts::TAU / 16384.0
+    } else {
+        ocs_geom::tessellation::DEFAULT_ANGLE
+    };
+    curve.tessellate_angle(angle)
 }
 
 /// The snap candidates an entity's curve offers, in the two channels the

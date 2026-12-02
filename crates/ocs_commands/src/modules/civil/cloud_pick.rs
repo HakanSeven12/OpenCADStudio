@@ -8,8 +8,9 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 /// Hands the pick back: `cloud <hex handle>`, or
-/// `<Window|Polygon|Object> x1 y1 x2 y2 …` (the area's outline); alone,
-/// the command ends without a surface.
+/// `<Window|Polygon|Object> x1 y1 x2 y2 …` (the area's outline), after
+/// `add` when it adds to the open window; alone, the command ends without a
+/// surface; `back` (`back cancel`) returns to the window.
 pub const CLOUD_AREA_PICKED: &str = "_PCSURFACE_AREA";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,15 +32,44 @@ pub struct PointCloudAreaCommand {
     /// An open polyline was picked: the prompt asks for a closed one and
     /// every refusal repeats why (measured).
     not_closed: bool,
+    /// Adding to the open window: a cloud (`true`) or an area.
+    adding: Option<bool>,
 }
 
 impl PointCloudAreaCommand {
     pub fn new(clouds: Vec<(Handle, [f64; 4])>) -> Self {
-        PointCloudAreaCommand { mode: Mode::Cloud, points: Vec::new(), clouds, picked: None, not_closed: false }
+        PointCloudAreaCommand { mode: Mode::Cloud, points: Vec::new(), clouds, picked: None, not_closed: false, adding: None }
     }
 
-    fn cloud(handle: Handle) -> CmdResult {
-        CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} cloud {:X}", handle.value()))
+    /// The window's add buttons: a cloud, or an area starting with a window
+    /// (measured prompts).
+    pub fn adding(clouds: Vec<(Handle, [f64; 4])>, cloud: bool) -> Self {
+        let mode = if cloud { Mode::Cloud } else { Mode::Window };
+        PointCloudAreaCommand { mode, adding: Some(cloud), ..Self::new(clouds) }
+    }
+
+    fn prefix(&self) -> String {
+        match self.adding {
+            Some(_) => format!("{CLOUD_AREA_PICKED} add"),
+            None => CLOUD_AREA_PICKED.to_string(),
+        }
+    }
+
+    fn cloud(&self, handle: Handle) -> CmdResult {
+        CmdResult::Dispatch(format!("{} cloud {:X}", self.prefix(), handle.value()))
+    }
+
+    fn outline(&self, kind: &str, points: &[[f64; 2]]) -> CmdResult {
+        let mut s = format!("{} {kind}", self.prefix());
+        for p in points {
+            s.push_str(&format!(" {} {}", p[0], p[1]));
+        }
+        CmdResult::Dispatch(s)
+    }
+
+    /// Adding a cloud: no keywords, Enter offers the list.
+    fn adds_cloud(&self) -> bool {
+        self.adding == Some(true)
     }
 
     fn refuse(&self, why: String) -> CmdResult {
@@ -59,17 +89,9 @@ impl PointCloudAreaCommand {
             _ => return None,
         };
         // Offered only at a first prompt, never the one it already is.
-        let first = self.points.is_empty() && !self.not_closed;
+        let first = self.points.is_empty() && !self.not_closed && !self.adds_cloud();
         (first && mode != self.mode).then_some(mode)
     }
-}
-
-fn outline(kind: &str, points: &[[f64; 2]]) -> CmdResult {
-    let mut s = format!("{CLOUD_AREA_PICKED} {kind}");
-    for p in points {
-        s.push_str(&format!(" {} {}", p[0], p[1]));
-    }
-    CmdResult::Dispatch(s)
 }
 
 fn is_cloud(entity: &EntityType) -> bool {
@@ -87,6 +109,7 @@ impl CadCommand for PointCloudAreaCommand {
 
     fn prompt(&self) -> String {
         match (self.mode, self.points.len()) {
+            (Mode::Cloud, _) if self.adds_cloud() => crate::t!("Select point cloud in drawing <or press Enter to select from list>:"),
             (Mode::Cloud, _) => crate::t!("Select a point cloud or [Window/polyGon/polyLIne]:"),
             (Mode::Window, 0) => crate::t!("Specify first corner point or [Point cloud/polyGon/polyLine]:"),
             (Mode::Window, _) => crate::t!("Specify other corner point:"),
@@ -102,6 +125,7 @@ impl CadCommand for PointCloudAreaCommand {
     fn options(&self) -> Vec<CmdOption> {
         let o = |label: &str, key: &str| CmdOption::new(label, key);
         match (self.mode, self.points.len()) {
+            (Mode::Cloud, _) if self.adds_cloud() => Vec::new(),
             (Mode::Cloud, _) => vec![o("Window", "W"), o("polyGon", "G"), o("polyLIne", "LI")],
             (Mode::Window, 0) => vec![o("Point cloud", "P"), o("polyGon", "G"), o("polyLine", "LI")],
             (Mode::Polygon, 0) => vec![o("Point cloud", "P"), o("Window", "W"), o("polyLine", "LI")],
@@ -137,6 +161,7 @@ impl CadCommand for PointCloudAreaCommand {
                 Some(CmdResult::NeedPoint)
             }
             (Mode::Polygon, "C" | "CLOSE") if self.points.len() >= 3 => Some(self.on_enter()),
+            (Mode::Cloud, _) if self.adds_cloud() => Some(CmdResult::ReportError(format!("{}\n{}", crate::t!("*Invalid selection*"), crate::t!("Expects a point or Last")))),
             (Mode::Cloud, _) => Some(CmdResult::ReportError(format!("{}\n{}", crate::t!("*Invalid selection*"), crate::t!("Expects a point or Last/Window/polyGon")))),
             (Mode::Polyline, _) => Some(self.refuse(format!("{}\n{}", crate::t!("*Invalid selection*"), crate::t!("Expects a point or Last")))),
             _ => None,
@@ -147,18 +172,18 @@ impl CadCommand for PointCloudAreaCommand {
         let picked = self.picked.take();
         match self.mode {
             Mode::Cloud => match picked {
-                Some(e) if is_cloud(&e) => Self::cloud(handle),
+                Some(e) if is_cloud(&e) => self.cloud(handle),
                 Some(_) => CmdResult::ReportError(crate::t!("Selected entity must be of type: ACDBPOINTCLOUDEX").into_owned()),
                 // Inside a cloud's extents the cloud is picked (measured).
                 None => match self.clouds.iter().find(|(_, b)| (b[0]..=b[2]).contains(&pt.x) && (b[1]..=b[3]).contains(&pt.y)) {
-                    Some((h, _)) => Self::cloud(*h),
+                    Some((h, _)) => self.cloud(*h),
                     None => CmdResult::ReportError(crate::t!("Nothing selected.").into_owned()),
                 },
             },
             _ => match picked {
                 None => self.refuse(crate::t!("Nothing selected.").into_owned()),
                 Some(e) => match crate::modules::civil::surface_pick::closed_outline(&e) {
-                    Some(o) => outline("Object", &o),
+                    Some(o) => self.outline("Object", &o),
                     None if is_polyline(&e) => {
                         self.not_closed = true;
                         CmdResult::ReportError(crate::t!("The selected polyline is not closed.").into_owned())
@@ -177,7 +202,7 @@ impl CadCommand for PointCloudAreaCommand {
                     self.points.push(pt);
                     CmdResult::NeedPoint
                 }
-                Some(a) => outline("Window", &[[a.x, a.y], [pt.x, a.y], [pt.x, pt.y], [a.x, pt.y]]),
+                Some(a) => self.outline("Window", &[[a.x, a.y], [pt.x, a.y], [pt.x, pt.y], [a.x, pt.y]]),
             },
             Mode::Polygon => {
                 self.points.push(pt);
@@ -187,11 +212,22 @@ impl CadCommand for PointCloudAreaCommand {
     }
 
     /// Measured: Enter takes a polygon of three points or more; anywhere
-    /// else it ends the command without a surface.
+    /// else it ends the command without a surface. Adding, it goes back to
+    /// the window, a cloud's Enter taking the drawing's one cloud (its list
+    /// for several is not made).
     fn on_enter(&mut self) -> CmdResult {
         match self.mode {
-            Mode::Polygon if self.points.len() >= 3 => outline("Polygon", &self.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()),
+            Mode::Polygon if self.points.len() >= 3 => self.outline("Polygon", &self.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()),
+            Mode::Cloud if self.adds_cloud() && self.clouds.len() == 1 => self.cloud(self.clouds[0].0),
+            _ if self.adding.is_some() => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} back")),
             _ => CmdResult::Done,
+        }
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        match self.adding {
+            Some(_) => CmdResult::Dispatch(format!("{CLOUD_AREA_PICKED} back cancel")),
+            None => CmdResult::Cancel,
         }
     }
 

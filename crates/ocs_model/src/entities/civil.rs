@@ -219,6 +219,12 @@ pub fn reduce_large_surfaces(doc: &document::Document) -> Vec<Handle> {
     surfaces.into_iter().map(|(h, _)| h).collect()
 }
 
+/// Whether the surface is drawn with less detail; such a surface is rebuilt
+/// from its record rather than drawn from the display cache it was saved with.
+pub fn is_reduced(data: &ArchEntityData) -> bool {
+    reduced().lock().is_ok_and(|s| !s.is_empty() && s.contains(&data.decode().strings))
+}
+
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
 pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     data.tin_surface().or_else(|| data.grid_surface().map(|g| g.to_tin()))
@@ -245,7 +251,7 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
     if let Some((minor, major)) = contour_intervals(document, &handles) {
         // Less detail: every other minor contour (measured: about half the
         // lines at the drawing's extents; the zoom rule is not known).
-        let less = reduced().lock().is_ok_and(|s| s.contains(&data.decode().strings));
+        let less = is_reduced(data);
         let minor = if less { minor * 2.0 } else { minor };
         let is_major = move |z: f64| is_major_contour(z, major);
         let contours = move |surface: &TinSurface, want_major: bool| {

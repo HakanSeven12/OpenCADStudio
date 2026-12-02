@@ -25,7 +25,7 @@ glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 i18n-embed-fl = "0.10"
 inventory = "0.3"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "48adef804d24ba7ac3c3fb2f28442a42e7d7bd16", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "7e501c0afda79dc61d07d76f96fedb9a4c644e02", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 flate2 = "1"

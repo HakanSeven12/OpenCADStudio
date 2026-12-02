@@ -72,7 +72,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "48adef804d24ba7ac3c3fb2f28442a42e7d7bd16", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "7e501c0afda79dc61d07d76f96fedb9a4c644e02", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -688,8 +688,3 @@ path = "tests/zoom_extents_xline.rs"
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
 
-
-# Grid and volume surfaces (hakanaktt/acadrust#840); drop once the
-# document pin carries it.
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "9185bb40ebf6f9daee51010eb02cc424e7525071" }

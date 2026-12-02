@@ -3338,6 +3338,40 @@ mod tests {
     use rustc_hash::FxHashMap;
 
     #[test]
+    fn ribbon_layer_list_keeps_a_long_name_on_one_line() {
+        use iced_test::simulator::Simulator;
+
+        const LONG: &str = "Site-Plan$0$Level-2-North-Wing-Annotations-10";
+        let mut ribbon = Ribbon::new();
+        ribbon.set_layers(
+            ["Walls", LONG]
+                .into_iter()
+                .map(|name| super::LayerInfo {
+                    name: name.into(),
+                    color: iced::Color::WHITE,
+                    stored_color: document::types::Color::Index(7),
+                    visible: true,
+                    frozen: false,
+                    locked: false,
+                    vp_frozen: None,
+                })
+                .collect(),
+            "Walls",
+        );
+        let mut ui = Simulator::new(
+            ribbon
+                .layer_combo_overlay(super::widgets::LAYER_COMBO_ID, (1024., 768.))
+                .unwrap(),
+        );
+        let short = ui.find("Walls").unwrap().bounds();
+        let long = ui.find(LONG).unwrap().bounds();
+        assert_eq!(
+            long.height, short.height,
+            "a long layer name must stay on one line, as tall as a short one"
+        );
+    }
+
+    #[test]
     fn ribbon_layer_color_list_swatch_targets_its_row_without_selecting_it() {
         use crate::ui::message::Message;
         use crate::ui::messages::ColorPickTarget;

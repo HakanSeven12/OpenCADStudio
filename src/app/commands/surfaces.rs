@@ -255,10 +255,15 @@ impl OpenCADStudio {
     /// command line, then the window over the points it holds.
     pub(in crate::app) fn start_cloud_surface(&mut self) {
         let i = self.active_tab;
+        // A pick within the pick box of a cloud's extents takes it (as a
+        // pick on its outline would).
+        let (_, pixels) = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels.max(1.0));
+        let m = f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px;
         let clouds: Vec<(Handle, [f64; 4])> = cloud_points(&self.tabs[i].scene.session.document)
             .into_iter()
             .filter(|c| !c.2.is_empty())
-            .map(|(h, _, p)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])))
+            .map(|(h, _, p)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
             .collect();
         let c = crate::modules::civil::cloud_pick::PointCloudAreaCommand::new(clouds);
         self.command_line.push_info(&crate::command::CadCommand::prompt(&c));

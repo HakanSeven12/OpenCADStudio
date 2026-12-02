@@ -2093,6 +2093,40 @@ pub fn find_op(name: &str) -> Option<&'static OpDef> {
     OPS.iter().copied().find(|op| op.name == name)
 }
 
+/// Read-only operations allowed as steps inside a `batch` so a single batch can
+/// inspect, bind values from the read response, and mutate without extra round-trips.
+pub const BATCHABLE_READ_OPS: &[&str] = &[
+    "state",
+    "query",
+    "records",
+    "entities",
+    "blocks",
+    "layers",
+    "layouts",
+    "xrefs",
+    "page_setup_get",
+    "header",
+    "properties",
+    "measure",
+    "measure_text",
+    "takeoff",
+    "check_clearances",
+    "snap",
+    "grips",
+    "xdata_get",
+    "text_search",
+    "text_audit",
+    "audit",
+    "civil_station_offset",
+    "civil_surface_stats",
+    "civil_surface_mesh",
+    "hatch_patterns",
+];
+
+pub fn is_batchable_read_op(name: &str) -> bool {
+    BATCHABLE_READ_OPS.contains(&name)
+}
+
 /// Whether `POST /api/v1/{name}` wraps the call in the protocol-1 mutation
 /// envelope (`request_id`, active `document_id`, stale retry, compacted reply).
 pub fn is_rest_envelope_op(name: &str) -> bool {
@@ -2248,6 +2282,19 @@ pub fn batch_step_schema() -> Value {
         .filter(|op| op.batchable)
         .map(|op| op_ref(op))
         .collect();
+
+    batch_variants.push(json!({
+        "type": "object",
+        "description": "Read-only inspection step inside a batch (results can be bound by subsequent steps via bindings).",
+        "required": ["op"],
+        "properties": {
+            "op": {"enum": BATCHABLE_READ_OPS},
+            "bindings": {"type":"object","minProperties":1,
+                "description":"Bind a read parameter to an earlier completed step response using a zero-based step and RFC 6901 path.",
+                "additionalProperties":{"type":"object","required":["step","path"],"additionalProperties":false,
+                    "properties":{"step":{"type":"integer","minimum":0},"path":{"type":"string","pattern":"^(|/.*)$"}}}}
+        }
+    }));
 
     batch_variants.push(json!({
         "required":["bindings"],
@@ -2444,6 +2491,12 @@ pub fn validate_request_deferred(
         return Err("missing 'op' string in request".into());
     };
 
+    if is_batch_step && is_batchable_read_op(op_name) {
+        return Ok(ValidationResult {
+            warnings: Vec::new(),
+        });
+    }
+
     let Some(op_def) = find_op(op_name) else {
         return Err(format!("unknown operation: '{op_name}'"));
     };
@@ -2588,9 +2641,19 @@ pub fn batch_bindings(step: &Value, index: usize) -> Result<Vec<&str>, String> {
         .as_object()
         .filter(|v| !v.is_empty())
         .ok_or("bindings must be a nonempty object")?;
-    let op = find_op(step["op"].as_str().unwrap_or_default()).ok_or("unknown bound operation")?;
+    let step_op = step["op"].as_str().unwrap_or_default();
+    let is_read_step = is_batchable_read_op(step_op);
+    let op = if is_read_step {
+        None
+    } else {
+        Some(find_op(step_op).ok_or("unknown bound operation")?)
+    };
     for (target, source) in bindings {
-        if !op.params.iter().any(|p| p.name == target) {
+        if let Some(op_def) = op {
+            if !op_def.params.iter().any(|p| p.name == target) {
+                return Err(format!("cannot bind parameter '{target}'"));
+            }
+        } else if matches!(target.as_str(), "op" | "bindings") {
             return Err(format!("cannot bind parameter '{target}'"));
         }
         if step.get(target).is_some() {
@@ -2658,7 +2721,8 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
                 .get("op")
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("batch step {index} is missing op"))?;
-            if !find_op(step_op).is_some_and(|op| op.batchable) {
+            let is_read_step = is_batchable_read_op(step_op);
+            if !is_read_step && !find_op(step_op).is_some_and(|op| op.batchable) {
                 return Err(format!("Unknown operation {step_op} in batch step {index}"));
             }
             let deferred = batch_bindings(step, index)
@@ -2667,11 +2731,13 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
             if let Some(obj) = literal.as_object_mut() {
                 obj.remove("bindings");
             }
-            crate::schema_validation::validate_with_validator(
-                envelope,
-                &literal,
-                &format!("/steps/{index}"),
-            )?;
+            if !is_read_step {
+                crate::schema_validation::validate_with_validator(
+                    envelope,
+                    &literal,
+                    &format!("/steps/{index}"),
+                )?;
+            }
             let step_val = validate_request_deferred(&literal, true, &deferred)
                 .map_err(|error| format!("batch step {index}: {error}"))?;
             for w in step_val.warnings {

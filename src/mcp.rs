@@ -95,8 +95,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `records_create` joined execute for generic serde-backed creation of any document entity type.
 /// `script_run` joined execute for synchronous multi-line CAD command scripts in one undo step.
 /// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
+/// `batch` now allows read-only inspection ops as steps so batches can read, bind, and mutate in one call.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "b6299a25506c901e93159ef80cbb60feac06885444420b3732017d4edce4f933";
+const TOOL_SCHEMA_DIGEST: &str = "47e918c651ae0a163333a417d11a70071d295a58ff2150b04cf1c1de4f304be6";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -2181,7 +2182,13 @@ impl GuiClient {
                 ] {
                     step.remove(key);
                 }
-                step.insert("request_id".into(), Value::String(step_id.clone()));
+                let step_is_read = step
+                    .get("op")
+                    .and_then(Value::as_str)
+                    .is_some_and(crate::mcp_ops::is_batchable_read_op);
+                if !step_is_read {
+                    step.insert("request_id".into(), Value::String(step_id.clone()));
+                }
                 self.request(
                     Value::Object(step),
                     deadline
@@ -2239,6 +2246,9 @@ impl GuiClient {
             if let Some(object) = compact.as_object_mut() {
                 object.remove("state");
                 object.remove("changes");
+                if object.get("status").is_none() && object.get("ok") == Some(&Value::Bool(true)) {
+                    object.insert("status".into(), Value::String("completed".into()));
+                }
                 object.insert("step".into(), Value::from(batch.next));
                 object.insert("op".into(), batch.steps[batch.next]["op"].clone());
             }
@@ -2548,7 +2558,9 @@ fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) -> Result<V
             let previous = results
                 .get(source["step"].as_u64().unwrap() as usize)
                 .ok_or("source step result unavailable")?;
-            if previous["status"] != "completed" || previous["ok"] == false {
+            if previous["ok"] == false
+                || (previous["status"] != "completed" && !previous["status"].is_null())
+            {
                 return Err("binding source step has not completed successfully".into());
             }
             let path = source["path"].as_str().unwrap();
@@ -6721,11 +6733,11 @@ mod tests {
         assert!(schema["$defs"]["window"].is_object());
         assert!(schema["$defs"]["batch_step"].is_object());
         let json_str = schema.to_string();
-        // Generates cleanly without exponential blowup: compact ~15KB to 48KB
-        // (the catalogue's 13th execute op, plugin_panel_action, sits inside
-        // the deliberate 2026-11 budget revisit)
+        // Generates cleanly without exponential blowup: compact schema budget
+        // accounts for the execute ops (including records_create, script_run,
+        // command) and batch read-step schema without duplicating $defs.
         assert!(
-            json_str.len() < 52_000,
+            json_str.len() < 56_000,
             "schema size is {} bytes",
             json_str.len()
         );
@@ -7052,5 +7064,38 @@ mod tests {
         assert_eq!(mismatch["width_a"], 64);
         assert_eq!(mismatch["width_b"], 32);
         assert!(mismatch_png.is_none());
+    }
+
+    #[test]
+    fn batch_allows_read_steps_and_resolves_read_bindings() {
+        let batch_req = json!({
+            "op": "batch",
+            "request_id": "rb-1",
+            "steps": [
+                {"op": "query", "layer": "WALLS"},
+                {
+                    "op": "set_properties",
+                    "collection": "entities",
+                    "bindings": {
+                        "handle": {"step": 0, "path": "/entities/0/handle"}
+                    },
+                    "updates": [{"path": "/common/color", "value": 1}]
+                }
+            ]
+        });
+        assert!(
+            validate_execute_request(&batch_req, "batch").is_ok(),
+            "batch containing read step + bound mutation must validate"
+        );
+
+        let read_reply = json!({
+            "ok": true,
+            "step": 0,
+            "op": "query",
+            "entities": [{"handle": "2A", "type": "Line"}]
+        });
+        let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
+            .expect("binding from read step must resolve");
+        assert_eq!(resolved["handle"], json!("2A"));
     }
 }

@@ -351,7 +351,7 @@ impl OpenCADStudio {
     /// attributes from the new definition. Values whose tag survives are kept;
     /// tags only the new block defines take their default; tags only the old
     /// block had are dropped.
-    pub(in crate::app) fn blockreplace(&mut self, i: usize, old: &str, new: &str) {
+    pub(in crate::app) fn blockreplace(&mut self, i: usize, old: &str, new: &str) -> bool {
         let doc = &self.tabs[i].scene.session.document;
         let Some(old_name) = doc
             .block_records
@@ -361,7 +361,7 @@ impl OpenCADStudio {
         else {
             self.command_line
                 .push_error(crate::tf!("BLOCKREPLACE: no block named \"{old}\".").as_ref());
-            return;
+            return false;
         };
         let Some(new_name) = doc
             .block_records
@@ -371,13 +371,13 @@ impl OpenCADStudio {
         else {
             self.command_line
                 .push_error(crate::tf!("BLOCKREPLACE: no block named \"{new}\".").as_ref());
-            return;
+            return false;
         };
         if old_name.eq_ignore_ascii_case(&new_name) {
             self.command_line.push_info(
                 crate::tf!("BLOCKREPLACE: \"{new_name}\" already is the target.").as_ref(),
             );
-            return;
+            return false;
         }
         let targets: Vec<document::Handle> = doc
             .entities()
@@ -394,7 +394,7 @@ impl OpenCADStudio {
             self.command_line.push_info(
                 crate::tf!("BLOCKREPLACE: no references of \"{old_name}\" to replace.").as_ref(),
             );
-            return;
+            return false;
         }
         let attdefs = block_attribute_definitions(doc, &new_name);
         let base = crate::scene::render_graph::block_base_point(doc, &new_name);
@@ -422,6 +422,7 @@ impl OpenCADStudio {
             )
             .as_ref(),
         );
+        true
     }
 }
 
@@ -519,8 +520,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// BLOCKREPLACE — retarget references of one block to another and
 /// rebuild their attributes from the new definition.
 fn start_blockreplace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let table = BlockTable::of(&app.tabs[i].scene.session.document);
-    let command = BlockReplaceCommand::new(table);
+    let doc = &app.tabs[i].scene.session.document;
+    let command = BlockReplaceCommand::new(BlockTable::of(doc), reference_blocks(doc));
     app.command_line.push_info(&crate::command::CadCommand::prompt(&command));
     app.start_block_cmdline(i, Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -654,11 +655,19 @@ fn start_blockreplace_apply_args(app: &mut OpenCADStudio, command_text: &str, i:
     let cmd = command_text;
     app.tabs[i].active_cmd = None;
     let rest = &cmd["_BLOCKREPLACE_APPLY ".len()..];
-    let Some((old, new)) = rest.split_once('\t') else {
+    let mut parts = rest.split('\t');
+    let (Some(old), Some(new)) = (parts.next(), parts.next()) else {
         return None;
     };
-    app.blockreplace(i, old.trim(), new.trim());
-    Some(app.finish_dispatch(command_text))
+    let replaced = app.blockreplace(i, old.trim(), new.trim());
+    let finished = app.finish_dispatch(command_text);
+    if replaced && parts.next() == Some("Y") {
+        // The old definition goes when nothing refers to it any more; a
+        // space or comma in its name would split PURGE's name list.
+        let pattern: String = old.trim().chars().map(|c| if c == ' ' || c == ',' { '?' } else { c }).collect();
+        return Some(Task::batch([finished, app.dispatch_command(&format!("PURGE BLOCKS {pattern}"))]));
+    }
+    Some(finished)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -682,11 +691,10 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_attman_pick_args,
 });
 
-fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let doc = &app.tabs[i].scene.session.document;
-    let table = BlockTable::of(doc);
-    let references = doc
-        .entities()
+/// The block each reference in the drawing shows: a dynamic block's own
+/// definition, not its anonymous variant.
+fn reference_blocks(doc: &document::Document) -> rustc_hash::FxHashMap<document::Handle, String> {
+    doc.entities()
         .filter_map(|entity| match entity {
             document::EntityType::Insert(insert) => {
                 let name = doc
@@ -697,7 +705,13 @@ fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             }
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let doc = &app.tabs[i].scene.session.document;
+    let table = BlockTable::of(doc);
+    let references = reference_blocks(doc);
     app.start_block_cmdline(i, Box::new(AttsyncCommand::new(table, references)));
     Some(app.finish_dispatch(command_text))
 }

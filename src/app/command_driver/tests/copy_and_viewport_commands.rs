@@ -895,6 +895,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("BLOCKREPLACE");
         let _ = app.feed_active_cmd("OLDBLOCK");
         let _ = app.feed_active_cmd("NEWBLOCK");
+        let _ = app.feed_active_cmd("N");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
         let doc = &app.tabs[i].scene.session.document;

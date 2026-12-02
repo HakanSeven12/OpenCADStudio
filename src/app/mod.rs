@@ -988,6 +988,11 @@ pub(crate) struct PointInput {
     /// the drag has turned into a MOVE (or, with Ctrl, a COPY) of the
     /// selection.
     drag_move: Option<(glam::DVec3, bool)>,
+    /// `drag_move` came from the right button: the drop asks what to do.
+    drag_right: bool,
+    /// The dropped selection, its grab point and its drop point, while the
+    /// right-button drop menu is open.
+    drop: Option<(Vec<document::Handle>, glam::DVec3, glam::DVec3)>,
     /// Timestamp of the previous viewport left-click release (for double-click detection).
     last_vp_click_time: Option<Instant>,
     /// Screen position of the previous viewport left-click release.
@@ -2764,6 +2769,8 @@ impl OpenCADStudio {
                 accepted_snaps: Vec::new(),
                 cont_anchor: None,
                 drag_move: None,
+                drag_right: false,
+                drop: None,
                 last_vp_click_time: None,
                 last_vp_click_pos: None,
             },

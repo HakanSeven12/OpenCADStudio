@@ -728,6 +728,7 @@ impl OpenCADStudio {
             && self.table_cell_under(i, p, bounds, &edit_cam, 0.0).is_none()
             && self.selected_object_under(i, p, bounds, &edit_cam))
         .then_some((self.tabs[i].last_cursor_world, false));
+        self.point_input.drag_right = false;
         let mut sel = self.tabs[i].scene.selection.borrow_mut();
         sel.input.left_down = true;
         if crate::perf::enabled() {

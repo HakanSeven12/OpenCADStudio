@@ -148,6 +148,9 @@ pub struct SelectionMenu {
     pub quad: Option<QuadUi>,
     /// The open menu is POPMENU's: only the user's own commands.
     pub user: bool,
+    /// The open menu asks what to do with a selection dropped by a
+    /// right-button drag.
+    pub drop: bool,
     /// Where the open menu was first fitted on screen. Later layouts keep it
     /// there instead of fitting it again, so the menu does not move under the
     /// pointer when the command line's notifications fade or a submenu opens.
@@ -178,6 +181,7 @@ impl SelectionMenu {
         self.ui = ContextMenuUi::default();
         self.quad = None;
         self.user = false;
+        self.drop = false;
         self.placed.set(None);
     }
 
@@ -189,6 +193,7 @@ impl SelectionMenu {
         self.ui = ContextMenuUi::default();
         self.quad = None;
         self.user = false;
+        self.drop = false;
         self.placed.set(None);
     }
 }

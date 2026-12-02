@@ -12,7 +12,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, EntityTransform};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
-use crate::command::result::DocumentEdit;
+use crate::command::result::{DocumentEdit, HostRequest};
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
@@ -38,6 +38,8 @@ pub struct MoveCommand {
     handles: Vec<Handle>,
     wire_models: Vec<WireModel>,
     step: Step,
+    /// Dragged with the right button: the destination opens the drop menu.
+    ask_on_drop: bool,
 }
 
 impl MoveCommand {
@@ -46,6 +48,7 @@ impl MoveCommand {
             handles,
             wire_models,
             step: Step::Base,
+            ask_on_drop: false,
         }
     }
 }
@@ -83,6 +86,11 @@ impl CadCommand for MoveCommand {
                 self.step = Step::Target(pt);
                 CmdResult::NeedPoint
             }
+            Step::Target(base) if self.ask_on_drop => CmdResult::Request(HostRequest::DropMenu {
+                handles: self.handles.clone(),
+                base: *base,
+                dest: pt,
+            }),
             Step::Target(base) => {
                 let delta = pt - *base;
                 CmdResult::Edit(DocumentEdit::TransformSelected(
@@ -95,6 +103,11 @@ impl CadCommand for MoveCommand {
                 CmdResult::Edit(DocumentEdit::TransformSelected(self.handles.clone(), EntityTransform::Translate(pt)))
             }
         }
+    }
+
+    fn ask_on_drop(&mut self) -> bool {
+        self.ask_on_drop = true;
+        true
     }
 
     fn wants_text_input(&self) -> bool {

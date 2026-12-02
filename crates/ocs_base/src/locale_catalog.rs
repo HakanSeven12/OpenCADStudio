@@ -4389,6 +4389,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Paste" => Some(("common", "paste")),
         "Paste a public repository URL. Compatible releases and the README are detected automatically." => Some(("plugins", "paste-a-public-repository-url-compatible-relea")),
         "Paste as Block" => Some(("clipboard", "paste-as-block")),
+        "Move Here" => Some(("clipboard", "move-here")),
+        "Copy Here" => Some(("clipboard", "copy-here")),
         "Paste from Clipboard" => Some(("clipboard", "paste-from-clipboard")),
         "Paste to Original Coordinates" => Some(("clipboard", "paste-to-original-coordinates")),
         "Path Array" => Some(("modify", "path-array")),

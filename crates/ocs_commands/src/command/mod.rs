@@ -2597,6 +2597,13 @@ pub trait CadCommand: Send {
         false
     }
 
+    /// The destination point of a right-button drag asks what to do with the
+    /// selection instead of finishing the command (`HostRequest::DropMenu`).
+    /// `false` when the command has no such drop.
+    fn ask_on_drop(&mut self) -> bool {
+        false
+    }
+
     /// How a point step treats its input beyond the point itself: raw (unsnapped) points, why it refuses one, the anchor it resolved and the last point a cancelled modifier restores.
     fn point_step_details(&self) -> Option<&dyn PointStepDetails> {
         None

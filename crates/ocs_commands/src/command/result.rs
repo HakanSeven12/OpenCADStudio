@@ -39,6 +39,13 @@ pub enum HostRequest {
     /// The Table Style window's starting-table pick ended: the picked
     /// object, or none when the pick was left with Enter or Esc.
     TableTemplatePick(Option<document::Handle>),
+    /// A selection dragged with the right button was dropped: the menu of
+    /// what to do with it (move, copy, paste as a block) opens at the cursor.
+    DropMenu {
+        handles: Vec<document::Handle>,
+        base: glam::DVec3,
+        dest: glam::DVec3,
+    },
     /// Persist the quick-dimension extension-origin priority while keeping the
     /// active command at its current prompt (0 = endpoints, 1 = intersections).
     SetQuickDimensionSnapPriority(u8),

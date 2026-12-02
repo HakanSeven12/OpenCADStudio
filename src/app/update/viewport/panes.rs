@@ -83,6 +83,22 @@ impl OpenCADStudio {
             .is_some_and(|handle| self.tabs[i].scene.session.selection_set.selected.contains(&handle))
     }
 
+    /// Whether the canvas position `position` in tab `i` is over a selected
+    /// object.
+    pub(in crate::app) fn selected_object_at(&self, i: usize, position: Point) -> bool {
+        let canvas_size = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let frame = self.tabs[i].scene.viewport_edit_frame(canvas_size);
+        let tile = frame.as_ref().map(|(_, rect)| *rect).unwrap_or_else(|| {
+            self.tabs[i]
+                .scene
+                .active_model_tile_bounds(canvas_size.0, canvas_size.1)
+        });
+        let camera = frame.map(|(camera, _)| camera);
+        let local = Point::new(position.x - tile.x, position.y - tile.y);
+        let bounds = iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height));
+        self.selected_object_under(i, local, bounds, &camera)
+    }
+
     /// The table cell under `p` (clear of the grid lines by `margin`), unless
     /// another object drawn over the table is under it.
     pub(in crate::app) fn table_cell_under(
@@ -346,24 +362,32 @@ impl OpenCADStudio {
         let (base, false) = self.point_input.drag_move? else {
             return None;
         };
+        let right = self.point_input.drag_right;
         {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
-            let press = sel.input.left_press_pos?;
-            let held_ms = sel
-                .input
-                .left_press_time
-                .map_or(u128::MAX, |time| time.elapsed().as_millis());
+            let (press, down, time) = if right {
+                (sel.input.right_press_pos?, sel.input.right_down, sel.input.right_press_time)
+            } else {
+                (sel.input.left_press_pos?, sel.input.left_down, sel.input.left_press_time)
+            };
+            let held_ms = time.map_or(u128::MAX, |time| time.elapsed().as_millis());
             let (dx, dy) = (p.x - press.x, p.y - press.y);
-            if !sel.input.left_down || held_ms < POLY_START_DELAY_MS || dx * dx + dy * dy <= 9.0 {
+            if !down || held_ms < POLY_START_DELAY_MS || dx * dx + dy * dy <= 9.0 {
                 return None;
             }
-            sel.input.left_dragging = true;
-            sel.gesture.clear_left();
+            if right {
+                sel.input.right_dragging = true;
+            } else {
+                sel.input.left_dragging = true;
+                sel.gesture.clear_left();
+            }
         }
         self.point_input.drag_move = Some((base, true));
-        let command = if self.keys.ctrl_down { "COPY" } else { "MOVE" };
+        // A right-button drag always previews a move; the drop asks what to do.
+        let command = if self.keys.ctrl_down && !right { "COPY" } else { "MOVE" };
         let started = self.update(Message::Command(command.to_string()));
-        if self.tabs[i].active_cmd.is_none() {
+        let asks = right && self.tabs[i].active_cmd.as_mut().is_some_and(|command| command.ask_on_drop());
+        if self.tabs[i].active_cmd.is_none() || (right && !asks) {
             self.point_input.drag_move = None;
             return Some(started);
         }

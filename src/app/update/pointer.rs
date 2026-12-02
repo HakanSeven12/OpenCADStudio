@@ -278,6 +278,15 @@ impl OpenCADStudio {
                 sel.input.right_press_time = Some(iced::time::Instant::now());
                 sel.input.right_last_pos = Some(p);
                 sel.input.right_dragging = false;
+                drop(sel);
+                // A press on a selected object may become a drag of the
+                // selection; the drop asks what to do with it (#4062).
+                self.point_input.drag_right = true;
+                self.point_input.drag_move = (self.tabs[i].active_cmd.is_none()
+                    && self.prefs.pick_first
+                    && !self.tabs[i].scene.session.selection_set.selected.is_empty()
+                    && self.selected_object_at(i, p))
+                .then_some((self.tabs[i].last_cursor_world, false));
                 Task::none()
             }
 
@@ -289,6 +298,25 @@ impl OpenCADStudio {
                 };
                 if !sel.input.right_down {
                     return Task::none();
+                }
+                let dropped = self.point_input.drag_right
+                    && matches!(self.point_input.drag_move, Some((_, true)));
+                if self.point_input.drag_right {
+                    self.point_input.drag_move = None;
+                }
+                if dropped {
+                    sel.input.right_down = false;
+                    sel.input.right_press_pos = None;
+                    sel.input.right_press_time = None;
+                    sel.input.right_last_pos = None;
+                    sel.input.right_dragging = false;
+                    // The release is MOVE's destination click; MOVE hands the
+                    // point back as the drop menu's request.
+                    sel.input.left_down = true;
+                    sel.input.left_dragging = false;
+                    sel.input.left_press_pos = None;
+                    drop(sel);
+                    return self.on_viewport_left_release();
                 }
                 let was_click = !sel.input.right_dragging;
                 // How long the button was held, for the time-sensitive mode.

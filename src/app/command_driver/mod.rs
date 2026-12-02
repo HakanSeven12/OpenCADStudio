@@ -714,6 +714,9 @@ impl OpenCADStudio {
                 ));
             }
             CmdResult::Request(HostRequest::TableTemplatePick(handle)) => self.table_template_pick_done(handle),
+            CmdResult::Request(HostRequest::DropMenu { handles, base, dest }) => {
+                dispatched = self.open_drop_menu(handles, base, dest);
+            }
             CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on }) => self.set_layer_on_from_command(i, &layer, on),
             CmdResult::Request(HostRequest::OpenTxt2MtxtSettings) => self.open_txt2mtxt_settings(),
             CmdResult::Request(HostRequest::OpenMatchPropSettings(src)) => self.open_matchprop_settings(src),

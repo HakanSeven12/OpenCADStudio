@@ -109,6 +109,11 @@ pub enum MenuAction {
     ToggleSubmenu(SubmenuId),
     /// Edit this menu in place: hide rows, add commands.
     Customize,
+    /// A selection dropped by a right-button drag: move it, copy it, or
+    /// paste it as a block at the drop point.
+    DropMove,
+    DropCopy,
+    DropBlock,
 }
 
 /// One selectable row.
@@ -1402,6 +1407,19 @@ pub fn user_rows(custom: &MenuCustomization) -> Vec<MenuRow> {
             )
         })
         .collect()
+}
+
+/// The menu a selection dropped by a right-button drag opens.
+pub fn drop_rows() -> Vec<MenuRow> {
+    let mut rows = vec![
+        MenuRow::Item(MenuItem::new(t!("Move Here").into_owned(), MenuAction::DropMove).command_icon("MOVE").default()),
+        MenuRow::Item(MenuItem::new(t!("Copy Here").into_owned(), MenuAction::DropCopy).command_icon("COPY")),
+        MenuRow::Item(MenuItem::new(t!("Paste as Block").into_owned(), MenuAction::DropBlock).command_icon("PASTEBLOCK")),
+        MenuRow::Separator,
+        MenuRow::Item(MenuItem::new(t!("Cancel").into_owned(), MenuAction::Cancel).hint("Esc")),
+    ];
+    give_mnemonics(&mut rows);
+    rows
 }
 
 pub fn customize_rows(rows: Vec<MenuRow>, custom: &MenuCustomization) -> Vec<MenuRow> {

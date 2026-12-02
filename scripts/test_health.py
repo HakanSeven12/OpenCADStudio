@@ -371,6 +371,39 @@ class PlannedCrates(unittest.TestCase):
         root = full_tree({"src/io/a.rs": "fn f() {}\n", "crates/ocs_solid/src/lib.rs": "fn g() { a.unwrap(); }\n"})
         self.assertEqual(health.measure_source(root)[0]["panic_sites"], 0)
 
+    def test_file_load_count_follows_io_into_its_crate(self):
+        files = {"io/a.rs": "fn f() { a.unwrap(); }\nfn g() { b.expect(\"x\"); }\n",
+                 "scene/a.rs": "fn h() { c.unwrap(); }\n"}
+        before = full_tree({f"src/{k}": v for k, v in files.items()})
+        after = full_tree({"crates/ocs_io/src/io/a.rs": files["io/a.rs"],
+                           "crates/ocs_render/src/scene/a.rs": files["scene/a.rs"]})
+        for root in (before, after):
+            v = health.measure_source(root)[0]
+            self.assertEqual((v["panic_sites"], v["panic_sites_file_load"]), (3, 2))
+
+    def test_file_load_count_skips_other_modules_of_the_io_crate(self):
+        root = full_tree({"crates/ocs_io/src/lib.rs": "fn f() { a.unwrap(); }\n",
+                          "crates/ocs_io/src/ifc_plan/a.rs": "fn g() { b.unwrap(); }\n",
+                          "crates/ocs_io/src/io/a.rs": "fn h() { c.unwrap(); }\n"})
+        v = health.measure_source(root)[0]
+        self.assertEqual((v["panic_sites"], v["panic_sites_file_load"]), (3, 1))
+
+    def test_message_variants_follow_the_enum_into_its_crate(self):
+        enum = "pub enum Message {\n    Open(String),\n    // Old,\n    Close,\n}\n"
+        root = full_tree({"src/app/mod.rs": "pub struct App;\n", "crates/ocs_ui/src/ui/message.rs": enum})
+        self.assertEqual(health.measure_source(root)[0]["message_variants"], 2)
+
+    def test_message_variants_skip_other_workspace_crates_and_test_code(self):
+        enum = "pub enum Message {\n    Open,\n}\n"
+        root = full_tree({"src/app/mod.rs": enum, "crates/ocs_solid/src/lib.rs": enum,
+                          "src/app/tests.rs": enum, "src/ui/a.rs": "#[cfg(test)]\nmod t {\npub enum Message {\n    X,\n}\n}\n"})
+        self.assertEqual(health.measure_source(root)[0]["message_variants"], 1)
+
+    def test_two_message_enums_give_no_count(self):
+        enum = "pub enum Message {\n    Open,\n}\n"
+        root = full_tree({"src/app/mod.rs": enum, "crates/ocs_ui/src/ui/message.rs": enum})
+        self.assertIsNone(health.measure_source(root)[0]["message_variants"])
+
     def test_coverage_counts_a_planned_crate_by_the_layer_of_its_module(self):
         root = full_tree({"src/io/a.rs": "fn i() {}\n", "crates/ocs_base/src/i18n.rs": "fn t() {}\nfn u() {}\n",
                           "crates/ocs_solid/src/lib.rs": "fn s() {}\n"})
@@ -648,6 +681,15 @@ class Page(unittest.TestCase):
         self.assertNotIn("filter -> app", tasks)
         self.assertIn("1 place in the `io` module", tasks)
         self.assertNotIn("src/scene/a.rs", tasks)
+
+    def test_cleanup_tasks_find_io_panics_in_the_io_crate(self):
+        root = full_tree({"crates/ocs_io/src/io/a.rs": "fn f() { a.unwrap(); }\n",
+                          "crates/ocs_io/src/ifc_plan/a.rs": "fn g() { b.unwrap(); }\n"})
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+        tasks = "\n".join(code_health.cleanup_tasks(cur, cur["commit"]))
+        self.assertIn("1 place in the `io` module", tasks)
+        self.assertIn("crates/ocs_io/src/io/a.rs#L1", tasks)
+        self.assertNotIn("ifc_plan", tasks)
 
     def test_rebuilding_a_release_replaces_its_history_entry(self):
         wiki = Path(tempfile.mkdtemp())

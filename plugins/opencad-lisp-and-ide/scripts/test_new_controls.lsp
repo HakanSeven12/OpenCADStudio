@@ -131,28 +131,37 @@
 
     ;; In-place ReplaceDialog transitions
     ((= ctrl-id "btn_step2")
+      (setq *testcontrols-step1-values* values)
       (testcontrols-build-step2 values))
     ((= ctrl-id "btn_back")
+      (setq *testcontrols-step1-values* nil)
       (testcontrols-build-step1))
 
     (T nil)))
 
 ;; Command: TESTCONTROLS
-(defun c:testcontrols (/ dlg res)
+(defun c:testcontrols (/ dlg res data confirmed)
+  (setq *testcontrols-step1-values* nil)
   (setq dlg (testcontrols-build-step1))
   (setq res (oc-dialog-show dlg 'testcontrols-on-action))
   (if res
     (progn
+      ;; If submitted from Step 2 (ReplaceDialog), read Step 1 fields from the
+      ;; saved Step 1 snapshot and `chk_confirm` from Step 2's `res`.
+      (setq data (if *testcontrols-step1-values* *testcontrols-step1-values* res))
+      (setq confirmed (oc-get-bool "chk_confirm" res))
       (princ "\n--- TESTCONTROLS Submitted ---")
-      (princ (strcat "\n  Width:    " (rtos (oc-get-real "eb_width" res) 2 2)))
-      (princ (strcat "\n  Height:   " (rtos (oc-get-real "eb_height" res) 2 2)))
-      (princ (strcat "\n  Opacity:  " (rtos (oc-get-real "sl_opacity" res) 2 1) "%"))
-      (princ (strcat "\n  Material: " (oc-get-str  "rb_material" res)))
-      (princ (strcat "\n  Grade:    " (oc-get-str  "cmb_grade" res)))
-      (princ (strcat "\n  Layers:   " (vl-princ-to-string (oc-get "lb_layers" res))))
-      (princ (strcat "\n  Folder:   " (oc-get-str  "dir_export" res)))
-      (princ (strcat "\n  Date:     " (oc-get-str  "dt_issue" res)))
-      (princ (strcat "\n  PIN len:  " (itoa (strlen (oc-get-str "pw_pin" res))))))
+      (princ (strcat "\n  Width:     " (rtos (or (oc-get-real "eb_width" data) 0.0) 2 2)))
+      (princ (strcat "\n  Height:    " (rtos (or (oc-get-real "eb_height" data) 0.0) 2 2)))
+      (princ (strcat "\n  Opacity:   " (rtos (or (oc-get-real "sl_opacity" data) 0.0) 2 1) "%"))
+      (princ (strcat "\n  Material:  " (oc-get-str  "rb_material" data)))
+      (princ (strcat "\n  Grade:     " (oc-get-str  "cmb_grade" data)))
+      (princ (strcat "\n  Layers:    " (vl-princ-to-string (oc-get "lb_layers" data))))
+      (princ (strcat "\n  Folder:    " (oc-get-str  "dir_export" data)))
+      (princ (strcat "\n  Date:      " (oc-get-str  "dt_issue" data)))
+      (princ (strcat "\n  PIN len:   " (itoa (strlen (oc-get-str "pw_pin" data)))))
+      (if *testcontrols-step1-values*
+        (princ (strcat "\n  Confirmed: " (if confirmed "Yes" "No")))))
     (princ "\nTESTCONTROLS cancelled."))
   (princ))
 

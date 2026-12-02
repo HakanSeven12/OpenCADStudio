@@ -238,6 +238,10 @@ impl InteractiveCoordinator {
         self.modal_dialog.lock().ok().and_then(|d| d.clone())
     }
 
+    pub fn has_modal_dialog(&self) -> bool {
+        self.modal_dialog.lock().ok().is_some_and(|d| d.is_some())
+    }
+
     pub fn handle_dialog_action(&self, event: ocs_plugin_api::dialog::DialogEvent) -> ocs_plugin_api::dialog::DialogActionResponse {
         if self.is_done() || self.get_error().is_some() {
             return ocs_plugin_api::dialog::DialogActionResponse::None;
@@ -618,6 +622,10 @@ impl InteractiveCoordinator {
             dbg_trace(&format!("handle_point: early cancel, is_done={}, error={:?}", self.is_done(), self.get_error()));
             return CommandStep::Cancel;
         }
+        if self.has_modal_dialog() {
+            dbg_trace("handle_point: ignored while modal dialog is open");
+            return CommandStep::NeedPoint;
+        }
         let mode = {
             if let Ok(m) = self.mode.lock() {
                 *m
@@ -708,6 +716,10 @@ impl InteractiveCoordinator {
         if self.is_done() || self.get_error().is_some() {
             dbg_trace("handle_object_pick: is_done or error, returning Cancel");
             return CommandStep::Cancel;
+        }
+        if self.has_modal_dialog() {
+            dbg_trace("handle_object_pick: ignored while modal dialog is open");
+            return CommandStep::NeedPoint;
         }
 
         let mode = {
@@ -802,6 +814,10 @@ impl InteractiveCoordinator {
             dbg_trace("handle_enter: is_done or error, returning Cancel");
             return CommandStep::Cancel;
         }
+        if self.has_modal_dialog() {
+            dbg_trace("handle_enter: ignored while modal dialog is open");
+            return CommandStep::NeedPoint;
+        }
 
         let mode = {
             if let Ok(m) = self.mode.lock() {
@@ -851,6 +867,10 @@ impl InteractiveCoordinator {
         dbg_trace(&format!("handle_text_input: called with text={:?}", text));
         if self.is_done() || self.get_error().is_some() {
             return CommandStep::Cancel;
+        }
+        if self.has_modal_dialog() {
+            dbg_trace("handle_text_input: ignored while modal dialog is open");
+            return CommandStep::NeedPoint;
         }
         let is_text = matches!(
             self.mode.lock().ok().map(|m| *m),
@@ -1223,7 +1243,12 @@ impl LispInteractiveBridge {
                     let _ = resp_tx.send(resp);
                 }
                 Ok(InteractiveResponse::Dialog(resp)) => break resp,
-                _ => break ocs_plugin_api::dialog::DialogResponse::Cancelled,
+                Ok(InteractiveResponse::Cancelled) | Err(_) => {
+                    break ocs_plugin_api::dialog::DialogResponse::Cancelled;
+                }
+                Ok(_) => {
+                    // Ignore stray non-dialog inputs while a modal dialog is active.
+                }
             }
         };
         drop(rx);

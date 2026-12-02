@@ -38,7 +38,7 @@ pub fn scan_companion_lsp(src: &str) -> LspHints {
     };
     let mut active_list_key: Option<String> = None;
     for form in &forms {
-        walk_form(form, &mut active_list_key, &mut hints);
+        walk_form(form, &mut active_list_key, None, &mut hints);
     }
     hints
 }
@@ -57,7 +57,12 @@ fn literal_str(val: &Value) -> Option<String> {
     }
 }
 
-fn walk_form(val: &Value, active_list_key: &mut Option<String>, hints: &mut LspHints) {
+fn walk_form(
+    val: &Value,
+    active_list_key: &mut Option<String>,
+    enclosing_action_key: Option<&str>,
+    hints: &mut LspHints,
+) {
     let Some(items) = val.to_vec() else {
         return;
     };
@@ -83,14 +88,16 @@ fn walk_form(val: &Value, active_list_key: &mut Option<String>, hints: &mut LspH
                     if let Ok(inner_forms) = lisp_core::parse(&expr) {
                         let mut nested_list_key = None;
                         for inner in &inner_forms {
-                            walk_form(inner, &mut nested_list_key, hints);
+                            walk_form(inner, &mut nested_list_key, Some(&lower), hints);
                         }
                     }
                     hints.actions.entry(lower).or_insert(expr);
                 }
             }
             "MODE_TILE" if items.len() >= 3 => {
-                if let Some(k) = literal_str(&items[1]) {
+                if let Some(trigger) = enclosing_action_key {
+                    hints.mode_tile_keys.insert(trigger.to_string());
+                } else if let Some(k) = literal_str(&items[1]) {
                     hints.mode_tile_keys.insert(k.to_ascii_lowercase());
                 }
             }
@@ -145,7 +152,7 @@ fn walk_form(val: &Value, active_list_key: &mut Option<String>, hints: &mut LspH
     }
 
     for child in &items {
-        walk_form(child, active_list_key, hints);
+        walk_form(child, active_list_key, enclosing_action_key, hints);
     }
 }
 

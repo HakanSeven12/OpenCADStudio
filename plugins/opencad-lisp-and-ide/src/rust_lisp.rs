@@ -4268,7 +4268,20 @@ impl CadBridge for OpenCadRustBridge {
                 Ok(resp_json) => {
                     serde_json::from_str(&resp_json).unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
                 }
-                Err(_) => ocs_plugin_api::dialog::DialogActionResponse::None,
+                Err(err) => {
+                    eprintln!("[opencad_lisp] Dialog callback error: {err}");
+                    *LAST_LISP_ERROR
+                        .get_or_init(|| Mutex::new(None))
+                        .lock()
+                        .unwrap() = Some(err.clone());
+                    crate::ide::server::broadcast_to_ide(
+                        &crate::ide::protocol::PluginToIde::ConsoleOutput {
+                            text: format!("; error: {err}\n"),
+                            is_error: true,
+                        },
+                    );
+                    ocs_plugin_api::dialog::DialogActionResponse::None
+                }
             }
         });
 

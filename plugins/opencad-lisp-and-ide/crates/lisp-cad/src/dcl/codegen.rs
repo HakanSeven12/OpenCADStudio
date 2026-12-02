@@ -527,10 +527,18 @@ fn emit_modal_dialog(out: &mut String, dlg: &TranslatedDialog) {
             emit_commented_block(out, 6, "Legacy DCL action_tile: ", legacy);
         }
         if info.id.eq_ignore_ascii_case("help") {
-            out.push_str(&format!(
-                "      (oc-msgbox {} \"Help\")\n      nil)\n",
-                lisp_str(&format!("Help for {}", dlg.title))
-            ));
+            let help_msg = format!("Help: {}", dlg.title);
+            if dlg.has_error_label {
+                out.push_str(&format!(
+                    "      (list (cons \"error\" {})))\n",
+                    lisp_str(&help_msg)
+                ));
+            } else {
+                out.push_str(&format!(
+                    "      (princ {})\n      nil)\n",
+                    lisp_str(&format!("\n{help_msg}"))
+                ));
+            }
         } else if info.kind == "listbox" {
             out.push_str("      ;; `action` is \"change\" on click or \"double_click\" on double-click\n");
             out.push_str("      (if (= action \"double_click\") 'SUBMIT nil))\n");

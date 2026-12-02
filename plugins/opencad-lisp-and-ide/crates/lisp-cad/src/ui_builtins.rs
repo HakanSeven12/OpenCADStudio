@@ -988,6 +988,43 @@ pub fn lisp_to_dialog_def(val: &Value) -> Result<DialogDef, LispError> {
     Ok(def)
 }
 
+/// Convert a host dialog value map into a LISP association list.
+///
+/// Preserves top-level `(section_id . sub_alist)` entries for `DialogValue::Fields`,
+/// and also exposes flattened `(child_id . value)` entries at the top level (without
+/// shadowing explicit top-level keys) so `(oc-get-* "eb_width" values)` works cleanly
+/// for controls grouped inside `oc-fields`.
+fn dialog_map_to_lisp_alist(values: HashMap<String, DialogValue>) -> Value {
+    fn collect_flat(
+        map: &HashMap<String, DialogValue>,
+        seen: &mut std::collections::HashSet<String>,
+        out: &mut Vec<Value>,
+    ) {
+        for (k, v) in map {
+            if let DialogValue::Fields(inner) = v {
+                collect_flat(inner, seen, out);
+            } else if seen.insert(k.to_ascii_lowercase()) {
+                out.push(Value::cons(Value::Str(k.clone()), dialog_value_to_lisp(v.clone())));
+            }
+        }
+    }
+
+    let mut seen: std::collections::HashSet<String> = values
+        .keys()
+        .map(|k| k.to_ascii_lowercase())
+        .collect();
+    let mut pairs = Vec::with_capacity(values.len());
+    let mut flat_extras = Vec::new();
+    for (k, v) in values {
+        if let DialogValue::Fields(ref inner) = v {
+            collect_flat(inner, &mut seen, &mut flat_extras);
+        }
+        pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
+    }
+    pairs.extend(flat_extras);
+    Value::from_slice(&pairs)
+}
+
 /// Convert a DialogValue from Rust back to a Lisp Value.
 pub fn dialog_value_to_lisp(dv: DialogValue) -> Value {
     match dv {
@@ -2585,11 +2622,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
                 let id_val = Value::Str(evt.control_id.clone());
                 let action_val = Value::Str(evt.action.clone());
-                let mut current_pairs = Vec::new();
-                for (k, v) in evt.current_values {
-                    current_pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
-                }
-                let current_alist = Value::from_slice(&current_pairs);
+                let current_alist = dialog_map_to_lisp_alist(evt.current_values);
 
                 let eval_res = match &cb_val {
                     Value::Sym(sym) => {
@@ -2615,13 +2648,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
         match response {
             DialogResponse::Cancelled => Ok(Value::Nil),
-            DialogResponse::Submitted(values) => {
-                let mut pairs = Vec::new();
-                for (k, v) in values {
-                    pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
-                }
-                Ok(Value::from_slice(&pairs))
-            }
+            DialogResponse::Submitted(values) => Ok(dialog_map_to_lisp_alist(values)),
         }
     });
 

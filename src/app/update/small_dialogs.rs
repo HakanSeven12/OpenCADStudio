@@ -1,4 +1,4 @@
-//! How the application handles the smaller dialogs: drawing units, tolerances, OVERKILL, inline text, parameters, data links and extraction, Auto Constrain, annotation object scales, missing fonts, the clipboard and the control bridge.
+//! How the application handles the smaller dialogs: drawing units, tolerances, OVERKILL, inline text, parameters, data links and extraction, Auto Constrain, annotation object scales, missing fonts, the clipboard, the control bridge, the color window, tables, the alias and shortcut editors and Drafting Settings.
 
 use super::*;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
@@ -17,6 +17,11 @@ use crate::ui::messages::TableMsg;
 use crate::ui::messages::ClipboardMsg;
 use crate::app::control::ReplySend;
 use crate::ui::messages::ControlMsg;
+use crate::ui::messages::ColorWindowMsg;
+use crate::ui::style::tablestyle::TableStyleMsg;
+use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
 
 // ── drawing_units ──
 // How the application handles `DrawingUnitsMsg`, the messages of `crate::ui::window::drawing_units`.
@@ -1131,6 +1136,384 @@ impl OpenCADStudio {
                 }
                 crate::sys::clipboard_write(config)
             }
+        }
+    }
+}
+
+// ── color_window ──
+// How the application handles `ColorWindowMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_color_window(&mut self, msg: ColorWindowMsg) -> Task<Message> {
+        match msg {
+            ColorWindowMsg::OpenColorWindow(target, color) => {
+                if matches!(
+                    target,
+                    crate::app::ColorPickTarget::GraphicAttributesLine
+                        | crate::app::ColorPickTarget::GraphicAttributesSolid
+                ) {
+                    self.palettes.graphic_attributes.open_menu = None;
+                }
+                let (current, varies, name) = self.color_picker_current(&target, color);
+                let mut picker = crate::ui::color_select::ColorPicker::new(target, current, varies);
+                if !matches!(picker.target, crate::app::ColorPickTarget::Interface(_)) {
+                    self.read_color_books();
+                    let by_layer = self.color_picker_layer_color(&picker.target);
+                    let tab = &self.tabs[self.active_tab];
+                    picker = picker.with_drawing(
+                        crate::ui::color_select::drawing_colors::collect(&tab.scene.session.document),
+                        &tab.recent_colors,
+                        std::sync::Arc::clone(&self.colors.color_books),
+                        name,
+                        by_layer,
+                    );
+                }
+                self.colors.color_picker = Some(picker);
+                self.modal_frame.modal_offset = iced::Vector::ZERO;
+                self.style_dialogs.dsd.open_list = None;
+                self.mleader_style_dialog.mls_color_open = None;
+                self.table_style_dialog.ts_color_open = None;
+                self.ribbon.close_dropdown();
+
+                let i = self.active_tab;
+                self.tabs[i].properties.color_picker_open = false;
+                self.tabs[i].properties.open_color_field = None;
+                self.tabs[i].layers.color_picker_row = None;
+
+                Task::none()
+            }
+            ColorWindowMsg::CloseColorPicker => {
+                self.colors.color_picker = None;
+                Task::none()
+            }
+            ColorWindowMsg::ColorWindowPick(color, name) => {
+                // Interface colours are not drawing colours: keep them out of
+                // the recent list.
+                if !matches!(
+                    self.colors.color_picker.as_ref().map(|picker| &picker.target),
+                    Some(crate::app::ColorPickTarget::Interface(_))
+                ) {
+                    self.note_recent_color(color);
+                }
+                self.on_color_window_pick(color, name)
+            }
+            ColorWindowMsg::ColorBookLoaded(Ok(book)) => {
+                // A book loaded again replaces the earlier copy.
+                let index = crate::ui::color_select::book::add_or_replace(
+                    std::sync::Arc::make_mut(&mut self.colors.color_books),
+                    book,
+                );
+                if let Some(picker) = self.colors.color_picker.as_mut() {
+                    picker.show_book(std::sync::Arc::clone(&self.colors.color_books), index);
+                }
+                Task::none()
+            }
+            ColorWindowMsg::ColorBookLoaded(Err(error)) => {
+                if let Some(picker) = self.colors.color_picker.as_mut().filter(|_| error != "Cancelled") {
+                    picker.set_status(error);
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── table ──
+// How the application handles `TableMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_table(&mut self, msg: TableMsg) -> Task<Message> {
+        match msg {
+            TableMsg::InsertStyle(value) => self.on_table_insert_style(value),
+            TableMsg::InsertManageStyles => {
+                let task = self.update(Message::TableStyle(TableStyleMsg::DialogOpen));
+                self.table_style_manager.tablestyle_parent_table = true;
+                task
+            }
+            TableMsg::InsertField(field) => self.on_table_insert_field(field),
+            TableMsg::InsertApply => self.on_table_insert_apply(),
+            TableMsg::CellsPaste(text) => {
+                if let Some(text) = text {
+                    self.paste_into_table_cells(&text);
+                }
+                Task::none()
+            }
+            TableMsg::RowPick(idx) => {
+                if let Some(popup) = self.table_edit_ui.table_popup.take() {
+                    self.apply_table_row(popup.insert_handle, idx);
+                }
+                Task::none()
+            }
+            // ── In-place MText editor ───────────────────────────────────
+            TableMsg::EditorClick(point) => self.table_editor_click(point),
+            TableMsg::ColorMore(field) => {
+                self.table_style_dialog.ts_color_open = if self.table_style_dialog.ts_color_open == Some(field) {
+                    None
+                } else {
+                    Some(field)
+                };
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── alias ──
+// How the application handles `AliasMsg`, the messages of `crate::ui::window::alias_editor`.
+
+impl OpenCADStudio {
+    pub(super) fn update_alias(&mut self, msg: AliasMsg) -> Task<Message> {
+        use crate::ui::window::alias_editor::AliasEffect;
+        match self.alias_editor.update(msg) {
+            AliasEffect::None => Task::none(),
+            AliasEffect::Open => {
+                // Seed the working buffer from the current table, sorted by alias
+                // so the list is stable and diffable.
+                let mut rows: Vec<(String, String)> = self
+                    .command_aliases
+                    .iter()
+                    .map(|(a, c)| (a.clone(), c.clone()))
+                    .collect();
+                rows.sort_by(|a, b| a.0.cmp(&b.0));
+                self.alias_editor = crate::ui::window::alias_editor::AliasEditor {
+                    alias_editor_rows: rows,
+                    ..Default::default()
+                };
+                self.active_modal = Some(super::super::ModalKind::Aliases);
+                Task::none()
+            }
+            AliasEffect::PickImport => Task::perform(
+                async {
+                    let handle = rfd::AsyncFileDialog::new()
+                        .add_filter(crate::t!("Command aliases (*.pgp)").as_ref(), &["pgp"])
+                        .add_filter("Excel (*.xlsx)", &["xlsx"])
+                        .pick_file()
+                        .await?;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        Some(std::fs::read(handle.path()).map_err(|e| e.to_string()))
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        Some(Ok(handle.read().await))
+                    }
+                },
+                |v0| Message::Alias(AliasMsg::EditorImported(v0)),
+            ),
+            AliasEffect::Imported(result) => {
+                // A picker can finish after the modal was dismissed.
+                if self.active_modal == Some(super::super::ModalKind::Aliases) {
+                    match result {
+                        Some(Ok(bytes)) => self.import_alias_pgp(&bytes),
+                        Some(Err(error)) => self.command_line.push_error(&format!("PGP: {error}")),
+                        None => {}
+                    }
+                }
+                Task::none()
+            }
+            AliasEffect::FinishDraft => {
+                // The check button: finish the addition (keep the row in the
+                // working table) without applying it.
+                self.finish_pending_alias_add();
+                Task::none()
+            }
+            AliasEffect::Apply { close } => {
+                self.finish_alias_editor();
+                if close {
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
+            AliasEffect::ResetToDefaults => {
+                self.reset_aliases_to_defaults();
+                self.command_line.push_info(
+                    crate::tf!("{} alias(es) applied.", self.command_aliases.len()).as_ref(),
+                );
+                Task::none()
+            }
+            AliasEffect::Close => {
+                self.close_active_modal();
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── shortcut ──
+// How the application handles `ShortcutMsg`, the messages of `crate::ui::window::shortcuts`.
+
+impl OpenCADStudio {
+    pub(super) fn update_shortcut(&mut self, msg: ShortcutMsg) -> Task<Message> {
+        use crate::ui::window::shortcuts::ShortcutEffect;
+        match self.shortcut_editor.update(msg) {
+            ShortcutEffect::None => Task::none(),
+            ShortcutEffect::FocusCommand(idx) => {
+                // The box keeps the caret where the typed prefix ended; put
+                // it after the picked name (and keep the box focused after a
+                // mouse pick) so typing continues at the end.
+                let id = crate::ui::window::shortcuts::command_input_id(idx);
+                Task::batch([
+                    iced::widget::operation::focus(id.clone()),
+                    iced::widget::operation::move_cursor_to_end(id),
+                ])
+            }
+            ShortcutEffect::Close => {
+                self.close_active_modal();
+                Task::none()
+            }
+            ShortcutEffect::Apply { close } => {
+                self.finish_shortcut_editor();
+                if close {
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
+            ShortcutEffect::FinishDraft => {
+                // The check button: finish the addition (keep the row in the
+                // working table) without applying it.
+                self.finish_pending_add();
+                Task::none()
+            }
+            ShortcutEffect::PickImport => Task::perform(
+                async {
+                    let handle = rfd::AsyncFileDialog::new()
+                        .add_filter(
+                            crate::t!("Shortcut lists (*.xlsx, *.csv, *.txt)").as_ref(),
+                            &["xlsx", "csv", "txt"],
+                        )
+                        .pick_file()
+                        .await?;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let bytes = std::fs::read(handle.path()).map_err(|e| e.to_string());
+                    #[cfg(target_arch = "wasm32")]
+                    let bytes: Result<Vec<u8>, String> = Ok(handle.read().await);
+                    Some(bytes)
+                },
+                |v0| Message::Shortcut(ShortcutMsg::EditorImported(v0)),
+            ),
+            ShortcutEffect::Imported(result) => {
+                // A picker can finish after the modal was dismissed.
+                if self.dialog_open(super::super::ModalKind::Shortcuts) {
+                    match result {
+                        Some(Ok(bytes)) => self.import_shortcut_rows(&bytes),
+                        Some(Err(e)) => self.command_line.push_error(
+                            crate::tf!("Shortcuts: cannot read the file: {e}").as_ref(),
+                        ),
+                        None => {}
+                    }
+                }
+                Task::none()
+            }
+            ShortcutEffect::ResetToDefaults => {
+                self.reset_shortcuts_to_defaults();
+                self.command_line.push_info(
+                    crate::tf!("{} shortcut(s) applied.", self.shortcut_editor.shortcut_bindings.len()).as_ref(),
+                );
+                Task::none()
+            }
+            ShortcutEffect::Pressed(key) => {
+                if key == "SPACE" && self.cycle_lasso_mode() {
+                    return Task::none();
+                }
+                if key == "ESCAPE" && self.cancel_layer_manager_edit() {
+                    return Task::none();
+                }
+                if self.mtext_navigation_key(&key) {
+                    return Task::none();
+                }
+                if let Some(task) = self.mtext_editing_key(&key) {
+                    return task;
+                }
+                if self.table_cell_line_break(&key) {
+                    return Task::none();
+                }
+                if let Some(task) = self.layer_manager_key(&key) {
+                    return task;
+                }
+                if let Some(task) = self.xref_manager_key(&key) {
+                    return task;
+                }
+                if let Some(task) = self.quick_calc_shortcut(&key) {
+                    return task;
+                }
+                self.run_shortcut(&key)
+            }
+        }
+    }
+}
+
+// ── drafting ──
+// How the application handles `DraftingMsg`, the messages of `crate::ui::window::drafting_settings`.
+
+impl OpenCADStudio {
+    pub(super) fn update_drafting(&mut self, msg: DraftingMsg) -> Task<Message> {
+        use crate::ui::window::drafting_settings::DraftingSettingsState;
+        let Some(msg) =
+            DraftingSettingsState::edit(self.drafting_settings.drafting_settings_state.as_mut(), msg)
+        else {
+            return Task::none();
+        };
+        match msg {
+            DraftingMsg::SettingsApply => {
+                if self.apply_drafting_settings() {
+                    self.drafting_settings.drafting_settings_saved = self.drafting_settings.drafting_settings_state.clone();
+                    self.persist_settings_if_changed();
+                }
+                Task::none()
+            }
+            DraftingMsg::SettingsOk => {
+                if self.apply_drafting_settings() {
+                    self.drafting_settings.drafting_settings_saved = self.drafting_settings.drafting_settings_state.clone();
+                    self.drafting_settings.drafting_settings_close_confirm = false;
+                    self.persist_settings_if_changed();
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
+            DraftingMsg::SettingsClose => {
+                if !self.drafting_settings.drafting_settings_close_confirm && self.drafting_settings_dirty() {
+                    self.drafting_settings.drafting_settings_close_confirm = true;
+                    return Task::none();
+                }
+                self.drafting_settings.drafting_settings_close_confirm = false;
+                self.close_active_modal();
+                Task::none()
+            }
+            DraftingMsg::SettingsCloseDiscard => {
+                self.drafting_settings.drafting_settings_close_confirm = false;
+                self.close_active_modal();
+                Task::none()
+            }
+            DraftingMsg::SettingsCloseKeep => {
+                self.drafting_settings.drafting_settings_close_confirm = false;
+                Task::none()
+            }
+            DraftingMsg::ResetDraftingRotation => {
+                self.prefs.snap_angle_deg = 0.0;
+                let i = self.active_tab;
+                if self.tabs[i].active_ucs.is_some() {
+                    self.tabs[i].active_ucs = None;
+                    self.commit_active_ucs_change(i, "UCS");
+                    self.tabs[i].scene.epochs.camera_generation += 1;
+                }
+                self.command_line
+                    .push_output(crate::t!("Drafting rotation reset to World at 0°.").as_ref());
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            DraftingMsg::OpenDraftingSettings(tab) => {
+                let task = if self.focus_dialog(super::super::ModalKind::DraftingSettings) {
+                    Task::none()
+                } else {
+                    self.update(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
+                };
+                if let Some(state) = &mut self.drafting_settings.drafting_settings_state {
+                    state.active_tab = tab;
+                }
+                task
+            }
+            // The form edits went to the dialog's state above.
+            _ => Task::none(),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! How the application handles opening, importing, saving and recovering drawings, recent files, scripts and file associations.
+//! How the application handles opening, importing, saving and recovering drawings, undo and redo, images, PDF, recent files, scripts and file associations.
 
 use super::*;
 #[cfg(target_arch = "wasm32")]
@@ -6,8 +6,6 @@ use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::DocumentFileMsg;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::ui::messages::PdfMsg;
 use crate::ui::messages::FileImportMsg;
 use crate::ui::messages::RecoveryMsg;
 use crate::ui::messages::ImageMsg;
@@ -20,6 +18,8 @@ use crate::ui::messages::RecentMsg;
 use crate::ui::messages::ThumbnailCaptureMsg;
 use crate::ui::messages::ModelExchangeMsg;
 use crate::ui::messages::ScriptMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::PdfMsg;
 
 // ── file_open ──
 // How the application handles `FileOpenMsg`, the messages of `crate::ui::messages`.
@@ -1178,6 +1178,205 @@ impl OpenCADStudio {
             ScriptMsg::FilePicked(Some((name, text))) => self.run_script(&name, &text),
             #[cfg(target_arch = "wasm32")]
             ScriptMsg::FilePicked(None) => Task::none(),
+        }
+    }
+}
+
+// ── history ──
+// How the application handles `HistoryMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_history(&mut self, msg: HistoryMsg) -> Task<Message> {
+        match msg {
+            HistoryMsg::Undo => {
+                if self.table_edit_ui.table_cell_editor.is_some() {
+                    self.mtext_undo();
+                    return Task::none();
+                }
+                if self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                // Mid-command Ctrl+Z: a drawing command steps itself back
+                // (PLINE pops the last vertex) instead of the document undo
+                // swallowing the whole in-progress object.
+                let i = self.active_tab;
+                let step = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|c| c.on_undo_step());
+                if let Some(r) = step {
+                    return self.apply_cmd_result(r);
+                }
+                self.undo_active_tab();
+                Task::none()
+            }
+            HistoryMsg::Redo => {
+                if self.table_edit_ui.table_cell_editor.is_some() {
+                    self.mtext_redo();
+                    return Task::none();
+                }
+                if self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                self.redo_active_tab();
+                Task::none()
+            }
+            HistoryMsg::UndoMany(steps) => {
+                if self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                self.ribbon.close_dropdown();
+                self.undo_steps(steps);
+                Task::none()
+            }
+            HistoryMsg::RedoMany(steps) => {
+                if self.mtext_editor.is_some() {
+                    self.mtext_cancel();
+                }
+                self.ribbon.close_dropdown();
+                self.redo_steps(steps);
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── image ──
+// How the application handles `ImageMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_image(&mut self, msg: ImageMsg) -> Task<Message> {
+        match msg {
+            ImageMsg::Pick => {
+                Task::perform(crate::io::pick_image_file(), |v0| Message::Image(ImageMsg::PickResult(v0)))
+            }
+            ImageMsg::PickResult(Ok((path, pw, ph))) => {
+                use crate::command::CadCommand;
+                use crate::modules::draw::draw::raster_image::ImageCommand;
+                let path_str = path.to_string_lossy().into_owned();
+                let short = std::path::Path::new(&path_str)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&path_str)
+                    .to_string();
+                self.command_line
+                    .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
+                let cmd = ImageCommand::new(path_str, pw, ph);
+                let i = self.active_tab;
+                self.command_line.push_info(&cmd.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(cmd));
+                Task::none()
+            }
+            ImageMsg::PickResult(Err(e)) => {
+                if e != "Cancelled" {
+                    self.command_line
+                        .push_error(crate::tf!("IMAGE: {e}").as_ref());
+                }
+                Task::none()
+            }
+            ImageMsg::EmbedPick => Task::perform(
+                crate::io::pick_embedded_image_file(),
+                |v0| Message::Image(ImageMsg::EmbedPickResult(v0)),
+            ),
+            ImageMsg::EmbedPickResult(Ok(image)) => {
+                use crate::command::CadCommand;
+                use crate::modules::draw::draw::raster_image::ImageCommand;
+                self.command_line.push_output(
+                    crate::tf!(
+                        "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
+                        name = image.name.as_str(),
+                        w = image.pixel_width,
+                        h = image.pixel_height,
+                    )
+                    .as_ref(),
+                );
+                let cmd = ImageCommand::new_embedded(image);
+                let i = self.active_tab;
+                self.command_line.push_info(&cmd.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(cmd));
+                Task::none()
+            }
+            ImageMsg::EmbedPickResult(Err(e)) => {
+                if e != "Cancelled" {
+                    self.command_line
+                        .push_error(crate::tf!("IMAGEEMBED: {e}").as_ref());
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── pdf ──
+// How the application handles `PdfMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_pdf(&mut self, msg: PdfMsg) -> Task<Message> {
+        match msg {
+            PdfMsg::AttachPick => Task::perform(
+                async {
+                    let handle = crate::sys::file_dialog()
+                        .set_title(crate::t!("Select PDF Underlay").as_ref())
+                        .add_filter(crate::t!("PDF Files").as_ref(), &["pdf", "PDF"])
+                        .pick_file()
+                        .await;
+
+                    match handle {
+                        Some(h) => {
+                            let path = crate::sys::handle_path(&h);
+                            let bytes = std::sync::Arc::new(h.read().await);
+                            Ok((path, bytes))
+                        }
+                        None => Err("Cancelled".to_string()),
+                    }
+                },
+                |v0| Message::Pdf(PdfMsg::AttachPickResult(v0)),
+            ),
+            PdfMsg::AttachPickResult(Ok((path, bytes))) => {
+                let path_str = path.to_string_lossy().into_owned();
+                crate::scene::model::pdf_raster::register_source(&path_str, bytes);
+                // Pages, placement and path type are chosen in the Attach
+                // dialog; the definition is created with the underlay.
+                self.open_pdf_attach_dialog(&path_str)
+            }
+            PdfMsg::ImportPick => Task::perform(
+                async {
+                    // A file named by automation comes back without the picker.
+                    if let Some(path) = crate::sys::take_pdf_import_pick() {
+                        return std::fs::read(&path)
+                            .map(|bytes| (path, std::sync::Arc::new(bytes)))
+                            .map_err(|e| e.to_string());
+                    }
+                    let handle = crate::sys::file_dialog()
+                        .set_title(crate::t!("Select PDF File").as_ref())
+                        .add_filter(crate::t!("PDF Files").as_ref(), &["pdf", "PDF"])
+                        .pick_file()
+                        .await;
+                    match handle {
+                        Some(h) => {
+                            let path = crate::sys::handle_path(&h);
+                            let bytes = std::sync::Arc::new(h.read().await);
+                            Ok((path, bytes))
+                        }
+                        None => Err("Cancelled".to_string()),
+                    }
+                },
+                |v0| Message::Pdf(PdfMsg::ImportPickResult(v0)),
+            ),
+            PdfMsg::ImportPickResult(Ok((path, bytes))) => {
+                let path_str = path.to_string_lossy().into_owned();
+                crate::scene::model::pdf_raster::register_source(&path_str, bytes);
+                self.open_pdf_import_file(&path_str)
+            }
+            PdfMsg::ImportPickResult(Err(_)) => Task::none(),
+            PdfMsg::AttachPickResult(Err(e)) => {
+                if e != "Cancelled" {
+                    self.command_line
+                        .push_error(crate::tf!("PDFATTACH: {e}").as_ref());
+                }
+
+                Task::none()
+            }
         }
     }
 }

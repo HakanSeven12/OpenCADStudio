@@ -1,4 +1,4 @@
-//! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs and drawing tabs.
+//! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs, drawing tabs, layouts and the ribbon.
 
 use super::*;
 use crate::ui::messages::PanelsMsg;
@@ -9,6 +9,8 @@ use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::DocTabMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 // ── panels ──
 // How the application handles `PanelsMsg`, the messages of `crate::ui::messages`.
@@ -1246,6 +1248,255 @@ impl OpenCADStudio {
                     Task::none()
                 }
             }
+        }
+    }
+}
+
+// ── layout ──
+// How the application handles `LayoutMsg`, the messages of `crate::ui::messages`.
+
+impl OpenCADStudio {
+    pub(super) fn update_layout(&mut self, msg: LayoutMsg) -> Task<Message> {
+        match msg {
+            LayoutMsg::Settled => {
+                // Restore the scene after the notice redraw.
+                self.layout_ui.layout_settling = false;
+                Task::none()
+            }
+            LayoutMsg::Switch(name) => {
+                self.layout_ui.layout_list_open = false;
+                self.on_layout_switch(name)
+            }
+            LayoutMsg::Reorder { from, to, after } => {
+                let i = self.active_tab;
+                if self.tabs[i].is_start {
+                    return Task::none();
+                }
+                let mut paper: Vec<String> = self.tabs[i]
+                    .scene
+                    .layout_names()
+                    .into_iter()
+                    .skip(1)
+                    .collect();
+                let Some(from_index) = paper.iter().position(|name| name == &from) else {
+                    return Task::none();
+                };
+                let Some(to_index) = paper.iter().position(|name| name == &to) else {
+                    return Task::none();
+                };
+                let Some(insertion) =
+                    reorder_insertion_index(from_index, to_index, after, paper.len())
+                else {
+                    return Task::none();
+                };
+
+                let moved = paper.remove(from_index);
+                paper.insert(insertion, moved);
+                self.push_undo_snapshot(i, "LAYOUT REORDER");
+                self.tabs[i].scene.set_layout_tab_order(&paper);
+                self.tabs[i].dirty = true;
+                Task::none()
+            }
+            LayoutMsg::Create => self.on_layout_create(),
+            LayoutMsg::Copy(name) => self.on_layout_copy(name),
+            LayoutMsg::PageSetup(name) => {
+                let switch_task = self.on_layout_switch(name);
+                Task::batch([switch_task, self.on_plot_dialog_open()])
+            }
+            LayoutMsg::Plot(name) => {
+                let switch_task = self.on_layout_switch(name);
+                Task::batch([switch_task, Task::done(Message::Command("PLOT".into()))])
+            }
+            LayoutMsg::Delete(name) => {
+                let i = self.active_tab;
+                let deleting_current = self.tabs[i].scene.session.current_layout == name;
+                let cancel_task = if deleting_current {
+                    self.cancel_active_command_for_space_change()
+                } else {
+                    Task::none()
+                };
+                self.push_undo_snapshot(i, "LAYOUT DEL");
+                let switch_task = if deleting_current {
+                    self.on_layout_switch("Model".to_string())
+                } else {
+                    Task::none()
+                };
+                if self.tabs[i].scene.delete_layout(&name) {
+                    self.layout_ui.layout_rename_state = None;
+                    self.command_line
+                        .push_output(crate::tf!("Layout \"{name}\" silindi").as_ref());
+                    self.tabs[i].dirty = true;
+                }
+                Task::batch([cancel_task, switch_task])
+            }
+            LayoutMsg::RenameStart(name) => {
+                if name != "Model" {
+                    self.layout_ui.layout_rename_state = Some((name.clone(), name));
+                    // Focus the inline field so the user types into it
+                    // directly instead of the command line (issue #86).
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        crate::ui::statusbar::LAYOUT_RENAME_INPUT_ID,
+                    ));
+                }
+                Task::none()
+            }
+            LayoutMsg::RenameEdit(val) => {
+                if let Some((orig, _)) = &self.layout_ui.layout_rename_state {
+                    let orig = orig.clone();
+                    self.layout_ui.layout_rename_state = Some((orig, val));
+                }
+                Task::none()
+            }
+            LayoutMsg::RenameCommit => self.on_layout_rename_commit(),
+            LayoutMsg::RenameCancel => {
+                self.layout_ui.layout_rename_state = None;
+                Task::none()
+            }
+        }
+    }
+}
+
+// ── ribbon ──
+// How the application handles `RibbonMsg`, the messages of `crate::ui::ribbon`.
+
+impl OpenCADStudio {
+    pub(super) fn update_ribbon(&mut self, msg: RibbonMsg) -> Task<Message> {
+        let Some(msg) = self.ribbon.edit(msg) else {
+            return Task::none();
+        };
+        match msg {
+            RibbonMsg::SelectTab(idx) => {
+                if self.ribbon.click_tab(idx, iced::time::Instant::now()) {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            RibbonMsg::FloatPanel {
+                module,
+                title,
+                x,
+                y,
+            } => {
+                if self.ribbon.float_panel(module, &title, x, y) {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            RibbonMsg::ReorderPanels { module, titles } => {
+                self.ribbon.reorder_panels(module, &titles);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::ToolClick { tool_id, event } => {
+                // A tool clicked in a minimized ribbon's popup closes it.
+                self.ribbon.close_popup();
+                let sweep = self.sync_active_field_if_any();
+                Task::batch(vec![sweep, self.on_ribbon_tool_click(tool_id, event)])
+            }
+            RibbonMsg::LayerStateRestore(name) => {
+                self.ribbon.close_dropdown();
+                self.layer_manager.layer_state.selected = Some(name);
+                self.update(Message::LayerState(LayerStateMsg::ManagerRestore))
+            }
+            RibbonMsg::TextFindSubmit => {
+                let search = self.ribbon.text_find.trim().to_string();
+                if search.is_empty() {
+                    return Task::none();
+                }
+                self.find_text_from_ribbon(search)
+            }
+            RibbonMsg::TextHeightSubmit => {
+                self.ribbon.text_height_editing = false;
+                let i = self.active_tab;
+                let typed = self.ribbon.text_height.trim().replace(',', ".");
+                match typed.parse::<f64>() {
+                    Ok(height) if height.is_finite() && height > 0.0 => {
+                        if (self.tabs[i].scene.session.document.header.text_height - height).abs() > 1e-12 {
+                            self.tabs[i].scene.session.document.header.text_height = height;
+                            self.tabs[i].dirty = true;
+                        }
+                    }
+                    _ => self
+                        .command_line
+                        .push_rejection(crate::t!("Cannot set TEXTSIZE to that value.").as_ref()),
+                }
+                self.sync_frame_dropdown();
+                Task::none()
+            }
+            RibbonMsg::TextHeightFocus => iced::widget::operation::focus(
+                iced::widget::Id::new(crate::ui::ribbon::widgets::TEXT_HEIGHT_ID),
+            ),
+            RibbonMsg::DimLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("DIMLAYER {value}"))
+            }
+            RibbonMsg::MLeaderLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("MLEADERLAYER {value}"))
+            }
+            RibbonMsg::CenterLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("CENTERLAYER {value}"))
+            }
+            RibbonMsg::TextLayer(layer) => {
+                self.ribbon.close_dropdown();
+                let value = if layer.is_empty() {
+                    ".".to_string()
+                } else {
+                    layer
+                };
+                self.dispatch_command(&format!("TEXTLAYER {value}"))
+            }
+            RibbonMsg::LayerChanged(layer) => self.on_ribbon_layer_changed(layer),
+            RibbonMsg::ColorChanged(color) => self.on_ribbon_color_changed(color),
+            RibbonMsg::LayerColorChanged { layer, color } => {
+                self.set_ribbon_layer_color(&layer, color, None)
+            }
+            RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
+            RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
+            RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            RibbonMsg::CustomizeOpen => {
+                let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
+                self.menus.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
+                    selected,
+                    ..Default::default()
+                });
+                self.active_modal = Some(crate::app::ModalKind::RibbonCustomize);
+                Task::none()
+            }
+            RibbonMsg::VisibleChanged(shown) => {
+                self.prefs.ribbon_closed = !shown;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            RibbonMsg::CenteredChanged(centered) => {
+                self.ribbon.set_centered(centered);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::WheelTabsChanged(on) => {
+                self.ribbon.set_wheel_switches_tabs(on);
+                self.save_config();
+                Task::none()
+            }
+            RibbonMsg::KeyTip(input) => self.on_keytip(input),
+            // `Ribbon::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 }

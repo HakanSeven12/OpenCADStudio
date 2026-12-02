@@ -85,7 +85,7 @@ use document::entities::EntityType;
 use document::DwgReader;
 use document::{Document, DwgWriter, DxfWriter};
 #[cfg(not(target_arch = "wasm32"))]
-use document::{DwgReadOptions, DxfReader, DxfReaderConfiguration};
+use document::{DxfReader, DxfReaderConfiguration};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -472,9 +472,11 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
     match format {
         // Templates (.dwt) and standards (.dws) are drawings in the DWG format.
         "dwg" | "dwt" | "dws" => {
-            let mut doc = DwgReader::from_stream(Cursor::new(bytes))
+            let file_len = bytes.len() as u64;
+            let options = ocs_save::dwg_read_options(false, file_len);
+            let mut doc = DwgReader::from_stream_with_options(Cursor::new(bytes), options)
                 .read()
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| ocs_save::dwg_read_error_message(&e, file_len))?;
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             fix_current_style_names(&mut doc);
@@ -693,6 +695,17 @@ impl ReaderFailure {
         }
     }
 
+    /// A DWG reader error. A read stopped by the decompression budget is
+    /// terminal: a failsafe retry has the same budget and would only stop
+    /// again or open a drawing with sections missing.
+    fn from_dwg_reader(error: document::DxfError, file_len: u64) -> Self {
+        if ocs_save::is_dwg_decompression_budget_error(&error) {
+            Self::terminal(ocs_save::dwg_decompression_budget_message(file_len))
+        } else {
+            Self::from_reader(error)
+        }
+    }
+
     fn terminal(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -812,11 +825,11 @@ fn read_dwg_path(
     failsafe: bool,
     low_memory_viewing: bool,
 ) -> Result<document::ReadOutcome, ReaderFailure> {
-    let options = if failsafe {
-        DwgReadOptions::failsafe()
-    } else {
-        DwgReadOptions::default()
-    };
+    // The decompression budget scales with the file. A file that changes
+    // size mid-read keeps the budget taken here; an unreadable length falls
+    // back to the budget's floor.
+    let file_len = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    let options = ocs_save::dwg_read_options(failsafe, file_len);
     let options = if low_memory_viewing {
         options.without_roundtrip_data()
     } else {
@@ -844,7 +857,7 @@ fn read_dwg_path(
                         // retry from a snapshot instead of reporting a bare
                         // I/O error.
                         Err(document::DxfError::Io(_)) => {}
-                        Err(error) => return Err(ReaderFailure::from_reader(error)),
+                        Err(error) => return Err(ReaderFailure::from_dwg_reader(error, file_len)),
                     }
                 }
                 // Locked or unmappable: the snapshot read surfaces the real
@@ -861,7 +874,9 @@ fn read_dwg_path(
         if let Some(progress) = progress {
             reader.set_progress_callback(progress);
         }
-        reader.read_with_stats().map_err(ReaderFailure::from_reader)
+        reader
+            .read_with_stats()
+            .map_err(|error| ReaderFailure::from_dwg_reader(error, file_len))
     }
     #[cfg(target_arch = "wasm32")]
     {

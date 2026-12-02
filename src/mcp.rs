@@ -97,8 +97,10 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
 /// `batch` now allows read-only inspection ops as steps so batches can read, bind, and mutate in one call.
 /// `ocs_render` gained `document_id`; `ocs_capture`/`ocs_render` gained `include_spatial`, `fit_layer`, and `visible_layers`; `entities_delete` and `query` gained `layer_prefix` (`layers` on `query`).
+/// The action list gained the actions it handled but did not list: `layout_switch`,
+/// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "d33a35d362d4f02a7a8a811392f4dc2d210bcdf25294c0f32a82b77821fff6ea";
+const TOOL_SCHEMA_DIGEST: &str = "d810c2fe34e02d6f0dbd3b05557d366db27e737e9e5f2cf3c837c956a8c20b83";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

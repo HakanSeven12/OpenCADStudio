@@ -5,6 +5,9 @@ use crate::ui::window::layer_state_manager::LayerStateMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_layer_state(&mut self, msg: LayerStateMsg) -> Task<Message> {
+        let Some(msg) = self.layer_manager.layer_state.edit(msg) else {
+            return Task::none();
+        };
         match msg {
             LayerStateMsg::ManagerOpen => {
                 let i = self.active_tab;
@@ -35,27 +38,15 @@ impl OpenCADStudio {
                 self.load_layer_state_editor(None);
                 Task::none()
             }
-            LayerStateMsg::ManagerFilter(value) => {
-                self.layer_manager.layer_state_filter = value;
-                Task::none()
-            }
-            LayerStateMsg::ManagerName(value) => {
-                self.layer_manager.layer_state_name_buf = value;
-                Task::none()
-            }
-            LayerStateMsg::ManagerDescription(value) => {
-                self.layer_manager.layer_state_description_buf = value;
-                Task::none()
-            }
             LayerStateMsg::ManagerSave => {
                 let i = self.active_tab;
-                let name = self.layer_manager.layer_state_name_buf.trim().to_string();
+                let name = self.layer_manager.layer_state.name_buf.trim().to_string();
                 if name.is_empty() {
                     self.command_line
                         .push_error(crate::t!("Layer state name cannot be empty.").as_ref());
                     return Task::none();
                 }
-                let old_name = self.layer_manager.layer_state_selected.clone();
+                let old_name = self.layer_manager.layer_state.selected.clone();
                 let duplicate =
                     self.tabs[i]
                         .scene
@@ -86,10 +77,10 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .scene
                     .session.document
-                    .capture_layer_state(&name, self.layer_manager.layer_state_description_buf.trim());
+                    .capture_layer_state(&name, self.layer_manager.layer_state.description_buf.trim());
                 self.tabs[i].dirty = true;
-                self.layer_manager.layer_state_selected = Some(name.clone());
-                self.layer_manager.layer_state_name_buf = name.clone();
+                self.layer_manager.layer_state.selected = Some(name.clone());
+                self.layer_manager.layer_state.name_buf = name.clone();
                 self.command_line.push_output(
                     crate::tf!("LAYERSTATE: saved \"{name}\" in the drawing.").as_ref(),
                 );
@@ -97,7 +88,7 @@ impl OpenCADStudio {
             }
             LayerStateMsg::ManagerRestore => {
                 let i = self.active_tab;
-                let Some(name) = self.layer_manager.layer_state_selected.clone() else {
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
                     return Task::none();
                 };
                 let layer_names: Vec<String> = self.tabs[i]
@@ -128,7 +119,7 @@ impl OpenCADStudio {
             }
             LayerStateMsg::ManagerDelete => {
                 let i = self.active_tab;
-                let Some(name) = self.layer_manager.layer_state_selected.clone() else {
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
                     return Task::none();
                 };
                 self.push_undo_snapshot(i, "LAYERSTATE DELETE");
@@ -150,7 +141,7 @@ impl OpenCADStudio {
             }
             LayerStateMsg::ManagerEdit => {
                 let i = self.active_tab;
-                let Some(name) = self.layer_manager.layer_state_selected.clone() else {
+                let Some(name) = self.layer_manager.layer_state.selected.clone() else {
                     return Task::none();
                 };
                 let Some(state) = self.tabs[i].scene.session.document.layer_state(&name) else {
@@ -158,139 +149,15 @@ impl OpenCADStudio {
                         .push_error(crate::tf!("Layer state \"{name}\" was not found.").as_ref());
                     return Task::none();
                 };
-                self.layer_manager.layer_state_edit_draft = Some(state);
-                self.layer_manager.layer_state_edit_filter.clear();
-                self.layer_manager.layer_state_edit_color_open = None;
+                self.layer_manager.layer_state.edit_draft = Some(state);
+                self.layer_manager.layer_state.edit_filter.clear();
+                self.layer_manager.layer_state.edit_color_open = None;
                 self.active_modal = Some(super::super::ModalKind::LayerStateEditor);
-                Task::none()
-            }
-            LayerStateMsg::EditorMaskToggle(property) => {
-                let flag = match property {
-                    super::super::LayerStateProperty::On => document::LayerStateMask::ON,
-                    super::super::LayerStateProperty::Frozen => document::LayerStateMask::FROZEN,
-                    super::super::LayerStateProperty::Locked => document::LayerStateMask::LOCKED,
-                    super::super::LayerStateProperty::Plot => document::LayerStateMask::PLOT,
-                    super::super::LayerStateProperty::NewViewport => {
-                        document::LayerStateMask::NEW_VIEWPORT
-                    }
-                    super::super::LayerStateProperty::Color => document::LayerStateMask::COLOR,
-                    super::super::LayerStateProperty::LineType => document::LayerStateMask::LINE_TYPE,
-                    super::super::LayerStateProperty::LineWeight => document::LayerStateMask::LINE_WEIGHT,
-                    super::super::LayerStateProperty::PlotStyle => document::LayerStateMask::PLOT_STYLE,
-                    super::super::LayerStateProperty::Transparency => {
-                        document::LayerStateMask::TRANSPARENCY
-                    }
-                };
-                if let Some(state) = self.layer_manager.layer_state_edit_draft.as_mut() {
-                    state.mask =
-                        document::LayerStateMask::from_bits(state.mask.bits() ^ flag.bits());
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerFlagToggle(index, flag) => {
-                let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                else {
-                    return Task::none();
-                };
-                match flag {
-                    super::super::LayerStateLayerFlag::On => layer.off = !layer.off,
-                    super::super::LayerStateLayerFlag::Frozen => layer.frozen = !layer.frozen,
-                    super::super::LayerStateLayerFlag::Locked => layer.locked = !layer.locked,
-                    super::super::LayerStateLayerFlag::Plot => layer.plottable = !layer.plottable,
-                    super::super::LayerStateLayerFlag::NewViewport => {
-                        layer.new_viewport_frozen = !layer.new_viewport_frozen
-                    }
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerColorToggle(index) => {
-                self.layer_manager.layer_state_edit_color_open =
-                    if self.layer_manager.layer_state_edit_color_open == Some(index) {
-                        None
-                    } else {
-                        Some(index)
-                    };
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerColor(index, color) => {
-                if let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                {
-                    layer.color = color;
-                }
-                self.layer_manager.layer_state_edit_color_open = None;
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerLinetype(index, value) => {
-                if let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                {
-                    layer.line_type = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerLineweight(index, value) => {
-                if let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                {
-                    layer.line_weight = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerPlotStyle(index, value) => {
-                if let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                {
-                    layer.plot_style = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorLayerTransparency(index, value) => {
-                if let Some(layer) = self
-                    .layer_manager.layer_state_edit_draft
-                    .as_mut()
-                    .and_then(|state| state.layers.get_mut(index))
-                {
-                    layer.transparency = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorName(value) => {
-                if let Some(state) = self.layer_manager.layer_state_edit_draft.as_mut() {
-                    state.name = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorDescription(value) => {
-                if let Some(state) = self.layer_manager.layer_state_edit_draft.as_mut() {
-                    state.description = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorCurrentLayer(value) => {
-                if let Some(state) = self.layer_manager.layer_state_edit_draft.as_mut() {
-                    state.current_layer = value;
-                }
-                Task::none()
-            }
-            LayerStateMsg::EditorFilter(value) => {
-                self.layer_manager.layer_state_edit_filter = value;
                 Task::none()
             }
             LayerStateMsg::EditorSave => {
                 let i = self.active_tab;
-                let Some(draft) = self.layer_manager.layer_state_edit_draft.as_ref() else {
+                let Some(draft) = self.layer_manager.layer_state.edit_draft.as_ref() else {
                     return Task::none();
                 };
                 let name = draft.name.trim().to_string();
@@ -299,7 +166,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("Layer state name cannot be empty.").as_ref());
                     return Task::none();
                 }
-                let old_name = self.layer_manager.layer_state_selected.clone();
+                let old_name = self.layer_manager.layer_state.selected.clone();
                 let duplicate =
                     self.tabs[i]
                         .scene
@@ -317,7 +184,7 @@ impl OpenCADStudio {
                         .push_error(crate::tf!("Layer state \"{name}\" already exists.").as_ref());
                     return Task::none();
                 }
-                let Some(state) = self.layer_manager.layer_state_edit_draft.take() else {
+                let Some(state) = self.layer_manager.layer_state.edit_draft.take() else {
                     return Task::none();
                 };
                 let mut state = state;
@@ -343,23 +210,23 @@ impl OpenCADStudio {
                 }
                 self.tabs[i].scene.session.document.store_layer_state(state);
                 self.tabs[i].dirty = true;
-                self.layer_manager.layer_state_selected = Some(name.clone());
-                self.layer_manager.layer_state_name_buf = name.clone();
-                self.layer_manager.layer_state_description_buf = description;
-                self.layer_manager.layer_state_edit_filter.clear();
-                self.layer_manager.layer_state_edit_color_open = None;
+                self.layer_manager.layer_state.selected = Some(name.clone());
+                self.layer_manager.layer_state.name_buf = name.clone();
+                self.layer_manager.layer_state.description_buf = description;
+                self.layer_manager.layer_state.edit_filter.clear();
+                self.layer_manager.layer_state.edit_color_open = None;
                 self.active_modal = Some(super::super::ModalKind::LayerStateManager);
                 self.command_line
                     .push_output(crate::tf!("LAYERSTATE: updated \"{name}\".").as_ref());
                 Task::none()
             }
             LayerStateMsg::EditorCancel => {
-                self.layer_manager.layer_state_edit_draft = None;
-                self.layer_manager.layer_state_edit_filter.clear();
-                self.layer_manager.layer_state_edit_color_open = None;
+                self.layer_manager.layer_state.close_editor();
                 self.active_modal = Some(super::super::ModalKind::LayerStateManager);
                 Task::none()
             }
+            // `LayerStateEditor::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 }

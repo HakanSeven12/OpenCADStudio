@@ -49,7 +49,7 @@ impl OpenCADStudio {
             }
             RibbonMsg::LayerStateRestore(name) => {
                 self.ribbon.close_dropdown();
-                self.layer_manager.layer_state_selected = Some(name);
+                self.layer_manager.layer_state.selected = Some(name);
                 self.update(Message::LayerState(LayerStateMsg::ManagerRestore))
             }
             RibbonMsg::TextFind(value) => {

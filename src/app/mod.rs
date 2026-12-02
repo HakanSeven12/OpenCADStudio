@@ -2073,14 +2073,7 @@ pub(crate) struct LayerManagerUi {
     layer_col_w: std::collections::HashMap<crate::ui::window::layers::LayerSortCol, f32>,
     /// Widths of Layer Walk's name and object-count columns.
     layer_walk_col_w: [f32; 2],
-    // ── Layer State Manager ───────────────────────────────────────────────
-    layer_state_selected: Option<String>,
-    layer_state_name_buf: String,
-    layer_state_description_buf: String,
-    layer_state_filter: String,
-    layer_state_edit_draft: Option<document::LayerState>,
-    layer_state_edit_filter: String,
-    layer_state_edit_color_open: Option<usize>,
+    layer_state: crate::ui::window::layer_state_manager::LayerStateEditor,
     /// What the last layer translation did, kept so the log can be written
     /// after the fact rather than forcing a path out of the user up front.
     last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
@@ -3346,13 +3339,7 @@ impl OpenCADStudio {
                 layer_name_col_w: 130.0,
                 layer_col_w: std::collections::HashMap::new(),
                 layer_walk_col_w: crate::ui::window::layer_walk::DEFAULT_COL_W,
-                layer_state_selected: None,
-                layer_state_name_buf: String::new(),
-                layer_state_description_buf: String::new(),
-                layer_state_filter: String::new(),
-                layer_state_edit_draft: None,
-                layer_state_edit_filter: String::new(),
-                layer_state_edit_color_open: None,
+                layer_state: Default::default(),
                 last_layer_translation: None,
                 restoring_layer_previous: false,
             }),

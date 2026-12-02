@@ -844,7 +844,7 @@ impl OpenCADStudio {
                 })
                 .collect::<Vec<_>>();
             document::LayerState {
-                name: self.layer_manager.layer_state_name_buf.clone(),
+                name: self.layer_manager.layer_state.name_buf.clone(),
                 description: String::new(),
                 mask: document::LayerStateMask::SUPPORTED,
                 hidden: false,
@@ -852,9 +852,9 @@ impl OpenCADStudio {
                 layers,
             }
         };
-        self.layer_manager.layer_state_edit_draft = Some(draft);
-        self.layer_manager.layer_state_edit_filter.clear();
-        self.layer_manager.layer_state_edit_color_open = None;
+        self.layer_manager.layer_state.edit_draft = Some(draft);
+        self.layer_manager.layer_state.edit_filter.clear();
+        self.layer_manager.layer_state.edit_color_open = None;
         self.active_modal = Some(super::ModalKind::LayerStateEditor);
     }
 

@@ -580,11 +580,7 @@ impl OpenCADStudio {
                 self.shortcut_editor.shortcut_reset_confirm = false;
                 self.shortcut_editor.shortcut_close_confirm = false;
             }
-            Some(LayerStateEditor) => {
-                self.layer_manager.layer_state_edit_draft = None;
-                self.layer_manager.layer_state_edit_filter.clear();
-                self.layer_manager.layer_state_edit_color_open = None;
-            }
+            Some(LayerStateEditor) => self.layer_manager.layer_state.close_editor(),
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
             Some(Recovery) => self.file_jobs.recovery_report = None,
             _ => {}

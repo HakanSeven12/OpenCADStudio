@@ -75,6 +75,9 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_files_palette(&mut self, m: FilesMsg) -> Task<Message> {
+        let Some(m) = self.palettes.files_palette.edit(m) else {
+            return Task::none();
+        };
         match m {
             #[cfg(target_arch = "wasm32")]
             FilesMsg::Browse => {}
@@ -113,12 +116,6 @@ impl OpenCADStudio {
                     self.files_palette_go(parent);
                 }
             }
-            FilesMsg::Refresh => {
-                if let Some(dir) = self.palettes.files_palette.folder.clone() {
-                    self.palettes.files_palette.open_folder(dir);
-                }
-            }
-            FilesMsg::Filter(s) => self.palettes.files_palette.filter = s,
             FilesMsg::Press(path) => {
                 // A drawing pressed here and released over the drawing area
                 // is inserted there, as from the Blocks palette.
@@ -152,11 +149,8 @@ impl OpenCADStudio {
                     }
                 }
             },
-            FilesMsg::Thumbnails(read) => {
-                for (path, thumb) in read {
-                    self.palettes.files_palette.thumbs.insert(path, thumb);
-                }
-            }
+            // `FilesPalette::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }

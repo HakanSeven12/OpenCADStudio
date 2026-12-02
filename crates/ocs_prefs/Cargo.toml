@@ -27,6 +27,7 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00
 
 [dev-dependencies]
 rstest = "0.29"
+tempfile = "3.27"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The web build keeps the config in the browser's local storage.

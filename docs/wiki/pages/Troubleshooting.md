@@ -44,6 +44,12 @@ The drawing uses fonts that are not on your computer, and substitutes are used. 
 
 Read the command line: every command says what it is asking for, and the options in square brackets are what you can type. Press **Esc** to cancel, and **Ctrl+Z** to undo.
 
+## Your settings were reset
+
+If the settings file cannot be read at startup, the program uses the default settings and says so in the command line. It does not delete the old file: it renames it to `settings.unreadable-<number>.json` in your settings folder, and the message gives the full path. To get your settings back, close the program, check that the copy is complete, and rename it to `settings.json`. In the web app, the old settings are kept in the browser's storage under `opencadstudio.settings.unreadable`.
+
+The program saves settings in one step, so a crash or a full disk during a save does not damage the file.
+
 ## Keeping a record
 
 `LOGFILEON` writes everything shown in the command line to a log file, one per session, in the `logs` folder of your settings folder (`LOGFILEPATH`). `LOGFILEOFF` stops it. A log helps when you report a problem.

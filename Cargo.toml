@@ -687,3 +687,8 @@ path = "tests/zoom_extents_xline.rs"
 [[test]]
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
+
+# A grid of a million nodes or more goes to its file (hakanaktt/acadrust#889,
+# on the document pin); drop once the document pin carries it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "fd8eee5e759f1caa889b73feb624790ebe15eaa5" }

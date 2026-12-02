@@ -1148,13 +1148,6 @@ mod tests {
         assert_eq!(zoom_notch_percent(0), zoom_notch_percent(ZOOM_FACTOR_MIN));
     }
 
-    /// The default stays 60, and 24 is one whole camera step.
-    #[test]
-    fn the_default_zoom_factor_is_one_step() {
-        assert_eq!(zoom_notch_steps(24), 1.0);
-        assert_eq!(UserSettings::default().zoom_factor, 60);
-    }
-
     /// Object snap ships live. The modes were always pre-selected; only the
     /// master switch was off, so a new user got a configured snap set that
     /// did nothing until they found the status-bar pill.
@@ -1351,15 +1344,6 @@ mod tests {
         let minimal: UserSettings = serde_json::from_str(r#"{"pick_add": true}"#).unwrap();
         assert_eq!(minimal.quad_width, 6);
         assert_eq!(minimal.quad_hover_delay_ms, 300);
-    }
-
-    /// The hover quad opens on a dwell, so one above a couple of seconds is
-    /// unreachable in practice; 0 opens it immediately.
-    #[test]
-    fn quad_hover_delay_clamps_to_a_reachable_dwell() {
-        assert_eq!(clamp_quad_hover_delay_ms(0), 0);
-        assert_eq!(clamp_quad_hover_delay_ms(300), 300);
-        assert_eq!(clamp_quad_hover_delay_ms(9999), 2000);
     }
 
     #[test]

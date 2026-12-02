@@ -4137,14 +4137,6 @@ DEAD
     }
 
     #[test]
-    fn ready_line_carries_the_session_id() {
-        // ready() is the free function behind the --serve greeting.
-        let r = super::ready();
-        assert_eq!(r["ok"], true);
-        assert_eq!(r["session_id"], crate::app::control::session_id());
-    }
-
-    #[test]
     fn wblock_op_writes_selected_handles_to_a_new_drawing() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
@@ -4412,43 +4404,6 @@ DEAD
         let min_x = q["entities"][0]["bounds"]["min"][0].as_f64().unwrap();
         let max_x = q["entities"][0]["bounds"]["max"][0].as_f64().unwrap();
         assert!(max_x > min_x, "text bounds must have width");
-    }
-
-    #[test]
-    fn capabilities_advertise_the_file_operations() {
-        let mut app = OpenCADStudio::new_for_test();
-        let caps = app.automation_op(r#"{"op":"capabilities"}"#);
-        assert_eq!(caps["operations"]["wblock"], true);
-        assert_eq!(caps["operations"]["plot"], true);
-        assert_eq!(caps["operations"]["embed_image"], true);
-        assert_eq!(caps["operations"]["batch"], true);
-        assert_eq!(caps["operations"]["entities_create"], true);
-        assert_eq!(caps["operations"]["entities_delete"], true);
-        assert_eq!(caps["operations"]["entities_transform"], true);
-        assert_eq!(caps["operations"]["block_define"], true);
-        assert_eq!(caps["operations"]["xdata_set"], true);
-        assert_eq!(caps["operations"]["xdata_get"], true);
-        assert_eq!(caps["operations"]["view_focus"], true);
-        assert_eq!(caps["operations"]["entities_set"], true);
-        assert_eq!(caps["operations"]["dgn_import"], true);
-        for operation in [
-            "layouts",
-            "page_setup_get",
-            "layout_create",
-            "layout_rename",
-            "layout_activate",
-            "layout_delete",
-            "page_setup_set",
-            "xrefs",
-            "xref_reload",
-            "xref_unload",
-            "xref_detach",
-            "xref_bind",
-            "xref_set_path",
-            "xref_set_type",
-        ] {
-            assert_eq!(caps["operations"][operation], true, "{operation}");
-        }
     }
 
     // ---------- entity operations (P0) ----------

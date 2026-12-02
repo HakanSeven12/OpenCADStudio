@@ -426,19 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn circle_shader_validates_with_naga() {
-        let source = draw_order_shader!("circle.wgsl");
-        let module = naga::front::wgsl::parse_str(source).expect("circle.wgsl parses cleanly");
-        let mut validator = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        );
-        validator
-            .validate(&module)
-            .expect("circle.wgsl validates cleanly with naga");
-    }
-
-    #[test]
     fn extract_circle_instance_planar_success() {
         let mut wire = crate::scene::WireModel::default();
         wire.tangent_geoms

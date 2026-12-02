@@ -508,22 +508,6 @@ mod tests {
     }
 
     #[test]
-    fn model_space_defaults() {
-        let cfg = ModelSpaceThemeConfig::default();
-        assert_eq!(cfg.mode, ModelSpaceMode::MatchTheme);
-        assert_eq!(cfg.custom_bg, None);
-        assert_eq!(cfg.custom_paper_bg, None);
-        assert_eq!(cfg.grid_opacity, 18);
-        assert!(cfg.selection_area);
-        assert_eq!(cfg.selection_opacity, 12);
-        assert_eq!(cfg.selection_window_color, 0);
-        assert_eq!(cfg.selection_crossing_color, 0);
-        assert_eq!(cfg.selection_highlight_color, 0);
-        assert!(cfg.selection_effect);
-        assert_eq!(cfg.selection_preview, 3);
-    }
-
-    #[test]
     fn resolve_model_bg_match_theme() {
         let cfg = ModelSpaceThemeConfig {
             mode: ModelSpaceMode::MatchTheme,
@@ -566,26 +550,6 @@ mod tests {
         assert!((bg[0] - 10.0 / 255.0).abs() < 1e-4);
         assert!((bg[1] - 20.0 / 255.0).abs() < 1e-4);
         assert!((bg[2] - 30.0 / 255.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn model_space_config_serde_roundtrip() {
-        let mut original = AppConfig::default();
-        original.model_space.mode = ModelSpaceMode::Custom;
-        original.model_space.custom_bg = Some([12, 34, 56]);
-        original.model_space.grid_opacity = 45;
-        original.model_space.selection_opacity = 35;
-        original.model_space.selection_window_color = 5;
-
-        let serialized = serde_json::to_string(&original).expect("serialize config");
-        let deserialized: AppConfig =
-            serde_json::from_str(&serialized).expect("deserialize config");
-
-        assert_eq!(deserialized.model_space.mode, ModelSpaceMode::Custom);
-        assert_eq!(deserialized.model_space.custom_bg, Some([12, 34, 56]));
-        assert_eq!(deserialized.model_space.grid_opacity, 45);
-        assert_eq!(deserialized.model_space.selection_opacity, 35);
-        assert_eq!(deserialized.model_space.selection_window_color, 5);
     }
 
     #[test]

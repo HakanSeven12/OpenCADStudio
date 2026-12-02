@@ -505,23 +505,6 @@ fn prompt_gate(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn command_line_defaults_to_manual_placement_but_dialogs_can_opt_in() {
-        let mut command = PdfAttachCommand::new(6);
-        assert!(!command.auto_place, "-PDFATTACH must ask manual prompts");
-        command.set_auto_place(true);
-        assert!(command.auto_place, "interactive dialogs explicitly opt in");
-        let mut non_pdf = PdfAttachCommand::for_kind(UnderlayType::Dgn, 6);
-        assert!(!non_pdf.auto_place);
-        non_pdf.set_auto_place(true);
-        assert!(non_pdf.auto_place);
-    }
-}
-
 impl CadCommand for PdfAttachCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;

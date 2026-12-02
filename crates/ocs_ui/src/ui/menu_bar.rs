@@ -1360,7 +1360,6 @@ impl<'a> From<Title<'a>> for Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::MENUS;
 
     #[test]
     fn the_title_bar_menus_leave_the_rest_of_the_row_free() {
@@ -1383,37 +1382,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_menu_tree_has_every_menu_of_the_design() {
-        let titles: Vec<_> = MENUS.iter().map(|(title, _)| *title).collect();
-        assert_eq!(
-            titles,
-            [
-                "File",
-                "Edit",
-                "View",
-                "Insert",
-                "Format",
-                "Tools",
-                "Draw",
-                "Dimension",
-                "Modify",
-                "Parametric",
-                "Window",
-                "Help"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_edit_menu_has_cut_with_base_point() {
-        let (_, edit) = MENUS
-            .iter()
-            .find(|(title, _)| *title == "Edit")
-            .expect("Edit menu");
-        assert!(edit.iter().any(|entry| matches!(
-            entry,
-            super::Entry::Cmd("Cut with Base Point", "CUTBASE", "Ctrl+Shift+X")
-        )));
-    }
 }

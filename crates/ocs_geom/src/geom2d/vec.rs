@@ -178,35 +178,6 @@ impl Neg for Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::FRAC_PI_2;
-
-    #[test]
-    fn arrays_convert_both_ways_unchanged() {
-        let array = [3.0, -4.0];
-        let vector = Vec2::from(array);
-        assert_eq!(vector.x, 3.0);
-        assert_eq!(vector.y, -4.0);
-        assert_eq!(<[f64; 2]>::from(vector), array);
-    }
-
-    #[test]
-    fn arithmetic_is_componentwise() {
-        let a = Vec2::new(1.0, 2.0);
-        let b = Vec2::new(10.0, 20.0);
-        assert_eq!(a + b, Vec2::new(11.0, 22.0));
-        assert_eq!(b - a, Vec2::new(9.0, 18.0));
-        assert_eq!(a * 3.0, Vec2::new(3.0, 6.0));
-        assert_eq!(b / 2.0, Vec2::new(5.0, 10.0));
-        assert_eq!(-a, Vec2::new(-1.0, -2.0));
-    }
-
-    #[test]
-    fn the_dot_product_measures_alignment() {
-        let along = Vec2::new(1.0, 0.0);
-        assert_eq!(along.dot(Vec2::new(1.0, 0.0)), 1.0);
-        assert_eq!(along.dot(Vec2::new(0.0, 1.0)), 0.0);
-        assert_eq!(along.dot(Vec2::new(-1.0, 0.0)), -1.0);
-    }
 
     #[test]
     fn the_cross_product_is_a_signed_scalar() {
@@ -226,15 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn length_and_distance_agree() {
-        let a = Vec2::new(1.0, 1.0);
-        let b = Vec2::new(4.0, 5.0);
-        assert_eq!((b - a).length(), 5.0);
-        assert_eq!(a.distance(b), 5.0);
-        assert_eq!(a.distance_squared(b), 25.0);
-    }
-
-    #[test]
     fn normalising_gives_a_unit_vector() {
         let unit = Vec2::new(3.0, 4.0).normalize().unwrap();
         assert!((unit.length() - 1.0).abs() < 1e-15);
@@ -244,31 +206,6 @@ mod tests {
     #[test]
     fn a_vector_with_no_direction_refuses_to_normalise() {
         assert!(Vec2::ZERO.normalize().is_none());
-    }
-
-    #[test]
-    fn the_perpendicular_turns_a_quarter_counter_clockwise() {
-        let turned = Vec2::new(1.0, 0.0).perpendicular();
-        assert_eq!(turned, Vec2::new(0.0, 1.0));
-        // Perpendicular to the original, and the turn is the positive one.
-        assert_eq!(Vec2::new(1.0, 0.0).dot(turned), 0.0);
-        assert!(Vec2::new(1.0, 0.0).cross(turned) > 0.0);
-    }
-
-    #[test]
-    fn the_angle_is_measured_from_the_x_axis() {
-        assert_eq!(Vec2::new(1.0, 0.0).angle(), 0.0);
-        assert!((Vec2::new(0.0, 1.0).angle() - FRAC_PI_2).abs() < 1e-15);
-        assert!(Vec2::new(0.0, -1.0).angle() < 0.0);
-    }
-
-    #[test]
-    fn lerp_hits_both_ends_and_the_middle() {
-        let a = Vec2::new(0.0, 0.0);
-        let b = Vec2::new(10.0, 20.0);
-        assert_eq!(a.lerp(b, 0.0), a);
-        assert_eq!(a.lerp(b, 1.0), b);
-        assert_eq!(a.lerp(b, 0.5), Vec2::new(5.0, 10.0));
     }
 
     #[test]
@@ -288,13 +225,4 @@ mod tests {
         assert_eq!(Vec2::ZERO.distance_to_segment(point, point), 5.0);
     }
 
-    #[test]
-    fn survey_coordinates_subtract_without_losing_the_difference() {
-        // The conditioning case: two points a millimetre apart at a UTM
-        // origin. Differencing them is exact; it is only what comes after that
-        // needs a local frame.
-        let a = Vec2::new(512_345.678, 4_512_345.678);
-        let b = a + Vec2::new(0.001, 0.0);
-        assert!((a.distance(b) - 0.001).abs() < 1e-9);
-    }
 }

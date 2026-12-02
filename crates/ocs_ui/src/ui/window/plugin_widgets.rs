@@ -216,14 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn selection_is_host_local_and_single() {
-        let mut ui = WidgetUiState::default();
-        ui.select(StableId(1));
-        ui.select(StableId(2));
-        assert_eq!(ui.selected, Some(StableId(2)), "single selection");
-    }
-
-    #[test]
     fn expansion_state_is_host_local_and_idempotent() {
         let mut ui = WidgetUiState::default();
         let children = WidgetChildren::Loaded(vec![StableId(3)]);

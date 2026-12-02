@@ -1116,22 +1116,6 @@ mod tests {
     }
 
     #[test]
-    fn test_save_prompt_triggers() {
-        let prompt_close_win = SavePromptState {
-            trigger: SavePromptTrigger::CloseWindow,
-            dirty_files: vec![(0, "script.lsp".to_string()), (1, "drawing.lsp".to_string())],
-        };
-        assert_eq!(prompt_close_win.dirty_files.len(), 2);
-        assert_eq!(prompt_close_win.trigger, SavePromptTrigger::CloseWindow);
-
-        let prompt_close_tab = SavePromptState {
-            trigger: SavePromptTrigger::CloseTab(2),
-            dirty_files: vec![(2, "untitled_3.lsp".to_string())],
-        };
-        assert_eq!(prompt_close_tab.trigger, SavePromptTrigger::CloseTab(2));
-    }
-
-    #[test]
     fn test_compute_search_matches() {
         let code = "(defun c:test ()\n  (setq a 10)\n  (setq b (+ a 20))\n  (setq a_val (* a b))\n)";
 

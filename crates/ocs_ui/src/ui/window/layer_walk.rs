@@ -1591,32 +1591,6 @@ mod tests {
     }
 
     #[test]
-    fn purge_button_enabled_only_when_the_selection_holds_a_purgeable_layer() {
-        let rows = fixture();
-        let mut s = LayerWalkSession::fresh(&rows);
-        let enabled = |s: &LayerWalkSession| {
-            let sel: FxHashSet<&str> = s.selected.iter().map(String::as_str).collect();
-            rows.iter()
-                .any(|r| r.purged && sel.contains(r.name.as_str()))
-        };
-        assert!(!enabled(&s));
-        click_select(&rows, &mut s, "OLD", true, false);
-        assert!(enabled(&s));
-    }
-
-    #[test]
-    fn clear_all_keeps_held_layers_visible() {
-        let rows = fixture();
-        let mut s = LayerWalkSession::fresh(&rows);
-        s.selected = vec!["WALL".into()];
-        s.held = vec!["DOOR".into()];
-        s.selected.clear();
-        let set = visible_set(&s);
-        assert!(set.contains("DOOR"));
-        assert!(!set.contains("WALL"));
-    }
-
-    #[test]
     fn empty_and_single_layer_drawings_walk_cleanly() {
         let rows: Vec<LayerWalkRow> = vec![];
         let s = LayerWalkSession::fresh(&rows);

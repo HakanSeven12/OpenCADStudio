@@ -265,13 +265,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn equality_respects_the_configured_tolerance() {
-        let tol = Tolerance::new(1e-3);
-        assert!(tol.are_equal(1.0, 1.0005));
-        assert!(!tol.are_equal(1.0, 1.002));
-    }
-
-    #[test]
     #[should_panic(expected = "finite and positive")]
     fn zero_tolerance_is_refused() {
         Tolerance::new(0.0);

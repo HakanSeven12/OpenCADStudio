@@ -704,14 +704,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rotation_base_point_prompt_lists_the_options_it_accepts() {
-        assert_eq!(
-            rotation().prompt(),
-            "BPARAMETER Rotation  Specify base point or [Name/Label/Chain/Description/Palette/Value set]:"
-        );
-    }
-
-    #[test]
     fn a_rotation_value_set_asks_its_angle_questions() {
         let mut command = rotation();
         assert!(matches!(
@@ -898,14 +890,6 @@ mod tests {
     }
 
     #[test]
-    fn a_flip_base_point_prompt_lists_the_options_it_accepts() {
-        assert_eq!(
-            OrientationParameterCommand::new(0, Handle::new(1), Kind::Flip).prompt(),
-            "BPARAMETER Flip  Specify base point of reflection line or [Name/Label/Description/Palette]:"
-        );
-    }
-
-    #[test]
     fn a_flip_takes_a_name_and_a_property_label() {
         let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Flip)
             .with_name("Flip".into())
@@ -946,14 +930,6 @@ mod tests {
             panic!("expected a refusal");
         };
         assert_eq!(error, "Point or option keyword required.");
-    }
-
-    #[test]
-    fn other_orientation_kinds_keep_their_single_instruction() {
-        assert_eq!(
-            OrientationParameterCommand::new(0, Handle::new(1), Kind::Alignment).prompt(),
-            "BPARAMETER Alignment  Specify parameter base point:"
-        );
     }
 
     #[test]

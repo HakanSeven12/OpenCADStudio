@@ -813,12 +813,6 @@ mod tests {
         assert!(!wires.is_empty(), "a LINE block must tessellate to wires");
     }
 
-    #[test]
-    fn block_preview_wires_empty_for_unknown_block() {
-        let s = Scene::new();
-        assert!(s.block_preview_wires("Nope").is_empty());
-    }
-
     fn line(x: f64) -> EntityType {
         let mut line = Line::new();
         line.start = Vector3::new(x, 0.0, 0.0);

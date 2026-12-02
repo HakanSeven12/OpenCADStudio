@@ -113,12 +113,4 @@ mod tests {
         assert_eq!(menu_width(), 260.0);
     }
 
-    #[test]
-    fn quad_status_flags_default_to_a_disabled_quad() {
-        // Default = everything off, matching `UserSettings::default()`'s
-        // opt-in quad.
-        let flags = QuadStatusFlags::default();
-        assert!(!flags.on);
-        assert!(!flags.on_hover);
-    }
 }

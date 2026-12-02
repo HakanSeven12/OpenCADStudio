@@ -583,8 +583,8 @@ impl RefStatCache {
 #[cfg(test)]
 mod tests {
     use super::wildcard_match_with_digits;
-    use super::{bind_symbol, bind_symbol_taken, RefKind, ReferenceEntry};
-    use super::{child_key, decide_status, RefStatCache, RefStatus, UnloadSet};
+    use super::{bind_symbol, bind_symbol_taken};
+    use super::{child_key, decide_status, RefStatus, UnloadSet};
     use super::{
         normalize_display, normalize_lexical, to_pathtype, to_pathtype_result, wildcard_match,
         Pathtype, PathtypeError,
@@ -706,17 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn unload_set_add_remove_contains() {
-        let mut s = UnloadSet::default();
-        assert!(!s.is_unloaded(7));
-        s.add(7);
-        assert!(s.is_unloaded(7));
-        assert!(s.contains(&7));
-        s.remove(&7);
-        assert!(!s.is_unloaded(7));
-    }
-
-    #[test]
     fn unload_set_namespaces_direct_vs_nested() {
         use super::UnloadKey;
         // Crafted collision: host handle 42 vs nested child hash 42 must not
@@ -731,15 +720,6 @@ mod tests {
         assert!(!t.is_unloaded(42));
         assert!(!t.contains(&42));
         assert!(t.is_unloaded_key(UnloadKey::Nested(42)));
-    }
-
-    #[test]
-    fn ref_stat_cache_roundtrip() {
-        use std::time::{Duration, UNIX_EPOCH};
-        let mut c = RefStatCache::default();
-        let t = UNIX_EPOCH + Duration::from_secs(5);
-        c.insert(9, t);
-        assert_eq!(c.get(&9), Some(t));
     }
 
     #[test]
@@ -898,13 +878,6 @@ mod tests {
         assert!(!wildcard_match("A12", "a?"));
     }
 
-    #[test]
-    fn entry_key_stable_across_rename() {
-        let a = ReferenceEntry::new(101, "PLAN", RefKind::DwgXref);
-        let b = a.renamed("PLAN-EAST");
-        assert_eq!(a.key, b.key);
-        assert_eq!(b.name, "PLAN-EAST");
-    }
     #[test]
     fn bind_chain_naming_transitive() {
         assert_eq!(

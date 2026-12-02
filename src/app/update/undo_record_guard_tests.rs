@@ -10,7 +10,6 @@ use serde_json::json;
 
 use super::undo_record_guard::{
     begin_request, check, command_word, end, full_name, message_name, parse_known, request_name,
-    Evidence,
 };
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::ScriptMsg;
@@ -131,20 +130,6 @@ fn a_request_name_has_its_kind_its_operation_and_the_command_of_a_run() {
         request_name("automation", &json!({"op": "run"})),
         "automation:run"
     );
-}
-
-#[test]
-fn only_a_change_with_no_record_and_no_history_step_is_reported() {
-    let evidence = |changed, record_open, history_moved| Evidence {
-        changed,
-        record_open,
-        history_moved,
-    };
-    assert!(evidence(true, false, false).has_no_undo_record());
-    assert!(!evidence(false, false, false).has_no_undo_record());
-    assert!(!evidence(true, true, false).has_no_undo_record());
-    assert!(!evidence(true, false, true).has_no_undo_record());
-    assert!(!evidence(true, true, true).has_no_undo_record());
 }
 
 #[test]

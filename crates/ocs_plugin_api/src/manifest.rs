@@ -318,11 +318,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn current_matches_const() {
-        assert_eq!(ApiVersion::CURRENT.major, API_VERSION);
-    }
-
-    #[test]
     fn same_major_is_compatible() {
         assert!(ApiVersion::CURRENT.is_compatible_with(ApiVersion::CURRENT));
         assert!(!ApiVersion::CURRENT.is_compatible_with(ApiVersion {

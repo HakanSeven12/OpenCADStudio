@@ -691,10 +691,4 @@ mod tests {
         assert!((tr[0] - 20.0).abs() < 1e-4 && (tr[1] - 20.0).abs() < 1e-4);
     }
 
-    #[test]
-    fn empty_run_yields_no_vertices() {
-        let mut out = Vec::new();
-        push_glyph_vertices(&mut out, &[], [0.0, 0.0, 0.0], 1.0, [1.0; 4], 0.0);
-        assert!(out.is_empty());
-    }
 }

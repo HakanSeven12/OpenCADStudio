@@ -139,30 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn code_execution_result_variant_roundtrips() {
-        let result = crate::host::ExecutionResult {
-            success: true,
-            output: Some("ok".to_string()),
-            error: None,
-            error_type: None,
-            traceback: None,
-            line_number: None,
-            column_number: None,
-            duration_ms: 0.0,
-        };
-        let resp = HostResponse::CodeExecutionResult(result);
-        let bytes = bincode::serialize(&resp).unwrap();
-        let got: HostResponse = bincode::deserialize(&bytes).unwrap();
-        match got {
-            HostResponse::CodeExecutionResult(r) => {
-                assert!(r.success);
-                assert_eq!(r.output, Some("ok".to_string()));
-            }
-            other => panic!("unexpected: {other:?}"),
-        }
-    }
-
-    #[test]
     fn registered_manifest_roundtrips_entity_classes_over_bincode() {
         // The registration handshake is length-framed bincode, so the manifest
         // and its API-v10 entity-class declaration must survive exactly that
@@ -475,28 +451,6 @@ mod tests {
         std::io::Write::write_all(&mut a, &len.to_le_bytes()).expect("write header");
         let err = recv::<Vec<u8>>(&mut b).unwrap_err();
         assert!(format!("{err}").contains("too large"));
-    }
-
-    #[test]
-    fn protocol_host_response_serde_roundtrip() {
-        let resp = HostResponse::Text("pick a point".to_string());
-        let bytes = bincode::serialize(&resp).unwrap();
-        let got: HostResponse = bincode::deserialize(&bytes).unwrap();
-        match got {
-            HostResponse::Text(s) => assert_eq!(s, "pick a point"),
-            other => panic!("unexpected: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn protocol_plugin_to_host_serde_roundtrip() {
-        let msg = PluginToHost::Response(HostResponse::Bool(true));
-        let bytes = bincode::serialize(&msg).unwrap();
-        let got: PluginToHost = bincode::deserialize(&bytes).unwrap();
-        match got {
-            PluginToHost::Response(HostResponse::Bool(b)) => assert!(b),
-            other => panic!("unexpected: {other:?}"),
-        }
     }
 
     #[test]

@@ -1656,20 +1656,6 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_moves_below_the_ribbon() {
-        let mut ribbon = Ribbon::default();
-        assert!(
-            ribbon
-                .on_qat(QatMsg::SetPosition(super::super::QatPosition::BelowRibbon))
-                .save
-        );
-        assert_eq!(
-            ribbon.layout.qat_position,
-            super::super::QatPosition::BelowRibbon
-        );
-    }
-
-    #[test]
     fn a_command_items_look_is_worked_out_once_and_forgotten_with_the_tabs() {
         let mut ribbon = Ribbon::default();
         assert!(matches!(

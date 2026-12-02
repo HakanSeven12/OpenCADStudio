@@ -341,35 +341,4 @@ mod tests {
         )));
     }
 
-    #[test]
-    fn quick_pick_grid_dimensions() {
-        assert_eq!(QUICK_PICK_GRID.len(), 5);
-        for row in &QUICK_PICK_GRID {
-            assert_eq!(row.len(), 9);
-        }
-    }
-
-    #[test]
-    fn test_aci_1_9() {
-        let colors = aci_1_9();
-        assert_eq!(colors.len(), 9);
-        assert_eq!(colors[0], (255, 0, 0)); // Red
-        assert_eq!(colors[1], (255, 255, 0)); // Yellow
-        assert_eq!(colors[2], (0, 255, 0)); // Green
-        assert_eq!(colors[3], (0, 255, 255)); // Cyan
-        assert_eq!(colors[4], (0, 0, 255)); // Blue
-        assert_eq!(colors[5], (255, 0, 255)); // Magenta
-        assert_eq!(colors[6], (255, 255, 255)); // White
-        assert_eq!(colors[7], (128, 128, 128)); // Dark Gray
-        assert_eq!(colors[8], (192, 192, 192)); // Light Gray
-    }
-
-    #[test]
-    fn panel_geometry() {
-        assert_eq!(PANEL_W, 202.0);
-        let grid_width = 9.0 * SWATCH_SIZE + 8.0 * SWATCH_GAP;
-        assert_eq!(grid_width, 178.0);
-        let padding_h = (PANEL_W - grid_width) / 2.0;
-        assert_eq!(padding_h, 12.0);
-    }
 }

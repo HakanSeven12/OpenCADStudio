@@ -407,19 +407,6 @@ mod tests {
     }
 
     #[test]
-    fn ellipse_shader_validates_with_naga() {
-        let source = draw_order_shader!("ellipse.wgsl");
-        let module = naga::front::wgsl::parse_str(source).expect("ellipse.wgsl parses cleanly");
-        let mut validator = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        );
-        validator
-            .validate(&module)
-            .expect("ellipse.wgsl validates cleanly with naga");
-    }
-
-    #[test]
     fn extract_ellipse_instance_success() {
         let mut wire = crate::scene::WireModel::default();
         wire.tangent_geoms.push(

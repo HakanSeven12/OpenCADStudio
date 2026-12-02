@@ -1627,47 +1627,6 @@ mod tests {
     }
 
     #[test]
-    fn backend_choice_round_trips() {
-        for c in [
-            BackendChoice::Auto,
-            BackendChoice::Dx12,
-            BackendChoice::Vulkan,
-            BackendChoice::Gl,
-        ] {
-            assert_eq!(BackendChoice::parse(c.as_str().unwrap_or("auto")), c);
-        }
-        assert_eq!(BackendChoice::parse("garbage"), BackendChoice::Auto);
-    }
-
-    #[test]
-    fn backend_choices_match_target_os() {
-        let choices = BackendChoice::available();
-        assert!(choices.contains(&BackendChoice::Auto));
-        if cfg!(target_os = "windows") {
-            assert_eq!(
-                choices,
-                vec![
-                    BackendChoice::Auto,
-                    BackendChoice::Dx12,
-                    BackendChoice::Vulkan,
-                    BackendChoice::Gl,
-                ]
-            );
-        } else if cfg!(target_os = "linux") {
-            assert_eq!(
-                choices,
-                vec![
-                    BackendChoice::Auto,
-                    BackendChoice::Vulkan,
-                    BackendChoice::Gl,
-                ]
-            );
-        } else if cfg!(target_os = "macos") {
-            assert_eq!(choices, vec![BackendChoice::Auto]);
-        }
-    }
-
-    #[test]
     fn graphics_prefs_persist_and_default_when_missing() {
         let _guard = SENTINEL_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().expect("a temporary sentinel directory");

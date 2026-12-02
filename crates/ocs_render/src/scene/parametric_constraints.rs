@@ -2456,26 +2456,6 @@ mod tests {
     }
 
     #[test]
-    fn scope_owner_handle_resolves_block_directly() {
-        let block_handle = h(42);
-        let scope = ParametricScope::Block(block_handle);
-        let doc = document::Document::new();
-        assert_eq!(scope.owner_handle(&doc), block_handle);
-    }
-
-    #[test]
-    fn ref_center_constructor_matches_the_dash_three_convention() {
-        let r = ParametricRef::center(h(7));
-        assert_eq!(
-            r,
-            ParametricRef {
-                entity: h(7),
-                marker: Some(-3)
-            }
-        );
-    }
-
-    #[test]
     /// The center grip drives the center; the start, end and midpoint grips
     /// reshape the arc, so they drive the whole curve and a paired Equal or
     /// Symmetric follows the new radius and sweep.

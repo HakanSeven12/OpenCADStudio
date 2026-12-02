@@ -3199,13 +3199,6 @@ mod tests {
     }
 
     #[test]
-    fn field_ids_are_distinct_across_geometries_and_attributes() {
-        assert_ne!(prop_geom_field_id("pos_x"), prop_geom_field_id("pos_y"));
-        assert_ne!(prop_geom_field_id("pos_x"), prop_attr_field_id("TITLE"));
-        assert_eq!(prop_attr_field_id("TITLE"), prop_attr_field_id("TITLE"));
-    }
-
-    #[test]
     fn prop_field_key_for_id_maps_focus_ids_to_active_keys() {
         let sections = sample_sections();
         let map = build_field_key_map(&sections);

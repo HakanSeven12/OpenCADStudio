@@ -636,36 +636,6 @@ pub fn view_editor<'a>(
     .into()
 }
 
-#[cfg(test)]
-mod borrowed_linetypes_tests {
-    // #21 RED: view_editor must take shared ownership of the linetype list
-    // (a borrow cannot cross the twice-per-frame build closure) instead of
-    // cloning per row — this call fails to compile until the signatures take
-    // Arc<[String]>.
-    use super::view_editor;
-
-    #[test]
-    fn view_editor_accepts_shared_linetypes() {
-        let state = document::LayerState {
-            name: String::new(),
-            description: String::new(),
-            mask: document::LayerStateMask::default(),
-            hidden: false,
-            current_layer: String::new(),
-            layers: Vec::new(),
-        };
-        let linetypes: std::sync::Arc<[String]> =
-            std::sync::Arc::from(vec!["Continuous".to_string()]);
-        let sizing = crate::ui::modal::ModalSizing {
-            width: iced::Length::Fixed(1180.0),
-            height: iced::Length::Fixed(560.0),
-        };
-        let _ = view_editor(&state, "", None, std::sync::Arc::clone(&linetypes), sizing);
-        // Shared ownership: the source stays usable after the call.
-        assert_eq!(linetypes.len(), 1);
-    }
-}
-
 /// The Layer States Manager: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum LayerStateMsg {

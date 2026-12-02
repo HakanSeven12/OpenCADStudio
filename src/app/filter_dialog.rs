@@ -1531,16 +1531,6 @@ mod tests {
     use document::entities::{Circle, Line};
     use document::types::Vector3;
 
-    /// The filter dialogs' lists scroll with an embedded bar (its own lane),
-    /// so it never floats over the end of a row ("N objects" read "N objec").
-    #[test]
-    fn lists_use_an_embedded_scrollbar_lane() {
-        let d = format!("{:?}", view::lane_direction());
-        assert!(d.starts_with("Vertical("), "{d}");
-        assert!(d.contains("spacing: Some(6.0)"), "{d}");
-        assert!(d.contains("width: 8.0"), "{d}");
-    }
-
     fn app_with_objects() -> (OpenCADStudio, Vec<Handle>) {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);

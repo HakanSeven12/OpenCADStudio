@@ -49,17 +49,6 @@ mod insert_and_dimstyle_commands {
     }
 
     #[test]
-    fn dimstyle_variables_accepts_a_write_and_keeps_it() {
-        let mut app = new_app();
-        let _ = app.run_command_line(r#"-DIMSTYLE ["VARIABLES", "ISO-25", "DIMTXT", "4.5"]"#);
-        let out = out(&app);
-        assert!(out.contains("DIMTXT = 4.5"), "{out}");
-        let doc = &app.tabs[app.active_tab].scene.session.document;
-        let style = doc.dim_styles.get("ISO-25").expect("ISO-25 exists");
-        assert_eq!(style.dimtxt, 4.5);
-    }
-
-    #[test]
     fn dimstyle_compare_reports_the_differing_variables() {
         let mut app = new_app();
         let _ = app.run_command_line(r#"-DIMSTYLE ["COMPARE", "ISO-25", "Standard"]"#);

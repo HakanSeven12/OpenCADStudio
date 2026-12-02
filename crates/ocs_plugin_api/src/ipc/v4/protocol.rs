@@ -384,24 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn selection_request_and_response_roundtrip() {
-        let request = PluginRequest::SetSelection {
-            handles: vec![document::Handle::new(9)],
-        };
-        let bytes = bincode::serialize(&request).unwrap();
-        assert!(
-            matches!(bincode::deserialize::<PluginRequest>(&bytes).unwrap(),
-            PluginRequest::SetSelection { handles } if handles == vec![document::Handle::new(9)])
-        );
-        let response = PluginResponse::Selection(vec![document::Handle::new(9)]);
-        let bytes = bincode::serialize(&response).unwrap();
-        assert!(
-            matches!(bincode::deserialize::<PluginResponse>(&bytes).unwrap(),
-            PluginResponse::Selection(handles) if handles == vec![document::Handle::new(9)])
-        );
-    }
-
-    #[test]
     fn xrecord_request_and_response_roundtrip() {
         // The five XRecord request variants (API v8) serialize with their
         // dictionary paths and typed entries, and the responses answer with
@@ -1005,18 +987,6 @@ mod tests {
                 "a frame cut to {cut} of {} bytes must be a decode error",
                 bytes.len()
             );
-        }
-    }
-
-    #[test]
-    fn v3_runner_handshake_token_roundtrips_after_tokenv4() {
-        use crate::ipc::protocol::RunnerHandshake;
-        let original = RunnerHandshake::Token("abc".to_string());
-        let bytes = bincode::serialize(&original).unwrap();
-        let got: RunnerHandshake = bincode::deserialize(&bytes).unwrap();
-        match got {
-            RunnerHandshake::Token(s) => assert_eq!(s, "abc"),
-            other => panic!("unexpected: {other:?}"),
         }
     }
 

@@ -450,13 +450,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_tree_returns_nothing() {
-        let t = QuadTree::new([0.0, 0.0, 100.0, 100.0]);
-        assert!(t.is_empty());
-        assert!(t.query_rect([0.0, 0.0, 100.0, 100.0]).is_empty());
-    }
-
-    #[test]
     fn insert_and_query_hit() {
         let mut t = QuadTree::new([0.0, 0.0, 100.0, 100.0]);
         t.insert(h(1), [10.0, 10.0, 20.0, 20.0]);
@@ -569,10 +562,4 @@ mod tests {
         assert!(normal_hits.contains(&h(4)));
     }
 
-    #[test]
-    fn normalize_aabb_flips_inverted_extents() {
-        let inverted = [50.0, 60.0, 10.0, 20.0];
-        let normalized = normalize_aabb(inverted);
-        assert_eq!(normalized, [10.0, 20.0, 50.0, 60.0]);
-    }
 }

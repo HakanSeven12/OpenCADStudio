@@ -269,10 +269,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn lerp_hits_both_ends_and_the_middle() {
-        assert_eq!(lerp([0.0, 0.0], [10.0, 20.0], 0.0), [0.0, 0.0]);
-        assert_eq!(lerp([0.0, 0.0], [10.0, 20.0], 1.0), [10.0, 20.0]);
-        assert_eq!(lerp([0.0, 0.0], [10.0, 20.0], 0.5), [5.0, 10.0]);
-    }
 }

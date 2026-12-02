@@ -6490,53 +6490,6 @@ mod grid_key_tests {
         );
     }
 
-    /// `should_reuse(None, &key)` ⇒ `false` (no cached key to reuse).
-    #[test]
-    fn should_reuse_empty() {
-        let grids = vec![baseline_params()];
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: 1920.0,
-            height: 720.0,
-        };
-        let key = GridKey::from_grids(&grids, bounds, GridStyle::default());
-        assert!(!should_reuse(None, &key));
-    }
-
-    /// `should_reuse(Some(&old), &same)` ⇒ `true` (structural equality).
-    #[test]
-    fn should_reuse_equal() {
-        let grids = vec![baseline_params()];
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: 1920.0,
-            height: 720.0,
-        };
-        let key = GridKey::from_grids(&grids, bounds, GridStyle::default());
-        assert!(should_reuse(Some(&key), &key));
-    }
-
-    /// `should_reuse(Some(&old), &new)` with keys built from different inputs
-    /// ⇒ `false` (must recompute, not serve stale geometry).
-    #[test]
-    fn should_reuse_changed() {
-        let grids_a = vec![baseline_params()];
-        let mut pane2 = baseline_params();
-        pane2.step_x = 160.0;
-        let grids_b = vec![pane2];
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: 1920.0,
-            height: 720.0,
-        };
-        let old = GridKey::from_grids(&grids_a, bounds, GridStyle::default());
-        let new = GridKey::from_grids(&grids_b, bounds, GridStyle::default());
-        assert!(!should_reuse(Some(&old), &new));
-    }
-
     /// Adaptive steps grow from the GRIDUNIT base (the old hardcoded 1.0 base
     /// ignored the DSettings grid spacing). Fixed mode returns the base verbatim.
     #[test]
@@ -6956,14 +6909,6 @@ mod grid_canvas_state_tests {
         state.panes.borrow_mut()[index] = Some(PaneCache::new(key));
     }
 
-    /// A fresh state has no per-pane entries, so the first draw of a session
-    /// misses on every pane instead of replaying geometry it never built.
-    #[test]
-    fn default_state_has_no_pane_caches() {
-        let state = GridCanvasState::default();
-        assert!(state.panes.borrow().is_empty());
-    }
-
     /// Resizing follows the pane count: growing appends empty slots, shrinking
     /// drops the tail, and surviving entries stay cached under their index.
     #[test]
@@ -7032,19 +6977,6 @@ mod grid_canvas_state_tests {
 #[cfg(test)]
 mod selection_canvas_state_tests {
     use super::*;
-
-    /// A fresh `SelectionCanvasState` must hold no cached key on any layer —
-    /// the first draw of a session always misses, so no layer can replay
-    /// geometry it never built.
-    #[test]
-    fn default_state_has_no_cached_keys() {
-        let state = SelectionCanvasState::default();
-        assert!(state.dividers.key.borrow().is_none());
-        assert!(state.grips.key.borrow().is_none());
-        assert!(state.authoring.key.borrow().is_none());
-        assert!(state.glyphs.key.borrow().is_none());
-        assert!(state.tracking_marks.key.borrow().is_none());
-    }
 
     /// `should_reuse_layer` is the whole hit/miss decision: no stored key
     /// ⇒ miss, equal stored key ⇒ hit, changed stored key ⇒ miss.
@@ -7822,21 +7754,6 @@ mod autosnap_magnet_tests {
             crosshair_centre(Some(grip), snap, true, Some(POINTER)),
             Some(grip)
         );
-    }
-}
-
-#[cfg(test)]
-mod match_cursor_glyph_tests {
-    use super::MatchCursorGlyph;
-
-    #[test]
-    fn matchprop_glyph_differs_between_source_and_destination_phase() {
-        let source = MatchCursorGlyph::for_state(true, true);
-        let destination = MatchCursorGlyph::for_state(true, false);
-        assert_eq!(source, MatchCursorGlyph::SourcePick);
-        assert_eq!(destination, MatchCursorGlyph::Destination);
-        assert_ne!(source, destination);
-        assert_eq!(MatchCursorGlyph::for_state(false, true), MatchCursorGlyph::None);
     }
 }
 

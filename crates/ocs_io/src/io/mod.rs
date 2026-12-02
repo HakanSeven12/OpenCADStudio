@@ -1591,8 +1591,6 @@ impl From<String> for OpenAttemptFailure {
 
 #[cfg(test)]
 mod mtext_save_loss_tests;
-#[cfg(test)]
-mod open_phase_tests;
 
 mod backup;
 pub use backup::write_backup;

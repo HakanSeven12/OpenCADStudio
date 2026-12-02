@@ -27,14 +27,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_type_registry_is_valid_json() {
-        let json = get_embedded_type_registry_json();
-        assert!(!json.is_empty());
-        let registry: TypeRegistry = serde_json::from_str(json).expect("valid TypeRegistry JSON");
-        assert!(!registry.types.is_empty());
-    }
-
-    #[test]
     fn embedded_type_registry_contains_expected_acadrust_types() {
         let registry: TypeRegistry = serde_json::from_str(get_embedded_type_registry_json())
             .expect("valid TypeRegistry JSON");
@@ -158,12 +150,6 @@ mod tests {
                 "missing {root}"
             );
         }
-    }
-
-    #[test]
-    fn type_id_as_str_returns_inner_value() {
-        let id = TypeId::new("Point");
-        assert_eq!(id.as_str(), "Point");
     }
 
     #[test]

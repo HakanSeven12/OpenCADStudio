@@ -376,6 +376,7 @@ start =
     .view-preview = Grote voorbeelden
     .pin = Bovenaan vastmaken
     .unpin = Losmaken
+    .clear-unpinned = Niet-vastgezette documenten wissen
 
 donation =
     .title = Verzoek om een donatie

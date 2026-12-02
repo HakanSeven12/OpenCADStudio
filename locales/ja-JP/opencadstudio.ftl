@@ -376,6 +376,7 @@ start =
     .view-preview = 大きいプレビュー
     .pin = 先頭に固定
     .unpin = 固定を解除
+    .clear-unpinned = 固定されていない文書をクリア
 
 donation =
     .title = 寄付のお願い

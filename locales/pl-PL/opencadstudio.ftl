@@ -376,6 +376,7 @@ start =
     .view-preview = Duże podglądy
     .pin = Przypnij na górze
     .unpin = Odepnij
+    .clear-unpinned = Wyczyść nieprzypięte dokumenty
 
 donation =
     .title = Prośba o darowiznę

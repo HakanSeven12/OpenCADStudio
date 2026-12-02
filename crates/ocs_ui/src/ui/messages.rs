@@ -1733,6 +1733,8 @@ pub enum UpdateMsg {
 pub enum RecentMsg {
     /// Drop a path from the recent-documents list.
     Remove(std::path::PathBuf),
+    /// Drop every unpinned document from the recent list.
+    ClearUnpinned,
     /// Pin a recent document to the top of the list, or unpin it.
     TogglePin(std::path::PathBuf),
     /// Live edit of the recent-limit input box (not applied until Enter).

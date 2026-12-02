@@ -376,6 +376,7 @@ start =
     .view-preview = Големи прегледи
     .pin = Закачи най-горе
     .unpin = Откачи
+    .clear-unpinned = Изчистване на незакачените документи
 
 donation =
     .title = Призив за дарение

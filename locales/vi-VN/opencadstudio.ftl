@@ -376,6 +376,7 @@ start =
     .view-preview = Xem trước lớn
     .pin = Ghim lên đầu
     .unpin = Bỏ ghim
+    .clear-unpinned = Xóa các tài liệu chưa ghim
 
 donation =
     .title = Yêu cầu Ủng hộ

@@ -376,6 +376,7 @@ start =
     .view-preview = ຕົວຢ່າງຂະໜາດໃຫຍ່
     .pin = Pin to top
     .unpin = Unpin
+    .clear-unpinned = ລຶບເອກະສານທີ່ບໍ່ໄດ້ປັກໝຸດ
 
 donation =
     .title = ຄຳຮ້ອງຂໍການບໍລິຈາກ

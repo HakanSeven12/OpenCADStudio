@@ -376,6 +376,7 @@ start =
     .view-preview = Anteprime grandi
     .pin = Fissa in alto
     .unpin = Sblocca
+    .clear-unpinned = Cancella i documenti non fissati
 
 donation =
     .title = Richiesta di donazione

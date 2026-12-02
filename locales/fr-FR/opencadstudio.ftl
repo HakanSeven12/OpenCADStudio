@@ -376,6 +376,7 @@ start =
     .view-preview = Grands aperçus
     .pin = Épingler en haut
     .unpin = Désépingler
+    .clear-unpinned = Effacer les documents non épinglés
 
 donation =
     .title = Appel aux dons

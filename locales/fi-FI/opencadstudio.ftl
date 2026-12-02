@@ -376,6 +376,7 @@ start =
     .view-preview = Suuret esikatselut
     .pin = Kiinnitä ylös
     .unpin = Irrota
+    .clear-unpinned = Tyhjennä kiinnittämättömät asiakirjat
 
 donation =
     .title = Lahjoituspyyntö

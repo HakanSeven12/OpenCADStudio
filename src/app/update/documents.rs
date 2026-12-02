@@ -883,6 +883,10 @@ impl OpenCADStudio {
                 self.remove_recent(&path);
                 Task::none()
             }
+            RecentMsg::ClearUnpinned => {
+                self.clear_unpinned_recent();
+                Task::none()
+            }
             RecentMsg::TogglePin(path) => {
                 self.toggle_recent_pin(&path);
                 Task::none()

@@ -376,6 +376,7 @@ start =
     .view-preview = 大型預覽
     .pin = 置頂
     .unpin = 取消置頂
+    .clear-unpinned = 清除未釘選的文件
 
 donation =
     .title = 捐款請求

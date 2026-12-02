@@ -376,6 +376,7 @@ start =
     .view-preview = Große Vorschau
     .pin = Oben anheften
     .unpin = Lösen
+    .clear-unpinned = Nicht angeheftete Dokumente entfernen
 
 donation =
     .title = Spendenaufruf

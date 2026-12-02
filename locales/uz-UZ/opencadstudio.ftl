@@ -376,6 +376,7 @@ start =
     .view-preview = Katta oldindan köriş
     .pin = Pin to top
     .unpin = Unpin
+    .clear-unpinned = Qadalmagan hujjatlarni tozalash
 
 donation =
     .title = Xayriya sörovi

@@ -376,6 +376,7 @@ start =
     .view-preview = Visualizações grandes
     .pin = Fixar no topo
     .unpin = Desafixar
+    .clear-unpinned = Limpar documentos não fixados
 
 donation =
     .title = Pedido de doação

@@ -370,6 +370,7 @@ start =
     .view-preview = 大预览
     .pin = 置顶
     .unpin = 取消置顶
+    .clear-unpinned = 清除未固定的文档
 
 donation =
     .title = 捐款请求

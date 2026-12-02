@@ -370,6 +370,7 @@ start =
     .view-preview = Nagy előnézetek
     .pin = Rögzítés felülre
     .unpin = Rögzítés feloldása
+    .clear-unpinned = Nem rögzített dokumentumok törlése
 
 donation =
     .title = Adománykérés

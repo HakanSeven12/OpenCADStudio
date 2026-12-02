@@ -376,6 +376,7 @@ start =
     .view-preview = Vistas previas grandes
     .pin = Anclar arriba
     .unpin = Desanclar
+    .clear-unpinned = Borrar documentos no anclados
 
 donation =
     .title = Solicitud de donación

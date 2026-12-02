@@ -378,6 +378,7 @@ start =
     .view-preview = Velké náhledy
     .pin = Připnout nahoru
     .unpin = Odepnout
+    .clear-unpinned = Vymazat nepřipnuté dokumenty
 
 donation =
     .title = Žádost o dar

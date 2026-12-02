@@ -6343,6 +6343,27 @@ pub(super) fn recent_files_panel<'a>(
             RecentView::Preview,
             crate::tr!("start", "view-preview"),
         ),
+        iced::widget::tooltip(
+            button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 13.0))
+                .on_press_maybe(
+                    (recents.len() > pinned).then_some(Message::Recent(RecentMsg::ClearUnpinned)),
+                )
+                .padding([3, 5])
+                .style(|theme: &Theme, status| button::Style {
+                    background: matches!(status, button::Status::Hovered)
+                        .then_some(Background::Color(crate::ui::style::chrome::hover(theme))),
+                    text_color: crate::ui::style::chrome::text(theme),
+                    border: Border {
+                        radius: 3.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            container(text(crate::tr!("start", "clear-unpinned")).size(crate::ui::style::text::UI))
+                .padding(crate::ui::style::start_metrics::CHIP_PAD)
+                .style(container::rounded_box),
+            iced::widget::tooltip::Position::Bottom,
+        ),
     ]
     .spacing(crate::ui::style::start_metrics::GAP_XS)
     .align_y(iced::Center);

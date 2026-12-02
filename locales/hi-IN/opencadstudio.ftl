@@ -376,6 +376,7 @@ start =
     .view-preview = बड़े पूर्वावलोकन
     .pin = ऊपर पिन करें
     .unpin = अनपिन करें
+    .clear-unpinned = अनपिन किए गए दस्तावेज़ साफ़ करें
 
 donation =
     .title = दान का अनुरोध

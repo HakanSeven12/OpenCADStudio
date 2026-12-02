@@ -376,6 +376,7 @@ start =
     .view-preview = Large previews
     .pin = Pin to top
     .unpin = Unpin
+    .clear-unpinned = Clear unpinned documents
 
 donation =
     .title = Request for Donation

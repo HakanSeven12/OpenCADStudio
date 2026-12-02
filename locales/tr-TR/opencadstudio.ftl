@@ -376,6 +376,7 @@ start =
     .view-preview = Büyük önizlemeler
     .pin = Üste sabitle
     .unpin = Sabitlemeyi kaldır
+    .clear-unpinned = Sabitlenmemiş belgeleri temizle
 
 donation =
     .title = Bağış Talebi

@@ -113,6 +113,16 @@ impl OpenCADStudio {
         self.save_config();
     }
 
+    /// Drop every unpinned file from the recents list; pinned ones stay.
+    pub(super) fn clear_unpinned_recent(&mut self) {
+        let cleared = self.recent.recent_files.split_off(self.recent.recent_pinned.min(self.recent.recent_files.len()));
+        for path in &cleared {
+            self.recent_thumbs.remove(path);
+        }
+        remove_cached_copies(cleared);
+        self.save_config();
+    }
+
     /// Set how many recent files are kept, trim the current list to fit, and
     /// persist both.
     pub(super) fn set_recent_limit(&mut self, limit: usize) {

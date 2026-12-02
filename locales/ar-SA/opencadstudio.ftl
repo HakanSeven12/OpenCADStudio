@@ -376,6 +376,7 @@ start =
     .view-preview = معاينات كبيرة
     .pin = تثبيت في الأعلى
     .unpin = إلغاء التثبيت
+    .clear-unpinned = مسح المستندات غير المثبتة
 
 donation =
     .title = طلب تبرع

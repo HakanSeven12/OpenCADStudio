@@ -376,6 +376,7 @@ start =
     .view-preview = 큰 미리 보기
     .pin = 맨 위에 고정
     .unpin = 고정 해제
+    .clear-unpinned = 고정되지 않은 문서 지우기
 
 donation =
     .title = 기부 요청

@@ -2325,6 +2325,8 @@ pub enum BackgroundMsg {
     },
     /// Look for embedded documents saved in their own program.
     OleEditPoll,
+    /// Look for attached references changed on disk (XREFNOTIFY).
+    XrefNotifyPoll,
     /// An embedded document drawn again after a save: tab id, object.
     OleEditRendered(
         u64,

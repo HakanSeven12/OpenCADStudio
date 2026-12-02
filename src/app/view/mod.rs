@@ -4628,6 +4628,17 @@ impl OpenCADStudio {
         } else {
             every(std::time::Duration::from_millis(50)).map(|_| Message::Noop)
         };
+        // Attached references changed on disk are reported (XREFNOTIFY).
+        let xref_notify = if self.prefs.xref_notify > 0
+            && self.tabs.iter().any(|tab| !tab.xref_stat_cache.0.is_empty())
+        {
+            every(std::time::Duration::from_secs(
+                u64::from(self.prefs.xref_notify_minutes.max(1)) * 60,
+            ))
+            .map(|_| Message::Background(BackgroundMsg::XrefNotifyPoll))
+        } else {
+            Subscription::none()
+        };
         // Embedded documents open in their own program are looked at for a save.
         let ole_edits = if self.ole_edits.is_empty() {
             Subscription::none()
@@ -4811,6 +4822,7 @@ impl OpenCADStudio {
             ribbon_minimize,
             plugin_spinner,
             ole_edits,
+            xref_notify,
             web_fonts,
             autosave,
             plugin_drain,

@@ -347,11 +347,7 @@ fn properties(line: &Line) -> Vec<PropSection> {
             ro(t!("Delta X").as_ref(), "delta_x", format_length(dx)),
             ro(t!("Delta Y").as_ref(), "delta_y", format_length(dy)),
             ro(t!("Delta Z").as_ref(), "delta_z", format_length(dz)),
-            ro(
-                t!("Length").as_ref(),
-                "length",
-                format_length(line.length()),
-            ),
+            edit(t!("Length").as_ref(), "length", line.length()),
             ro(t!("Angle").as_ref(), "angle", format_direction(angle)),
         ],
     }]
@@ -461,6 +457,14 @@ fn apply_geom_prop(line: &mut Line, field: &str, value: &str) {
         "end_x" => line.end.x = v,
         "end_y" => line.end.y = v,
         "end_z" => line.end.z = v,
+        // The start stays; the end moves along the line (a zero-length
+        // line grows along X).
+        "length" if v.is_finite() && v > 0.0 => {
+            let start = glam::DVec3::new(line.start.x, line.start.y, line.start.z);
+            let end = glam::DVec3::new(line.end.x, line.end.y, line.end.z);
+            let moved = start + (end - start).normalize_or(glam::DVec3::X) * v;
+            line.end = document::types::Vector3::new(moved.x, moved.y, moved.z);
+        }
         _ => {}
     }
 }

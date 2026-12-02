@@ -92,6 +92,14 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_hpassoc,
     },
     AppVar {
+        names: &["XREFNOTIFY"],
+        run: setvar_xrefnotify,
+    },
+    AppVar {
+        names: &["XNOTIFYTIME"],
+        run: setvar_xnotifytime,
+    },
+    AppVar {
         names: &["HPGAPTOL"],
         run: setvar_hpgaptol,
     },
@@ -761,6 +769,40 @@ fn setvar_hpassoc(
             format!("HPASSOC = {}", u8::from(app.prefs.hatch_associative)),
             false,
         )),
+    }
+}
+
+/// XREFNOTIFY: 0 off, 1 and 2 report changed references.
+fn setvar_xrefnotify(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref().map(|v| v.trim().parse::<u8>()) {
+        Some(Ok(v @ 0..=2)) => {
+            app.prefs.xref_notify = v;
+            Ok((format!("XREFNOTIFY = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0, 1 or 2 required.".into()),
+        None => Ok((format!("XREFNOTIFY = {}", app.prefs.xref_notify), false)),
+    }
+}
+
+/// XNOTIFYTIME: minutes between the checks for changed references.
+fn setvar_xnotifytime(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref().map(|v| v.trim().parse::<u32>()) {
+        Some(Ok(v @ 1..=10080)) => {
+            app.prefs.xref_notify_minutes = v;
+            Ok((format!("XNOTIFYTIME = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 1 to 10080 required.".into()),
+        None => Ok((format!("XNOTIFYTIME = {}", app.prefs.xref_notify_minutes), false)),
     }
 }
 

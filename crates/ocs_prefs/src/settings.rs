@@ -295,6 +295,11 @@ pub struct UserSettings {
     pub autosnap_magnet: bool,
     /// HPASSOC: new hatches follow their boundary objects.
     pub hatch_associative: bool,
+    /// XREFNOTIFY: 0 never says an attached reference changed on disk; 1
+    /// and 2 say it on the command line once per change.
+    pub xref_notify: u8,
+    /// XNOTIFYTIME: minutes between the checks for changed references.
+    pub xref_notify_minutes: u32,
     /// HPGAPTOL: largest boundary gap HATCH/BOUNDARY picks treat as closed.
     pub hatch_gap_tolerance: f64,
     /// HATCH starts with the boundary method used last (0 pick internal
@@ -943,6 +948,8 @@ impl Default for UserSettings {
             // On, as in the initial AUTOSNAP value 63.
             autosnap_magnet: true,
             hatch_associative: true,
+            xref_notify: 2,
+            xref_notify_minutes: 5,
             hatch_gap_tolerance: 0.0,
             hatch_start_method: 0,
             hatch_draw_path: false,

@@ -82,6 +82,43 @@ impl OpenCADStudio {
         Some(crate::sys::open_local_path(&path, self.windows.main_window))
     }
 
+    /// Every XNOTIFYTIME minutes: an attached drawing reference whose file
+    /// changed since it was loaded is reported once, with how to reload it.
+    pub(in crate::app) fn poll_xref_changes(&mut self) {
+        let mut changed = Vec::new();
+        for tab in &mut self.tabs {
+            let Some(base_dir) = tab.current_path.as_ref().and_then(|p| p.parent()) else {
+                continue;
+            };
+            let entries = crate::io::xref::collect_entries_with_prev(
+                &tab.scene.session.document,
+                base_dir,
+                tab.xref_unloaded.as_set(),
+                &tab.xref_stat_cache.0,
+            );
+            for e in &entries {
+                if e.parent_key.is_some() || e.kind != crate::io::xref_model::RefKind::DwgXref {
+                    continue;
+                }
+                if e.status != crate::io::xref_model::RefStatus::Stale {
+                    tab.xref_notified.remove(&e.key);
+                } else if tab.xref_notified.insert(e.key) {
+                    changed.push(e.name.clone());
+                }
+            }
+        }
+        for name in changed {
+            self.command_line.push_info(
+                crate::tf!(
+                    "XREF: '{}' changed on disk and needs reloading (XREF Reload {}, or Reload in External References).",
+                    name,
+                    name.replace(' ', "?")
+                )
+                .as_ref(),
+            );
+        }
+    }
+
     /// Every second while documents are open for editing: a file saved since
     /// is drawn again off the executor and embedded in its object.
     pub(in crate::app) fn poll_ole_edits(&mut self) -> Task<Message> {

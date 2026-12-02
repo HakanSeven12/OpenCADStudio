@@ -375,6 +375,9 @@ pub(super) struct DocumentTab {
     /// Load-time mtimes per reference key (Task 8b). Written on every
     /// palette refresh; `Stale` is detectable from the second refresh on.
     pub(super) xref_stat_cache: crate::io::xref_model::RefStatCache,
+    /// References already reported as changed on disk (XREFNOTIFY), until
+    /// they are current again.
+    pub(super) xref_notified: rustc_hash::FxHashSet<u64>,
     /// NotFound count from the last file-open xref resolution (Task 8b).
     /// The palette renders a neutral "open EXTERNALREFERENCES" notice while non-zero;
     /// never auto-opens a modal. Cleared by a clean palette refresh.
@@ -995,6 +998,7 @@ impl DocumentTab {
             xref_unloaded: crate::io::xref_model::UnloadSet::default(),
             xref_relative_on_save: rustc_hash::FxHashSet::default(),
             xref_stat_cache: crate::io::xref_model::RefStatCache::default(),
+            xref_notified: rustc_hash::FxHashSet::default(),
             xref_missing: 0,
             xref_report: Vec::new(),
             is_start: false,

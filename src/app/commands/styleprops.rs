@@ -166,6 +166,8 @@ impl OpenCADStudio {
                                         | "APERTURE"
                                         | "HPASSOC"
                                         | "HPGAPTOL"
+                                        | "XREFNOTIFY"
+                                        | "XNOTIFYTIME"
                                         | "COMMANDLINEOPACITY"
                                         | "NAVVCUBEOPACITY"
                                         | "MENUBAR"

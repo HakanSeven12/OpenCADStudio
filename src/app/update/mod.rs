@@ -291,6 +291,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn close_active_modal(&mut self) {
         self.mark_startup_modal_shown();
         use super::ModalKind::*;
+        let mut back_to_surface = false;
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(DocxDrop) {
             self.dialogs.import_dialogs.docx_drop = None;
@@ -532,8 +533,13 @@ impl OpenCADStudio {
                 self.point_ui.point_tools.legacy_job = None;
             }
             Some(SurfaceList) => {
-                if self.surface_list.take().is_some() {
-                    let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);
+                match self.surface_list.take() {
+                    // The point cloud list goes back to its window.
+                    Some(s) if s.clouds.is_some() => back_to_surface = true,
+                    Some(_) => {
+                        let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);
+                    }
+                    None => {}
                 }
             }
             // Esc or ✕ on the text style question changes the style, as Yes.
@@ -597,6 +603,9 @@ impl OpenCADStudio {
         };
         // Recentre / reset the size of the next dialog and drop any drag.
         self.reset_modal_geometry();
+        if back_to_surface {
+            self.active_modal = Some(CreateSurface);
+        }
         // A 3D Studio import that just ran (or is stopped from its
         // material window) reports each texture map it did not find.
         if !self.dialogs.import_dialogs.tds_maps.is_empty() {

@@ -35,9 +35,18 @@ pub struct Scan {
     /// The scan's identifier ("{…}"), as its project and a cloud's hidden
     /// scans name it.
     pub id: String,
-    /// The finest spacing of its octree: the smallest node cube's edge
-    /// over its level count (local frame).
-    pub spacing: f64,
+    /// Its octree's nodes, in the order their points are read.
+    pub nodes: Vec<Node>,
+}
+
+/// An octree node: its points (stored coarse level first), its cube's edge
+/// (local frame), its level count and each level's occupied cell count.
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub points: usize,
+    pub edge: f64,
+    pub levels: u32,
+    pub cells: [u32; 32],
 }
 
 const NODE_RECORD: usize = 368;
@@ -140,17 +149,19 @@ pub fn decode(b: &[u8]) -> Option<Scan> {
         scale,
         bounds,
         id: header_id(b),
-        spacing: f64::MAX,
+        nodes: Vec::new(),
     };
     for node in 0..nodes {
         let record = directory + 8 + node * NODE_RECORD;
         let cube_min = vec3_at(b, record)?;
         let levels = u32_at(b, record + 96)?;
         let edge = f64_at(b, record + 24)? - cube_min[0];
-        if levels > 0 && edge > 0.0 {
-            scan.spacing = scan.spacing.min(edge / f64::from(1u32 << (levels - 1).min(31)));
-        }
         let points = u32_at(b, record + 100)? as usize;
+        let mut cells = [0u32; 32];
+        for (level, c) in cells.iter_mut().enumerate() {
+            *c = u32_at(b, record + 108 + level * 4)?;
+        }
+        scan.nodes.push(Node { points, edge, levels, cells });
         let size = u32_at(b, record + 104)? as usize;
         let mut entries = points;
         for level in 0..32 {

@@ -162,31 +162,47 @@ impl CloudArea {
 }
 
 /// One selection of Create Surface from Point Cloud: a cloud (with its
-/// name) or an area over every cloud, its points (placed), the distance
-/// between points it is thinned to and the points that leaves.
+/// name) or an area over every cloud, its points (placed), each point's
+/// octree node and place in it, the distance between points it is thinned
+/// to and the points that leaves.
 #[derive(Debug, Clone)]
 pub struct CloudRow {
     pub area: CloudArea,
     pub cloud: String,
     pub points: std::sync::Arc<Vec<[f64; 3]>>,
-    /// The clouds' finest spacing: a distance this small keeps every point.
-    pub spacing: f64,
+    /// Per point: its node (in `nodes`) and its rank among the node's
+    /// points (coarse level first).
+    pub ranks: std::sync::Arc<Vec<(u32, u32)>>,
+    pub nodes: std::sync::Arc<Vec<crate::scene::model::point_cloud::OctreeNode>>,
     pub distance: String,
     pub kept: std::sync::Arc<Vec<[f64; 3]>>,
 }
 
 impl CloudRow {
-    /// Measured: a selection starts at the cloud's finest spacing, with
-    /// every point it holds.
-    pub fn new(area: CloudArea, cloud: String, points: Vec<[f64; 3]>, spacing: f64) -> Self {
+    /// Measured: a selection starts at the finest spacing of its clouds,
+    /// with every point it holds.
+    pub fn new(area: CloudArea, cloud: String, points: Vec<[f64; 3]>, ranks: Vec<(u32, u32)>, nodes: std::sync::Arc<Vec<crate::scene::model::point_cloud::OctreeNode>>) -> Self {
+        let spacing = nodes.iter().filter(|n| !n.range.is_empty()).map(|n| n.spacing()).fold(f64::MAX, f64::min);
         let points = std::sync::Arc::new(points);
-        CloudRow { area, cloud, kept: points.clone(), points, spacing, distance: spacing.to_string() }
+        CloudRow {
+            area,
+            cloud,
+            kept: points.clone(),
+            points,
+            ranks: std::sync::Arc::new(ranks),
+            nodes,
+            distance: if spacing < f64::MAX { spacing.to_string() } else { String::new() },
+        }
     }
 
-    /// The distance typed: a positive number thins the points again.
+    /// The distance typed: a positive number thins the points again, each
+    /// octree node keeping its coarsest points.
     pub fn set_distance(&mut self, text: String) {
         if let Some(d) = text.trim().parse::<f64>().ok().filter(|d| *d > 0.0) {
-            self.kept = std::sync::Arc::new(thin(&self.points, d, self.spacing));
+            let keep: Vec<usize> = self.nodes.iter().map(|n| n.kept(d)).collect();
+            self.kept = std::sync::Arc::new(
+                self.points.iter().zip(self.ranks.iter()).filter(|(_, (node, rank))| keep.get(*node as usize).is_some_and(|k| (*rank as usize) < *k)).map(|(p, _)| *p).collect(),
+            );
         }
         self.distance = text;
     }
@@ -198,28 +214,6 @@ impl CloudRow {
         let s = format!("{p:.12}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     }
-}
-
-/// The points left `d` apart: one per occupied cube of edge `d` (from the
-/// points' lowest corner); at the finest spacing or below, all of them.
-// ponytail: the reference keeps 0–15 % more points than these cubes at the
-// same distance (its own rule is not worked out); swap the rule in here.
-pub fn thin(points: &[[f64; 3]], d: f64, spacing: f64) -> Vec<[f64; 3]> {
-    if d <= spacing * (1.0 + 1e-9) || points.is_empty() {
-        return points.to_vec();
-    }
-    let mut lo = points[0];
-    for p in points {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-        }
-    }
-    let mut seen = std::collections::HashSet::with_capacity(points.len() / 4);
-    points
-        .iter()
-        .filter(|p| seen.insert([0, 1, 2].map(|k| ((p[k] - lo[k]) / d).floor() as i64)))
-        .copied()
-        .collect()
 }
 
 /// The selections Create Surface from Point Cloud makes the surface of,
@@ -607,7 +601,7 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
         // A long name is cut, as the reference's column cuts it.
         let name = match r.cloud.chars().count() {
             0 => String::new(),
-            n if n > 14 => format!("<{}…", r.cloud.chars().take(14).collect::<String>()),
+            n if n > 11 => format!("<{}…", r.cloud.chars().take(11).collect::<String>()),
             _ => format!("<{}>", r.cloud),
         };
         let line = row![

@@ -260,19 +260,29 @@ impl OpenCADStudio {
     /// The cloud or area pick: the command's own (`None`), or one adding to
     /// the open window's selections (`Some(true)` a cloud, `Some(false)` an
     /// area).
+    /// The point cloud list's pick in the drawing.
+    pub(in crate::app) fn start_cloud_list_pick(&mut self) {
+        self.start_cloud_pick_with(None, true);
+    }
+
     fn start_cloud_pick(&mut self, adding: Option<bool>) {
+        self.start_cloud_pick_with(adding, false);
+    }
+
+    fn start_cloud_pick_with(&mut self, adding: Option<bool>, for_list: bool) {
         let i = self.active_tab;
-        // A pick within the pick box of a cloud's extents takes it (as a
-        // pick on its outline would).
-        let (_, pixels) = self.tabs[i].scene.selection.borrow().view.vp_size;
-        let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels.max(1.0));
-        let m = f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px;
+        // A pick near a cloud's point extents takes it. Measured: the
+        // reach is a share of the view's height (0.0108 at a height of 1.1,
+        // 0.0216 at 2.2), whatever the window's pixels.
+        let height = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
+        let m = height * 0.0108 / 1.1;
         let clouds: Vec<(Handle, [f64; 4])> = cloud_points(&self.tabs[i].scene.session.document)
             .into_iter()
             .filter(|c| !c.2.is_empty())
             .map(|(h, _, p, _)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
             .collect();
         let c = match adding {
+            _ if for_list => crate::modules::civil::cloud_pick::PointCloudAreaCommand::for_list(clouds),
             None => crate::modules::civil::cloud_pick::PointCloudAreaCommand::new(clouds),
             Some(cloud) => crate::modules::civil::cloud_pick::PointCloudAreaCommand::adding(clouds, cloud),
         };
@@ -293,6 +303,20 @@ impl OpenCADStudio {
             parts.next();
         }
         let Some(kind) = parts.next() else { return };
+        // The list of the drawing's clouds, the one given (or the first)
+        // picked.
+        if kind == "list" {
+            let picked = parts.next().and_then(|h| u64::from_str_radix(h, 16).ok());
+            let doc = &self.tabs[i].scene.session.document;
+            let clouds: Vec<(u64, String)> = cloud_points(doc).into_iter().map(|c| (c.0.value(), c.1)).collect();
+            self.surface_list = Some(crate::ui::window::surface_list::SurfaceList {
+                picked: picked.and_then(|h| clouds.iter().position(|c| c.0 == h)).unwrap_or(0),
+                names: clouds.iter().map(|c| c.1.clone()).collect(),
+                clouds: Some(clouds.iter().map(|c| c.0).collect()),
+            });
+            self.active_modal = Some(ModalKind::SurfaceList);
+            return;
+        }
         if kind == "back" {
             if parts.next() == Some("cancel") {
                 self.command_line.push_info("*Cancel*");
@@ -303,26 +327,42 @@ impl OpenCADStudio {
         let rest: Vec<&str> = parts.collect();
         let doc = &self.tabs[i].scene.session.document;
         let clouds = cloud_points(doc);
-        let spacing = clouds.iter().filter_map(|c| c.3).fold(f64::MAX, f64::min);
+        // Every point keeps its octree node (numbered across the clouds)
+        // and its rank in it.
+        let (mut nodes, mut ranked) = (Vec::new(), Vec::new());
+        for c in clouds {
+            let base = nodes.len() as u32;
+            let mut ranks = vec![(0u32, 0u32); c.2.len()];
+            for (k, n) in c.3.iter().enumerate() {
+                for (rank, i) in n.range.clone().enumerate() {
+                    if let Some(r) = ranks.get_mut(i) {
+                        *r = (base + k as u32, rank as u32);
+                    }
+                }
+            }
+            nodes.extend(c.3);
+            ranked.push((c.0, c.1, c.2, ranks));
+        }
+        let nodes = std::sync::Arc::new(nodes);
         let row = match kind {
             "cloud" => {
                 let h = rest.first().and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0);
-                clouds.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3.unwrap_or(0.0)))
+                ranked.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3, nodes.clone()))
             }
             _ => {
                 let v: Vec<f64> = rest.iter().filter_map(|v| v.parse().ok()).collect();
                 let area: Vec<[f64; 2]> = v.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
                 (area.len() >= 3).then(|| {
-                    let points = clouds
+                    let (points, ranks): (Vec<[f64; 3]>, Vec<(u32, u32)>) = ranked
                         .into_iter()
-                        .flat_map(|c| c.2.into_iter().filter(|p| crate::modules::civil::surface_pick::inside(&area, [p[0], p[1]])))
-                        .collect();
+                        .flat_map(|c| c.2.into_iter().zip(c.3).filter(|(p, _)| crate::modules::civil::surface_pick::inside(&area, [p[0], p[1]])))
+                        .unzip();
                     let kind = match kind {
                         "Window" => CloudArea::Window,
                         "Polygon" => CloudArea::Polygon,
                         _ => CloudArea::Polyline,
                     };
-                    CloudRow::new(kind, String::new(), points, if spacing < f64::MAX { spacing } else { 0.0 })
+                    CloudRow::new(kind, String::new(), points, ranks, nodes.clone())
                 })
             }
         };
@@ -1392,7 +1432,7 @@ mod tests {
 
 /// Every point cloud of the drawing: its handle, name and all the points
 /// its scan file holds, placed through the cloud's origin and axes.
-fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>, Option<f64>)> {
+fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>, Vec<crate::scene::model::point_cloud::OctreeNode>)> {
     use crate::scene::model::point_cloud;
     doc.entities()
         .filter_map(|e| match e {
@@ -1405,8 +1445,11 @@ fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>,
         .map(|(h, d)| {
             let cloud = point_cloud::resolve_source(doc, d).and_then(|path| point_cloud::cached(&path).or_else(|| point_cloud::load(&path)));
             let (o, a) = (d.ucs_origin, [d.ucs_x_direction, d.ucs_y_direction, d.ucs_z_direction]);
-            // The finest spacing, placed with the cloud's scale.
-            let spacing = cloud.as_ref().and_then(|c| c.spacing).map(|s| s * a[0].length());
+            // The octree nodes, their edges placed with the cloud's scale.
+            let nodes = cloud
+                .as_ref()
+                .map(|c| c.nodes.iter().map(|n| point_cloud::OctreeNode { edge: n.edge * a[0].length(), ..n.clone() }).collect())
+                .unwrap_or_default();
             let points = cloud
                 .map(|c| {
                     c.positions
@@ -1418,7 +1461,7 @@ fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>,
                         .collect()
                 })
                 .unwrap_or_default();
-            (h, d.name.clone(), points, spacing)
+            (h, d.name.clone(), points, nodes)
         })
         .collect()
 }

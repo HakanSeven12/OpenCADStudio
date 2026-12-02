@@ -1,5 +1,6 @@
 //! The surface list a Create Points > Surface command opens when Enter is
-//! pressed at its surface prompt: the drawing's surfaces, one picked.
+//! pressed at its surface prompt: the drawing's surfaces, one picked. Create
+//! Surface from Point Cloud lists the drawing's point clouds in it.
 
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Border, Element, Fill, Theme};
@@ -15,6 +16,8 @@ use crate::ui::window::pdf_dialogs::card;
 pub struct SurfaceList {
     pub names: Vec<String>,
     pub picked: usize,
+    /// Listing point clouds: their handles, by the names' order.
+    pub clouds: Option<Vec<u64>>,
 }
 
 #[derive(Debug, Clone)]
@@ -24,6 +27,7 @@ pub enum SurfaceListMsg {
     FromDrawing,
     Ok,
     Help,
+    Cancel,
 }
 
 fn msg(message: SurfaceListMsg) -> Message {
@@ -41,14 +45,19 @@ pub fn view<'a>(state: &'a SurfaceList, sizing: crate::ui::modal::ModalSizing) -
             border: Border { radius: 17.0.into(), ..Default::default() },
             ..Default::default()
         });
+    let clouds = state.clouds.is_some();
+    let (title, line, card_title) = match clouds {
+        true => (t!("Select Point Cloud"), t!("The surface takes the points of the cloud picked."), t!("Point clouds")),
+        false => (t!("Select a Surface"), t!("The points take their elevation from the surface picked."), t!("Surfaces")),
+    };
     let heading = row![
         badge,
         column![
-            text(t!("Select a Surface")).size(13).font(iced::Font {
+            text(title).size(13).font(iced::Font {
                 weight: iced::font::Weight::Bold,
                 ..iced::Font::DEFAULT
             }),
-            text(t!("The points take their elevation from the surface picked."))
+            text(line)
                 .size(11)
                 .style(muted_style),
         ]
@@ -68,7 +77,7 @@ pub fn view<'a>(state: &'a SurfaceList, sizing: crate::ui::modal::ModalSizing) -
     }
     column![
         heading,
-        card(t!("Surfaces").into_owned(), list),
+        card(card_title.into_owned(), list),
         row![
             Space::new().width(Fill),
             button(text(t!("Pick in drawing")).size(11))
@@ -82,7 +91,7 @@ pub fn view<'a>(state: &'a SurfaceList, sizing: crate::ui::modal::ModalSizing) -
                 .style(button_style(false))
                 .padding([5, 11]),
             Space::new().width(Fill),
-            dialog_button(t!("Cancel"), Message::CloseModal, false),
+            dialog_button(t!("Cancel"), if clouds { msg(SurfaceListMsg::Cancel) } else { Message::CloseModal }, false),
             dialog_button_styled_opt(t!("OK"), Some(msg(SurfaceListMsg::Ok)), button::primary),
         ]
         .spacing(6)

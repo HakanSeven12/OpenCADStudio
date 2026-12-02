@@ -2326,22 +2326,7 @@ pub(crate) struct AttributeEditor {
 }
 
 
-/// The Linetype Manager.
-pub(crate) struct LinetypeManager {
-    // ── MLineStyle Dialog ─────────────────────────────────────────────────
-    linetype_selected: String,
-    linetype_tab: u8,
-    linetype_in_use_only: bool,
-    /// Up and Down step the list. Off once a field is typed in, so an arrow
-    /// there does not change the linetype; a press on a row turns it back on.
-    linetype_keys_active: bool,
-    /// `None` until the list reports a scroll position; a list that fits
-    /// never does.
-    linetype_list_view: Option<crate::ui::style::linetype::ListView>,
-    linetype_counts: rustc_hash::FxHashMap<String, usize>,
-    linetype_draft: crate::ui::style::linetype::LinetypeDraft,
-    linetype_library_status: String,
-}
+pub(crate) use crate::ui::style::linetype::LinetypeManager;
 
 
 pub(crate) use crate::ui::window::shortcuts::ShortcutEditor;
@@ -3447,17 +3432,7 @@ impl OpenCADStudio {
                 attr_editor_asking: false,
                 attr_editor_editing: None,
             },
-            linetype_manager: LinetypeManager {
-                // MLineStyle dialog
-                linetype_selected: String::new(),
-                linetype_tab: 0,
-                linetype_in_use_only: false,
-                linetype_keys_active: true,
-                linetype_list_view: None,
-                linetype_counts: Default::default(),
-                linetype_draft: Default::default(),
-                linetype_library_status: String::new(),
-            },
+            linetype_manager: LinetypeManager::default(),
             shortcut_editor: ShortcutEditor::default(),
             text_style_manager: Box::new(TextStyleManager {
                 textstyle_selected: "Standard".to_string(),

@@ -631,3 +631,114 @@ mod tests {
         }
     }
 }
+
+/// The Linetype Manager's working state.
+#[derive(Debug)]
+pub struct LinetypeManager {
+    pub linetype_selected: String,
+    pub linetype_tab: u8,
+    pub linetype_in_use_only: bool,
+    /// Up and Down step the list. Off once a field is typed in, so an arrow
+    /// there does not change the linetype; a press on a row turns it back on.
+    pub linetype_keys_active: bool,
+    /// `None` until the list reports a scroll position; a list that fits
+    /// never does.
+    pub linetype_list_view: Option<ListView>,
+    pub linetype_counts: rustc_hash::FxHashMap<String, usize>,
+    pub linetype_draft: LinetypeDraft,
+    pub linetype_library_status: String,
+}
+
+impl Default for LinetypeManager {
+    fn default() -> Self {
+        Self {
+            linetype_selected: String::new(),
+            linetype_tab: 0,
+            linetype_in_use_only: false,
+            linetype_keys_active: true,
+            linetype_list_view: None,
+            linetype_counts: Default::default(),
+            linetype_draft: Default::default(),
+            linetype_library_status: String::new(),
+        }
+    }
+}
+
+impl LinetypeManager {
+    /// Applies a message that only edits this state; `editable` says the
+    /// selected linetype's pattern may change. Hands back the messages that
+    /// need the drawing, for the application to handle.
+    pub fn edit(&mut self, msg: LinetypeMsg, editable: bool) -> Option<LinetypeMsg> {
+        let rows = &mut self.linetype_draft.rows;
+        match msg {
+            LinetypeMsg::Tab(tab) => self.linetype_tab = tab,
+            LinetypeMsg::ListScrolled(view) => self.linetype_list_view = Some(view),
+            LinetypeMsg::InUseFilter(on) => self.linetype_in_use_only = on,
+            LinetypeMsg::Description(value) => {
+                self.linetype_keys_active = false;
+                if editable {
+                    self.linetype_draft.description = value;
+                }
+            }
+            LinetypeMsg::ElementKind(index, kind) => {
+                if let Some(row) = rows.get_mut(index).filter(|_| editable) {
+                    row.kind = kind;
+                    if kind == ElementKind::Dot {
+                        row.length.clear();
+                    } else if row.length.is_empty() {
+                        row.length = "1".to_owned();
+                    }
+                }
+            }
+            LinetypeMsg::ElementLength(index, value) => {
+                self.linetype_keys_active = false;
+                if let Some(row) = rows.get_mut(index).filter(|_| editable) {
+                    row.length = value;
+                }
+            }
+            LinetypeMsg::ElementAdd => {
+                if editable && rows.len() < 12 {
+                    // Dashes and gaps usually alternate.
+                    let kind = match rows.last() {
+                        Some(row) if row.kind != ElementKind::Gap => ElementKind::Gap,
+                        _ => ElementKind::Dash,
+                    };
+                    rows.push(PatternRow {
+                        kind,
+                        length: "5".to_owned(),
+                    });
+                }
+            }
+            LinetypeMsg::ElementDelete(index) => {
+                if editable && index < rows.len() {
+                    rows.remove(index);
+                }
+            }
+            LinetypeMsg::ElementMove(index, up) => {
+                let other = if up {
+                    index.checked_sub(1)
+                } else {
+                    Some(index + 1).filter(|next| *next < rows.len())
+                };
+                if let (true, true, Some(other)) = (editable, index < rows.len(), other) {
+                    rows.swap(index, other);
+                }
+            }
+            LinetypeMsg::Scale(field, value) => {
+                self.linetype_keys_active = false;
+                match field {
+                    "ltscale" => self.linetype_draft.ltscale = value,
+                    "celtscale" => self.linetype_draft.celtscale = value,
+                    _ => {}
+                }
+            }
+            LinetypeMsg::ScaleToggle(field, on) => match field {
+                "msltscale" => self.linetype_draft.msltscale = on,
+                "psltscale" => self.linetype_draft.psltscale = on,
+                _ => {}
+            },
+            other => return Some(other),
+        }
+        None
+    }
+}

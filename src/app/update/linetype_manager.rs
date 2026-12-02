@@ -6,7 +6,7 @@ use crate::app::{Message, ModalKind, OpenCADStudio, StyleKind};
 use crate::scene::linetype_service as service;
 use crate::ui::messages::ArrowKey;
 use crate::ui::style::linetype::{
-    ElementKind, LinetypeDraft, LinetypeMsg, PatternRow, PreviewElement,
+    LinetypeDraft, LinetypeMsg, PreviewElement,
 };
 use crate::ui::style::style_manager::StyleRow;
 use document::tables::linetype::LineTypeComplexContent;
@@ -266,14 +266,6 @@ impl OpenCADStudio {
             .unwrap_or_default();
     }
 
-    fn edit_linetype_row(&mut self, index: usize, edit: impl FnOnce(&mut PatternRow)) {
-        if self.linetype_editable() {
-            if let Some(row) = self.linetype_manager.linetype_draft.rows.get_mut(index) {
-                edit(row);
-            }
-        }
-    }
-
     /// Up or Down in the list: the row above or below, kept in view. It
     /// stops at the ends and shows what the list shows, filter included.
     pub(in crate::app) fn linetype_list_step(&mut self, down: bool) -> Task<Message> {
@@ -316,6 +308,10 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_linetype_message(&mut self, message: LinetypeMsg) -> Task<Message> {
         let i = self.active_tab;
+        let editable = self.linetype_editable();
+        let Some(message) = self.linetype_manager.edit(message, editable) else {
+            return Task::none();
+        };
         match message {
             LinetypeMsg::Open => return self.on_linetype_open(),
             LinetypeMsg::Select(name) => {
@@ -326,9 +322,6 @@ impl OpenCADStudio {
                     self.load_linetype_bufs(i);
                 }
             }
-            LinetypeMsg::Tab(tab) => self.linetype_manager.linetype_tab = tab,
-            LinetypeMsg::ListScrolled(view) => self.linetype_manager.linetype_list_view = Some(view),
-            LinetypeMsg::InUseFilter(on) => self.linetype_manager.linetype_in_use_only = on,
             LinetypeMsg::New => return self.style_new(StyleKind::Linetype),
             LinetypeMsg::Copy => return self.style_copy(StyleKind::Linetype),
             LinetypeMsg::Delete => self.style_delete(StyleKind::Linetype),
@@ -348,67 +341,6 @@ impl OpenCADStudio {
                     self.load_linetype_bufs(i);
                 }
             }
-            LinetypeMsg::Description(value) => {
-                self.linetype_manager.linetype_keys_active = false;
-                if self.linetype_editable() {
-                    self.linetype_manager.linetype_draft.description = value;
-                }
-            }
-            LinetypeMsg::ElementKind(index, kind) => self.edit_linetype_row(index, |row| {
-                row.kind = kind;
-                if kind == ElementKind::Dot {
-                    row.length.clear();
-                } else if row.length.is_empty() {
-                    row.length = "1".to_owned();
-                }
-            }),
-            LinetypeMsg::ElementLength(index, value) => {
-                self.linetype_manager.linetype_keys_active = false;
-                self.edit_linetype_row(index, |row| row.length = value)
-            }
-            LinetypeMsg::ElementAdd => {
-                if self.linetype_editable() && self.linetype_manager.linetype_draft.rows.len() < 12 {
-                    // Dashes and gaps usually alternate.
-                    let kind = match self.linetype_manager.linetype_draft.rows.last() {
-                        Some(row) if row.kind != ElementKind::Gap => ElementKind::Gap,
-                        _ => ElementKind::Dash,
-                    };
-                    self.linetype_manager.linetype_draft.rows.push(PatternRow {
-                        kind,
-                        length: "5".to_owned(),
-                    });
-                }
-            }
-            LinetypeMsg::ElementDelete(index) => {
-                if self.linetype_editable() && index < self.linetype_manager.linetype_draft.rows.len() {
-                    self.linetype_manager.linetype_draft.rows.remove(index);
-                }
-            }
-            LinetypeMsg::ElementMove(index, up) if self.linetype_editable() => {
-                let rows = &mut self.linetype_manager.linetype_draft.rows;
-                let other = if up {
-                    index.checked_sub(1)
-                } else {
-                    Some(index + 1).filter(|next| *next < rows.len())
-                };
-                if let (true, Some(other)) = (index < rows.len(), other) {
-                    rows.swap(index, other);
-                }
-            }
-            LinetypeMsg::ElementMove(..) => {}
-            LinetypeMsg::Scale(field, value) => {
-                self.linetype_manager.linetype_keys_active = false;
-                match field {
-                    "ltscale" => self.linetype_manager.linetype_draft.ltscale = value,
-                    "celtscale" => self.linetype_manager.linetype_draft.celtscale = value,
-                    _ => {}
-                }
-            }
-            LinetypeMsg::ScaleToggle(field, on) => match field {
-                "msltscale" => self.linetype_manager.linetype_draft.msltscale = on,
-                "psltscale" => self.linetype_manager.linetype_draft.psltscale = on,
-                _ => {}
-            },
             LinetypeMsg::Export { all } => {
                 let suggested = if all {
                     "linetypes.lin".to_owned()
@@ -487,6 +419,8 @@ impl OpenCADStudio {
                 return Task::none();
             }
             LinetypeMsg::Loaded(None) => return Task::none(),
+            // `LinetypeManager::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }

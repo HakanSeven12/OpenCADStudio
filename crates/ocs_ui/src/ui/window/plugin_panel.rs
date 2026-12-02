@@ -9,7 +9,8 @@ use iced::widget::{
 };
 use iced::{Element, Fill, Length, Padding, Theme};
 use ocs_plugin_api::dialog::{
-    DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle, VerticalAlign,
+    ButtonStyle, DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle,
+    VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -144,7 +145,7 @@ impl PluginPanelState {
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
-                DialogControl::Button { .. } => {}
+                DialogControl::Button { .. } | DialogControl::StyledButton { .. } => {}
             }
         }
 
@@ -293,7 +294,7 @@ impl PluginPanelState {
                     DialogControl::Label { id, .. } => {
                         declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
                     }
-                    DialogControl::Button { id, .. } => {
+                    DialogControl::Button { id, .. } | DialogControl::StyledButton { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. } | DialogControl::Date { id, .. } => {
@@ -934,7 +935,24 @@ impl PluginPanelState {
                 action,
                 align_h,
                 width,
+            }
+            | DialogControl::StyledButton {
+                id,
+                label,
+                action,
+                align_h,
+                width,
+                ..
             } => {
+                // A styled button (API v36) in the primary style takes the
+                // palette's accent, as its primary tool buttons do.
+                let primary = matches!(
+                    control,
+                    DialogControl::StyledButton {
+                        style: ButtonStyle::Primary,
+                        ..
+                    }
+                );
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let act = action.clone();
@@ -955,7 +973,7 @@ impl PluginPanelState {
                     label_txt = label_txt.align_x(iced::Center);
                 }
                 let mut btn = button(container(label_txt.width(Fill)).center_y(Fill))
-                    .style(kit::text_button_style(false))
+                    .style(kit::text_button_style(primary))
                     .height(Length::Fixed(km::TOOL_H))
                     .padding([0.0, km::MENU_PAD_X]);
                 if !is_disabled {

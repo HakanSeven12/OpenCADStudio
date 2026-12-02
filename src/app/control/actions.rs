@@ -1486,7 +1486,8 @@ impl OpenCADStudio {
         control_id: &str,
     ) -> Option<String> {
         Self::panel_control(controls, control_id).and_then(|control| match control {
-            ocs_plugin_api::dialog::DialogControl::Button { action, .. } => action.clone(),
+            ocs_plugin_api::dialog::DialogControl::Button { action, .. }
+            | ocs_plugin_api::dialog::DialogControl::StyledButton { action, .. } => action.clone(),
             _ => None,
         })
     }
@@ -1509,6 +1510,7 @@ impl OpenCADStudio {
                 other => {
                     let id = match other {
                         ocs_plugin_api::dialog::DialogControl::Button { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::StyledButton { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Text { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Number { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. }
@@ -1569,17 +1571,23 @@ impl OpenCADStudio {
             // A plain (action-less) button: its click is the plugin event
             // itself — the host's bulk keywords and declared commands run
             // through panel_button / dispatch instead.
-            (DialogControl::Button { action: None, .. }, "click") => Ok(
+            (
+                DialogControl::Button { action: None, .. }
+                | DialogControl::StyledButton { action: None, .. },
+                "click",
+            ) => Ok(
                 self.update(Message::PluginPanel(PluginPanelMsg::ButtonClick(
                     panel_id.to_string(),
                     control_id.to_string(),
                     None,
                 ))),
             ),
-            (DialogControl::Button { .. }, "click") => Err(bad_kind(
-                "panel_button (this button declares a command)",
-            )),
-            (DialogControl::Button { .. }, _) => Err(bad_kind("click")),
+            (DialogControl::Button { .. } | DialogControl::StyledButton { .. }, "click") => {
+                Err(bad_kind("panel_button (this button declares a command)"))
+            }
+            (DialogControl::Button { .. } | DialogControl::StyledButton { .. }, _) => {
+                Err(bad_kind("click"))
+            }
             (DialogControl::Checkbox { .. }, "change") => {
                 // The schema contract is the RAW shape (a plain boolean);
                 // the tagged `{"Bool": …}` DialogValue JSON is tolerated.

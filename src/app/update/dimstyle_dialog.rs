@@ -10,7 +10,7 @@ use crate::scene::creation_style::{dim_style_extras, set_dim_style_extras, DimSt
 use crate::entities::dim_override;
 use crate::tr;
 use crate::ui::style::dimstyle::{
-    self as ui, alt_below, center_mode, field_id, field_tab, lineweight_value, with_zero_flag,
+    self as ui, alt_below, center_mode, field_id, field_tab, lineweight_value,
     CompareRow, CompareState, CreateDraft, DraftNames, DsMsg, Edit, Mode, Notice, Pick,
     PreviewArrows, PreviewTexts, StyleRow, View, OTHER,
 };
@@ -843,6 +843,9 @@ impl OpenCADStudio {
 
     fn on_dim_style_dlg_inner(&mut self, message: DsMsg) -> Task<Message> {
         let i = self.active_tab;
+        let Some(message) = self.style_dialogs.dsd.edit(message) else {
+            return Task::none();
+        };
         match message {
             DsMsg::Select(name) => {
                 if let Some(refused) = self.ds_apply_before_leaving() {
@@ -862,8 +865,6 @@ impl OpenCADStudio {
                 self.style_dialogs.dsd.context = None;
                 self.style_dialogs.dsd.edit = None;
             }
-            DsMsg::ListFilter(in_use) => self.style_dialogs.dsd.in_use_only = in_use,
-            DsMsg::HideXrefs(hide) => self.style_dialogs.dsd.list_xrefs = !hide,
             DsMsg::Context(name) => {
                 if let Some(refused) = self.ds_apply_before_leaving() {
                     return refused;
@@ -898,11 +899,6 @@ impl OpenCADStudio {
                     self.style_dialogs.dimstyle_selected = name.clone();
                     self.style_dialogs.dsd.rename = Some((name.clone(), name));
                     return self.ds_focus(iced::widget::Id::new("ds-rename"));
-                }
-            }
-            DsMsg::RenameInput(value) => {
-                if let Some((_, typed)) = self.style_dialogs.dsd.rename.as_mut() {
-                    *typed = value;
                 }
             }
             DsMsg::RenameCommit => {
@@ -955,7 +951,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-            DsMsg::RenameCancel => self.style_dialogs.dsd.rename = None,
             DsMsg::SetCurrent => {
                 self.style_dialogs.dsd.context = None;
                 let name = self.style_dialogs.dimstyle_selected.clone();
@@ -1010,11 +1005,6 @@ impl OpenCADStudio {
                 });
                 return self.ds_focus(iced::widget::Id::new("ds-new-name"));
             }
-            DsMsg::CreateName(name) => {
-                if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
-                    draft.name = name;
-                }
-            }
             DsMsg::CreateStart(start) => {
                 let annotative = self.ds_style(&start).is_some_and(|s| s.annotative);
                 if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
@@ -1027,17 +1017,6 @@ impl OpenCADStudio {
                     draft.annotative = annotative;
                 }
             }
-            DsMsg::CreateAnnotative(on) => {
-                if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
-                    draft.annotative = on;
-                }
-            }
-            DsMsg::CreateUse(use_for) => {
-                if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
-                    draft.use_for = use_for;
-                }
-            }
-            DsMsg::CreateCancel => self.style_dialogs.dsd.create = None,
             DsMsg::CreateContinue => return self.ds_create_continue(),
             DsMsg::NoticeClose => {
                 self.style_dialogs.dsd.notice = None;
@@ -1081,16 +1060,6 @@ impl OpenCADStudio {
                     first,
                 });
             }
-            DsMsg::CompareFirst(name) => {
-                if let Some(c) = self.style_dialogs.dsd.compare.as_mut() {
-                    c.first = name;
-                }
-            }
-            DsMsg::CompareSecond(name) => {
-                if let Some(c) = self.style_dialogs.dsd.compare.as_mut() {
-                    c.second = (name != tr!("dim-style", "none-style")).then_some(name);
-                }
-            }
             DsMsg::CompareCopy => {
                 let view = self.dim_style_view();
                 let mut out = String::new();
@@ -1108,7 +1077,6 @@ impl OpenCADStudio {
                 }
                 return crate::sys::clipboard_write(out);
             }
-            DsMsg::CompareClose => self.style_dialogs.dsd.compare = None,
             DsMsg::Delete(name) => {
                 self.style_dialogs.dsd.context = None;
                 if name == ui::OVERRIDES {
@@ -1156,24 +1124,6 @@ impl OpenCADStudio {
                 };
                 self.command_line.push_info(&help);
             }
-            DsMsg::Tab(tab) => {
-                self.style_dialogs.dsd.open_list = None;
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    e.tab = tab;
-                }
-            }
-            DsMsg::Text(field, value) => {
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    // Symmetrical tolerances keep both values the same.
-                    if field == "dimtp" && ui::tolerance_method(&e.draft) == 1 {
-                        e.set_text("dimtm", value.clone());
-                    }
-                    if let Some(v) = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
-                        ds_live_value(e, field, v);
-                    }
-                    e.set_text(field, value);
-                }
-            }
             DsMsg::Set(field, code) => {
                 self.style_dialogs.dsd.open_list = None;
                 let doc = &self.tabs[i].scene.session.document;
@@ -1182,11 +1132,6 @@ impl OpenCADStudio {
                     .flatten();
                 if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
                     ds_set(e, field, &code, text_style);
-                }
-            }
-            DsMsg::Toggle(field, on) => {
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    ds_toggle(e, field, on);
                 }
             }
             DsMsg::Color(field, color) => {
@@ -1300,11 +1245,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-            DsMsg::PickChoice(value) => match self.style_dialogs.dsd.pick.as_mut() {
-                Some(Pick::Linetype(_, name) | Pick::UserArrow(_, name)) => *name = value,
-                None => {}
-            },
-            DsMsg::PickCancel => self.style_dialogs.dsd.pick = None,
             DsMsg::PickOk => match self.style_dialogs.dsd.pick.take() {
                 Some(Pick::Linetype(field, name)) if !name.is_empty() => {
                     self.ds_set_linetype(field, &name);
@@ -1341,16 +1281,6 @@ impl OpenCADStudio {
                 }
             }
             DsMsg::LoadFileChosen(None) => {}
-            DsMsg::LoadToggle(name) => {
-                if let Some(load) = self.style_dialogs.dsd.load.as_mut() {
-                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
-                        load.picked.remove(at);
-                    } else {
-                        load.picked.push(name);
-                    }
-                }
-            }
-            DsMsg::LoadCancel => self.style_dialogs.dsd.load = None,
             // OK asks about the ticked linetypes the drawing already has, one
             // by one, before loading anything.
             DsMsg::LoadOk => {
@@ -1373,12 +1303,9 @@ impl OpenCADStudio {
             }
             DsMsg::TextStyles => return self.ds_open_text_styles(),
             DsMsg::Ok => return self.ds_ok(),
-            DsMsg::Cancel => {
-                self.style_dialogs.dsd.edit = None;
-                self.style_dialogs.dsd.pick = None;
-                self.style_dialogs.dsd.open_list = None;
-            }
             DsMsg::Open => return self.on_dim_style_dialog_open(),
+            // `Dialog::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }
@@ -1636,38 +1563,6 @@ impl OpenCADStudio {
     }
 }
 
-/// A number typed into a field that changes how the face looks (the
-/// preview, the enabled fields) goes into the draft as it is typed.
-fn ds_live_value(e: &mut Edit, field: &str, v: f64) {
-    let d = &mut e.draft;
-    match field {
-        "dimdle" => d.dimdle = v,
-        // OK leaves a negative distance here as it was.
-        "dimdli" if v >= 0.0 => d.dimdli = v,
-        "dimexe" if v >= 0.0 => d.dimexe = v,
-        "dimexo" if v >= 0.0 => d.dimexo = v,
-        "dimfxl" => d.dimfxl = v,
-        "dimasz" => d.dimasz = v,
-        "dimcen" if d.dimcen != 0.0 => d.dimcen = v.abs() * d.dimcen.signum(),
-        "dimjogang" => d.dimjogang = v.to_radians(),
-        "dimtxt" => d.dimtxt = v,
-        "dimtfac" => d.dimtfac = v,
-        "dimgap" => d.dimgap = if d.dimgap < 0.0 { -v.abs() } else { v.abs() },
-        "dimscale" if d.dimscale != 0.0 || d.annotative => d.dimscale = v,
-        "dimrnd" => d.dimrnd = v,
-        "dimlfac" => d.dimlfac = if d.dimlfac < 0.0 { -v.abs() } else { v.abs() },
-        "dimaltf" => d.dimaltf = v,
-        "dimaltrnd" => d.dimaltrnd = v,
-        "dimtp" => {
-            if ui::tolerance_method(d) == 1 {
-                d.dimtm = v;
-            }
-            d.dimtp = v;
-        }
-        "dimtm" => d.dimtm = v,
-        _ => {}
-    }
-}
 
 fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Handle)>) {
     let value: i16 = code.parse().unwrap_or(0);
@@ -1786,44 +1681,6 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
     }
 }
 
-fn ds_toggle(e: &mut Edit, field: &str, on: bool) {
-    let d = &mut e.draft;
-    match field {
-        "dimsd1" => d.dimsd1 = on,
-        "dimsd2" => d.dimsd2 = on,
-        "dimse1" => d.dimse1 = on,
-        "dimse2" => d.dimse2 = on,
-        "dimfxlon" => d.dimfxlon = on,
-        "frame" => d.dimgap = if on { -d.dimgap.abs().max(f64::EPSILON) } else { d.dimgap.abs() },
-        "annotative" => d.annotative = on,
-        "dimsoxd" => d.dimsoxd = on,
-        "dimupt" => d.dimupt = on,
-        "dimtofl" => d.dimtofl = on,
-        "dimalt" => d.dimalt = on,
-        "layout_only" => d.dimlfac = if on { -d.dimlfac.abs() } else { d.dimlfac.abs() },
-        "dimazin.lead" => d.dimazin = (d.dimazin & !1) | i16::from(on),
-        "dimazin.trail" => d.dimazin = (d.dimazin & !2) | (i16::from(on) << 1),
-        _ => {
-            let Some((var, part)) = field.split_once('.') else {
-                return;
-            };
-            let bit = match part {
-                "lead" => 0,
-                "trail" => 1,
-                "feet" => 2,
-                _ => 3,
-            };
-            let slot = match var {
-                "dimzin" => &mut d.dimzin,
-                "dimaltz" => &mut d.dimaltz,
-                "dimtzin" => &mut d.dimtzin,
-                "dimalttz" => &mut d.dimalttz,
-                _ => return,
-            };
-            *slot = with_zero_flag(*slot, bit, on);
-        }
-    }
-}
 
 /// The typed values of the face: the first field OK cannot take. A field
 /// the face shows inert is not checked; extension and baseline distances

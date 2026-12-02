@@ -1,6 +1,5 @@
 use super::*;
 use crate::ui::window::xref_manager::XrefMsg;
-use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::attribute_editor::AttrMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::window::plot::PlotMsg;
@@ -13,10 +12,7 @@ use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 use crate::ui::window::auto_constrain_settings::AutoConstrainMsg;
-use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::window::missing_fonts::MissingFontsMsg;
-use crate::ui::window::named_parameters::NamedParametersMsg;
-use crate::ui::style::style_manager::StyleImportMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::app::update::qselect::QSelectMsg;
@@ -30,7 +26,6 @@ use crate::ui::messages::DocTabMsg;
 use crate::ui::messages::SelectionMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::RecoveryMsg;
-use crate::ui::window::hyperlink_dialog::HyperlinkMsg;
 use crate::ui::messages::PointStyleMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::ControlMsg;
@@ -94,10 +89,6 @@ use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::ChromeMsg;
 use crate::ui::messages::RenderMenuMsg;
 use crate::ui::messages::ScriptMsg;
-use crate::ui::window::find_replace::FindMsg;
-use crate::ui::style::linetype::LinetypeMsg;
-use crate::ui::style::dimstyle::DsMsg;
-use crate::ui::window::annotation_data::DataExtractionMsg;
 use crate::ui::messages::ContextMenuMsg;
 
 impl OpenCADStudio {

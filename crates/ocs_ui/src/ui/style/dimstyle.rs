@@ -2665,3 +2665,164 @@ impl canvas::Program<Message> for DimPreview {
         vec![frame.into_geometry()]
     }
 }
+
+impl Dialog {
+    /// Applies a message that only edits the window's own state. Hands back
+    /// the messages that need the drawing, for the application to handle.
+    pub fn edit(&mut self, message: DsMsg) -> Option<DsMsg> {
+        match message {
+            DsMsg::ListFilter(in_use) => self.in_use_only = in_use,
+            DsMsg::HideXrefs(hide) => self.list_xrefs = !hide,
+            DsMsg::RenameCancel => self.rename = None,
+            DsMsg::CreateCancel => self.create = None,
+            DsMsg::CompareClose => self.compare = None,
+            DsMsg::PickCancel => self.pick = None,
+            DsMsg::LoadCancel => self.load = None,
+            DsMsg::RenameInput(value) => {
+                if let Some((_, typed)) = self.rename.as_mut() {
+                    *typed = value;
+                }
+            }
+            DsMsg::CreateName(name) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.name = name;
+                }
+            }
+            DsMsg::CreateAnnotative(on) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.annotative = on;
+                }
+            }
+            DsMsg::CreateUse(use_for) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.use_for = use_for;
+                }
+            }
+            DsMsg::CompareFirst(name) => {
+                if let Some(c) = self.compare.as_mut() {
+                    c.first = name;
+                }
+            }
+            DsMsg::CompareSecond(name) => {
+                if let Some(c) = self.compare.as_mut() {
+                    c.second = (name != tr!("dim-style", "none-style")).then_some(name);
+                }
+            }
+            DsMsg::Tab(tab) => {
+                self.open_list = None;
+                if let Some(e) = self.edit.as_mut() {
+                    e.tab = tab;
+                }
+            }
+            DsMsg::Text(field, value) => {
+                if let Some(e) = self.edit.as_mut() {
+                    // Symmetrical tolerances keep both values the same.
+                    if field == "dimtp" && tolerance_method(&e.draft) == 1 {
+                        e.set_text("dimtm", value.clone());
+                    }
+                    if let Some(v) = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
+                        ds_live_value(e, field, v);
+                    }
+                    e.set_text(field, value);
+                }
+            }
+            DsMsg::Toggle(field, on) => {
+                if let Some(e) = self.edit.as_mut() {
+                    ds_toggle(e, field, on);
+                }
+            }
+            DsMsg::PickChoice(value) => match self.pick.as_mut() {
+                Some(Pick::Linetype(_, name) | Pick::UserArrow(_, name)) => *name = value,
+                None => {}
+            },
+            DsMsg::LoadToggle(name) => {
+                if let Some(load) = self.load.as_mut() {
+                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
+                        load.picked.remove(at);
+                    } else {
+                        load.picked.push(name);
+                    }
+                }
+            }
+            DsMsg::Cancel => {
+                self.edit = None;
+                self.pick = None;
+                self.open_list = None;
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}
+
+/// A number typed into a field that changes how the face looks (the
+/// preview, the enabled fields) goes into the draft as it is typed.
+pub fn ds_live_value(e: &mut Edit, field: &str, v: f64) {
+    let d = &mut e.draft;
+    match field {
+        "dimdle" => d.dimdle = v,
+        // OK leaves a negative distance here as it was.
+        "dimdli" if v >= 0.0 => d.dimdli = v,
+        "dimexe" if v >= 0.0 => d.dimexe = v,
+        "dimexo" if v >= 0.0 => d.dimexo = v,
+        "dimfxl" => d.dimfxl = v,
+        "dimasz" => d.dimasz = v,
+        "dimcen" if d.dimcen != 0.0 => d.dimcen = v.abs() * d.dimcen.signum(),
+        "dimjogang" => d.dimjogang = v.to_radians(),
+        "dimtxt" => d.dimtxt = v,
+        "dimtfac" => d.dimtfac = v,
+        "dimgap" => d.dimgap = if d.dimgap < 0.0 { -v.abs() } else { v.abs() },
+        "dimscale" if d.dimscale != 0.0 || d.annotative => d.dimscale = v,
+        "dimrnd" => d.dimrnd = v,
+        "dimlfac" => d.dimlfac = if d.dimlfac < 0.0 { -v.abs() } else { v.abs() },
+        "dimaltf" => d.dimaltf = v,
+        "dimaltrnd" => d.dimaltrnd = v,
+        "dimtp" => {
+            if tolerance_method(d) == 1 {
+                d.dimtm = v;
+            }
+            d.dimtp = v;
+        }
+        "dimtm" => d.dimtm = v,
+        _ => {}
+    }
+}
+
+pub fn ds_toggle(e: &mut Edit, field: &str, on: bool) {
+    let d = &mut e.draft;
+    match field {
+        "dimsd1" => d.dimsd1 = on,
+        "dimsd2" => d.dimsd2 = on,
+        "dimse1" => d.dimse1 = on,
+        "dimse2" => d.dimse2 = on,
+        "dimfxlon" => d.dimfxlon = on,
+        "frame" => d.dimgap = if on { -d.dimgap.abs().max(f64::EPSILON) } else { d.dimgap.abs() },
+        "annotative" => d.annotative = on,
+        "dimsoxd" => d.dimsoxd = on,
+        "dimupt" => d.dimupt = on,
+        "dimtofl" => d.dimtofl = on,
+        "dimalt" => d.dimalt = on,
+        "layout_only" => d.dimlfac = if on { -d.dimlfac.abs() } else { d.dimlfac.abs() },
+        "dimazin.lead" => d.dimazin = (d.dimazin & !1) | i16::from(on),
+        "dimazin.trail" => d.dimazin = (d.dimazin & !2) | (i16::from(on) << 1),
+        _ => {
+            let Some((var, part)) = field.split_once('.') else {
+                return;
+            };
+            let bit = match part {
+                "lead" => 0,
+                "trail" => 1,
+                "feet" => 2,
+                _ => 3,
+            };
+            let slot = match var {
+                "dimzin" => &mut d.dimzin,
+                "dimaltz" => &mut d.dimaltz,
+                "dimtzin" => &mut d.dimtzin,
+                "dimalttz" => &mut d.dimalttz,
+                _ => return,
+            };
+            *slot = with_zero_flag(*slot, bit, on);
+        }
+    }
+}

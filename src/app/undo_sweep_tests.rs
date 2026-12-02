@@ -192,6 +192,10 @@ fn commands(d: &Drawing) -> Vec<String> {
 enum Step {
     /// A command line, as typed. It must complete.
     Run(String),
+    /// A command line made from the drawing as it stands, for an object a
+    /// setup step made: its handle is known only after that step. It must
+    /// complete.
+    RunWith(Box<dyn Fn(&OpenCADStudio) -> String>),
     /// A command line that must stop with the named editor open (the
     /// `blocked_by` of the automation reply).
     Open(String, &'static str),
@@ -203,8 +207,9 @@ enum Step {
     Pointer(Box<dyn Fn(&mut OpenCADStudio)>),
     /// One input to the command in progress, as a pick in the viewport or a
     /// word on the command line gives it. `StepInput` has no `Clone`, so the
-    /// step makes it when it runs.
-    Feed(Box<dyn Fn() -> crate::command::StepInput>),
+    /// step makes it when it runs, from the drawing as it stands then (an
+    /// object a setup step made).
+    Feed(Box<dyn Fn(&OpenCADStudio) -> crate::command::StepInput>),
 }
 
 /// A case of more than one action: its name for the report, and its steps.
@@ -369,9 +374,10 @@ fn pick_cases(d: &Drawing) -> Vec<Case> {
     let open = |command: &str| Step::Open(command.to_string(), "command");
     let feed = |input: fn(&Drawing) -> StepInput| {
         let d = Drawing { ..*d };
-        Step::Feed(Box::new(move || input(&d)))
+        Step::Feed(Box::new(move |_| input(&d)))
     };
-    let word = |text: &'static str| Step::Feed(Box::new(move || StepInput::Text(text.to_string())));
+    let word =
+        |text: &'static str| Step::Feed(Box::new(move |_| StepInput::Text(text.to_string())));
     let select = |object: u64| {
         Step::Op(serde_json::json!({
             "op": "select", "clear": true, "handles": [format!("{object:X}")]
@@ -415,6 +421,151 @@ fn pick_cases(d: &Drawing) -> Vec<Case> {
             name: "DRAWORDER to the front".to_string(),
             steps: vec![select(d.line), run("DRAWORDER FRONT")],
         },
+    ]
+}
+
+/// The newest object that `keep` accepts.
+fn newest_handle(app: &OpenCADStudio, keep: fn(&EntityType) -> bool) -> document::Handle {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter(|entity| keep(entity))
+        .map(|entity| entity.common().handle)
+        .max_by_key(|handle| handle.value())
+        .expect("a setup step made the object")
+}
+
+/// The handle of the newest object that `keep` accepts, as typed.
+fn newest(app: &OpenCADStudio, keep: fn(&EntityType) -> bool) -> String {
+    format!("{:X}", newest_handle(app, keep).value())
+}
+
+fn is_line(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Line(_))
+}
+
+fn is_dimension(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Dimension(_))
+}
+
+/// A case that needs objects of its own first: the setup lines run before
+/// the snapshot, so only the case's own steps must be undone.
+fn with_setup(setup: &[&str], name: &str, steps: Vec<Step>) -> (Vec<Step>, Case) {
+    (
+        setup
+            .iter()
+            .map(|line| Step::Run(line.to_string()))
+            .collect(),
+        Case {
+            name: name.to_string(),
+            steps,
+        },
+    )
+}
+
+/// A linear dimension whose dimension line crosses the crossing line at 5,-3.
+const DIMENSION: &str = "DIMLINEAR 0,0 10,0 5,-3";
+
+/// Annotation commands that no other test runs.
+fn annotation_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
+    use crate::command::StepInput;
+    let on_dimension = |name: &str, line: fn(String) -> String| {
+        with_setup(
+            &[DIMENSION],
+            name,
+            vec![Step::RunWith(Box::new(move |app: &OpenCADStudio| {
+                line(newest(app, is_dimension))
+            }))],
+        )
+    };
+    let text = format!("{:X}", d.text);
+    vec![
+        with_setup(
+            &[],
+            "LEADER with one line of text",
+            vec![Step::Run("LEADER 0,0 10,10 ENTER Note ENTER".to_string())],
+        ),
+        on_dimension("DIMBREAK at the crossing line", |dim| {
+            format!("DIMBREAK {dim} A")
+        }),
+        on_dimension("DIMTEDIT to the left", |dim| format!("DIMTEDIT {dim} L")),
+        on_dimension("DIMJOGLINE", |dim| format!("DIMJOGLINE {dim} 3,-3")),
+        // The command line takes no handle at "Select objects", so the
+        // selection comes as a finished one, as a pick in the viewport ends.
+        with_setup(
+            &[DIMENSION],
+            "DIMEDIT rotates the text",
+            vec![
+                Step::Open("DIMEDIT".to_string(), "command"),
+                Step::Feed(Box::new(|_| StepInput::Text("R".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Text("30".to_string()))),
+                Step::Feed(Box::new(|app: &OpenCADStudio| {
+                    StepInput::SelectionComplete(vec![newest_handle(app, is_dimension)])
+                })),
+            ],
+        ),
+        with_setup(
+            &[DIMENSION],
+            "DIMOVERRIDE of the text height",
+            vec![
+                // DIMOVERRIDE changes the objects selected before it starts:
+                // the dimension is picked first, as a click selects it.
+                Step::Pointer(Box::new(|app: &mut OpenCADStudio| {
+                    let dimension = newest_handle(app, is_dimension);
+                    let tab = app.active_tab;
+                    app.tabs[tab].scene.select_entities(&[dimension]);
+                })),
+                Step::Open("DIMOVERRIDE".to_string(), "command"),
+                Step::Feed(Box::new(|_| StepInput::Text("DIMTXT".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Text("5".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+            ],
+        ),
+        with_setup(
+            &[],
+            "SCALETEXT to a new height",
+            vec![Step::Run(format!("SCALETEXT {text} ENTER ENTER 4"))],
+        ),
+    ]
+}
+
+/// Drawing and modifying commands that no other test runs.
+fn draw_and_modify_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
+    use crate::command::StepInput;
+    let circle = format!("{:X}", d.circle);
+    let upright = document::Handle::new(d.upright);
+    vec![
+        with_setup(
+            &[],
+            "ARC by center, start and end",
+            vec![Step::Run("ARC_CSE 0,90 5,90 0,95".to_string())],
+        ),
+        with_setup(
+            &[],
+            "MINSERT of two rows and three columns",
+            vec![Step::Run("MINSERT BLK 50,50 1 1 0 2 3 10 10".to_string())],
+        ),
+        // A line through the circle; EXTRIM cuts it inside the circle.
+        with_setup(
+            &["LINE 15,5 25,5 "],
+            "EXTRIM inside the circle",
+            vec![Step::Run(format!("EXTRIM {circle} 20,5"))],
+        ),
+        // A copy of the upright line on top of it; -OVERKILL deletes one.
+        // (OVERKILL itself opens its settings dialog after the selection.)
+        with_setup(
+            &["LINE 10,0 10,10 "],
+            "-OVERKILL of a duplicate line",
+            vec![
+                Step::Open("-OVERKILL".to_string(), "command"),
+                Step::Feed(Box::new(move |app: &OpenCADStudio| {
+                    StepInput::SelectionComplete(vec![upright, newest_handle(app, is_line)])
+                })),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+            ],
+        ),
     ]
 }
 
@@ -468,16 +619,23 @@ fn check(command: &str) -> Vec<String> {
     check_steps(command, &[Step::Run(command.to_string())])
 }
 
+/// Runs `command` as typed; it must complete.
+fn run_to_end(app: &mut OpenCADStudio, name: &str, command: &str) -> Result<(), String> {
+    let result = app.automation_op(&serde_json::json!({"op": "run", "cmd": command}).to_string());
+    if result["status"] != "completed" {
+        return Err(format!("{name}: {command}: did not complete: {result}"));
+    }
+    Ok(())
+}
+
 /// Does the steps in order; the reason, if one of them cannot be done.
 fn run_steps(app: &mut OpenCADStudio, name: &str, steps: &[Step]) -> Result<(), String> {
     for step in steps {
         match step {
-            Step::Run(command) => {
-                let result = app
-                    .automation_op(&serde_json::json!({"op": "run", "cmd": command}).to_string());
-                if result["status"] != "completed" {
-                    return Err(format!("{name}: did not complete: {result}"));
-                }
+            Step::Run(command) => run_to_end(app, name, command)?,
+            Step::RunWith(make) => {
+                let command = make(app);
+                run_to_end(app, name, &command)?;
             }
             Step::Open(command, editor) => {
                 let result = app
@@ -502,8 +660,9 @@ fn run_steps(app: &mut OpenCADStudio, name: &str, steps: &[Step]) -> Result<(), 
                 action(app);
                 app.finish_all_pending_history();
             }
-            Step::Feed(input) => {
-                let _ = app.feed_command(input());
+            Step::Feed(make) => {
+                let input = make(app);
+                let _ = app.feed_command(input);
                 // The app closes an undo record at the end of each message;
                 // a direct call does not go through there.
                 app.finish_all_pending_history();
@@ -660,4 +819,24 @@ fn the_snapshot_is_stable_and_sees_a_change() {
         c.radius = 3.5;
     }
     assert_ne!(first, snapshot(&app));
+}
+
+#[test]
+fn every_annotation_command_is_undone_and_redone_exactly() {
+    let (_, d) = drawing();
+    let failures: Vec<String> = annotation_cases(&d)
+        .iter()
+        .flat_map(|(setup, case)| check_after(&case.name, setup, &case.steps))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn every_draw_and_modify_command_is_undone_and_redone_exactly() {
+    let (_, d) = drawing();
+    let failures: Vec<String> = draw_and_modify_cases(&d)
+        .iter()
+        .flat_map(|(setup, case)| check_after(&case.name, setup, &case.steps))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

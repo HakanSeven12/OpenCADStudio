@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Report dependencies that point up the module layers.
+"""Report dependencies that point up the module and crate layers.
 
 Every top-level module under src/ is assigned a layer (LAYERS below; the
 reasons are in docs/architecture/RULES.md). Code may use modules in its own
 layer or lower ones. A reference from a module to one in a higher layer is an
-upward dependency.
+upward dependency. The same check runs inside the src/ of each crate planned
+in docs/architecture/TARGET.md (CRATES below); there a module LAYERS does not
+name is in the crate's layer.
+
+Every workspace crate has a layer too (CRATES and OTHER_CRATES). A crate may
+depend on the crates of a lower layer and on the same-layer crates in
+MAY_USE; its dev-dependencies may also use TEST_MAY_USE. Any other dependency
+between workspace crates is an upward dependency. The root package may depend
+on every crate. The dependencies are read with `cargo metadata`, so the check
+needs cargo; a checkout with no Cargo.toml has no crates to check.
 
   python3 scripts/arch_check.py report [--markdown]
       Count the upward dependencies in this checkout.
@@ -12,8 +21,8 @@ upward dependency.
   python3 scripts/arch_check.py diff BASE_DIR [--markdown]
       Compare this checkout with another one (for CI, the pull request's base
       commit) and list the upward dependencies added and removed. Exits 1 if
-      any were added or a module has no layer; CI fails the change then (the
-      `architecture` job).
+      any were added or a module or crate has no layer; CI fails the change
+      then (the `architecture` job).
 
   python3 scripts/arch_check.py readiness [--markdown]
       For each crate planned in docs/architecture/TARGET.md (CRATES below),
@@ -22,7 +31,7 @@ upward dependency.
       tests move with their crate. Never fails.
 
 Counts are files: a file that refers to a higher module five times counts
-once for that pair. Test code is skipped: files named tests.rs,
+once for that pair. A crate dependency counts as its Cargo.toml. Test code is skipped: files named tests.rs,
 test_support.rs or *_tests.rs, files under a tests/ or *_tests/ folder,
 #[cfg(test)] mod blocks, and files declared with `#[cfg(test)] mod name;`.
 Comments and string contents are ignored.
@@ -32,8 +41,10 @@ reads what that check does not see: items in the crate root (src/lib.rs),
 `super::` paths that climb out of a top-level module, and the macros that
 src/ exports (`crate::t!` is a use of `i18n`).
 """
+import json
 import os
 import re
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -90,13 +101,29 @@ CRATES = [
     ("ocs_ui", 5, ["ui", "input"]),
 ]
 
-# Same-layer crates a crate may use: rendering reads a session.
-MAY_USE = {("ocs_render", "ocs_session")}
+# The layer of each workspace crate that TARGET.md does not plan. The
+# libraries the model is built on sit at 0; the crates nothing else uses (the
+# user profile, the web worker, the Windows thumbnail handler) sit with the
+# root package at 6.
+OTHER_CRATES = {
+    "ocs_plugin_api": 0, "ocs_geom": 0, "ocs_solid": 0, "ocs_constraints": 0, "ocs_expr": 0,
+    "ocs_save": 0, "step-export": 0, "dwg-thumbnailer": 0,
+    "ocs_prefs": 6, "ocs_web_worker": 6, "dwg-thumbnailer-win": 6,
+}
+
+# Same-layer crates a crate may use: rendering reads a session, the base sets
+# the language of the plugin processes, and solids are built on the geometry
+# crate.
+MAY_USE = {("ocs_render", "ocs_session"), ("ocs_base", "ocs_plugin_api"), ("ocs_solid", "ocs_geom")}
 
 # Same-layer crates a crate's tests may use, as dev-dependencies that make
 # no cycle: the renderer's tests save and reopen drawings through the file
 # code, which never uses the renderer.
 TEST_MAY_USE = {("ocs_render", "ocs_io")}
+
+# The layer of each workspace crate. The root package is layer 6 and may
+# depend on every crate.
+CRATE_LAYERS = {**{name: layer for name, layer, _ in CRATES}, **OTHER_CRATES}
 
 # The target of a use of an item defined in src/lib.rs.
 CRATE_ROOT = "crate root"
@@ -257,10 +284,13 @@ def references(code: str):
                 yield head.group(1), first_items(head.group(2)), line
 
 
-def upward(src: str, dst: str) -> bool:
+def upward(src: str, dst: str, layers=None) -> bool:
+    """Whether module `src` using module `dst` points up `layers` (LAYERS
+    when not given)."""
     if (src, dst) in SAME_LAYER_UPWARD:
         return True
-    a, b = LAYERS.get(src), LAYERS.get(dst)
+    layers = LAYERS if layers is None else layers
+    a, b = layers.get(src), layers.get(dst)
     return a is not None and b is not None and b > a
 
 
@@ -292,12 +322,12 @@ def child_paths(rel: Path, name: str):
     return [base / f"{name}.rs", base / name / "mod.rs"]
 
 
-def read_tree(root: Path):
-    """Read every .rs file under src/. Return the sorted paths, the blanked
-    text of each, the same text with its test blocks blanked too, and the
-    files that are test code because a `#[cfg(test)] mod name;` declares them
-    or a module below one."""
-    src = root / "src"
+def read_tree(root: Path, base: str = "src"):
+    """Read every .rs file under the folder `base` of the checkout. Return the
+    sorted paths relative to it, the blanked text of each, the same text with
+    its test blocks blanked too, and the files that are test code because a
+    `#[cfg(test)] mod name;` declares them or a module below one."""
+    src = root / base
     files = sorted(p.relative_to(src) for p in src.rglob("*.rs"))
     full, codes, test_files = {}, {}, set()
     for rel in files:
@@ -314,26 +344,127 @@ def read_tree(root: Path):
     return files, full, codes, test_files
 
 
+def module_trees(root: Path):
+    """(folder, layer) for each folder the module check reads: src/, where
+    every module needs a layer in LAYERS, and the src/ of each planned crate
+    that exists, where a module LAYERS does not name is in the crate's layer."""
+    yield "src", None
+    for name, layer, _ in CRATES:
+        if (root / "crates" / name / "src").is_dir():
+            yield f"crates/{name}/src", layer
+
+
 def measure(root: Path):
-    """Return {pair: {file: first_line}} and the modules with no layer."""
-    files, _, codes, test_files = read_tree(root)
+    """Return {pair: {file: first_line}} and the modules and crates with no
+    layer. The pairs are module pairs and crate pairs (crate_edges)."""
     edges = defaultdict(dict)
     unlayered = set()
-    for rel in files:
-        mod = top_module(rel)
-        if mod is None:
-            continue
-        if mod not in LAYERS:
-            unlayered.add(mod)
-        if named_as_test(rel) or rel in test_files:
-            continue
-        for dst, items, line in references(codes[rel]):
-            if dst == mod or not upward(mod, dst) or allowed(mod, dst, items):
+    for base, crate_layer in module_trees(root):
+        files, _, codes, test_files = read_tree(root, base)
+        layers = LAYERS
+        if crate_layer is not None:
+            layers = {**{m: crate_layer for m in map(top_module, files) if m is not None}, **LAYERS}
+        for rel in files:
+            mod = top_module(rel)
+            if mod is None:
                 continue
-            pair = f"{mod} -> {dst}"
-            key = f"src/{rel.as_posix()}"
-            edges[pair][key] = min(line, edges[pair].get(key, line))
-    return dict(edges), sorted(unlayered)
+            if mod not in layers:
+                unlayered.add(mod)
+            if named_as_test(rel) or rel in test_files:
+                continue
+            for dst, items, line in references(codes[rel]):
+                if dst == mod or not upward(mod, dst, layers) or allowed(mod, dst, items):
+                    continue
+                pair = f"{mod} -> {dst}"
+                key = f"{base}/{rel.as_posix()}"
+                edges[pair][key] = min(line, edges[pair].get(key, line))
+    crates, no_layer = crate_edges(root)
+    edges.update(crates)
+    return dict(edges), sorted(unlayered | set(no_layer))
+
+
+# ---- Crate dependencies ------------------------------------------------------
+
+
+def workspace(root: Path):
+    """The workspace crates, from `cargo metadata`: the root package's name
+    (None if there is none) and, for each crate, (name, Cargo.toml relative
+    to the checkout, [(dependency, kind, key)]). Only the dependencies on
+    other workspace crates are listed; kind is "dev" for a dev-dependency and
+    None otherwise, and key is the dependency's name in Cargo.toml. A
+    checkout with no Cargo.toml has no crates."""
+    if not (root / "Cargo.toml").is_file():
+        return None, []
+    try:
+        run = subprocess.run(["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"],
+                             cwd=root, capture_output=True, encoding="utf-8", check=True)
+    except FileNotFoundError:
+        sys.exit("arch_check: cargo is not on PATH; the crate check reads the dependencies with it.")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"arch_check: `cargo metadata` failed in {root}:\n{e.stderr}")
+    meta = json.loads(run.stdout)
+    members = set(meta["workspace_members"])
+    packages = [p for p in meta["packages"] if p["id"] in members]
+    names = {p["name"] for p in packages}
+    top = root.resolve()
+    root_package, crates = None, []
+    for p in packages:
+        manifest = Path(p["manifest_path"]).resolve().relative_to(top).as_posix()
+        if manifest == "Cargo.toml":
+            root_package = p["name"]
+        deps = [(d["name"], d["kind"] if d["kind"] == "dev" else None, d.get("rename") or d["name"])
+                for d in p["dependencies"] if d["name"] in names]
+        crates.append((p["name"], manifest, deps))
+    return root_package, sorted(crates)
+
+
+DEP_TABLE = re.compile(r"(?:target\..+\.)?(dev-|build-)?dependencies(?:\.(.+))?")
+
+
+def dependency_line(text: str, key: str, dev: bool) -> int:
+    """The line where Cargo.toml text names the dependency `key`: in a
+    [dev-dependencies] table if dev, else in a [dependencies] or
+    [build-dependencies] one, target tables included. 1 if not found."""
+    entry = re.compile(rf'\s*"?{re.escape(key)}"?\s*[=.]')
+    in_table = False
+    for n, line in enumerate(text.splitlines(), 1):
+        header = re.match(r"\s*\[([^\[\]]+)\]", line)
+        if header:
+            m = DEP_TABLE.fullmatch(re.sub(r"\s+", "", header.group(1)))
+            in_table = bool(m) and (m.group(1) == "dev-") == dev
+            if in_table and m.group(2) and m.group(2).strip('"') == key:
+                return n  # [dependencies.key]
+        elif in_table and entry.match(line):
+            return n
+    return 1
+
+
+def crate_edges(root: Path):
+    """Return {pair: {Cargo.toml: first_line}} for each dependency of a
+    workspace crate that its layer does not allow, and the crates with no
+    layer. The root package is not checked: it may depend on every crate."""
+    root_package, crates = workspace(root)
+    edges, unlayered = defaultdict(dict), []
+    for name, manifest, deps in crates:
+        if name == root_package:
+            continue
+        if name not in CRATE_LAYERS:
+            unlayered.append(name)
+            continue
+        text = None
+        for dst, kind, key in deps:
+            # A dependency on a crate with no layer is not judged here; that
+            # crate is listed as having no layer.
+            if dst == name or dst not in CRATE_LAYERS or may_use(name, dst):
+                continue
+            if kind == "dev" and (name, dst) in TEST_MAY_USE:
+                continue
+            if text is None:
+                text = (root / manifest).read_text(encoding="utf-8", errors="replace")
+            line = dependency_line(text, key, kind == "dev")
+            pair = f"{name} -> {dst}"
+            edges[pair][manifest] = min(line, edges[pair].get(manifest, line))
+    return dict(edges), unlayered
 
 
 # ---- Crate readiness -------------------------------------------------------
@@ -463,8 +594,7 @@ def may_use(src: str, dst) -> bool:
     """Whether crate `src` may use crate `dst` (None: no planned crate)."""
     if src == dst:
         return True
-    layer = {name: lay for name, lay, _ in CRATES}
-    return dst is not None and (layer[dst] < layer[src] or (src, dst) in MAY_USE)
+    return dst is not None and (CRATE_LAYERS[dst] < CRATE_LAYERS[src] or (src, dst) in MAY_USE)
 
 
 def readiness(root: Path):
@@ -512,7 +642,10 @@ def blocked_files(found) -> int:
 
 def layer_note(pair: str) -> str:
     a, b = pair.split(" -> ")
-    return f"`{a}` (layer {LAYERS[a]}) uses `{b}` (layer {LAYERS[b]})"
+    la, lb = LAYERS.get(a, CRATE_LAYERS.get(a)), LAYERS.get(b, CRATE_LAYERS.get(b))
+    if la is None or lb is None:  # a crate module LAYERS does not name
+        return f"`{a}` uses `{b}`, which is in a higher layer"
+    return f"`{a}` (layer {la}) uses `{b}` (layer {lb})"
 
 
 def totals(edges):
@@ -538,7 +671,7 @@ def report(markdown: bool) -> int:
         for pair, fs in rows:
             print(f"  {pair:34s}{len(fs):>5}")
     if unlayered:
-        print(f"\nModules with no layer (add them to LAYERS): {', '.join(unlayered)}")
+        print(f"\nModules or crates with no layer (add them to LAYERS, or a crate to CRATES or OTHER_CRATES): {', '.join(unlayered)}")
     return 0
 
 
@@ -583,7 +716,7 @@ def diff(base_dir: str, markdown: bool) -> int:
                 print(f"::warning file={f},line={line},title=Upward dependency::"
                       f"{layer_note(pair).replace('`', '')}. See docs/architecture/RULES.md.")
     if unlayered:
-        print(f"\nModules with no layer (add them to LAYERS): {', '.join(unlayered)}")
+        print(f"\nModules or crates with no layer (add them to LAYERS, or a crate to CRATES or OTHER_CRATES): {', '.join(unlayered)}")
     return 1 if added or unlayered else 0
 
 

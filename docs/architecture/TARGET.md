@@ -9,7 +9,7 @@ This page is the plan. [`RULES.md`](RULES.md) is the rule that holds today; CI e
 | Crate | Layer | What it holds |
 | --- | --- | --- |
 | `ocs_base` | 0 | `par`, `perf`, `i18n`, `config`, `network`, `wildcard`, `xml_depth`, `schema_validation`, `sys`, `sysinfo`, `paths`, `icon_assets`, `text_match` |
-| `ocs_geom`, `ocs_solid`, `ocs_constraints` | 0–1 | as today |
+| `ocs_geom`, `ocs_solid`, `ocs_constraints` | 0 | as today |
 | `ocs_model` | 1 | `entities`, `display`, `text`, `parametric`, `filter`, `calc`, `catalog`, `media`: the drawing model and its behaviour, what it draws as and the libraries and files it reads, with no GUI or GPU types |
 | `ocs_io` | 2 | file formats; depends on the model, not on rendering |
 | `ocs_session` | 2 | one open drawing being edited: the document, selection, undo, visibility and isolation, and the document operations (copy and paste, block definitions) that `Scene` and `app` hold today |

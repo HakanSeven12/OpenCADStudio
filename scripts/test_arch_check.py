@@ -374,7 +374,8 @@ class TargetDocument(unittest.TestCase):
 class RulesDocument(unittest.TestCase):
     def test_layer_table_matches_the_script(self):
         doc = (Path(__file__).resolve().parents[1] / "docs/architecture/RULES.md").read_text(encoding="utf-8")
-        rows = re.findall(r"^\| (\d) [^|]*\| ([^|]*)\|", doc, re.M)
+        section = doc.split("## The layers", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| (\d) [^|]*\| ([^|]*)\|", section, re.M)
         documented = {name.strip("` "): int(layer) for layer, names in rows for name in names.split(",")}
         self.assertEqual(documented, arch_check.LAYERS)
 

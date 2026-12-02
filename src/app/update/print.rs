@@ -5,30 +5,11 @@ use crate::ui::window::print_all::PrintMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_print(&mut self, msg: PrintMsg) -> Task<Message> {
+        let Some(msg) = self.print_all.edit(msg) else {
+            return Task::none();
+        };
         match msg {
             PrintMsg::AllOpen => self.on_print_all_open(),
-            PrintMsg::AllToggle(name) => {
-                if let Some((_, selected)) = self
-                    .print_all.print_all_layouts
-                    .iter_mut()
-                    .find(|(layout, _)| layout == &name)
-                {
-                    *selected = !*selected;
-                }
-                Task::none()
-            }
-            PrintMsg::AllSelectAll => {
-                for (_, selected) in &mut self.print_all.print_all_layouts {
-                    *selected = true;
-                }
-                Task::none()
-            }
-            PrintMsg::AllSelectNone => {
-                for (_, selected) in &mut self.print_all.print_all_layouts {
-                    *selected = false;
-                }
-                Task::none()
-            }
             PrintMsg::AllOptions => self.on_print_all_options(),
             PrintMsg::AllPdf => {
                 let i = self.active_tab;
@@ -130,6 +111,8 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("Print failed: {e}").as_ref());
                 Task::none()
             }
+            // `PrintAll::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 }

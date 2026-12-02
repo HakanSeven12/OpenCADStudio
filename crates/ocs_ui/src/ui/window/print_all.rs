@@ -149,3 +149,40 @@ pub enum PrintMsg {
     /// Completion of a Print All PDF or printer job.
     AllFinished(Result<String, String>),
 }
+
+/// Printing every layout: the options chosen and the settings they replaced.
+#[derive(Default)]
+pub struct PrintAll {
+    /// Paper layouts shown by Print All, in tab order with their selection.
+    pub print_all_layouts: Vec<(String, bool)>,
+    /// True while the Plot dialog is editing settings for Print All.
+    pub print_all_options: bool,
+    /// True when Print All should override each layout's page setup.
+    pub print_all_settings_override: bool,
+    /// Settings restored when the Print All options dialog is cancelled.
+    pub print_all_options_prev: Option<crate::ui::window::plot::PlotDialogState>,
+    /// Plot style restored together with cancelled Print All options.
+    pub print_all_plot_style_prev: Option<Option<crate::io::plot_style::PlotStyleTable>>,
+    /// Plot window restored together with cancelled Print All options.
+    pub print_all_plot_window_prev: Option<Option<(f64, f64, f64, f64)>>,
+    pub print_all_plot_setup_prev: Option<Option<document::objects::PlotSettings>>,
+}
+
+impl PrintAll {
+    /// Applies a message that only ticks layouts. Hands back the rest.
+    pub fn edit(&mut self, msg: PrintMsg) -> Option<PrintMsg> {
+        match msg {
+            PrintMsg::AllToggle(name) => {
+                if let Some((_, on)) = self.print_all_layouts.iter_mut().find(|(n, _)| *n == name) {
+                    *on = !*on;
+                }
+            }
+            PrintMsg::AllSelectAll => self.print_all_layouts.iter_mut().for_each(|(_, on)| *on = true),
+            PrintMsg::AllSelectNone => {
+                self.print_all_layouts.iter_mut().for_each(|(_, on)| *on = false)
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}

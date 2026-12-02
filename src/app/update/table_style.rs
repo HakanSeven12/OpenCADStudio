@@ -5,6 +5,9 @@ use crate::ui::style::tablestyle::TableStyleMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_table_style(&mut self, msg: TableStyleMsg) -> Task<Message> {
+        let Some(msg) = self.table_style_manager.edit(msg) else {
+            return Task::none();
+        };
         match msg {
             TableStyleMsg::DialogOpen => {
                 use document::objects::ObjectType;
@@ -32,10 +35,6 @@ impl OpenCADStudio {
                 self.style_stage_begin();
                 Task::none()
             }
-            TableStyleMsg::ListInUse(on) => {
-                self.table_style_manager.tablestyle_in_use_only = on;
-                Task::none()
-            }
             TableStyleMsg::DialogClose => {
                 self.close_active_modal();
                 Task::none()
@@ -46,14 +45,6 @@ impl OpenCADStudio {
                 self.table_style_manager.tablestyle_selected = name;
                 let i = self.active_tab;
                 self.load_tablestyle_bufs(i);
-                Task::none()
-            }
-            TableStyleMsg::DialogTab(tab) => {
-                self.table_style_manager.tablestyle_tab = tab;
-                Task::none()
-            }
-            TableStyleMsg::DialogCompare(name) => {
-                self.table_style_manager.tablestyle_compare = name;
                 Task::none()
             }
             TableStyleMsg::Edit { field, value } => {
@@ -148,6 +139,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            // `TableStyleManager::edit` applied the rest.
+            _ => Task::none(),
         }
     }
 }

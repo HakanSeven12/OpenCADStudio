@@ -2012,3 +2012,30 @@ impl TableStyleDialog {
         None
     }
 }
+
+/// The Table Style manager.
+#[derive(Debug)]
+pub struct TableStyleManager {
+    // ── TableStyle Dialog ─────────────────────────────────────────────────
+    pub tablestyle_selected: String,
+    pub tablestyle_tab: u8,
+    pub tablestyle_compare: String,
+    /// The Table Style dialog was opened from Insert Table and returns there.
+    pub tablestyle_parent_table: bool,
+    /// The Table Style list shows only the styles in use.
+    pub tablestyle_in_use_only: bool,
+}
+
+impl TableStyleManager {
+    /// Applies a message that only changes the list or the page shown.
+    /// Hands back the messages that need the drawing.
+    pub fn edit(&mut self, msg: TableStyleMsg) -> Option<TableStyleMsg> {
+        match msg {
+            TableStyleMsg::ListInUse(on) => self.tablestyle_in_use_only = on,
+            TableStyleMsg::DialogTab(tab) => self.tablestyle_tab = tab,
+            TableStyleMsg::DialogCompare(name) => self.tablestyle_compare = name,
+            other => return Some(other),
+        }
+        None
+    }
+}

@@ -1764,17 +1764,7 @@ pub(crate) struct DataLinks {
 pub(crate) use crate::ui::window::alias_editor::AliasEditor;
 
 
-/// The Table Style manager.
-pub(crate) struct TableStyleManager {
-    // ── TableStyle Dialog ─────────────────────────────────────────────────
-    tablestyle_selected: String,
-    tablestyle_tab: u8,
-    tablestyle_compare: String,
-    /// The Table Style dialog was opened from Insert Table and returns there.
-    tablestyle_parent_table: bool,
-    /// The Table Style list shows only the styles in use.
-    tablestyle_in_use_only: bool,
-}
+pub(crate) use crate::ui::style::tablestyle::TableStyleManager;
 
 
 pub(crate) use crate::ui::style::mlstyle::MlineStyleDialog;
@@ -2273,22 +2263,7 @@ pub(crate) struct RecentFiles {
 }
 
 
-/// Printing every layout: the options chosen and the settings they replaced.
-pub(crate) struct PrintAll {
-    /// Paper layouts shown by Print All, in tab order with their selection.
-    print_all_layouts: Vec<(String, bool)>,
-    /// True while the Plot dialog is editing settings for Print All.
-    print_all_options: bool,
-    /// True when Print All should override each layout's page setup.
-    print_all_settings_override: bool,
-    /// Settings restored when the Print All options dialog is cancelled.
-    print_all_options_prev: Option<crate::ui::window::plot::PlotDialogState>,
-    /// Plot style restored together with cancelled Print All options.
-    print_all_plot_style_prev: Option<Option<crate::io::plot_style::PlotStyleTable>>,
-    /// Plot window restored together with cancelled Print All options.
-    print_all_plot_window_prev: Option<Option<(f64, f64, f64, f64)>>,
-    print_all_plot_setup_prev: Option<Option<document::objects::PlotSettings>>,
-}
+pub(crate) use crate::ui::window::print_all::PrintAll;
 
 
 /// The Enhanced Attribute Editor.
@@ -3358,15 +3333,7 @@ impl OpenCADStudio {
                 recent_limit_input: recent::RECENT_DEFAULT.to_string(),
                 recent_view: RecentView::default(),
             },
-            print_all: PrintAll {
-                print_all_layouts: Vec::new(),
-                print_all_options: false,
-                print_all_settings_override: false,
-                print_all_options_prev: None,
-                print_all_plot_style_prev: None,
-                print_all_plot_window_prev: None,
-                print_all_plot_setup_prev: None,
-            },
+            print_all: PrintAll::default(),
             attribute_editor: AttributeEditor {
                 attr_editor_handle: None,
                 attr_editor_block: String::new(),

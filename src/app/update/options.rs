@@ -5,6 +5,10 @@ use crate::ui::window::options::OptionsMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_options(&mut self, msg: OptionsMsg) -> Task<Message> {
+        let Some(msg) = self.prefs.apply_option(msg) else {
+            self.persist_settings_if_changed();
+            return Task::none();
+        };
         match msg {
             OptionsMsg::Open => {
                 self.options_open();
@@ -99,36 +103,11 @@ impl OpenCADStudio {
                 crate::gpu_backend::save_prefs(self.gpu.graphics_prefs);
                 Task::none()
             }
-            OptionsMsg::CursorSizeChanged(value) => {
-                self.prefs.cursor_size = value.clamp(1, 100);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::PickBoxChanged(value) => {
-                self.prefs.pick_box = value.clamp(0, 50);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::ApertureChanged(value) => {
                 self.snapper.osnap_radius_px = (value as f32).clamp(
                     crate::snap::MIN_OSNAP_RADIUS_PX,
                     crate::snap::MAX_OSNAP_RADIUS_PX,
                 );
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::DoubleClickBlockRefeditChanged(enabled) => {
-                self.prefs.double_click_block_refedit = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::DoubleClickBlockAtteditChanged(enabled) => {
-                self.prefs.double_click_block_attedit = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::CursorTypeChanged(value) => {
-                self.prefs.cursor_type = value;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -160,16 +139,6 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            OptionsMsg::QnewTemplateChanged(path) => {
-                self.prefs.qnew_template = path;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::TransmittalLayoutChanged(layout) => {
-                self.prefs.transmittal_layout = layout;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::QnewTemplateBrowse => Task::perform(
                 async {
                     crate::sys::file_dialog()
@@ -197,11 +166,6 @@ impl OpenCADStudio {
                 };
                 self.prefs.command_text_color = color;
                 crate::ui::command_line::set_text_color(color);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::DefaultSaveFormatChanged(format) => {
-                self.prefs.default_save_format = crate::io::canonical_save_format(&format).to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -258,11 +222,6 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            OptionsMsg::AutoSnapMagnetChanged(on) => {
-                self.prefs.autosnap_magnet = on;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::RestoreModelSpaceDisplayDefaults => {
                 self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
                 self.theme.model_space.custom_bg = None;
@@ -276,24 +235,8 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            OptionsMsg::ShiftToAddToggled(shift_to_add) => {
-                self.prefs.pick_add = !shift_to_add;
-                self.prefs.pick_add_retains = !shift_to_add;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::PageSetupOnNewLayoutChanged(enabled) => {
                 self.plot_ui.plot_dialog.page_setup_on_new_layout = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::BackupOnSaveChanged(enabled) => {
-                self.prefs.backup_on_save = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::CheckMissingFontsChanged(enabled) => {
-                self.prefs.check_missing_fonts = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -312,21 +255,6 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            OptionsMsg::ZoomWheelReversedChanged(reversed) => {
-                self.prefs.zoom_wheel_reversed = reversed;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::NavigationStyleChanged(style) => {
-                self.prefs.navigation_style = style;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::MenuBarChanged(shown) => {
-                self.prefs.show_menu_bar = shown;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::MenuBarPositionChanged(position) => self.on_interface(
                 crate::ui::interface_settings::InterfaceMsg::MenuBarPosition(position),
             ),
@@ -336,24 +264,9 @@ impl OpenCADStudio {
             OptionsMsg::StatusBarChanged(shown) => self.on_interface(
                 crate::ui::interface_settings::InterfaceMsg::StatusBarShown(shown),
             ),
-            OptionsMsg::HatchAssociativeChanged(associative) => {
-                self.prefs.hatch_associative = associative;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::TouchpadPanChanged(enabled) => {
-                self.prefs.touchpad_pan = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::KeypadDecimalPointChanged(enabled) => {
                 self.prefs.keypad_decimal_point = enabled;
                 crate::app::view::set_keypad_decimal_point(enabled);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::UiScaleChanged(percent) => {
-                self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -373,31 +286,6 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            OptionsMsg::RightClickModeChanged(mode) => {
-                self.prefs.right_click_mode = mode;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::RightClickHoldMsChanged(ms) => {
-                self.prefs.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::TextEditModeChanged(single) => {
-                self.prefs.texteditmode = single;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::DimContinueModeChanged(inherit) => {
-                self.prefs.dimension_continue_mode = i16::from(inherit);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::QdimSnapPriorityChanged(priority) => {
-                self.prefs.quick_dimension_snap_priority = priority.min(1);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             OptionsMsg::AnnoAutoScaleChanged(mode) => {
                 self.anno_scale.annotation_auto_scale = if mode == 0 {
                     -self.anno_scale.annotation_auto_scale.abs().max(1)
@@ -405,13 +293,6 @@ impl OpenCADStudio {
                     mode.clamp(1, 4)
                 };
                 self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::PolarIncrementChanged(deg) => {
-                if deg.is_finite() && deg > 0.0 {
-                    self.prefs.polar_increment_deg = deg;
-                    self.persist_settings_if_changed();
-                }
                 Task::none()
             }
             OptionsMsg::UcsIconAtOriginChanged(at_origin) => {
@@ -505,11 +386,6 @@ impl OpenCADStudio {
             OptionsMsg::ScalePickModeChanged(mode) => {
                 self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::PickAutoBitToggled(bit, checked) => {
-                self.prefs.pick_auto = (self.prefs.pick_auto & !bit) | if checked { bit } else { 0 };
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -619,6 +495,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            // `UserSettings::apply_option` applied the rest.
+            _ => Task::none(),
         }
     }
 }

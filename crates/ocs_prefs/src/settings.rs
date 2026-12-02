@@ -1440,3 +1440,61 @@ mod tests {
         );
     }
 }
+
+impl UserSettings {
+    /// Applies an Options change that only sets a preference. Hands back the
+    /// messages that reach further, for the application to handle; after an
+    /// applied one the caller saves the settings.
+    pub fn apply_option(
+        &mut self,
+        msg: ocs_ui::ui::window::options::OptionsMsg,
+    ) -> Option<ocs_ui::ui::window::options::OptionsMsg> {
+        use ocs_ui::ui::window::options::OptionsMsg as M;
+        match msg {
+            M::CursorSizeChanged(value) => self.cursor_size = value.clamp(1, 100),
+            M::PickBoxChanged(value) => self.pick_box = value.clamp(0, 50),
+            M::DoubleClickBlockRefeditChanged(on) => self.double_click_block_refedit = on,
+            M::DoubleClickBlockAtteditChanged(on) => self.double_click_block_attedit = on,
+            M::CursorTypeChanged(value) => self.cursor_type = value,
+            M::QnewTemplateChanged(path) => self.qnew_template = path,
+            M::TransmittalLayoutChanged(layout) => self.transmittal_layout = layout,
+            M::DefaultSaveFormatChanged(format) => {
+                self.default_save_format = ocs_io::io::canonical_save_format(&format).to_string()
+            }
+            M::AutoSnapMagnetChanged(on) => self.autosnap_magnet = on,
+            M::ShiftToAddToggled(shift_to_add) => {
+                self.pick_add = !shift_to_add;
+                self.pick_add_retains = !shift_to_add;
+            }
+            M::BackupOnSaveChanged(on) => self.backup_on_save = on,
+            M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
+            M::ZoomWheelReversedChanged(reversed) => self.zoom_wheel_reversed = reversed,
+            M::NavigationStyleChanged(style) => self.navigation_style = style,
+            M::MenuBarChanged(shown) => self.show_menu_bar = shown,
+            M::HatchAssociativeChanged(on) => self.hatch_associative = on,
+            M::TouchpadPanChanged(on) => self.touchpad_pan = on,
+            M::UiScaleChanged(percent) => self.ui_scale_percent = clamp_ui_scale(percent),
+            M::RightClickModeChanged(mode) => self.right_click_mode = mode,
+            M::RightClickHoldMsChanged(ms) => {
+                self.right_click_hold_ms = clamp_right_click_hold_ms(ms)
+            }
+            M::TextEditModeChanged(single) => self.texteditmode = single,
+            M::DimContinueModeChanged(inherit) => {
+                self.dimension_continue_mode = i16::from(inherit)
+            }
+            M::QdimSnapPriorityChanged(priority) => {
+                self.quick_dimension_snap_priority = priority.min(1)
+            }
+            M::PolarIncrementChanged(deg) => {
+                if deg.is_finite() && deg > 0.0 {
+                    self.polar_increment_deg = deg;
+                }
+            }
+            M::PickAutoBitToggled(bit, checked) => {
+                self.pick_auto = (self.pick_auto & !bit) | if checked { bit } else { 0 }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}

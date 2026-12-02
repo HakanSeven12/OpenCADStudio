@@ -584,6 +584,9 @@ impl OpenCADStudio {
 
     fn on_mleader_style_dlg_inner(&mut self, message: MlsMsg) -> Task<Message> {
         let i = self.active_tab;
+        let Some(message) = self.style_dialogs.mls.edit(message) else {
+            return Task::none();
+        };
         match message {
             MlsMsg::Select(name) => {
                 if let Some(refused) = self.mls_apply_before_leaving() {
@@ -592,7 +595,6 @@ impl OpenCADStudio {
                 self.style_dialogs.mleaderstyle_selected = name;
                 self.load_mleaderstyle_bufs(i);
             }
-            MlsMsg::ListFilter(in_use) => self.style_dialogs.mls.in_use_only = in_use,
             MlsMsg::SetCurrent => self.mleader_style_set_current(),
             MlsMsg::New => {
                 if let Some(refused) = self.mls_apply_before_leaving() {
@@ -612,12 +614,6 @@ impl OpenCADStudio {
                     iced::widget::operation::select_all(id),
                 ]);
             }
-            MlsMsg::CreateName(name) => {
-                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
-                    draft.name = name;
-                    draft.name_edited = true;
-                }
-            }
             MlsMsg::CreateStart(start) => {
                 let annotative = self.tabs[i].scene.session.document.objects.values().any(|o| {
                     matches!(o, ObjectType::MultiLeaderStyle(s)
@@ -633,12 +629,6 @@ impl OpenCADStudio {
                     draft.start_with = start;
                 }
             }
-            MlsMsg::CreateAnnotative(on) => {
-                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
-                    draft.annotative = on;
-                }
-            }
-            MlsMsg::CreateCancel => self.style_dialogs.mls.create = None,
             MlsMsg::CreateContinue => return self.mleader_style_create(),
             MlsMsg::NoticeClose => {
                 self.style_dialogs.mls.notice = None;
@@ -705,15 +695,6 @@ impl OpenCADStudio {
                     m.tab = tab;
                 }
             }
-            MlsMsg::Constraint(key, on) => {
-                if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
-                    match key {
-                        "max_points" => m.max_points_on = on,
-                        "first_angle" => m.first_angle_on = on,
-                        _ => m.second_angle_on = on,
-                    }
-                }
-            }
             MlsMsg::ScaleToLayout(on) => {
                 if let Some(m) = self.style_dialogs.mls.modify.as_mut() {
                     // Back to a specified scale it starts again from 1.
@@ -723,12 +704,6 @@ impl OpenCADStudio {
                     m.scale_to_layout = on;
                 }
             }
-            MlsMsg::PickChoice(value) => match self.style_dialogs.mls.pick.as_mut() {
-                Some(Pick::Linetype(name) | Pick::UserArrow(name) | Pick::UserBlock(name)) => {
-                    *name = value;
-                }
-                None => {}
-            },
             // Load… lists the program's linetypes first; File… picks a
             // `.lin` file instead.
             MlsMsg::PickLoad => {
@@ -756,16 +731,6 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::LoadFileChosen(None) => {}
-            MlsMsg::LoadToggle(name) => {
-                if let Some(load) = self.style_dialogs.mls.load.as_mut() {
-                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
-                        load.picked.remove(at);
-                    } else {
-                        load.picked.push(name);
-                    }
-                }
-            }
-            MlsMsg::LoadCancel => self.style_dialogs.mls.load = None,
             // OK asks about the ticked linetypes the drawing already has,
             // one by one, before loading anything.
             MlsMsg::LoadOk => {
@@ -787,7 +752,6 @@ impl OpenCADStudio {
                     None => self.style_dialogs.mls.reload_ask = Some(ask),
                 }
             }
-            MlsMsg::PickCancel => self.style_dialogs.mls.pick = None,
             MlsMsg::PickOk => {
                 let field = match self.style_dialogs.mls.pick.take() {
                     Some(Pick::Linetype(name)) => Some(("line_type_handle", name)),
@@ -821,6 +785,8 @@ impl OpenCADStudio {
             MlsMsg::TextStyles => return self.mleader_style_open_text_styles(),
             MlsMsg::Ok => return self.mleader_style_ok(),
             MlsMsg::Cancel => self.mleader_style_cancel_modify(),
+            // `Dialog::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }

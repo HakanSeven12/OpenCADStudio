@@ -2542,3 +2542,53 @@ pub enum MLeaderMsg {
         value: String,
     },
 }
+
+impl Dialog {
+    /// Applies a message that only edits the window's own state. Hands back
+    /// the messages that need the drawing, for the application to handle.
+    pub fn edit(&mut self, message: MlsMsg) -> Option<MlsMsg> {
+        match message {
+            MlsMsg::ListFilter(in_use) => self.in_use_only = in_use,
+            MlsMsg::CreateCancel => self.create = None,
+            MlsMsg::LoadCancel => self.load = None,
+            MlsMsg::PickCancel => self.pick = None,
+            MlsMsg::CreateName(name) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.name = name;
+                    draft.name_edited = true;
+                }
+            }
+            MlsMsg::CreateAnnotative(on) => {
+                if let Some(draft) = self.create.as_mut() {
+                    draft.annotative = on;
+                }
+            }
+            MlsMsg::Constraint(key, on) => {
+                if let Some(m) = self.modify.as_mut() {
+                    match key {
+                        "max_points" => m.max_points_on = on,
+                        "first_angle" => m.first_angle_on = on,
+                        _ => m.second_angle_on = on,
+                    }
+                }
+            }
+            MlsMsg::LoadToggle(name) => {
+                if let Some(load) = self.load.as_mut() {
+                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name)) {
+                        load.picked.remove(at);
+                    } else {
+                        load.picked.push(name);
+                    }
+                }
+            }
+            MlsMsg::PickChoice(value) => match self.pick.as_mut() {
+                Some(Pick::Linetype(name) | Pick::UserArrow(name) | Pick::UserBlock(name)) => {
+                    *name = value;
+                }
+                None => {}
+            },
+            other => return Some(other),
+        }
+        None
+    }
+}

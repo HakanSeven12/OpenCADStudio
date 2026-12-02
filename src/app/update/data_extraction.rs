@@ -11,7 +11,10 @@ impl OpenCADStudio {
                 Task::none()
             }
             DataExtractionMsg::Field(field) => self.on_data_extraction_field(field),
-            DataExtractionMsg::Back => self.on_data_extraction_back(),
+            DataExtractionMsg::Back => {
+                self.data_links.data_extraction.back();
+                Task::none()
+            }
             DataExtractionMsg::Next => self.on_data_extraction_next(),
             DataExtractionMsg::BrowseSettings => self.on_data_extraction_browse_settings(),
             DataExtractionMsg::BrowseSettingsResult(path) => {

@@ -66,17 +66,13 @@ impl OpenCADStudio {
             }
             PageSetupImportMsg::Toggle(name) => {
                 if let Some(draft) = self.plot_ui.plot_dialog.import_draft.as_mut() {
-                    if let Some(entry) = draft.setups.iter_mut().find(|(n, _, _)| *n == name) {
-                        entry.2 = !entry.2;
-                    }
+                    draft.toggle(&name);
                 }
                 Task::none()
             }
             PageSetupImportMsg::All(on) => {
                 if let Some(draft) = self.plot_ui.plot_dialog.import_draft.as_mut() {
-                    for entry in &mut draft.setups {
-                        entry.2 = on;
-                    }
+                    draft.tick_all(on);
                 }
                 Task::none()
             }

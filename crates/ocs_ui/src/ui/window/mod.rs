@@ -58,6 +58,7 @@ pub mod mtext_dialogs;
 pub mod mtext_tool_dialogs;
 pub mod named_parameters;
 pub mod named_selections;
+pub mod quick_select;
 pub mod open_progress;
 pub mod options;
 pub mod overkill;

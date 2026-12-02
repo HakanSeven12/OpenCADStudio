@@ -2642,75 +2642,9 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_data_extraction_field(&mut self, field: DataExtractionField) -> Task<Message> {
-        match field {
-            DataExtractionField::Begin(value) => self.data_links.data_extraction.begin = value,
-            DataExtractionField::SettingsPath(value) => self.data_links.data_extraction.settings_path = value,
-            DataExtractionField::Source(value) => self.data_links.data_extraction.source = value,
-            DataExtractionField::IncludeCurrent(value) => {
-                self.data_links.data_extraction.include_current = value
-            }
-            DataExtractionField::IncludeSubfolders(value) => {
-                self.data_links.data_extraction.include_subfolders = value
-            }
-            DataExtractionField::Object(index, value) => {
-                if let Some(item) = self.data_links.data_extraction.objects.get_mut(index) {
-                    item.checked = value;
-                }
-            }
-            DataExtractionField::Property(index, value) => {
-                if let Some(item) = self.data_links.data_extraction.properties.get_mut(index) {
-                    item.checked = value;
-                }
-            }
-            DataExtractionField::Category(category, value) => {
-                if value {
-                    self.data_links.data_extraction.hidden_categories.remove(&category);
-                    self.data_links.data_extraction.categories.insert(category);
-                } else {
-                    self.data_links.data_extraction
-                        .hidden_categories
-                        .insert(category.clone());
-                    self.data_links.data_extraction.categories.remove(&category);
-                }
-            }
-            DataExtractionField::CombineIdentical(value) => {
-                self.data_links.data_extraction.combine_identical = value
-            }
-            DataExtractionField::ShowCount(value) => self.data_links.data_extraction.show_count = value,
-            DataExtractionField::ShowName(value) => self.data_links.data_extraction.show_name = value,
-            DataExtractionField::OutputTable(value) => self.data_links.data_extraction.output_table = value,
-            DataExtractionField::OutputFile(value) => {
-                self.data_links.data_extraction.output_file = value;
-                if value && self.data_links.data_extraction.output_path.trim().is_empty() {
-                    self.data_links.data_extraction.output_path = self.default_extraction_output();
-                }
-            }
-            DataExtractionField::OutputPath(value) => self.data_links.data_extraction.output_path = value,
-            DataExtractionField::TableStyle(value) => self.data_links.data_extraction.table_style = value,
-            DataExtractionField::TableTitle(value) => self.data_links.data_extraction.table_title = value,
-            DataExtractionField::DisplayAllTypes(value) => {
-                self.data_links.data_extraction.display_all_types = value
-            }
-            DataExtractionField::BlocksOnly(value) => self.data_links.data_extraction.blocks_only = value,
-            DataExtractionField::AttributedBlocksOnly(value) => {
-                self.data_links.data_extraction.attributed_blocks_only = value
-            }
-            DataExtractionField::InUseOnly(value) => self.data_links.data_extraction.in_use_only = value,
-            DataExtractionField::TitleCellStyle(value) => {
-                self.data_links.data_extraction.title_cell_style = value
-            }
-            DataExtractionField::HeaderCellStyle(value) => {
-                self.data_links.data_extraction.header_cell_style = value
-            }
-            DataExtractionField::DataCellStyle(value) => {
-                self.data_links.data_extraction.data_cell_style = value
-            }
-            DataExtractionField::PropertyHeaders(value) => {
-                self.data_links.data_extraction.property_headers = value
-            }
-        }
-        self.data_links.data_extraction.error.clear();
-        if self.data_links.data_extraction.page == ExtractionPage::Refine {
+        let default_output = matches!(field, DataExtractionField::OutputFile(true))
+            .then(|| self.default_extraction_output());
+        if self.data_links.data_extraction.set_field(field, default_output) {
             self.update_extraction_preview();
         }
         Task::none()
@@ -2791,23 +2725,6 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn on_data_extraction_back(&mut self) -> Task<Message> {
-        self.data_links.data_extraction.page = match self.data_links.data_extraction.page {
-            ExtractionPage::Begin => ExtractionPage::Begin,
-            ExtractionPage::Source => ExtractionPage::Begin,
-            ExtractionPage::Objects => ExtractionPage::Source,
-            ExtractionPage::Properties => ExtractionPage::Objects,
-            ExtractionPage::Refine => ExtractionPage::Properties,
-            ExtractionPage::Output => ExtractionPage::Refine,
-            ExtractionPage::TableStyle => ExtractionPage::Output,
-            ExtractionPage::Finish if self.data_links.data_extraction.output_table => {
-                ExtractionPage::TableStyle
-            }
-            ExtractionPage::Finish => ExtractionPage::Output,
-        };
-        self.data_links.data_extraction.error.clear();
-        Task::none()
-    }
 
     pub(super) fn on_data_extraction_next(&mut self) -> Task<Message> {
         self.data_links.data_extraction.error.clear();

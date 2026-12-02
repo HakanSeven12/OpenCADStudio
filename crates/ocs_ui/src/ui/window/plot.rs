@@ -2325,3 +2325,19 @@ pub fn view_preview<'a>(
         .height(sizing.height)
         .into()
 }
+
+impl PageSetupImportDraft {
+    /// Ticks or unticks the page setup named `name`.
+    pub fn toggle(&mut self, name: &str) {
+        if let Some(entry) = self.setups.iter_mut().find(|(n, _, _)| n == name) {
+            entry.2 = !entry.2;
+        }
+    }
+
+    /// Ticks or unticks every page setup.
+    pub fn tick_all(&mut self, on: bool) {
+        for entry in &mut self.setups {
+            entry.2 = on;
+        }
+    }
+}

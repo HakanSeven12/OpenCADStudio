@@ -1052,38 +1052,7 @@ impl super::OpenCADStudio {
 
     pub(super) fn mtext_find_next(&mut self) {
         if let Some(ed) = self.mtext_editor.as_mut() {
-            let needle: Vec<char> = ed.find_text.chars().collect();
-            if needle.is_empty() {
-                return;
-            }
-            let cells = doc_to_cells(&ed.doc);
-            let chars: Vec<Option<char>> = cells
-                .iter()
-                .map(|cell| match cell {
-                    Cell::Char(ch, _) => Some(*ch),
-                    Cell::Break(..) => Some('\n'),
-                    Cell::Stack { .. } => None,
-                })
-                .collect();
-            if needle.len() > chars.len() {
-                return;
-            }
-            let start = ed.caret.min(chars.len());
-            let last_start = chars.len() - needle.len();
-            let found = (start..=last_start)
-                .chain(0..start.min(last_start + 1))
-                .find(|index| {
-                    chars[*index..*index + needle.len()]
-                        .iter()
-                        .zip(&needle)
-                        .all(|(actual, expected)| actual == &Some(*expected))
-                });
-            if let Some(found) = found {
-                ed.sel_anchor = found;
-                ed.sel = Some((found, found + needle.len()));
-                ed.caret = found + needle.len();
-                ed.caret_blink_on = true;
-            }
+            ed.find_next();
         }
     }
 
@@ -1198,25 +1167,7 @@ impl super::OpenCADStudio {
     /// Move the caret horizontally by `delta` visible characters.
     pub(super) fn mtext_caret_move(&mut self, delta: i32, extend_selection: bool) {
         if let Some(ed) = self.mtext_editor.as_mut() {
-            ed.typing_format = Default::default();
-            let n = doc_to_cells(&ed.doc).len() as i32;
-            let c = if extend_selection {
-                (ed.caret as i32 + delta).clamp(0, n) as usize
-            } else {
-                match ed.sel {
-                    Some((start, end)) if start < end && delta < 0 => start.min(n as usize),
-                    Some((start, end)) if start < end && delta > 0 => end.min(n as usize),
-                    _ => (ed.caret as i32 + delta).clamp(0, n) as usize,
-                }
-            };
-            ed.caret = c;
-            if extend_selection {
-                ed.sel = Some((ed.sel_anchor.min(c), ed.sel_anchor.max(c)));
-            } else {
-                ed.sel = Some((c, c));
-                ed.sel_anchor = c;
-            }
-            ed.caret_blink_on = true;
+            ed.caret_move(delta, extend_selection);
         }
     }
 
@@ -1224,17 +1175,7 @@ impl super::OpenCADStudio {
     /// horizontal position as closely as the laid-out glyph boxes allow.
     pub(super) fn mtext_caret_move_vertical(&mut self, direction: i8, extend_selection: bool) {
         if let Some(ed) = self.mtext_editor.as_mut() {
-            ed.typing_format = Default::default();
-            let visible_count = doc_to_cells(&ed.doc).len();
-            let caret = vertical_caret_target(&ed.glyph_boxes, ed.caret, visible_count, direction);
-            ed.caret = caret;
-            if extend_selection {
-                ed.sel = Some((ed.sel_anchor.min(caret), ed.sel_anchor.max(caret)));
-            } else {
-                ed.sel = Some((caret, caret));
-                ed.sel_anchor = caret;
-            }
-            ed.caret_blink_on = true;
+            ed.caret_move_vertical(direction, extend_selection);
         }
     }
 
@@ -1243,39 +1184,10 @@ impl super::OpenCADStudio {
     /// Shift extends the selection. `false` when the editor is closed or the
     /// key is another one.
     pub(in crate::app) fn mtext_navigation_key(&mut self, key: &str) -> bool {
-        let Some(ed) = self.mtext_editor.as_mut().filter(|ed| ed.show_preview) else {
-            return false;
-        };
-        let mut parts: Vec<&str> = key.split('+').collect();
-        let Some(name) = parts.pop() else {
-            return false;
-        };
-        if parts.iter().any(|part| !matches!(*part, "SHIFT" | "CTRL")) {
-            return false;
-        }
-        let extend_selection = parts.contains(&"SHIFT");
-        let whole = parts.contains(&"CTRL");
-        let visible_count = doc_to_cells(&ed.doc).len();
-        let caret = match name {
-            "PAGEUP" => 0,
-            "PAGEDOWN" => visible_count,
-            "HOME" if whole => 0,
-            "END" if whole => visible_count,
-            "HOME" | "END" => {
-                line_edge_caret(&ed.glyph_boxes, ed.caret, visible_count, name == "END")
-            }
-            _ => return false,
-        };
-        ed.typing_format = Default::default();
-        ed.caret = caret;
-        if extend_selection {
-            ed.sel = Some((ed.sel_anchor.min(caret), ed.sel_anchor.max(caret)));
-        } else {
-            ed.sel = Some((caret, caret));
-            ed.sel_anchor = caret;
-        }
-        ed.caret_blink_on = true;
-        true
+        self.mtext_editor
+            .as_mut()
+            .filter(|ed| ed.show_preview)
+            .is_some_and(|ed| ed.navigation_key(key))
     }
 
     /// Tab and the formatting keys in the editor: Tab types a tab (makes a
@@ -1608,4 +1520,115 @@ fn style_font_family(style: &str, doc: &document::Document) -> String {
         .next()
         .unwrap_or(family)
         .to_string()
+}
+
+impl MTextEditorState {
+    /// Find Next: selects the next match of the find text after the caret,
+    /// wrapping round to the start.
+    fn find_next(&mut self) {
+        let needle: Vec<char> = self.find_text.chars().collect();
+        if needle.is_empty() {
+            return;
+        }
+        let cells = doc_to_cells(&self.doc);
+        let chars: Vec<Option<char>> = cells
+            .iter()
+            .map(|cell| match cell {
+                Cell::Char(ch, _) => Some(*ch),
+                Cell::Break(..) => Some('\n'),
+                Cell::Stack { .. } => None,
+            })
+            .collect();
+        if needle.len() > chars.len() {
+            return;
+        }
+        let start = self.caret.min(chars.len());
+        let last_start = chars.len() - needle.len();
+        let found = (start..=last_start)
+            .chain(0..start.min(last_start + 1))
+            .find(|index| {
+                chars[*index..*index + needle.len()]
+                    .iter()
+                    .zip(&needle)
+                    .all(|(actual, expected)| actual == &Some(*expected))
+            });
+        if let Some(found) = found {
+            self.sel_anchor = found;
+            self.sel = Some((found, found + needle.len()));
+            self.caret = found + needle.len();
+            self.caret_blink_on = true;
+        }
+    }
+
+    fn caret_move(&mut self, delta: i32, extend_selection: bool) {
+        self.typing_format = Default::default();
+        let n = doc_to_cells(&self.doc).len() as i32;
+        let c = if extend_selection {
+            (self.caret as i32 + delta).clamp(0, n) as usize
+        } else {
+            match self.sel {
+                Some((start, end)) if start < end && delta < 0 => start.min(n as usize),
+                Some((start, end)) if start < end && delta > 0 => end.min(n as usize),
+                _ => (self.caret as i32 + delta).clamp(0, n) as usize,
+            }
+        };
+        self.caret = c;
+        if extend_selection {
+            self.sel = Some((self.sel_anchor.min(c), self.sel_anchor.max(c)));
+        } else {
+            self.sel = Some((c, c));
+            self.sel_anchor = c;
+        }
+        self.caret_blink_on = true;
+    }
+
+    /// Moves the caret to the visually adjacent text line, keeping its
+    /// horizontal position as closely as the laid-out glyph boxes allow.
+    fn caret_move_vertical(&mut self, direction: i8, extend_selection: bool) {
+        self.typing_format = Default::default();
+        let visible_count = doc_to_cells(&self.doc).len();
+        let caret = vertical_caret_target(&self.glyph_boxes, self.caret, visible_count, direction);
+        self.caret = caret;
+        if extend_selection {
+            self.sel = Some((self.sel_anchor.min(caret), self.sel_anchor.max(caret)));
+        } else {
+            self.sel = Some((caret, caret));
+            self.sel_anchor = caret;
+        }
+        self.caret_blink_on = true;
+    }
+
+    /// Home / End / Page Up / Page Down; `false` for another key.
+    fn navigation_key(&mut self, key: &str) -> bool {
+        let mut parts: Vec<&str> = key.split('+').collect();
+        let Some(name) = parts.pop() else {
+            return false;
+        };
+        if parts.iter().any(|part| !matches!(*part, "SHIFT" | "CTRL")) {
+            return false;
+        }
+        let extend_selection = parts.contains(&"SHIFT");
+        let whole = parts.contains(&"CTRL");
+        let visible_count = doc_to_cells(&self.doc).len();
+        let caret = match name {
+            "PAGEUP" => 0,
+            "PAGEDOWN" => visible_count,
+            "HOME" if whole => 0,
+            "END" if whole => visible_count,
+            "HOME" | "END" => {
+                line_edge_caret(&self.glyph_boxes, self.caret, visible_count, name == "END")
+            }
+            _ => return false,
+        };
+        self.typing_format = Default::default();
+        self.caret = caret;
+        if extend_selection {
+            self.sel = Some((self.sel_anchor.min(caret), self.sel_anchor.max(caret)));
+        } else {
+            self.sel = Some((caret, caret));
+            self.sel_anchor = caret;
+        }
+        self.caret_blink_on = true;
+        true
+    }
 }

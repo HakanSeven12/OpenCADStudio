@@ -11,6 +11,7 @@ use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::draw::defaults;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
+use crate::entities::prompt_values;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -78,15 +79,6 @@ impl DonutCommand {
     }
 }
 
-fn prompt_with_default(prompt: &str, value: f64) -> String {
-    match prompt.char_indices().next_back() {
-        Some((index, suffix @ (':' | '：'))) => {
-            format!("{} <{value:.4}>{suffix}", &prompt[..index])
-        }
-        _ => format!("{prompt} <{value:.4}>"),
-    }
-}
-
 impl CadCommand for DonutCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
@@ -98,14 +90,16 @@ impl CadCommand for DonutCommand {
 
     fn prompt(&self) -> String {
         match self.state {
-            DonutState::AskInner => t!("DONUT  Specify inside diameter <0>:")
-                .replace("<0>", &format!("<{:.4}>", self.inner_r * 2.0)),
+            DonutState::AskInner => t!("DONUT  Specify inside diameter <0>:").replace(
+                "<0>",
+                &format!("<{}>", prompt_values::length(self.inner_r * 2.0)),
+            ),
             DonutState::AskInnerSecond(_) => {
                 t!("DONUT  Specify second point for inside diameter:").into_owned()
             }
-            DonutState::AskOuter => prompt_with_default(
+            DonutState::AskOuter => prompt_values::with_default(
                 t!("DONUT  Specify outside diameter:").as_ref(),
-                self.outer_r * 2.0,
+                &prompt_values::length(self.outer_r * 2.0),
             ),
             DonutState::AskOuterSecond(_) => {
                 t!("DONUT  Specify second point for outside diameter:").into_owned()

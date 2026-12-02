@@ -155,7 +155,7 @@ impl CircleCommand {
 
     /// The prompt of the current step as HATCH's Circle asks it.
     pub fn hatch_prompt(&self) -> String {
-        let format = |value: f64| format!("{value:.4}");
+        let format = crate::entities::prompt_values::length;
         match self.step {
             StepCR::Center => crate::tr!("hatch-cmd", "circle-center"),
             StepCR::Radius(_) => {
@@ -187,9 +187,9 @@ impl CadCommand for CircleCommand {
         match &self.step {
             StepCR::Center => t!("CIRCLE  Specify center point:").into_owned(),
             StepCR::Radius(c) => {
-                let r = format!("{:.4}", self.default_r);
-                let cx = format!("{:.3}", c.x);
-                let cy = format!("{:.3}", c.y);
+                let r = crate::entities::prompt_values::length(self.default_r);
+                let cx = crate::entities::prompt_values::length(c.x);
+                let cy = crate::entities::prompt_values::length(c.y);
                 t!(
                     "CIRCLE  Specify radius or type value  <%{r}>  [center (%{cx},%{cy})]:",
                     r = r,
@@ -198,9 +198,11 @@ impl CadCommand for CircleCommand {
                 )
                 .into_owned()
             }
-            StepCR::Diameter(_) => {
-                crate::tf!("CIRCLE  Specify diameter  <{:.4}>:", self.default_r * 2.0).into_owned()
-            }
+            StepCR::Diameter(_) => crate::tf!(
+                "CIRCLE  Specify diameter  <{}>:",
+                crate::entities::prompt_values::length(self.default_r * 2.0)
+            )
+            .into_owned(),
         }
     }
 
@@ -392,10 +394,10 @@ impl CadCommand for CircleCDCommand {
         match &self.step {
             StepCR::Center => t!("CIRCLE CD  Specify center point:").into_owned(),
             StepCR::Diameter(c) => crate::tf!(
-                "CIRCLE CD  Specify diameter or type value  <{:.4}>  [center ({:.3},{:.3})]:",
-                self.default_d,
-                c.x,
-                c.y
+                "CIRCLE CD  Specify diameter or type value  <{}>  [center ({},{})]:",
+                crate::entities::prompt_values::length(self.default_d),
+                crate::entities::prompt_values::length(c.x),
+                crate::entities::prompt_values::length(c.y)
             )
             .into_owned(),
             StepCR::Radius(_) => unreachable!(),
@@ -1585,7 +1587,7 @@ impl CircleTTRCommand {
             StepTTR::Radius { .. } => crate::tr!(
                 "hatch-cmd",
                 "circle-ttr-radius",
-                radius = format!("{:.4}", self.default_r)
+                radius = crate::entities::prompt_values::length(self.default_r)
             ),
         }
     }
@@ -1618,10 +1620,9 @@ impl CadCommand for CircleTTRCommand {
             StepTTR::Second { .. } => {
                 crate::t!("CIRCLE TTR  Select second tangent object:").into_owned()
             }
-            StepTTR::Radius { .. } => format!(
-                "{} <{:.4}>",
-                crate::t!("CIRCLE TTR  Specify radius:"),
-                self.default_r
+            StepTTR::Radius { .. } => crate::entities::prompt_values::with_default(
+                &crate::t!("CIRCLE TTR  Specify radius:"),
+                &crate::entities::prompt_values::length(self.default_r),
             ),
         }
     }

@@ -485,6 +485,7 @@ fn build_schema(name: &str) -> Result<Value, String> {
                 properties["second_point"] = point(2, 3);
             }
             if *canonical == "MText" {
+                properties["value"] = json!({"type":"string","minLength":1,"description":"Text content; newline characters (\\n) are automatically converted to CAD paragraph breaks (\\P)."});
                 properties["width"] = json!({"type":"number","description":"Positive values set rectangle width; otherwise default."});
                 properties["attachment"] = json!({"type":"string","description":"Attachment point: TopLeft (default), TopCenter, TopRight, MiddleLeft, MiddleCenter, MiddleRight, BottomLeft, BottomCenter, BottomRight, or short codes TL..BR / L, C, M, R."});
                 properties["justify"] = json!({"type":"string","description":"Alias for attachment (TopLeft..BottomRight or TL..BR / L, C, M, R)."});
@@ -1259,10 +1260,11 @@ pub fn build_entity(
             EntityType::Text(text)
         }
         "MTEXT" => {
-            let value = spec["value"].as_str().unwrap_or("");
-            if value.is_empty() {
+            let raw_value = spec["value"].as_str().unwrap_or("");
+            if raw_value.is_empty() {
                 return Err(failure("invalid_text", "mtext needs a non-empty value"));
             }
+            let value = raw_value.replace("\r\n", "\\P").replace('\n', "\\P");
             let mut mtext = MText::with_value(value, point_field(spec, "position")?)
                 .with_height(spec["height"].as_f64().unwrap_or(2.5).abs().max(1e-6));
             if let Some(width) = spec["width"].as_f64().filter(|w| *w > 0.0) {

@@ -545,6 +545,21 @@ def parse_lcov(text: str):
     return cov
 
 
+def coverage_layer(rel: Path, mod):
+    """The layer a production file counts towards in the coverage figure. A
+    file of a planned crate (arch_check.CRATES) takes the layer of its module
+    when the crate lists that module, and the crate's layer otherwise: a crate
+    such as ocs_session has modules no src/ module was ever called, and a
+    name it shares with a module of another crate (ocs_session's `display`)
+    must not borrow that crate's layer."""
+    if rel.parts[:1] == ("crates",) and len(rel.parts) > 1:
+        for name, layer, mods in arch_check.CRATES:
+            if name == rel.parts[1]:
+                return arch_check.LAYERS.get(mod, layer) if mod in mods else layer
+        return None
+    return arch_check.LAYERS.get(mod) if mod else None
+
+
 def coverage_from_lcov(root: Path, text: str, cfg):
     """Line coverage of production code: test files, lines inside inline
     test modules, generated files and excluded paths are left out. Returns
@@ -568,7 +583,7 @@ def coverage_from_lcov(root: Path, text: str, cfg):
         n, hit = len(da), sum(1 for c in da.values() if c)
         all_lines, all_hit = all_lines + n, all_hit + hit
         key = rel.as_posix()
-        layer = arch_check.LAYERS.get(mod) if mod else None
+        layer = coverage_layer(rel, mod)
         if layer in cfg["layers"] and not excluded(key, cfg["exclude"]) and n:
             files[key] = {"layer": layer, "lines": n, "covered": hit,
                           "uncovered_lines": sorted(k for k, c in da.items() if not c)}

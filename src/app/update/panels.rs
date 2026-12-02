@@ -1,4 +1,4 @@
-//! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs, drawing tabs, layouts and the ribbon.
+//! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs, drawing tabs, layouts and the Layout Manager, the ribbon and its key tips.
 
 use super::*;
 use crate::ui::messages::PanelsMsg;
@@ -11,6 +11,10 @@ use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::DocTabMsg;
 use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::ribbon::RibbonMsg;
+use iced::Task;
+use crate::app::{Message, OpenCADStudio};
+use crate::ui::ribbon::{KeyTipInput, KeyTipStep};
+use crate::ui::window::layout_manager::LayoutManagerMsg;
 
 // ── panels ──
 // How the application handles `PanelsMsg`, the messages of `crate::ui::messages`.
@@ -1497,6 +1501,291 @@ impl OpenCADStudio {
             RibbonMsg::KeyTip(input) => self.on_keytip(input),
             // `Ribbon::edit` applied the rest.
             _ => Task::none(),
+        }
+    }
+}
+
+// ── keytips ──
+// Ribbon key tips: a lone Alt opens them, typed codes walk the ribbon and Esc goes back one level.
+
+impl OpenCADStudio {
+    pub(in crate::app) fn on_keytip(&mut self, input: KeyTipInput) -> Task<Message> {
+        match input {
+            KeyTipInput::AltTap if self.ribbon.keytips_active() => self.hide_keytips(),
+            KeyTipInput::AltTap => {
+                let i = self.active_tab;
+                // The Start tab has no drawing for the ribbon or the Quick
+                // Access Toolbar, so no key tips either.
+                if self.tabs[i].is_start
+                    || self.active_modal.is_some()
+                    || self.clean_screen_saved.clean_screen
+                    || self.prefs.ribbon_closed
+                    || self.tabs[i].active_cmd.is_some()
+                    || self.tabs[i].suspended_cmd.is_some()
+                    || self.control.get_point.is_some()
+                    || self.control.user_select.is_some()
+                {
+                    return Task::none();
+                }
+                // A focused field other than the command line keeps Alt.
+                iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::count(),
+                )
+                .then(|count| {
+                    if count.focused.is_none() {
+                        return Task::done(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open { refocus: false })));
+                    }
+                    iced::widget::operation::is_focused(iced::widget::Id::new(
+                        crate::ui::command_line::CMD_INPUT_ID,
+                    ))
+                    .map(|command_line| {
+                        if command_line {
+                            Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open { refocus: true }))
+                        } else {
+                            Message::Noop
+                        }
+                    })
+                })
+            }
+            KeyTipInput::Open { .. } if self.tabs[self.active_tab].is_start => Task::none(),
+            KeyTipInput::Open { refocus } => {
+                self.ribbon.show_keytips(refocus);
+                // Typed codes must not reach the command line.
+                if refocus {
+                    self.unfocus_widgets()
+                } else {
+                    Task::none()
+                }
+            }
+            KeyTipInput::Hide => self.hide_keytips(),
+            KeyTipInput::Escape => {
+                if self.ribbon.keytip_escape() {
+                    Task::none()
+                } else {
+                    self.hide_keytips()
+                }
+            }
+            KeyTipInput::Char(_) | KeyTipInput::Enter => {
+                let ch = match &input {
+                    KeyTipInput::Char(ch) => Some(ch.as_str()),
+                    _ => None,
+                };
+                match self.ribbon.keytip_type(ch) {
+                    KeyTipStep::Ignore | KeyTipStep::Stay => Task::none(),
+                    KeyTipStep::Open(message) => self.update(message),
+                    KeyTipStep::Run(message) => {
+                        let refocus = self.hide_keytips();
+                        Task::batch([refocus, self.update(message)])
+                    }
+                }
+            }
+        }
+    }
+
+    /// Close the key tips, returning the focus to the command line if it had
+    /// it.
+    pub(in crate::app) fn hide_keytips(&mut self) -> Task<Message> {
+        if self.ribbon.hide_keytips() {
+            self.focus_cmd_input()
+        } else {
+            Task::none()
+        }
+    }
+}
+
+#[cfg(test)]
+mod keytips_tests {
+    use crate::app::OpenCADStudio;
+    use crate::ui::ribbon::KeyTipInput;
+
+    #[test]
+    fn no_key_tips_on_the_start_tab() {
+        let mut app = OpenCADStudio::new_for_test();
+        assert!(app.tabs[app.active_tab].is_start);
+        let _ = app.on_keytip(KeyTipInput::AltTap);
+        let _ = app.on_keytip(KeyTipInput::Open { refocus: false });
+        assert!(!app.ribbon.keytips_active());
+
+        // With a drawing they open.
+        app.automation_op(r#"{"op":"new"}"#);
+        assert!(!app.tabs[app.active_tab].is_start);
+        let _ = app.on_keytip(KeyTipInput::Open { refocus: false });
+        let opened = app.ribbon.keytips_active();
+        // Key tips are process-wide: close them before asserting, or other
+        // tests' keys go to them.
+        let _ = app.on_keytip(KeyTipInput::Hide);
+        assert!(opened);
+        assert!(!app.ribbon.keytips_active());
+    }
+}
+
+// ── layout_manager ──
+// How the application handles `LayoutManagerMsg`, the messages of `crate::ui::window::layout_manager`.
+
+impl OpenCADStudio {
+    pub(super) fn update_layout_manager(&mut self, msg: LayoutManagerMsg) -> Task<Message> {
+        match msg {
+            LayoutManagerMsg::Open => {
+                let i = self.active_tab;
+                if self.tabs[i].is_start {
+                    self.command_line.push_info(
+                        crate::t!("Open or create a drawing to manage layouts.").as_ref(),
+                    );
+                    return Task::none();
+                }
+                let current = self.tabs[i].scene.session.current_layout.clone();
+                self.layout_ui.layout_manager_selected = current.clone();
+                self.layout_ui.layout_manager_rename_buf = if current == "Model" {
+                    String::new()
+                } else {
+                    current
+                };
+                self.active_modal = Some(super::super::ModalKind::LayoutManager);
+                Task::none()
+            }
+            LayoutManagerMsg::Close => {
+                self.close_active_modal();
+                Task::none()
+            }
+            LayoutManagerMsg::Select(name) => {
+                self.layout_ui.layout_manager_rename_buf = if name == "Model" {
+                    String::new()
+                } else {
+                    name.clone()
+                };
+                self.layout_ui.layout_manager_selected = name;
+                Task::none()
+            }
+            LayoutManagerMsg::RenameBuf(s) => {
+                self.layout_ui.layout_manager_rename_buf = s;
+                Task::none()
+            }
+            LayoutManagerMsg::RenameCommit => {
+                let i = self.active_tab;
+                let old_name = self.layout_ui.layout_manager_selected.clone();
+                let new_name = self.layout_ui.layout_manager_rename_buf.trim().to_string();
+                if old_name == "Model" {
+                    self.command_line
+                        .push_error(crate::t!("Cannot rename the Model layout.").as_ref());
+                } else if new_name.is_empty() {
+                    self.command_line
+                        .push_error(crate::t!("Layout name cannot be empty.").as_ref());
+                } else if new_name == old_name {
+                    // no-op
+                } else {
+                    self.push_undo_snapshot(i, "LAYOUT RENAME");
+                    self.tabs[i].scene.rename_layout(&old_name, &new_name);
+                    if self.tabs[i].scene.session.current_layout == old_name {
+                        self.tabs[i].scene.set_current_layout(new_name.clone());
+                    }
+                    self.layout_ui.layout_manager_selected = new_name.clone();
+                    self.tabs[i].dirty = true;
+                    self.command_line.push_output(
+                        crate::tf!("Layout renamed: '{old_name}' → '{new_name}'").as_ref(),
+                    );
+                }
+                Task::none()
+            }
+            LayoutManagerMsg::New => {
+                let i = self.active_tab;
+                if self.tabs[i].is_start {
+                    self.command_line
+                        .push_info(crate::t!("Open or create a drawing to add a layout.").as_ref());
+                    return Task::none();
+                }
+                let existing = self.tabs[i].scene.layout_names();
+                let n = (1usize..)
+                    .find(|n| !existing.contains(&format!("Layout{n}")))
+                    .unwrap_or(1);
+                let name = format!("Layout{n}");
+                self.push_undo_snapshot(i, "LAYOUT NEW");
+                match self.tabs[i].scene.add_layout(&name) {
+                    Ok(_) => {
+                        self.tabs[i].dirty = true;
+                        self.layout_ui.layout_manager_selected = name.clone();
+                        self.layout_ui.layout_manager_rename_buf = name.clone();
+                        self.command_line
+                            .push_output(crate::tf!("Layout '{name}' created.").as_ref());
+                    }
+                    Err(e) => self
+                        .command_line
+                        .push_error(crate::tf!("LAYOUT: {e}").as_ref()),
+                }
+                Task::none()
+            }
+            LayoutManagerMsg::Delete => {
+                let i = self.active_tab;
+                let name = self.layout_ui.layout_manager_selected.clone();
+                if name == "Model" {
+                    self.command_line
+                        .push_error(crate::t!("Cannot delete the Model layout.").as_ref());
+                    Task::none()
+                } else {
+                    let deleting_current = self.tabs[i].scene.session.current_layout == name;
+                    let cancel_task = if deleting_current {
+                        self.cancel_active_command_for_space_change()
+                    } else {
+                        Task::none()
+                    };
+                    self.push_undo_snapshot(i, "LAYOUT DELETE");
+                    let switch_task = if deleting_current {
+                        self.on_layout_switch("Model".to_string())
+                    } else {
+                        Task::none()
+                    };
+                    self.tabs[i].scene.delete_layout(&name);
+                    self.tabs[i].dirty = true;
+                    self.layout_ui.layout_manager_selected = "Model".to_string();
+                    self.layout_ui.layout_manager_rename_buf = String::new();
+                    self.command_line
+                        .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
+                    Task::batch([cancel_task, switch_task])
+                }
+            }
+            LayoutManagerMsg::MoveLeft => {
+                let i = self.active_tab;
+                let name = self.layout_ui.layout_manager_selected.clone();
+                if name == "Model" {
+                    return Task::none();
+                }
+                let names = self.tabs[i].scene.layout_names();
+                // Find position among paper layouts only.
+                let paper: Vec<&str> = names.iter().skip(1).map(|s| s.as_str()).collect();
+                if let Some(pos) = paper.iter().position(|&n| n == name) {
+                    if pos > 0 {
+                        self.push_undo_snapshot(i, "LAYOUT REORDER");
+                        self.tabs[i].scene.swap_layout_order(&name, paper[pos - 1]);
+                        self.tabs[i].dirty = true;
+                    }
+                }
+                Task::none()
+            }
+            LayoutManagerMsg::MoveRight => {
+                let i = self.active_tab;
+                let name = self.layout_ui.layout_manager_selected.clone();
+                if name == "Model" {
+                    return Task::none();
+                }
+                let names = self.tabs[i].scene.layout_names();
+                let paper: Vec<&str> = names.iter().skip(1).map(|s| s.as_str()).collect();
+                if let Some(pos) = paper.iter().position(|&n| n == name) {
+                    if pos + 1 < paper.len() {
+                        self.push_undo_snapshot(i, "LAYOUT REORDER");
+                        self.tabs[i].scene.swap_layout_order(&name, paper[pos + 1]);
+                        self.tabs[i].dirty = true;
+                    }
+                }
+                Task::none()
+            }
+            LayoutManagerMsg::SetCurrent => {
+                let name = self.layout_ui.layout_manager_selected.clone();
+                let task = self.on_layout_switch(name.clone());
+                if self.tabs[self.active_tab].scene.session.current_layout == name {
+                    self.command_line
+                        .push_output(crate::tf!("Switched to layout '{name}'.").as_ref());
+                }
+                task
+            }
         }
     }
 }

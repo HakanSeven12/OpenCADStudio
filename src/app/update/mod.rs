@@ -217,7 +217,6 @@ mod dynamic;
 pub(in crate::app) mod file;
 mod graphic_attributes;
 mod interface_settings;
-mod keytips;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod dimstyle_dialog;
@@ -233,7 +232,6 @@ pub(in crate::app) mod panic_guard;
 mod panic_guard_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_grips;
-mod prop_commit;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -1521,14 +1519,9 @@ mod shell;
 mod documents;
 mod styles;
 mod blocks;
-mod quick_select;
 mod command_line;
-mod scale_manager;
-mod layout_manager;
 mod prop;
 mod options;
-mod xref;
-mod attr;
 mod mtext;
 
 impl OpenCADStudio {

@@ -64,7 +64,7 @@ pub(super) fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, Strin
     let (Some(x), Some(y)) = (centre(get("xllcenter"), get("xllcorner")), centre(get("yllcenter"), get("yllcorner"))) else { return Err("missing the lower left corner".into()) };
     let nodata = get("nodata_value");
     let values: Vec<f64> = words.map(|v| v.parse::<f64>().map_err(|_| format!("bad value {v}"))).collect::<Result<_, _>>()?;
-    if values.len() < cols * rows {
+    if cols.checked_mul(rows).is_none_or(|n| values.len() < n) {
         return Err(format!("{} values for {cols} x {rows} cells", values.len()));
     }
     let columns = grid_columns((0..cols).map(|c| (0, (0..rows).map(|r| Some(values[(rows - 1 - r) * cols + c]).filter(|v| Some(*v) != nodata)).collect())));
@@ -119,7 +119,9 @@ fn read_usgs_dem(bytes: &[u8]) -> Result<c3d::GridSurface, String> {
     if bytes.len() < 1024 {
         return Err("no A record".into());
     }
-    let text: String = bytes.iter().map(|b| char::from(*b)).collect();
+    // One char per byte (non-ASCII as blanks), so the A record's byte
+    // offsets index the text.
+    let text: String = bytes.iter().map(|b| if b.is_ascii() { char::from(*b) } else { ' ' }).collect();
     let real = |s: &str| s.trim().replace(['D', 'd'], "E").parse::<f64>().map_err(|_| format!("bad number {s}"));
     let res = [real(&text[816..828])?, real(&text[828..840])?, real(&text[840..852])?];
     if !(res[0] > 0.0 && res[1] > 0.0) {

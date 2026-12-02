@@ -379,8 +379,29 @@ class PlannedCrates(unittest.TestCase):
         v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
         self.assertEqual(d["coverage_files"]["crates/ocs_base/src/i18n.rs"],
                          {"layer": 0, "lines": 2, "covered": 1, "uncovered_lines": [2]})
-        self.assertEqual(set(d["coverage_files"]), {"src/io/a.rs", "crates/ocs_base/src/i18n.rs"})
-        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 66.7, 66.7))
+        self.assertEqual(set(d["coverage_files"]),
+                         {"src/io/a.rs", "crates/ocs_base/src/i18n.rs", "crates/ocs_solid/src/lib.rs"})
+        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (33.3, 50.0, 50.0))
+
+    def test_coverage_counts_every_other_workspace_crate_by_its_layer(self):
+        # The geometry kernels and the plugin API are core (layer 0); the user
+        # profile sits with the root package (layer 6), so it counts in the
+        # whole-workspace figure only. A crate with no layer is not read.
+        files = {"src/io/a.rs": "fn i() {}\n", "crates/ocs_geom/src/lib.rs": "fn g() {}\nfn h() {}\n",
+                 "crates/ocs_plugin_api/src/ipc/client.rs": "fn c() {}\n",
+                 "crates/step-export/src/lib.rs": "fn s() {}\n",
+                 "crates/ocs_prefs/src/lib.rs": "fn p() {}\n", "crates/unplanned/src/lib.rs": "fn u() {}\n"}
+        root = full_tree(files)
+        text = lcov({str(root / "src/io/a.rs"): {1: 1}, str(root / "crates/ocs_geom/src/lib.rs"): {1: 1, 2: 0},
+                     str(root / "crates/ocs_plugin_api/src/ipc/client.rs"): {1: 0},
+                     str(root / "crates/step-export/src/lib.rs"): {1: 1},
+                     str(root / "crates/ocs_prefs/src/lib.rs"): {1: 0},
+                     str(root / "crates/unplanned/src/lib.rs"): {1: 0}})
+        v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
+        layers = {k: f["layer"] for k, f in d["coverage_files"].items()}
+        self.assertEqual(layers, {"src/io/a.rs": 2, "crates/ocs_geom/src/lib.rs": 0,
+                                  "crates/ocs_plugin_api/src/ipc/client.rs": 0, "crates/step-export/src/lib.rs": 0})
+        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 60.0, 50.0))
 
     def test_coverage_counts_a_crate_module_with_no_layer_by_the_crate_layer(self):
         # ocs_session's modules are its own: none is in arch_check.LAYERS, and
@@ -414,6 +435,18 @@ class PlannedCrates(unittest.TestCase):
         head = full_tree({"src/io/a.rs": "fn f() {}\n", "crates/ocs_base/src/i18n.rs": "fn t() { }\n",
                           "crates/ocs_solid/src/lib.rs": "fn s() {}\n"})
         self.assertEqual(health.edited_files(base, head), ["crates/ocs_base/src/i18n.rs"])
+
+    def test_churn_includes_another_workspace_crate(self):
+        # Churn weights the coverage files on the wiki page, so it reads the
+        # same crates as coverage does.
+        root = git_repo()
+        path = root / "crates/ocs_geom/src/lib.rs"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fn g() {}\n")
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=M", "-c", "user.email=m@example.com", "commit", "-q", "-m", "geom"],
+                       cwd=root, check=True, capture_output=True)
+        self.assertEqual(health.churn(root)["crates/ocs_geom/src/lib.rs"], 1)
 
 
 class ProcessState(unittest.TestCase):

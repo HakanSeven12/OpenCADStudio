@@ -185,8 +185,12 @@ pub fn underlay_adjust(
 
 impl ImageModel {
     /// Build an ImageModel from a DXF RasterImage entity.
-    /// Returns `None` if the image file cannot be opened or decoded.
+    /// Returns `None` if Show Image is off or the file cannot be opened or decoded.
     pub fn from_raster_image(img: &document::entities::RasterImage) -> Option<Self> {
+        // Show Image off: only the frame is drawn, as for a missing file.
+        if !img.is_visible() {
+            return None;
+        }
         let w = img.size.x;
         let h = img.size.y;
         // A degenerate or non-finite size/vectors (hostile entity data)

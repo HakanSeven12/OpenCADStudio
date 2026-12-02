@@ -860,6 +860,76 @@ impl IdeApp {
                 }
                 Task::none()
             }
+            IdeMessage::ImportDclDialog | IdeMessage::ImportDclPanel => {
+                let target = if matches!(message, IdeMessage::ImportDclPanel) {
+                    lisp_cad::dcl::TranslateTarget::Panel
+                } else {
+                    lisp_cad::dcl::TranslateTarget::Dialog
+                };
+                self.open_menu = None;
+                let start_dir = self.settings.resolved_scripts_dir();
+                let filter_dcl = crate::i18n::tr("dialog-filter-dcl");
+                let filter_all = crate::i18n::tr("dialog-filter-all");
+                Task::perform(
+                    async move {
+                        let file = rfd::AsyncFileDialog::new()
+                            .set_directory(&start_dir)
+                            .add_filter(&filter_dcl, &["dcl"])
+                            .add_filter(&filter_all, &["*"])
+                            .pick_file()
+                            .await?;
+                        let path = file.path().to_path_buf();
+                        let opts = lisp_cad::dcl::TranslateOptions {
+                            target,
+                            ..Default::default()
+                        };
+                        let stem = path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("translated");
+                        let suffix = match target {
+                            lisp_cad::dcl::TranslateTarget::Dialog => "dialog",
+                            lisp_cad::dcl::TranslateTarget::Panel => "panel",
+                        };
+                        let tab_title = format!("{stem}_{suffix}.lsp");
+                        Some(
+                            lisp_cad::dcl::translate_dcl_file(&path, &opts).map(|res| {
+                                let notes: Vec<String> = res
+                                    .diagnostics
+                                    .into_iter()
+                                    .map(|d| format!("[{:?}] {}", d.severity, d.message))
+                                    .collect();
+                                (tab_title, res.lisp_code, notes)
+                            }),
+                        )
+                    },
+                    IdeMessage::DclTranslated,
+                )
+            }
+            IdeMessage::DclTranslated(opt) => {
+                if let Some(result) = opt {
+                    match result {
+                        Ok((tab_title, code, notes)) => {
+                            let mut tab = IdeTab::from_file(std::path::PathBuf::from(&tab_title), &code);
+                            tab.path = None;
+                            tab.dirty = true;
+                            self.repl_mode = crate::ide::protocol::ReplMode::Lisp;
+                            self.tabs.push(tab);
+                            self.active_tab = self.tabs.len() - 1;
+                            self.append_to_console(&format!(
+                                "Translated DCL into new tab '{tab_title}'.\n"
+                            ));
+                            for note in notes {
+                                self.append_to_console(&format!("  {note}\n"));
+                            }
+                        }
+                        Err(err) => {
+                            self.append_to_console(&format!("DCL translation failed: {err}\n"));
+                        }
+                    }
+                }
+                Task::none()
+            }
             IdeMessage::SaveTab => {
                 if let Some(tab) = self.tabs.get(self.active_tab) {
                     if tab.path.is_none() {

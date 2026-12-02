@@ -153,6 +153,54 @@ pub enum DialogControl {
         #[serde(default)]
         format: String,
     },
+    /// Bounded numeric slider with live readout (API v35).
+    Slider {
+        id: String,
+        label: String,
+        default: f64,
+        min: f64,
+        max: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<f64>,
+    },
+    /// Mutually exclusive radio button group (API v35).
+    RadioGroup {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        default_index: usize,
+        #[serde(default)]
+        horizontal: bool,
+    },
+    /// Scrollable single- or multi-select list box (API v35).
+    ListBox {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        #[serde(default)]
+        default_selected: Vec<usize>,
+        #[serde(default)]
+        multi_select: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+    },
+    /// Masked password text field (API v35).
+    Password {
+        id: String,
+        label: String,
+        default: String,
+    },
+    /// Clickable SVG image button with optional label (API v35).
+    ImageButton {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        svg: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<String>,
+    },
 }
 
 impl DialogControl {
@@ -172,6 +220,11 @@ impl DialogControl {
             | Self::FilePicker { id, .. }
             | Self::FolderPicker { id, .. }
             | Self::Date { id, .. }
+            | Self::Slider { id, .. }
+            | Self::RadioGroup { id, .. }
+            | Self::ListBox { id, .. }
+            | Self::Password { id, .. }
+            | Self::ImageButton { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
             | Self::Button { id, .. } => Some(id.as_str()),
@@ -230,6 +283,8 @@ pub struct DialogDef {
     pub cancel_label: String,
     #[serde(default)]
     pub width: Option<f32>,
+    #[serde(default)]
+    pub validate_on_submit: bool,
 }
 
 impl DialogDef {
@@ -240,6 +295,7 @@ impl DialogDef {
             submit_label: "OK".to_string(),
             cancel_label: "Cancel".to_string(),
             width: None,
+            validate_on_submit: false,
         }
     }
 }
@@ -288,6 +344,10 @@ pub enum DialogValue {
     },
     Enabled(bool),
     Visible(bool),
+    MultiChoice {
+        indices: Vec<usize>,
+        texts: Vec<String>,
+    },
 }
 
 /// An interaction event emitted by a control inside an open dialog.

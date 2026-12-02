@@ -3983,10 +3983,13 @@ fn render_ide_layout<'a>(
                     menu_item(tr("menu-file-save"), "Ctrl+S", IdeMessage::SaveTab),
                     menu_item(tr("menu-file-save-as"), "Ctrl+Shift+S", IdeMessage::SaveTabAs),
                     menu_sep(),
+                    menu_item(tr("menu-file-import-dcl-dialog"), "", IdeMessage::ImportDclDialog),
+                    menu_item(tr("menu-file-import-dcl-panel"), "", IdeMessage::ImportDclPanel),
+                    menu_sep(),
                     menu_item(tr("menu-file-close"), "", IdeMessage::WindowCloseRequested),
                 ]
                 .spacing(3)
-                .width(Length::Fixed(210.0))
+                .width(Length::Fixed(240.0))
                 .into(),
                 10.0,
             ),

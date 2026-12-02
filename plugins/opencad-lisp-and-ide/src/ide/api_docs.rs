@@ -1503,10 +1503,10 @@ pub const API_DOCS: &[ApiDoc] = &[
         signature: "(oc-dialog title [options] row1 [row2 ...]) -> dialog-def",
         description: "Constructs a modal dialog definition with interactive controls. Parameters:
 - title (string): Dialog window title
-- [options] (optional alist): '((width . 400.0) (submit . \"OK\") (cancel . \"Cancel\"))
+- [options] (optional alist): '((width . 400.0) (submit . \"OK\") (cancel . \"Cancel\") (validate . T|nil)) — pass (cancel . \"\") for OK-only dialogs; pass (validate . T) to dispatch (\"accept\" \"submit\" values) to your callback before closing
 - row1 [row2 ...] (controls): One or more rows, columns, or controls",
         snippet: "(setq dlg (oc-dialog \"Parameters\"
-  '((width . 400.0))
+  '((width . 400.0) (validate . T))
   (oc-row (oc-number \"rad\" \"Radius\" 25.0 '((min . 1.0) (max . 100.0))))
   (oc-row (oc-checkbox \"draw_x\" \"Draw X\" nil))
 ))
@@ -1896,6 +1896,81 @@ pub const API_DOCS: &[ApiDoc] = &[
 - [default-str] (optional string): Initial date string
 - [options] (optional alist): '((format . \"YYYY-MM-DD\")) (DD, MM, YYYY tokens; empty defaults to YYYY-MM-DD)",
         snippet: "(oc-date \"issue_date\" \"Issue Date\" \"2026-12-01\" '((format . \"YYYY-MM-DD\")))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-slider",
+        signature: "(oc-slider id-str label-str [options]) -> control-def",
+        description: "UI Control: Native bounded numeric slider with live readout. Parameters:
+- id-str (string | symbol): Control ID
+- label-str (string | symbol): Field label
+- [options] (optional alist): '((default . 50.0) (min . 0.0) (max . 100.0) (step . 1.0))",
+        snippet: "(oc-slider \"opacity\" \"Opacity\" '((default . 50.0) (min . 0.0) (max . 100.0) (step . 5.0)))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-radio",
+        signature: "(oc-radio id-str label-str options-list [options]) -> control-def",
+        description: "UI Control: Native mutually exclusive radio button group. Parameters:
+- id-str (string | symbol): Control ID
+- label-str (string | symbol): Group label
+- options-list (list of strings): Radio button labels
+- [options] (optional alist): '((default . 0|\"Label\") (orientation . \"vertical\"|\"horizontal\"))",
+        snippet: "(oc-radio \"mat\" \"Material\" '(\"Steel\" \"Concrete\" \"Timber\") '((default . \"Steel\") (orientation . \"horizontal\")))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-listbox",
+        signature: "(oc-listbox id-str label-str options-list [options]) -> control-def",
+        description: "UI Control: Native scrollable single- or multi-select list box emitting \"change\" on click and \"double_click\" on double-click. Parameters:
+- id-str (string | symbol): Control ID
+- label-str (string | symbol): Field label
+- options-list (list of strings): List items
+- [options] (optional alist): '((selected . 0|(0 2)) (multi-select . T|nil) (height . 140.0))",
+        snippet: "(oc-listbox \"layers\" \"Layers\" '(\"0\" \"WALLS\" \"DIMS\") '((multi-select . T) (selected . (0 2)) (height . 140.0)))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-password",
+        signature: "(oc-password id-str label-str [default-or-options]) -> control-def",
+        description: "UI Control: Masked single-line password input field. Parameters:
+- id-str (string | symbol): Control ID
+- label-str (string | symbol): Field label
+- [default-or-options] (optional string or alist): Initial text or '((default . \"...\"))",
+        snippet: "(oc-password \"api_key\" \"API Key\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-svg-button",
+        signature: "(oc-svg-button id-str options) -> control-def",
+        description: "UI Control: Clickable SVG image button with optional label and action. Parameters:
+- id-str (string | symbol): Control ID
+- options (alist): '((file . \"icon.svg\") | (shapes . (...)) (label . \"Pick\") (width . 32) (height . 32) (action . \"pick_pt\"))",
+        snippet: "(oc-svg-button \"btn_pick\"
+  '((label . \"Pick\") (width . 24) (height . 24) (action . \"pick_pt\")
+    (shapes . ((line 12 2 12 22 ((stroke . \"#5af\"))) (line 2 12 22 12 ((stroke . \"#5af\"))))))
+)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-dcl->lisp",
+        signature: "(oc-dcl->lisp dcl-path [options]) -> lisp-code-str",
+        description: "One-time DCL translator: converts a legacy .dcl file into idiomatic OpenCAD LISP (oc-dialog or oc-panel-register), auto-scanning any sibling .lsp file for defaults, list items, and action hints. Parameters:
+- dcl-path (string): Path to the source .dcl file
+- [options] (optional alist): '((mode . \"dialog\"|\"panel\") (dialog . \"dlg_name\") (out . \"output.lsp\") (lsp . \"companion.lsp\") (style . \"form\"|\"palette\"))",
+        snippet: "(oc-dcl->lisp \"C:/scripts/beam.dcl\" '((mode . \"dialog\") (out . \"C:/scripts/beam_ui.lsp\")))
 ",
         category: "UI & Panels",
         dxf_summary: None,

@@ -132,14 +132,46 @@ fn seed_panel_defaults(panel_id: &str, controls: &[ocs_plugin_api::dialog::Dialo
             DialogControl::Checkbox { id, default, .. } => {
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Bool(*default));
             }
-            DialogControl::Choice { id, options, default_index, .. } => {
+            DialogControl::Choice { id, options, default_index, .. }
+            | DialogControl::RadioGroup { id, options, default_index, .. } => {
                 let text = options.get(*default_index).cloned().unwrap_or_default();
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Choice { index: *default_index, text });
             }
-            DialogControl::Text { id, default, .. } | DialogControl::Date { id, default, .. } => {
+            DialogControl::ListBox {
+                id,
+                options,
+                default_selected,
+                multi_select,
+                ..
+            } => {
+                if *multi_select {
+                    let texts = default_selected
+                        .iter()
+                        .filter_map(|&i| options.get(i).cloned())
+                        .collect();
+                    map.insert(
+                        (pid.clone(), id.to_lowercase()),
+                        DialogValue::MultiChoice {
+                            indices: default_selected.clone(),
+                            texts,
+                        },
+                    );
+                } else {
+                    let idx = default_selected.first().copied().unwrap_or(0);
+                    let text = options.get(idx).cloned().unwrap_or_default();
+                    map.insert(
+                        (pid.clone(), id.to_lowercase()),
+                        DialogValue::Choice { index: idx, text },
+                    );
+                }
+            }
+            DialogControl::Text { id, default, .. }
+            | DialogControl::Password { id, default, .. }
+            | DialogControl::Date { id, default, .. } => {
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Text(default.clone()));
             }
-            DialogControl::Number { id, default, .. } => {
+            DialogControl::Number { id, default, .. }
+            | DialogControl::Slider { id, default, .. } => {
                 map.insert((pid.clone(), id.to_lowercase()), DialogValue::Number(*default));
             }
             DialogControl::Color { id, default, .. } => {
@@ -9007,5 +9039,107 @@ NEGF=empty"))
             map.get(&("phase1_seed_test".into(), "seed_dt".into())),
             Some(&ocs_plugin_api::dialog::DialogValue::Text("2026-12-01".into()))
         );
+    }
+
+    #[test]
+    fn test_api_v36_controls_wire_compat_with_ocs_plugin_api() {
+        use lisp_cad::ui_builtins::{lisp_to_action_response, lisp_to_dialog_def};
+        use lisp_cad::{create_cad_env, MockCadBridge};
+        use lisp_core::eval_str;
+
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock);
+
+        let dlg_val = eval_str(
+            r##"
+            (oc-dialog "API v36 Controls"
+              '((width . 520) (validate . T))
+              (oc-slider "sl_op" "Opacity" '((default . 75.0) (min . 0.0) (max . 100.0) (step . 5.0)))
+              (oc-radio "rb_mat" "Material" '("Steel" "Concrete" "Timber")
+                '((default . "Concrete") (orientation . "horizontal")))
+              (oc-listbox "lb_layers" "Layers" '("0" "WALLS" "DIMS")
+                '((multi-select . T) (selected . (0 2)) (height . 140.0)))
+              (oc-password "pw_tok" "Token" '((default . "secret")))
+              (oc-svg-button "btn_pick"
+                '((label . "Pick") (width . 24) (height . 24) (action . "pick_pt")
+                  (shapes . ((line 12 2 12 22 ((stroke . "#5af"))))))))
+            "##,
+            &mut env,
+        )
+        .unwrap();
+
+        let lisp_def = lisp_to_dialog_def(&dlg_val).unwrap();
+        let json = serde_json::to_string(&lisp_def).unwrap();
+        let host_def: ocs_plugin_api::dialog::DialogDef = serde_json::from_str(&json).unwrap();
+        assert_eq!(host_def.title, "API v36 Controls");
+        assert!(host_def.validate_on_submit);
+        assert_eq!(host_def.rows.len(), 5);
+
+        assert!(matches!(
+            host_def.rows[0].controls[0],
+            ocs_plugin_api::dialog::DialogControl::Slider {
+                default,
+                min,
+                max,
+                step: Some(step),
+                ..
+            } if (default - 75.0).abs() < 1e-6 && (min - 0.0).abs() < 1e-6 && (max - 100.0).abs() < 1e-6 && (step - 5.0).abs() < 1e-6
+        ));
+        assert!(matches!(
+            host_def.rows[1].controls[0],
+            ocs_plugin_api::dialog::DialogControl::RadioGroup {
+                default_index: 1,
+                horizontal: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &host_def.rows[2].controls[0],
+            ocs_plugin_api::dialog::DialogControl::ListBox {
+                default_selected,
+                multi_select: true,
+                height: Some(h),
+                ..
+            } if default_selected == &vec![0, 2] && (*h - 140.0).abs() < 1e-3
+        ));
+        assert!(matches!(
+            &host_def.rows[3].controls[0],
+            ocs_plugin_api::dialog::DialogControl::Password { default, .. } if default == "secret"
+        ));
+        assert!(matches!(
+            &host_def.rows[4].controls[0],
+            ocs_plugin_api::dialog::DialogControl::ImageButton {
+                label: Some(lbl),
+                action: Some(act),
+                ..
+            } if lbl == "Pick" && act == "pick_pt"
+        ));
+
+        // Verify MultiChoice property-alist update deserializes straight into ocs_plugin_api
+        let upd_val = eval_str(
+            r#"(list (cons "lb_layers" '((selected . (1 2)) (enabled . T))))"#,
+            &mut env,
+        )
+        .unwrap();
+        let upd_resp = lisp_to_action_response(&upd_val).unwrap();
+        let upd_json = serde_json::to_string(&upd_resp).unwrap();
+        let host_upd: ocs_plugin_api::dialog::DialogActionResponse =
+            serde_json::from_str(&upd_json).unwrap();
+        match host_upd {
+            ocs_plugin_api::dialog::DialogActionResponse::UpdateValues(map) => {
+                assert_eq!(
+                    map.get("lb_layers"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::MultiChoice {
+                        indices: vec![1, 2],
+                        texts: Vec::new(),
+                    })
+                );
+                assert_eq!(
+                    map.get("lb_layers:enabled"),
+                    Some(&ocs_plugin_api::dialog::DialogValue::Enabled(true))
+                );
+            }
+            other => panic!("Expected UpdateValues, got {other:?}"),
+        }
     }
 }

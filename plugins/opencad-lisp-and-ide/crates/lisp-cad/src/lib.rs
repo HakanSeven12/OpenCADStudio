@@ -2,6 +2,7 @@ pub mod activex;
 pub mod bridge;
 pub mod cad_builtins;
 pub mod curve;
+pub mod dcl;
 pub mod dxf;
 pub mod mock;
 pub mod registry;

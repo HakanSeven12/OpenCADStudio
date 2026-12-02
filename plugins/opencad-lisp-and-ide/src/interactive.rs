@@ -1231,7 +1231,10 @@ impl LispInteractiveBridge {
         res
     }
 
-    pub fn show_dialog(&self, dialog: ocs_plugin_api::dialog::DialogDef) -> ocs_plugin_api::dialog::DialogResponse {
+    pub fn show_dialog(&self, mut dialog: ocs_plugin_api::dialog::DialogDef) -> ocs_plugin_api::dialog::DialogResponse {
+        // Without a reactive callback there is no validator to return Submit,
+        // so clear validate_on_submit to prevent OK from stalling the dialog.
+        dialog.validate_on_submit = false;
         self.show_dialog_interactive(dialog, |_| ocs_plugin_api::dialog::DialogActionResponse::None)
     }
 

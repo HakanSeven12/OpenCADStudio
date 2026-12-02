@@ -187,7 +187,7 @@ fn reduced() -> &'static std::sync::Mutex<std::collections::HashSet<Vec<String>>
 }
 
 fn surface_size(data: &ArchEntityData) -> usize {
-    match data.grid_surface() {
+    match grid_surface(data) {
         Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum(),
         None => data.tin_surface().map_or(0, |t| t.vertices.len()),
     }

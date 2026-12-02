@@ -176,6 +176,7 @@ action =
     .plugins = Zásuvné moduly
 
 ribbon-tab =
+    .mesh = Síť
     .surface = Surface
     .civil = Civil
     .user = Moje nástroje

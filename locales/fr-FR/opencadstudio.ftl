@@ -174,6 +174,7 @@ action =
     .plugins = Extensions
 
 ribbon-tab =
+    .mesh = Maillage
     .surface = Surface
     .civil = Civil
     .user = Mes outils

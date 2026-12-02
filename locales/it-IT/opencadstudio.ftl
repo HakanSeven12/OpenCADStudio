@@ -174,6 +174,7 @@ action =
     .plugins = Plugin
 
 ribbon-tab =
+    .mesh = Maglia
     .surface = Surface
     .civil = Civil
     .user = I miei strumenti

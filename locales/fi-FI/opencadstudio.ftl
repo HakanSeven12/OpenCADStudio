@@ -174,6 +174,7 @@ action =
     .plugins = Liitännäiset
 
 ribbon-tab =
+    .mesh = Verkko
     .surface = Surface
     .civil = Civil
     .user = Omat työkalut

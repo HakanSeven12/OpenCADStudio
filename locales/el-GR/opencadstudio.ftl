@@ -174,6 +174,7 @@ action =
     .plugins = Πρόσθετα
 
 ribbon-tab =
+    .mesh = Πλέγμα
     .surface = Surface
     .civil = Civil
     .user = Τα εργαλεία μου

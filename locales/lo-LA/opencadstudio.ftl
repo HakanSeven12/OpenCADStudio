@@ -174,6 +174,7 @@ action =
     .plugins = ປລັກອິນ
 
 ribbon-tab =
+    .mesh = ຮູບຕາໜ່າງ (Mesh)
     .surface = Surface
     .civil = Civil
     .user = ເຄື່ອງມືຂອງຂ້ອຍ

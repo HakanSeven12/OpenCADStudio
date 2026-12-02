@@ -174,6 +174,7 @@ action =
     .plugins = Модули
 
 ribbon-tab =
+    .mesh = Сетка
     .surface = Surface
     .civil = Civil
     .user = Мои инструменты

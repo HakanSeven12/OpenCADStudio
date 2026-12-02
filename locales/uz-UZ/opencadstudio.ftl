@@ -174,6 +174,7 @@ action =
     .plugins = Plaginlar
 
 ribbon-tab =
+    .mesh = Tör
     .surface = Sirt
     .civil = Muhandislik
     .user = Mening asboblarim

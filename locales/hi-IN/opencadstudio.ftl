@@ -174,6 +174,7 @@ action =
     .plugins = प्लग-इन
 
 ribbon-tab =
+    .mesh = मेष
     .surface = Surface
     .civil = Civil
     .user = मेरे टूल

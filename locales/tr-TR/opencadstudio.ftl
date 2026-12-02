@@ -174,6 +174,7 @@ action =
     .plugins = Eklentiler
 
 ribbon-tab =
+    .mesh = Örgü
     .surface = Yüzey
     .civil = Civil
     .user = Araçlarım

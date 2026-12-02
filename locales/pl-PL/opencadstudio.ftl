@@ -174,6 +174,7 @@ action =
     .plugins = Wtyczki
 
 ribbon-tab =
+    .mesh = Siatka
     .surface = Surface
     .civil = Civil
     .user = Moje narzędzia

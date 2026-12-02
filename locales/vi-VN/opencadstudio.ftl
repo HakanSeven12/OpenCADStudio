@@ -174,6 +174,7 @@ action =
     .plugins = Phần bổ trợ
 
 ribbon-tab =
+    .mesh = Lưới
     .surface = Surface
     .civil = Civil
     .user = Công cụ của tôi

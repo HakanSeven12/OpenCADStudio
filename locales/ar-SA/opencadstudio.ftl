@@ -174,6 +174,7 @@ action =
     .plugins = الإضافات
 
 ribbon-tab =
+    .mesh = شبكة
     .surface = Surface
     .civil = Civil
     .user = أدواتي

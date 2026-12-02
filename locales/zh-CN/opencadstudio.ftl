@@ -168,6 +168,7 @@ action =
     .plugins = 插件
 
 ribbon-tab =
+    .mesh = 网格
     .surface = 曲面
     .civil = Civil
     .user = 我的工具

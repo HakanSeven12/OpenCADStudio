@@ -174,6 +174,7 @@ action =
     .plugins = 外掛程式
 
 ribbon-tab =
+    .mesh = 網面
     .surface = 曲面
     .civil = 土木工程
     .user = 我的工具

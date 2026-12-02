@@ -174,6 +174,7 @@ action =
     .plugins = Plug-ins
 
 ribbon-tab =
+    .mesh = Maas
     .surface = Surface
     .civil = Civil
     .user = Mijn gereedschap

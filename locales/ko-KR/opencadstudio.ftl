@@ -174,6 +174,7 @@ action =
     .plugins = 플러그인
 
 ribbon-tab =
+    .mesh = 메쉬
     .surface = Surface
     .civil = Civil
     .user = 내 도구

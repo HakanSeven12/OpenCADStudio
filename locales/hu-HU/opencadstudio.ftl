@@ -168,6 +168,7 @@ action =
     .plugins = Bővítmények
 
 ribbon-tab =
+    .mesh = Háló
     .surface = Felület
     .civil = Civil
     .user = Saját eszközök

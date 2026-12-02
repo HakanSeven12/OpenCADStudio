@@ -97,11 +97,14 @@ pub(super) fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, Strin
     Ok(grid(Vector2::new(x, y), Vector2::new(size, size), rows, columns))
 }
 
-/// A GeoTIFF of 16-bit integers or floats: its pixel scale and tie point
-/// place the raster; the lower left node is the raster's lower left
+/// A GeoTIFF of 16-bit integers or 32-bit floats: its pixel scale and tie
+/// point place the raster; the lower left node is the raster's lower left
 /// corner, each pixel a node one cell above its own row (measured: the top
-/// left pixel at the tie point's x, one cell below its y). 8-bit rasters
-/// are refused (measured). GDAL's no-data value makes holes.
+/// left pixel at the tie point's x, one cell below its y). 8-bit, 32-bit
+/// integer and 64-bit float rasters are refused (measured: no surface).
+/// GDAL's no-data value makes holes (measured: the node is left out); a
+/// NaN no-data value leaves the surface without nodes (measured on two
+/// rasters).
 fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, String> {
     use tiff::decoder::{Decoder, DecodingResult};
     use tiff::tags::Tag;
@@ -118,9 +121,7 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
     let values: Vec<f64> = match d.read_image().map_err(|e| e.to_string())? {
         DecodingResult::I16(v) => v.into_iter().map(f64::from).collect(),
         DecodingResult::U16(v) => v.into_iter().map(f64::from).collect(),
-        DecodingResult::I32(v) => v.into_iter().map(f64::from).collect(),
         DecodingResult::F32(v) => v.into_iter().map(f64::from).collect(),
-        DecodingResult::F64(v) => v,
         _ => return Err("unsupported pixel type".into()),
     };
     if values.len() < w * h {
@@ -128,7 +129,8 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
     }
     // A projected system's lengths go to the drawing's units (elevations
     // stay as stored; measured): its linear unit key, metres when it names
-    // none; a geographic system's are not lengths.
+    // none (measured in a metre drawing: no change); a geographic system's
+    // are not lengths.
     let keys = d.get_tag_u16_vec(Tag::GeoKeyDirectoryTag).unwrap_or_default();
     let key = |id: u16| keys.chunks(4).skip(1).find(|k| k.len() == 4 && k[0] == id && k[1] == 0).map(|k| k[3]);
     let file = match key(3076) {
@@ -142,7 +144,8 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
     let (sx, sy) = (pixel[0] * k, pixel[1] * k);
     let left = (tie[3] - tie[0] * pixel[0]) * k;
     let top = (tie[4] + tie[1] * pixel[1]) * k;
-    let columns = grid_columns((0..w).map(|c| (0, (0..h).map(|r| Some(values[(h - 1 - r) * w + c]).filter(|v| v.is_finite() && Some(*v) != nodata)).collect())));
+    let none = nodata.is_some_and(f64::is_nan);
+    let columns = grid_columns((0..w).map(|c| (0, (0..h).map(|r| Some(values[(h - 1 - r) * w + c]).filter(|v| !none && v.is_finite() && Some(*v) != nodata)).collect())));
     Ok(grid(Vector2::new(left, top - h as f64 * sy), Vector2::new(sx, sy), h, columns))
 }
 

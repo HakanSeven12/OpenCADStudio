@@ -679,9 +679,7 @@ impl OpenCADStudio {
             }
             return Some(Task::none());
         }
-        match cmd {
-            _ => None,
-        }
+        None
     }
 
     pub(in crate::app) fn finish_parameter_set_placement(

@@ -73,10 +73,7 @@ impl OpenCADStudio {
         if let Some(task) = self.dispatch_layer_group(cmd, i) {
             return Some(task);
         }
-        match cmd {
-
-            _ => return None,
-        }
+        None
     }
 }
 
@@ -2750,7 +2747,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// maps every name the two drawings share and translates at once,
 /// which is what most drawings coming from outside need. (#624)
 fn start_laytrans(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.open_layer_translator(None));
+    Some(app.open_layer_translator(None))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2765,7 +2762,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// The `-LAYERSTATE` spelling is the scriptable one and never opens
 /// the manager dialog.
 fn start_layerstate(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
+    Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2777,7 +2774,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// command: a second LAYWALK closes the one it just opened, the way
 /// the ribbon button toggles it.
 fn start_laywalk(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.toggle_layer_walk());
+    Some(app.toggle_layer_walk())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2808,7 +2805,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// The Groups panel's Group Selection button.
 fn start_togglegroups(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(app.run_action("TOGGLEGROUPS"));
+    Some(app.run_action("TOGGLEGROUPS"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2830,7 +2827,7 @@ fn start_laytrans_any_case(app: &mut OpenCADStudio, command_text: &str, _i: usiz
         .split_once(char::is_whitespace)
         .map(|(_, tail)| tail.trim())
         .unwrap_or("");
-    return Some(app.layer_translate_scripted(rest));
+    Some(app.layer_translate_scripted(rest))
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {

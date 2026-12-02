@@ -486,7 +486,7 @@ fn command_selection_policy(name: &str) -> &'static str {
 pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) -> Value {
     let options = command.options();
     let mut accepts = Vec::new();
-    if command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) {
+    if command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()) {
         accepts.push("selection");
     }
     if command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) {
@@ -549,7 +549,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
         })).collect::<Vec<_>>(),
         "entity_pick":command.needs_entity_pick(),
         "structure_pick":command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()),
-        "selection":command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
+        "selection":command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()),
         "tangent_pick":command.tangent_input().is_some_and(|c| c.needs_tangent_pick()),
         "free_text":command.is_free_text_step()
     })
@@ -1079,6 +1079,7 @@ impl OpenCADStudio {
                 "measure" => self.control_measure(&req),
                 "takeoff" => self.control_takeoff(&req),
                 "check_clearances" => self.control_check_clearances(&req),
+                "measure_text" => self.control_measure_text(&req),
                 // The object snap a cursor over `point` (world) would get;
                 // `from` is the base for perpendicular and tangent.
                 "snap" => 'snap: {
@@ -1564,6 +1565,7 @@ impl OpenCADStudio {
             "layout_delete" => self.control_layout_delete(req)?,
             "page_setup_set" => self.control_page_setup_set(req)?,
             "viewport_create" => self.control_viewport_create(req)?,
+            "draworder" => self.control_draworder(req)?,
             "file_identity" => self.control_file_identity(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "view_focus" => self.control_view_focus(req)?,
@@ -2120,6 +2122,67 @@ impl OpenCADStudio {
         json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
     }
 
+    pub(super) fn control_measure_text(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let doc = &tab.scene.session.document;
+        let Some(text) = req["text"].as_str().filter(|s| !s.is_empty()) else {
+            return json!({
+                "ok": false,
+                "code": "text_required",
+                "error": "measure_text requires a non-empty 'text' string"
+            });
+        };
+        let height = req["height"]
+            .as_f64()
+            .filter(|h| h.is_finite() && *h > 0.0)
+            .unwrap_or(2.5);
+        let style = req["style"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Standard")
+            .to_string();
+        let wrap_width = req["width"]
+            .as_f64()
+            .filter(|w| w.is_finite() && *w > 0.0);
+        let as_mtext = req["multiline"].as_bool().unwrap_or(false)
+            || wrap_width.is_some()
+            || text.contains('\n')
+            || text.contains("\\P");
+        let origin = document::types::Vector3::new(0.0, 0.0, 0.0);
+        let entity = if as_mtext {
+            let mut mt = document::entities::MText::with_value(text, origin).with_height(height);
+            mt.style = style.clone();
+            if let Some(w) = wrap_width {
+                mt.rectangle_width = w;
+            }
+            document::EntityType::MText(Box::new(mt))
+        } else {
+            let mut t = document::entities::Text::with_value(text, origin).with_height(height);
+            t.style = style.clone();
+            document::EntityType::Text(t)
+        };
+        let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, &entity);
+        let (w, h) = if min3[0].is_finite()
+            && min3[1].is_finite()
+            && max3[0].is_finite()
+            && max3[1].is_finite()
+        {
+            ((max3[0] - min3[0]).max(0.0), (max3[1] - min3[1]).max(0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "entity_type": if as_mtext { "MText" } else { "Text" },
+            "style": style,
+            "height_input": height,
+            "width": w,
+            "height": h,
+            "bounds": [min3[0], min3[1], max3[0], max3[1]],
+        })
+    }
+
     pub(super) fn control_takeoff(&self, req: &Value) -> Value {
         let tab = &self.tabs[self.active_tab];
         let scene = &tab.scene;
@@ -2464,6 +2527,94 @@ impl OpenCADStudio {
             }
         }
 
+        // Clear-placement solver mode: when `near` and `size` are supplied, find
+        // the closest box of size [width, height] (plus margin) disjoint from all obstacles.
+        if let (Some(near_arr), Some(size_arr)) =
+            (req["near"].as_array(), req["size"].as_array())
+        {
+            let nx = near_arr.first().and_then(Value::as_f64);
+            let ny = near_arr.get(1).and_then(Value::as_f64);
+            let w = size_arr.first().and_then(Value::as_f64);
+            let h = size_arr.get(1).and_then(Value::as_f64);
+            let (Some(nx), Some(ny), Some(w), Some(h)) = (nx, ny, w, h) else {
+                return json!({
+                    "ok": false,
+                    "code": "invalid_request",
+                    "error": "check_clearances clear-spot solver requires near: [x, y] and size: [width, height]"
+                });
+            };
+            if !nx.is_finite() || !ny.is_finite() || !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+                return json!({
+                    "ok": false,
+                    "code": "invalid_request",
+                    "error": "near must be finite and size [width, height] must be positive"
+                });
+            }
+            let half_w = w * 0.5;
+            let half_h = h * 0.5;
+            let search_radius = req["search_radius"]
+                .as_f64()
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .unwrap_or_else(|| 5.0 * w.max(h));
+            let step = req["step"]
+                .as_f64()
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or_else(|| (w.min(h) * 0.5).max(1e-3));
+            let is_clear = |cx: f64, cy: f64| -> bool {
+                let min_x = cx - half_w - margin;
+                let min_y = cy - half_h - margin;
+                let max_x = cx + half_w + margin;
+                let max_y = cy + half_h + margin;
+                obstacles.iter().all(|o| {
+                    max_x < o.min[0] || min_x > o.max[0] || max_y < o.min[1] || min_y > o.max[1]
+                })
+            };
+
+            let mut found: Option<(f64, f64, f64)> = if is_clear(nx, ny) {
+                Some((nx, ny, 0.0))
+            } else {
+                None
+            };
+            if found.is_none() {
+                let rings = ((search_radius / step).ceil() as usize).clamp(1, 200);
+                let dirs = 16usize;
+                'search: for ring in 1..=rings {
+                    let r = (ring as f64 * step).min(search_radius);
+                    for d in 0..dirs {
+                        let angle = (d as f64) * std::f64::consts::TAU / (dirs as f64);
+                        let cx = nx + r * angle.cos();
+                        let cy = ny + r * angle.sin();
+                        if is_clear(cx, cy) {
+                            found = Some((cx, cy, r));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            return match found {
+                Some((cx, cy, dist)) => json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "layout": layout_filter.0,
+                    "found": true,
+                    "center": [cx, cy],
+                    "bounds": [cx - half_w, cy - half_h, cx + half_w, cy + half_h],
+                    "distance": dist,
+                    "obstacle_count": obstacles.len(),
+                }),
+                None => json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "layout": layout_filter.0,
+                    "found": false,
+                    "center": Value::Null,
+                    "bounds": Value::Null,
+                    "distance": Value::Null,
+                    "obstacle_count": obstacles.len(),
+                }),
+            };
+        }
+
         let mut overlaps = Vec::new();
         let mut truncated = false;
         'outer: for t in &targets {
@@ -2759,7 +2910,7 @@ impl OpenCADStudio {
 }
 mod actions;
 pub(crate) mod vision;
-pub(crate) use actions::{color_value, control_color, property_json, row_id};
+pub(crate) use actions::{color_value, property_json, row_id};
 mod dgn_import;
 mod entities;
 #[cfg(not(target_arch = "wasm32"))]

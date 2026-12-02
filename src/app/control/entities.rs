@@ -265,6 +265,19 @@ impl OpenCADStudio {
                 })?
                 .as_slice(),
         };
+        let mut warnings: Vec<String> = Vec::new();
+        for (idx, spec) in list.iter().enumerate() {
+            if let Some(w) = spec["lineweight"].as_f64() {
+                if w.fract() == 0.0 && w >= i16::MIN as f64 && w <= i16::MAX as f64 {
+                    let raw = w as i16;
+                    if let Some((snapped, true)) = crate::entity_creation::snap_dxf_lineweight(raw) {
+                        warnings.push(format!(
+                            "entities[{idx}].lineweight: snapped non-standard DXF lineweight {raw} to nearest valid value {snapped}"
+                        ));
+                    }
+                }
+            }
+        }
         let built: Vec<document::EntityType> = {
             let document = &self.tabs[self.active_tab].scene.session.document;
             list.iter()
@@ -345,11 +358,15 @@ impl OpenCADStudio {
         };
         self.post_ref_op(i);
         let created = handles.len();
-        self.set_control_result(json!({
+        let mut res = json!({
             "handles": handles,
             "created": created,
             "layers_created": layers_created,
-        }));
+        });
+        if !warnings.is_empty() {
+            res["warnings"] = json!(warnings);
+        }
+        self.set_control_result(res);
         Ok(Task::none())
     }
 
@@ -877,6 +894,82 @@ impl OpenCADStudio {
             "affected": affected,
             "created": created,
             "skipped": skipped,
+        }));
+        Ok(Task::none())
+    }
+
+    /// `draworder` — reorder entity draw order (front, back, above, below) with
+    /// optional layout targeting.
+    pub(super) fn control_draworder(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let handles = hex_handles(req, "handles")?;
+        if handles.is_empty() {
+            return Err(failure("handles_required", "Supply at least one entity handle"));
+        }
+        let position = string(req, "position")?.to_ascii_lowercase();
+        let (to_front_opt, above_opt) = match position.as_str() {
+            "front" => (Some(true), None),
+            "back" => (Some(false), None),
+            "above" => (None, Some(true)),
+            "below" => (None, Some(false)),
+            other => {
+                return Err(failure(
+                    "invalid_position",
+                    format!("Unknown draworder position '{other}'; use front, back, above, or below"),
+                ));
+            }
+        };
+        let mut ref_handles: Vec<document::Handle> = Vec::new();
+        if let Some(above) = above_opt {
+            if let Some(single) = req["reference"].as_str().filter(|s| !s.trim().is_empty()) {
+                let h = u64::from_str_radix(single.trim(), 16)
+                    .ok()
+                    .filter(|&v| v > 0)
+                    .map(document::Handle::new)
+                    .ok_or_else(|| failure("invalid_handle", format!("Invalid reference handle '{single}'")))?;
+                ref_handles.push(h);
+            }
+            if req.get("references").is_some() {
+                ref_handles.extend(hex_handles(req, "references")?);
+            }
+            if ref_handles.is_empty() {
+                let label = if above { "above" } else { "below" };
+                return Err(failure(
+                    "reference_required",
+                    format!("draworder position '{label}' requires 'reference' or 'references'"),
+                ));
+            }
+        }
+
+        let i = self.active_tab;
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
+        if !ref_handles.is_empty() {
+            require_existing(&self.tabs[i].scene.session.document, &ref_handles)?;
+        }
+
+        self.push_undo_snapshot(i, "DRAWORDER");
+        let saved_layout = if let Some((ref layout_name, _)) = target_layout {
+            let prev = self.tabs[i].scene.session.current_layout.clone();
+            if !prev.eq_ignore_ascii_case(layout_name) {
+                self.tabs[i].scene.session.current_layout = layout_name.clone();
+                Some(prev)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let relative = above_opt.map(|above| (above, ref_handles.as_slice()));
+        let outcome = self.apply_draw_order(i, &handles, to_front_opt, relative);
+        if let Some(prev) = saved_layout {
+            self.tabs[i].scene.session.current_layout = prev;
+        }
+        let changed = outcome.is_some();
+        let affected: Vec<String> = handles.iter().map(|h| format!("{:X}", h.value())).collect();
+        self.set_control_result(json!({
+            "position": position,
+            "affected": affected,
+            "changed": changed,
         }));
         Ok(Task::none())
     }

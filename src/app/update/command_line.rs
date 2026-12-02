@@ -105,8 +105,7 @@ impl OpenCADStudio {
             CommandLineMsg::MoveMove(point) => {
                 if self.command_line_ui.command_line_moving {
                     if let Some(last) = self.command_line_ui.command_history_drag_last {
-                        self.command_line.float_offset =
-                            self.command_line.float_offset + (point - last);
+                        self.command_line.float_offset += point - last;
                     }
                     self.command_line_ui.command_history_drag_last = Some(point);
                 }

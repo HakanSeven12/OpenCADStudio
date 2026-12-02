@@ -352,7 +352,7 @@ impl OpenCADStudio {
             let anchor = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
+                .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
                 .or(self.tabs[i].dyn_anchor)
                 .or(self.point_input.last_point)?;
             let w = self.tabs[i].last_cursor_world;

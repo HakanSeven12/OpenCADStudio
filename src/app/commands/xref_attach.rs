@@ -396,7 +396,7 @@ impl OpenCADStudio {
         let wires = self.tabs[i].scene.wires_for_entities(&entities);
         let unit = self.xref_unit(i, units);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.xref_attach_mut().map(|c| c.on_xref_preview(wires, unit));
+            if let Some(c) = command.xref_attach_mut() { c.on_xref_preview(wires, unit) }
         }
         Task::none()
     }

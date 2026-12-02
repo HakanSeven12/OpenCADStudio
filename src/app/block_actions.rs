@@ -1619,7 +1619,7 @@ impl BlockBenchHarness {
     pub fn find_replace_cycle(&mut self, step: usize) -> usize {
         use crate::ui::window::find_replace::{FindAnswer, FindMsg};
 
-        let (search, replace) = if step % 2 == 0 {
+        let (search, replace) = if step.is_multiple_of(2) {
             ("FIND_TOK_0", "FIND_TOK_1")
         } else {
             ("FIND_TOK_1", "FIND_TOK_0")
@@ -1685,7 +1685,7 @@ impl BlockBenchHarness {
     pub fn battman_apply(&mut self, step: usize) -> usize {
         use crate::ui::window::attman_dialog::AttManMsg;
 
-        let tag = if step % 2 == 0 { "TAG_X" } else { "TAG_A" };
+        let tag = if step.is_multiple_of(2) { "TAG_X" } else { "TAG_A" };
         let _ = self.0.on_attman(AttManMsg::Tag(tag.to_string()));
         let _ = self.0.on_attman(AttManMsg::Sync);
         let i = self.0.active_tab;
@@ -2032,7 +2032,7 @@ impl BlockBenchHarness {
         let i = self.0.active_tab;
         self.0.tabs[i]
             .scene
-            .set_block_visibility_reveal(step % 2 == 0);
+            .set_block_visibility_reveal(step.is_multiple_of(2));
         self.0.tabs[i].scene.entity_wires().len()
     }
 

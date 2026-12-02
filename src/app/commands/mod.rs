@@ -76,9 +76,8 @@ pub(in crate::app) use modemacro::diesel;
 mod layer_variable;
 mod log_file;
 mod mleader_layer;
-pub(crate) use log_file::write_line as write_log_line;
 pub(crate) use log_file::{
-    log_file_folder_setting, log_file_mode, set_log_file_folder, set_log_file_mode,
+    set_log_file_folder, set_log_file_mode,
 };
 mod anno_scale_prompt;
 mod surface_list;

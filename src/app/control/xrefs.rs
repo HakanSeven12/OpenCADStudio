@@ -98,7 +98,7 @@ fn modified_unix_ms(modified: Option<std::time::SystemTime>) -> Option<i64> {
 /// Serialize the shared manager row without reconstituting reference state from
 /// the legacy `(name, path, status)` automation cache.
 pub(super) fn reference_json(document: &Document, entry: &ReferenceEntry) -> Value {
-    let reference_type = (entry.kind == RefKind::DwgXref).then(|| match entry.ref_type {
+    let reference_type = (entry.kind == RefKind::DwgXref).then_some(match entry.ref_type {
         RefType::Attach => "attach",
         RefType::Overlay => "overlay",
     });

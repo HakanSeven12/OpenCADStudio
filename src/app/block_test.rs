@@ -107,12 +107,12 @@ impl OpenCADStudio {
         }
         let mut tab = DocumentTab::new_drawing(0);
         tab.tab_title = crate::tf!("Test Block Window - {}", name).into_owned();
-        tab.block_test = Some(BlockTestSession {
+        tab.block_test = Some(Box::new(BlockTestSession {
             source_id,
             definition,
             insert: insert_handle,
             baseline: std::sync::Arc::new(document.clone()),
-        });
+        }));
         tab.active_layer = self.tabs[i].active_layer.clone();
         tab.scene.session.document = document;
         tab.scene.session.named_parameters = self.tabs[i].scene.session.named_parameters.clone();

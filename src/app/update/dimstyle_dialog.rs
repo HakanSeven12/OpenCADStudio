@@ -1669,13 +1669,11 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
                 let tp_text = e.text("dimtp").to_string();
                 e.set_text("dimtm", tp_text);
             }
-            return;
         }
         "dimtdec" => d.dimtdec = value,
         "dimtolj" => d.dimtolj = value,
         "dimtaln" => {
             e.dimtaln = value;
-            return;
         }
         _ => {}
     }

@@ -768,7 +768,7 @@ impl OpenCADStudio {
                 panel
                     .owner_plugin_id
                     .as_deref()
-                    .map(|owner| visible(owner))
+                    .map(&visible)
                     .unwrap_or(true)
             });
             self.panel_surfaces.retain_owners(|owner| visible(owner));

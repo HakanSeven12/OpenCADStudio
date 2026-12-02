@@ -8,7 +8,7 @@ use iced::widget::{Space, button, checkbox, column, container, pick_list, row, s
 use iced::{Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;
-use crate::modules::civil::point_group_query::{Attr, Joint, Op, Point, Query, Row, Rules, Term};
+use crate::modules::civil::point_group_query::{Attr, Joint, Op, Point, Query, Row, Rules};
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, field_style};

@@ -264,9 +264,9 @@ impl OpenCADStudio {
             Vec::new()
         };
         if let Some(cmd) = &mut self.tabs[i].active_cmd {
-            cmd.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &new_handles));
+            if let Some(c) = cmd.document_feedback_mut() { c.on_entity_replaced(handle, &new_handles) }
             for entity in pedit_entities {
-                cmd.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                if let Some(c) = cmd.pick_injection_mut() { c.inject_picked_entity(entity) }
             }
         }
         self.tabs[i].dirty = true;

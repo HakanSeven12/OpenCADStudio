@@ -962,13 +962,13 @@ impl OpenCADStudio {
                         self.tabs[tab].scene.update_entity(replacement.clone());
                         if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                             for old in consumed {
-                                command.document_feedback_mut().map(|c| c.on_entity_replaced(old, &[source]));
+                                if let Some(c) = command.document_feedback_mut() { c.on_entity_replaced(old, &[source]) }
                             }
-                            command.pick_injection_mut().map(|c| c.inject_picked_entity(replacement));
+                            if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(replacement) }
                         }
                     }
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
+                        if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
                     }
                     self.tabs[tab].dirty = true;
                     self.refresh_properties();
@@ -1002,7 +1002,7 @@ impl OpenCADStudio {
                         self.tabs[tab].scene.erase_entities(&[handle]);
                         let new_handle = self.tabs[tab].scene.add_entity(replacement);
                         if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                            command.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &[new_handle]));
+                            if let Some(c) = command.document_feedback_mut() { c.on_entity_replaced(handle, &[new_handle]) }
                         }
                         new_handle
                     } else {
@@ -1023,11 +1023,11 @@ impl OpenCADStudio {
                     if let (Some(command), Some(entity)) =
                         (self.tabs[tab].active_cmd.as_mut(), updated)
                     {
-                        command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(entity) }
                     }
                 }
                 if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
-                    command.document_feedback_mut().map(|c| c.on_pedit_applied());
+                    if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
                 }
                 self.tabs[tab].dirty = true;
                 self.refresh_properties();
@@ -1053,9 +1053,9 @@ impl OpenCADStudio {
                     let updated = self.tabs[tab].scene.session.document.get_entity(handle).cloned();
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                         if let Some(entity) = updated {
-                            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                            if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(entity) }
                         }
-                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
+                        if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
                     }
                     self.tabs[tab].dirty = true;
                     self.refresh_properties();
@@ -1091,9 +1091,9 @@ impl OpenCADStudio {
                     let updated = self.tabs[tab].scene.session.document.get_entity(handle).cloned();
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                         if let Some(entity) = updated {
-                            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                            if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(entity) }
                         }
-                        command.document_feedback_mut().map(|c| c.on_pedit_applied());
+                        if let Some(c) = command.document_feedback_mut() { c.on_pedit_applied() }
                     }
                     self.tabs[tab].dirty = true;
                     self.tabs[tab].scene.refresh_fill_model(handle);

@@ -448,7 +448,7 @@ impl OpenCADStudio {
         if tab
             .active_cmd
             .as_ref()
-            .is_some_and(|cmd| cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
+            .is_some_and(|cmd| cmd.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()))
         {
             self.point_input.last_pick = Some((vec![handle], remove));
         }
@@ -457,7 +457,7 @@ impl OpenCADStudio {
         } else {
             if replace {
                 if let Some(command) = tab.active_cmd.as_mut() {
-                    command.selection_markers_mut().map(|c| c.clear_selection_markers());
+                    if let Some(c) = command.selection_markers_mut() { c.clear_selection_markers() }
                 }
                 tab.last_crossing_window = None;
             }
@@ -619,7 +619,7 @@ impl OpenCADStudio {
         let enabled = if idle {
             self.prefs.pick_first
         } else {
-            command_drag || active_cmd.is_some_and(|cmd| cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
+            command_drag || active_cmd.is_some_and(|cmd| cmd.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()))
         };
         if !enabled
             || self.point_input.drag_move.is_some()

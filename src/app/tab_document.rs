@@ -324,7 +324,7 @@ pub(super) struct DocumentTab {
     pub(super) history: HistoryState,
     /// Drawing history is suspended while `history` belongs to BEDIT.
     pub(super) block_edit_history: Option<super::block_editor::BlockEditHistory>,
-    pub(super) block_test: Option<super::block_test::BlockTestSession>,
+    pub(super) block_test: Option<Box<super::block_test::BlockTestSession>>,
     pub(super) active_layer: String,
     /// Block references whose properties panel shows per-axis Scale X/Y/Z even
     /// though the three factors are currently equal — the user unchecked the
@@ -350,7 +350,7 @@ pub(super) struct DocumentTab {
     /// Custom paper-space background color.  `None` = default off-white grey.
     pub(super) paper_bg_color: Option<[f32; 4]>,
     /// Active REFEDIT session, if any.
-    pub(super) refedit_session: Option<RefEditSession>,
+    pub(super) refedit_session: Option<Box<RefEditSession>>,
     /// Sessions closed by REFCLOSE, reopened by undoing it.
     pub(super) refedit_closed: Vec<RefEditSession>,
     /// Sessions ended by undoing REFEDIT, reopened by redoing it.

@@ -126,12 +126,13 @@ pub fn eval_with_depth(
             if let Value::Sym(ref op_sym) = car {
                 let op_name = op_sym.as_str();
                 match op_name {
-                    "QUOTE" => {
+                    // `function` is `quote` for a function: there is no compiler here.
+                    "QUOTE" | "FUNCTION" => {
                         let args = cdr
                             .to_vec()
                             .ok_or_else(|| LispError::Syntax("Invalid quote syntax".into()))?;
                         if args.is_empty() {
-                            record_error_primitive("QUOTE");
+                            record_error_primitive(op_name);
                             record_failing_expr(expr);
                             return Err(LispError::WrongArgCount {
                                 expected: "1",

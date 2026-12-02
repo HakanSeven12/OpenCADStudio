@@ -298,6 +298,13 @@ fn collect_table_names(br: &mut dyn CadBridge, table: &str) -> Vec<String> {
     names
 }
 
+/// Every layout, `Model` first.
+fn all_layout_names(br: &dyn CadBridge) -> Vec<String> {
+    let mut names = vec!["Model".to_string()];
+    names.extend(br.layout_names());
+    names
+}
+
 pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<Value>, LispError> {
     match handle {
         VLA_MODELSPACE | VLA_PAPERSPACE => Ok(collect_entity_handles(br)
@@ -312,10 +319,10 @@ pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<
             .into_iter()
             .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Block, &n)))
             .collect()),
-        VLA_LAYOUTS => Ok(vec![Value::VlaObject(intern_table_item(
-            TableItemKind::Layout,
-            "Model",
-        ))]),
+        VLA_LAYOUTS => Ok(all_layout_names(br)
+            .into_iter()
+            .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layout, &n)))
+            .collect()),
         _ => Err(LispError::Cad(format!(
             "ActiveX object {} is not an iterable collection",
             object_label(br, handle)
@@ -426,7 +433,7 @@ pub fn vlax_get_property(
             ))),
         },
         VLA_LAYOUTS => match prop_upper {
-            "COUNT" => Ok(Value::Int(1)),
+            "COUNT" => Ok(Value::Int(all_layout_names(br).len() as i64)),
             "OBJECTNAME" => Ok(Value::Str("IAcadLayouts".into())),
             "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
             _ => Err(LispError::Cad(format!(
@@ -911,10 +918,19 @@ pub fn vlax_invoke_method(
                         actual: extra.len(),
                     });
                 }
-                Ok(Value::VlaObject(intern_table_item(
-                    TableItemKind::Layout,
-                    "Model",
-                )))
+                let names = all_layout_names(br);
+                let found = match &extra[0] {
+                    Value::Int(i) => usize::try_from(*i).ok().and_then(|i| names.get(i)),
+                    Value::Str(s) => names.iter().find(|n| n.eq_ignore_ascii_case(s)),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "integer index or layout name string",
+                            actual: other.to_string(),
+                        })
+                    }
+                };
+                let name = found.ok_or_else(|| LispError::Cad(format!("Layout {} not found", extra[0])))?;
+                Ok(Value::VlaObject(intern_table_item(TableItemKind::Layout, name)))
             }
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadLayouts",

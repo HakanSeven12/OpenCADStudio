@@ -1,10 +1,65 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 
-use crate::ast::Value;
+use crate::ast::{Symbol, Value};
 use crate::env::Env;
 use crate::error::LispError;
 
+thread_local! {
+    /// The blackboard, shared by the environments of all drawings.
+    static BLACKBOARD: RefCell<HashMap<Symbol, Value>> = RefCell::new(HashMap::new());
+}
+
+fn symbol_arg<'a>(args: &'a [Value], count: usize, expected: &'static str) -> Result<&'a Symbol, LispError> {
+    if args.len() != count {
+        return Err(LispError::WrongArgCount { expected, actual: args.len() });
+    }
+    match &args[0] {
+        Value::Sym(sym) => Ok(sym),
+        other => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+    }
+}
+
+/// The outermost environment: the drawing's own variables, below any local.
+fn document_env(env: &Rc<RefCell<Env>>) -> Rc<RefCell<Env>> {
+    let mut root = env.clone();
+    loop {
+        let parent = root.borrow().parent.clone();
+        match parent {
+            Some(env) => root = env,
+            None => return root,
+        }
+    }
+}
+
 pub fn register(env: &mut Env) {
+    // ── Namespaces ────────────────────────────────────────────────────────────
+
+    env.def_subr("VL-BB-SET", |args, _| {
+        let sym = symbol_arg(args, 2, "2 (sym value)")?;
+        BLACKBOARD.with(|bb| bb.borrow_mut().insert(sym.clone(), args[1].clone()));
+        Ok(args[1].clone())
+    });
+
+    env.def_subr("VL-BB-REF", |args, _| {
+        let sym = symbol_arg(args, 1, "1 (sym)")?;
+        Ok(BLACKBOARD.with(|bb| bb.borrow().get(sym).cloned()).unwrap_or(Value::Nil))
+    });
+
+    env.def_subr("VL-DOC-SET", |args, env_rc| {
+        let sym = symbol_arg(args, 2, "2 (sym value)")?;
+        document_env(env_rc).borrow_mut().set_local(sym.clone(), args[1].clone());
+        Ok(args[1].clone())
+    });
+
+    env.def_subr("VL-DOC-REF", |args, env_rc| {
+        let sym = symbol_arg(args, 1, "1 (sym)")?;
+        let value = document_env(env_rc).borrow().get(sym);
+        Ok(value.unwrap_or(Value::Nil))
+    });
+
     // ── Extended LISP String Utilities ────────────────────────────────────────
 
     env.def_subr("VL-STRING-SEARCH", |args, _| {

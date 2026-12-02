@@ -46,6 +46,11 @@ pub trait CadBridge: Send + Sync {
         Err("per-viewport layer colour is not available in this host".into())
     }
 
+    /// The paper-space layouts in tab order, without `Model`.
+    fn layout_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;
     fn ent_mod(&mut self, elist: &[(i16, DxfValue)]) -> Result<(), String>;
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String>;

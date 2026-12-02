@@ -3399,6 +3399,13 @@ fn call_tool(
             if let Some(annotate) = arguments.get("annotate").and_then(Value::as_bool) {
                 req["annotate"] = json!(annotate);
             }
+            if let Some(include_spatial) = arguments.get("include_spatial").and_then(Value::as_bool)
+            {
+                req["include_spatial"] = json!(include_spatial);
+            }
+            if let Some(fit_layer) = arguments.get("fit_layer").and_then(Value::as_str) {
+                req["fit_layer"] = json!(fit_layer);
+            }
             if let Some(layout) = requested_layout {
                 req["layout"] = json!(layout);
             }

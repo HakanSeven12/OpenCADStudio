@@ -2350,6 +2350,18 @@ bg={bg_ms:.1}ms n={view_count}"
                     isometric: self.prefs.isometric_drafting,
                     iso_plane: self.prefs.iso_plane,
                     snap_angle_deg: self.prefs.snap_angle_deg,
+                    ucs_angles: {
+                        let (_, ux, uy, uz) = tab.ucs_xform().axes();
+                        let axes = (ux.as_vec3(), uy.as_vec3(), uz.as_vec3());
+                        if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
+                            crate::ui::overlay::ucs_crosshair_angles(vp_cam.view_proj_rte(full), full, axes)
+                        } else if !is_paper {
+                            let cam = tab.scene.view_state.camera.borrow();
+                            crate::ui::overlay::ucs_crosshair_angles(cam.view_proj_rte(vp_bounds), vp_bounds, axes)
+                        } else {
+                            None
+                        }
+                    },
                     pick_pending: self.pending_pick_label().is_some(),
                     matchprop_source_pick: tab
                         .active_cmd

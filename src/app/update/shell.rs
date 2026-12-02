@@ -1137,6 +1137,8 @@ impl OpenCADStudio {
             BackgroundMsg::OleEditPoll => self.poll_ole_edits(),
             #[cfg(not(target_arch = "wasm32"))]
             BackgroundMsg::XrefNotifyPoll => {
+                // The web build has no reference files on disk to watch.
+                #[cfg(not(target_arch = "wasm32"))]
                 self.poll_xref_changes();
                 Task::none()
             }

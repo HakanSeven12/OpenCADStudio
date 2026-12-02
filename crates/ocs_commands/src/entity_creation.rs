@@ -288,6 +288,7 @@ pub const TYPES: &[&str] = &[
     "PolyfaceMesh",
     "Face3D",
     "Table",
+    "MLeader",
 ];
 
 /// Lineweights a drawing can store, in hundredths of a millimetre, with
@@ -309,6 +310,8 @@ fn point(min: usize, max: usize) -> Value {
 fn canonical_type(name: &str) -> Option<&'static str> {
     let lookup = if name.eq_ignore_ascii_case("Polyline") {
         "LwPolyline"
+    } else if name.eq_ignore_ascii_case("MultiLeader") {
+        "MLeader"
     } else {
         name
     };
@@ -324,6 +327,8 @@ pub fn schema(name: &str) -> Result<Value, String> {
     static CONTRACTS: OnceLock<Vec<Value>> = OnceLock::new();
     let name = if name.eq_ignore_ascii_case("Polyline") {
         "LwPolyline"
+    } else if name.eq_ignore_ascii_case("MultiLeader") {
+        "MLeader"
     } else {
         name
     };
@@ -341,6 +346,8 @@ pub fn schema(name: &str) -> Result<Value, String> {
 fn build_schema(name: &str) -> Result<Value, String> {
     let name = if name.eq_ignore_ascii_case("Polyline") {
         "LwPolyline"
+    } else if name.eq_ignore_ascii_case("MultiLeader") {
+        "MLeader"
     } else {
         name
     };
@@ -356,6 +363,12 @@ fn build_schema(name: &str) -> Result<Value, String> {
             "^({}|{})$",
             case_pattern(canonical),
             case_pattern("Polyline")
+        )
+    } else if *canonical == "MLeader" {
+        format!(
+            "^({}|{})$",
+            case_pattern(canonical),
+            case_pattern("MultiLeader")
         )
     } else {
         format!("^{}$", case_pattern(canonical))
@@ -567,6 +580,30 @@ fn build_schema(name: &str) -> Result<Value, String> {
                     "rows":[["Item","Qty"],["Wall",12]],
                     "column_widths":[40,20],
                     "row_height":8
+                }),
+            )
+        }
+        "MLeader" => {
+            properties["points"] = json!({
+                "type":"array",
+                "minItems":2,
+                "items":point(2,3),
+                "description":"Leader vertices from arrowhead (first point) to landing/elbow (last point)."
+            });
+            properties["text"] = json!({"type":"string","minLength":1,"description":"Callout text content."});
+            properties["text_height"] = json!({"type":"number","exclusiveMinimum":0,"default":2.5,"description":"Text height in drawing units."});
+            properties["arrowhead_size"] = json!({"type":"number","minimum":0,"default":2.5,"description":"Arrowhead size in drawing units."});
+            properties["dogleg_length"] = json!({"type":"number","minimum":0,"default":2.5,"description":"Horizontal landing (dogleg) length."});
+            properties["landing_gap"] = json!({"type":"number","minimum":0,"default":0.9,"description":"Gap between landing end and text."});
+            properties["scale"] = json!({"type":"number","exclusiveMinimum":0,"default":1.0,"description":"Display scale multiplier for text, arrowhead, dogleg, and landing gap."});
+            properties["style"] = json!({"type":"string","description":"Optional existing MLeaderStyle name."});
+            (
+                vec!["points", "text"],
+                json!({
+                    "type":"MLeader",
+                    "points":[[0,0],[10,10]],
+                    "text":"NOTE 1",
+                    "text_height":2.5
                 }),
             )
         }
@@ -1483,6 +1520,109 @@ pub fn build_entity(
                 }
             }
             EntityType::Table(Box::new(table))
+        }
+        "MLEADER" | "MULTILEADER" => {
+            let raw_pts = spec["points"]
+                .as_array()
+                .filter(|v| v.len() >= 2)
+                .ok_or_else(|| {
+                    failure_at(
+                        "invalid_points",
+                        "/points",
+                        "MLeader needs at least 2 points ([arrowhead, ..., elbow])",
+                    )
+                })?;
+            let pts: Vec<Vector3> = raw_pts
+                .iter()
+                .enumerate()
+                .map(|(idx, v)| point_value(Some(v), &format!("points[{idx}]"), "invalid_points"))
+                .collect::<Parsed<_>>()?;
+            let text = spec["text"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| failure_at("invalid_text", "/text", "MLeader needs non-empty text"))?;
+
+            let arrow_pt = pts[0];
+            let elbow_pt = *pts.last().expect("validated len >= 2");
+            let leader_vertices = pts[..pts.len() - 1].to_vec();
+            let mut ml = MultiLeader::with_text(text, elbow_pt, leader_vertices);
+            if let Some(style_name) = spec["style"].as_str().filter(|s| !s.trim().is_empty()) {
+                if let Some(doc) = document {
+                    let found = doc
+                        .objects
+                        .values()
+                        .find_map(|obj| match obj {
+                            document::objects::ObjectType::MultiLeaderStyle(st)
+                                if st.name.eq_ignore_ascii_case(style_name.trim()) =>
+                            {
+                                Some(st)
+                            }
+                            _ => None,
+                        });
+                    if let Some(st) = found {
+                        crate::scene::annotative::apply_mleader_style(&mut ml, st);
+                    } else {
+                        return Err(failure_at(
+                            "invalid_mleader_style",
+                            "/style",
+                            format!("Unknown MLeaderStyle '{style_name}'"),
+                        ));
+                    }
+                }
+            } else {
+                ml.text_height = 2.5;
+                ml.context.text_height = 2.5;
+                ml.arrowhead_size = 2.5;
+                ml.context.arrowhead_size = 2.5;
+                ml.dogleg_length = 2.5;
+            }
+            if let Some(th) = spec["text_height"].as_f64().filter(|v| v.is_finite() && *v > 0.0) {
+                ml.text_height = th;
+            }
+            if let Some(ah) = spec["arrowhead_size"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                ml.arrowhead_size = ah;
+            }
+            if let Some(dl) = spec["dogleg_length"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                ml.dogleg_length = dl;
+            }
+            if let Some(lg) = spec["landing_gap"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                ml.context.landing_gap = lg;
+            }
+            let display_scale = spec["scale"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(1.0);
+            let landing_distance = ml.dogleg_length * display_scale;
+            let landing_gap = ml.context.landing_gap * display_scale;
+            ml.context.scale_factor = display_scale;
+            ml.context.text_height = ml.text_height * display_scale;
+            ml.context.arrowhead_size = ml.arrowhead_size * display_scale;
+            ml.context.landing_gap = landing_gap;
+
+            let to_right = elbow_pt.x >= arrow_pt.x;
+            let sign = if to_right { 1.0 } else { -1.0 };
+            crate::entities::multileader::set_mleader_text_side(&mut ml, to_right);
+            ml.context.text_rotation = 0.0;
+            ml.context.text_direction = Vector3::new(1.0, 0.0, 0.0);
+            if let Some(root) = ml.context.leader_roots.first_mut() {
+                root.direction = Vector3::new(sign, 0.0, 0.0);
+                root.connection_point = elbow_pt;
+                root.landing_distance = landing_distance;
+            }
+            let top = crate::entities::multileader::text_top_offset(&ml);
+            let text_location = Vector3::new(
+                elbow_pt.x + sign * (landing_distance + landing_gap),
+                elbow_pt.y + top,
+                elbow_pt.z,
+            );
+            let base = Vector3::new(
+                elbow_pt.x + sign * landing_distance,
+                elbow_pt.y,
+                elbow_pt.z,
+            );
+            ml.context.text_location = text_location;
+            ml.context.content_base_point = base;
+            EntityType::MultiLeader(Box::new(ml))
         }
         other => {
             return Err(failure(

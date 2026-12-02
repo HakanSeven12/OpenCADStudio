@@ -2363,23 +2363,7 @@ pub(crate) struct TextStyleManager {
 pub(crate) use crate::ui::style::tablestyle::TableStyleDialog;
 
 
-/// The Multileader Style dialog's text fields.
-pub(crate) struct MleaderStyleDialog {
-    /// Colour field whose expanded palette is open (line/text/block).
-    mls_color_open: Option<&'static str>,
-    mls_landing_distance: String,
-    mls_landing_gap: String,
-    mls_arrowhead_size: String,
-    mls_text_height: String,
-    mls_scale_factor: String,
-    mls_break_gap: String,
-    mls_max_points: String,
-    mls_default_text: String,
-    mls_line_color: String,
-    mls_text_color: String,
-    mls_block_color: String,
-    mls_block_scale: String,
-}
+pub(crate) use crate::ui::style::mleaderstyle::MleaderStyleDialog;
 
 
 /// The Hyperlink dialog: the objects it edits and the link it shows.
@@ -3436,21 +3420,7 @@ impl OpenCADStudio {
                 ts_text_return: false,
                 ts_color_open: None,
             }),
-            mleader_style_dialog: MleaderStyleDialog {
-                mls_color_open: None,
-                mls_landing_distance: String::new(),
-                mls_landing_gap: String::new(),
-                mls_arrowhead_size: String::new(),
-                mls_text_height: String::new(),
-                mls_scale_factor: String::new(),
-                mls_break_gap: String::new(),
-                mls_max_points: String::new(),
-                mls_default_text: String::new(),
-                mls_line_color: String::new(),
-                mls_text_color: String::new(),
-                mls_block_color: String::new(),
-                mls_block_scale: String::new(),
-            },
+            mleader_style_dialog: MleaderStyleDialog::default(),
             hyperlink_dialog: HyperlinkDialog {
                 hyperlink_editor_handles: Vec::new(),
                 hyperlink_editor_block: None,

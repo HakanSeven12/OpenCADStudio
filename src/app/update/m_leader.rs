@@ -16,11 +16,7 @@ impl OpenCADStudio {
                 self.on_mleader_style_toggle(field)
             }
             MLeaderMsg::ColorMore(field) => {
-                self.mleader_style_dialog.mls_color_open = if self.mleader_style_dialog.mls_color_open == Some(field) {
-                    None
-                } else {
-                    Some(field)
-                };
+                self.mleader_style_dialog.toggle_color(field);
                 Task::none()
             }
             MLeaderMsg::StyleSetEnum { field, value } => {

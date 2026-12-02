@@ -233,22 +233,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_mleader_style_edit(&mut self, field: &'static str, value: String) -> Task<Message> {
-        self.mleader_style_dialog.mls_color_open = None;
-        match field {
-            "landing_distance" => self.mleader_style_dialog.mls_landing_distance = value,
-            "landing_gap" => self.mleader_style_dialog.mls_landing_gap = value,
-            "arrowhead_size" => self.mleader_style_dialog.mls_arrowhead_size = value,
-            "text_height" => self.mleader_style_dialog.mls_text_height = value,
-            "scale_factor" => self.mleader_style_dialog.mls_scale_factor = value,
-            "break_gap" => self.mleader_style_dialog.mls_break_gap = value,
-            "max_points" => self.mleader_style_dialog.mls_max_points = value,
-            "default_text" => self.mleader_style_dialog.mls_default_text = value,
-            "line_color" => self.mleader_style_dialog.mls_line_color = value,
-            "text_color" => self.mleader_style_dialog.mls_text_color = value,
-            "block_color" => self.mleader_style_dialog.mls_block_color = value,
-            "block_scale" => self.mleader_style_dialog.mls_block_scale = value,
-            _ => {}
-        }
+        self.mleader_style_dialog.set_field(field, value);
         Task::none()
     }
 

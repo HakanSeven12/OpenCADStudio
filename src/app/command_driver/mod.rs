@@ -120,8 +120,22 @@ impl OpenCADStudio {
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
     pub(super) fn apply_cmd_result(&mut self, result: CmdResult) -> Task<Message> {
+        let dialog_tab_had_cmd = self.active_modal == Some(crate::app::ModalKind::PluginDialog)
+            && self
+                .tabs
+                .get(self.dialog_target_tab_index())
+                .is_some_and(|t| t.active_cmd.is_some());
         let task = self.apply_cmd_result_outer(result);
         if self.result_depth == 0 {
+            if dialog_tab_had_cmd
+                && self.active_modal == Some(crate::app::ModalKind::PluginDialog)
+                && self
+                    .tabs
+                    .get(self.dialog_target_tab_index())
+                    .is_some_and(|t| t.active_cmd.is_none())
+            {
+                self.close_active_modal();
+            }
             self.absorb_command_settings();
             self.ask_annotation_scale_after_first_point();
             self.open_surface_list_if_asked();

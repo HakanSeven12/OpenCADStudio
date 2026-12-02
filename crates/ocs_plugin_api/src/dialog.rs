@@ -371,10 +371,78 @@ pub enum DialogControl {
         #[serde(default)]
         width: Option<f32>,
     },
+    /// Bounded numeric slider with live value readout (API v37).
+    /// Its value is a [`DialogValue::Number`]; dragging reports `"change"`.
+    /// Appended at the wire tail (tag 18); requires API v37.
+    Slider {
+        id: String,
+        label: String,
+        default: f64,
+        min: f64,
+        max: f64,
+        #[serde(default)]
+        step: Option<f64>,
+    },
+    /// Mutually exclusive radio button group, laid out vertically or
+    /// horizontally (API v37). Its value is a [`DialogValue::Choice`];
+    /// selection reports `"change"`. Appended at the wire tail (tag 19).
+    RadioGroup {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        default_index: usize,
+        #[serde(default)]
+        horizontal: bool,
+    },
+    /// Scrollable selectable list supporting single- or multi-selection and
+    /// double-click activation (API v37). When `multi_select` is false its
+    /// value is [`DialogValue::Choice`]; when true its value is
+    /// [`DialogValue::MultiChoice`]. Clicking reports `"change"` and
+    /// double-clicking a row reports `"double_click"`. Wire tail (tag 20).
+    ListBox {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        #[serde(default)]
+        default_selected: Vec<usize>,
+        #[serde(default)]
+        multi_select: bool,
+        #[serde(default)]
+        height: Option<f32>,
+    },
+    /// Masked single-line password input field (API v37). Its value is a
+    /// [`DialogValue::Text`]; typing reports `"change"`. Wire tail (tag 21).
+    Password {
+        id: String,
+        label: String,
+        default: String,
+    },
+    /// Clickable SVG image button with optional text label (API v37). Clicking
+    /// behaves like [`DialogControl::Button`], reporting `action` or `"click"`.
+    /// Wire tail (tag 22).
+    ImageButton {
+        id: String,
+        #[serde(default)]
+        label: Option<String>,
+        svg: String,
+        #[serde(default)]
+        height: Option<f32>,
+        #[serde(default)]
+        action: Option<String>,
+    },
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn deserialize_bool_default<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // bincode 1 reports UnexpectedEof when decoding an older payload that ends
+    // immediately before a newly appended trailing bool field.
+    bool::deserialize(deserializer).or(Ok(false))
 }
 
 impl DialogControl {
@@ -394,6 +462,11 @@ impl DialogControl {
             | Self::FilePicker { id, .. }
             | Self::FolderPicker { id, .. }
             | Self::Date { id, .. }
+            | Self::Slider { id, .. }
+            | Self::RadioGroup { id, .. }
+            | Self::ListBox { id, .. }
+            | Self::Password { id, .. }
+            | Self::ImageButton { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
             | Self::Button { id, .. }
@@ -471,6 +544,13 @@ pub struct DialogDef {
     /// Optional dialog window width in logical pixels.
     #[serde(default)]
     pub width: Option<f32>,
+    /// When true (API v37), clicking the submit (`OK`) button first dispatches
+    /// a `DialogEvent` (`control_id: "accept"`, `action: "submit"`) to the
+    /// plugin's interactive callback instead of closing immediately. The
+    /// callback closes the dialog by returning `DialogActionResponse::Submit`
+    /// (or `Close`), or keeps it open by returning `UpdateValues` / `None`.
+    #[serde(default, deserialize_with = "deserialize_bool_default")]
+    pub validate_on_submit: bool,
 }
 
 impl DialogDef {
@@ -481,6 +561,7 @@ impl DialogDef {
             submit_label: "OK".to_string(),
             cancel_label: "Cancel".to_string(),
             width: None,
+            validate_on_submit: false,
         }
     }
 
@@ -506,6 +587,11 @@ impl DialogDef {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    pub fn validate_on_submit(mut self, validate: bool) -> Self {
+        self.validate_on_submit = validate;
         self
     }
 }
@@ -698,6 +784,12 @@ pub enum DialogValue {
     Enabled(bool),
     /// Dynamically shows or hides a control in an open dialog or panel.
     Visible(bool),
+    /// Multi-selection indices and labels for a [`DialogControl::ListBox`]
+    /// with `multi_select: true` (API v37, wire tag 11).
+    MultiChoice {
+        indices: Vec<usize>,
+        texts: Vec<String>,
+    },
 }
 
 /// An interaction event emitted by a control inside an open dialog.
@@ -737,14 +829,17 @@ pub enum DialogActionResponse {
 ///
 /// Typed values have the same shapes as [`DialogResponse::Submitted`]:
 ///
-/// - [`DialogControl::Text`] and [`DialogControl::Date`] produce [`DialogValue::Text`].
-/// - [`DialogControl::Number`] produces [`DialogValue::Number`] when its current text
-///   is a valid number. Partial or otherwise malformed numeric text is retained in
-///   [`raw_text`](Self::raw_text) and reported in [`errors`](Self::errors), rather than
-///   being replaced by a default or a normalized value.
+/// - [`DialogControl::Text`], [`DialogControl::Password`], and [`DialogControl::Date`]
+///   produce [`DialogValue::Text`].
+/// - [`DialogControl::Number`] and [`DialogControl::Slider`] produce [`DialogValue::Number`]
+///   when their current text is a valid finite number. Partial or otherwise malformed numeric
+///   text is retained in [`raw_text`](Self::raw_text) and reported in [`errors`](Self::errors),
+///   rather than being replaced by a default or a normalized value.
 /// - [`DialogControl::Checkbox`] produces [`DialogValue::Bool`].
-/// - [`DialogControl::Choice`] produces [`DialogValue::Choice`], carrying both the
-///   selected `index` and its current `text`.
+/// - [`DialogControl::Choice`] and [`DialogControl::RadioGroup`] produce [`DialogValue::Choice`],
+///   carrying both the selected `index` and its current `text`.
+/// - [`DialogControl::ListBox`] produces [`DialogValue::Choice`] when `multi_select` is false
+///   and [`DialogValue::MultiChoice`] when `multi_select` is true.
 /// - [`DialogControl::Color`] produces [`DialogValue::Color`].
 /// - [`DialogControl::FilePicker`] and [`DialogControl::FolderPicker`] produce
 ///   [`DialogValue::FilePath`].
@@ -754,8 +849,9 @@ pub enum DialogActionResponse {
 ///   recursively reading its child controls. [`DialogControl::Row`] and
 ///   [`DialogControl::Column`] are transparent containers and are recursively read at
 ///   their location without producing values of their own.
-/// - [`DialogControl::InfoText`], [`DialogControl::Button`] and
-///   [`DialogControl::StyledButton`] have no form value.
+/// - [`DialogControl::InfoText`], [`DialogControl::StyledText`], [`DialogControl::Svg`],
+///   [`DialogControl::Button`], [`DialogControl::StyledButton`] and
+///   [`DialogControl::ImageButton`] have no form value.
 ///   Button activation remains a panel action, not a snapshot entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanelSnapshot {
@@ -1331,5 +1427,84 @@ mod tests {
         }))
         .expect("default style");
         assert_eq!(parsed_default.style, PanelStyle::Palette);
+    }
+
+    #[test]
+    fn api_v37_controls_and_validate_on_submit_roundtrip() {
+        let tag = |control: &DialogControl| -> u32 {
+            let bytes = bincode::serialize(control).expect("serialize control");
+            u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"))
+        };
+        let slider = DialogControl::Slider {
+            id: "sl".to_string(),
+            label: "Opacity".to_string(),
+            default: 50.0,
+            min: 0.0,
+            max: 100.0,
+            step: Some(5.0),
+        };
+        let radio = DialogControl::RadioGroup {
+            id: "rg".to_string(),
+            label: "Material".to_string(),
+            options: vec!["Steel".into(), "Timber".into()],
+            default_index: 1,
+            horizontal: true,
+        };
+        let listbox = DialogControl::ListBox {
+            id: "lb".to_string(),
+            label: "Layers".to_string(),
+            options: vec!["0".into(), "WALLS".into(), "DIMS".into()],
+            default_selected: vec![0, 2],
+            multi_select: true,
+            height: Some(140.0),
+        };
+        let password = DialogControl::Password {
+            id: "pw".to_string(),
+            label: "Password".to_string(),
+            default: String::new(),
+        };
+        let img_btn = DialogControl::ImageButton {
+            id: "ib".to_string(),
+            label: Some("Pick".to_string()),
+            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"/>".to_string(),
+            height: Some(32.0),
+            action: Some("pick_pt".to_string()),
+        };
+
+        // After StyledButton (17, API v36).
+        assert_eq!(tag(&slider), 18);
+        assert_eq!(tag(&radio), 19);
+        assert_eq!(tag(&listbox), 20);
+        assert_eq!(tag(&password), 21);
+        assert_eq!(tag(&img_btn), 22);
+
+        let val_multi = DialogValue::MultiChoice {
+            indices: vec![0, 2],
+            texts: vec!["0".into(), "DIMS".into()],
+        };
+        let val_bytes = bincode::serialize(&val_multi).expect("serialize MultiChoice");
+        assert_eq!(u32::from_le_bytes(val_bytes[..4].try_into().unwrap()), 11);
+        let restored_val: DialogValue = bincode::deserialize(&val_bytes).expect("decode MultiChoice");
+        assert_eq!(restored_val, val_multi);
+
+        let dlg = DialogDef::new("V36")
+            .validate_on_submit(true)
+            .with_control(slider)
+            .with_control(radio)
+            .with_control(listbox)
+            .with_control(password)
+            .with_control(img_btn);
+        let bytes = bincode::serialize(&dlg).expect("serialize dialog");
+        let restored: DialogDef = bincode::deserialize(&bytes).expect("decode dialog");
+        assert_eq!(restored, dlg);
+        assert!(restored.validate_on_submit);
+
+        // Legacy bincode payload without trailing validate_on_submit bool (1 byte omitted)
+        let plain = DialogDef::new("Old");
+        let full_bytes = bincode::serialize(&plain).expect("serialize plain dialog");
+        let legacy_bytes = &full_bytes[..full_bytes.len() - 1];
+        let legacy_restored: DialogDef =
+            bincode::deserialize(legacy_bytes).expect("legacy dialog decodes cleanly");
+        assert!(!legacy_restored.validate_on_submit);
     }
 }

@@ -1498,7 +1498,8 @@ impl OpenCADStudio {
     ) -> Option<String> {
         Self::panel_control(controls, control_id).and_then(|control| match control {
             ocs_plugin_api::dialog::DialogControl::Button { action, .. }
-            | ocs_plugin_api::dialog::DialogControl::StyledButton { action, .. } => action.clone(),
+            | ocs_plugin_api::dialog::DialogControl::StyledButton { action, .. }
+            | ocs_plugin_api::dialog::DialogControl::ImageButton { action, .. } => action.clone(),
             _ => None,
         })
     }
@@ -1530,6 +1531,11 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::FilePicker { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::FolderPicker { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Date { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Slider { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::RadioGroup { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::ListBox { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Password { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::ImageButton { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Fields { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Table { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Label { id, .. }
@@ -1584,7 +1590,8 @@ impl OpenCADStudio {
             // through panel_button / dispatch instead.
             (
                 DialogControl::Button { action: None, .. }
-                | DialogControl::StyledButton { action: None, .. },
+                | DialogControl::StyledButton { action: None, .. }
+                | DialogControl::ImageButton { action: None, .. },
                 "click",
             ) => Ok(
                 self.update(Message::PluginPanel(PluginPanelMsg::ButtonClick(
@@ -1593,10 +1600,18 @@ impl OpenCADStudio {
                     None,
                 ))),
             ),
-            (DialogControl::Button { .. } | DialogControl::StyledButton { .. }, "click") => {
-                Err(bad_kind("panel_button (this button declares a command)"))
-            }
-            (DialogControl::Button { .. } | DialogControl::StyledButton { .. }, _) => {
+            (
+                DialogControl::Button { .. }
+                | DialogControl::StyledButton { .. }
+                | DialogControl::ImageButton { .. },
+                "click",
+            ) => Err(bad_kind("panel_button (this button declares a command)")),
+            (
+                DialogControl::Button { .. }
+                | DialogControl::StyledButton { .. }
+                | DialogControl::ImageButton { .. },
+                _,
+            ) => {
                 Err(bad_kind("click"))
             }
             (DialogControl::Checkbox { .. }, "change") => {
@@ -1615,7 +1630,11 @@ impl OpenCADStudio {
                     checked,
                 ))))
             }
-            (DialogControl::Choice { options, .. }, "change") => {
+            (
+                DialogControl::Choice { options, .. }
+                | DialogControl::RadioGroup { options, .. },
+                "change",
+            ) => {
                 // RAW: `{index, text?}`; text defaults to options[index],
                 // exactly like the rendered widget's selection. Tagged
                 // `{"Choice": …}` DialogValue JSON is tolerated.
@@ -1641,7 +1660,10 @@ impl OpenCADStudio {
                 ))))
             }
             (
-                DialogControl::Text { .. } | DialogControl::Number { .. } | DialogControl::Date { .. },
+                DialogControl::Text { .. }
+                | DialogControl::Password { .. }
+                | DialogControl::Number { .. }
+                | DialogControl::Date { .. },
                 "change",
             ) => {
                 // RAW: a plain string or finite number (the widget sends
@@ -1665,6 +1687,37 @@ impl OpenCADStudio {
                     panel_id.to_string(),
                     control_id.to_string(),
                     text,
+                ))))
+            }
+            (DialogControl::Slider { .. }, "change") => {
+                let pick = req["value"].get("Number").unwrap_or(&req["value"]);
+                let Some(val) = pick.as_f64().filter(|n| n.is_finite()) else {
+                    return Err(failure(
+                        "invalid_request",
+                        "slider change needs finite number `value`",
+                    ));
+                };
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::SliderChange(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    val,
+                ))))
+            }
+            (DialogControl::ListBox { .. }, "change") => {
+                let pick = req["value"].get("Choice").unwrap_or(&req["value"]);
+                let Some(index) = pick["index"].as_u64().or_else(|| pick.as_u64()) else {
+                    return Err(failure(
+                        "invalid_request",
+                        "listbox change needs index or {\"index\": <n>}",
+                    ));
+                };
+                let Ok(index) = usize::try_from(index) else {
+                    return Err(failure("invalid_request", "index out of range"));
+                };
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::ListSelect(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    index,
                 ))))
             }
             (DialogControl::Color { .. }, "change") => Err(bad_kind(

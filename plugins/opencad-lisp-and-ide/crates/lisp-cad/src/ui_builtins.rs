@@ -6,7 +6,7 @@ use lisp_core::{Env, LispError, Symbol, Value};
 use crate::bridge::CadBridge;
 use crate::ui_types::{
     DialogControl, DialogDef, DialogResponse, DialogRow, DialogValue, HorizontalAlign, PanelDef,
-    VerticalAlign,
+    TextStyle, VerticalAlign,
 };
 
 /// Look up a key case-insensitively in an association list.
@@ -80,6 +80,369 @@ fn parse_align_v(val: &Value) -> Option<VerticalAlign> {
         "bottom" => Some(VerticalAlign::Bottom),
         _ => None,
     })
+}
+
+fn parse_text_style(val: &Value) -> TextStyle {
+    match extract_str(val)
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("muted") => TextStyle::Muted,
+        Some("strong") | Some("bold") => TextStyle::Strong,
+        Some("heading") => TextStyle::Heading,
+        Some("success") => TextStyle::Success,
+        Some("warning") => TextStyle::Warning,
+        Some("danger") | Some("error") => TextStyle::Danger,
+        _ => TextStyle::Normal,
+    }
+}
+
+/// Extract a boolean from either a dotted-pair value `(k . nil)` or a 2-element list `(k nil)`.
+fn extract_bool(val: &Value) -> bool {
+    match val {
+        Value::Cons(c) if c.borrow().cdr.is_nil() => c.borrow().car.is_truthy(),
+        other => other.is_truthy(),
+    }
+}
+
+fn escape_xml_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn fmt_svg_num(n: f64) -> String {
+    if (n - n.round()).abs() < 1e-9 {
+        format!("{}", n.round() as i64)
+    } else {
+        format!("{:.4}", n)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+fn append_svg_style_attrs(out: &mut String, props: &Value, default_stroke: Option<&str>, default_fill: Option<&str>) {
+    let stroke = lookup_alist("stroke", props).and_then(|v| extract_str(&v));
+    let fill = lookup_alist("fill", props).and_then(|v| extract_str(&v));
+    let stroke_w = lookup_alist("stroke-width", props)
+        .or_else(|| lookup_alist("stroke_width", props))
+        .and_then(|v| extract_num(&v));
+    let opacity = lookup_alist("opacity", props).and_then(|v| extract_num(&v));
+
+    if let Some(s) = stroke.as_deref().or(default_stroke) {
+        out.push_str(&format!(" stroke=\"{}\"", escape_xml_attr(s)));
+    }
+    if let Some(f) = fill.as_deref().or(default_fill) {
+        out.push_str(&format!(" fill=\"{}\"", escape_xml_attr(f)));
+    }
+    if let Some(w) = stroke_w {
+        out.push_str(&format!(" stroke-width=\"{}\"", fmt_svg_num(w)));
+    }
+    if let Some(op) = opacity {
+        out.push_str(&format!(" opacity=\"{}\"", fmt_svg_num(op)));
+    }
+}
+
+fn extract_svg_points(val: &Value) -> Option<String> {
+    let pts = val.to_vec()?;
+    let mut parts = Vec::with_capacity(pts.len());
+    for pt in pts {
+        let coords = pt.to_vec()?;
+        if coords.len() >= 2 {
+            let x = extract_num(&coords[0])?;
+            let y = extract_num(&coords[1])?;
+            parts.push(format!("{},{}", fmt_svg_num(x), fmt_svg_num(y)));
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}
+
+fn compile_svg_shape(shape: &Value) -> Result<String, LispError> {
+    // Support pure-alist shape specs: '((type . rect) (x . 10) (y . 10) (w . 80) (h . 40) (stroke . "#fff"))
+    if let Some(t_val) = lookup_alist("type", shape) {
+        let kind = extract_str(&t_val)
+            .ok_or_else(|| LispError::Eval("SVG shape 'type' must be a string or symbol".into()))?
+            .to_ascii_lowercase();
+        let mut out = String::new();
+        match kind.as_str() {
+            "line" => {
+                let x1 = lookup_alist("x1", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let y1 = lookup_alist("y1", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let x2 = lookup_alist("x2", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let y2 = lookup_alist("y2", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                out.push_str(&format!(
+                    "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                    fmt_svg_num(x1), fmt_svg_num(y1), fmt_svg_num(x2), fmt_svg_num(y2)
+                ));
+                append_svg_style_attrs(&mut out, shape, Some("#cccccc"), None);
+                out.push_str("/>");
+            }
+            "rect" => {
+                let x = lookup_alist("x", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let y = lookup_alist("y", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let w = lookup_alist("width", shape)
+                    .or_else(|| lookup_alist("w", shape))
+                    .and_then(|v| extract_num(&v))
+                    .unwrap_or(0.0);
+                let h = lookup_alist("height", shape)
+                    .or_else(|| lookup_alist("h", shape))
+                    .and_then(|v| extract_num(&v))
+                    .unwrap_or(0.0);
+                out.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+                    fmt_svg_num(x), fmt_svg_num(y), fmt_svg_num(w), fmt_svg_num(h)
+                ));
+                if let Some(rx) = lookup_alist("rx", shape).and_then(|v| extract_num(&v)) {
+                    out.push_str(&format!(" rx=\"{}\"", fmt_svg_num(rx)));
+                }
+                append_svg_style_attrs(&mut out, shape, Some("#cccccc"), Some("none"));
+                out.push_str("/>");
+            }
+            "circle" => {
+                let cx = lookup_alist("cx", shape)
+                    .or_else(|| lookup_alist("x", shape))
+                    .and_then(|v| extract_num(&v))
+                    .unwrap_or(0.0);
+                let cy = lookup_alist("cy", shape)
+                    .or_else(|| lookup_alist("y", shape))
+                    .and_then(|v| extract_num(&v))
+                    .unwrap_or(0.0);
+                let r = lookup_alist("r", shape)
+                    .or_else(|| lookup_alist("radius", shape))
+                    .and_then(|v| extract_num(&v))
+                    .unwrap_or(0.0);
+                out.push_str(&format!(
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"{}\"",
+                    fmt_svg_num(cx), fmt_svg_num(cy), fmt_svg_num(r)
+                ));
+                append_svg_style_attrs(&mut out, shape, Some("#cccccc"), Some("none"));
+                out.push_str("/>");
+            }
+            "ellipse" => {
+                let cx = lookup_alist("cx", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let cy = lookup_alist("cy", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let rx = lookup_alist("rx", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let ry = lookup_alist("ry", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                out.push_str(&format!(
+                    "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"",
+                    fmt_svg_num(cx), fmt_svg_num(cy), fmt_svg_num(rx), fmt_svg_num(ry)
+                ));
+                append_svg_style_attrs(&mut out, shape, Some("#cccccc"), Some("none"));
+                out.push_str("/>");
+            }
+            "polyline" | "polygon" => {
+                let pts_val = lookup_alist("points", shape).unwrap_or(Value::Nil);
+                let pts_str = extract_svg_points(&pts_val).unwrap_or_default();
+                out.push_str(&format!("<{kind} points=\"{pts_str}\""));
+                append_svg_style_attrs(&mut out, shape, Some("#cccccc"), Some("none"));
+                out.push_str("/>");
+            }
+            "text" => {
+                let x = lookup_alist("x", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let y = lookup_alist("y", shape).and_then(|v| extract_num(&v)).unwrap_or(0.0);
+                let content = lookup_alist("text", shape)
+                    .and_then(|v| extract_str(&v))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "<text x=\"{}\" y=\"{}\"",
+                    fmt_svg_num(x), fmt_svg_num(y)
+                ));
+                if let Some(fs) = lookup_alist("font-size", shape)
+                    .or_else(|| lookup_alist("size", shape))
+                    .and_then(|v| extract_num(&v))
+                {
+                    out.push_str(&format!(" font-size=\"{}\"", fmt_svg_num(fs)));
+                }
+                if let Some(anchor) = lookup_alist("anchor", shape).and_then(|v| extract_str(&v)) {
+                    out.push_str(&format!(" text-anchor=\"{}\"", escape_xml_attr(&anchor)));
+                }
+                append_svg_style_attrs(&mut out, shape, None, Some("#cccccc"));
+                out.push_str(&format!(">{}</text>", escape_xml_attr(&content)));
+            }
+            other => {
+                return Err(LispError::Eval(format!("Unknown SVG shape type: '{other}'")));
+            }
+        }
+        return Ok(out);
+    }
+
+    // Positional shorthand: (rect x y w h [props]), (line x1 y1 x2 y2 [props]), (circle cx cy r [props]), etc.
+    let items = shape
+        .to_vec()
+        .ok_or_else(|| LispError::Eval(format!("Invalid SVG shape specification: {shape}")))?;
+    if items.is_empty() {
+        return Ok(String::new());
+    }
+    let kind = extract_str(&items[0])
+        .ok_or_else(|| LispError::Eval("SVG shape must begin with shape name".into()))?
+        .to_ascii_lowercase();
+    let mut out = String::new();
+    match kind.as_str() {
+        "line" if items.len() >= 5 => {
+            let x1 = extract_num(&items[1]).unwrap_or(0.0);
+            let y1 = extract_num(&items[2]).unwrap_or(0.0);
+            let x2 = extract_num(&items[3]).unwrap_or(0.0);
+            let y2 = extract_num(&items[4]).unwrap_or(0.0);
+            let props = items.get(5).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!(
+                "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                fmt_svg_num(x1), fmt_svg_num(y1), fmt_svg_num(x2), fmt_svg_num(y2)
+            ));
+            append_svg_style_attrs(&mut out, &props, Some("#cccccc"), None);
+            out.push_str("/>");
+        }
+        "rect" if items.len() >= 5 => {
+            let x = extract_num(&items[1]).unwrap_or(0.0);
+            let y = extract_num(&items[2]).unwrap_or(0.0);
+            let w = extract_num(&items[3]).unwrap_or(0.0);
+            let h = extract_num(&items[4]).unwrap_or(0.0);
+            let props = items.get(5).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+                fmt_svg_num(x), fmt_svg_num(y), fmt_svg_num(w), fmt_svg_num(h)
+            ));
+            if let Some(rx) = lookup_alist("rx", &props).and_then(|v| extract_num(&v)) {
+                out.push_str(&format!(" rx=\"{}\"", fmt_svg_num(rx)));
+            }
+            append_svg_style_attrs(&mut out, &props, Some("#cccccc"), Some("none"));
+            out.push_str("/>");
+        }
+        "circle" if items.len() >= 4 => {
+            let cx = extract_num(&items[1]).unwrap_or(0.0);
+            let cy = extract_num(&items[2]).unwrap_or(0.0);
+            let r = extract_num(&items[3]).unwrap_or(0.0);
+            let props = items.get(4).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\"",
+                fmt_svg_num(cx), fmt_svg_num(cy), fmt_svg_num(r)
+            ));
+            append_svg_style_attrs(&mut out, &props, Some("#cccccc"), Some("none"));
+            out.push_str("/>");
+        }
+        "ellipse" if items.len() >= 5 => {
+            let cx = extract_num(&items[1]).unwrap_or(0.0);
+            let cy = extract_num(&items[2]).unwrap_or(0.0);
+            let rx = extract_num(&items[3]).unwrap_or(0.0);
+            let ry = extract_num(&items[4]).unwrap_or(0.0);
+            let props = items.get(5).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!(
+                "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"",
+                fmt_svg_num(cx), fmt_svg_num(cy), fmt_svg_num(rx), fmt_svg_num(ry)
+            ));
+            append_svg_style_attrs(&mut out, &props, Some("#cccccc"), Some("none"));
+            out.push_str("/>");
+        }
+        "polyline" | "polygon" if items.len() >= 2 => {
+            let pts_str = extract_svg_points(&items[1]).unwrap_or_default();
+            let props = items.get(2).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!("<{kind} points=\"{pts_str}\""));
+            append_svg_style_attrs(&mut out, &props, Some("#cccccc"), Some("none"));
+            out.push_str("/>");
+        }
+        "text" if items.len() >= 4 => {
+            let x = extract_num(&items[1]).unwrap_or(0.0);
+            let y = extract_num(&items[2]).unwrap_or(0.0);
+            let content = extract_str(&items[3]).unwrap_or_else(|| items[3].to_string());
+            let props = items.get(4).cloned().unwrap_or(Value::Nil);
+            out.push_str(&format!(
+                "<text x=\"{}\" y=\"{}\"",
+                fmt_svg_num(x), fmt_svg_num(y)
+            ));
+            if let Some(fs) = lookup_alist("font-size", &props)
+                .or_else(|| lookup_alist("size", &props))
+                .and_then(|v| extract_num(&v))
+            {
+                out.push_str(&format!(" font-size=\"{}\"", fmt_svg_num(fs)));
+            }
+            if let Some(anchor) = lookup_alist("anchor", &props).and_then(|v| extract_str(&v)) {
+                out.push_str(&format!(" text-anchor=\"{}\"", escape_xml_attr(&anchor)));
+            }
+            append_svg_style_attrs(&mut out, &props, None, Some("#cccccc"));
+            out.push_str(&format!(">{}</text>", escape_xml_attr(&content)));
+        }
+        other => {
+            return Err(LispError::Eval(format!(
+                "Invalid or unsupported SVG shape: '{other}'"
+            )));
+        }
+    }
+    Ok(out)
+}
+
+/// Resolve an SVG document string from an `oc-svg` options alist:
+/// - `(file . "path.svg")` loads an SVG file from disk
+/// - `(shapes . (...))` compiles declarative LISP shapes into a standalone `<svg>` document
+/// - `(svg . "<svg ...>")` uses raw SVG markup directly
+fn resolve_svg_source(opts: &Value) -> Result<String, LispError> {
+    if let Some(raw) = lookup_alist("svg", opts).and_then(|v| extract_str(&v)) {
+        if !raw.is_empty() {
+            return Ok(raw);
+        }
+    }
+    if let Some(path) = lookup_alist("file", opts).and_then(|v| extract_str(&v)) {
+        return std::fs::read_to_string(&path).map_err(|e| {
+            LispError::Eval(format!("oc-svg failed to read file '{path}': {e}"))
+        });
+    }
+    if let Some(shapes_val) = lookup_alist("shapes", opts) {
+        let w = lookup_alist("width", opts)
+            .and_then(|v| extract_num(&v))
+            .unwrap_or(200.0);
+        let h = lookup_alist("view-height", opts)
+            .or_else(|| lookup_alist("height", opts))
+            .and_then(|v| extract_num(&v))
+            .unwrap_or(120.0);
+        let mut svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\">",
+            fmt_svg_num(w),
+            fmt_svg_num(h)
+        );
+        if let Some(bg) = lookup_alist("background", opts).and_then(|v| extract_str(&v)) {
+            svg.push_str(&format!(
+                "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"{}\"/>",
+                fmt_svg_num(w),
+                fmt_svg_num(h),
+                escape_xml_attr(&bg)
+            ));
+        }
+        let shape_list = match shapes_val.to_vec() {
+            Some(v) if v.len() == 1 && v[0].to_vec().is_some() && lookup_alist("type", &v[0]).is_none() => {
+                // Handle 2-element list `(shapes ((rect ...)))` as well as dotted `(shapes . ((rect ...)))`
+                let inner = v[0].to_vec().unwrap_or_default();
+                if inner.first().and_then(extract_str).is_some() {
+                    v
+                } else {
+                    inner
+                }
+            }
+            Some(v) => v,
+            None => Vec::new(),
+        };
+        for shape in &shape_list {
+            let elem = compile_svg_shape(shape)?;
+            svg.push_str(&elem);
+        }
+        svg.push_str("</svg>");
+        return Ok(svg);
+    }
+    Err(LispError::Eval(
+        "oc-svg requires one of (file . path), (shapes . list), or (svg . markup) in options alist"
+            .into(),
+    ))
 }
 
 /// Helper to convert a Lisp value to a DialogControl.
@@ -352,6 +715,218 @@ pub fn lisp_to_control(val: &Value) -> Result<DialogControl, LispError> {
                 Ok(DialogControl::Label { id, text, align_h })
             }
         }
+        "STYLEDTEXT" | "STYLED-TEXT" => {
+            let text = extract_str(&lookup_alist("text", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            let style = lookup_alist("style", val)
+                .as_ref()
+                .map(parse_text_style)
+                .unwrap_or_default();
+            let align_h = lookup_alist("align-h", val).as_ref().and_then(parse_align_h);
+            Ok(DialogControl::StyledText {
+                text,
+                style,
+                align_h,
+            })
+        }
+        "SVG" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("Svg control missing 'id'".into()))?;
+            let svg = resolve_svg_source(val)?;
+            let height = lookup_alist("display-height", val)
+                .or_else(|| lookup_alist("height", val))
+                .as_ref()
+                .and_then(extract_num)
+                .map(|h| h as f32);
+            Ok(DialogControl::Svg { id, svg, height })
+        }
+        "FOLDER" | "FOLDERPICKER" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("FolderPicker control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_else(|| id.clone());
+            let default_path = extract_str(&lookup_alist("default", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            Ok(DialogControl::FolderPicker {
+                id,
+                label,
+                default_path,
+            })
+        }
+        "DATE" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("Date control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_else(|| id.clone());
+            let default = extract_str(&lookup_alist("default", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            let format = extract_str(&lookup_alist("format", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            Ok(DialogControl::Date {
+                id,
+                label,
+                default,
+                format,
+            })
+        }
+        "SLIDER" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("Slider control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_else(|| id.clone());
+            let min = lookup_alist("min", val)
+                .as_ref()
+                .and_then(extract_num)
+                .unwrap_or(0.0);
+            let max = lookup_alist("max", val)
+                .as_ref()
+                .and_then(extract_num)
+                .unwrap_or(100.0);
+            let default = lookup_alist("default", val)
+                .as_ref()
+                .and_then(extract_num)
+                .unwrap_or(min);
+            let step = lookup_alist("step", val).as_ref().and_then(extract_num);
+            Ok(DialogControl::Slider {
+                id,
+                label,
+                default,
+                min,
+                max,
+                step,
+            })
+        }
+        "RADIO" | "RADIOGROUP" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("RadioGroup control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            let options = lookup_alist("options", val)
+                .map(|v| extract_string_list(&v))
+                .unwrap_or_default();
+            let default_index = match lookup_alist("default", val)
+                .or_else(|| lookup_alist("selected", val))
+            {
+                Some(ref v) => {
+                    if let Some(n) = extract_num(v) {
+                        let idx = (n.max(0.0)) as usize;
+                        if options.is_empty() { 0 } else { idx.min(options.len() - 1) }
+                    } else if let Some(s) = extract_str(v) {
+                        options
+                            .iter()
+                            .position(|opt| opt.eq_ignore_ascii_case(&s))
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
+            let horizontal = lookup_alist("horizontal", val)
+                .map(|v| extract_bool(&v))
+                .unwrap_or_else(|| {
+                    lookup_alist("orientation", val)
+                        .and_then(|v| extract_str(&v))
+                        .is_some_and(|s| s.eq_ignore_ascii_case("horizontal") || s.eq_ignore_ascii_case("row"))
+                });
+            Ok(DialogControl::RadioGroup {
+                id,
+                label,
+                options,
+                default_index,
+                horizontal,
+            })
+        }
+        "LISTBOX" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("ListBox control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            let options = lookup_alist("options", val)
+                .map(|v| extract_string_list(&v))
+                .unwrap_or_default();
+            let multi_select = lookup_alist("multi-select", val)
+                .or_else(|| lookup_alist("multi_select", val))
+                .map(|v| extract_bool(&v))
+                .unwrap_or(false);
+            let height = lookup_alist("height", val)
+                .as_ref()
+                .and_then(extract_num)
+                .map(|h| h as f32);
+            let mut default_selected = Vec::new();
+            if let Some(sel_val) = lookup_alist("selected", val)
+                .or_else(|| lookup_alist("default", val))
+            {
+                if let Some(n) = extract_num(&sel_val) {
+                    let idx = (n.max(0.0)) as usize;
+                    if idx < options.len() {
+                        default_selected.push(idx);
+                    }
+                } else if let Some(s) = extract_str(&sel_val) {
+                    if let Some(pos) = options.iter().position(|opt| opt.eq_ignore_ascii_case(&s)) {
+                        default_selected.push(pos);
+                    }
+                } else if let Some(items) = sel_val.to_vec() {
+                    let effective = if items.len() == 1 && matches!(items[0], Value::Cons(_)) {
+                        items[0].to_vec().unwrap_or(items)
+                    } else {
+                        items
+                    };
+                    for item in effective {
+                        if let Some(n) = extract_num(&item) {
+                            let idx = (n.max(0.0)) as usize;
+                            if idx < options.len() && !default_selected.contains(&idx) {
+                                default_selected.push(idx);
+                            }
+                        } else if let Some(s) = extract_str(&item) {
+                            if let Some(pos) =
+                                options.iter().position(|opt| opt.eq_ignore_ascii_case(&s))
+                            {
+                                if !default_selected.contains(&pos) {
+                                    default_selected.push(pos);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(DialogControl::ListBox {
+                id,
+                label,
+                options,
+                default_selected,
+                multi_select,
+                height,
+            })
+        }
+        "PASSWORD" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("Password control missing 'id'".into()))?;
+            let label = extract_str(&lookup_alist("label", val).unwrap_or(Value::Nil))
+                .unwrap_or_else(|| id.clone());
+            let default = extract_str(&lookup_alist("default", val).unwrap_or(Value::Nil))
+                .unwrap_or_default();
+            Ok(DialogControl::Password { id, label, default })
+        }
+        "IMAGEBUTTON" | "SVGBUTTON" | "SVG-BUTTON" => {
+            let id = extract_str(&lookup_alist("id", val).unwrap_or(Value::Nil))
+                .ok_or_else(|| LispError::Eval("ImageButton control missing 'id'".into()))?;
+            let label = lookup_alist("label", val).and_then(|v| extract_str(&v));
+            let svg = resolve_svg_source(val)?;
+            let height = lookup_alist("display-height", val)
+                .or_else(|| lookup_alist("height", val))
+                .as_ref()
+                .and_then(extract_num)
+                .map(|h| h as f32);
+            let action = lookup_alist("action", val).and_then(|v| extract_str(&v));
+            Ok(DialogControl::ImageButton {
+                id,
+                label,
+                svg,
+                height,
+                action,
+            })
+        }
         other => Err(LispError::Eval(format!("Unknown control type: '{other}'"))),
     }
 }
@@ -397,6 +972,11 @@ pub fn lisp_to_dialog_def(val: &Value) -> Result<DialogDef, LispError> {
     if let Some(can) = lookup_alist("cancel", val).as_ref().and_then(extract_str) {
         def.cancel_label = can;
     }
+    if let Some(v) = lookup_alist("validate", val)
+        .or_else(|| lookup_alist("validate-on-submit", val))
+    {
+        def.validate_on_submit = extract_bool(&v);
+    }
 
     let rows_val = lookup_alist("rows", val).unwrap_or(Value::Nil);
     if let Some(row_vec) = rows_val.to_vec() {
@@ -406,6 +986,43 @@ pub fn lisp_to_dialog_def(val: &Value) -> Result<DialogDef, LispError> {
     }
 
     Ok(def)
+}
+
+/// Convert a host dialog value map into a LISP association list.
+///
+/// Preserves top-level `(section_id . sub_alist)` entries for `DialogValue::Fields`,
+/// and also exposes flattened `(child_id . value)` entries at the top level (without
+/// shadowing explicit top-level keys) so `(oc-get-* "eb_width" values)` works cleanly
+/// for controls grouped inside `oc-fields`.
+fn dialog_map_to_lisp_alist(values: HashMap<String, DialogValue>) -> Value {
+    fn collect_flat(
+        map: &HashMap<String, DialogValue>,
+        seen: &mut std::collections::HashSet<String>,
+        out: &mut Vec<Value>,
+    ) {
+        for (k, v) in map {
+            if let DialogValue::Fields(inner) = v {
+                collect_flat(inner, seen, out);
+            } else if seen.insert(k.to_ascii_lowercase()) {
+                out.push(Value::cons(Value::Str(k.clone()), dialog_value_to_lisp(v.clone())));
+            }
+        }
+    }
+
+    let mut seen: std::collections::HashSet<String> = values
+        .keys()
+        .map(|k| k.to_ascii_lowercase())
+        .collect();
+    let mut pairs = Vec::with_capacity(values.len());
+    let mut flat_extras = Vec::new();
+    for (k, v) in values {
+        if let DialogValue::Fields(ref inner) = v {
+            collect_flat(inner, &mut seen, &mut flat_extras);
+        }
+        pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
+    }
+    pairs.extend(flat_extras);
+    Value::from_slice(&pairs)
 }
 
 /// Convert a DialogValue from Rust back to a Lisp Value.
@@ -448,6 +1065,10 @@ pub fn dialog_value_to_lisp(dv: DialogValue) -> Value {
         }
         DialogValue::Enabled(b) | DialogValue::Visible(b) => {
             if b { Value::T } else { Value::Nil }
+        }
+        DialogValue::MultiChoice { texts, .. } => {
+            let vals: Vec<Value> = texts.into_iter().map(Value::Str).collect();
+            Value::from_slice(&vals)
         }
     }
 }
@@ -525,6 +1146,195 @@ pub fn lisp_to_dialog_value(val: &Value) -> DialogValue {
     }
 }
 
+fn is_control_property_key(k: &str) -> bool {
+    k.eq_ignore_ascii_case("enabled")
+        || k.eq_ignore_ascii_case("isenabled")
+        || k.eq_ignore_ascii_case("visible")
+        || k.eq_ignore_ascii_case("isvisible")
+        || k.eq_ignore_ascii_case("selected")
+        || k.eq_ignore_ascii_case("index")
+        || k.eq_ignore_ascii_case("selected-index")
+        || k.eq_ignore_ascii_case("options")
+        || k.eq_ignore_ascii_case("items")
+        || k.eq_ignore_ascii_case("value")
+}
+
+/// Returns true if `val` is a non-empty association list whose keys are all
+/// control-update properties (`enabled`, `visible`, `selected`, `options`, `value`).
+fn is_control_property_alist(val: &Value) -> bool {
+    let Some(items) = val.to_vec() else {
+        return false;
+    };
+    if items.is_empty() {
+        return false;
+    }
+    items.iter().all(|item| {
+        if let Value::Cons(p_rc) = item {
+            let p = p_rc.borrow();
+            extract_str(&p.car).is_some_and(|k| is_control_property_key(&k))
+        } else {
+            false
+        }
+    })
+}
+
+fn extract_string_list(val: &Value) -> Vec<String> {
+    let Some(items) = val.to_vec() else {
+        return Vec::new();
+    };
+    // Handle 2-element list `(options ("A" "B"))` as well as dotted `(options . ("A" "B"))`.
+    let effective = if items.len() == 1 && matches!(items[0], Value::Cons(_)) {
+        items[0].to_vec().unwrap_or(items)
+    } else {
+        items
+    };
+    effective
+        .into_iter()
+        .map(|item| extract_str(&item).unwrap_or_else(|| item.to_string()))
+        .collect()
+}
+
+/// Expand a single `(control_id . val)` update entry into the host wire `HashMap<String, DialogValue>`.
+///
+/// Supports both:
+/// - Simple value updates: `(cons "txt_name" "Beam A")`, `(cons "chk_join" T)`
+/// - Pure property-alist updates:
+///   `(cons "eb_width" '((enabled . nil) (visible . T) (value . 250.0)))`
+///   `(cons "cmb_mat"  '((selected . 2)))`
+///   `(cons "cmb_mat"  '((options . ("Steel" "Concrete")) (selected . 1) (enabled . T)))`
+pub fn insert_lisp_control_updates(
+    key: &str,
+    val: &Value,
+    updates: &mut HashMap<String, DialogValue>,
+) {
+    if is_control_property_alist(val) {
+        if let Some(en_val) = lookup_alist("enabled", val).or_else(|| lookup_alist("isenabled", val))
+        {
+            updates.insert(
+                format!("{key}:enabled"),
+                DialogValue::Enabled(extract_bool(&en_val)),
+            );
+        }
+        if let Some(vis_val) =
+            lookup_alist("visible", val).or_else(|| lookup_alist("isvisible", val))
+        {
+            updates.insert(
+                format!("{key}:visible"),
+                DialogValue::Visible(extract_bool(&vis_val)),
+            );
+        }
+
+        let opts_val = lookup_alist("options", val).or_else(|| lookup_alist("items", val));
+        let sel_val = lookup_alist("selected", val)
+            .or_else(|| lookup_alist("index", val))
+            .or_else(|| lookup_alist("selected-index", val));
+
+        if let Some(ov) = opts_val {
+            let options = extract_string_list(&ov);
+            let selected_index = match sel_val.as_ref() {
+                Some(sv) => {
+                    if let Some(n) = extract_num(sv) {
+                        let idx = (n.max(0.0)) as usize;
+                        if options.is_empty() {
+                            0
+                        } else {
+                            idx.min(options.len() - 1)
+                        }
+                    } else if let Some(s) = extract_str(sv) {
+                        options
+                            .iter()
+                            .position(|opt| opt.eq_ignore_ascii_case(&s))
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
+            updates.insert(
+                key.to_string(),
+                DialogValue::ChoiceOptions {
+                    options,
+                    selected_index,
+                },
+            );
+        } else if let Some(sv) = sel_val {
+            if let Some(n) = extract_num(&sv) {
+                updates.insert(
+                    key.to_string(),
+                    DialogValue::Choice {
+                        index: (n.max(0.0)) as usize,
+                        text: String::new(),
+                    },
+                );
+            } else if sv.is_nil() {
+                updates.insert(
+                    key.to_string(),
+                    DialogValue::MultiChoice {
+                        indices: Vec::new(),
+                        texts: Vec::new(),
+                    },
+                );
+            } else if let Some(items) = sv.to_vec() {
+                let effective = if items.len() == 1 && matches!(items[0], Value::Cons(_)) {
+                    items[0].to_vec().unwrap_or(items)
+                } else {
+                    items
+                };
+                let mut indices = Vec::new();
+                for item in effective {
+                    if let Some(n) = extract_num(&item) {
+                        let idx = (n.max(0.0)) as usize;
+                        if !indices.contains(&idx) {
+                            indices.push(idx);
+                        }
+                    }
+                }
+                updates.insert(
+                    key.to_string(),
+                    DialogValue::MultiChoice {
+                        indices,
+                        texts: Vec::new(),
+                    },
+                );
+            }
+        } else if let Some(v) = lookup_alist("value", val) {
+            let unwrapped = match &v {
+                Value::Cons(c)
+                    if c.borrow().cdr.is_nil() && !matches!(c.borrow().car, Value::Cons(_)) =>
+                {
+                    c.borrow().car.clone()
+                }
+                _ => v,
+            };
+            let target_val = if (key.starts_with("tbl_")
+                || key.contains("table")
+                || key.contains("files")
+                || key.contains("scripts"))
+                && unwrapped.is_nil()
+            {
+                DialogValue::Table(Vec::new())
+            } else {
+                lisp_to_dialog_value(&unwrapped)
+            };
+            updates.insert(key.to_string(), target_val);
+        }
+        return;
+    }
+
+    let target_val = if (key.starts_with("tbl_")
+        || key.contains("table")
+        || key.contains("files")
+        || key.contains("scripts"))
+        && val.is_nil()
+    {
+        DialogValue::Table(Vec::new())
+    } else {
+        lisp_to_dialog_value(val)
+    };
+    updates.insert(key.to_string(), target_val);
+}
+
 pub fn lisp_to_action_response(val: &Value) -> Result<crate::ui_types::DialogActionResponse, String> {
     use crate::ui_types::DialogActionResponse;
     match val {
@@ -535,19 +1345,34 @@ pub fn lisp_to_action_response(val: &Value) -> Result<crate::ui_types::DialogAct
             "NONE" => Ok(DialogActionResponse::None),
             _ => Ok(DialogActionResponse::None),
         },
-        Value::Cons(_) => {
+        Value::Cons(c_rc) => {
+            // Returning an `(oc-dialog ...)` directly replaces the open modal dialog in place.
+            if let Some(t_val) = lookup_alist("type", val) {
+                if extract_str(&t_val).is_some_and(|s| s.eq_ignore_ascii_case("DIALOG")) {
+                    let def = lisp_to_dialog_def(val).map_err(|e| e.to_string())?;
+                    return Ok(DialogActionResponse::ReplaceDialog(Box::new(def)));
+                }
+            }
+            // Also support explicit `(cons 'replace (oc-dialog ...))`.
+            {
+                let pair = c_rc.borrow();
+                if extract_str(&pair.car).is_some_and(|s| s.eq_ignore_ascii_case("replace")) {
+                    if let Some(t_val) = lookup_alist("type", &pair.cdr) {
+                        if extract_str(&t_val).is_some_and(|s| s.eq_ignore_ascii_case("DIALOG")) {
+                            let def = lisp_to_dialog_def(&pair.cdr).map_err(|e| e.to_string())?;
+                            return Ok(DialogActionResponse::ReplaceDialog(Box::new(def)));
+                        }
+                    }
+                }
+            }
+
             if let Some(items) = val.to_vec() {
                 let mut updates = HashMap::new();
                 for item in items {
                     if let Value::Cons(p_rc) = item {
                         let p = p_rc.borrow();
                         if let Some(k) = extract_str(&p.car) {
-                            let target_val = if (k.starts_with("tbl_") || k.contains("table") || k.contains("files") || k.contains("scripts")) && p.cdr.is_nil() {
-                                DialogValue::Table(Vec::new())
-                            } else {
-                                lisp_to_dialog_value(&p.cdr)
-                            };
-                            updates.insert(k, target_val);
+                            insert_lisp_control_updates(&k, &p.cdr, &mut updates);
                         }
                     }
                 }
@@ -1281,6 +2106,440 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(Value::from_slice(&items))
     });
 
+    // (OC-styled-text text [options])
+    // options alist: '((style . "normal"|"muted"|"strong"|"heading"|"success"|"warning"|"danger") (align-h . "left"|"center"|"right"))
+    env.def_subr("OC-STYLED-TEXT", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (text [options])",
+                actual: args.len(),
+            });
+        }
+        let text = extract_str(&args[0]).unwrap_or_else(|| args[0].to_string());
+        let mut style_val = Value::Str("normal".into());
+        let mut align_h = Value::Nil;
+
+        if args.len() == 2 && !args[1].is_nil() {
+            if matches!(args[1], Value::Cons(_)) {
+                if let Some(s) = lookup_alist("style", &args[1]) {
+                    style_val = s;
+                }
+                if let Some(h) = lookup_alist("align-h", &args[1]) {
+                    align_h = h;
+                }
+            } else {
+                return Err(LispError::TypeError {
+                    expected: "options association list '((style . ...) (align-h . ...))",
+                    actual: args[1].to_string(),
+                });
+            }
+        }
+
+        let mut items = vec![
+            pair("TYPE", Value::Str("STYLEDTEXT".into())),
+            pair("TEXT", Value::Str(text)),
+            pair("STYLE", style_val),
+        ];
+        if !align_h.is_nil() {
+            items.push(pair("ALIGN-H", align_h));
+        }
+        Ok(Value::from_slice(&items))
+    });
+
+    // (OC-svg id options)
+    // options alist:
+    //   '((file . "diagram.svg") (height . 180.0))
+    //   '((width . 200) (height . 120) (background . "#1e1e1e") (shapes . ((rect 10 10 180 100 ((stroke . "#ccc"))) ...)))
+    //   '((svg . "<svg ...>") (height . 180.0))
+    env.def_subr("OC-SVG", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (id options)",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        if !matches!(args[1], Value::Cons(_)) {
+            return Err(LispError::TypeError {
+                expected: "options association list",
+                actual: args[1].to_string(),
+            });
+        }
+
+        let compiled_svg = resolve_svg_source(&args[1])?;
+        let display_height = lookup_alist("display-height", &args[1])
+            .or_else(|| lookup_alist("height", &args[1]))
+            .as_ref()
+            .and_then(extract_num);
+
+        let mut items = vec![
+            pair("TYPE", Value::Str("SVG".into())),
+            pair("ID", Value::Str(id)),
+            pair("SVG", Value::Str(compiled_svg)),
+        ];
+        if let Some(h) = display_height {
+            items.push(pair("HEIGHT", Value::Real(h)));
+        }
+        Ok(Value::from_slice(&items))
+    });
+
+    // (OC-folder id label [default-path | options])
+    env.def_subr("OC-FOLDER", |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (id label [default-path | options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+        let default_path = if args.len() == 3 {
+            if matches!(args[2], Value::Cons(_)) {
+                lookup_alist("default", &args[2])
+                    .and_then(|v| extract_str(&v))
+                    .unwrap_or_default()
+            } else {
+                extract_str(&args[2]).unwrap_or_default()
+            }
+        } else {
+            String::new()
+        };
+
+        Ok(Value::from_slice(&[
+            pair("TYPE", Value::Str("FOLDER".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("DEFAULT", Value::Str(default_path)),
+        ]))
+    });
+
+    // (OC-date id label [default-str] [options])
+    // options alist: '((format . "YYYY-MM-DD") (default . "2026-12-01"))
+    env.def_subr("OC-DATE", |args, _| {
+        if args.len() < 2 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 to 4 (id label [default] [options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+
+        let mut default_str = String::new();
+        let mut format_str = String::new();
+
+        if args.len() >= 3 {
+            if matches!(args[2], Value::Cons(_)) {
+                if let Some(d) = lookup_alist("default", &args[2]).and_then(|v| extract_str(&v)) {
+                    default_str = d;
+                }
+                if let Some(f) = lookup_alist("format", &args[2]).and_then(|v| extract_str(&v)) {
+                    format_str = f;
+                }
+            } else if let Some(s) = extract_str(&args[2]) {
+                default_str = s;
+            }
+        }
+        if args.len() == 4 && !args[3].is_nil() {
+            if matches!(args[3], Value::Cons(_)) {
+                if let Some(f) = lookup_alist("format", &args[3]).and_then(|v| extract_str(&v)) {
+                    format_str = f;
+                }
+            } else {
+                return Err(LispError::TypeError {
+                    expected: "options association list '((format . \"YYYY-MM-DD\"))",
+                    actual: args[3].to_string(),
+                });
+            }
+        }
+
+        Ok(Value::from_slice(&[
+            pair("TYPE", Value::Str("DATE".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("DEFAULT", Value::Str(default_str)),
+            pair("FORMAT", Value::Str(format_str)),
+        ]))
+    });
+
+    // (OC-slider id label [options])
+    // options alist: '((default . 50.0) (min . 0.0) (max . 100.0) (step . 1.0))
+    env.def_subr("OC-SLIDER", |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (id label [options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+
+        let mut min = 0.0;
+        let mut max = 100.0;
+        let mut default = None;
+        let mut step = Value::Nil;
+
+        if args.len() == 3 && !args[2].is_nil() {
+            if matches!(args[2], Value::Cons(_)) {
+                if let Some(m) = lookup_alist("min", &args[2]).as_ref().and_then(extract_num) {
+                    min = m;
+                }
+                if let Some(m) = lookup_alist("max", &args[2]).as_ref().and_then(extract_num) {
+                    max = m;
+                }
+                if let Some(d) = lookup_alist("default", &args[2])
+                    .or_else(|| lookup_alist("value", &args[2]))
+                    .as_ref()
+                    .and_then(extract_num)
+                {
+                    default = Some(d);
+                }
+                if let Some(s) = lookup_alist("step", &args[2]).as_ref().and_then(extract_num) {
+                    step = Value::Real(s);
+                }
+            } else {
+                return Err(LispError::TypeError {
+                    expected: "options association list '((default . ...) (min . ...) (max . ...) (step . ...))",
+                    actual: args[2].to_string(),
+                });
+            }
+        }
+
+        let mut items = vec![
+            pair("TYPE", Value::Str("SLIDER".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("DEFAULT", Value::Real(default.unwrap_or(min))),
+            pair("MIN", Value::Real(min)),
+            pair("MAX", Value::Real(max)),
+        ];
+        if !step.is_nil() {
+            items.push(pair("STEP", step));
+        }
+        Ok(Value::from_slice(&items))
+    });
+
+    // (OC-radio id label options-list [options])
+    // options alist: '((default . 0|"Steel") (orientation . "vertical"|"horizontal"))
+    env.def_subr("OC-RADIO", |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 or 4 (id label options-list [options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+        let options = args[2].clone();
+
+        let mut default_val = Value::Int(0);
+        let mut horizontal = Value::Nil;
+
+        if args.len() == 4 && !args[3].is_nil() {
+            if matches!(args[3], Value::Cons(_)) {
+                if let Some(d) = lookup_alist("default", &args[3])
+                    .or_else(|| lookup_alist("selected", &args[3]))
+                {
+                    default_val = d;
+                }
+                if let Some(h) = lookup_alist("horizontal", &args[3]) {
+                    if extract_bool(&h) {
+                        horizontal = Value::T;
+                    }
+                } else if let Some(o) =
+                    lookup_alist("orientation", &args[3]).and_then(|v| extract_str(&v))
+                {
+                    if o.eq_ignore_ascii_case("horizontal") || o.eq_ignore_ascii_case("row") {
+                        horizontal = Value::T;
+                    }
+                }
+            } else {
+                return Err(LispError::TypeError {
+                    expected: "options association list '((default . ...) (orientation . \"vertical\"|\"horizontal\"))",
+                    actual: args[3].to_string(),
+                });
+            }
+        }
+
+        Ok(Value::from_slice(&[
+            pair("TYPE", Value::Str("RADIO".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("OPTIONS", options),
+            pair("DEFAULT", default_val),
+            pair("HORIZONTAL", horizontal),
+        ]))
+    });
+
+    // (OC-listbox id label options-list [options])
+    // options alist: '((selected . 0|(0 2)) (multi-select . T|nil) (height . 140.0))
+    env.def_subr("OC-LISTBOX", |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 or 4 (id label options-list [options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+        let options = args[2].clone();
+
+        let mut selected = Value::Nil;
+        let mut multi_select = Value::Nil;
+        let mut height = Value::Nil;
+
+        if args.len() == 4 && !args[3].is_nil() {
+            if matches!(args[3], Value::Cons(_)) {
+                if let Some(sel) = lookup_alist("selected", &args[3])
+                    .or_else(|| lookup_alist("default", &args[3]))
+                {
+                    selected = sel;
+                }
+                if let Some(ms) = lookup_alist("multi-select", &args[3])
+                    .or_else(|| lookup_alist("multi_select", &args[3]))
+                {
+                    if extract_bool(&ms) {
+                        multi_select = Value::T;
+                    }
+                }
+                if let Some(h) = lookup_alist("height", &args[3]).as_ref().and_then(extract_num) {
+                    height = Value::Real(h);
+                }
+            } else {
+                return Err(LispError::TypeError {
+                    expected: "options association list '((selected . ...) (multi-select . T|nil) (height . ...))",
+                    actual: args[3].to_string(),
+                });
+            }
+        }
+
+        let mut items = vec![
+            pair("TYPE", Value::Str("LISTBOX".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("OPTIONS", options),
+            pair("SELECTED", selected),
+            pair("MULTI-SELECT", multi_select),
+        ];
+        if !height.is_nil() {
+            items.push(pair("HEIGHT", height));
+        }
+        Ok(Value::from_slice(&items))
+    });
+
+    // (OC-password id label [default-or-options])
+    env.def_subr("OC-PASSWORD", |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (id label [default | options])",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        let label = extract_str(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol label",
+            actual: args[1].to_string(),
+        })?;
+        let default = if args.len() == 3 {
+            if matches!(args[2], Value::Cons(_)) {
+                lookup_alist("default", &args[2])
+                    .and_then(|v| extract_str(&v))
+                    .unwrap_or_default()
+            } else {
+                extract_str(&args[2]).unwrap_or_default()
+            }
+        } else {
+            String::new()
+        };
+
+        Ok(Value::from_slice(&[
+            pair("TYPE", Value::Str("PASSWORD".into())),
+            pair("ID", Value::Str(id)),
+            pair("LABEL", Value::Str(label)),
+            pair("DEFAULT", Value::Str(default)),
+        ]))
+    });
+
+    // (OC-svg-button id options)
+    // options alist: '((file . "...") | (shapes . (...)) (label . "...") (height . 32.0) (action . "..."))
+    env.def_subr("OC-SVG-BUTTON", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (id options)",
+                actual: args.len(),
+            });
+        }
+        let id = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string or symbol id",
+            actual: args[0].to_string(),
+        })?;
+        if !matches!(args[1], Value::Cons(_)) {
+            return Err(LispError::TypeError {
+                expected: "options association list",
+                actual: args[1].to_string(),
+            });
+        }
+        let compiled_svg = resolve_svg_source(&args[1])?;
+        let label = lookup_alist("label", &args[1]).and_then(|v| extract_str(&v));
+        let display_height = lookup_alist("display-height", &args[1])
+            .or_else(|| lookup_alist("height", &args[1]))
+            .as_ref()
+            .and_then(extract_num);
+        let action = lookup_alist("action", &args[1]).and_then(|v| extract_str(&v));
+
+        let mut items = vec![
+            pair("TYPE", Value::Str("IMAGEBUTTON".into())),
+            pair("ID", Value::Str(id)),
+            pair("SVG", Value::Str(compiled_svg)),
+        ];
+        if let Some(lbl) = label {
+            items.push(pair("LABEL", Value::Str(lbl)));
+        }
+        if let Some(h) = display_height {
+            items.push(pair("HEIGHT", Value::Real(h)));
+        }
+        if let Some(act) = action {
+            items.push(pair("ACTION", Value::Str(act)));
+        }
+        Ok(Value::from_slice(&items))
+    });
+
     // (OC-dialog title [options] row1 row2 ...)
     env.def_subr("OC-DIALOG", |args, _| {
         if args.is_empty() {
@@ -1296,6 +2555,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let mut width = Value::Nil;
         let mut submit = Value::Str("OK".into());
         let mut cancel = Value::Str("Cancel".into());
+        let mut validate = Value::Nil;
 
         if idx < args.len() && matches!(args[idx], Value::Cons(_)) {
             // Check if it's an options alist rather than a control/row
@@ -1310,6 +2570,13 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 if let Some(c) = lookup_alist("cancel", &args[idx]).as_ref().and_then(extract_str) {
                     cancel = Value::Str(c);
                 }
+                if let Some(v) = lookup_alist("validate", &args[idx])
+                    .or_else(|| lookup_alist("validate-on-submit", &args[idx]))
+                {
+                    if extract_bool(&v) {
+                        validate = Value::T;
+                    }
+                }
                 idx += 1;
             }
         }
@@ -1321,6 +2588,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             pair("WIDTH", width),
             pair("SUBMIT", submit),
             pair("CANCEL", cancel),
+            pair("VALIDATE", validate),
             pair("ROWS", rows),
         ]))
     });
@@ -1354,11 +2622,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
                 let id_val = Value::Str(evt.control_id.clone());
                 let action_val = Value::Str(evt.action.clone());
-                let mut current_pairs = Vec::new();
-                for (k, v) in evt.current_values {
-                    current_pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
-                }
-                let current_alist = Value::from_slice(&current_pairs);
+                let current_alist = dialog_map_to_lisp_alist(evt.current_values);
 
                 let eval_res = match &cb_val {
                     Value::Sym(sym) => {
@@ -1384,13 +2648,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
         match response {
             DialogResponse::Cancelled => Ok(Value::Nil),
-            DialogResponse::Submitted(values) => {
-                let mut pairs = Vec::new();
-                for (k, v) in values {
-                    pairs.push(Value::cons(Value::Str(k), dialog_value_to_lisp(v)));
-                }
-                Ok(Value::from_slice(&pairs))
-            }
+            DialogResponse::Submitted(values) => Ok(dialog_map_to_lisp_alist(values)),
         }
     });
 
@@ -1597,7 +2855,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             if let Value::Cons(p_rc) = item {
                 let p = p_rc.borrow();
                 if let Some(k) = extract_str(&p.car) {
-                    map.insert(k, lisp_to_dialog_value(&p.cdr));
+                    insert_lisp_control_updates(&k, &p.cdr, &mut map);
                 }
             }
         }
@@ -1738,5 +2996,65 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     };
     env.def_subr("OC-PANEL-GET-REAL", num_fn.clone());
     env.def_subr("OC-PANEL-GET-NUM", num_fn);
+
+    // ── 7. One-Time DCL Translator: (OC-dcl->lisp dcl-path [options]) ────────
+    // options alist: '((mode . "dialog"|"panel") (dialog . "name") (out . "out.lsp") (lsp . "companion.lsp") (style . "form"|"palette"))
+    env.def_subr("OC-DCL->LISP", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (dcl-path [options])",
+                actual: args.len(),
+            });
+        }
+        let dcl_path_str = extract_str(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "string DCL file path",
+            actual: args[0].to_string(),
+        })?;
+
+        let mut opts = crate::dcl::TranslateOptions::default();
+        let mut out_path: Option<String> = None;
+
+        if args.len() == 2 && !args[1].is_nil() {
+            if matches!(args[1], Value::Cons(_)) {
+                if let Some(m) = lookup_alist("mode", &args[1]).and_then(|v| extract_str(&v)) {
+                    if m.eq_ignore_ascii_case("panel") {
+                        opts.target = crate::dcl::TranslateTarget::Panel;
+                    }
+                }
+                if let Some(d) = lookup_alist("dialog", &args[1]).and_then(|v| extract_str(&v)) {
+                    opts.dialog_name = Some(d);
+                }
+                if let Some(o) = lookup_alist("out", &args[1]).and_then(|v| extract_str(&v)) {
+                    out_path = Some(o);
+                }
+                if let Some(lsp_p) = lookup_alist("lsp", &args[1]).and_then(|v| extract_str(&v)) {
+                    let src = std::fs::read_to_string(&lsp_p).map_err(|e| {
+                        LispError::Eval(format!("oc-dcl->lisp failed to read companion LSP '{lsp_p}': {e}"))
+                    })?;
+                    opts.companion_lsp = Some(src);
+                }
+                if let Some(st) = lookup_alist("style", &args[1]).and_then(|v| extract_str(&v)) {
+                    if st.eq_ignore_ascii_case("palette") {
+                        opts.emit_panel_style = "palette";
+                    }
+                }
+            } else if let Some(m) = extract_str(&args[1]) {
+                if m.eq_ignore_ascii_case("panel") {
+                    opts.target = crate::dcl::TranslateTarget::Panel;
+                }
+            }
+        }
+
+        let res = crate::dcl::translate_dcl_file(std::path::Path::new(&dcl_path_str), &opts)
+            .map_err(LispError::Eval)?;
+
+        if let Some(ref dest) = out_path {
+            std::fs::write(dest, &res.lisp_code).map_err(|e| {
+                LispError::Eval(format!("oc-dcl->lisp failed to write '{dest}': {e}"))
+            })?;
+        }
+
+        Ok(Value::Str(res.lisp_code))
+    });
 }
 

@@ -240,8 +240,14 @@ pub fn launch_ide() {
             exe_candidates.push(dir.join("opencad_lisp_ide"));
         }
     }
+    let data_dir = crate::paths::plugin_data_dir();
+    exe_candidates.push(data_dir.join("opencad_lisp_ide.exe"));
+    exe_candidates.push(data_dir.join("opencad_lisp_ide"));
     if let Ok(curr) = std::env::current_exe() {
         if let Some(dir) = curr.parent() {
+            let bundled = dir.join("plugins").join(crate::paths::PLUGIN_ID);
+            exe_candidates.push(bundled.join("opencad_lisp_ide.exe"));
+            exe_candidates.push(bundled.join("opencad_lisp_ide"));
             exe_candidates.push(dir.join("opencad_lisp_ide.exe"));
             exe_candidates.push(dir.join("opencad_lisp_ide"));
         }

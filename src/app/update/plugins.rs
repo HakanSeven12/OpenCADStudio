@@ -493,6 +493,56 @@ impl OpenCADStudio {
             None => msg,
         };
         match msg {
+            PluginDialogMsg::ListSelect(id, idx) => {
+                let now = std::time::Instant::now();
+                let is_double_click = self.plugins.last_list_click.as_ref().is_some_and(
+                    |(prev_id, prev_idx, prev_time)| {
+                        prev_id == &id
+                            && *prev_idx == idx
+                            && now.duration_since(*prev_time)
+                                <= std::time::Duration::from_millis(400)
+                    },
+                );
+                self.plugins.last_list_click = if is_double_click {
+                    None
+                } else {
+                    Some((id.clone(), idx, now))
+                };
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
+                    let is_multi = state.is_listbox_multi(&id);
+                    let val = if is_multi {
+                        let entry = state.multi_choice_values.entry(id.clone()).or_default();
+                        if !is_double_click {
+                            if let Some(pos) = entry.iter().position(|&i| i == idx) {
+                                entry.remove(pos);
+                            } else {
+                                entry.push(idx);
+                                entry.sort_unstable();
+                            }
+                        }
+                        let indices = entry.clone();
+                        let texts = indices
+                            .iter()
+                            .map(|&i| state.choice_option_text(&id, i))
+                            .collect();
+                        ocs_plugin_api::dialog::DialogValue::MultiChoice { indices, texts }
+                    } else {
+                        state.choice_values.insert(id.clone(), idx);
+                        let opt_text = state.choice_option_text(&id, idx);
+                        ocs_plugin_api::dialog::DialogValue::Choice {
+                            index: idx,
+                            text: opt_text,
+                        }
+                    };
+                    let action = if is_double_click {
+                        "double_click"
+                    } else {
+                        "change"
+                    };
+                    return self.dispatch_plugin_dialog_action(id, action.to_string(), Some(val));
+                }
+                Task::none()
+            }
             PluginDialogMsg::FilePick(id) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
                 let (target, start) = match &self.plugins.plugin_dialog_state {
@@ -627,6 +677,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
+                        self.plugins.last_list_click = None;
                         if let Some(state) = &mut self.plugins.plugin_dialog_state {
                             let tab_id = state.tab_id;
                             let plugin_id = state.plugin_id.clone();
@@ -721,7 +772,29 @@ impl OpenCADStudio {
             PluginDialogMsg::ControlEvent(id, action, val) => {
                 self.dispatch_plugin_dialog_action(id, action, val)
             }
-            PluginDialogMsg::Submit => self.on_plugin_dialog_submit(),
+            PluginDialogMsg::Submit => {
+                let tab_idx = self.dialog_target_tab_index();
+                let has_dialog_cmd = self
+                    .tabs
+                    .get(tab_idx)
+                    .and_then(|t| t.active_cmd.as_ref())
+                    .and_then(|c| c.dialog_command())
+                    .is_some();
+                let should_validate = has_dialog_cmd
+                    && self
+                        .plugins
+                        .plugin_dialog_state
+                        .as_ref()
+                        .is_some_and(|s| s.def.validate_on_submit);
+                if should_validate {
+                    return self.dispatch_plugin_dialog_action(
+                        "accept".to_string(),
+                        "submit".to_string(),
+                        None,
+                    );
+                }
+                self.on_plugin_dialog_submit()
+            }
             PluginDialogMsg::Cancel => self.on_plugin_dialog_cancel(),
             // `PluginDialogState::edit` applied the rest, or no dialog is open.
             _ => Task::none(),
@@ -798,6 +871,63 @@ impl OpenCADStudio {
                     control_id,
                     "click".to_string(),
                     None,
+                );
+                Task::none()
+            }
+            PluginPanelMsg::ListSelect(panel_id, control_id, idx) => {
+                let click_key = format!("{panel_id}:{control_id}");
+                let now = std::time::Instant::now();
+                let is_double_click = self.plugins.last_list_click.as_ref().is_some_and(
+                    |(prev_id, prev_idx, prev_time)| {
+                        prev_id == &click_key
+                            && *prev_idx == idx
+                            && now.duration_since(*prev_time)
+                                <= std::time::Duration::from_millis(400)
+                    },
+                );
+                self.plugins.last_list_click = if is_double_click {
+                    None
+                } else {
+                    Some((click_key, idx, now))
+                };
+                let value = if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
+                    if panel.is_listbox_multi(&control_id) {
+                        let entry = panel
+                            .multi_choice_values
+                            .entry(control_id.clone())
+                            .or_default();
+                        if !is_double_click {
+                            if let Some(pos) = entry.iter().position(|&i| i == idx) {
+                                entry.remove(pos);
+                            } else {
+                                entry.push(idx);
+                                entry.sort_unstable();
+                            }
+                        }
+                        let indices = entry.clone();
+                        let texts = indices
+                            .iter()
+                            .map(|&i| panel.choice_option_text(&control_id, i))
+                            .collect();
+                        Some(ocs_plugin_api::dialog::DialogValue::MultiChoice { indices, texts })
+                    } else {
+                        panel.choice_values.insert(control_id.clone(), idx);
+                        let text = panel.choice_option_text(&control_id, idx);
+                        Some(ocs_plugin_api::dialog::DialogValue::Choice { index: idx, text })
+                    }
+                } else {
+                    None
+                };
+                let action = if is_double_click {
+                    "double_click"
+                } else {
+                    "change"
+                };
+                crate::plugin::v4_support::publish_panel_action(
+                    panel_id,
+                    control_id,
+                    action.to_string(),
+                    value,
                 );
                 Task::none()
             }

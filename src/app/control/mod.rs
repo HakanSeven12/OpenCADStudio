@@ -681,6 +681,27 @@ impl OpenCADStudio {
                     }
                     ocs_plugin_api::dialog::DialogControl::Color { id, .. } => json!({"id":id,"kind":"Color","value":panel.color_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::Label { id, .. } => json!({"id":id,"kind":"Label","value":panel.text_values.get(id)}),
+                    ocs_plugin_api::dialog::DialogControl::Password { id, label, default } => json!({"id":id,"kind":"Password","label":label,"value":panel.text_values.get(id).cloned().unwrap_or_else(||default.clone())}),
+                    ocs_plugin_api::dialog::DialogControl::Slider { id, label, min, max, step, .. } => json!({"id":id,"kind":"Slider","label":label,"min":min,"max":max,"step":step,"value":panel.text_values.get(id)}),
+                    ocs_plugin_api::dialog::DialogControl::RadioGroup { id, label, options, horizontal, .. } => {
+                        let effective = panel.dynamic_choice_options.get(id).unwrap_or(options);
+                        let index = panel.choice_values.get(id).copied();
+                        let text = index.map(|index| effective.get(index).cloned().unwrap_or_default());
+                        json!({"id":id,"kind":"RadioGroup","label":label,"horizontal":horizontal,"value":{"index":index,"text":text},"options":effective.iter().map(|o|o.as_str()).collect::<Vec<_>>()})
+                    }
+                    ocs_plugin_api::dialog::DialogControl::ListBox { id, label, options, multi_select, .. } => {
+                        let effective = panel.dynamic_choice_options.get(id).unwrap_or(options);
+                        if *multi_select {
+                            let indices = panel.multi_choice_values.get(id).cloned().unwrap_or_default();
+                            let texts: Vec<&str> = indices.iter().filter_map(|&i| effective.get(i).map(|s| s.as_str())).collect();
+                            json!({"id":id,"kind":"ListBox","label":label,"multi_select":true,"value":{"indices":indices,"texts":texts},"options":effective.iter().map(|o|o.as_str()).collect::<Vec<_>>()})
+                        } else {
+                            let index = panel.choice_values.get(id).copied();
+                            let text = index.map(|index| effective.get(index).cloned().unwrap_or_default());
+                            json!({"id":id,"kind":"ListBox","label":label,"multi_select":false,"value":{"index":index,"text":text},"options":effective.iter().map(|o|o.as_str()).collect::<Vec<_>>()})
+                        }
+                    }
+                    ocs_plugin_api::dialog::DialogControl::ImageButton { id, label, .. } => json!({"id":id,"kind":"ImageButton","label":label}),
                     other => json!({"kind":format!("{:?}",other)}),
                 }).collect::<Vec<_>>()})
             }).collect::<Vec<_>>(),

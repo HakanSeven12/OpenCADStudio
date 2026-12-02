@@ -236,7 +236,12 @@
 /// `ButtonStyle`, `Primary` drawn as the host draws a dialog's confirm button
 /// (e.g. the selected tab of a row of buttons). A v35 host cannot decode it,
 /// so a plugin that sends it declares v36.
-pub const API_VERSION: u32 = 36;
+/// v37 appends native `DialogControl` variants (`Slider`, `RadioGroup`,
+/// `ListBox`, `Password`, `ImageButton`), `DialogValue::MultiChoice`, and
+/// `DialogDef::validate_on_submit` (optional callback validation before closing
+/// on OK). A v36 host cannot decode the new wire variants, so a plugin that
+/// sends them declares v37.
+pub const API_VERSION: u32 = 37;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

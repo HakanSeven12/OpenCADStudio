@@ -2477,6 +2477,7 @@ pub(crate) struct PluginHost {
     plugin_grip_settle_strikes: rustc_hash::FxHashMap<String, Vec<std::time::Instant>>,
     /// State backing an active declarative plugin modal dialog.
     pub(crate) plugin_dialog_state: Option<crate::ui::window::plugin_dialog::PluginDialogState>,
+    pub(crate) last_list_click: Option<(String, usize, std::time::Instant)>,
     /// Numeric mapping for PanelId::Plugin(u32).
     pub(crate) plugin_panel_ids: std::collections::HashMap<String, u32>,
     pub(crate) plugin_panel_by_num: std::collections::HashMap<u32, String>,
@@ -3439,6 +3440,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_grip_settle_strikes: Default::default(),
                 plugin_dialog_state: None,
+                last_list_click: None,
                 plugin_panel_ids: std::collections::HashMap::new(),
                 plugin_panel_by_num: std::collections::HashMap::new(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3756,6 +3758,7 @@ impl OpenCADStudio {
                 }
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
+                self.plugins.last_list_click = None;
                 if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     let tab_id = state.tab_id;
                     let plugin_id = state.plugin_id.clone();

@@ -564,6 +564,10 @@ impl PluginProcess {
             .clone();
         command
             .env(crate::HOST_LANGUAGE_ENV, language)
+            // Preserve the original installed cdylib path even when the runner
+            // loads a temp shadow copy so plugins can find sibling binaries and
+            // assets (e.g. OCIDE, locales/, tutorials/).
+            .env("OCS_PLUGIN_CDYLIB_PATH", cdylib_path)
             .arg("--ocs-plugin-runner")
             .arg(&socket_name)
             .arg(load_path)

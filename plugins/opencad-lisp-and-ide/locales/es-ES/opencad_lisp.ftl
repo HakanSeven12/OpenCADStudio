@@ -64,6 +64,8 @@ menu-file-new = Nuevo
 menu-file-open = Abrir...
 menu-file-save = Guardar
 menu-file-save-as = Guardar como...
+menu-file-import-dcl-dialog = Importar DCL como diálogo...
+menu-file-import-dcl-panel = Importar DCL como panel...
 menu-file-close = Cerrar
 menu-edit = Editar
 menu-edit-undo = Deshacer
@@ -296,6 +298,7 @@ find-close-tip = Cerrar (Esc)
 
 ## OCIDE File Dialog Filters & Console Status Messages
 dialog-filter-lisp = Rutina OpenCAD LISP (*.lsp, *.lisp)
+dialog-filter-dcl = Dialog Control Language (*.dcl)
 dialog-filter-all = Todos los archivos (*.*)
 console-debug-paused = [DEPURACIÓN] Pausado en { $file }:{ $line }:{ $col }
 console-debug-paused-expr = [DEPURACIÓN] Pausado en { $file }:{ $line }:{ $col } -> { $expr }

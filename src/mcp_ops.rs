@@ -1386,6 +1386,42 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
     example: r#"{"op":"page_setup_set","layout":"Sheet1","paper":"A4"}"#,
 };
 
+pub static DRAWORDER: OpDef = OpDef {
+    name: "draworder",
+    doc: "Reorder entity display/plot draw order in Model or Paper Space (front, back, above, or below a reference entity) without interactive selection.",
+    batchable: true,
+    params: &[
+        req(
+            "handles",
+            Ty::ArrayOf(&Ty::Str),
+            "Hex entity handles to reorder.",
+        ),
+        req(
+            "position",
+            Ty::Enum(&["front", "back", "above", "below"]),
+            "Target draw-order placement: front, back, above, or below.",
+        ),
+        opt(
+            "reference",
+            Ty::Str,
+            "Reference hex entity handle required when position is 'above' or 'below'.",
+        ),
+        opt(
+            "references",
+            Ty::ArrayOf(&Ty::Str),
+            "Optional list of reference hex entity handles when position is 'above' or 'below'.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Optional layout name ('Model' or Paper Space layout) to target without switching the active tab.",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"draworder","handles":["1A","1B"],"position":"back"}"#,
+};
+
 pub static VIEWPORT_CREATE: OpDef = OpDef {
     name: "viewport_create",
     doc: "Create a Paper Space viewport on a layout with paper rectangle, model center, scale, lock state, and frozen layers without switching the active tab.",
@@ -1947,6 +1983,7 @@ pub static OPS: &[&OpDef] = &[
     &LAYOUT_DELETE,
     &PAGE_SETUP_SET,
     &VIEWPORT_CREATE,
+    &DRAWORDER,
     &XREF_RELOAD,
     &XREF_UNLOAD,
     &XREF_DETACH,

@@ -2465,6 +2465,94 @@ impl OpenCADStudio {
             }
         }
 
+        // Clear-placement solver mode: when `near` and `size` are supplied, find
+        // the closest box of size [width, height] (plus margin) disjoint from all obstacles.
+        if let (Some(near_arr), Some(size_arr)) =
+            (req["near"].as_array(), req["size"].as_array())
+        {
+            let nx = near_arr.first().and_then(Value::as_f64);
+            let ny = near_arr.get(1).and_then(Value::as_f64);
+            let w = size_arr.first().and_then(Value::as_f64);
+            let h = size_arr.get(1).and_then(Value::as_f64);
+            let (Some(nx), Some(ny), Some(w), Some(h)) = (nx, ny, w, h) else {
+                return json!({
+                    "ok": false,
+                    "code": "invalid_request",
+                    "error": "check_clearances clear-spot solver requires near: [x, y] and size: [width, height]"
+                });
+            };
+            if !nx.is_finite() || !ny.is_finite() || !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+                return json!({
+                    "ok": false,
+                    "code": "invalid_request",
+                    "error": "near must be finite and size [width, height] must be positive"
+                });
+            }
+            let half_w = w * 0.5;
+            let half_h = h * 0.5;
+            let search_radius = req["search_radius"]
+                .as_f64()
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .unwrap_or_else(|| 5.0 * w.max(h));
+            let step = req["step"]
+                .as_f64()
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or_else(|| (w.min(h) * 0.5).max(1e-3));
+            let is_clear = |cx: f64, cy: f64| -> bool {
+                let min_x = cx - half_w - margin;
+                let min_y = cy - half_h - margin;
+                let max_x = cx + half_w + margin;
+                let max_y = cy + half_h + margin;
+                obstacles.iter().all(|o| {
+                    max_x < o.min[0] || min_x > o.max[0] || max_y < o.min[1] || min_y > o.max[1]
+                })
+            };
+
+            let mut found: Option<(f64, f64, f64)> = if is_clear(nx, ny) {
+                Some((nx, ny, 0.0))
+            } else {
+                None
+            };
+            if found.is_none() {
+                let rings = ((search_radius / step).ceil() as usize).clamp(1, 200);
+                let dirs = 16usize;
+                'search: for ring in 1..=rings {
+                    let r = (ring as f64 * step).min(search_radius);
+                    for d in 0..dirs {
+                        let angle = (d as f64) * std::f64::consts::TAU / (dirs as f64);
+                        let cx = nx + r * angle.cos();
+                        let cy = ny + r * angle.sin();
+                        if is_clear(cx, cy) {
+                            found = Some((cx, cy, r));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            return match found {
+                Some((cx, cy, dist)) => json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "layout": layout_filter.0,
+                    "found": true,
+                    "center": [cx, cy],
+                    "bounds": [cx - half_w, cy - half_h, cx + half_w, cy + half_h],
+                    "distance": dist,
+                    "obstacle_count": obstacles.len(),
+                }),
+                None => json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "layout": layout_filter.0,
+                    "found": false,
+                    "center": Value::Null,
+                    "bounds": Value::Null,
+                    "distance": Value::Null,
+                    "obstacle_count": obstacles.len(),
+                }),
+            };
+        }
+
         let mut overlaps = Vec::new();
         let mut truncated = false;
         'outer: for t in &targets {

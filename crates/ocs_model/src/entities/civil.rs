@@ -176,7 +176,45 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
 
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
 pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
-    data.tin_surface().or_else(|| data.grid_surface().map(|g| g.to_tin()))
+    data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
+}
+
+/// The grids read from the files beside their drawings, by record.
+fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>> {
+    static GRIDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>>> = std::sync::OnceLock::new();
+    GRIDS.get_or_init(Default::default)
+}
+
+/// A grid surface's grid, from its record or (a million nodes or more) from
+/// the file beside its drawing that [`load_file_grids`] read.
+pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::GridSurface> {
+    data.grid_surface().or_else(|| {
+        data.grid_surface_file()?;
+        file_grids().lock().ok()?.get(&data.decode().strings).map(|g| (**g).clone())
+    })
+}
+
+/// Reads the grid files of the drawing at `path`'s grid surfaces
+/// (`<drawing name>_<handle>.grs`, a zip archive of one member), before
+/// anything draws them.
+pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else { return };
+    for e in doc.entities() {
+        let EntityType::Extended(x) = e else { continue };
+        let ExtendedEntityData::Arch(data) = &x.data else { continue };
+        let Some(suffix) = data.grid_surface_file() else { continue };
+        let file = dir.join(format!("{}{suffix}", stem.to_string_lossy()));
+        let member = std::fs::File::open(&file).ok().and_then(|f| zip::ZipArchive::new(f).ok()).and_then(|mut z| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut z.by_index(0).ok()?, &mut bytes).ok()?;
+            Some(bytes)
+        });
+        if let Some(grid) = member.and_then(|m| data.grid_surface_from_file(&m)) {
+            if let Ok(mut grids) = file_grids().lock() {
+                grids.insert(data.decode().strings, std::sync::Arc::new(grid));
+            }
+        }
+    }
 }
 
 fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
@@ -858,7 +896,7 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
             let name = data.surface_name().unwrap_or_default();
             let description = strings.iter().position(|s| *s == name).and_then(|k| strings.get(k + 1)).cloned().unwrap_or_default();
             let mut rows = vec![row("Name", "ext_civil_name", name), row("Description", "ext_civil_description", description)];
-            if let Some(g) = data.grid_surface() {
+            if let Some(g) = grid_surface(data) {
                 rows.push(row("Grid X-spacing", "ext_civil_grid_x", format!("{:.3}", g.spacing.x)));
                 rows.push(row("Grid Y-spacing", "ext_civil_grid_y", format!("{:.3}", g.spacing.y)));
                 rows.push(row("Orientation", "ext_civil_grid_orientation", format!("{:.4}", g.orientation.to_degrees())));

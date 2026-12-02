@@ -2609,3 +2609,107 @@ mod tests {
         );
     }
 }
+
+/// The External References palette and attach.
+pub struct XrefUi {
+    /// Working copy of the Attach External Reference dialog; None while closed.
+    pub xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
+    /// Reference-table column currently being width-resized (column index),
+    /// with the last pointer position. Mirrors the Layers Name-column drag.
+    pub xref_col_drag: Option<usize>,
+    pub xref_col_last: Option<iced::Point>,
+    /// Table/lower-pane split divider drag in progress.
+    pub xref_split_drag: bool,
+    /// Reference Manager palette state (display-only in Task 7).
+    pub xref_manager: XrefManagerPanel,
+}
+
+impl XrefUi {
+    /// Applies a message that only changes the Reference Manager's view
+    /// (rows, menus, columns, the split, the preview). Hands back the rest.
+    pub fn edit(&mut self, msg: XrefMsg) -> Option<XrefMsg> {
+        match msg {
+            XrefMsg::RowRightClick(id) => {
+                self.xref_manager.row_change_path_open = false;
+                self.xref_manager.right_click_select(&id);
+                self.xref_manager.keys_active = true;
+            }
+            XrefMsg::ManagerToggleTree => {
+                self.xref_manager.toggle_tree();
+            }
+            XrefMsg::ColGrab(i) => {
+                // Start a table-column divider drag; moves arrive via the
+                // header's mouse_area (XrefColMove), like the Layers
+                // Name-column divider rides ModalDragMove.
+                self.xref_col_drag = Some(i);
+                self.xref_col_last = None;
+            }
+            XrefMsg::ColMove(p) => {
+                if let Some(i) = self.xref_col_drag {
+                    if let Some(last) = self.xref_col_last {
+                        self.xref_manager.drag_col_by(i, p.x - last.x);
+                    }
+                    self.xref_col_last = Some(p);
+                }
+            }
+            XrefMsg::ColRelease => {
+                self.xref_col_drag = None;
+                self.xref_col_last = None;
+            }
+            XrefMsg::SplitGrab => {
+                self.xref_split_drag = true;
+                self.xref_col_last = None;
+            }
+            XrefMsg::SplitMove(p) => {
+                if self.xref_split_drag {
+                    if let Some(last) = self.xref_col_last {
+                        self.xref_manager.drag_table_by(p.y - last.y);
+                    }
+                    self.xref_col_last = Some(p);
+                }
+            }
+            XrefMsg::SplitRelease => {
+                self.xref_split_drag = false;
+                self.xref_col_last = None;
+            }
+            XrefMsg::ManagerTogglePreview => {
+                self.xref_manager.show_preview ^= true;
+            }
+            XrefMsg::PreviewRead(generation, key, preview) => {
+                self.xref_manager.preview_read(generation, key, preview);
+            }
+            XrefMsg::ManagerAttachMenu => {
+                self.xref_manager.attach_open ^= true;
+                self.xref_manager.refresh_open = false;
+                self.xref_manager.path_open = false;
+            }
+            XrefMsg::ManagerRefreshMenu => {
+                self.xref_manager.refresh_open ^= true;
+                self.xref_manager.attach_open = false;
+                self.xref_manager.path_open = false;
+            }
+            XrefMsg::ManagerPathMenu => {
+                self.xref_manager.path_open ^= true;
+                self.xref_manager.attach_open = false;
+                self.xref_manager.refresh_open = false;
+            }
+            XrefMsg::ManagerDismissMenus => {
+                self.xref_manager.attach_open = false;
+                self.xref_manager.refresh_open = false;
+                self.xref_manager.path_open = false;
+                self.xref_manager.row_change_path_open = false;
+            }
+            XrefMsg::ManagerToggleExpand(key) => {
+                self.xref_manager.toggle_expand(key);
+            }
+            XrefMsg::RowChangePathEnter => {
+                self.xref_manager.row_change_path_open = true;
+            }
+            XrefMsg::RowChangePathLeave => {
+                self.xref_manager.row_change_path_open = false;
+            }
+            other => return Some(other),
+        }
+        None
+    }
+}

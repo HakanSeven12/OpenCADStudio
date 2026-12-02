@@ -1539,6 +1539,7 @@ mod alias;
 mod shortcut;
 mod wblock;
 mod block_def;
+mod xref;
 
 impl OpenCADStudio {
 

@@ -1835,19 +1835,7 @@ pub(crate) struct HatchUi {
 }
 
 
-/// The External References palette and attach.
-pub(crate) struct XrefUi {
-    /// Working copy of the Attach External Reference dialog; None while closed.
-    xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
-    /// Reference-table column currently being width-resized (column index),
-    /// with the last pointer position. Mirrors the Layers Name-column drag.
-    pub(crate) xref_col_drag: Option<usize>,
-    pub(crate) xref_col_last: Option<iced::Point>,
-    /// Table/lower-pane split divider drag in progress.
-    pub(crate) xref_split_drag: bool,
-    /// Reference Manager palette state (display-only in Task 7).
-    pub(crate) xref_manager: crate::ui::window::xref_manager::XrefManagerPanel,
-}
+pub(crate) use crate::ui::window::xref_manager::XrefUi;
 
 
 /// What Clean Screen hid, to show it again.

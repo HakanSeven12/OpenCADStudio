@@ -4048,6 +4048,10 @@ impl CadBridge for OpenCadRustBridge {
         if key.is_empty() {
             return Err("Empty system variable name".to_string());
         }
+        if let "DATE" | "CDATE" = key.as_str() {
+            let now = crate::clock::local_time().ok_or("The local time is not available")?;
+            return Ok(DxfValue::Real(if key == "DATE" { now.date() } else { now.cdate() }));
+        }
 
         // 1. If in an interactive session, read from the cached document snapshot (avoids IPC deadlock)
         if let Some(active) = active_interactive() {
@@ -7233,6 +7237,36 @@ mod tests {
             res,
             r#"("0" 1 "WALLS" 35 2.5 "1" 42 3.14 "hello" (10.0 20.0 30.0) nil)"#
         );
+    }
+
+    #[test]
+    fn date_stamps_are_in_local_time() {
+        let mut host = crate::context::DebugHost::new(None);
+        clean_tab_state(9260);
+        let (resp, rx) = std::sync::mpsc::channel();
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let code = r#"
+            (list (substr (rtos (getvar "CDATE") 2 6) 1 11)
+                  (menucmd "m=$(edtime,$(getvar,date),YYYYMODD.HH)")
+                  (menucmd "M=$(edtime,0,YYYYMODD.HH)")
+                  (fix (getvar "DATE")))
+        "#;
+        let _ = get_task_tx().send(LispTask::WithTab {
+            tab_id: 9260,
+            task: Box::new(LispTask::Eval { code: code.to_string(), resp, worker_tx }),
+        });
+        let stamp = || {
+            let now = crate::clock::local_time().unwrap();
+            let hour = format!("{:04}{:02}{:02}.{:02}", now.year, now.month, now.day, now.hour);
+            format!("(\"{hour}\" \"{hour}\" \"{hour}\" {})", now.date() as i64)
+        };
+        let before = stamp();
+        while let Ok(WorkerMsg::HostCall(mut task)) = worker_rx.recv() {
+            task(&mut host);
+        }
+        let got = rx.recv().unwrap().unwrap().unwrap();
+        // the hour may change while the test runs
+        assert!(got == before || got == stamp(), "{got} {before}");
     }
 
     #[test]

@@ -1,6 +1,8 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use lisp_core::{Env, LispError, Value};
+use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::bridge::{CadBridge, DxfValue};
 use crate::dxf::{dxf_to_lisp, lisp_to_dxf};
@@ -1972,7 +1974,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ]))
     });
 
-    env.def_subr("MENUCMD", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("MENUCMD", move |args, env| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount {
                 expected: "1 (string)",
@@ -1988,7 +1991,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 })
             }
         };
-        Ok(Value::Str(eval_menucmd_diesel(cmd)))
+        // `M=` gives a string back; the other menu sections have nothing to load here.
+        let text = cmd.trim();
+        let Some(expression) = text.strip_prefix("M=").or_else(|| text.strip_prefix("m=")) else {
+            return Ok(Value::Str(String::new()));
+        };
+        Ok(Value::Str(crate::diesel::evaluate(expression, &mut DieselLisp { bridge: &b, env })))
     });
 
     let b = bridge.clone();
@@ -3253,170 +3261,31 @@ fn apply_4x4_matrix(m: &[[f64; 4]; 4], pt: [f64; 3]) -> [f64; 3] {
     }
 }
 
-/// Evaluates `menucmd` DIESEL expressions (notably `m=$(edtime,0,<fmt>)`) and
-/// returns `""` gracefully for non-DIESEL menu switches.
-fn eval_menucmd_diesel(input: &str) -> String {
-    let trimmed = input.trim();
-    let Some(expr) = trimmed
-        .strip_prefix("M=")
-        .or_else(|| trimmed.strip_prefix("m="))
-    else {
-        return String::new();
-    };
-    let lower = expr.to_ascii_lowercase();
-    let Some(start) = lower.find("$(edtime,") else {
-        return expr.to_string();
-    };
-    let rest = &expr[start + "$(edtime,".len()..];
-    // Find matching closing ')' accounting for nested $(...) such as $(getvar,date)
-    let mut depth = 1usize;
-    let mut end_idx = None;
-    let mut comma_idx = None;
-    let bytes = rest.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
-            depth += 1;
-            i += 2;
-            continue;
-        } else if bytes[i] == b')' {
-            depth -= 1;
-            if depth == 0 {
-                end_idx = Some(i);
-                break;
-            }
-        } else if bytes[i] == b',' && depth == 1 && comma_idx.is_none() {
-            comma_idx = Some(i);
-        }
-        i += 1;
-    }
-    let (Some(c_idx), Some(e_idx)) = (comma_idx, end_idx) else {
-        return String::new();
-    };
-    let fmt = rest[c_idx + 1..e_idx].trim();
-    let formatted = format_edtime_utc(fmt);
-    format!(
-        "{}{}{}",
-        &expr[..start],
-        formatted,
-        &rest[e_idx + 1..]
-    )
+/// What DIESEL expressions read: the drawing's variables, and numbers as LISP writes them.
+struct DieselLisp<'a> {
+    bridge: &'a Arc<Mutex<dyn CadBridge>>,
+    env: &'a mut Rc<RefCell<Env>>,
 }
 
-fn format_edtime_utc(fmt: &str) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let dur = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let total_secs = dur.as_secs() as i64;
-    let msec = dur.subsec_millis();
-    let days = total_secs.div_euclid(86_400);
-    let secs_of_day = total_secs.rem_euclid(86_400);
-    let hour24 = (secs_of_day / 3600) as u32;
-    let minute = ((secs_of_day % 3600) / 60) as u32;
-    let second = (secs_of_day % 60) as u32;
-
-    // Howard Hinnant's civil-from-days algorithm (UTC Gregorian calendar)
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = (y + if month <= 2 { 1 } else { 0 }) as i32;
-    let dow = (days + 4).rem_euclid(7) as usize; // 0 = Sunday
-
-    const MONTHS_FULL: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
-    ];
-    const MONTHS_SHORT: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    const DAYS_FULL: [&str; 7] = [
-        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-    ];
-    const DAYS_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-    let mut out = String::new();
-    let lower = fmt.to_ascii_lowercase();
-    let bytes = fmt.as_bytes();
-    let lbytes = lower.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let rest_l = &lower[i..];
-        if rest_l.starts_with("yyyy") {
-            out.push_str(&format!("{:04}", year));
-            i += 4;
-        } else if rest_l.starts_with("yy") {
-            out.push_str(&format!("{:02}", year.rem_euclid(100)));
-            i += 2;
-        } else if rest_l.starts_with("month") {
-            out.push_str(MONTHS_FULL[(month.saturating_sub(1) as usize).min(11)]);
-            i += 5;
-        } else if rest_l.starts_with("mon") {
-            out.push_str(MONTHS_SHORT[(month.saturating_sub(1) as usize).min(11)]);
-            i += 3;
-        } else if rest_l.starts_with("mo") {
-            out.push_str(&format!("{:02}", month));
-            i += 2;
-        } else if rest_l.starts_with("msec") {
-            out.push_str(&format!("{:03}", msec));
-            i += 4;
-        } else if rest_l.starts_with("dddd") {
-            out.push_str(DAYS_FULL[dow]);
-            i += 4;
-        } else if rest_l.starts_with("ddd") {
-            out.push_str(DAYS_SHORT[dow]);
-            i += 3;
-        } else if rest_l.starts_with("dd") {
-            out.push_str(&format!("{:02}", day));
-            i += 2;
-        } else if rest_l.starts_with("hh") {
-            out.push_str(&format!("{:02}", hour24));
-            i += 2;
-        } else if rest_l.starts_with("mm") {
-            out.push_str(&format!("{:02}", minute));
-            i += 2;
-        } else if rest_l.starts_with("ss") {
-            out.push_str(&format!("{:02}", second));
-            i += 2;
-        } else if rest_l.starts_with("am/pm") {
-            let is_upper = bytes[i].is_ascii_uppercase();
-            out.push_str(match (hour24 >= 12, is_upper) {
-                (false, false) => "am",
-                (false, true) => "AM",
-                (true, false) => "pm",
-                (true, true) => "PM",
-            });
-            i += 5;
-        } else if rest_l.starts_with("a/p") {
-            let is_upper = bytes[i].is_ascii_uppercase();
-            out.push_str(match (hour24 >= 12, is_upper) {
-                (false, false) => "a",
-                (false, true) => "A",
-                (true, false) => "p",
-                (true, true) => "P",
-            });
-            i += 3;
-        } else if lbytes[i] == b'm' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
-            out.push_str(&format!("{}", month));
-            i += 1;
-        } else if lbytes[i] == b'd' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
-            out.push_str(&format!("{}", day));
-            i += 1;
-        } else if lbytes[i] == b'h' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
-            out.push_str(&format!("{}", hour24));
-            i += 1;
-        } else {
-            let ch = fmt[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
+impl crate::diesel::DieselHost for DieselLisp<'_> {
+    fn variable(&mut self, name: &str) -> Option<String> {
+        match self.bridge.lock().ok()?.get_var(name).ok()? {
+            DxfValue::Str(text) => Some(text),
+            DxfValue::Int(n) => Some(n.to_string()),
+            DxfValue::Real(n) => Some(n.to_string()),
+            DxfValue::Point(p) => Some(p.map(|n| n.to_string()).join(",")),
+            _ => None,
         }
     }
-    out
+
+    fn number_text(&mut self, function: &str, args: &[f64]) -> Option<String> {
+        let mut values = vec![Value::Real(*args.first()?)];
+        values.extend(args[1..].iter().map(|n| Value::Int(*n as i64)));
+        let function = Value::Sym(Symbol::new(&function.to_ascii_uppercase()));
+        match lisp_core::eval::apply(&function, &values, self.env).ok()? {
+            Value::Str(text) => Some(text),
+            _ => None,
+        }
+    }
 }
+

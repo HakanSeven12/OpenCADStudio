@@ -2318,7 +2318,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "menucmd",
         signature: "(menucmd string) -> str",
-        description: "Evaluates DIESEL menu expressions such as \"m=$(edtime,0,yyyy-mo-dd)\" and returns the resulting string.",
+        description: "Evaluates a DIESEL expression and returns the resulting string. Functions: + - * / = != < > <= >= and or xor if eq eval fix getenv getvar index nth strlen substr upper rtos angtos edtime (time 0 = now, local time).",
         snippet: "(menucmd \"m=$(edtime,0,yyyy-mo-dd)\")\n",
         category: "CAD Commands",
         dxf_summary: None,

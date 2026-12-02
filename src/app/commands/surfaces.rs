@@ -218,7 +218,7 @@ impl OpenCADStudio {
             purpose,
             kind: SurfaceKind::Tin,
             kinds,
-            layer: SurfaceKind::Tin.layer().into(),
+            layer: surface_layer(&self.tabs[self.active_tab].scene.session.document, SurfaceKind::Tin),
             modifier: Modifier::None,
             modifier_value: String::new(),
             layer_set: false,
@@ -392,13 +392,14 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
+        let layer_of = |k: SurfaceKind| surface_layer(&self.tabs[self.active_tab].scene.session.document, k);
         let w = self.dialogs.surface_dialogs.create.as_mut();
         match message {
             M::Kind(k) => {
                 if let Some(w) = w {
                     w.kind = k;
                     if !w.layer_set {
-                        w.layer = k.layer().into();
+                        w.layer = layer_of(k);
                     }
                 }
             }
@@ -650,6 +651,7 @@ impl OpenCADStudio {
                 );
             }
             M::CropOk => return self.crop_surface_ok(),
+            M::DemFile(path) => self.dem_surface(&path),
             M::CropIntoNew => self.crop_into_new(),
             M::DismissError => {}
             M::Help(topic) => self.command_line.push_info(
@@ -667,14 +669,22 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// The name the template gives: the lowest counter from the starting
-    /// number, in steps of the increment, that names no surface yet.
-    fn next_surface_name(&self, w: &CreateSurfaceWindow) -> String {
-        let taken: Vec<String> = surfaces(&self.tabs[self.active_tab].scene.session.document).into_iter().map(|s| s.0).collect();
+    /// The name the template gives and the counter it used: the lowest
+    /// counter from the drawing's surface name counter (the starting number
+    /// when it has none), in steps of the increment, that names no surface
+    /// yet.
+    fn next_surface_name(&self, w: &CreateSurfaceWindow) -> (String, Option<u64>) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
         if !w.name.contains(NEXT_COUNTER) {
-            return w.name.clone();
+            return (w.name.clone(), None);
         }
-        (0..).map(|k| template_name(&w.name, w.number_style, w.start + k * w.increment)).find(|n| !taken.contains(n)).unwrap_or_default()
+        let start = c3d::name_counter(doc, c3d::SURFACE_NAMES.0).map_or(w.start, |n| u64::try_from(n).unwrap_or(0).max(w.start));
+        (0..)
+            .map(|k| start + k * w.increment)
+            .map(|c| (template_name(&w.name, w.number_style, c), Some(c)))
+            .find(|(n, _)| !taken.contains(n))
+            .unwrap_or_default()
     }
 
     /// The layer `name` (made when missing, as the application makes the
@@ -710,10 +720,19 @@ impl OpenCADStudio {
                 return fail(self, crate::t!("Error creating surface").into_owned());
             }
         }
-        if w.kind != SurfaceKind::Tin {
-            return fail(self, crate::tf!("{} cannot be written yet.", crate::t!(w.kind.label())).into_owned());
-        }
-        let name = self.next_surface_name(&w);
+        // The grid's spacing, orientation (degrees in the window) and the
+        // volume factors.
+        let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let spacing = match (number(&w.grid_x), number(&w.grid_y)) {
+            (Some(x), Some(y)) if x > 0.0 && y > 0.0 => document::types::Vector2::new(x, y),
+            _ if w.kind.is_grid() => return fail(self, crate::t!("Error creating surface").into_owned()),
+            _ => document::types::Vector2::new(1.0, 1.0),
+        };
+        let orientation = number(&w.orientation).unwrap_or(0.0).to_radians();
+        let factors = (number(&w.cut).unwrap_or(1.0), number(&w.fill).unwrap_or(1.0));
+        let volume = |k: Option<usize>| k.and_then(|k| w.surfaces.get(k)).map(|s| Handle::new(s.1));
+        let (base, comparison) = (volume(w.base), volume(w.comparison));
+        let (name, counter) = self.next_surface_name(&w);
         let layer = object_layer(&w.layer, w.modifier, &w.modifier_value).replace('*', &name);
         let props = c3d::SurfaceProperties {
             name: name.clone(),
@@ -755,12 +774,19 @@ impl OpenCADStudio {
             return fail(self, crate::t!("The layer cannot be made.").into_owned());
         }
         let doc = &mut self.tabs[i].scene.session.document;
-        let made = match &source {
-            Some(s) => c3d::add_tin_surface_copy(doc, &props, s),
-            None => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
+        let made = match (w.kind, &source, base.zip(comparison)) {
+            (SurfaceKind::Grid, ..) => c3d::add_empty_grid_surface(doc, &props, spacing, orientation),
+            (SurfaceKind::GridVolume, _, Some((b, c))) => c3d::add_grid_volume_surface(doc, &props, b, c, spacing, orientation, factors),
+            (SurfaceKind::TinVolume, _, Some((b, c))) => c3d::add_tin_volume_surface(doc, &props, b, c, factors),
+            (_, Some(s), _) => c3d::add_tin_surface_copy(doc, &props, s),
+            _ => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
         };
         match made {
             Ok(h) => {
+                // The drawing's counter goes on past the name used.
+                if let Some(c) = counter.and_then(|c| i32::try_from(c + w.increment).ok()) {
+                    let _ = c3d::set_name_counter(doc, c3d::SURFACE_NAMES, c);
+                }
                 if let Some(e) = doc.get_entity_mut(h) {
                     let common = e.common_mut();
                     match material.0.as_str() {
@@ -779,6 +805,65 @@ impl OpenCADStudio {
                 self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
             }
             Err(e) => fail(self, e.to_string()),
+        }
+    }
+
+    /// CREATESURFACEGRIDFROMDEM: a DEM file (ESRI ASCII grid) picked, then
+    /// read into a grid surface.
+    pub(in crate::app) fn start_dem_surface(&mut self) -> Task<Message> {
+        Task::perform(
+            async move {
+                // Measured: the window's title and its file types (ESRI
+                // ASCII first, as the window starts on it).
+                let dialog = crate::sys::file_dialog()
+                    .set_title(crate::t!("Grid Surface from DEM").as_ref())
+                    .add_filter(crate::t!("ESRI ASCII Grid (*.asc)").as_ref(), &["asc"])
+                    .add_filter(crate::t!("USGS DEM (*.dem)").as_ref(), &["dem"])
+                    .add_filter(crate::t!("GEOTIFF (*.tif)").as_ref(), &["tif"])
+                    .add_filter(crate::t!("ESRI ASCII Grid (*.txt)").as_ref(), &["txt"]);
+                let handle = dialog.pick_file().await?;
+                Some(crate::sys::handle_path(&handle).to_string_lossy().into_owned())
+            },
+            |path| match path {
+                Some(p) => Message::SurfaceDialog(M::DemFile(p)),
+                None => Message::SurfaceDialog(M::DismissError),
+            },
+        )
+    }
+
+    /// The grid of the DEM file `path` as a new grid surface named after the
+    /// file, with the Create Surface style, on the grid surface layer.
+    fn dem_surface(&mut self, path: &str) {
+        let i = self.active_tab;
+        let grid = match super::dem_files::read_dem(path) {
+            Ok(g) => g,
+            Err(e) => {
+                self.command_line.push_error(&crate::tf!("Unable to read the DEM file: {}", e));
+                return;
+            }
+        };
+        // The file's date as a FILETIME.
+        let file_time = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| (d.as_nanos() / 100) as u64 + 116_444_736_000_000_000);
+        let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let doc = &self.tabs[i].scene.session.document;
+        let props = c3d::SurfaceProperties {
+            name: format!("Grid from DEM file {stem}"),
+            description: format!("Full file path: {path}"),
+            style: c3d::command_surface_style(doc, "AeccCreateSurface").or_else(|| c3d::default_surface_style(doc)),
+            layer: Some(surface_layer(doc, SurfaceKind::Grid)),
+        };
+        let layer = props.layer.clone().unwrap_or_default();
+        self.push_undo_snapshot(i, "CREATESURFACEGRIDFROMDEM");
+        if !self.ensure_layer(i, &layer) {
+            return;
+        }
+        let doc = &mut self.tabs[i].scene.session.document;
+        match c3d::add_dem_grid_surface(doc, &props, path, file_time, &grid) {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
+            }
+            Err(e) => self.command_line.push_error(&e.to_string()),
         }
     }
 
@@ -1038,7 +1123,8 @@ impl OpenCADStudio {
                 _ => None,
             });
             let style = surface_styles(doc).into_iter().find(|s| s.0 == style).map(|s| Handle::new(s.1));
-            let layer = SurfaceKind::Tin.layer();
+            let layer = surface_layer(doc, SurfaceKind::Tin);
+            let layer = layer.as_str();
             let Some(tin) = tin else {
                 self.command_line.push_error(&crate::tf!("Surface '{}' is not built; nothing to create.", name));
                 continue;
@@ -1143,6 +1229,14 @@ fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::typ
         }
     }
     out
+}
+
+/// The object layer the drawing's settings give a surface of `kind` (TIN
+/// and TIN volume surfaces the TIN class, grid and grid volume surfaces the
+/// grid class), the usual layer when the drawing has none.
+fn surface_layer(doc: &document::Document, kind: SurfaceKind) -> String {
+    let class = if kind.is_grid() { "AeccDbSurfaceGrid" } else { "AeccDbSurfaceTin" };
+    c3d::object_layer(doc, class).unwrap_or_else(|| kind.layer().into())
 }
 
 #[cfg(test)]

@@ -84,6 +84,7 @@ mod anno_scale_prompt;
 mod surface_list;
 pub(super) mod point_tools;
 pub(super) mod surfaces;
+mod dem_files;
 mod hyperlink;
 mod inquiry;
 pub(crate) mod layer_file_reads;

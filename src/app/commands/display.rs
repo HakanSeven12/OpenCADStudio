@@ -4064,6 +4064,15 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_createcropsurface,
 });
 
+fn start_createsurfacegridfromdem(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.start_dem_surface())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATESURFACEGRIDFROMDEM"],
+    start: start_createsurfacegridfromdem,
+});
+
 fn start_createblocksfrompoints(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_point_blocks();
     Some(app.finish_dispatch(command_text))

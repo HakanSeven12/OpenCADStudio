@@ -281,6 +281,8 @@ impl CropSurfaceWindow {
 #[derive(Debug, Clone)]
 pub enum SurfaceDialogMsg {
     Kind(SurfaceKind),
+    /// The DEM file picked for Create Surface from DEM.
+    DemFile(String),
     Description(String),
     Style(String),
     Material(String),

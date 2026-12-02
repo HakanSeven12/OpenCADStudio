@@ -1538,6 +1538,7 @@ mod print;
 mod alias;
 mod shortcut;
 mod wblock;
+mod block_def;
 
 impl OpenCADStudio {
 

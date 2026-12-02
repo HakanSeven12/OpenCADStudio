@@ -833,3 +833,38 @@ pub enum BlockDefMsg {
     /// Block Definition: define the block with no objects.
     CreateEmpty,
 }
+
+impl BlockDefinitionState {
+    /// Applies a message that only edits the dialog's fields. Hands back the
+    /// messages that need the drawing, a command or another window.
+    pub fn edit(&mut self, msg: BlockDefMsg) -> Option<BlockDefMsg> {
+        match msg {
+            BlockDefMsg::BaseOnScreen(on) => self.base_point_specify_onscreen = on,
+            BlockDefMsg::BaseX(val) => self.base_point_x = val,
+            BlockDefMsg::BaseY(val) => self.base_point_y = val,
+            BlockDefMsg::BaseZ(val) => self.base_point_z = val,
+            BlockDefMsg::ObjectsOnScreen(on) => self.objects_specify_onscreen = on,
+            BlockDefMsg::ObjectMode(mode) => self.object_mode = mode,
+            BlockDefMsg::Annotative(on) => {
+                self.annotative = on;
+                if !on {
+                    self.match_orientation = false;
+                }
+            }
+            BlockDefMsg::MatchOrientation(on) => self.match_orientation = on,
+            BlockDefMsg::ScaleUniformly(on) => self.scale_uniformly = on,
+            BlockDefMsg::AllowExploding(on) => self.allow_exploding = on,
+            BlockDefMsg::Unit(unit) => self.unit = unit,
+            BlockDefMsg::Description(desc) => self.description = desc,
+            BlockDefMsg::DescriptionAction(action) => {
+                self.description_content.perform(action);
+                self.description = self.description_content.text();
+            }
+            BlockDefMsg::DismissError => self.error_message = None,
+            BlockDefMsg::OpenInEditor(on) => self.open_in_editor = on,
+            BlockDefMsg::ConfirmRedefine(false) => self.confirm_redefine = None,
+            other => return Some(other),
+        }
+        None
+    }
+}

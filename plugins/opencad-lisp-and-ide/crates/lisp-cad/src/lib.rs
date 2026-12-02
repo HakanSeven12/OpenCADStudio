@@ -172,7 +172,8 @@ mod tests {
         let mock = Arc::new(Mutex::new(MockCadBridge::new()));
         let mut env = create_cad_env(mock);
         let code = r#"
-            (setq n nil layers (vla-get-layers (vla-get-activedocument (vlax-get-acad-object))))
+            (setq n nil line (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+            (setq layers (vla-get-layers (vla-get-document (vlax-ename->vla-object line))))
             (vlax-map-collection layers (function (lambda (x) (setq n (cons (vla-get-name x) n)))))
             (list (= (length n) (vla-get-count layers)) (not (null (member "0" n))))
         "#;

@@ -7269,7 +7269,8 @@ mod tests {
         }
         let code = r#"
             (vl-load-com)
-            (setq all (vla-get-layouts (vla-get-activedocument (vlax-get-acad-object))) n nil)
+            (setq n nil line (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+            (setq all (vla-get-layouts (vla-get-document (vlax-ename->vla-object line))))
             (vlax-for x all (setq n (cons (vla-get-name x) n)))
             (list (layoutlist) (reverse n) (vla-get-count all) (vla-get-name (vla-item all "second")))
         "#;

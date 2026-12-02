@@ -1885,19 +1885,22 @@ fn start_attsync_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     let arg = cmd.trim_start_matches("ATTSYNC").trim().to_string();
     let document = &app.tabs[i].scene.session.document;
     let table = crate::modules::insert::block_cmdline::BlockTable::of(document);
-    match table
+    // `*`, `?` and commas name several blocks; `ATTSYNC *` syncs them all.
+    let blocks: Vec<String> = table
         .attributed
-        .iter()
-        .find(|b| b.eq_ignore_ascii_case(&arg))
-    {
-        Some(block) => {
-            let block = block.clone();
-            app.attsync_block(i, &block);
-            app.command_line.push_output("ATTSYNC complete.");
-        }
-        None => app.command_line.push_output(&format!(
+        .into_iter()
+        .filter(|b| {
+            arg.split(',')
+                .any(|p| crate::io::xref_model::wildcard_match(b, p.trim()))
+        })
+        .collect();
+    if blocks.is_empty() {
+        app.command_line.push_output(&format!(
             "Block table contains no attributed block named {arg}."
-        )),
+        ));
+    } else {
+        app.attsync_blocks(i, &blocks);
+        app.command_line.push_output("ATTSYNC complete.");
     }
     Some(app.finish_dispatch(command_text))
 }

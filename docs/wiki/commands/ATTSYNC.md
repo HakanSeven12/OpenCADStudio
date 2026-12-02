@@ -13,6 +13,8 @@ The command line shows "ATTSYNC complete." when the references are updated.
 
 You can also type the block name on the same line, for example `ATTSYNC TITLEBLOCK`.
 
+A name may use wildcards: `*` matches any run of characters, `?` one character, and commas separate several names. `ATTSYNC *` updates every block that has attributes.
+
 ## Options
 | Option | What it does |
 |---|---|
@@ -23,6 +25,6 @@ You can also type the block name on the same line, for example `ATTSYNC TITLEBLO
 ## Notes
 - Each attribute takes the position and text settings of its definition, placed through the reference's insertion point, scale and rotation.
 - Attribute values are kept. New attributes get the default value. Attributes whose definition was removed are dropped.
-- The references of a dynamic block are updated too.
+- The references of a dynamic block are updated too. Selecting a dynamic block reference names the block itself, not its anonymous copy.
 - References on locked layers are skipped.
 - If the block has no attributes, a message says so.

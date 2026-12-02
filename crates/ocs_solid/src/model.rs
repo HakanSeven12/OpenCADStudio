@@ -476,9 +476,16 @@ fn indices(list: &[u32]) -> Vec<usize> {
 
 /// `edges` rounded at `radius` by Solidcore's rolling ball, their corners filled.
 pub fn fillet(brep: &Brep, edges: &[u32], radius: f64) -> Result<Brep, Error> {
-    use solidcore_ops::blend::{blend_ordered, Blend, BlendOptions, Corners};
+    fillet_with(brep, edges, &[radius], &[])
+}
+
+/// `edges` rounded at `radii` (one for all, or one per edge), the rounds stopping `distance`
+/// back from each `(vertex, distance)` corner in `setbacks`.
+pub fn fillet_with(brep: &Brep, edges: &[u32], radii: &[f64], setbacks: &[(u32, f64)]) -> Result<Brep, Error> {
+    use solidcore_ops::blend::{blend_ordered, Blend, BlendOptions, Corners, SetBack};
+    let setbacks: Vec<SetBack> = setbacks.iter().map(|(vertex, distance)| SetBack { vertex: *vertex as usize, distance: *distance }).collect();
     edited(brep, |body, order| {
-        blend_ordered(body, order, Blend::Round, &indices(edges), &[radius], &[], Corners::Filled, BlendOptions::default()).map(|_| ())
+        blend_ordered(body, order, Blend::Round, &indices(edges), radii, &setbacks, Corners::Filled, BlendOptions::default()).map(|_| ())
     })
 }
 
@@ -510,6 +517,133 @@ pub fn offset_faces(brep: &Brep, faces: &[u32], distance: f64) -> Result<Brep, E
 /// along `pull`.
 pub fn draft(brep: &Brep, faces: &[u32], base: [f64; 3], neutral: [f64; 3], pull: [f64; 3], angle: f64) -> Result<Brep, Error> {
     edited(brep, |body, order| solidcore_ops::offset::draft(body, order, &indices(faces), base, neutral, pull, angle))
+}
+
+/// `face` turned `angle` about `axis` through `origin`, then moved by `translate`; the other
+/// faces stay on their surfaces and extend or trim to meet it. Any face, planar or curved.
+pub fn transform_face(brep: &Brep, face: u32, translate: [f64; 3], origin: [f64; 3], axis: [f64; 3], angle: f64) -> Result<Brep, Error> {
+    edited(brep, |body, order| {
+        solidcore_ops::offset::transform_face(body, order, face as usize, translate, origin, axis, angle).map(|_| ())
+    })
+}
+
+/// Where the plane through `point` square to `normal` cuts `brep`'s faces: exact curves over
+/// their intervals, a spline that runs on a circle or an ellipse given as that conic.
+pub fn plane_section(brep: &Brep, point: [f64; 3], normal: [f64; 3]) -> Result<Vec<(r::Curve, [f64; 2])>, Error> {
+    let (body, order) = open(brep)?;
+    let mut out = Vec::new();
+    for face in 0..brep.faces.len() {
+        let curves = match solidcore_ops::sweep::face_section(&body, &order, face, point, normal, 1e-6) {
+            Ok(curves) => curves,
+            Err(Error::Empty) => continue,
+            Err(error) => return Err(error),
+        };
+        for (curve, interval) in curves {
+            let curve = match curve {
+                solidcore_ops::sweep::Curve::Line { start, end } => r::Curve::Line { start, end },
+                solidcore_ops::sweep::Curve::Nurbs { points, knots, .. } if points.iter().all(|p| p[3] == 1.0) => {
+                    r::Curve::Spline { knots, points: points.iter().map(|p| [p[0], p[1], p[2]]).collect() }
+                }
+                solidcore_ops::sweep::Curve::Nurbs { points, knots, .. } => {
+                    r::Curve::RationalSpline { knots, homogeneous: points.iter().map(|p| [p[0] * p[3], p[1] * p[3], p[2] * p[3], p[3]]).collect() }
+                }
+                solidcore_ops::sweep::Curve::Arc { center, axis, reference, radius, start, end } => {
+                    let y = [axis[1] * reference[2] - axis[2] * reference[1], axis[2] * reference[0] - axis[0] * reference[2], axis[0] * reference[1] - axis[1] * reference[0]];
+                    out.push((r::Curve::Circle { frame: r::Frame { origin: center, x_axis: reference, y_axis: y }, radius }, [start, end]));
+                    continue;
+                }
+            };
+            out.push(straight_span(&curve, interval).or_else(|| conic_span(&curve, interval)).unwrap_or((curve, interval)));
+        }
+    }
+    Ok(out)
+}
+
+/// A spline over `interval` whose points all lie on the chord between its ends, as that line.
+fn straight_span(spline: &r::Curve, interval: [f64; 2]) -> Option<(r::Curve, [f64; 2])> {
+    let points = points_on(spline, interval, 16)?;
+    let (start, end) = (*points.first()?, *points.last()?);
+    let chord = crate::geometry::sub(end, start);
+    let length = dot(chord, chord).sqrt();
+    let off = |p: [f64; 3]| {
+        let c = cross(crate::geometry::sub(p, start), chord);
+        dot(c, c).sqrt() / length
+    };
+    (length > 0.0 && points.iter().all(|p| off(*p) <= 1e-9 * length.max(1.0))).then_some((r::Curve::Line { start, end }, [0.0, 1.0]))
+}
+
+/// A spline over `interval` that runs on a circle or an ellipse as that conic over the span of
+/// its own angle parameter.
+fn conic_span(spline: &r::Curve, interval: [f64; 2]) -> Option<(r::Curve, [f64; 2])> {
+    let conic = crate::geometry::conic_of(spline, interval)?;
+    let (frame, radii) = match &conic {
+        r::Curve::Circle { frame, radius } => (frame, [*radius; 2]),
+        r::Curve::Ellipse { frame, radii } => (frame, *radii),
+        _ => return None,
+    };
+    let angle = |t: f64| -> Option<f64> {
+        let offset = crate::geometry::sub(crate::geometry::point_on(spline, t)?, frame.origin);
+        let (x, y) = (dot(offset, frame.x_axis) / dot(frame.x_axis, frame.x_axis).sqrt(), dot(offset, frame.y_axis) / dot(frame.y_axis, frame.y_axis).sqrt());
+        Some((y / radii[1]).atan2(x / radii[0]).rem_euclid(std::f64::consts::TAU))
+    };
+    let start = angle(interval[0])?;
+    let mut end = angle(interval[1])?;
+    if end <= start + 1e-9 {
+        end += std::f64::consts::TAU;
+    }
+    Some((conic, [start, end]))
+}
+
+/// The edges and silhouettes of `breps` seen along `sight`, hidden ones left out, drawn flat on
+/// screen axes `x` and `y` (z = 0): lines, arcs and splines over their intervals.
+pub fn flat_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<Vec<(r::Curve, [f64; 2])>, String> {
+    use solidcore_ops::hlr;
+    use solidcore_record::{Seg2, Vec3};
+    let v = |a: [f64; 3]| Vec3 { x: a[0], y: a[1], z: a[2] };
+    let opts = hlr::Options::default();
+    let defs = breps.iter().map(|brep| hlr::prepare(brep, &opts)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
+    let scene: Vec<hlr::Placement> = (0..defs.len())
+        .map(|body| hlr::Placement { body, rotation: [v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0]), v([0.0, 0.0, 1.0])], translation: v([0.0; 3]) })
+        .collect();
+    let view = hlr::View { x: v(x), y: v(y), d: v(sight) };
+    let drawing = hlr::hidden_lines(&defs, &scene, &view, &opts, &|| false).map_err(|e| format!("{e:?}"))?;
+    let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
+    let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
+    let mut out = Vec::new();
+    for piece in drawing.lines.iter().flat_map(|line| &line.pieces) {
+        if piece.covered || piece.visibility == hlr::Visibility::Hidden {
+            continue;
+        }
+        for segment in &piece.geometry {
+            // A piece cut down to a point draws nothing.
+            match *segment {
+                Seg2::Line { a, b } if (a.x - b.x).hypot(a.y - b.y) <= 1e-9 => continue,
+                Seg2::Arc { radius, sweep, .. } if (radius * sweep).abs() <= 1e-9 => continue,
+                _ => {}
+            }
+            out.push(match *segment {
+                Seg2::Line { a, b } => (r::Curve::Line { start: flat(a), end: flat(b) }, [0.0, 1.0]),
+                Seg2::Arc { center, radius, start, sweep } => (
+                    r::Curve::Circle { frame: r::Frame { origin: flat(center), x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] }, radius },
+                    if sweep >= 0.0 { [start, start + sweep] } else { [start + sweep, start] },
+                ),
+                Seg2::Cubic { p0, p1, p2, p3 } => (r::Curve::Spline { knots: ends(3), points: vec![flat(p0), flat(p1), flat(p2), flat(p3)] }, [0.0, 1.0]),
+                Seg2::Conic { a, apex, b, w } => {
+                    let [ax, ay, _] = flat(apex);
+                    (r::Curve::RationalSpline { knots: ends(2), homogeneous: vec![[a.x, a.y, 0.0, 1.0], [ax * w, ay * w, 0.0, w], [b.x, b.y, 0.0, 1.0]] }, [0.0, 1.0])
+                }
+                Seg2::Bezier { n, p } => (r::Curve::Spline { knots: ends(n as usize), points: p[..=n as usize].iter().map(|q| flat(*q)).collect() }, [0.0, 1.0]),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `a` and `b` share material or come within `tolerance` of each other; `None` where
+/// Solidcore cannot decide.
+pub fn meets(a: &Brep, b: &Brep, tolerance: f64) -> Option<bool> {
+    let ((a, _), (b, _)) = (open(a).ok()?, open(b).ok()?);
+    a.meets(&b, tolerance).ok()
 }
 
 /// `faces` taken out of `brep` (left open, or healed where Solidcore can close the gap).

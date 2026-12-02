@@ -791,8 +791,6 @@ common =
     .byblock = PorBloco
     .bycolor = PorCor
     .bylayer = PorCamada
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ sólidos convertidos em superfícies.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: selecione um sólido criado nesta sessão.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Especifique o destino [__ocs_arg_count__ cópias até agora | Matriz | Enter=concluir | base __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Cancelar
@@ -977,8 +975,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: “__ocs_fmt_0__” importado como malha.
     .importobj-target-drawing-was-closed = IMPORTOBJ: o desenho de destino foi fechado.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: um sólido de interferência foi criado a partir da sobreposição.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: selecione exatamente dois sólidos criados nesta sessão.
+    .interfere-created-n-interference-solid-s = INTERFERE: foram criados __ocs_fmt_0__ sólidos de interferência.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: selecione pelo menos dois sólidos criados nesta sessão.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: os sólidos selecionados não se sobrepõem.
     .import = Importar
     .inches = Polegadas

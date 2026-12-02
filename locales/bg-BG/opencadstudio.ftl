@@ -790,8 +790,6 @@ common =
     .byblock = По блок
     .bycolor = По цвят
     .bylayer = По слой
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: конвертирани __ocs_fmt_0__ тяло/а в повърхност/и.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: избери тяло, създадено в тази сесия.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Посочи местоназначение  [__ocs_arg_count__ копия досега | Масив | Enter=готово | база __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Отказ
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: "__ocs_fmt_0__" е импортиран като мрежа.
     .importobj-target-drawing-was-closed = IMPORTOBJ: целевият чертеж беше затворен.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: създадено тяло на пресичане от припокриването.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: избери точно две тела, създадени в тази сесия.
+    .interfere-created-n-interference-solid-s = INTERFERE: създадени са __ocs_fmt_0__ тела на пресичане.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: избери поне две тела, създадени в тази сесия.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: избраните тела не се припокриват.
     .import = Импортирай
     .inches = Инча

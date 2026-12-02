@@ -791,8 +791,6 @@ common =
     .byblock = Par bloc
     .bycolor = Par couleur
     .bylayer = ParLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: converti en surface ou en surface __ocs_fmt_0__ solide(s).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE : sélectionnez une session solide créée.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Indiquez la destination [__ocs_arg_count__ copies | Réseau | Entrée=terminer | base __ocs_arg_bx__,__ocs_arg_by__] :
     .cancel = Annuler
@@ -977,8 +975,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: importé "__ocs_fmt_0__" en maillage.
     .importobj-target-drawing-was-closed = IMPORTOBJ : le dessin cible a été fermé.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE : a créé une interférence solide du chevauchement.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE : sélectionnez exactement deux solides créés cette session.
+    .interfere-created-n-interference-solid-s = INTERFERE : __ocs_fmt_0__ solide(s) d'interférence créé(s).
+    .interfere-select-at-least-two-solids-created-t = INTERFERE : sélectionnez au moins deux solides créés cette session.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE : les solides sélectionnés ne se chevauchent pas.
     .import = Importation
     .inches = Pouces

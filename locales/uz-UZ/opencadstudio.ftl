@@ -786,8 +786,6 @@ common =
     .byblock = ByBlock
     .bycolor = ByColor
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ ta qattiq jism sirtga aylantirildi.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: uşbu seansda yaratilgan qattiq jismni tanlang.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Manzilni belgilang  [hozirça __ocs_arg_count__ ta nusxa | Massiv | Enter=tayyor | tayanç __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Bekor qiliş
@@ -972,8 +970,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: "__ocs_fmt_0__" tör (mesh) sifatida import qilindi.
     .importobj-target-drawing-was-closed = IMPORTOBJ: maqsadli çizma yopilgan edi.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: kesişuvdan interferensiya qattiq jismi yaratildi.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: uşbu seansda yaratilgan aynan ikkita qattiq jismni tanlang.
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ ta interferensiya qattiq jismi yaratildi.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: uşbu seansda yaratilgan kamida ikkita qattiq jismni tanlang.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: tanlangan qattiq jismlar bir-birini qoplamaydi.
     .import = Import
     .inches = Dyuym

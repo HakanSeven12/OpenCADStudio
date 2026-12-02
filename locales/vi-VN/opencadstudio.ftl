@@ -786,8 +786,6 @@ common =
     .byblock = ByBlock
     .bycolor = ByColor
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: đã chuyển đổi __ocs_fmt_0__ khối rắn thành bề mặt.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: chọn một khối rắn được tạo trong phiên này.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Chỉ định điểm đến [__ocs_arg_count__ bản sao cho đến nay | Mảng | Enter=hoàn tất | gốc __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Hủy bỏ
@@ -972,8 +970,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: đã nhập "__ocs_fmt_0__" dưới dạng lưới.
     .importobj-target-drawing-was-closed = IMPORTOBJ: bản vẽ mục tiêu đã bị đóng.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: tạo ra một khối rắn giao thoa từ sự chồng chéo.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: chọn chính xác hai khối rắn được tạo trong phiên này.
+    .interfere-created-n-interference-solid-s = INTERFERE: đã tạo __ocs_fmt_0__ khối rắn giao thoa.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: chọn ít nhất hai khối rắn được tạo trong phiên này.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: các khối rắn được chọn không chồng lên nhau.
     .import = Nhập
     .inches = Inch

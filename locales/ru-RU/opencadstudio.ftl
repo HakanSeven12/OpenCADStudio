@@ -794,8 +794,6 @@ common =
     .byblock = Блокировка
     .bycolor = По цвету
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: преобразовано __ocs_fmt_0__ твердое(ые) в поверхность(ы).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: выберите твердое решение, созданное в ходе этой сессии.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Укажите точку назначения [копий: __ocs_arg_count__ | Массив | Enter = завершить | базовая точка __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Отменить
@@ -980,8 +978,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: импортное "__ocs_fmt_0__" в виде сетки.
     .importobj-target-drawing-was-closed = IMPORTOBJ: целевой чертёж закрыт.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: из области пересечения создано тело пересечения.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: выберите ровно два твердых тела, созданных в ходе этой сессии.
+    .interfere-created-n-interference-solid-s = INTERFERE: создано тел пересечения: __ocs_fmt_0__.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: выберите не менее двух тел, созданных в ходе этой сессии.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: выбранные твердые частицы не перекрываются.
     .import = Импорт
     .inches = дюймы

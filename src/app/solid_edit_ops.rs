@@ -274,17 +274,9 @@ fn carried(before: &Brep, after: &Brep, faces: &FaceColors, edges: &EdgeColors) 
     (out_faces, out_edges)
 }
 
-/// The planar faces `picked` moved by the rigid motion `point`/`vector`, one at a time: a face
-/// sliding within its plane stays, one moving along its normal is offset, one that turns is
-/// drafted about where its old and new planes meet. `None` for a curved face.
-// ponytail: planar faces only. Solidcore has no general face tweak yet, so a curved face (a
-// hole's wall) is refused until it has one.
-fn moved_planar_faces(
-    body: &Brep,
-    picked: &[u32],
-    point: impl Fn(DVec3) -> DVec3,
-    vector: impl Fn(DVec3) -> DVec3,
-) -> Option<Brep> {
+/// The faces `picked` turned `angle` about `axis` through `origin`, then moved by `shift`, one
+/// at a time; their neighbours extend or trim to meet them.
+fn moved_faces(body: &Brep, picked: &[u32], shift: DVec3, origin: DVec3, axis: DVec3, angle: f64) -> Option<Brep> {
     let surfaces = picked
         .iter()
         .map(|face| body.faces.get(*face as usize).map(|node| node.surface.clone()))
@@ -293,29 +285,7 @@ fn moved_planar_faces(
     for surface in surfaces {
         // Earlier faces' edits renumber the faces; an unmoved face keeps its surface.
         let face = out.faces.iter().position(|node| node.surface == surface)? as u32;
-        let (origin, normal) = model::face_plane(&out, face)?;
-        let (p, n) = (DVec3::from_array(origin), DVec3::from_array(normal));
-        let (p2, n2) = (point(p), vector(n).try_normalize()?);
-        let hinge = n.cross(n2);
-        if hinge.length() <= 1e-9 {
-            let distance = (p2 - p).dot(n);
-            if distance.abs() > 1e-12 {
-                out = model::offset_faces(&out, &[face], distance).ok()?;
-            }
-            continue;
-        }
-        let h = hinge.normalize();
-        let c = n.dot(n2);
-        let (a, b) = (n.dot(p), n2.dot(p2));
-        let on_hinge = ((a - b * c) * n + (b - a * c) * n2) / (1.0 - c * c);
-        // The face is parallel to the pull and turns about the hinge in the neutral plane.
-        let pull = h.cross(n);
-        let mut along = n2.cross(h);
-        if along.dot(pull) < 0.0 {
-            along = -along;
-        }
-        let angle = (-along.dot(n)).atan2(along.dot(pull));
-        out = model::draft(&out, &[face], on_hinge.to_array(), pull.to_array(), pull.to_array(), angle).ok()?;
+        out = model::transform_face(&out, face, shift.to_array(), origin.to_array(), axis.to_array(), angle).ok()?;
     }
     Some(out)
 }
@@ -412,8 +382,7 @@ impl super::OpenCADStudio {
                 let Some(picked) = picked_faces(&body, &request.picks) else {
                     return unresolved(self);
                 };
-                let shift = *to - *from;
-                moved_planar_faces(&body, &picked, |p| p + shift, |v| v)
+                moved_faces(&body, &picked, *to - *from, DVec3::ZERO, DVec3::Z, 0.0)
             }
             SolidEditAction::RotateFaces { origin, axis, angle } => {
                 let Some(picked) = picked_faces(&body, &request.picks) else {
@@ -422,10 +391,7 @@ impl super::OpenCADStudio {
                 let Some(axis) = axis.try_normalize() else {
                     return failed(self);
                 };
-                let (sin, cos) = angle.sin_cos();
-                let turn = move |v: DVec3| v * cos + axis.cross(v) * sin + axis * axis.dot(v) * (1.0 - cos);
-                let origin = *origin;
-                moved_planar_faces(&body, &picked, move |p| origin + turn(p - origin), turn)
+                moved_faces(&body, &picked, DVec3::ZERO, *origin, axis, *angle)
             }
             SolidEditAction::OffsetFaces { distance } => {
                 let Some(picked) = picked_faces(&body, &request.picks) else {
@@ -877,36 +843,47 @@ impl super::OpenCADStudio {
         let Some(r::Loop::Edges { edges }) = node.loops.first() else {
             return Err(crate::t!("Select a planar face.").into_owned());
         };
+        // The loop in the face plane's object coordinates: circular edges as bulged spans (at
+        // most a half turn each), other curves divided finely.
         let normal = DVec3::from_array(normal);
-        let x = normal.any_orthonormal_vector();
-        let plane = ocs_geom::space::Plane::orthonormal(origin, x.to_array(), normal.to_array()).ok_or("no plane")?;
-        // The loop as straight pieces in the face's plane, curves divided finely.
-        let mut outline: Vec<[f64; 2]> = Vec::new();
+        let (ax, ay) = ocs_axes(normal);
+        let flat = |p: DVec3| [p.dot(ax), p.dot(ay)];
+        let elevation = DVec3::from_array(origin).dot(normal);
+        use ocs_geom::geom2d::{offset_polyline_with_gap, OffsetGap, Polyline, PolylineVertex};
+        let mut vertices: Vec<PolylineVertex> = Vec::new();
         for used in edges {
             let edge = body.edges.get(used.edge as usize).ok_or("no edge")?;
             let (curve, span) = ocs_solid::geometry::labelled(&body, edge).ok_or("no edge")?;
+            if let r::Curve::Circle { frame, .. } = &curve {
+                let axis = DVec3::from_array(frame.x_axis).cross(DVec3::from_array(frame.y_axis));
+                let total = span[1] - span[0];
+                let mut sweep = if axis.dot(normal) > 0.0 { total } else { -total };
+                if !used.forward {
+                    sweep = -sweep;
+                }
+                let count = (total / std::f64::consts::PI).ceil().max(1.0) as usize;
+                for k in 0..count {
+                    let share = total * k as f64 / count as f64;
+                    let t = if used.forward { span[0] + share } else { span[1] - share };
+                    let point = ocs_solid::geometry::point_on(&curve, t).ok_or("no edge")?;
+                    vertices.push(PolylineVertex { position: flat(DVec3::from_array(point)), bulge: (sweep / count as f64 / 4.0).tan() });
+                }
+                continue;
+            }
             let count = if matches!(curve, r::Curve::Line { .. }) { 1 } else { 48 };
             let mut points = edge_points(&curve, span, count);
             if !used.forward {
                 points.reverse();
             }
-            for p in points.iter().skip(usize::from(!outline.is_empty())) {
-                outline.push(plane.project(p.to_array()).ok_or("no plane")?);
-            }
+            points.pop();
+            vertices.extend(points.iter().map(|p| PolylineVertex { position: flat(*p), bulge: 0.0 }));
         }
-        if outline.len() > 2 && (outline[0][0] - outline[outline.len() - 1][0]).hypot(outline[0][1] - outline[outline.len() - 1][1]) < 1e-9 {
-            outline.pop();
+        if vertices.len() < 2 {
+            return Err(crate::t!("Select a planar face.").into_owned());
         }
-        use ocs_geom::geom2d::{offset_polyline_with_gap, OffsetGap, Polyline, PolylineVertex};
-        let source = Polyline {
-            vertices: outline.iter().map(|&p| PolylineVertex { position: p, bulge: 0.0 }).collect(),
-            closed: true,
-        };
-        let side = plane.project(through.to_array()).ok_or("no plane")?;
-        let points3: Vec<DVec3> = outline.iter().map(|&p| DVec3::from_array(plane.point_at(p))).collect();
-        let mut closing = points3.clone();
-        closing.push(points3[0]);
-        let distance = polyline_distance(DVec3::from_array(plane.point_at(side)), &closing);
+        let source = Polyline { vertices, closed: true };
+        let side = flat(through);
+        let distance = ocs_geom::geom2d::distance_to(&ocs_geom::geom2d::Curve::Polyline(source.clone()), side);
         let gap = if rounded { OffsetGap::Fillet } else { OffsetGap::Extend };
         let offsets = offset_polyline_with_gap(&source, distance, side, gap);
         if offsets.is_empty() {
@@ -916,32 +893,21 @@ impl super::OpenCADStudio {
         let entities: Vec<EntityType> = offsets
             .iter()
             .map(|polyline| {
-                // Arcs at rounded corners are divided into straight pieces.
-                let mut points = Vec::new();
-                let n = polyline.vertices.len();
-                for k in 0..n {
-                    let (a, b) = (polyline.vertices[k], polyline.vertices[(k + 1) % n]);
-                    if k + 1 == n && !polyline.closed {
-                        points.push(a.position);
-                        break;
-                    }
-                    match ocs_geom::geom2d::BulgeArc::from_bulge(a.position, b.position, a.bulge).filter(|_| a.bulge.abs() > 1e-12) {
-                        Some(arc) => points.extend((0..16).map(|s| {
-                            let angle = arc.start_angle + arc.sweep * s as f64 / 16.0;
-                            [arc.center[0] + arc.radius * angle.cos(), arc.center[1] + arc.radius * angle.sin()]
-                        })),
-                        None => points.push(a.position),
-                    }
-                }
-                let mut entity = document::entities::Polyline3D::from_points(
-                    points.iter().map(|&p| {
-                        let w = plane.point_at(p);
-                        document::types::Vector3::new(w[0], w[1], w[2])
-                    }).collect(),
-                );
-                entity.flags.closed = polyline.closed;
+                let mut entity = document::entities::LwPolyline::new();
+                entity.vertices = polyline
+                    .vertices
+                    .iter()
+                    .map(|v| {
+                        let mut vertex = document::entities::LwVertex::from_coords(v.position[0], v.position[1]);
+                        vertex.bulge = v.bulge;
+                        vertex
+                    })
+                    .collect();
+                entity.is_closed = polyline.closed;
+                entity.elevation = elevation;
+                entity.normal = vector(normal.to_array());
                 entity.common = common.clone();
-                EntityType::Polyline3D(entity)
+                EntityType::LwPolyline(entity)
             })
             .collect();
         self.push_undo_snapshot(i, "OFFSETEDGE");

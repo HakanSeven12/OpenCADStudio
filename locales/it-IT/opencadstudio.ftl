@@ -790,8 +790,6 @@ common =
     .byblock = DaBlocco
     .bycolor = DaColore
     .bylayer = DaLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: convertito(i) solido(i) __ocs_fmt_0__ in superficie(i).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: seleziona un solido creato in questa sessione.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Specificare la destinazione [__ocs_arg_count__ copie finora | Serie | Enter=completato | base __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Annulla
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: importato "__ocs_fmt_0__" come mesh.
     .importobj-target-drawing-was-closed = IMPORTOBJ: il disegno di destinazione è stato chiuso.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: creato un solido di interferenza dalla sovrapposizione.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: seleziona esattamente due solidi creati in questa sessione.
+    .interfere-created-n-interference-solid-s = INTERFERE: creati __ocs_fmt_0__ solidi di interferenza.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: seleziona almeno due solidi creati in questa sessione.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: i solidi selezionati non si sovrappongono.
     .import = Importa
     .inches = pollici

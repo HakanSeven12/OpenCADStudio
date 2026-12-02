@@ -786,8 +786,6 @@ common =
     .byblock = ByBlock
     .bycolor = ByColor
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: converted __ocs_fmt_0__ solid(s) to surface(s).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: select a solid created this session.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Specify destination  [__ocs_arg_count__ copies so far | Array | Enter=done | base __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Cancel
@@ -972,8 +970,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: imported "__ocs_fmt_0__" as mesh.
     .importobj-target-drawing-was-closed = IMPORTOBJ: target drawing was closed.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: created an interference solid from the overlap.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: select exactly two solids created this session.
+    .interfere-created-n-interference-solid-s = INTERFERE: created __ocs_fmt_0__ interference solid(s).
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: select at least two solids created this session.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: the selected solids do not overlap.
     .import = Import
     .inches = Inches

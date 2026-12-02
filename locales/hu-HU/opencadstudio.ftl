@@ -789,8 +789,6 @@ common =
     .byblock = Blokk szerint
     .bycolor = Szín szerint
     .bylayer = Fólia szerint
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ test felületté alakítva.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: jelöljön ki egy, ebben a munkamenetben létrehozott testet.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Adja meg a célpontot [eddig __ocs_arg_count__ másolat | Array | Enter=kész | bázis __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Mégse
@@ -975,8 +973,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: „__ocs_fmt_0__” hálóként importálva.
     .importobj-target-drawing-was-closed = IMPORTOBJ: a célrajzot közben bezárták.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: az átfedésből ütközési test létrehozva.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: válasszon ki pontosan két, ebben a munkamenetben létrehozott szilárdtestet.
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ ütközési test létrehozva.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: válasszon ki legalább két, ebben a munkamenetben létrehozott szilárdtestet.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: a kiválasztott testek nem fedik egymást.
     .import = Importálás
     .inches = hüvelyk

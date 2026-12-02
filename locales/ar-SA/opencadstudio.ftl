@@ -803,8 +803,6 @@ common =
     .byblock = حسب الكتلة
     .bycolor = حسب اللون
     .bylayer = حسب الطبقة
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: تم تحويل __ocs_fmt_0__ مجسم إلى أسطح.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: حدد مجسمًا أُنشئ في هذه الجلسة.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  حدد الوجهة [__ocs_arg_count__ نسخ حتى الآن | مصفوفة | Enter=انتهاء | الأساس __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = إلغاء
@@ -989,8 +987,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: تم استيراد "__ocs_fmt_0__" كشبكة.
     .importobj-target-drawing-was-closed = IMPORTOBJ: أُغلق الرسم الهدف.
     .importobj-error = IMPORTOBJ: ‏__ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: أُنشئ مجسم تداخل من منطقة التراكب.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: حدد مجسمين بالضبط أُنشئا في هذه الجلسة.
+    .interfere-created-n-interference-solid-s = INTERFERE: أُنشئ __ocs_fmt_0__ من مجسمات التداخل.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: حدد مجسمين على الأقل أُنشئا في هذه الجلسة.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: المجسمان المحددان لا يتداخلان.
     .import = استيراد
     .inches = بوصات

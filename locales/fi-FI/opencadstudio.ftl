@@ -790,8 +790,6 @@ common =
     .byblock = ByBlock
     .bycolor = Värin mukaan
     .bylayer = Layerin mukaan
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: muutettu __ocs_fmt_0__-kiintoaine(t) pinnoiksi.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: valitse tässä istunnossa luotu solid.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Määritä kohde [__ocs_arg_count__ kopiot tähän mennessä | taulukko | Enter=valmis | perus __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Peruuta
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: tuotu "__ocs_fmt_0__" verkkona.
     .importobj-target-drawing-was-closed = IMPORTOBJ: kohdepiirros suljettiin.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: loi häiriökiinteän päällekkäisyydestä.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: valitse täsmälleen kaksi tässä istunnossa luotua solidia.
+    .interfere-created-n-interference-solid-s = INTERFERE: luotiin __ocs_fmt_0__ häiriösolidia.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: valitse vähintään kaksi tässä istunnossa luotua solidia.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: valitut kiinteät aineet eivät mene päällekkäin.
     .import = Tuo
     .inches = Tuumaa

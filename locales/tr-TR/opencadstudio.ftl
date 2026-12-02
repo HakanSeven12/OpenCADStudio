@@ -775,8 +775,6 @@ common =
     .byblock = Bloktan
     .bycolor = Renge göre
     .bylayer = Katmandan
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ katı yüzeye dönüştürüldü.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: bu oturumda oluşturulmuş bir katı seçin.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Hedef noktayı belirtin [şimdiye kadar __ocs_arg_count__ kopya | Dizi | Enter=tamam | temel __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = İptal
@@ -962,8 +960,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: "__ocs_fmt_0__" örgü olarak içe aktarıldı.
     .importobj-target-drawing-was-closed = IMPORTOBJ: Hedef çizim kapatıldı.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: Kesişen hacimden bir girişim katısı oluşturuldu.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: Bu oturumda oluşturulan tam iki katıyı seçin.
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ girişim katısı oluşturuldu.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: Bu oturumda oluşturulan en az iki katıyı seçin.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: Seçilen katılar kesişmiyor.
     .import = İçe Aktar
     .inches = İnç

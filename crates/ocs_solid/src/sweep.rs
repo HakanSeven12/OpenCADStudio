@@ -873,6 +873,12 @@ fn path_curves(pieces: &[Piece]) -> Vec<sweep::Curve> {
     out
 }
 
+/// A path of lines and circular arcs as the pieces a centerline loft follows; `None` for a
+/// spline path.
+pub fn centerline_pieces(path: SweepPath<'_>) -> Option<Vec<sweep::controlled::Piece>> {
+    controlled_pieces(&path_pieces(path)?)
+}
+
 /// A path of lines and circular arcs as the controlled sweep's pieces.
 fn controlled_pieces(pieces: &[Piece]) -> Option<Vec<sweep::controlled::Piece>> {
     pieces

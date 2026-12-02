@@ -790,8 +790,6 @@ common =
     .byblock = ByBlock
     .bycolor = Według koloru
     .bylayer = Według warstwy
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: przekształcono bryłę __ocs_fmt_0__ w powierzchnię.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: wybierz bryłę utworzoną w tej sesji.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Określ miejsce docelowe [__ocs_arg_count__ kopii do tej pory | Tablica | Enter=gotowe | baza __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Anuluj
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: zaimportowano „__ocs_fmt_0__” jako siatkę.
     .importobj-target-drawing-was-closed = IMPORTOBJ: rysunek docelowy został zamknięty.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: utworzono bryłę przenikania z zakładki.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: wybierz dokładnie dwie bryły utworzone w tej sesji.
+    .interfere-created-n-interference-solid-s = INTERFERE: utworzono bryły przenikania: __ocs_fmt_0__.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: wybierz co najmniej dwie bryły utworzone w tej sesji.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: wybrane bryły nie nakładają się na siebie.
     .import = Importuj
     .inches = Cale

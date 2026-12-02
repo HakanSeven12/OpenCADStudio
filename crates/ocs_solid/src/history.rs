@@ -1284,10 +1284,13 @@ pub fn loft_path_geometry(entity: &EmbeddedEntity) -> Result<Vec<sc::Curve>, Str
 }
 
 /// First creation, Properties changes and reload all use this same builder. Ruled sections
-/// (normals 0) loft straight, any other setting smoothly; guides make a railed loft; a point
-/// section at either end a loft to that point.
-// ponytail: draft angles, magnitudes, continuity, bulge and a loft path are not passed on:
-// Solidcore's loft takes none of them yet.
+/// (normals 0) loft straight, any other setting smoothly; guides make a railed loft, a path a
+/// loft along it; a point section at either end a loft to that point. First, last, ends and
+/// all normals, and draft angles of 90 degrees, leave the end sections square to their planes,
+/// their magnitudes setting how far the skin runs on square.
+// ponytail: other draft angles, and point-end continuity and bulge, are not passed on:
+// Solidcore's loft ends are square or free only, and its rounded loft to a point is a quarter
+// ellipse with no bulge.
 pub fn rebuild_loft_with_options(value: &SolidHistoryLoft) -> Result<Brep, String> {
     let settings = value.parameters.clone().unwrap_or_else(|| document::objects::SolidHistoryLoftParameters { normals: 0, ..Default::default() });
     let counts = if settings.section_counts.is_empty() { vec![1; value.cross_sections.len()] } else { settings.section_counts.clone() };
@@ -1301,13 +1304,62 @@ pub fn rebuild_loft_with_options(value: &SolidHistoryLoft) -> Result<Brep, Strin
         offset += count;
     }
     let guides = value.guides.iter().map(loft_path_geometry).collect::<Result<Vec<_>, _>>()?;
-    let body = loft_sections(&sections, &guides, settings.surface, settings.normals == 0, settings.closed)?;
+    let path = settings.path_entity.as_ref().or(value.path_entity.as_ref());
+    let body = match path {
+        Some(path) if guides.is_empty() => loft_along(&sections, path, settings.surface)?,
+        _ => loft_sections_with_ends(&sections, &guides, settings.surface, settings.normals == 0, settings.closed, loft_ends(&settings))?,
+    };
     let place = placement(value.base.transform).map_err(|error| error.to_string())?;
     model::placed(&body, &place).map_err(|_| "Invalid loft placement.".into())
 }
 
+/// How the loft leaves its first section and arrives at its last: square to the section's plane
+/// for first (2), last (3), ends (4) and all (5) normals, and for a 90 degree draft angle (6).
+/// A magnitude is the length the skin runs on square, as a share of the gap to the next
+/// section; none runs it at the straight way's speed.
+fn loft_ends(settings: &document::objects::SolidHistoryLoftParameters) -> [sc::LoftEnd; 2] {
+    let square = |magnitude: f64| sc::LoftEnd::Square { weight: if magnitude.is_finite() && magnitude > 0.0 { magnitude } else { 1.0 } };
+    let right = |angle: f64| (angle - std::f64::consts::FRAC_PI_2).abs() <= 1e-9;
+    let (start, end) = match settings.normals {
+        2 => (true, false),
+        3 => (false, true),
+        4 | 5 => (true, true),
+        6 => (right(settings.start_draft_angle), right(settings.end_draft_angle)),
+        _ => (false, false),
+    };
+    [
+        if start { square(settings.start_magnitude) } else { sc::LoftEnd::Free },
+        if end { square(settings.end_magnitude) } else { sc::LoftEnd::Free },
+    ]
+}
+
+/// Profile sections lofted along `path`, each carried by the path's rotation-minimising frame.
+fn loft_along(sections: &[LoftSection], path: &EmbeddedEntity, surface: bool) -> Result<Brep, String> {
+    let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let path = embedded_sweep_path(path, identity).map_err(|error| format!("Invalid loft path: {error}"))?;
+    let pieces = sweep::centerline_pieces(path.borrowed()).ok_or("A loft path must be lines and arcs.")?;
+    let mut rail_sections = Vec::new();
+    let mut closed = true;
+    for section in sections {
+        let LoftSection::Profile { plane, wires, closed: shut } = section else {
+            return Err("A loft along a path takes no point sections.".into());
+        };
+        let loops = sweep::profile_loops(plane, wires).ok_or("Unsupported loft section curve")?;
+        let (curves, _) = loops.into_iter().next().ok_or("An empty loft section")?;
+        closed &= *shut;
+        rail_sections.push(sc::railed::RailSection { origin: plane.origin, normal: plane.normal().unwrap_or([0.0, 0.0, 1.0]), curves });
+    }
+    let err = |e: model::Error| format!("{e:?}");
+    model::record(&sc::centerline::loft_centerline(&rail_sections, &pieces, !surface && closed).map_err(err)?).map_err(err)
+}
+
 /// Sections lofted in order.
 pub fn loft_sections(sections: &[LoftSection], guides: &[Vec<sc::Curve>], surface: bool, ruled: bool, closed: bool) -> Result<Brep, String> {
+    loft_sections_with_ends(sections, guides, surface, ruled, closed, [sc::LoftEnd::Free; 2])
+}
+
+/// Sections lofted in order, leaving the first and arriving at the last as `ends` say.
+fn loft_sections_with_ends(sections: &[LoftSection], guides: &[Vec<sc::Curve>], surface: bool, ruled: bool, closed: bool, ends: [sc::LoftEnd; 2]) -> Result<Brep, String> {
     let mut point_at_start = None;
     let mut point_at_end = None;
     let mut profiles = Vec::new();
@@ -1357,6 +1409,9 @@ pub fn loft_sections(sections: &[LoftSection], guides: &[Vec<sc::Curve>], surfac
             .collect::<Vec<_>>();
         let how = sc::railed::RailLoft { cap, ..sc::railed::RailLoft::new(1e-6) };
         return model::record(&sc::railed::loft_rails(&rail_sections, &rails, &how).map_err(err)?).map_err(err);
+    }
+    if !ruled && !closed && ends != [sc::LoftEnd::Free; 2] {
+        return model::record(&sc::loft_with_ends(&curves, cap, ends).map_err(err)?).map_err(err);
     }
     let degree = if ruled { 1 } else { (curves.len().saturating_sub(1) as u32).clamp(1, 3) };
     model::loft(&curves, degree, cap).map_err(err)
@@ -1447,8 +1502,30 @@ fn rebuild_step(operation: &SolidHistoryOperation, operands: &[Brep]) -> Result<
     let (rebuilt, transform) = match (operation, operands) {
         (SolidHistoryOperation::Fillet(value), [body]) => {
             let edges = selected_edges(body.edges.len(), &value.edges)?;
-            let radius = *value.radii.first().ok_or(HistoryRebuildError::InvalidParameters)?;
-            (model::fillet(body, &edges, radius)?, value.base.transform)
+            // One radius for every edge, or one each.
+            let radii = match value.radii.len() {
+                0 => return Err(HistoryRebuildError::InvalidParameters),
+                n if n == edges.len() => value.radii.clone(),
+                _ => vec![value.radii[0]],
+            };
+            // Each edge's setbacks at its start and end corners, the longest where corners meet.
+            let mut setbacks: Vec<(u32, f64)> = Vec::new();
+            for (index, edge) in edges.iter().enumerate() {
+                let vertices = body.edges[*edge as usize].vertices;
+                for (vertex, distance) in [(vertices[0], value.start_setbacks.get(index)), (vertices[1], value.end_setbacks.get(index))] {
+                    let Some(&distance) = distance.filter(|d| d.is_finite() && **d > 0.0) else { continue };
+                    match setbacks.iter_mut().find(|(v, _)| *v == vertex) {
+                        Some(found) => found.1 = found.1.max(distance),
+                        None => setbacks.push((vertex, distance)),
+                    }
+                }
+            }
+            // A corner the kernel does not set back keeps its rounds meeting there, as before.
+            let rounded = model::fillet_with(body, &edges, &radii, &setbacks).or_else(|error| match setbacks.is_empty() {
+                true => Err(error),
+                false => model::fillet_with(body, &edges, &radii, &[]),
+            })?;
+            (rounded, value.base.transform)
         }
         (SolidHistoryOperation::Chamfer(value), [body]) => {
             let base_face = u32::try_from(value.base_face).ok().filter(|f| (*f as usize) < body.faces.len()).ok_or(HistoryRebuildError::InvalidParameters)?;

@@ -793,8 +793,6 @@ common =
     .byblock = ByBlock
     .bycolor = ByColor
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: ປ່ຽນ __ocs_fmt_0__ ຮູບຊົງຕັນເປັນພື້ນຜິວແລ້ວ.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: ເລືອກຮູບຊົງຕັນທີ່ສ້າງໃນເຊດຊັນນີ້.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  ກຳນົດປາຍທາງ  [ຄັດລອກແລ້ວ __ocs_arg_count__ ອັນ | Array | Enter=ສຳເລັດ | ຈຸດອ້າງອີງ __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = ຍົກເລີກ
@@ -979,8 +977,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: ນຳເຂົ້າ "__ocs_fmt_0__" ເປັນເມຊແລ້ວ.
     .importobj-target-drawing-was-closed = IMPORTOBJ: ຮູບແຕ້ມເປົ້າໝາຍຖືກປິດແລ້ວ.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: ສ້າງຮູບຊົງຕັນສ່ວນຕັດກັນຈາກສ່ວນທີ່ທັບຊ້ອນແລ້ວ.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: ເລືອກຮູບຊົງຕັນທີ່ສ້າງໃນເຊດຊັນນີ້ພຽງ 2 ອັນ.
+    .interfere-created-n-interference-solid-s = INTERFERE: ສ້າງຮູບຊົງຕັນສ່ວນຕັດກັນ __ocs_fmt_0__ ອັນແລ້ວ.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: ເລືອກຮູບຊົງຕັນທີ່ສ້າງໃນເຊດຊັນນີ້ຢ່າງໜ້ອຍ 2 ອັນ.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: ຮູບຊົງຕັນທີ່ເລືອກບໍ່ໄດ້ທັບຊ້ອນກັນ.
     .import = ນຳເຂົ້າ
     .inches = ນິ້ວ

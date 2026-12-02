@@ -2322,16 +2322,6 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_flatshot,
 });
 
-/// CONVTOSURFACE — convert the selected solid(s) to surface entities.
-fn start_convtosurface(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(app.solid_convtosurface())
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CONVTOSURFACE"],
-    start: start_convtosurface,
-});
-
 fn start_polysolid(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::model::polysolid_cmd::PolysolidCommand;
     let preselected = app.tabs[i]

@@ -781,8 +781,6 @@ common =
     .byblock = ブロック依存
     .bycolor = 色依存
     .bylayer = レイヤー依存
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ 個のソリッドをサーフェスに変換しました。
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: このセッションで作成したソリッドを選択してください。
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  移動先を指定 [複写数 __ocs_arg_count__ | 配列 | Enter=完了 | 基点 __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = キャンセル
@@ -967,8 +965,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: "__ocs_fmt_0__" をメッシュとして読み込みました。
     .importobj-target-drawing-was-closed = IMPORTOBJ: 対象図面が閉じられました。
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: 重複部分から干渉ソリッドを作成しました。
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: このセッションで作成したソリッドを 2 つ選択してください。
+    .interfere-created-n-interference-solid-s = INTERFERE: 干渉ソリッドを __ocs_fmt_0__ 個作成しました。
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: このセッションで作成したソリッドを 2 つ以上選択してください。
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: 選択したソリッドは重なっていません。
     .import = 読み込み
     .inches = インチ

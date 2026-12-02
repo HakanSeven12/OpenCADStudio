@@ -795,8 +795,6 @@ common =
     .byblock = DleBlok
     .bycolor = DleBarvy
     .bylayer = DleHlad
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: počet těles převedených na plochy: __ocs_fmt_0__.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: vyberte těleso vytvořené v této relaci.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Určete druhý bod [zatím kopií: __ocs_arg_count__ | Pole | Enter = hotovo | základní bod __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Storno
@@ -981,8 +979,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: importováno „__ocs_fmt_0__“ jako síť.
     .importobj-target-drawing-was-closed = IMPORTOBJ: cílový výkres byl zavřen.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: z překrytí bylo vytvořeno těleso kolize.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: vyberte přesně dvě tělesa vytvořená v této relaci.
+    .interfere-created-n-interference-solid-s = INTERFERE: vytvořeno těles kolize: __ocs_fmt_0__.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: vyberte alespoň dvě tělesa vytvořená v této relaci.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: vybraná tělesa se nepřekrývají.
     .import = Importovat
     .inches = Palce

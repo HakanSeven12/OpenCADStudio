@@ -791,8 +791,6 @@ common =
     .byblock = Block
     .bycolor = Nach Farbe
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: Umgerechnet __ocs_fmt_0__ Feststoff(e) in Oberfläche(n).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: Wählen Sie einen erstellten Volumenkörper.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Ziel angeben [bisher __ocs_arg_count__ Kopien | Reihe | Eingabe=Fertig | Basis __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Abbrechen
@@ -977,8 +975,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: importiertes "__ocs_fmt_0__" als mesh.
     .importobj-target-drawing-was-closed = IMPORTOBJ: Zielzeichnung wurde geschlossen.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: erzeugte einen Schnittkörper aus der Überlappung.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: Wählen Sie genau zwei erstellte Volumenkörper aus.
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ Schnittkörper erzeugt.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: Wählen Sie mindestens zwei erstellte Volumenkörper aus.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: die ausgewählten Volumenkörper überlappen sich nicht.
     .import = Import
     .inches = Zoll

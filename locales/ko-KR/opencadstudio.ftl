@@ -790,8 +790,6 @@ common =
     .byblock = 바이블록
     .bycolor = 색상별
     .bylayer = 레이어별
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: __ocs_fmt_0__ 솔리드를 표면으로 변환했습니다.
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: 이 세션에서 생성된 솔리드를 선택합니다.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY 대상 지정 [__ocs_arg_count__는 지금까지 복사합니다. | 배열 | Enter=완료 | 기본 __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = 취소
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: "__ocs_fmt_0__"를 메시로 가져왔습니다.
     .importobj-target-drawing-was-closed = IMPORTOBJ: 대상 도면이 닫혔습니다.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: 중첩으로 인해 간섭 솔리드가 생성되었습니다.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: 이번 세션에서 생성된 정확히 두 개의 솔리드를 선택합니다.
+    .interfere-created-n-interference-solid-s = INTERFERE: 간섭 솔리드 __ocs_fmt_0__개가 생성되었습니다.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: 이번 세션에서 생성된 솔리드를 두 개 이상 선택합니다.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: 선택한 솔리드가 겹치지 않습니다.
     .import = 가져오기
     .inches = 인치

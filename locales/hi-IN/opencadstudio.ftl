@@ -779,8 +779,6 @@ common =
     .byblock = ब्लॉक द्वारा
     .bycolor = रंग द्वारा
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: सतह (s) के लिए __ocs_fmt_0__ ठोस (s) परिवर्तित।
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: इस सत्र को एक ठोस बनाया गया चयन करें।
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY गंतव्य निर्दिष्ट करें [अब तक __ocs_arg_count__ प्रतियाँ | ऐरे | Enter=पूर्ण | आधार __ocs_arg_bx__, __ocs_arg_by__]:
     .cancel = रद्द करना
@@ -965,8 +963,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: मेष के रूप में "__ocs_fmt_0__" आयात किया गया।
     .importobj-target-drawing-was-closed = IMPORTOBJ: लक्ष्य ड्रॉइंग बंद कर दी गई।
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: ओवरलैप से एक हस्तक्षेप ठोस बनाया।
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: इस सत्र को बनाने वाले वास्तव में दो ठोस चयन करें।
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ हस्तक्षेप ठोस बनाए गए।
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: इस सत्र में बनाए गए कम से कम दो ठोस चुनें।
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: चयनित ठोस ओवरलैप नहीं करते हैं।
     .import = आयात
     .inches = इंच

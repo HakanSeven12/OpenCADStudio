@@ -2061,38 +2061,47 @@ impl super::OpenCADStudio {
         Task::none()
     }
 
-    /// INTERFERE — create a solid from the overlap of the two selected solids,
+    /// INTERFERE — a solid from the overlap of each pair of the selected solids that overlap,
     /// leaving the originals in place (a non-destructive boolean intersect).
     pub(super) fn solid_interfere(&mut self) -> Task<Message> {
         let i = self.active_tab;
         let handles = self.selected_solid_handles();
-        if handles.len() != 2 {
+        if handles.len() < 2 {
             self.command_line.push_error(
-                crate::t!("INTERFERE: select exactly two solids created this session.").as_ref(),
+                crate::t!("INTERFERE: select at least two solids created this session.").as_ref(),
             );
             return Task::none();
         }
-        let a = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
-        let b = self.tabs[i].scene.models.solid_models[&handles[1]].clone();
-        match solid_model::boolean(Bool::Intersect, &a, &b) {
-            Some(result) => {
-                self.push_undo_snapshot(i, "INTERFERE");
-                // Keep both originals; add the interference solid.
-                let mut s3d = Solid3D::new();
-                s3d.wires = solid_model::edge_wires(&result);
-                let history = solid_history::brep_op(&result);
-                self.add_solid_model(EntityType::Solid3D(s3d), result, history);
-                self.tabs[i].dirty = true;
-                self.refresh_properties();
-                self.command_line.push_output(
-                    crate::t!("INTERFERE: created an interference solid from the overlap.")
-                        .as_ref(),
-                );
+        let bodies: Vec<_> = handles.iter().map(|h| self.tabs[i].scene.models.solid_models[h].clone()).collect();
+        let mut made = Vec::new();
+        for (index, a) in bodies.iter().enumerate() {
+            for b in &bodies[index + 1..] {
+                // Pairs that are apart are passed over without a boolean.
+                if ocs_solid::model::meets(a, b, 1e-9) == Some(false) {
+                    continue;
+                }
+                if let Some(result) = solid_model::boolean(Bool::Intersect, a, b) {
+                    made.push(result);
+                }
             }
-            None => self
-                .command_line
-                .push_output(crate::t!("INTERFERE: the selected solids do not overlap.").as_ref()),
         }
+        if made.is_empty() {
+            self.command_line
+                .push_output(crate::t!("INTERFERE: the selected solids do not overlap.").as_ref());
+            return Task::none();
+        }
+        self.push_undo_snapshot(i, "INTERFERE");
+        let n = made.len();
+        for result in made {
+            let mut s3d = Solid3D::new();
+            s3d.wires = solid_model::edge_wires(&result);
+            let history = solid_history::brep_op(&result);
+            self.add_solid_model(EntityType::Solid3D(s3d), result, history);
+        }
+        self.tabs[i].dirty = true;
+        self.refresh_properties();
+        self.command_line
+            .push_output(crate::tf!("INTERFERE: created {n} interference solid(s).").as_ref());
         Task::none()
     }
 
@@ -2283,26 +2292,43 @@ impl super::OpenCADStudio {
                 .push_output(crate::t!("SECTION: the plane does not cross the solid.").as_ref());
             return Task::none();
         }
-        let segs = solid_model::section(&solid, axis, value);
-        if segs.is_empty() {
+        // The exact curves where the plane cuts each face; the mesh's chords where Solidcore
+        // does not cut one.
+        let mut point = [0.0; 3];
+        point[axis] = value;
+        let mut normal = [0.0; 3];
+        normal[axis] = 1.0;
+        let entities: Vec<EntityType> = match ocs_solid::model::plane_section(&solid, point, normal) {
+            Ok(curves) => curves
+                .iter()
+                .filter_map(|(curve, span)| super::solid_edit_ops::curve_entity(curve, *span, glam::DVec3::ZERO))
+                .collect(),
+            Err(_) => solid_model::section(&solid, axis, value)
+                .iter()
+                .map(|(p1, p2)| {
+                    EntityType::Line(Line::from_points(
+                        Vector3::new(p1[0], p1[1], p1[2]),
+                        Vector3::new(p2[0], p2[1], p2[2]),
+                    ))
+                })
+                .collect(),
+        };
+        let segs = entities.len();
+        if segs == 0 {
             self.command_line
                 .push_output(crate::t!("SECTION: the plane does not cross the solid.").as_ref());
             return Task::none();
         }
         self.push_undo_snapshot(i, "SECTION");
-        for (p1, p2) in &segs {
-            let line = Line::from_points(
-                Vector3::new(p1[0], p1[1], p1[2]),
-                Vector3::new(p2[0], p2[1], p2[2]),
-            );
-            self.tabs[i].scene.add_entity(EntityType::Line(line));
+        for entity in entities {
+            self.tabs[i].scene.add_entity(entity);
         }
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line.push_output(
             crate::tf!(
                 "SECTION: created {} section line(s) at {}={value}.",
-                segs.len(),
+                segs,
                 ["X", "Y", "Z"][axis]
             )
             .as_ref(),
@@ -2437,8 +2463,6 @@ impl super::OpenCADStudio {
     /// Line entities, giving a flattened 2D shot of the model. Reuses the cached
     /// solid's edge wires (the same source SECTION uses).
     pub(super) fn solid_flatshot(&mut self) -> Task<Message> {
-        use document::types::Vector3;
-        use document::Line;
         let i = self.active_tab;
         let handles = self.selected_solid_handles();
         if handles.is_empty() {
@@ -2446,76 +2470,32 @@ impl super::OpenCADStudio {
                 .push_error(crate::t!("FLATSHOT: select a solid created this session.").as_ref());
             return Task::none();
         }
+        // The current view: screen x and y, and the way it looks.
+        let turn = self.tabs[i].scene.active_camera_rotation().as_dquat();
+        let (x, y, sight) = (turn * glam::DVec3::X, turn * glam::DVec3::Y, -(turn * glam::DVec3::Z));
+        let bodies: Vec<_> = handles
+            .iter()
+            .filter_map(|h| self.tabs[i].scene.models.solid_models.get(h).cloned())
+            .collect();
+        let curves = match ocs_solid::model::flat_view(&bodies, x.to_array(), y.to_array(), sight.to_array()) {
+            Ok(curves) => curves,
+            Err(error) => {
+                self.command_line.push_error(&format!("FLATSHOT: {error}"));
+                return Task::none();
+            }
+        };
         self.push_undo_snapshot(i, "FLATSHOT");
         let mut n = 0usize;
-        for h in &handles {
-            let solid = self.tabs[i].scene.models.solid_models[h].clone();
-            for w in solid_model::edge_wires(&solid) {
-                for seg in w.points.windows(2) {
-                    let line = Line::from_points(
-                        Vector3::new(seg[0].x, seg[0].y, 0.0),
-                        Vector3::new(seg[1].x, seg[1].y, 0.0),
-                    );
-                    self.tabs[i].scene.add_entity(EntityType::Line(line));
-                    n += 1;
-                }
+        for (curve, span) in &curves {
+            if let Some(entity) = super::solid_edit_ops::curve_entity(curve, *span, glam::DVec3::ZERO) {
+                self.tabs[i].scene.add_entity(entity);
+                n += 1;
             }
         }
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line
             .push_output(crate::tf!("FLATSHOT: created {n} projected edge(s) at Z=0.").as_ref());
-        Task::none()
-    }
-
-    /// CONVTOSURFACE — convert the selected solid(s) into Surface entities,
-    /// carrying the solid's edge wires (reuses the cached B-rep's edge wires).
-    pub(super) fn solid_convtosurface(&mut self) -> Task<Message> {
-        use document::entities::{Surface, SurfaceKind, Wire as AWire};
-        use document::types::Vector3;
-        let i = self.active_tab;
-        let handles = self.selected_solid_handles();
-        if handles.is_empty() {
-            self.command_line.push_error(
-                crate::t!("CONVTOSURFACE: select a solid created this session.").as_ref(),
-            );
-            return Task::none();
-        }
-        let mut surfaces: Vec<Surface> = Vec::new();
-        for h in &handles {
-            let solid = self.tabs[i].scene.models.solid_models[h].clone();
-            let awires: Vec<AWire> = solid_model::edge_wires(&solid)
-                .into_iter()
-                .map(|w| {
-                    let mut aw = AWire::new();
-                    aw.points = w
-                        .points
-                        .iter()
-                        .map(|p| Vector3::new(p.x, p.y, p.z))
-                        .collect();
-                    aw
-                })
-                .collect();
-            let mut surf = Surface::new(SurfaceKind::Generic);
-            surf.wires = awires;
-            surf.common.layer = self.tabs[i].active_layer.clone();
-            surfaces.push(surf);
-        }
-        self.push_undo_snapshot(i, "CONVTOSURFACE");
-        if self.prefs.delete_objects != 0 {
-            self.tabs[i].scene.erase_entities(&handles);
-        }
-        let n = surfaces.len();
-        for surf in surfaces {
-            self.tabs[i]
-                .scene
-                .add_entity(EntityType::Surface(Box::new(surf)));
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_properties();
-        self.command_line.push_output(
-            crate::tf!("CONVTOSURFACE: converted {n} solid(s) to surface(s).").as_ref(),
-        );
         Task::none()
     }
 }

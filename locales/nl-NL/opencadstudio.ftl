@@ -789,8 +789,6 @@ common =
     .by-layer = Volgens laag
     .byblock = Volgens Symbool
     .bylayer = Volgens Laag
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: omgezet __ocs_fmt_0__ vaste stof(s) naar oppervlakte(s).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: selecteer een vaste aangemaakte sessie.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY Geef de bestemming op [__ocs_arg_count__ kopieën | Reeks | Enter=gereed | basis __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Annuleren
@@ -975,8 +973,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: ingevoerd "__ocs_fmt_0__" als mesh.
     .importobj-target-drawing-was-closed = IMPORTOBJ: doeltekening is gesloten.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: een storing gemaakt uit de overlapping.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: selecteer precies twee vaste stoffen die deze sessie hebben aangemaakt.
+    .interfere-created-n-interference-solid-s = INTERFERE: __ocs_fmt_0__ interferentielichaam/-lichamen gemaakt.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: selecteer ten minste twee volumelichamen die in deze sessie zijn gemaakt.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: de geselecteerde vaste stoffen overlappen elkaar niet.
     .import = Importeren
     .inches = Inch

@@ -791,8 +791,6 @@ common =
     .byblock = ByBlock
     .bycolor = ByColor
     .bylayer = ByLayer
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE: μετατράπηκαν __ocs_fmt_0__ στερεό(ά) σε επιφάνεια(ες).
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE: επιλέξτε ένα στερεό που δημιουργήθηκε σε αυτή τη συνεδρία.
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Ορίστε προορισμό  [__ocs_arg_count__ αντίγραφα μέχρι τώρα | Διάταξη | Enter=τέλος | βάση __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Άκυρο
@@ -977,8 +975,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ: το "__ocs_fmt_0__" εισήχθη ως πλέγμα.
     .importobj-target-drawing-was-closed = IMPORTOBJ: το σχέδιο προορισμού έκλεισε.
     .importobj-error = IMPORTOBJ: __ocs_fmt_0__
-    .interfere-created-an-interference-solid-from-t = INTERFERE: δημιουργήθηκε στερεό παρεμβολής από την επικάλυψη.
-    .interfere-select-exactly-two-solids-created-th = INTERFERE: επιλέξτε ακριβώς δύο στερεά που δημιουργήθηκαν σε αυτή τη συνεδρία.
+    .interfere-created-n-interference-solid-s = INTERFERE: δημιουργήθηκαν __ocs_fmt_0__ στερεά παρεμβολής.
+    .interfere-select-at-least-two-solids-created-t = INTERFERE: επιλέξτε τουλάχιστον δύο στερεά που δημιουργήθηκαν σε αυτή τη συνεδρία.
     .interfere-the-selected-solids-do-not-overlap = INTERFERE: τα επιλεγμένα στερεά δεν επικαλύπτονται.
     .import = Εισαγωγή
     .inches = Ίντσες

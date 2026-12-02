@@ -790,8 +790,6 @@ common =
     .byblock = 依圖塊
     .bycolor = 依顏色
     .bylayer = 依圖層
-    .convtosurface-converted-n-solid-s-to-surface-s = CONVTOSURFACE：已將 __ocs_fmt_0__ 個實體轉換為曲面。
-    .convtosurface-select-a-solid-created-this-sess = CONVTOSURFACE：請選取本次工作階段中所建立的實體。
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY 指定目標點 [已複製 __ocs_arg_count__ 個 | 陣列 | Enter=完成 | 基點 __ocs_arg_bx__,__ocs_arg_by__]：
     .cancel = 取消
@@ -976,8 +974,8 @@ common =
     .importobj-imported-file-stem-as-mesh = IMPORTOBJ：以網格方式匯入 「__ocs_fmt_0__」。
     .importobj-target-drawing-was-closed = IMPORTOBJ：目標圖面已關閉。
     .importobj-error = IMPORTOBJ：__ocs_fmt_0__ 歷程記錄：
-    .interfere-created-an-interference-solid-from-t = INTERFERE：由重疊產生一個干擾實體。
-    .interfere-select-exactly-two-solids-created-th = INTERFERE：請選取本次工作階段中所建立的兩個實體。
+    .interfere-created-n-interference-solid-s = INTERFERE：已建立 __ocs_fmt_0__ 個干涉實體。
+    .interfere-select-at-least-two-solids-created-t = INTERFERE：請選取本次工作階段中所建立的至少兩個實體。
     .interfere-the-selected-solids-do-not-overlap = INTERFERE：選取的實體未重疊。
     .import = 匯入
     .inches = 英吋

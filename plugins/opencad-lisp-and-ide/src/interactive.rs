@@ -166,6 +166,8 @@ pub struct InteractiveCoordinator {
     pub is_single_selection: AtomicBool,
     pub is_reject_locked: AtomicBool,
     pub is_point_only: AtomicBool,
+    /// The user ended the command with Esc.
+    cancelled: AtomicBool,
     pub gr_vectors: Mutex<Vec<PreviewWire>>,
     pub gr_track_cursor: AtomicBool,
     /// How long one host event waits for the worker to reach its next input prompt (ms).
@@ -206,6 +208,7 @@ impl InteractiveCoordinator {
             is_single_selection: AtomicBool::new(false),
             is_reject_locked: AtomicBool::new(false),
             is_point_only: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
             gr_vectors: Mutex::new(Vec::new()),
             gr_track_cursor: AtomicBool::new(false),
             step_timeout_ms: std::sync::atomic::AtomicU64::new(DEFAULT_STEP_TIMEOUT_MS),
@@ -400,6 +403,22 @@ impl InteractiveCoordinator {
             if let Ok(mut s) = self.selection_buffer.lock() {
                 s.clear();
             }
+        }
+    }
+
+    /// The entities not committed yet, when the command has to end with a dispatch: a step
+    /// commits entities or dispatches, not both, so the dispatch adds them.
+    pub fn take_entities_for_dispatch(&self, has_edits: bool) -> Vec<EntityType> {
+        let has_commands = self.queued_commands.lock().is_ok_and(|cmds| !cmds.is_empty());
+        if !has_edits && !has_commands {
+            return Vec::new();
+        }
+        self.pending_entities.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
+    }
+
+    pub fn queue_command_first(&self, cmd: String) {
+        if let Ok(mut cmds) = self.queued_commands.lock() {
+            cmds.insert(0, cmd);
         }
     }
 
@@ -955,6 +974,7 @@ impl InteractiveCommand for CoordinatorProxy {
 impl Drop for CoordinatorProxy {
     fn drop(&mut self) {
         if !self.0.is_done() {
+            self.0.cancelled.store(true, Ordering::SeqCst);
             let tx = self.0.tx.lock().unwrap_or_else(|e| e.into_inner());
             let _ = tx.send(InteractiveResponse::Cancelled);
             self.0.notify_finished();
@@ -1139,6 +1159,26 @@ impl LispInteractiveBridge {
         self.coordinator.set_rubber_band(spec);
     }
 
+    /// The user's answer. After Esc there is nobody left to ask.
+    fn receive(
+        &self,
+        rx: &Receiver<InteractiveResponse>,
+    ) -> Result<InteractiveResponse, std::sync::mpsc::RecvError> {
+        if self.coordinator.cancelled.load(Ordering::SeqCst) {
+            return Ok(InteractiveResponse::Cancelled);
+        }
+        rx.recv()
+    }
+
+    /// The error a script gets when the user pressed Esc at its prompt.
+    pub fn check_cancelled(&self) -> Result<(), String> {
+        if self.coordinator.cancelled.load(Ordering::SeqCst) {
+            Err(lisp_core::FUNCTION_CANCELLED.to_string())
+        } else {
+            Ok(())
+        }
+    }
+
     pub fn get_point(&self, prompt: Option<&str>) -> Option<[f64; 3]> {
         self.get_point_with_rubber_band(prompt, None)
     }
@@ -1160,7 +1200,7 @@ impl LispInteractiveBridge {
         dbg_trace(&format!("get_point_with_rubber_band: prompt={:?}, waiting on rx.recv()...", prompt));
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
-        let res = match rx.recv() {
+        let res = match self.receive(&rx) {
             Ok(InteractiveResponse::Point(pt)) => {
                 dbg_trace(&format!("get_point_with_rubber_band: got Point({:?})", pt));
                 Some(pt)
@@ -1185,7 +1225,7 @@ impl LispInteractiveBridge {
 
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
-        let res = match rx.recv() {
+        let res = match self.receive(&rx) {
             Ok(InteractiveResponse::EntityPick { handle, pt }) => Some((handle, pt)),
             _ => None,
         };
@@ -1204,7 +1244,7 @@ impl LispInteractiveBridge {
         dbg_trace(&format!("get_selection: prompt={:?}, waiting on rx.recv()...", prompt));
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
-        let res = match rx.recv() {
+        let res = match self.receive(&rx) {
             Ok(InteractiveResponse::Selection(list)) => {
                 dbg_trace(&format!("get_selection: got Selection with {} items", list.len()));
                 Some(list)
@@ -1237,7 +1277,7 @@ impl LispInteractiveBridge {
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = loop {
-            match rx.recv() {
+            match self.receive(&rx) {
                 Ok(InteractiveResponse::DialogAction { event, resp_tx }) => {
                     let resp = action_handler(event);
                     let _ = resp_tx.send(resp);
@@ -1273,7 +1313,7 @@ impl LispInteractiveBridge {
         dbg_trace(&format!("get_text: prompt={:?}, free_text={}, waiting on rx.recv()...", prompt, free_text));
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
-        let res = match rx.recv() {
+        let res = match self.receive(&rx) {
             Ok(InteractiveResponse::Text(text)) => Some(text),
             Ok(InteractiveResponse::Enter) => Some(String::new()),
             _ => None,
@@ -1329,7 +1369,7 @@ impl LispInteractiveBridge {
         self.check_advance_step();
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
-        let res = match rx.recv() {
+        let res = match self.receive(&rx) {
             Ok(InteractiveResponse::CursorMove(pt)) => Some(lisp_cad::GrReadEvent::CursorMove(pt)),
             Ok(InteractiveResponse::Point(pt)) => Some(lisp_cad::GrReadEvent::PointClick(pt)),
             Ok(InteractiveResponse::Enter) => Some(lisp_cad::GrReadEvent::Key(13)),

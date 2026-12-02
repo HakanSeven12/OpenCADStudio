@@ -160,7 +160,7 @@ impl ErrorDiagnostic {
 }
 
 #[derive(Default)]
-struct UnwindState {
+pub(crate) struct UnwindState {
     primitive: Option<String>,
     failing_expr: Option<String>,
     frames: Vec<ErrorFrame>,
@@ -186,6 +186,15 @@ pub fn clear_unwind_state() {
     UNWIND_STATE.with(|s| {
         *s.borrow_mut() = UnwindState::default();
     });
+}
+
+/// Sets the in-flight unwind state aside while `*error*` runs.
+pub(crate) fn take_unwind_state() -> UnwindState {
+    UNWIND_STATE.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
+pub(crate) fn restore_unwind_state(state: UnwindState) {
+    UNWIND_STATE.with(|s| *s.borrow_mut() = state);
 }
 
 /// Records the built-in or special form name if none has been recorded for the current unwinding error.

@@ -272,8 +272,26 @@ impl HostApi for DebugHost {
         }
     }
     fn read_record(&self, _handle: ocs_plugin_api::host::Handle, _app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> { None }
-    fn write_record(&mut self, _handle: ocs_plugin_api::host::Handle, _record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool { true }
-    fn remove_record(&mut self, _handle: ocs_plugin_api::host::Handle, _app_name: &str) -> bool { true }
+    fn write_record(&mut self, handle: ocs_plugin_api::host::Handle, record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool {
+        use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+        match &self.sender {
+            Some(s) => matches!(
+                s.request(PluginRequest::WriteRecord { handle, record }),
+                Ok(PluginResponse::Bool(true))
+            ),
+            None => true,
+        }
+    }
+    fn remove_record(&mut self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> bool {
+        use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+        match &self.sender {
+            Some(s) => matches!(
+                s.request(PluginRequest::RemoveRecord { handle, app_name: app_name.to_string() }),
+                Ok(PluginResponse::Bool(true))
+            ),
+            None => true,
+        }
+    }
     fn push_undo(&mut self, label: &str) {
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::PluginRequest;

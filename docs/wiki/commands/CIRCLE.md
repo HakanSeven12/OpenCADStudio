@@ -20,6 +20,7 @@ ribbon: Draw tab › Draw panel
 
 ## Notes
 - The last radius you used becomes the default for the next circle.
+- The default in angle brackets and the center coordinates use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.
 - When a tangent construction has more than one answer, the circle that best fits the points where you picked the objects is used.
 - The circle is drawn in the current working plane.
 - The ribbon drop-down offers Center, Radius; Center, Diameter; 2-Point; 3-Point; Tan, Tan, Radius; and Tan, Tan, Tan.

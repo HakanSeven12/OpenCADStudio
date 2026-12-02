@@ -53,6 +53,7 @@ pub mod point_cloud;
 pub mod polyline;
 pub mod profile;
 pub mod properties;
+pub mod prompt_values;
 pub mod raster_image;
 pub mod ray;
 pub mod revcloud;

@@ -168,6 +168,18 @@ mod tests {
     }
 
     #[test]
+    fn vlax_map_collection_calls_the_function_for_each_item() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock);
+        let code = r#"
+            (setq n nil layers (vla-get-layers (vla-get-activedocument (vlax-get-acad-object))))
+            (vlax-map-collection layers (function (lambda (x) (setq n (cons (vla-get-name x) n)))))
+            (list (= (length n) (vla-get-count layers)) (not (null (member "0" n))))
+        "#;
+        assert_eq!(eval_str(code, &mut env).unwrap().to_string(), "(T T)");
+    }
+
+    #[test]
     fn test_c_command_auto_registration() {
         let mock = Arc::new(Mutex::new(MockCadBridge::new()));
         let mut env = create_cad_env(mock.clone());

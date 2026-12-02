@@ -165,6 +165,29 @@ mod tests {
     }
 
     #[test]
+    fn function_quotes_a_lambda_or_a_name() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();
+        assert_eq!(eval("(mapcar (function (lambda (x) (* x x))) '(1 2 3))"), "(1 4 9)");
+        assert_eq!(eval("(apply (function +) '(1 2))"), "3");
+        assert_eq!(eval("(vl-sort '(2 3 1) (function (lambda (a b) (< a b))))"), "(1 2 3)");
+    }
+
+    #[test]
+    fn blackboard_is_shared_and_document_variables_are_not() {
+        let mut one = create_default_env();
+        let mut two = create_default_env();
+        let eval = |env: &mut _, code: &str| eval_str(code, env).unwrap().to_string();
+        assert_eq!(eval(&mut one, "(vl-bb-set 'bbtest 5)"), "5");
+        assert_eq!(eval(&mut two, "(vl-bb-ref 'bbtest)"), "5");
+        assert_eq!(eval(&mut two, "bbtest"), "nil");
+        // from inside a function that has a local of the same name
+        assert_eq!(eval(&mut one, "(defun f (/ v) (setq v 1) (vl-doc-set 'v 7) (list v (vl-doc-ref 'v)))(f)"), "(1 7)");
+        assert_eq!(eval(&mut one, "v"), "7");
+        assert_eq!(eval(&mut two, "(vl-doc-ref 'v)"), "nil");
+    }
+
+    #[test]
     fn test_multiline_setq() {
         let mut env = create_default_env();
         let code = r#"

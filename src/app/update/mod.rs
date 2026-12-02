@@ -532,6 +532,7 @@ impl OpenCADStudio {
                 self.point_ui.point_tools.duplicate = None;
                 self.point_ui.point_tools.legacy_job = None;
             }
+            Some(SurfaceDetail) => self.surface_detail = None,
             Some(SurfaceList) => {
                 match self.surface_list.take() {
                     // The point cloud list goes back to its window.

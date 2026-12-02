@@ -215,6 +215,8 @@ pub enum ModalKind {
     AnnotationScalePrompt,
     /// The surface list of a Create Points > Surface command.
     SurfaceList,
+    /// The question a drawing with large surfaces asks as it opens.
+    SurfaceDetail,
     PointGroup,
     /// The Create Points pallet's Point Creation Settings.
     PointSettings,

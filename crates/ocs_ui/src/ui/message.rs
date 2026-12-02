@@ -344,6 +344,7 @@ pub enum Message {
     TableCellDialog(crate::ui::window::table_cell_dialog::TableCellDialogMsg),
     AnnoScalePrompt(crate::ui::window::anno_scale_prompt::AnnoScaleMsg),
     SurfaceList(crate::ui::window::surface_list::SurfaceListMsg),
+    SurfaceDetail(crate::ui::window::surface_detail::SurfaceDetailMsg),
     PointGroup(crate::ui::window::point_group::PointGroupMsg),
     PointTool(crate::ui::window::point_tools::PointToolMsg),
     PointSettings(crate::ui::window::point_settings::PointSettingsMsg),

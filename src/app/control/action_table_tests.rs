@@ -196,6 +196,7 @@ const ROWS: &[Row] = &[
         Code("no_dialog"),
     ),
     row("surface_dialog", r#"{"value":"ok"}"#, Code("no_dialog")),
+    row("surface_detail_dialog", r#"{"value":"keep"}"#, Code("no_dialog")),
     row("mtext_dialog", r#"{"value":"first=1"}"#, Code("no_dialog")),
     row("mtext_dialog", "{}", Code("invalid_request")),
     row(

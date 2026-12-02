@@ -174,6 +174,57 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
         .collect()
 }
 
+/// Surfaces of this many nodes (a grid's) or vertices (a TIN's) or more ask
+/// whether to draw them with less detail as their drawing opens.
+// ponytail: measured on grids only, between 902 500 nodes (no question)
+// and 950 625 (asked); TIN surfaces take the same count untested.
+const LARGE_SURFACE: usize = 926_000;
+
+/// The surfaces drawn with less detail, by record.
+fn reduced() -> &'static std::sync::Mutex<std::collections::HashSet<Vec<String>>> {
+    static REDUCED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Vec<String>>>> = std::sync::OnceLock::new();
+    REDUCED.get_or_init(Default::default)
+}
+
+fn surface_size(data: &ArchEntityData) -> usize {
+    match data.grid_surface() {
+        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum(),
+        None => data.tin_surface().map_or(0, |t| t.vertices.len()),
+    }
+}
+
+fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Extended(x) => match &x.data {
+                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && surface_size(d) >= LARGE_SURFACE => Some((e.common().handle, d)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The names of the drawing's large surfaces.
+pub fn large_surfaces(doc: &document::Document) -> Vec<String> {
+    large(doc).into_iter().map(|(_, d)| d.surface_name().unwrap_or_default()).collect()
+}
+
+/// Draws the drawing's large surfaces with less detail; their handles.
+pub fn reduce_large_surfaces(doc: &document::Document) -> Vec<Handle> {
+    let surfaces = large(doc);
+    if let Ok(mut set) = reduced().lock() {
+        set.extend(surfaces.iter().map(|(_, d)| d.decode().strings));
+    }
+    surfaces.into_iter().map(|(h, _)| h).collect()
+}
+
+/// Whether the surface is drawn with less detail; such a surface is rebuilt
+/// from its record rather than drawn from the display cache it was saved with.
+pub fn is_reduced(data: &ArchEntityData) -> bool {
+    reduced().lock().is_ok_and(|s| !s.is_empty() && s.contains(&data.decode().strings))
+}
+
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
 pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
@@ -236,6 +287,10 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
         )
     });
     if let Some((minor, major)) = contour_intervals(document, &handles) {
+        // Less detail: every other minor contour (measured: about half the
+        // lines at the drawing's extents; the zoom rule is not known).
+        let less = is_reduced(data);
+        let minor = if less { minor * 2.0 } else { minor };
         let is_major = move |z: f64| is_major_contour(z, major);
         let contours = move |surface: &TinSurface, want_major: bool| {
             chains(

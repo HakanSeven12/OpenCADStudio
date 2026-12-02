@@ -119,6 +119,7 @@ impl OpenCADStudio {
             Message::TableCellDialog(message) => self.update_table_cell_dialog(message),
             Message::AnnoScalePrompt(message) => self.on_anno_scale_prompt(message),
             Message::SurfaceList(message) => self.on_surface_list(message),
+            Message::SurfaceDetail(message) => self.on_surface_detail(message),
             Message::PointGroup(message) => self.on_point_group(message),
             Message::PointTool(message) => self.on_point_tool(message),
             Message::SurfaceDialog(message) => self.on_surface_dialog(message),

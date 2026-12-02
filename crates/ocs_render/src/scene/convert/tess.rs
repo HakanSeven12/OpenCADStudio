@@ -1307,7 +1307,9 @@ fn tessellate_entity_inner(
     // nothing.
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
-            if data.civil_kind().is_some() && !proxy_blob.as_deref().is_some_and(civil_drawn_cache) {
+            if data.civil_kind().is_some()
+                && (!proxy_blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
+            {
                 let Some(dec) = crate::entities::civil::decoded(data, e.common().handle.value(), document) else {
                     return Vec::new();
                 };
@@ -2442,7 +2444,9 @@ pub fn proxy_preview(
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
-            if data.civil_kind().is_some() && !blob.as_deref().is_some_and(civil_drawn_cache) {
+            if data.civil_kind().is_some()
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
+            {
                 return crate::entities::civil::decoded(data, e.common().handle.value(), document)
                     .filter(|dec| !dec.is_empty());
             }

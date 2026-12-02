@@ -1779,14 +1779,7 @@ pub(crate) struct TableStyleManager {
 }
 
 
-/// The Multiline Style dialog's working copy.
-pub(crate) struct MlineStyleDialog {
-    mln_description: String,
-    mln_start_angle: String,
-    mln_end_angle: String,
-    mln_fill_color: String,
-    mln_elements: Vec<[String; 3]>,
-}
+pub(crate) use crate::ui::style::mlstyle::MlineStyleDialog;
 
 
 /// The Save dialog and the save jobs it starts.

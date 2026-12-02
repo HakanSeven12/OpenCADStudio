@@ -2180,13 +2180,14 @@ fn layer_row<'a>(
         // Roughly the characters that fit the column (~6 px a glyph): a
         // longer name gets its full text as a tooltip.
         let name_budget = ((name_col_w / 6.0) as usize).max(8);
-        // One line, cut with "…" at the cell: a wrapped name spilled into
-        // the rows below (#2251).
+        // One line, cut with "…" in the middle: a wrapped name spilled into
+        // the rows below (#2251), and names that differ only at the end
+        // still read apart.
         // A click selects the row like the rest of it (Ctrl/Shift extend);
         // a double click or F2 renames (#2610).
         let name_btn = mouse_area(
             container(
-                kit::one_line(text(layer.name.as_str()))
+                kit::one_line_middle(text(layer.name.as_str()))
                     .size(ui_text::UI)
                     .line_height(ui_line())
                     .width(Fill),

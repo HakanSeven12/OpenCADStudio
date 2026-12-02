@@ -33,6 +33,14 @@ pub fn one_line(text: iced::widget::Text<'_>) -> iced::widget::Text<'_> {
         .ellipsis(iced::advanced::text::Ellipsis::End)
 }
 
+/// `text` on one line, cut with "…" in the middle: for names that often
+/// differ only at the end (xref layers, numbered copies), so two long ones
+/// still read apart.
+pub fn one_line_middle(text: iced::widget::Text<'_>) -> iced::widget::Text<'_> {
+    text.wrapping(iced::widget::text::Wrapping::None)
+        .ellipsis(iced::advanced::text::Ellipsis::Middle)
+}
+
 /// Vertical padding of a text input or combo filling a grid cell: a whole
 /// pixel, so the `UI_LINE` text box plus a 1 px border fills the row.
 pub const FIELD_PAD_Y: f32 = ((km::ROW_H - text::UI_LINE - 2.0 * km::LINE) / 2.0).floor();

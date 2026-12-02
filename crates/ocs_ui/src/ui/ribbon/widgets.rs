@@ -615,18 +615,16 @@ pub(super) fn layer_combo_face<'a>(
 
     const FIXED_COMBO_W: f32 = 14.0 * 3.0 + 12.0 + 9.0 + 4.0 * 4.0 + 8.0 * 2.0;
     let name_w = (width - FIXED_COMBO_W).max(24.0);
-    // About 6 px per glyph at 11 px. The dropdown itself keeps the
-    // complete layer name available; only its closed label is shortened
-    // to preserve the fixed row height.
-    let name_budget = ((name_w / 6.0) as usize).max(4);
-    let active_layer_label = crate::ui::text_util::elide(active_layer, name_budget);
+    // The closed label is cut where the name box ends, in the middle so
+    // names that differ only at the end still read apart; the dropdown
+    // itself keeps the complete layer name available.
+    let name_label = || {
+        crate::ui::kit::one_line_middle(text(active_layer.to_string())).size(ui_text::UI)
+    };
     let label: Element<'a, Message> = if keytip_label {
-        super::keytips::label_anchor(
-            || super::keytips::label_id(id),
-            text(active_layer_label).size(ui_text::UI),
-        )
+        super::keytips::label_anchor(|| super::keytips::label_id(id), name_label())
     } else {
-        text(active_layer_label).size(ui_text::UI).into()
+        name_label().into()
     };
 
     let combo_btn = button(
@@ -1766,13 +1764,9 @@ pub(super) fn layer_combo<'a>(
                 12.0
             ),
             swatch,
-            container(
-                text(label)
-                    .size(ui_text::UI)
-                    .wrapping(advanced_text::Wrapping::None)
-            )
-            .width(Fill)
-            .clip(true),
+            container(crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI))
+                .width(Fill)
+                .clip(true),
             if open {
                 icons::themed_arrow_up(9.0)
             } else {

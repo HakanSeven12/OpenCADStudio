@@ -2402,7 +2402,7 @@ impl Ribbon {
                 row![
                     crate::ui::icons::themed_check_cell(on),
                     swatch,
-                    text(label.clone()).size(ui_text::UI)
+                    crate::ui::kit::one_line_middle(text(label.clone())).size(ui_text::UI)
                 ]
                 .spacing(6)
                 .align_y(iced::Center),
@@ -2521,7 +2521,7 @@ impl Ribbon {
             // the displayed one (the selection's layer).
             let checkmark: Element<'_, Message> =
                 crate::ui::icons::themed_check_cell(info.name == self.current_layer);
-            let label = text(&info.name).size(ui_text::UI);
+            let label = crate::ui::kit::one_line_middle(text(&info.name)).size(ui_text::UI);
 
             // The label area selects the layer as active; the
             // icon buttons above handle their own toggles.
@@ -2578,7 +2578,7 @@ impl Ribbon {
         // Saved layer states restore with one click, as the manager's
         // Restore does.
         let states = column(self.layer_states.iter().map(|name| {
-            button(text(name).size(ui_text::UI))
+            button(crate::ui::kit::one_line_middle(text(name)).size(ui_text::UI))
                 .on_press(Message::Ribbon(RibbonMsg::LayerStateRestore(name.clone())))
                 .style(crate::ui::kit::dropdown_row_style)
                 .width(Fill)

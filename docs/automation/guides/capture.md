@@ -12,7 +12,9 @@ Use annotate: true for entity IDs. To verify a targeted edit without eyeballing 
   - `"auto"` (default): Uses headless `wgpu` WYSIWYG rendering (hardware adapter or software/WARP fallback on native) and falls back cleanly to `"cpu"` on web or when no adapter is available.
   - `"gpu"`: Requires headless `wgpu` WYSIWYG rendering (preserves active 3D perspective/shaded view on `view: "current"`, `Defpoints` display, and canvas styling).
   - `"cpu"`: Forces vector SVG/`resvg` plot-style rasterization (deterministic CPU output with polygonal viewport clipping, `draw_viewports_first` ordering, and plot visibility filtering).
-- `document_id`: On `ocs_capture` and protocol-1 `capture`, pass an open tab's `document_id` (from `ocs_sessions`) to capture an inactive drawing tab headlessly without activating it or updating `snapshot/latest.png`. (`ocs_render` intentionally omits `document_id` and targets the bound session document.)
+- `document_id`: On `ocs_capture`, `ocs_render`, and protocol-1 `capture`, pass an open tab's `document_id` (from `ocs_sessions`) to capture an inactive drawing tab headlessly without activating it or updating `snapshot/latest.png`.
+- `fit_layer`: Pass a layer name (case-insensitive) to frame the off-screen capture camera to the bounds of entities on that layer in the target layout.
+- `include_spatial`: Defaults to `true`. Set `include_spatial: false` to omit `_spatial`, `annotations`, and `visible_entities` from the capture metadata when you only need to inspect the rendered image.
 - Layout-scoped pyramid resources: Capturing a specific `layout` stores its manifest at `cad://session/{session_id}/layout/{layout}/pyramid/manifest.json` and tiles at `cad://session/{session_id}/layout/{layout}/tile/{level}/{x}/{y}.png`, keeping cached bounds isolated per layout.
 - `scope: "window"` is refused on off-screen captures; use the default `scope: "viewport"`.
 

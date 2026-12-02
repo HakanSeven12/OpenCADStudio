@@ -2360,31 +2360,7 @@ pub(crate) struct TextStyleManager {
 }
 
 
-/// The Table Style dialog's working copy.
-pub(crate) struct TableStyleDialog {
-    /// General table-style description buffer.
-    ts_description: String,
-    /// The cell style being edited ("_DATA", "_HEADER", "_TITLE" or a
-    /// user cell style).
-    ts_cell: String,
-    /// Text buffers of the edited cell style: text height, text angle and
-    /// margins.
-    ts_cell_height: String,
-    ts_cell_angle: String,
-    ts_cell_hmargin: String,
-    ts_cell_vmargin: String,
-    /// The Borders page's line properties and the cards over the window
-    /// (New / Manage cell styles, Select Linetype, Load).
-    ts_border: crate::ui::style::tablestyle::BorderDraft,
-    ts_cards: crate::ui::style::tablestyle::TsCards,
-    /// The Cell Data Format window / Text Style manager is open from the
-    /// table style window and returns to it.
-    ts_format_return: bool,
-    ts_text_return: bool,
-    /// Colour field ("textcolor" / "fillcolor") whose expanded palette is
-    /// open.
-    ts_color_open: Option<&'static str>,
-}
+pub(crate) use crate::ui::style::tablestyle::TableStyleDialog;
 
 
 /// The Multileader Style dialog's text fields.

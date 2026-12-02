@@ -73,28 +73,13 @@ impl OpenCADStudio {
     pub(super) fn on_table_style_cells(&mut self, message: TsCellMsg) -> Task<Message> {
         let i = self.active_tab;
         self.table_style_dialog.ts_color_open = None;
+        let Some(message) = self.table_style_dialog.edit(message) else {
+            return Task::none();
+        };
         match message {
             TsCellMsg::CreateOpen => return self.ts_create_open(false),
             TsCellMsg::ManageNew => return self.ts_create_open(true),
-            TsCellMsg::CreateName(name) => {
-                if let Some(create) = self.table_style_dialog.ts_cards.create.as_mut() {
-                    create.name = name;
-                }
-            }
-            TsCellMsg::CreateStart(start) => {
-                if let Some(create) = self.table_style_dialog.ts_cards.create.as_mut() {
-                    create.start = start;
-                }
-            }
-            TsCellMsg::CreateCancel => self.table_style_dialog.ts_cards.create = None,
             TsCellMsg::CreateOk => return self.ts_create_ok(),
-            TsCellMsg::NoticeClose => {
-                if let Some(create) = self.table_style_dialog.ts_cards.create.as_mut() {
-                    create.notice = None;
-                } else if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
-                    manage.notice = None;
-                }
-            }
             TsCellMsg::ManageOpen => {
                 let Some(style) = self.ts_style() else {
                     return Task::none();
@@ -108,12 +93,6 @@ impl OpenCADStudio {
                     in_use: false,
                 });
             }
-            TsCellMsg::ManageSelect(name) => {
-                if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
-                    manage.selected = name;
-                    manage.rename = None;
-                }
-            }
             TsCellMsg::RenameStart => {
                 if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
                     if !document::objects::is_row_cell_style(&manage.selected) {
@@ -124,22 +103,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            TsCellMsg::RenameText(value) => {
-                // Typing in the name field renames in place.
-                if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
-                    if !document::objects::is_row_cell_style(&manage.selected) {
-                        manage.rename = Some(value);
-                    }
-                }
-            }
             TsCellMsg::RenameCommit => self.ts_rename_commit(),
-            TsCellMsg::DeleteAsk => {
-                if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
-                    if !document::objects::is_row_cell_style(&manage.selected) {
-                        manage.delete_ask = true;
-                    }
-                }
-            }
             TsCellMsg::DeleteAnswer(yes) => self.ts_delete_answer(yes),
             TsCellMsg::ManageOk => {
                 // A name being typed is committed first; a refused one
@@ -188,11 +152,6 @@ impl OpenCADStudio {
             }
             TsCellMsg::FormatOpen => self.ts_format_open(),
             TsCellMsg::TextStyles => return self.ts_open_text_styles(),
-            TsCellMsg::BorderLineweight(value) => {
-                if let Ok(weight) = value.parse() {
-                    self.table_style_dialog.ts_border.line_weight = weight;
-                }
-            }
             TsCellMsg::BorderLinetype(code) => {
                 if code == OTHER_LINETYPE {
                     let name = self.ts_border_linetype_name();
@@ -201,16 +160,7 @@ impl OpenCADStudio {
                     self.table_style_dialog.ts_border.linetype = code;
                 }
             }
-            TsCellMsg::BorderColor(color) => self.table_style_dialog.ts_border.color = color,
-            TsCellMsg::BorderDouble(on) => self.table_style_dialog.ts_border.double = on,
-            TsCellMsg::BorderSpacing(value) => self.table_style_dialog.ts_border.spacing = value,
             TsCellMsg::BorderApply(index) => self.ts_border_apply(index as usize),
-            TsCellMsg::LinetypePick(name) => {
-                if let Some(selected) = self.table_style_dialog.ts_cards.linetype.as_mut() {
-                    *selected = name;
-                }
-            }
-            TsCellMsg::LinetypeCancel => self.table_style_dialog.ts_cards.linetype = None,
             TsCellMsg::LinetypeOk => {
                 if let Some(name) = self.table_style_dialog.ts_cards.linetype.take() {
                     if let Some(code) = self.ts_linetype_code(&name) {
@@ -245,17 +195,6 @@ impl OpenCADStudio {
                 }
             }
             TsCellMsg::LoadFileChosen(None) => {}
-            TsCellMsg::LoadToggle(name) => {
-                if let Some(load) = self.table_style_dialog.ts_cards.load.as_mut() {
-                    if let Some(at) = load.picked.iter().position(|p| p.eq_ignore_ascii_case(&name))
-                    {
-                        load.picked.remove(at);
-                    } else {
-                        load.picked.push(name);
-                    }
-                }
-            }
-            TsCellMsg::LoadCancel => self.table_style_dialog.ts_cards.load = None,
             // OK asks about the ticked linetypes the drawing already has,
             // one by one, before loading anything.
             TsCellMsg::LoadOk => {
@@ -275,6 +214,8 @@ impl OpenCADStudio {
                     }
                 }
             }
+            // `TableStyleDialog::edit` applied the rest.
+            _ => {}
         }
         Task::none()
     }

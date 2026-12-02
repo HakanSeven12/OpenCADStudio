@@ -172,6 +172,7 @@ pub(super) const NAMES: &[&str] = &[
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
+    "surface_detail_dialog",
     "mtext_dialog",
     "text_style_dialog",
     "scale_list_dialog",
@@ -3906,6 +3907,21 @@ impl OpenCADStudio {
                         _ => return Err(bad()),
                     })
                 }
+            }
+            // The large-surface question: "reduce", "keep", "dont_ask=on|off".
+            "surface_detail_dialog" => {
+                use crate::ui::window::surface_detail::SurfaceDetailMsg as D;
+                if !self.focus_dialog(crate::app::ModalKind::SurfaceDetail) {
+                    return Err(failure("no_dialog", "The surface detail question is not open"));
+                }
+                let spec = string(req, "value")?;
+                Message::SurfaceDetail(match spec {
+                    "reduce" => D::Reduce,
+                    "keep" => D::Keep,
+                    "dont_ask=on" => D::DontAsk(true),
+                    "dont_ask=off" => D::DontAsk(false),
+                    _ => return Err(failure("invalid_value", spec)),
+                })
             }
             "surface_list_dialog" => {
                 use crate::ui::window::surface_list::SurfaceListMsg as S;

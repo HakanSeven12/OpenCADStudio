@@ -68,6 +68,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The surface list of the Create Points > Surface commands: `surface_list_dialog`.
 /// The windows of the Create Points tools: `points_tool_dialog`.
 /// The windows of the Surfaces menu: `surface_dialog`.
+/// The question a drawing with large surfaces asks as it opens: `surface_detail_dialog`.
 /// The Create Points pallet's bars fold, its point group list drops down and
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.

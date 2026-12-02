@@ -34,6 +34,7 @@ enum EffectiveBackend {
 pub(super) fn is_offscreen_capture(req: &Value) -> bool {
     req.get("layout").is_some_and(|v| !v.is_null())
         || req.get("fit_layer").is_some_and(|v| !v.is_null())
+        || req.get("visible_layers").is_some_and(|v| !v.is_null())
         || req.get("include_spatial").and_then(Value::as_bool) == Some(false)
         || req
             .get("aspect_fit")
@@ -758,6 +759,35 @@ impl OpenCADStudio {
             }
             _ => None,
         };
+        let visible_layers: Option<Vec<String>> = match req.get("visible_layers") {
+            Some(v) if !v.is_null() => {
+                let arr = v
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or_else(|| {
+                        failure(
+                            "invalid_request",
+                            "visible_layers must be a non-empty array of layer names or patterns",
+                        )
+                    })?;
+                let mut patterns = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let s = item
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            failure(
+                                "invalid_request",
+                                "visible_layers entries must be non-empty strings",
+                            )
+                        })?;
+                    patterns.push(s.to_string());
+                }
+                Some(patterns)
+            }
+            _ => None,
+        };
         let focus_handles = parse_hex_handles(req, "focus_handles")?;
         let highlight_handles_vec = parse_hex_handles(req, "highlight_handles")?;
         let highlight_set: Option<rustc_hash::FxHashSet<document::Handle>> =
@@ -784,6 +814,30 @@ impl OpenCADStudio {
         let (job, img_w, img_h, grounding) = self.tabs[self.active_tab]
             .scene
             .with_transient_layout(&target_layout, |scene| -> Result<_, Value> {
+                let saved_layer_flags: Option<Vec<(String, bool, bool)>> =
+                    if let Some(ref patterns) = visible_layers {
+                        let mut saved = Vec::new();
+                        for layer in scene.session.document.layers.iter_mut() {
+                            saved.push((layer.name.clone(), layer.flags.off, layer.flags.frozen));
+                            let keep = patterns.iter().any(|pat| {
+                                crate::io::xref_model::wildcard_match(&layer.name, pat)
+                            });
+                            if keep {
+                                layer.flags.off = false;
+                                layer.flags.frozen = false;
+                            } else {
+                                layer.flags.off = true;
+                            }
+                        }
+                        if matches!(backend, EffectiveBackend::Gpu) {
+                            scene.bump_geometry();
+                        }
+                        Some(saved)
+                    } else {
+                        None
+                    };
+
+                let build_res = (|| -> Result<_, Value> {
                 let paper_space_last = target_layout != "Model"
                     && scene
                         .session.plot_settings_for(&target_layout)
@@ -973,6 +1027,20 @@ impl OpenCADStudio {
                         }
                     }
                 }
+                })();
+
+                if let Some(saved) = saved_layer_flags {
+                    for (name, off, frozen) in saved {
+                        if let Some(layer) = scene.session.document.layers.get_mut(&name) {
+                            layer.flags.off = off;
+                            layer.flags.frozen = frozen;
+                        }
+                    }
+                    if matches!(backend, EffectiveBackend::Gpu) {
+                        scene.bump_geometry();
+                    }
+                }
+                build_res
             })?;
 
         let cancel = Arc::new(AtomicBool::new(false));

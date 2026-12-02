@@ -14,6 +14,7 @@ Use annotate: true for entity IDs. To verify a targeted edit without eyeballing 
   - `"cpu"`: Forces vector SVG/`resvg` plot-style rasterization (deterministic CPU output with polygonal viewport clipping, `draw_viewports_first` ordering, and plot visibility filtering).
 - `document_id`: On `ocs_capture`, `ocs_render`, and protocol-1 `capture`, pass an open tab's `document_id` (from `ocs_sessions`) to capture an inactive drawing tab headlessly without activating it or updating `snapshot/latest.png`.
 - `fit_layer`: Pass a layer name (case-insensitive) to frame the off-screen capture camera to the bounds of entities on that layer in the target layout.
+- `visible_layers`: Pass a non-empty array of layer names or wildcard patterns (e.g. `["LIMITE TERRAIN", "PARC_*"]`, case-insensitive) to transiently isolate only those layers during the off-screen capture without modifying live layer visibility or undo history.
 - `include_spatial`: Defaults to `true`. Set `include_spatial: false` to omit `_spatial`, `annotations`, and `visible_entities` from the capture metadata when you only need to inspect the rendered image.
 - Layout-scoped pyramid resources: Capturing a specific `layout` stores its manifest at `cad://session/{session_id}/layout/{layout}/pyramid/manifest.json` and tiles at `cad://session/{session_id}/layout/{layout}/tile/{level}/{x}/{y}.png`, keeping cached bounds isolated per layout.
 - `scope: "window"` is refused on off-screen captures; use the default `scope: "viewport"`.

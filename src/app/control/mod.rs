@@ -246,6 +246,7 @@ fn background_mutation(op: &str) -> bool {
     matches!(
         op,
         "set_properties"
+            | "records_create"
             | "entities_create"
             | "entities_set"
             | "entities_delete"
@@ -1508,6 +1509,7 @@ impl OpenCADStudio {
             "pointer" => self.control_pointer(req)?,
             "key" => self.control_key(req)?,
             "set_properties" => self.control_set_record_properties(req)?,
+            "records_create" => self.control_records_create(req)?,
             "action" => self.control_ui_action(req)?,
             "panel_input" => self.control_panel_input(req)?,
             "panel_button" => self.control_panel_button(req)?,

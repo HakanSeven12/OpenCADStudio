@@ -92,8 +92,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `measure_text` joined `ocs_read` for exact rendered text/MText bounding-box measurement.
 /// `blocks` gained `include_definitions` for block definition local extents and entity counts.
 /// `hatch_patterns` joined `ocs_read` for offline catalog inspection with base line spacing.
+/// `records_create` joined execute for generic serde-backed creation of any document entity type.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "835b8ffdfdd8d54c34dd47c70194b9c350c1493560ead2a06df7babd5bb8e55c";
+const TOOL_SCHEMA_DIGEST: &str = "b13055e51c96c49f728a5c88b5f1eeb650d8e45e73b4563f903f63bb93e54b8f";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -174,6 +175,7 @@ const EXECUTE_OPS: &[&str] = &[
     "wblock",
     "plot",
     "entities_create",
+    "records_create",
     "entities_set",
     "xref_reload",
     "xref_unload",

@@ -829,6 +829,37 @@ pub static ENTITIES_CREATE: OpDef = OpDef {
     example: r#"{"op":"entities_create","entities":[{"type":"Line","start":[0,0],"end":[10,10]}]}"#,
 };
 
+pub static RECORDS_CREATE: OpDef = OpDef {
+    name: "records_create",
+    doc: "Create any document entity record via serde deserialization (partial properties merged onto defaults, optional JSON Pointer updates, or full serde payloads matching record_schema).",
+    batchable: true,
+    params: &[
+        opt(
+            "collection",
+            Ty::Enum(&["entities"]),
+            "Target collection (defaults to 'entities').",
+        ),
+        opt(
+            "records",
+            Ty::Raw(r#"{"type":"array","minItems":1,"items":{"type":"object"}}"#),
+            "Record definitions: [{\"type\":\"<EntityType>\",\"properties\":{...},\"updates\":[...]}] or single-key serde EntityType objects.",
+        ),
+        opt(
+            "records_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of record definitions (or {\"records\":[...]}).",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["records", "records_file"])],
+    rest_envelope: true,
+    example: r#"{"op":"records_create","records":[{"type":"Ray","properties":{"base_point":{"x":0,"y":0,"z":0},"direction":{"x":1,"y":0,"z":0}}}]}"#,
+};
+
 pub static ENTITIES_SET: OpDef = OpDef {
     name: "entities_set",
     doc: "Atomically apply shared common-property writes to any number of entity handles in one undo step.",
@@ -1957,6 +1988,7 @@ pub static OPS: &[&OpDef] = &[
     &WBLOCK,
     &PLOT,
     &ENTITIES_CREATE,
+    &RECORDS_CREATE,
     &ENTITIES_SET,
     &ENTITIES_DELETE,
     &ENTITIES_TRANSFORM,

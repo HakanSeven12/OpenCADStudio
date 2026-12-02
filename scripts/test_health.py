@@ -379,8 +379,9 @@ class PlannedCrates(unittest.TestCase):
         v, d = health.coverage_from_lcov(root, text, {"layers": {0, 1, 2, 3, 4}, "exclude": []})
         self.assertEqual(d["coverage_files"]["crates/ocs_base/src/i18n.rs"],
                          {"layer": 0, "lines": 2, "covered": 1, "uncovered_lines": [2]})
-        self.assertEqual(set(d["coverage_files"]), {"src/io/a.rs", "crates/ocs_base/src/i18n.rs"})
-        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (50.0, 66.7, 66.7))
+        self.assertEqual(set(d["coverage_files"]),
+                         {"src/io/a.rs", "crates/ocs_base/src/i18n.rs", "crates/ocs_solid/src/lib.rs"})
+        self.assertEqual((v["coverage_layer_0"], v["coverage_core"], v["coverage_all"]), (33.3, 50.0, 50.0))
 
     def test_coverage_counts_a_crate_module_with_no_layer_by_the_crate_layer(self):
         # ocs_session's modules are its own: none is in arch_check.LAYERS, and

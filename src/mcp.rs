@@ -101,7 +101,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The action list gained the actions it handled but did not list: `layout_switch`,
 /// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "d810c2fe34e02d6f0dbd3b05557d366db27e737e9e5f2cf3c837c956a8c20b83";
+const TOOL_SCHEMA_DIGEST: &str = "fcfe542e4730ebdc6c9e3b39b90d813387e20aa442c61b9c4ab482cc7fb1cf56";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

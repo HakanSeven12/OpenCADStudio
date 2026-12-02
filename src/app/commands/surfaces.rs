@@ -835,7 +835,7 @@ impl OpenCADStudio {
     /// file, with the Create Surface style, on the grid surface layer.
     fn dem_surface(&mut self, path: &str) {
         let i = self.active_tab;
-        let grid = match super::dem_files::read_dem(path) {
+        let grid = match super::dem_files::read_dem(path, self.tabs[i].scene.session.document.header.insertion_units) {
             Ok(g) => g,
             Err(e) => {
                 self.command_line.push_error(&crate::tf!("Unable to read the DEM file: {}", e));

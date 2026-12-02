@@ -109,12 +109,24 @@ def source_roots(root: Path):
     return roots
 
 
-def production_files(root: Path):
+def coverage_roots(root: Path):
+    """source_roots plus the src/ of each other workspace crate under crates/
+    (arch_check.OTHER_CRATES). Coverage reads all of them: a goal that leaves
+    out the geometry kernels and the plugin API reads higher than the code
+    is. The source measures keep source_roots, so their trends do not jump."""
+    roots = source_roots(root)
+    for name in sorted(arch_check.OTHER_CRATES):
+        if (root / "crates" / name / "src").is_dir():
+            roots.append(Path("crates") / name / "src")
+    return roots
+
+
+def production_files(root: Path, roots=None):
     """(path, top module, raw text, code) for each production .rs file in
-    source_roots; path is relative to the checkout. code has comments,
-    strings and #[cfg(test)] blocks blanked, keeping lines."""
+    roots (source_roots by default); path is relative to the checkout. code
+    has comments, strings and #[cfg(test)] blocks blanked, keeping lines."""
     out = []
-    for base in source_roots(root):
+    for base in source_roots(root) if roots is None else roots:
         out += [(base / rel, mod, raw, code) for rel, mod, raw, code in _production_files(root / base)]
     return out
 
@@ -551,12 +563,13 @@ def coverage_layer(rel: Path, mod):
     when the crate lists that module, and the crate's layer otherwise: a crate
     such as ocs_session has modules no src/ module was ever called, and a
     name it shares with a module of another crate (ocs_session's `display`)
-    must not borrow that crate's layer."""
+    must not borrow that crate's layer. A file of another workspace crate
+    (arch_check.OTHER_CRATES) takes that crate's layer."""
     if rel.parts[:1] == ("crates",) and len(rel.parts) > 1:
         for name, layer, mods in arch_check.CRATES:
             if name == rel.parts[1]:
                 return arch_check.LAYERS.get(mod, layer) if mod in mods else layer
-        return None
+        return arch_check.OTHER_CRATES.get(rel.parts[1])
     return arch_check.LAYERS.get(mod) if mod else None
 
 
@@ -574,7 +587,7 @@ def coverage_from_lcov(root: Path, text: str, cfg):
             continue                      # outside the checkout
         cov[rel] = lines
     files, all_lines, all_hit = {}, 0, 0
-    for rel, mod, raw, code in production_files(root):      # other workspace crates are not in it
+    for rel, mod, raw, code in production_files(root, coverage_roots(root)):
         if rel not in cov or generated(raw):
             continue
         kept = code.split("\n")
@@ -603,9 +616,9 @@ def coverage_from_lcov(root: Path, text: str, cfg):
 
 
 def churn(root: Path, days: int = 28):
-    """{source file (source_roots): landings on main's first-parent line} in
-    the `days` days before HEAD's commit date (a merged pull request counts
-    once)."""
+    """{source file (coverage_roots): landings on main's first-parent line}
+    in the `days` days before HEAD's commit date (a merged pull request counts
+    once). It weights the coverage files, so it reads the same roots."""
     # The commit time in seconds: `%cI` gives `Z` for a UTC commit (the
     # release bot's), which `fromisoformat` rejects before Python 3.11.
     head = run(["git", "log", "-1", "--format=%ct", "HEAD"], root).stdout.strip()
@@ -614,7 +627,7 @@ def churn(root: Path, days: int = 28):
     from datetime import datetime, timedelta, timezone
     since = (datetime.fromtimestamp(int(head), timezone.utc) - timedelta(days=days)).isoformat()
     log = run(["git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", f"--since={since}",
-               "--numstat", "--format=@%H", "HEAD", "--", *(b.as_posix() for b in source_roots(root))], root).stdout
+               "--numstat", "--format=@%H", "HEAD", "--", *(b.as_posix() for b in coverage_roots(root))], root).stdout
     out = Counter()
     for line in log.splitlines():
         parts = line.split("\t")

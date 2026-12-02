@@ -265,39 +265,37 @@ fn rule() -> Element<'static, Message> {
     .into()
 }
 
-/// The point groups bar: its title (with the picked group's name), the
-/// gear (the picked group's properties, in the accent colour while a group
-/// is picked, off without one), + (a new group) and the caret; a click on
-/// the bar drops the drawing's point groups down over the pallet, in the
-/// list the ribbon's dropdowns use. `groups` holds each group's name and
-/// point count; `width` is the list's.
+/// The point groups bar: its title (with the picked group's name) and the
+/// caret, a click on it dropping the drawing's point groups down over the
+/// pallet in the list the ribbon's dropdowns use; beside the bar, outside
+/// it, the gear (the picked group's properties, in the accent colour while
+/// a group is picked, off without one) and + (a new group). `groups` holds
+/// each group's name and point count; `width` is the row's.
 fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> Element<'static, Message> {
     let selected = state.selected.as_ref().filter(|s| groups.iter().any(|g| &g.0 == *s));
     let title = match selected {
         Some(name) => format!("{} \u{b7} {name}", label("Point Groups")),
         None => label("Point Groups"),
     };
+    let side = |art: &'static [u8], color: fn(&Theme) -> Color, tip: String, press: Option<Message>| -> Element<'static, Message> {
+        kit::tooltip(
+            button(container(crate::ui::icons::tinted(art, km::BAR_ICON, color)).center(Length::Fill))
+                .on_press_maybe(press)
+                .width(Length::Fixed(km::CATEGORY_H))
+                .height(Length::Fixed(km::CATEGORY_H))
+                .padding(0)
+                .style(framed_style),
+            tip,
+            kit::TipPosition::Bottom,
+        )
+    };
     let gear_color: fn(&Theme) -> Color = if selected.is_some() { chrome::accent } else { chrome::muted };
-    let gear = kit::tooltip(
-        button(container(crate::ui::icons::tinted(crate::ui::icons::GEAR, km::BAR_ICON, gear_color)).center(Length::Fill))
-            .on_press_maybe(selected.map(|_| msg(PointsMenuMsg::GroupProperties)))
-            .width(Length::Fixed(km::BAR_BUTTON))
-            .height(Length::Fixed(km::BAR_BUTTON))
-            .padding(0)
-            .style(kit::flat_button_style(false)),
-        label("Point group properties"),
-        kit::TipPosition::Bottom,
-    );
+    let gear = side(crate::ui::icons::GEAR, gear_color, label("Point group properties"), selected.map(|_| msg(PointsMenuMsg::GroupProperties)));
+    let plus = side(crate::ui::icons::PLUS, chrome::text, label("Create Point Group"), Some(run("CREATEPOINTGROUP")));
     let caret = if state.groups_open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT };
-    let bar = kit::section_bar(
-        title,
-        vec![
-            gear,
-            kit::bar_button(crate::ui::icons::PLUS, label("Create Point Group"), run("CREATEPOINTGROUP")),
-            kit::bar_button(caret, label("Point Groups"), msg(PointsMenuMsg::ToggleGroups)),
-        ],
-    );
+    let bar = kit::section_bar(title, vec![kit::bar_button(caret, label("Point Groups"), msg(PointsMenuMsg::ToggleGroups))]);
     let head = mouse_area(bar).on_press(msg(PointsMenuMsg::ToggleGroups)).interaction(iced::mouse::Interaction::Pointer).into();
+    let width = (width - 2.0 * (km::CATEGORY_H + km::TOOL_GAP)).max(80.0);
     let rows: Vec<DropdownRow<'static, Message>> = if groups.is_empty() {
         vec![DropdownRow::header(
             container(text(label("No point groups in the drawing")).size(ui_text::UI).line_height(ui_text::line()).style(|theme: &Theme| {
@@ -318,10 +316,12 @@ fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> E
         .selected(current)
         .select_first_by_default(current.is_some())
         .on_escape(msg(PointsMenuMsg::CloseGroups));
-    kit::dropdown(head, list, width, msg(PointsMenuMsg::CloseGroups), state.groups_open)
+    let bar = kit::dropdown(head, list, width, msg(PointsMenuMsg::CloseGroups), state.groups_open);
+    iced::widget::row![bar, gear, plus].spacing(km::TOOL_GAP).align_y(iced::alignment::Vertical::Bottom).into()
 }
 
-/// The look of the gear beside the tools: a flat button with a frame.
+/// The look of the buttons beside the point groups bar: a flat button with
+/// a frame.
 fn framed_style(theme: &Theme, status: button::Status) -> button::Style {
     let mut style = kit::flat_button_style(false)(theme, status);
     if style.border.width == 0.0 {
@@ -330,36 +330,31 @@ fn framed_style(theme: &Theme, status: button::Status) -> button::Style {
     style
 }
 
-/// The foot of the pallet: the gear (Point Creation Settings) and the point
-/// tools, each its icon over its name.
+/// The foot of the pallet: Point Creation Settings and the point tools, each
+/// its icon over its name.
 fn tools_bar() -> Element<'static, Message> {
     const TOOL_H: f32 = 84.0;
-    let gear = kit::tooltip(
-        button(container(crate::ui::icons::tinted(crate::ui::icons::GEAR, km::ROW_ICON, chrome::text)).center(Length::Fill))
-            .on_press(msg(PointsMenuMsg::Settings))
-            .width(Length::Fixed(32.0))
-            .height(Length::Fixed(TOOL_H))
-            .padding(0)
-            .style(framed_style),
-        label("Point creation settings"),
-        kit::TipPosition::Top,
-    );
-    let mut bar = iced::widget::row![gear].spacing(km::TOOL_GAP).align_y(iced::Center);
-    for entry in TOOLS {
-        let tool = button(
+    let tool = |icon: &'static [u8], name: &'static str, press: Message| {
+        let b = button(
             column![
-                crate::ui::icons::semantic(entry.icon, km::ROW_ICON),
-                text(label(entry.label)).size(9.5).center().width(Length::Fill),
+                crate::ui::icons::semantic(icon, km::ROW_ICON),
+                text(label(name)).size(9.5).center().width(Length::Fill),
             ]
             .spacing(3)
             .align_x(iced::Center),
         )
-        .on_press(run(entry.command))
+        .on_press(press)
         .width(Length::FillPortion(1))
         .height(Length::Fixed(TOOL_H))
         .padding([4, 1])
         .style(kit::flat_button_style(false));
-        bar = bar.push(kit::tooltip(tool, label(entry.label), kit::TipPosition::Top));
+        kit::tooltip(b, label(name), kit::TipPosition::Top)
+    };
+    let mut bar = iced::widget::row![tool(crate::ui::icons::GEAR, "Point creation settings", msg(PointsMenuMsg::Settings))]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+    for entry in TOOLS {
+        bar = bar.push(tool(entry.icon, entry.label, run(entry.command)));
     }
     container(bar)
         .width(Length::Fill)

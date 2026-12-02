@@ -518,6 +518,10 @@ const CODES: &[(&str, &str, &str)] = &[
     ("SOLIDEDIT_BODY", "SOLIDEDIT BODY CHECK", "CK"),
     ("model", "FILLETEDGE", "ED"),
     ("model", "CHAMFEREDGE", "CE"),
+    ("model", "SECTIONPLANE", "SP"),
+    ("model", "SECTION", "SN"),
+    ("model", "SECTIONCULL", "SC"),
+    ("model", "FLATSHOT", "FS"),
     // Insert.
     ("insert", "Block", "BK"),
     ("insert", "INSERT_GALLERY", "BI"),

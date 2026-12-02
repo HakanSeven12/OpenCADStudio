@@ -2302,7 +2302,9 @@ impl OpenCADStudio {
     fn handle_undo_document(&mut self) {
         let i = self.active_tab;
         let active = self.tabs[i].active_cmd.take();
-        self.undo_active_tab();
+        // The command's own Undo option takes back its last change only,
+        // never the whole step of an earlier command.
+        self.undo_entries_reported(1, true);
         self.tabs[i].active_cmd = active;
         if self.tabs[i]
             .active_cmd

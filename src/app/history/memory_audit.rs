@@ -24,9 +24,9 @@ fn legacy_trim(
     let mut discarded = Vec::new();
     while entries > max_entries || bytes > max_bytes {
         let item = if !history.undo_stack.is_empty() {
-            history.undo_stack.0.remove(0)
+            history.undo_stack.drain_oldest(1).next().unwrap()
         } else if !history.redo_stack.is_empty() {
-            history.redo_stack.0.remove(0)
+            history.redo_stack.drain_oldest(1).next().unwrap()
         } else {
             break;
         };
@@ -78,10 +78,9 @@ pub(super) fn fixture(entries: usize, width: usize, distinct: bool) -> HistorySt
 fn timed(source: &HistoryState, modern: bool, entries: usize, bytes: usize) -> f64 {
     // Cloning the shared fixture is setup, not the history-trimming operation.
     let mut history = HistoryState {
-        undo_stack: HistoryStack(source.undo_stack.0.clone()),
-        redo_stack: HistoryStack(source.redo_stack.0.clone()),
-        pending: None,
-        budget: None,
+        undo_stack: source.undo_stack.clone(),
+        redo_stack: source.redo_stack.clone(),
+        ..Default::default()
     };
     let start = Instant::now();
     let discarded = if modern {
@@ -148,11 +147,11 @@ fn performance_audit_history() {
             || timed(&source, true, limit, bytes),
         );
         let mut old = HistoryState {
-            undo_stack: HistoryStack(source.undo_stack.0.clone()),
+            undo_stack: source.undo_stack.clone(),
             ..Default::default()
         };
         let mut new = HistoryState {
-            undo_stack: HistoryStack(source.undo_stack.0.clone()),
+            undo_stack: source.undo_stack.clone(),
             ..Default::default()
         };
         drop(legacy_trim(&mut old, limit, bytes));

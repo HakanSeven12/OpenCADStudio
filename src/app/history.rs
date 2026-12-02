@@ -148,7 +148,15 @@ impl OpenCADStudio {
                 delta.view = Some(Box::new(self.tabs[i].scene.view_state.camera.borrow().clone()));
             }
         }
-        self.tabs[i].history.push_undo(snapshot);
+        // Only what a running command changes joins its run. A change made
+        // after the command ended, before the message boundary closes the
+        // run, is a step of its own.
+        let running = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .map(|command| command.name());
+        let run = self.tabs[i].history.run_for_entry(running);
+        self.tabs[i].history.push_undo_in_run(snapshot, run);
         self.tabs[i].edit_revision = self.tabs[i].edit_revision.wrapping_add(1);
         if let Some(session) = &self.tabs[i].ifccad_session {
             session.invalidate_source_generation();
@@ -540,7 +548,7 @@ impl OpenCADStudio {
         if steps == 0 {
             return 0;
         }
-        self.undo_steps_reported(steps, false);
+        self.undo_entries_reported(steps, false);
         let redo = self.tabs[i].history.take_redo();
         defer_history_drop(redo);
         steps
@@ -570,6 +578,11 @@ impl OpenCADStudio {
                 .is_some_and(|pending| pending.held);
             if !self.joins_plugin_scope(i) && !grouping && !held {
                 self.finish_pending_history(i);
+            }
+            // What one command changes is one undo step: its run closes at
+            // the first boundary with no command running.
+            if self.tabs[i].active_cmd.is_none() {
+                self.tabs[i].history.end_command_run();
             }
         }
     }
@@ -1839,6 +1852,25 @@ impl OpenCADStudio {
         self.refresh_properties();
     }
 
+    /// The run of the command that runs on tab `i` now: UNDO takes its
+    /// entries back one at a time.
+    pub(super) fn open_command_run(&self, i: usize) -> Option<u64> {
+        self.tabs[i]
+            .history
+            .command_run
+            .filter(|_| self.tabs[i].active_cmd.is_some())
+    }
+
+    /// [`Self::open_command_run`]. With no command running, the run has
+    /// ended, also before the message boundary closes it: a command that
+    /// starts with no dispatch after this UNDO or REDO does not join it.
+    fn settle_command_run(&mut self, i: usize) -> Option<u64> {
+        if self.tabs[i].active_cmd.is_none() {
+            self.tabs[i].history.end_command_run();
+        }
+        self.tabs[i].history.command_run
+    }
+
     pub(super) fn undo_active_tab(&mut self) {
         self.undo_steps(1);
     }
@@ -1852,8 +1884,23 @@ impl OpenCADStudio {
     }
 
     /// [`Self::undo_steps`]; `report` false takes the steps back without
-    /// the command-line notice (a dialog withdrawing its own live changes).
+    /// the command-line notice. A step is all the entries of one finished
+    /// command run ([`memory::HistoryStack::entries_in_steps`]).
     pub(super) fn undo_steps_reported(&mut self, steps: usize, report: bool) {
+        let i = self.active_tab;
+        self.finish_pending_history_inner(i);
+        let open_run = self.settle_command_run(i);
+        let entries = self.tabs[i]
+            .history
+            .undo_stack
+            .entries_in_steps(steps, open_run);
+        self.undo_entries_reported(entries, report);
+    }
+
+    /// Takes back the top `steps` entries of the undo stack, whatever
+    /// command runs they belong to (a dialog withdrawing its own live
+    /// changes, a failed command's rollback).
+    pub(super) fn undo_entries_reported(&mut self, steps: usize, report: bool) {
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
         let available = self.tabs[i].history.undo_stack.len();
@@ -1968,8 +2015,11 @@ impl OpenCADStudio {
     pub(super) fn redo_steps(&mut self, steps: usize) {
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
-        let available = self.tabs[i].history.redo_stack.len();
-        let steps = steps.min(available);
+        let open_run = self.settle_command_run(i);
+        let steps = self.tabs[i]
+            .history
+            .redo_stack
+            .entries_in_steps(steps, open_run);
         if steps == 0 {
             self.command_line
                 .push_info(crate::t!("Nothing to redo.").as_ref());
@@ -2071,16 +2121,18 @@ fn net_entity_changes(
     net.into_iter().collect()
 }
 
-pub(super) fn history_dropdown_labels(stack: &[HistorySnapshot]) -> Vec<String> {
-    stack
-        .iter()
-        .rev()
-        .map(|snapshot| snapshot.display_label().into_owned())
-        .collect()
+pub(super) fn history_dropdown_labels(
+    stack: &memory::HistoryStack,
+    open_run: Option<u64>,
+) -> Vec<String> {
+    stack.step_labels(open_run)
 }
 
 /// How many layer-property changes LAYERP can go back through.
 const LAYER_PREVIOUS_LIMIT: usize = 50;
+
+#[cfg(test)]
+mod command_run_tests;
 
 #[cfg(test)]
 mod block_history_tests {

@@ -28,8 +28,8 @@ fn timed_append(
         let redo = history.take_redo();
         (redo, trim(&mut history, entries, bytes))
     } else {
-        history.undo_stack.0.push(entry);
-        let redo = std::mem::take(&mut history.redo_stack.0);
+        history.undo_stack.push(entry, 0);
+        let redo = history.redo_stack.take();
         (redo, scan_trim(&mut history, entries, bytes))
     };
     let elapsed = start.elapsed().as_secs_f64() * 1e6;
@@ -73,10 +73,10 @@ fn timed_replay(source: &HistoryState, modern: bool) -> f64 {
             let step = history.take_replay(false).unwrap();
             history.finish_replay(black_box(step), false);
         } else {
-            let step = history.undo_stack.0.pop().unwrap();
-            history.redo_stack.0.push(black_box(step));
-            let step = history.redo_stack.0.pop().unwrap();
-            history.undo_stack.0.push(black_box(step));
+            let step = history.undo_stack.pop().unwrap().0;
+            history.redo_stack.push(black_box(step), 0);
+            let step = history.redo_stack.pop().unwrap().0;
+            history.undo_stack.push(black_box(step), 0);
         }
     }
     let elapsed = start.elapsed().as_secs_f64() * 1e6 / 1000.0;
@@ -166,7 +166,9 @@ fn performance_audit_history_incremental_latency() {
     }
     let mut redo = super::super::performance_audit::fixture(64, 100, true);
     let tail = redo.undo_stack.0.split_off(32);
-    redo.redo_stack.0 = tail;
+    redo.undo_stack.1.truncate(32);
+    let runs = vec![0; tail.len()];
+    redo.redo_stack = HistoryStack(tail, runs);
     let edit = entry(&redo, 100, 10000.0);
     let timing = audit::paired(
         100,
@@ -254,7 +256,7 @@ fn retention_arm(strategy: &str) -> serde_json::Value {
             assert_census(&history);
             assert!(history.budget.as_ref().unwrap().total() <= LIMIT);
         } else {
-            history.undo_stack.0.push(entry);
+            history.undo_stack.push(entry, 0);
             if strategy == "before_full_scan" {
                 drop(scan_trim(&mut history, 256, LIMIT));
             } else {
@@ -264,7 +266,7 @@ fn retention_arm(strategy: &str) -> serde_json::Value {
                     .map(HistorySnapshot::performance_audit_legacy_bytes)
                     .sum();
                 while history.undo_stack.len() > 256 || estimate > LIMIT {
-                    let removed = history.undo_stack.0.remove(0);
+                    let removed = history.undo_stack.drain_oldest(1).next().unwrap();
                     estimate -= removed.performance_audit_legacy_bytes();
                     drop(removed);
                 }

@@ -142,8 +142,8 @@ mod scan_reference {
             }
         }
         let mut discarded = Vec::with_capacity(undo + redo);
-        discarded.extend(history.undo_stack.0.drain(..undo));
-        discarded.extend(history.redo_stack.0.drain(..redo));
+        discarded.extend(history.undo_stack.drain_oldest(undo));
+        discarded.extend(history.redo_stack.drain_oldest(redo));
         discarded
     }
 }
@@ -154,8 +154,8 @@ use scan_reference::trim as scan_trim;
 #[cfg(feature = "performance-audit")]
 fn raw_clone(source: &HistoryState) -> HistoryState {
     HistoryState {
-        undo_stack: HistoryStack(source.undo_stack.0.clone()),
-        redo_stack: HistoryStack(source.redo_stack.0.clone()),
+        undo_stack: source.undo_stack.clone(),
+        redo_stack: source.redo_stack.clone(),
         ..Default::default()
     }
 }

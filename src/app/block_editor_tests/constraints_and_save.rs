@@ -232,7 +232,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
                 if matches!(delta.label, super::super::tab_document::HistoryLabel::Message(_))));
         let expected = crate::t!("Edit construction geometry").into_owned();
         assert_eq!(
-            super::super::history::history_dropdown_labels(stack).first(),
+            super::super::history::history_dropdown_labels(stack, None).first(),
             Some(&expected)
         );
         let crate::ui::popup::context_menu::MenuContext::Idle {

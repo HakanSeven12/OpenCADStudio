@@ -61,7 +61,7 @@ Arrays are **associative**: they stay one object that you can edit later. Select
 |---|---|---|---|
 | <img src="images/icons/erase.svg" width="24" alt=""> | Erase | `ERASE` (`E`), **Delete** | Deletes objects. `OOPS` brings back the last erased set. |
 | <img src="images/icons/explode.svg" width="24" alt=""> | Explode | `EXPLODE` (`X`) | Breaks blocks, polylines, dimensions, hatches and arrays into their parts. |
-| <img src="images/icons/ui/undo.svg" width="24" alt=""> | Undo | `UNDO` (`U`), **Ctrl+Z** | Undoes the last action. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. |
+| <img src="images/icons/ui/undo.svg" width="24" alt=""> | Undo | `UNDO` (`U`), **Ctrl+Z** | Undoes the last command, with all that it changed. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. |
 
 ## Polylines and splines
 

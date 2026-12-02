@@ -20,3 +20,4 @@ ribbon: Draw tab › Draw panel
 ## Notes
 - With the tangent object snap, you can start or end a segment tangent to a circle or ellipse. If both ends snap tangent, the line becomes the common tangent of the two curves.
 - You can type a distance at the next-point prompt to draw a segment of that length in the direction of the cursor.
+- After the command ends, one `UNDO` removes all the segments that the command drew.

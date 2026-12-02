@@ -54,6 +54,13 @@ fn lisp_ident(raw: &str) -> String {
     }
 }
 
+/// `s` with its line breaks turned into spaces, for the end of a `;;`
+/// comment: a newline from a DCL string would otherwise end the comment and
+/// put the rest of the line into the generated code.
+fn one_line(s: &str) -> String {
+    s.replace(['\n', '\r'], " ")
+}
+
 fn emit_notes(out: &mut String, indent: usize, notes: &[String]) {
     let pad = " ".repeat(indent);
     for note in notes {
@@ -446,10 +453,10 @@ pub fn generate_lisp(
     };
 
     out.push_str(";; ============================================================================\n");
-    out.push_str(&format!(";; Translated from: {source_name}\n"));
+    out.push_str(&format!(";; Translated from: {}\n", one_line(source_name)));
     out.push_str(&format!(";; Target mode: {mode_label}\n"));
     let names: Vec<&str> = dialogs.iter().map(|d| d.dcl_name.as_str()).collect();
-    out.push_str(&format!(";; Dialog(s): {}\n", names.join(", ")));
+    out.push_str(&format!(";; Dialog(s): {}\n", one_line(&names.join(", "))));
     if !diagnostics.is_empty() {
         out.push_str(";; Migration Notes:\n");
         for diag in diagnostics {
@@ -458,7 +465,7 @@ pub fn generate_lisp(
                 DiagnosticSeverity::Adapted => "ADAPTED",
                 DiagnosticSeverity::Unsupported => "UNSUPPORTED",
             };
-            out.push_str(&format!(";;   [{tag}] {}\n", diag.message));
+            out.push_str(&format!(";;   [{tag}] {}\n", one_line(&diag.message)));
         }
     }
     out.push_str(";; ============================================================================\n\n");

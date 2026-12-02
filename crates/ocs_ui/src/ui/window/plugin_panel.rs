@@ -1107,15 +1107,10 @@ impl PluginPanelState {
                     } else {
                         single_idx == Some(idx)
                     };
-                    let display = if *multi_select && is_selected {
-                        format!("\u{2713} {opt}")
-                    } else {
-                        opt.clone()
-                    };
                     let pid = panel_id.clone();
                     let cid = id.clone();
                     let mut item_btn = button(
-                        container(text(display).size(ui_text::UI).line_height(ui_text::line()))
+                        container(text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()))
                             .center_y(Fill)
                             .width(Fill),
                     )

@@ -1171,7 +1171,9 @@ fn is_control_property_alist(val: &Value) -> bool {
     items.iter().all(|item| {
         if let Value::Cons(p_rc) = item {
             let p = p_rc.borrow();
-            extract_str(&p.car).is_some_and(|k| is_control_property_key(&k))
+            // Symbol keys only (`'((enabled . nil))`): string-keyed pairs such
+            // as `(("Value" "12"))` are table rows, not property updates.
+            matches!(&p.car, Value::Sym(k) if is_control_property_key(k.as_str()))
         } else {
             false
         }

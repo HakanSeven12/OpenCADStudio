@@ -10,7 +10,7 @@ This file defines the mandatory engineering standards for AI agents modifying `p
   - Angles in DXF / entity data and math functions are in **radians** unless a function explicitly specifies degrees.
   - Honor `nil` vs `T`, empty list `'()` equivalence to `nil`, case-insensitive symbol and alist key matching, 2D/3D point conventions, and WCS/UCS/OCS transforms.
   - Respect undo grouping, interactive cancellation (`Esc`/Cancel), and per-tab namespace isolation.
-- **Keep host & plugin terminology clean:** Use "OpenCAD LISP", "Visual LISP", and "OpenCAD Studio" in code, comments, UI copy, and docs—avoid third-party vendor or proprietary CAD product names (keep only standard technical LISP/DXF identifiers such as `vlax-get-acad-object` or `acad_strlsort` where required for compatibility).
+- **Keep host & plugin terminology clean:** Use "OpenCAD LISP" and "OpenCAD Studio" in code, comments, UI copy, and docs—avoid third-party vendor or proprietary CAD product names (keep only standard technical LISP/DXF identifiers such as `vlax-get-acad-object` or `acad_strlsort` where required for compatibility).
 
 ---
 

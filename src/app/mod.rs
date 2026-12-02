@@ -2477,6 +2477,8 @@ pub(crate) struct PluginHost {
     plugin_grip_settle_strikes: rustc_hash::FxHashMap<String, Vec<std::time::Instant>>,
     /// State backing an active declarative plugin modal dialog.
     pub(crate) plugin_dialog_state: Option<crate::ui::window::plugin_dialog::PluginDialogState>,
+    /// Last plugin list-box row click (control key, row, time): a second
+    /// click on the same row within 400 ms is a double click.
     pub(crate) last_list_click: Option<(String, usize, std::time::Instant)>,
     /// Numeric mapping for PanelId::Plugin(u32).
     pub(crate) plugin_panel_ids: std::collections::HashMap<String, u32>,

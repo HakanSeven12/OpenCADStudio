@@ -494,31 +494,13 @@ impl OpenCADStudio {
         };
         match msg {
             PluginDialogMsg::ListSelect(id, idx) => {
-                let now = std::time::Instant::now();
-                let is_double_click = self.plugins.last_list_click.as_ref().is_some_and(
-                    |(prev_id, prev_idx, prev_time)| {
-                        prev_id == &id
-                            && *prev_idx == idx
-                            && now.duration_since(*prev_time)
-                                <= std::time::Duration::from_millis(400)
-                    },
-                );
-                self.plugins.last_list_click = if is_double_click {
-                    None
-                } else {
-                    Some((id.clone(), idx, now))
-                };
+                let is_double_click = self.list_double_click(id.clone(), idx);
                 if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     let is_multi = state.is_listbox_multi(&id);
                     let val = if is_multi {
                         let entry = state.multi_choice_values.entry(id.clone()).or_default();
                         if !is_double_click {
-                            if let Some(pos) = entry.iter().position(|&i| i == idx) {
-                                entry.remove(pos);
-                            } else {
-                                entry.push(idx);
-                                entry.sort_unstable();
-                            }
+                            toggle_row(entry, idx);
                         }
                         let indices = entry.clone();
                         let texts = indices
@@ -875,21 +857,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginPanelMsg::ListSelect(panel_id, control_id, idx) => {
-                let click_key = format!("{panel_id}:{control_id}");
-                let now = std::time::Instant::now();
-                let is_double_click = self.plugins.last_list_click.as_ref().is_some_and(
-                    |(prev_id, prev_idx, prev_time)| {
-                        prev_id == &click_key
-                            && *prev_idx == idx
-                            && now.duration_since(*prev_time)
-                                <= std::time::Duration::from_millis(400)
-                    },
-                );
-                self.plugins.last_list_click = if is_double_click {
-                    None
-                } else {
-                    Some((click_key, idx, now))
-                };
+                let is_double_click = self.list_double_click(format!("{panel_id}:{control_id}"), idx);
                 let value = if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     if panel.is_listbox_multi(&control_id) {
                         let entry = panel
@@ -897,12 +865,7 @@ impl OpenCADStudio {
                             .entry(control_id.clone())
                             .or_default();
                         if !is_double_click {
-                            if let Some(pos) = entry.iter().position(|&i| i == idx) {
-                                entry.remove(pos);
-                            } else {
-                                entry.push(idx);
-                                entry.sort_unstable();
-                            }
+                            toggle_row(entry, idx);
                         }
                         let indices = entry.clone();
                         let texts = indices
@@ -1125,5 +1088,31 @@ impl OpenCADStudio {
             // `edit_panels` applied the rest.
             _ => Task::none(),
         }
+    }
+}
+
+/// Selects row `idx` of a multi-select list box, or clears it when selected.
+fn toggle_row(rows: &mut Vec<usize>, idx: usize) {
+    match rows.iter().position(|&i| i == idx) {
+        Some(pos) => {
+            rows.remove(pos);
+        }
+        None => {
+            rows.push(idx);
+            rows.sort_unstable();
+        }
+    }
+}
+
+impl OpenCADStudio {
+    /// Records a plugin list-box row click; true when it is the second click
+    /// on the same row of the same control within 400 ms (a double click).
+    fn list_double_click(&mut self, key: String, idx: usize) -> bool {
+        let now = std::time::Instant::now();
+        let double = self.plugins.last_list_click.as_ref().is_some_and(|(k, i, t)| {
+            *k == key && *i == idx && now.duration_since(*t) <= std::time::Duration::from_millis(400)
+        });
+        self.plugins.last_list_click = (!double).then_some((key, idx, now));
+        double
     }
 }

@@ -1559,14 +1559,9 @@ impl<'a> FormControlView<'a> {
                     } else {
                         single_idx == Some(idx)
                     };
-                    let display = if *multi_select && is_selected {
-                        format!("\u{2713} {opt}")
-                    } else {
-                        opt.clone()
-                    };
                     let cid = id.clone();
                     let pid = panel_id.clone();
-                    let mut item_btn = button(text(display).size(12))
+                    let mut item_btn = button(text(opt.as_str()).size(12))
                         .width(Fill)
                         .padding([4, 8])
                         .style(move |theme: &Theme, status| {

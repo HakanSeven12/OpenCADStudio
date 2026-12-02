@@ -120,19 +120,22 @@ impl OpenCADStudio {
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
     pub(super) fn apply_cmd_result(&mut self, result: CmdResult) -> Task<Message> {
-        let dialog_tab_had_cmd = self.active_modal == Some(crate::app::ModalKind::PluginDialog)
-            && self
-                .tabs
-                .get(self.dialog_target_tab_index())
-                .is_some_and(|t| t.active_cmd.is_some());
+        // A plugin dialog goes with the command that opened it. The dialog
+        // is a tool window, so it may be parked (not the active modal).
+        let dialog_cmd_running = |app: &Self| {
+            app.dialog_open(crate::app::ModalKind::PluginDialog)
+                && app
+                    .tabs
+                    .get(app.dialog_target_tab_index())
+                    .is_some_and(|t| t.active_cmd.is_some())
+        };
+        let dialog_tab_had_cmd = dialog_cmd_running(self);
         let task = self.apply_cmd_result_outer(result);
         if self.result_depth == 0 {
             if dialog_tab_had_cmd
-                && self.active_modal == Some(crate::app::ModalKind::PluginDialog)
-                && self
-                    .tabs
-                    .get(self.dialog_target_tab_index())
-                    .is_some_and(|t| t.active_cmd.is_none())
+                && self.dialog_open(crate::app::ModalKind::PluginDialog)
+                && !dialog_cmd_running(self)
+                && self.focus_dialog(crate::app::ModalKind::PluginDialog)
             {
                 self.close_active_modal();
             }

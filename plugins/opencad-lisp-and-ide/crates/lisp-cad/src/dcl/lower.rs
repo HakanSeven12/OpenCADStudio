@@ -236,6 +236,8 @@ pub fn lower_dcl(
             auto_id: 0,
             interactive_keys: Vec::new(),
             value_keys: Vec::new(),
+            tiles: 0,
+            depth: 0,
         };
 
         let title = resolved
@@ -315,6 +317,13 @@ fn resolve_tile(
     }
 
     if let Some(proto) = prototypes.get(&base_lower) {
+        if visiting.len() >= super::parser::MAX_DCL_DEPTH {
+            return Err(format!(
+                "DCL prototype chain of '{}' is longer than {} levels",
+                tile.base,
+                super::parser::MAX_DCL_DEPTH
+            ));
+        }
         if !visiting.insert(base_lower.clone()) {
             return Err(format!(
                 "Circular DCL prototype inheritance involving '{}'",
@@ -387,7 +396,15 @@ struct LowerCtx<'a> {
     auto_id: usize,
     interactive_keys: Vec<InteractiveKeyInfo>,
     value_keys: Vec<(String, &'static str)>,
+    /// Tiles lowered so far and the current nesting, bounded by
+    /// [`MAX_DCL_TILES`] and the parser's depth limit.
+    tiles: usize,
+    depth: usize,
 }
+
+/// Most tiles one dialog may expand to: prototypes that each use the previous
+/// one twice would otherwise grow exponentially.
+const MAX_DCL_TILES: usize = 10_000;
 
 impl<'a> LowerCtx<'a> {
     fn next_id(&mut self, prefix: &str) -> String {
@@ -427,6 +444,23 @@ impl<'a> LowerCtx<'a> {
     }
 
     fn lower_tile(&mut self, tile: &DclTile) -> Result<Option<IrControl>, String> {
+        self.tiles += 1;
+        if self.tiles > MAX_DCL_TILES {
+            return Err(format!("DCL dialog expands to more than {MAX_DCL_TILES} tiles"));
+        }
+        if self.depth >= super::parser::MAX_DCL_DEPTH {
+            return Err(format!(
+                "DCL tiles are nested deeper than {} levels",
+                super::parser::MAX_DCL_DEPTH
+            ));
+        }
+        self.depth += 1;
+        let lowered = self.lower_tile_inner(tile);
+        self.depth -= 1;
+        lowered
+    }
+
+    fn lower_tile_inner(&mut self, tile: &DclTile) -> Result<Option<IrControl>, String> {
         let resolved = resolve_tile(tile, self.prototypes, &mut HashSet::new())?;
         let attrs = &resolved.attrs;
 
@@ -625,7 +659,12 @@ impl<'a> LowerCtx<'a> {
                     }));
                 }
                 if self.hints.numeric_keys.contains(&id.to_ascii_lowercase()) {
-                    let num_default = default.trim().parse::<f64>().unwrap_or(0.0);
+                    let num_default = default
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(0.0);
                     self.record_interactive(&id, "number", Vec::new());
                     self.value_keys.push((id.clone(), "real"));
                     return Ok(Some(IrControl::Number {
@@ -784,6 +823,7 @@ impl<'a> LowerCtx<'a> {
                             .defaults
                             .get(&id.to_ascii_lowercase())
                             .and_then(|s| s.trim().parse::<f64>().ok())
+                            .filter(|v| v.is_finite())
                     })
                     .unwrap_or(min)
                     .clamp(min.min(max), min.max(max));

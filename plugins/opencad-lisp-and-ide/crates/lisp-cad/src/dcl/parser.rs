@@ -29,6 +29,7 @@ impl DclValue {
             Self::Str(s) => s.trim().parse::<f64>().ok(),
             _ => None,
         }
+        .filter(|v| v.is_finite())
     }
 
     pub fn as_bool(&self) -> Option<bool> {
@@ -72,14 +73,19 @@ pub struct DclFile {
     pub include_warnings: Vec<String>,
 }
 
+/// Deepest tile nesting (and prototype chain) a DCL file may use; deeper
+/// input is refused instead of overflowing the stack.
+pub(crate) const MAX_DCL_DEPTH: usize = 64;
+
 struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
     fn new(tokens: &'a [Token]) -> Self {
-        Self { tokens, pos: 0 }
+        Self { tokens, pos: 0, depth: 0 }
     }
 
     fn peek(&self) -> Option<&'a Token> {
@@ -163,10 +169,15 @@ impl<'a> Parser<'a> {
         attrs: &mut Vec<(String, DclValue)>,
         children: &mut Vec<DclTile>,
     ) -> Result<(), String> {
+        if self.depth >= MAX_DCL_DEPTH {
+            return Err(format!("DCL tiles are nested deeper than {MAX_DCL_DEPTH} levels"));
+        }
+        self.depth += 1;
         self.expect(&TokenKind::LBrace)?;
         while let Some(tok) = self.peek() {
             if tok.kind == TokenKind::RBrace {
                 self.bump();
+                self.depth -= 1;
                 return Ok(());
             }
             if tok.kind == TokenKind::Semicolon {
@@ -404,21 +415,12 @@ fn resolve_include(
     base_dir: Option<&Path>,
     include_dirs: &[PathBuf],
 ) -> Option<PathBuf> {
-    let direct = PathBuf::from(inc_path);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if let Some(dir) = base_dir {
-        let candidate = dir.join(inc_path);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    for dir in include_dirs {
-        let candidate = dir.join(inc_path);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    // The including file's folder first, then the search folders; the path
+    // as written (relative to the working folder) last.
+    base_dir
+        .into_iter()
+        .chain(include_dirs.iter().map(PathBuf::as_path))
+        .map(|dir| dir.join(inc_path))
+        .chain(std::iter::once(PathBuf::from(inc_path)))
+        .find(|candidate| candidate.is_file())
 }

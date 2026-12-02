@@ -1,6 +1,7 @@
 ---
 summary: Keeps only what lies inside a section object and removes the rest of the drawing space for good.
 related: SECTIONPLANE, SECTION, SLICE
+ribbon: Model tab › Section panel
 ---
 
 ## Usage
@@ -9,6 +10,7 @@ related: SECTIONPLANE, SECTION, SLICE
 3. The command line reports how many objects were erased and how many were cut.
 
 ## Notes
+- In the menu bar it is **Draw › Section › Section Cull**.
 - Solids, surfaces and closed meshes that cross the section are cut to it. Open meshes are clipped face by face.
 - Objects wholly outside the section are erased. Objects across its boundary that cannot be cut stay whole.
 - Objects on locked layers are not changed.

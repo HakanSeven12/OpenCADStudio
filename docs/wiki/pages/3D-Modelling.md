@@ -53,11 +53,14 @@ The same commands combine 2D regions.
 
 ## Cutting and sections
 
+The Model tab's Section panel and the **Draw › Section** menu hold Section Plane, Section, Section Cull and Flatshot.
+
 | | Tool | Command | What it does |
 |---|---|---|---|
 | <img src="images/icons/model/slice.svg" width="24" alt=""> | Slice | `SLICE` (`SL`) | Cuts solids with a plane: by three points, an object, a surface, the Z axis, the view, or the XY, YZ or ZX plane. Keep one side or both. |
 | <img src="images/icons/model/sectionplane.svg" width="24" alt=""> | Section Plane | `SECTIONPLANE` | Places a section object that cuts the view of the model live. |
-| | Section | `SECTION` (`SEC`) | Draws the outline where a plane square to the X, Y or Z axis cuts a solid, as lines. |
+| <img src="images/icons/model/section.svg" width="24" alt=""> | Section | `SECTION` (`SEC`) | Draws the outline where a plane square to the X, Y or Z axis cuts a solid, as lines. |
+| <img src="images/icons/model/sectioncull.svg" width="24" alt=""> | Section Cull | `SECTIONCULL` | Keeps only what lies inside a section object and removes the rest. |
 | <img src="images/icons/model/flatshot.svg" width="24" alt=""> | Flatshot | `FLATSHOT` (`FSHOT`) | Projects the edges of solids straight down onto the Z=0 plane as a flat top view. |
 
 ## Editing solids

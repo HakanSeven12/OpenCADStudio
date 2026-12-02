@@ -39,6 +39,7 @@ Tabs that appear only in context: **Block Editor** (while editing a block) and *
 | Create | [`BOX`](BOX-Command) list ([`CYLINDER`](CYLINDER-Command), [`CONE`](CONE-Command), [`SPHERE`](SPHERE-Command), [`PYRAMID`](PYRAMID-Command), [`WEDGE`](WEDGE-Command), [`TORUS`](TORUS-Command), [`POLYSOLID`](POLYSOLID-Command)) · [`EXTRUDE`](EXTRUDE-Command) · [`REVOLVE`](REVOLVE-Command) · [`LOFT`](LOFT-Command) · [`SWEEP`](SWEEP-Command) · [`PRESSPULL`](PRESSPULL-Command) |
 | Boolean | [`UNION`](UNION-Command) · [`SUBTRACT`](SUBTRACT-Command) · [`INTERSECT`](INTERSECT-Command) |
 | Edges | [`FILLETEDGE`](FILLETEDGE-Command) · [`CHAMFEREDGE`](CHAMFEREDGE-Command) · [`SHELL`](SHELL-Command) |
+| Section | [`SECTIONPLANE`](SECTIONPLANE-Command) · [`SECTION`](SECTION-Command) · [`SECTIONCULL`](SECTIONCULL-Command) · [`FLATSHOT`](FLATSHOT-Command) |
 
 ## Insert
 

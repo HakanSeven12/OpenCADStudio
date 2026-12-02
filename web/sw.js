@@ -2,8 +2,7 @@
 //
 // Trunk copies this file to dist/app/sw.js (copy-file link in web-app.html),
 // so it is served at /app/sw.js and its scope is /app/ — the whole app. The
-// page registers it with a relative URL; see the inline script in
-// web-app.html.
+// page registers it with a relative URL; see web/app-boot.js.
 //
 // Caching strategy
 //   - Navigations (any path under /app/, deep links included): network-first.

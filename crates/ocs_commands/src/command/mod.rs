@@ -3546,6 +3546,12 @@ pub trait DimensionInput {
     fn dimension_preview(&self, _cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         None
     }
+    /// The preview is a dimensional constraint's: it draws at the size a
+    /// dynamic dimension has on the screen, unless constraints are made
+    /// annotational.
+    fn previews_a_constraint(&self) -> bool {
+        false
+    }
     /// DIM asks how to handle the dimensions `new` was placed over; false
     /// when the command is at no step that asks (DIM asks at its own prompt
     /// and in its continued series, not in a baseline series).

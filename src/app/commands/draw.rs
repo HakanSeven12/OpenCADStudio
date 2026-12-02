@@ -2064,6 +2064,10 @@ fn start_dcradius(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             DimConstraintAxis::Radius
         },
         name,
+    )
+    .with_text_format(
+        app.tabs[i].scene.parametrics.constraint_name_format,
+        app.constraint_ui.constraint_form_annotational,
     );
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
@@ -2134,7 +2138,11 @@ fn start_aconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     // Both sides are picked inside the command.
     app.tabs[i].scene.session.deselect_all();
     let command = DimConstraintCommand::new(DimConstraintAxis::Angular, name)
-        .with_angle_decimals(decimals);
+        .with_angle_decimals(decimals)
+        .with_text_format(
+            app.tabs[i].scene.parametrics.constraint_name_format,
+            app.constraint_ui.constraint_form_annotational,
+        );
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -3935,7 +3943,10 @@ fn start_dclinear(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     let name = next_dimensional_parameter_name(app.tabs[i].scene.named_parameters());
     // Both constraint points are picked inside the command.
     app.tabs[i].scene.session.deselect_all();
-    let command = DimConstraintCommand::new(axis, name);
+    let command = DimConstraintCommand::new(axis, name).with_text_format(
+        app.tabs[i].scene.parametrics.constraint_name_format,
+        app.constraint_ui.constraint_form_annotational,
+    );
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))

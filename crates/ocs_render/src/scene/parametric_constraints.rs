@@ -167,6 +167,79 @@ pub fn glyph_hit_test_entries(entries: &[GlyphEntry], p: iced::Point) -> Option<
     })
 }
 
+/// The style overrides that give a dynamic dimension its size on a screen
+/// where a pixel is `wpp` drawing units, and its text the place the reference
+/// gives it.
+fn dynamic_dimension_overrides(
+    document: &document::Document,
+    dimension: &document::entities::Dimension,
+    wpp: f64,
+) -> Vec<(i16, document::xdata::XDataValue)> {
+    use crate::entities::dim_override as ov;
+    use document::entities::Dimension;
+    use document::xdata::XDataValue::{Integer16, Real};
+    let style_name = &dimension.base().style_name;
+    let style = document.dim_styles.iter().find(|style| {
+        style.name.eq_ignore_ascii_case(style_name)
+            || (style_name.trim().is_empty() && style.name.eq_ignore_ascii_case("Standard"))
+    });
+    let text_height = style
+        .map(|style| style.dimtxt)
+        .filter(|height| *height > 1e-9)
+        .unwrap_or(0.18);
+    let size_of =
+        |value: Option<f64>, fallback: f64| value.filter(|size| *size > 1e-9).unwrap_or(fallback);
+    let arrow_size = size_of(style.map(|style| style.dimasz), text_height);
+    let extension_over = size_of(style.map(|style| style.dimexe), text_height * 0.5);
+    let extension_offset = size_of(style.map(|style| style.dimexo), text_height * 0.25);
+    let scale = wpp * f64::from(DYNAMIC_DIMENSION_TEXT_PX) / text_height;
+    let mut overrides = Vec::with_capacity(8);
+    // A radius or diameter constraint reads on its own dimension line, which
+    // breaks around the text, so the text is centred on it rather than lifted
+    // above it.
+    if matches!(dimension, Dimension::Radius(_) | Dimension::Diameter(_)) {
+        overrides.push((ov::DIMTAD, Integer16(0)));
+    }
+    // The gap hugs the text, so it follows the text's screen size. Arrowheads
+    // and extension lines keep the style's size in drawing units: dividing by
+    // the screen factor the style's DIMSCALE re-applies leaves them unchanged
+    // as the view zooms.
+    overrides.extend([
+        (ov::DIMSCALE, Real(scale)),
+        (ov::DIMGAP, Real(text_height * 0.25)),
+        (ov::DIMEXO, Real(extension_offset / scale)),
+        (ov::DIMEXE, Real(extension_over / scale)),
+        (ov::DIMASZ, Real(arrow_size / scale)),
+    ]);
+    // The reference draws dynamic distance text horizontally; an angle's text
+    // keeps its style's alignment.
+    if !matches!(
+        dimension,
+        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)
+    ) {
+        overrides.extend([(ov::DIMTIH, Integer16(1)), (ov::DIMTOH, Integer16(1))]);
+    }
+    overrides
+}
+
+/// `dimension` has the override already.
+fn has_override(
+    dimension: &document::entities::Dimension,
+    code: i16,
+    value: &document::xdata::XDataValue,
+) -> bool {
+    use crate::entities::dim_override as ov;
+    use document::xdata::XDataValue;
+    let xdata = &dimension.base().common.extended_data;
+    match value {
+        XDataValue::Real(value) => {
+            ov::real(xdata, code).is_some_and(|current| (current - value).abs() < 1e-9)
+        }
+        XDataValue::Integer16(value) => ov::int(xdata, code) == Some(*value),
+        _ => false,
+    }
+}
+
 impl super::Scene {
     /// Expand through enabled constraints. Whole-object translations follow
     /// point connections; grip previews include curve relations as well.
@@ -683,96 +756,21 @@ impl super::Scene {
             if self.dimension_is_annotational(handle) {
                 continue;
             }
-            let style_name = dimension.base().style_name.clone();
-            let style = self.session.document.dim_styles.iter().find(|style| {
-                style.name.eq_ignore_ascii_case(&style_name)
-                    || (style_name.trim().is_empty() && style.name.eq_ignore_ascii_case("Standard"))
-            });
-            let text_height = style
-                .map(|style| style.dimtxt)
-                .filter(|height| *height > 1e-9)
-                .unwrap_or(0.18);
-            let size_of = |value: Option<f64>, fallback: f64| {
-                value.filter(|size| *size > 1e-9).unwrap_or(fallback)
-            };
-            let arrow_size = size_of(style.map(|style| style.dimasz), text_height);
-            let extension_over = size_of(style.map(|style| style.dimexe), text_height * 0.5);
-            let extension_offset = size_of(style.map(|style| style.dimexo), text_height * 0.25);
-            let scale = f64::from(wpp) * f64::from(DYNAMIC_DIMENSION_TEXT_PX) / text_height;
-            use crate::entities::dim_override as ov;
-            let xdata = &dimension.base().common.extended_data;
-            let current = ov::real(xdata, ov::DIMSCALE);
-            // The gap hugs the text, so it follows the text's screen size.
-            // Arrowheads and extension lines keep the style's size in
-            // drawing units: dividing by the screen factor the style's
-            // DIMSCALE re-applies leaves them unchanged as the view zooms.
-            let sizes = [
-                (ov::DIMGAP, text_height * 0.25),
-                (ov::DIMEXO, extension_offset / scale),
-                (ov::DIMEXE, extension_over / scale),
-                (ov::DIMASZ, arrow_size / scale),
-            ];
-            // A radius or diameter constraint reads on its own dimension
-            // line, which breaks around the text, so the text is centred on
-            // it rather than lifted above it.
-            let radial = matches!(
-                &**dimension,
-                document::entities::Dimension::Radius(_)
-                    | document::entities::Dimension::Diameter(_)
-            );
-            let centred = !radial || ov::int(xdata, ov::DIMTAD) == Some(0);
-            let sizes_set = sizes.iter().all(|(code, size)| {
-                ov::real(xdata, *code).is_some_and(|value| (value - size).abs() < 1e-12)
-            });
-            // The reference draws dynamic distance text horizontally; an
-            // angle's text keeps its style's alignment.
-            let angular = matches!(
-                &**dimension,
-                document::entities::Dimension::Angular2Ln(_)
-                    | document::entities::Dimension::Angular3Pt(_)
-            );
-            let horizontal = angular
-                || (ov::int(xdata, ov::DIMTIH) == Some(1) && ov::int(xdata, ov::DIMTOH) == Some(1));
-            if current.is_some_and(|value| (value - scale).abs() < 1e-9)
-                && horizontal
-                && sizes_set
-                && centred
-            {
+            let changed: Vec<_> =
+                dynamic_dimension_overrides(&self.session.document, dimension, f64::from(wpp))
+                    .into_iter()
+                    .filter(|(code, value)| !has_override(dimension, *code, value))
+                    .collect();
+            if changed.is_empty() {
                 continue;
             }
-            if radial && !centred {
-                ov::set(
+            for (code, value) in changed {
+                crate::entities::dim_override::set(
                     &mut self.session.document,
                     handle,
-                    ov::DIMTAD,
-                    Some(document::xdata::XDataValue::Integer16(0)),
+                    code,
+                    Some(value),
                 );
-            }
-            ov::set(
-                &mut self.session.document,
-                handle,
-                ov::DIMSCALE,
-                Some(document::xdata::XDataValue::Real(scale)),
-            );
-            if !sizes_set {
-                for (code, size) in sizes {
-                    ov::set(
-                        &mut self.session.document,
-                        handle,
-                        code,
-                        Some(document::xdata::XDataValue::Real(size)),
-                    );
-                }
-            }
-            if !horizontal {
-                for code in [ov::DIMTIH, ov::DIMTOH] {
-                    ov::set(
-                        &mut self.session.document,
-                        handle,
-                        code,
-                        Some(document::xdata::XDataValue::Integer16(1)),
-                    );
-                }
             }
             // A stored picture was drawn at the size of an earlier view.
             // Drawn from it, the text would keep that size while the lock
@@ -790,6 +788,21 @@ impl super::Scene {
         // large drawings). The block variant also redraws a block that holds one.
         if !changes.is_empty() {
             self.bump_entities_restyled_with_block_deps(&changes, &[], &[]);
+        }
+    }
+
+    /// Give a dimension that is not in the drawing yet the size a dynamic
+    /// dimension has in this view.
+    pub fn size_as_dynamic_dimension(&self, entity: &mut document::EntityType) {
+        let (Some(wpp), document::EntityType::Dimension(dimension)) =
+            (self.world_per_pixel(), &*entity)
+        else {
+            return;
+        };
+        for (code, value) in
+            dynamic_dimension_overrides(&self.session.document, dimension, f64::from(wpp))
+        {
+            crate::entities::dim_override::set_on_entity(entity, code, Some(value));
         }
     }
 

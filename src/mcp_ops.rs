@@ -199,6 +199,33 @@ pub static SCRIPT_RUN: OpDef = OpDef {
     example: r#"{"op":"script_run","lines":["LINE 0,0 10,0","CIRCLE 5,5 2"]}"#,
 };
 
+pub static COMMAND: OpDef = OpDef {
+    name: "command",
+    doc: "Invoke any registered CAD command declaratively with optional preselected handles and typed arguments (points, numbers, tokens, or structured pick objects) in a single undo step.",
+    batchable: true,
+    params: &[
+        req("name", Ty::Str, "Registered CAD command name or alias (e.g. 'CIRCLE', 'MOVE', 'OFFSET', 'HATCH', 'EXPLODE')."),
+        opt(
+            "handles",
+            Ty::Handles,
+            "Optional entity handles to pre-select before invoking the command (fed to noun-verb or selection-gathering prompts automatically).",
+        ),
+        opt(
+            "args",
+            Ty::Raw(r#"{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3},{"type":"object"}]}}"#),
+            "Ordered typed arguments: string token, number, [x,y] or [x,y,z] point, or structured input object ({kind:'point'|'token'|'text'|'entity'|'structure'|'selection'|'enter', ...}).",
+        ),
+        opt(
+            "finish",
+            Ty::Bool,
+            "Send Enter after args to finish multi-step commands and cancel if still incomplete (defaults to true).",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"command","name":"CIRCLE","args":[[5,5],3]}"#,
+};
+
 pub static START: OpDef = OpDef {
     name: "start",
     doc: "Start an interactive command waiting for subsequent 'input' steps.",
@@ -1998,6 +2025,7 @@ pub static OPS: &[&OpDef] = &[
     &SWITCH_DOCUMENT,
     &RUN,
     &SCRIPT_RUN,
+    &COMMAND,
     &START,
     &INPUT,
     &CANCEL,

@@ -94,8 +94,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `hatch_patterns` joined `ocs_read` for offline catalog inspection with base line spacing.
 /// `records_create` joined execute for generic serde-backed creation of any document entity type.
 /// `script_run` joined execute for synchronous multi-line CAD command scripts in one undo step.
+/// `command` joined execute for declarative dispatch of any registered CAD command with typed args and handles.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "c657189ceb3f0c36b113651c41fd83fb81b81a0dfb09a6b6e811f710f4138382";
+const TOOL_SCHEMA_DIGEST: &str = "b6299a25506c901e93159ef80cbb60feac06885444420b3732017d4edce4f933";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -155,6 +156,7 @@ const EXECUTE_OPS: &[&str] = &[
     "switch_document",
     "run",
     "script_run",
+    "command",
     "start",
     "input",
     "cancel",

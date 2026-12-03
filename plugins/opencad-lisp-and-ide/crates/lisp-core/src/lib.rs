@@ -190,6 +190,24 @@ mod tests {
     }
 
     #[test]
+    fn special_forms_can_be_handed_over_as_functions() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();
+        assert_eq!(eval("(mapcar 'set '(sfa sfb) '(1 2))"), "(1 2)");
+        assert_eq!(eval("(list sfa sfb)"), "(1 2)");
+        assert_eq!(eval("(mapcar 'boundp '(sfa sf-unbound))"), "(T nil)");
+        assert_eq!(eval("(apply 'and '(1 2))"), "T");
+        assert_eq!(eval("(apply 'or '(nil 3))"), "T");
+        assert_eq!(eval("(vl-some 'eval '((+ 1 2)))"), "3");
+        assert_eq!(eval("(apply 'eval '('(1)))"), "(1)");
+        assert_eq!(eval("(apply 'if '(T 1 2))"), "1");
+        assert_eq!(eval("(apply 'repeat '(2 3))"), "3");
+        assert_eq!(eval("(apply 'progn '(1 2))"), "2");
+        assert_eq!(eval("(vl-every 'boundp '(sfa))"), "T");
+        assert!(eval_str("(apply 'setq '(sfc 5))", &mut env).is_err());
+    }
+
+    #[test]
     fn blackboard_is_shared_and_document_variables_are_not() {
         let mut one = create_default_env();
         let mut two = create_default_env();

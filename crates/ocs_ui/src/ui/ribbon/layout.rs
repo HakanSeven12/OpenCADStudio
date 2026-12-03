@@ -267,6 +267,8 @@ pub struct RibbonLayout {
     pub docked_other_layout: Vec<DockedToolbar>,
     /// The user's own panels, shown on the My Tools tab.
     pub custom_panels: Vec<CustomPanel>,
+    /// The commands the user made. Panels and toolbars hold them by name.
+    pub user_commands: Vec<crate::ui::user_commands::UserCommand>,
     /// The tabs and the panels sit in the middle of the ribbon instead of
     /// at its left edge, closer to the pointer on a wide screen.
     pub centered: bool,
@@ -305,6 +307,7 @@ impl Default for RibbonLayout {
             docked: Vec::new(),
             docked_other_layout: Vec::new(),
             custom_panels: Vec::new(),
+            user_commands: Vec::new(),
             centered: false,
             wheel_switches_tabs: true,
         }

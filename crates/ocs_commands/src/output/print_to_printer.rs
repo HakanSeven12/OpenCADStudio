@@ -58,7 +58,14 @@ pub struct PrintOptions {
     /// printer's own preferences instead.
     #[cfg_attr(target_os = "windows", allow(dead_code))]
     pub driver_options: Vec<(String, String)>,
+    /// Print job name, normally the drawing's file name. The spooler shows
+    /// it in the queue, and "Microsoft Print to PDF" writes it as the PDF
+    /// title; `None` keeps the generic [`DEFAULT_JOB_NAME`].
+    pub job_name: Option<String>,
 }
+
+/// Job name for a print that does not come from a named drawing.
+pub const DEFAULT_JOB_NAME: &str = "OpenCADStudio Plot";
 
 #[cfg(target_arch = "wasm32")]
 pub fn list_printers() -> Result<Vec<String>, String> {
@@ -586,7 +593,9 @@ pub async fn print_wires_with(
     opts: PrintOptions,
 ) -> Result<String, String> {
     let tmp_path = temp_pdf_path("print");
-    pdf_export::export_pdf(&page, &tmp_path)?;
+    // The temporary file's name means nothing: title it after the drawing,
+    // which is what a PDF application route shows for the job.
+    pdf_export::export_pdf_with_title(&page, &tmp_path, opts.job_name.as_deref())?;
     dispatch_to_printer_opts(&tmp_path, &opts)
 }
 
@@ -1049,6 +1058,7 @@ fn gdi_raster_print(
     printer: &str,
     copies: u32,
     output_file: Option<&std::path::Path>,
+    job_name: &str,
 ) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Graphics::Gdi::{
@@ -1163,7 +1173,7 @@ fn gdi_raster_print(
             (draw_w, draw_h, (page_w - draw_w) / 2, (page_h - draw_h) / 2)
         };
 
-        let doc_name = wide("OpenCADStudio Plot");
+        let doc_name = wide(job_name);
         // An optional redirect writes the spooled output to a file instead of
         // the physical tray — how "Microsoft Print to PDF" prints silently,
         // and how the fallback proves itself in tests without wasting paper.
@@ -1468,6 +1478,7 @@ fn dispatch_to_printer_opts(path: &std::path::Path, opts: &PrintOptions) -> Resu
             route => route,
         };
         let printer = route.printer().to_string();
+        let job_name = opts.job_name.as_deref().unwrap_or(DEFAULT_JOB_NAME);
         let via_application = match &route {
             PrintRoute::PdfApplication { .. } => {
                 match shell_print_to(path, &printer, opts.copies) {
@@ -1475,13 +1486,13 @@ fn dispatch_to_printer_opts(path: &std::path::Path, opts: &PrintOptions) -> Resu
                     // The PDF application refused the job: the spooler route
                     // still prints it, and the report says so.
                     Err(_) => {
-                        gdi_raster_print(path, &printer, opts.copies, None)?;
+                        gdi_raster_print(path, &printer, opts.copies, None, job_name)?;
                         false
                     }
                 }
             }
             PrintRoute::Direct { .. } => {
-                gdi_raster_print(path, &printer, opts.copies, None)?;
+                gdi_raster_print(path, &printer, opts.copies, None, job_name)?;
                 false
             }
         };
@@ -1697,6 +1708,61 @@ mod printer_properties_tests {
         }
     }
 
+    /// "Microsoft Print to PDF" titles its file with the spooler job name:
+    /// the job carries the drawing's name, not a fixed product string.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn gdi_print_titles_the_pdf_with_the_job_name() {
+        use printpdf::{Mm, PdfDocument, PdfPage as OutputPage, PdfSaveOptions};
+
+        let mut document = PdfDocument::new("gdi title test");
+        document
+            .pages
+            .push(OutputPage::new(Mm(210.0), Mm(148.0), Vec::new()));
+        let bytes = document.save(&PdfSaveOptions::default(), &mut Vec::new());
+        let plot = std::env::temp_dir().join("ocs_gdi_title_source.pdf");
+        std::fs::write(&plot, &bytes).unwrap();
+        let printed = std::env::temp_dir().join("ocs_gdi_title_output.pdf");
+        let _ = std::fs::remove_file(&printed);
+
+        let job = "OS 12 - Drzwi wejściowe";
+        let _spooler = SPOOLER.lock().unwrap_or_else(|e| e.into_inner());
+        let result =
+            super::gdi_raster_print(&plot, "Microsoft Print to PDF", 1, Some(&printed), job);
+        assert!(result.is_ok(), "GDI print failed: {result:?}");
+        // The spooler finishes writing after EndDoc returns.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let doc = loop {
+            match lopdf::Document::load(&printed) {
+                Ok(doc) => break doc,
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                Err(error) => panic!("spooled PDF should load: {error}"),
+            }
+        };
+        let info_id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let title = doc
+            .get_dictionary(info_id)
+            .unwrap()
+            .get(b"Title")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_vec();
+        let decoded = match title.strip_prefix(&[0xFE, 0xFF]) {
+            Some(utf16) => String::from_utf16(
+                &utf16
+                    .chunks(2)
+                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap(),
+            None => String::from_utf8_lossy(&title).into_owned(),
+        };
+        assert_eq!(decoded, job);
+    }
+
     /// End to end through the real spooler: plot a page with black ink, run
     /// the GDI fallback against "Microsoft Print to PDF" redirected to a file
     /// (no dialog, no paper), then rasterise the result and require that ink
@@ -1770,7 +1836,13 @@ mod printer_properties_tests {
         let _ = std::fs::remove_file(&printed);
 
         let _spooler = SPOOLER.lock().unwrap_or_else(|e| e.into_inner());
-        let result = super::gdi_raster_print(&plot, "Microsoft Print to PDF", 1, Some(&printed));
+        let result = super::gdi_raster_print(
+            &plot,
+            "Microsoft Print to PDF",
+            1,
+            Some(&printed),
+            super::DEFAULT_JOB_NAME,
+        );
         assert!(result.is_ok(), "GDI print failed: {result:?}");
 
         // The spooled PDF must contain the black block: rasterise it and
@@ -1857,7 +1929,13 @@ mod printer_properties_tests {
         let _ = std::fs::remove_file(&printed);
 
         let _spooler = SPOOLER.lock().unwrap_or_else(|e| e.into_inner());
-        let result = super::gdi_raster_print(&plot, "Microsoft Print to PDF", 1, Some(&printed));
+        let result = super::gdi_raster_print(
+            &plot,
+            "Microsoft Print to PDF",
+            1,
+            Some(&printed),
+            super::DEFAULT_JOB_NAME,
+        );
         assert!(result.is_ok(), "GDI print failed: {result:?}");
 
         let page = spooled_page(&printed);

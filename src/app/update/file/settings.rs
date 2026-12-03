@@ -942,6 +942,17 @@ impl OpenCADStudio {
                 self.shortcut_editor.shortcut_bindings.entry(key).or_insert(action);
             }
         }
+        // Cmd+W was selection cycling before it closed the drawing (#4113);
+        // a table still holding that old default moves it to Ctrl+W.
+        #[cfg(target_os = "macos")]
+        {
+            let b = &mut self.shortcut_editor.shortcut_bindings;
+            if b.get("CMD+W").map(String::as_str) == Some("TOGGLESELECTIONCYCLING") {
+                b.insert("CMD+W".into(), "CLOSE".into());
+                b.entry("CTRL+W".into())
+                    .or_insert_with(|| "TOGGLESELECTIONCYCLING".into());
+            }
+        }
         crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
     }
 

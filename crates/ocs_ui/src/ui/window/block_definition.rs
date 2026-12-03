@@ -840,9 +840,18 @@ impl BlockDefinitionState {
     pub fn edit(&mut self, msg: BlockDefMsg) -> Option<BlockDefMsg> {
         match msg {
             BlockDefMsg::BaseOnScreen(on) => self.base_point_specify_onscreen = on,
-            BlockDefMsg::BaseX(val) => self.base_point_x = val,
-            BlockDefMsg::BaseY(val) => self.base_point_y = val,
-            BlockDefMsg::BaseZ(val) => self.base_point_z = val,
+            BlockDefMsg::BaseX(val) => {
+                self.base_point_specify_onscreen = false;
+                self.base_point_x = val;
+            }
+            BlockDefMsg::BaseY(val) => {
+                self.base_point_specify_onscreen = false;
+                self.base_point_y = val;
+            }
+            BlockDefMsg::BaseZ(val) => {
+                self.base_point_specify_onscreen = false;
+                self.base_point_z = val;
+            }
             BlockDefMsg::ObjectsOnScreen(on) => self.objects_specify_onscreen = on,
             BlockDefMsg::ObjectMode(mode) => self.object_mode = mode,
             BlockDefMsg::Annotative(on) => {

@@ -2560,20 +2560,12 @@ impl OpenCADStudio {
                     "name" => Message::BlockDef(BlockDefMsg::NameSelect(v.to_string())),
                     "open_in_editor" => Message::BlockDef(BlockDefMsg::OpenInEditor(on)),
                     "base_on_screen" => Message::BlockDef(BlockDefMsg::BaseOnScreen(on)),
-                    // A typed base point takes precedence over an on-screen
-                    // pick: clear the pick flag so the stored values are used.
-                    "base_x" => {
-                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
-                        Message::BlockDef(BlockDefMsg::BaseX(v.to_string()))
-                    }
-                    "base_y" => {
-                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
-                        Message::BlockDef(BlockDefMsg::BaseY(v.to_string()))
-                    }
-                    "base_z" => {
-                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
-                        Message::BlockDef(BlockDefMsg::BaseZ(v.to_string()))
-                    }
+                    // A typed base coordinate is authoritative: the single
+                    // message clears the on-screen pick and stores the value
+                    // atomically, so field order no longer changes the result.
+                    "base_x" => Message::BlockDef(BlockDefMsg::BaseX(v.to_string())),
+                    "base_y" => Message::BlockDef(BlockDefMsg::BaseY(v.to_string())),
+                    "base_z" => Message::BlockDef(BlockDefMsg::BaseZ(v.to_string())),
                     "objects_on_screen" => Message::BlockDef(BlockDefMsg::ObjectsOnScreen(on)),
                     "create_empty" => Message::BlockDef(BlockDefMsg::CreateEmpty),
                     "select_objects" => Message::BlockDef(BlockDefMsg::SelectObjects),

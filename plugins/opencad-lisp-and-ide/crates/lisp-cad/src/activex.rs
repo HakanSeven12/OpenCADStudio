@@ -10,6 +10,7 @@ use crate::activex_block;
 use crate::activex_dim;
 use crate::activex_dynamic;
 use crate::activex_mtext;
+use crate::activex_hatch;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
@@ -648,6 +649,11 @@ fn get_entity_property(
             return Ok(value);
         }
     }
+    if etype == activex_hatch::DXF_NAME {
+        if let Some(done) = activex_hatch::get_property(br, handle, &records, prop_upper) {
+            return done;
+        }
+    }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::get_property(br, handle, prop_upper) {
             return done;
@@ -905,6 +911,11 @@ pub fn vlax_put_property(
                 set_dxf_code(&mut records, code, value);
             }
             return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);
+        }
+    }
+    if etype == activex_hatch::DXF_NAME {
+        if let Some(done) = activex_hatch::put_property(br, handle, prop_upper, val) {
+            return done;
         }
     }
     if etype == activex_table::DXF_NAME {
@@ -1378,6 +1389,7 @@ pub(crate) fn invoke_space_method(
             Ok(Value::VlaObject(h))
         }
         "ADDTABLE" => activex_table::add_table(br, extra),
+        "ADDHATCH" => activex_hatch::add_hatch(br, extra),
         "ADDDIMALIGNED" => activex_dim::add_dimension(br, extra, false),
         "ADDDIMROTATED" => activex_dim::add_dimension(br, extra, true),
         "ADDCIRCLE" => {
@@ -1558,6 +1570,11 @@ fn invoke_entity_method(
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_hatch::DXF_NAME {
+        if let Some(done) = activex_hatch::invoke(br, handle, method_upper, extra) {
+            return done;
+        }
+    }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::invoke(br, handle, method_upper, extra) {
             return done;
@@ -1874,7 +1891,7 @@ fn invoke_entity_method(
     }
 }
 
-fn expand_bbox(min: &mut [f64; 3], max: &mut [f64; 3], pt: [f64; 3]) {
+pub(crate) fn expand_bbox(min: &mut [f64; 3], max: &mut [f64; 3], pt: [f64; 3]) {
     for k in 0..3 {
         if pt[k] < min[k] {
             min[k] = pt[k];
@@ -1885,7 +1902,7 @@ fn expand_bbox(min: &mut [f64; 3], max: &mut [f64; 3], pt: [f64; 3]) {
     }
 }
 
-fn expand_arc_bbox(
+pub(crate) fn expand_arc_bbox(
     min: &mut [f64; 3],
     max: &mut [f64; 3],
     center: [f64; 3],
@@ -2046,6 +2063,11 @@ pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) 
                 }
             }
         }
+        activex_hatch::DXF_NAME => {
+            if let Some(found) = activex_hatch::boundary_box(records) {
+                return found;
+            }
+        }
         "WIPEOUT" => {
             for p in wipeout_outline(records) {
                 expand_bbox(&mut min, &mut max, p);
@@ -2193,6 +2215,7 @@ pub fn vlax_property_available_p(
                     "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
                 ),
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, true),
+                activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, true),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, true),
                 _ => false,
             };
@@ -2208,6 +2231,7 @@ pub fn vlax_property_available_p(
                 "INSERT" => matches!(prop_upper, "NAME" | "EFFECTIVENAME" | "HASATTRIBUTES"),
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, false),
+                activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, false),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, false),
                 _ => false,
             };
@@ -2246,6 +2270,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDPOINT"
                 | "ADDLIGHTWEIGHTPOLYLINE"
                 | "ADDTABLE"
+                | "ADDHATCH"
                 | "ADDDIMALIGNED"
                 | "ADDDIMROTATED"
                 | "INSERTBLOCK"
@@ -2268,6 +2293,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             }
             if matches!(method_upper, "GETATTRIBUTES" | "GETDYNAMICBLOCKPROPERTIES") {
                 return dxf_str(&records, 0) == Some("INSERT");
+            }
+            if dxf_str(&records, 0) == Some(activex_hatch::DXF_NAME) && activex_hatch::has_method(method_upper) {
+                return true;
             }
             if dxf_str(&records, 0) == Some(activex_table::DXF_NAME) {
                 if let Some(known) = activex_table::has_method(method_upper) {
@@ -2292,7 +2320,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
     }
 }
 
-fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
+pub(crate) fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
     let rows = val.to_vec().ok_or_else(|| LispError::TypeError {
         expected: "4x4 transformation matrix",
         actual: val.to_string(),

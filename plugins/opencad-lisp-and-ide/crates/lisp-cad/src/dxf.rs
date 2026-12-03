@@ -447,6 +447,13 @@ fn combine_results(results: &[bool], mode: &str) -> bool {
 
 pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let elist = crate::activex_attdef::own_groups(elist);
+    if elist
+        .iter()
+        .any(|(c, v)| *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("HATCH")))
+    {
+        return crate::activex_hatch::boundary_box(elist)
+            .map(|(min, max)| [min[0], min[1], max[0], max[1]]);
+    }
     let mut points: Vec<[f64; 3]> = Vec::new();
     let mut p10 = None;
     let mut rad = None;

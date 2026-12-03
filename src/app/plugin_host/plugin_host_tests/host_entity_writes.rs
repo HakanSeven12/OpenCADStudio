@@ -612,3 +612,101 @@ fn background_tab_update_leaves_active_grips_untouched() {
     );
     assert_eq!(app.tabs[0].selected_grips.len(), 3);
 }
+
+/// A script names a catalogue pattern; the host gives the hatch its lines.
+#[test]
+fn a_scripted_hatch_gets_the_lines_of_its_pattern() {
+    use document::entities::{Hatch, HatchPattern, HatchPatternType};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let named = |name: &str| {
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.pattern_type = HatchPatternType::Predefined;
+        hatch.pattern = HatchPattern::new(name);
+        hatch.pattern_scale = 2.0;
+        hatch
+    };
+    let read = |host: &HostSession<'_>, handle: Handle| match host.document().get_entity(handle) {
+        Some(EntityType::Hatch(hatch)) => (**hatch).clone(),
+        _ => panic!("no hatch"),
+    };
+
+    let handle = host.add_entity(EntityType::Hatch(Box::new(named("ansi31"))));
+    let hatch = read(&host, handle);
+    assert_eq!(hatch.pattern.name, "ANSI31");
+    assert_eq!(hatch.pattern.lines.len(), 1);
+    let offset = hatch.pattern.lines[0].offset;
+    assert!((offset.x.hypot(offset.y) - 6.35).abs() < 1e-4, "{offset:?}");
+
+    // Another name, again without lines.
+    let mut edited = hatch.clone();
+    edited.pattern = HatchPattern::new("ANSI32");
+    assert!(host.update_entity(EntityType::Hatch(Box::new(edited.clone()))));
+    assert_eq!(read(&host, handle).pattern.lines.len(), 2);
+
+    // A name nobody knows is refused, unless it brings its own lines.
+    edited.pattern = HatchPattern::new("NO_SUCH_PATTERN");
+    assert!(!host.update_entity(EntityType::Hatch(Box::new(edited.clone()))));
+    assert!(host
+        .add_entity(EntityType::Hatch(Box::new(named("NO_SUCH_PATTERN"))))
+        .is_null());
+    edited.pattern.lines = hatch.pattern.lines.clone();
+    assert!(host.update_entity(EntityType::Hatch(Box::new(edited))));
+    assert_eq!(read(&host, handle).pattern.lines, hatch.pattern.lines);
+}
+
+/// A script makes a hatch first and gives it its boundary afterwards, in the drawing and in a block.
+#[test]
+fn a_scripted_hatch_may_wait_for_its_boundary() {
+    use document::entities::{Hatch, HatchPattern};
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let mut hatch = Hatch::new();
+    hatch.is_solid = false;
+    hatch.is_associative = true;
+    hatch.pattern = HatchPattern::new("ANSI31");
+    let named = |name: &str| {
+        let mut hatch = hatch.clone();
+        hatch.pattern = HatchPattern::new(name);
+        EntityType::Hatch(Box::new(hatch))
+    };
+
+    let handle = host.add_entity(named("ANSI31"));
+    let Some(EntityType::Hatch(made)) = host.document().get_entity(handle).cloned() else {
+        panic!("no hatch")
+    };
+    let mut scaled = made.clone();
+    scaled.set_pattern_scale(3.0);
+    assert!(host.update_entity(EntityType::Hatch(scaled)));
+
+    let line = host.add_entity(EntityType::Line(Line::default()));
+    host.table_operation(Op::BlockCreate {
+        name: "Panel".into(),
+        entities: vec![line],
+        base_point: [0.0; 3],
+        erase_originals: false,
+        description: None,
+    })
+    .unwrap();
+    let add = |name: &str| Op::BlockEntityAdd {
+        block: "Panel".into(),
+        entity: named(name),
+    };
+    assert!(host.table_operation(add("NO_SUCH_PATTERN")).is_err());
+    host.table_operation(add("ANSI31")).unwrap();
+    let lines: Vec<usize> = host
+        .document()
+        .entities()
+        .filter_map(|entity| match entity {
+            EntityType::Hatch(hatch) if hatch.common.handle != handle => {
+                Some(hatch.pattern.lines.len())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lines, [1]);
+}

@@ -1521,6 +1521,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 "ACATTACHMENTPOINTBOTTOMCENTER", "ACATTACHMENTPOINTBOTTOMRIGHT",
             ][..],
         ),
+        (
+            0,
+            &[
+                "ACHATCHPATTERNTYPEUSERDEFINED",
+                "ACHATCHPATTERNTYPEPREDEFINED",
+                "ACHATCHPATTERNTYPECUSTOMDEFINED",
+            ][..],
+        ),
+        (
+            0,
+            &[
+                "ACHATCHSTYLENORMAL",
+                "ACHATCHSTYLEOUTER",
+                "ACHATCHSTYLEIGNORE",
+            ][..],
+        ),
+        (0, &["ACHATCHOBJECT", "ACGRADIENTOBJECT"][..]),
     ] {
         for (n, name) in (first..).zip(names) {
             env.set_local(lisp_core::Symbol::new(name), Value::Int(n));

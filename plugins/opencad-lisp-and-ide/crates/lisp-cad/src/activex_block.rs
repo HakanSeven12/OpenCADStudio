@@ -79,6 +79,7 @@ fn draws(method: &str) -> bool {
             | "ADDMTEXT"
             | "ADDPOINT"
             | "ADDLIGHTWEIGHTPOLYLINE"
+            | "ADDHATCH"
             | "ADDDIMALIGNED"
             | "ADDDIMROTATED"
             | "INSERTBLOCK"

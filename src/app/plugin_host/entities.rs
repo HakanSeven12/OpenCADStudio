@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// The pattern lines of a scripted hatch that only names its pattern. Done
+/// before an edit is validated: the checks ask for lines.
+pub(super) fn fill_scripted_hatch(entity: &mut EntityType) -> Result<(), String> {
+    match entity {
+        EntityType::Hatch(hatch) => crate::entities::hatch::normalize_scripted_hatch(hatch),
+        _ => Ok(()),
+    }
+}
+
 impl<'a> HostSession<'a> {
     /// Recompute host-derived state for entities a script created or edited.
     fn normalize_scripted_entity(
@@ -159,7 +168,9 @@ impl<'a> HostSession<'a> {
             return Handle::NULL;
         }
         let epoch = self.geometry_epoch();
-        if self.normalize_scripted_entity(None, &mut entity).is_err() {
+        if fill_scripted_hatch(&mut entity).is_err()
+            || self.normalize_scripted_entity(None, &mut entity).is_err()
+        {
             return Handle::NULL;
         }
         if let EntityType::AttributeEntity(mut attribute) = entity {
@@ -216,6 +227,7 @@ impl<'a> HostSession<'a> {
         for entity in &mut entities {
             flags.push(
                 self.prepare_scripted_raster_image(entity).is_ok()
+                    && fill_scripted_hatch(entity).is_ok()
                     && self.normalize_scripted_entity(None, entity).is_ok()
                     && !self.new_entity_layer_locked(entity),
             );
@@ -289,6 +301,9 @@ impl<'a> HostSession<'a> {
     }
 
     fn update_entity_inner(&mut self, mut entity: EntityType) -> bool {
+        if fill_scripted_hatch(&mut entity).is_err() {
+            return false;
+        }
         let old = self.document().get_entity(entity.common().handle).cloned();
         // P1-10 route consistency: a direct update runs the same
         // reference-coverage validation as the transaction route (attributes
@@ -354,6 +369,7 @@ impl<'a> HostSession<'a> {
             if existing.common().owner_handle != entity.common().owner_handle {
                 return Err(format!("entity {handle:?} changes owner"));
             }
+            fill_scripted_hatch(entity).map_err(|error| format!("entity {handle:?}: {error}"))?;
             ocs_plugin_api::entity_coverage::bind_canvas_entity_references(self.document(), entity)
                 .map_err(|error| format!("entity {handle:?}: {error}"))?;
             ocs_plugin_api::entity_coverage::validate_entity_mutation(&existing, entity)

@@ -1162,6 +1162,14 @@ mod mtext_mask;
 #[path = "spline.rs"]
 mod spline;
 
+/// HATCH groups (entget / entmake / entmod).
+#[path = "hatch.rs"]
+mod hatch;
+
+/// HATCH boundaries from drawing objects, copies and changes.
+#[path = "hatch_loops.rs"]
+mod hatch_loops;
+
 /// WIPEOUT groups (entget / entmake / entmod).
 #[path = "wipeout.rs"]
 mod wipeout;
@@ -3117,6 +3125,11 @@ fn apply_elist_to_entity(
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         EntityType::Spline(s) => spline::apply(s, elist),
         EntityType::Wipeout(w) => wipeout::apply(w, elist),
+        EntityType::Hatch(h) => {
+            if let Err(e) = hatch::apply(h, elist) {
+                eprintln!("[opencad_lisp] entmod: {e}");
+            }
+        }
         _ => {}
     }
 }
@@ -3417,6 +3430,9 @@ impl OpenCadRustBridge {
                     });
                 }
                 let handle = h.add_entity(entity);
+                if handle.is_null() {
+                    return 0;
+                }
                 if let Some(apps) = &xdata_apps {
                     for (app_name, records) in apps {
                         if !records.is_empty() {
@@ -3433,6 +3449,7 @@ impl OpenCadRustBridge {
                 }
                 handle.value()
             }) {
+                Ok(0) => Err("the drawing did not take the entity".into()),
                 Ok(h) => {
                     if touched {
                         self.host_geometry_dirty = true;
@@ -3448,17 +3465,77 @@ impl OpenCadRustBridge {
         }
     }
 
+    /// An entity as it is now: made or changed by the running command, or from the drawing.
+    fn find_entity<T: Send>(
+        &self,
+        handle: u64,
+        f: impl FnOnce(&EntityType) -> Option<T> + Send,
+    ) -> Result<Option<T>, String> {
+        match active_interactive() {
+            Some(active) => Ok(active.query_entity(handle, f).flatten()),
+            None => with_host(|host| host.document().get_entity(Handle::new(handle)).and_then(f))
+                .map_err(|e| e.to_string()),
+        }
+    }
+
     fn find_table(&self, handle: u64) -> Result<ocs_plugin_api::host::codec::entities::table::Table, String> {
-        let as_table = |ent: &EntityType| match ent {
+        self.find_entity(handle, |ent| match ent {
             EntityType::Table(table) => Some((**table).clone()),
             _ => None,
-        };
-        let found = match active_interactive() {
-            Some(active) => active.query_entity(handle, as_table).flatten(),
-            None => with_host(|host| host.document().get_entity(Handle::new(handle)).and_then(as_table))
-                .map_err(|e| e.to_string())?,
-        };
-        found.ok_or_else(|| format!("{handle:X} is not a table"))
+        })?
+        .ok_or_else(|| format!("{handle:X} is not a table"))
+    }
+
+    fn find_hatch(&self, handle: u64) -> Result<ocs_plugin_api::host::codec::entities::hatch::Hatch, String> {
+        self.find_entity(handle, |ent| match ent {
+            EntityType::Hatch(hatch) => Some((**hatch).clone()),
+            _ => None,
+        })?
+        .ok_or_else(|| format!("{handle:X} is not a hatch"))
+    }
+
+    /// Put a changed entity back where [`Self::find_entity`] found it.
+    fn store_entity(&mut self, ent: EntityType) -> Result<(), String> {
+        let h = ent.common().handle;
+        if let Some(active) = active_interactive() {
+            let pending = active.coordinator.update_pending_entity(h, ent.clone());
+            if let Ok(mut guard) = active.doc_snapshot.lock() {
+                if let Some(slot) = guard.as_mut().and_then(|doc| doc.get_entity_mut(h)) {
+                    *slot = ent.clone();
+                }
+            }
+            if !pending {
+                match self.deferred_entmods_index.get(&h).copied() {
+                    Some(idx) => {
+                        if let Some(slot) = self.deferred_entmods.get_mut(idx) {
+                            slot.1 = ent;
+                        }
+                    }
+                    None => {
+                        self.deferred_entmods_index.insert(h, self.deferred_entmods.len());
+                        self.deferred_entmods.push((h, ent, None));
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let defer = self.defer_host_dirty;
+        let updated = with_host(|host| {
+            let updated = host.update_entity(ent);
+            if updated && !defer {
+                host.set_dirty();
+                host.bump_geometry();
+            }
+            updated
+        })
+        .map_err(|e| e.to_string())?;
+        if !updated {
+            return Err(format!("The entity {:X} could not be changed", h.value()));
+        }
+        if defer {
+            self.host_geometry_dirty = true;
+        }
+        Ok(())
     }
 
     fn pending_stand_in_handle(&mut self) -> u64 {
@@ -3585,20 +3662,30 @@ impl OpenCadRustBridge {
         let PendingBlock { name, base_point, entities } = pb;
         let created = with_host(|h| {
             let mut handles = Vec::with_capacity(entities.len());
+            let mut refused = false;
             for entity in entities {
                 let layer = entity.common().layer.clone();
                 if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
                     let _ = h.add_layer(LayerConfig { name: layer, ..Default::default() });
                 }
-                handles.push(h.add_entity(entity));
+                let handle = h.add_entity(entity);
+                if handle.is_null() {
+                    refused = true;
+                    break;
+                }
+                handles.push(handle);
             }
-            let r = h.table_operation(ocs_plugin_api::host::TableOperation::BlockCreate {
-                name: name.clone(),
-                entities: handles.clone(),
-                base_point,
-                erase_originals: false,
-                description: None,
-            });
+            let r = if refused {
+                Err("the drawing did not take one of its entities".to_string())
+            } else {
+                h.table_operation(ocs_plugin_api::host::TableOperation::BlockCreate {
+                    name: name.clone(),
+                    entities: handles.clone(),
+                    base_point,
+                    erase_originals: false,
+                    description: None,
+                })
+            };
             // The temporary copies are removed here, success or not, so the result does not
             // depend on how a host build treats `erase_originals`.
             for hd in handles {
@@ -3751,46 +3838,34 @@ impl CadBridge for OpenCadRustBridge {
     fn table_edit(&mut self, handle: u64, edit: &lisp_cad::bridge::TableEdit) -> Result<(), String> {
         let mut table = self.find_table(handle)?;
         with_document(|doc| crate::table_ops::edit(doc, &mut table, edit))??;
-        let (h, ent) = (Handle::new(handle), EntityType::Table(Box::new(table)));
-        if let Some(active) = active_interactive() {
-            let pending = active.coordinator.update_pending_entity(h, ent.clone());
-            if let Ok(mut guard) = active.doc_snapshot.lock() {
-                if let Some(slot) = guard.as_mut().and_then(|doc| doc.get_entity_mut(h)) {
-                    *slot = ent.clone();
-                }
+        self.store_entity(EntityType::Table(Box::new(table)))
+    }
+
+    fn hatch_edit(&mut self, handle: u64, edit: &lisp_cad::bridge::HatchEdit) -> Result<(), String> {
+        let mut hatch = self.find_hatch(handle)?;
+        let mut objects = Vec::new();
+        if let lisp_cad::bridge::HatchEdit::Loop { objects: handles, .. } = edit {
+            for object in handles {
+                let found = self.find_entity(*object, |ent| Some(ent.clone()))?;
+                objects.push(found.ok_or_else(|| format!("{object:X} is not in the drawing"))?);
             }
-            if !pending {
-                match self.deferred_entmods_index.get(&h).copied() {
-                    Some(idx) => {
-                        if let Some(slot) = self.deferred_entmods.get_mut(idx) {
-                            slot.1 = ent;
-                        }
-                    }
-                    None => {
-                        self.deferred_entmods_index.insert(h, self.deferred_entmods.len());
-                        self.deferred_entmods.push((h, ent, None));
-                    }
-                }
-            }
-            return Ok(());
         }
-        let defer = self.defer_host_dirty;
-        let updated = with_host(|host| {
-            let updated = host.update_entity(ent);
-            if updated && !defer {
-                host.set_dirty();
-                host.bump_geometry();
-            }
-            updated
-        })
-        .map_err(|e| e.to_string())?;
-        if !updated {
-            return Err(format!("The table {handle:X} could not be changed"));
+        hatch_loops::edit(&mut hatch, edit, &objects)?;
+        self.store_entity(EntityType::Hatch(Box::new(hatch)))
+    }
+
+    fn hatch_copy(&mut self, handle: u64, mirror: Option<([f64; 3], [f64; 3])>) -> Result<u64, String> {
+        let mut hatch = hatch_loops::copy(&self.find_hatch(handle)?);
+        if let Some((p1, p2)) = mirror {
+            hatch_loops::mirror(&mut hatch, p1, p2);
         }
-        if defer {
-            self.host_geometry_dirty = true;
-        }
-        Ok(())
+        self.place_made_entity(EntityType::Hatch(Box::new(hatch)))
+    }
+
+    fn hatch_area(&self, handle: u64) -> Result<f64, String> {
+        self.find_hatch(handle)?
+            .area()
+            .ok_or_else(|| "the area of this hatch is not known".to_string())
     }
 
     fn table_get(&self, handle: u64, query: lisp_cad::bridge::TableQuery) -> Result<DxfValue, String> {
@@ -6279,6 +6354,13 @@ fn dxf_to_entity(
             wipeout.common.color = col;
         }
         Ok(EntityType::Wipeout(wipeout))
+    } else if etype.eq_ignore_ascii_case("HATCH") {
+        let mut hatch = hatch::from_elist(elist)?;
+        hatch.common.layer = layer;
+        if let Some(col) = ent_color {
+            hatch.common.color = col;
+        }
+        Ok(EntityType::Hatch(Box::new(hatch)))
     } else {
         Err(format!("Unsupported entmake entity type: {}", etype))
     }
@@ -6764,6 +6846,10 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Wipeout(e) => {
             list.insert(0, (0, DxfValue::Str("WIPEOUT".into())));
             wipeout::push_groups(e, &mut list);
+        }
+        EntityType::Hatch(e) => {
+            list.insert(0, (0, DxfValue::Str("HATCH".into())));
+            hatch::push_groups(e, &mut list);
         }
         EntityType::BlockEnd(_) => {
             list.insert(0, (0, DxfValue::Str("ENDBLK".into())));

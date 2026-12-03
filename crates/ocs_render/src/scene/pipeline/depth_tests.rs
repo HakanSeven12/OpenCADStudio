@@ -758,3 +758,117 @@ fn hatch_fills_are_drawn_at_their_plane_height() {
         );
     }
 }
+
+/// Draw order sorts 2D among itself; it must not lift 2D in front of a filled
+/// 3D mesh that really is in front of it. Seen along +Z (clip z = world z), a
+/// mesh at Z = 0.5 covers x in -0.6..0.6. Behind it at Z = 0.51, a line and a
+/// solid hatch carry a positive draw order, which moves them 0.02 towards the
+/// camera, past the mesh. They stay hidden where the mesh covers them and show
+/// beside it; a line lying on the mesh's face still shows (#3119).
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn meshes_hide_2d_behind_them_despite_draw_order() {
+    use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    for packed in [false, true] {
+        let mut limits = adapter.limits();
+        if packed {
+            limits.max_storage_buffers_per_shader_stage = 0;
+        }
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+        let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+        uniforms.view_rot = glam::Mat4::IDENTITY;
+        uniforms.eye_high = [0.; 3];
+        uniforms.eye_low = [0.; 3];
+        pipeline.upload_mesh_batch(
+            &device,
+            &queue,
+            &std::sync::Arc::new(vec![MeshLodSet::from_single(MeshModel {
+                name: "100".into(),
+                verts: vec![
+                    [-0.6, -0.8, 0.5],
+                    [0.6, -0.8, 0.5],
+                    [0.6, 0.8, 0.5],
+                    [-0.6, 0.8, 0.5],
+                ],
+                verts_low: Vec::new(),
+                normals: vec![[0., 0., 1.]; 4],
+                indices: vec![0, 1, 2, 0, 2, 3],
+                triangle_material_handles: Vec::new(),
+                triangle_colors: Vec::new(),
+                color: [0., 1., 0., 1.],
+                selected: false,
+            })]),
+            &mut Default::default(),
+        );
+        let mesh_only = pixels(
+            &device,
+            &queue,
+            &mut pipeline,
+            &uniforms,
+            &[],
+            &Default::default(),
+        );
+        let line = |id: u64, x: f32, z: f32| {
+            WireModel::solid(
+                id.to_string(),
+                vec![[x, -0.65, z], [x, 0.65, z]],
+                [1., 0., 0., 1.],
+                false,
+            )
+        };
+        let wires = [line(1, -0.3, 0.51), line(2, 0.8, 0.51), line(3, 0.3, 0.5)];
+        let depths = (1..=3).map(|id| (id, [1.0, 0.])).collect();
+        let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &wires, &depths);
+        assert_eq!(
+            color_at(&bytes, -0.3),
+            color_at(&mesh_only, -0.3),
+            "a line behind the mesh is drawn over it, packed={packed}"
+        );
+        let [red, ..] = color_at(&bytes, 0.8);
+        assert!(red > 0, "a line beside the mesh is hidden, packed={packed}");
+        let [red, ..] = color_at(&bytes, 0.3);
+        assert!(
+            red > 0,
+            "a line on the mesh's face is hidden, packed={packed}"
+        );
+
+        let mut fill = solid_fill_at(-0.9, 0.9, 0.51, None);
+        fill.boundary =
+            std::sync::Arc::new(vec![[-0.9, -0.2], [0.9, -0.2], [0.9, 0.2], [-0.9, 0.2]]);
+        fill.fill_plane_boundary = Some(fill.boundary.clone());
+        fill.draw_depth = 1.0;
+        pipeline.upload_hatches(&device, &queue, &[fill]);
+        pipeline.compute_hatch_lod(&queue, uniforms.view_rot, glam::DVec3::ZERO, SIZE, SIZE);
+        let bytes = pixels(
+            &device,
+            &queue,
+            &mut pipeline,
+            &uniforms,
+            &[],
+            &Default::default(),
+        );
+        assert_eq!(
+            color_at(&bytes, 0.0),
+            color_at(&mesh_only, 0.0),
+            "a hatch behind the mesh is drawn over it, packed={packed}"
+        );
+        assert!(
+            color_around(&bytes, 0.8, 0.0) > 0,
+            "the hatch beside the mesh is hidden, packed={packed}"
+        );
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}

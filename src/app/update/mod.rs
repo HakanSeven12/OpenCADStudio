@@ -1169,6 +1169,18 @@ impl OpenCADStudio {
             {
                 return self.update(Message::Wblock(WblockMsg::Apply));
             }
+            // The help key opens the page of the dialog that is up.
+            if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
+                if self
+                    .shortcut_editor
+                    .shortcut_bindings
+                    .get(key)
+                    .is_some_and(|action| action.eq_ignore_ascii_case("HELP"))
+                {
+                    let topic = self.help_context();
+                    return self.open_help(topic.as_deref());
+                }
+            }
             if is_modal_blocked_key_msg(&msg) {
                 return Task::none();
             }

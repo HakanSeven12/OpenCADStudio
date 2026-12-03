@@ -12,6 +12,7 @@ use crate::ui::window::about::AboutMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::SpaceMsg;
 use crate::ui::messages::RenderMenuMsg;
+use crate::ui::messages::ModalKind;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -1868,25 +1869,103 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_visualstyles_args,
 });
 
-/// HELP opens the wiki; inside a command ('HELP or F1, which run
-/// transparently) it opens that command's page, and `HELP <name>`
-/// opens the page of a command or alias, or searches the wiki.
-fn start_help_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let topic = match cmd.strip_prefix("HELP").map(str::trim) {
+/// The command a dialog belongs to, for its help page.
+fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
+    Some(match kind {
+        ModalKind::Options => "OPTIONS",
+        ModalKind::Aliases => "ALIASEDIT",
+        ModalKind::Shortcuts => "SHORTCUTS",
+        ModalKind::Filter => "FILTER",
+        ModalKind::QuickSelect => "QSELECT",
+        ModalKind::LayerStateManager | ModalKind::LayerStateEditor => "LAYERSTATE",
+        ModalKind::LayerTranslator => "LAYTRANS",
+        ModalKind::DrawingUnits => "UNITS",
+        ModalKind::RibbonCustomize => "CUI",
+        ModalKind::BlockDefinition => "BLOCK",
+        ModalKind::PdfAttach => "PDFATTACH",
+        ModalKind::PointCloudAttach => "POINTCLOUDATTACH",
+        ModalKind::XrefAttach => "XATTACH",
+        ModalKind::WriteBlock => "WBLOCK",
+        ModalKind::GeometricTolerance => "TOLERANCE",
+        ModalKind::AttDef => "ATTDEF",
+        ModalKind::AttMan => "BATTMAN",
+        ModalKind::Field => "FIELD",
+        ModalKind::DraftingSettings => "DSETTINGS",
+        ModalKind::Plot | ModalKind::PlotPreview => "PLOT",
+        ModalKind::PrintAll => "PUBLISH",
+        ModalKind::LayoutManager => "PAGESETUP",
+        ModalKind::TextStyle => "STYLE",
+        ModalKind::TableStyle => "TABLESTYLE",
+        ModalKind::MlStyle => "MLSTYLE",
+        ModalKind::MLeaderStyle => "MLEADERSTYLE",
+        ModalKind::DimStyle => "DIMSTYLE",
+        ModalKind::LinetypeManager => "LINETYPE",
+        ModalKind::Rename => "RENAME",
+        ModalKind::DesignCenter => "ADCENTER",
+        ModalKind::Purge => "PURGE",
+        ModalKind::DrawingProperties => "DWGPROPS",
+        ModalKind::GeographicLocation => "GEOGRAPHICLOCATION",
+        ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
+        ModalKind::FindReplace => "FIND",
+        ModalKind::Overkill => "OVERKILL",
+        ModalKind::PointStyle => "PTYPE",
+        ModalKind::AttributeEditor => "EATTEDIT",
+        ModalKind::VisualStyles => "VISUALSTYLES",
+        ModalKind::ScaleManager => "SCALELISTEDIT",
+        ModalKind::InsertTable => "TABLE",
+        ModalKind::DataLinkManager => "DATALINK",
+        ModalKind::DataExtraction => "DATAEXTRACTION",
+        ModalKind::Spell => "SPELL",
+        ModalKind::Txt2MtxtSettings => "TXT2MTXT",
+        ModalKind::MatchPropSettings => "MATCHPROP",
+        ModalKind::PluginManager => "PLUGINS",
+        _ => return None,
+    })
+}
+
+impl OpenCADStudio {
+    /// What F1 / HELP without a name is about: the dialog that is up, else the
+    /// running command, else the command or variable name typed on the
+    /// command line, else the focused tool window. `None` opens the help
+    /// home page.
+    pub(in crate::app) fn help_context(&self) -> Option<String> {
+        if let Some(topic) = self.active_modal.and_then(dialog_help_topic) {
+            return Some(topic.to_string());
+        }
+        if let Some(command) = self.tabs[self.active_tab].active_cmd.as_ref() {
+            return Some(command.name().to_string());
+        }
+        if let Some(typed) = self.command_line.input.split_whitespace().next() {
+            let typed = typed.to_ascii_uppercase();
+            return Some(self.resolve_alias(&typed).unwrap_or(typed));
+        }
+        self.tool_ui
+            .tool_focus
+            .and_then(dialog_help_topic)
+            .map(str::to_string)
+    }
+
+    /// Opens the help page of `topic` (the home page for `None`).
+    pub(in crate::app) fn open_help(&mut self, topic: Option<&str>) -> Task<Message> {
+        let url = help_url(topic);
+        self.command_line
+            .push_info(crate::tf!("Opening help: {}", url).as_ref());
+        crate::sys::open_url(&url, self.windows.main_window)
+    }
+}
+
+/// HELP opens the wiki; without a name (F1, which runs transparently) it
+/// opens the page of what is in hand ([`OpenCADStudio::help_context`]), and
+/// `HELP <name>` opens the page of a command or alias, or searches the wiki.
+fn start_help_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let topic = match command_text.strip_prefix("HELP").map(str::trim) {
         Some(name) if !name.is_empty() => {
             let name = name.to_ascii_uppercase();
             Some(app.resolve_alias(&name).unwrap_or(name))
         }
-        _ => app.tabs[i]
-            .active_cmd
-            .as_ref()
-            .map(|command| command.name().to_string()),
+        _ => app.help_context(),
     };
-    let url = help_url(topic.as_deref());
-    app.command_line
-        .push_info(crate::tf!("Opening help: {}", url).as_ref());
-    Some(crate::sys::open_url(&url, app.windows.main_window))
+    Some(app.open_help(topic.as_deref()))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

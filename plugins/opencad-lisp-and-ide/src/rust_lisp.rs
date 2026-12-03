@@ -1174,6 +1174,10 @@ mod mtext_attribute;
 #[path = "block_objects.rs"]
 mod block_objects;
 
+/// The box around an entity, for `vla-GetBoundingBox`.
+#[path = "extents.rs"]
+mod extents;
+
 /// Dynamic blocks: their objects and the values of an insert.
 #[path = "dynamic_blocks.rs"]
 pub(crate) mod dynamic_blocks;
@@ -2689,6 +2693,12 @@ fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
 
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
     mtext_mask::apply(mt, elist);
+    let before = (
+        mt.value.clone(),
+        mt.style.clone(),
+        mt.height,
+        mt.rectangle_width,
+    );
     for (code, val) in elist {
         match (*code, val) {
             (1, DxfValue::Str(s)) => mt.value = s.clone(),
@@ -2710,6 +2720,18 @@ fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
             }
             _ => {}
         }
+    }
+    // The measured size belongs to the old text.
+    if before
+        != (
+            mt.value.clone(),
+            mt.style.clone(),
+            mt.height,
+            mt.rectangle_width,
+        )
+    {
+        mt.extents_width = 0.0;
+        mt.extents_height = 0.0;
     }
 }
 
@@ -3878,6 +3900,12 @@ impl CadBridge for OpenCadRustBridge {
         })
         .ok()
         .flatten()
+    }
+
+    fn entity_extents(&self, handle: u64) -> Option<Result<([f64; 3], [f64; 3]), String>> {
+        with_document(|doc| extents::of_handle(doc, handle))
+            .ok()
+            .flatten()
     }
 
     fn block_members(&self, name: &str) -> Option<Vec<u64>> {

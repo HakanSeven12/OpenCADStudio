@@ -483,7 +483,7 @@ impl HostApi for DebugHost {
                 }
                 Ok(record.handle)
             }
-            ocs_plugin_api::host::TableOperation::BlockCreate { name, entities, erase_originals, description, .. } => {
+            ocs_plugin_api::host::TableOperation::BlockCreate { name, entities, base_point, erase_originals, description } => {
                 use ocs_plugin_api::host::codec::entities::{Block, BlockEnd};
                 use ocs_plugin_api::host::EntityType;
                 let doc = self.ensure_doc();
@@ -499,9 +499,11 @@ impl HostApi for DebugHost {
                 record.block_entity_handle = doc.allocate_handle();
                 record.block_end_handle = doc.allocate_handle();
                 record.description = description.unwrap_or_default();
+                record.base_point = ocs_plugin_api::host::codec::types::Vector3::new(base_point[0], base_point[1], base_point[2]);
+                let base = record.base_point;
                 let (owner, begin, end) = (record.handle, record.block_entity_handle, record.block_end_handle);
                 let _ = doc.block_records.add(record);
-                let mut members = vec![(EntityType::Block(Block::new(name, Default::default())), begin)];
+                let mut members = vec![(EntityType::Block(Block::new(name, base)), begin)];
                 members.extend(copies.into_iter().map(|e| (e, ocs_plugin_api::host::Handle::NULL)));
                 members.push((EntityType::BlockEnd(BlockEnd::new()), end));
                 for (mut entity, handle) in members {

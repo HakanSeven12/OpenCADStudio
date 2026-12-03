@@ -6,6 +6,7 @@ use crate::context::{active_interactive, get_global_sender, with_host};
 use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::Point;
 use ocs_plugin_api::host::codec::tables::BlockRecord;
+use ocs_plugin_api::host::codec::types::Vector3;
 use ocs_plugin_api::host::Document as CadDocument;
 use ocs_plugin_api::host::{EntityType, Handle, HostApi, LayerConfig, TableOperation};
 
@@ -35,6 +36,13 @@ pub(super) fn members(doc: &CadDocument, record: &BlockRecord) -> Vec<u64> {
         .collect()
 }
 
+pub(super) fn base_point(doc: &CadDocument, record: &BlockRecord) -> Vector3 {
+    match doc.get_entity(record.block_entity_handle) {
+        Some(EntityType::Block(begin)) => begin.base_point,
+        _ => record.base_point,
+    }
+}
+
 /// `tblsearch` / `tblnext` of a block.
 pub(super) fn block_to_dxf(doc: &CadDocument, record: &BlockRecord) -> Vec<(i16, DxfValue)> {
     // The spaces are drawn in, not defined: `entnext` walks them.
@@ -50,10 +58,7 @@ pub(super) fn block_to_dxf(doc: &CadDocument, record: &BlockRecord) -> Vec<(i16,
             Some(EntityType::AttributeDefinition(_))
         )
     });
-    let base = match doc.get_entity(record.block_entity_handle) {
-        Some(EntityType::Block(begin)) => begin.base_point,
-        _ => record.base_point,
-    };
+    let base = base_point(doc, record);
     let flags = i64::from(record.flags.anonymous)
         | if has_attdef { 2 } else { 0 }
         | if record.flags.is_xref { 4 } else { 0 }

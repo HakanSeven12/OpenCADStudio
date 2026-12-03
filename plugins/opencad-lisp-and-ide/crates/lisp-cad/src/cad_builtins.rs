@@ -2919,6 +2919,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     });
 
     crate::dcl::runtime::register_dcl_runtime(env, bridge.clone());
+    crate::color_dialog::register(env, bridge.clone());
     crate::ui_builtins::register_ui_builtins(env, bridge);
 }
 

@@ -335,6 +335,16 @@ pub trait CadBridge: Send + Sync {
         Err("Dialogs not supported by this CAD host".to_string())
     }
 
+    /// The RGB of colour number `index` (1-255). `None`: the host has no colour table.
+    fn aci_rgb(&self, _index: u8) -> Option<[u8; 3]> {
+        None
+    }
+
+    /// The colour number (1-255) nearest to `rgb`. `None`: the host has no colour table.
+    fn nearest_aci(&self, _rgb: [u8; 3]) -> Option<u8> {
+        None
+    }
+
     fn show_dialog_interactive(
         &mut self,
         dialog_json: &str,

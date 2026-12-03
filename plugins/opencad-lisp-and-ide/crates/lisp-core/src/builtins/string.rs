@@ -18,12 +18,16 @@ pub fn register(env: &mut Env) {
         Ok(Value::Str(s))
     });
 
+    // The reference adds up the lengths of all the strings it gets; no string gives 0.
     env.def_subr("STRLEN", |args, _| {
-        if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        match &args[0] {
-            Value::Str(s) => Ok(Value::Int(s.len() as i64)),
-            other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        let mut total = 0i64;
+        for arg in args {
+            match arg {
+                Value::Str(s) => total += s.len() as i64,
+                other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+            }
         }
+        Ok(Value::Int(total))
     });
 
     env.def_subr("SUBSTR", |args, _| {
@@ -40,7 +44,12 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "integer start", actual: other.to_string() }),
         };
         if start_1based < 1 {
-            return Err(LispError::Eval("substr start index must be >= 1".to_string()));
+            return Err(LispError::Eval(format!("bad argument value: positive {start_1based}")));
+        }
+        if let Some(Value::Int(n)) = args.get(2) {
+            if *n < 0 {
+                return Err(LispError::Eval(format!("bad argument value: non-negative: {n}")));
+            }
         }
         let start_idx = (start_1based - 1) as usize;
         let char_count = s.chars().count();
@@ -84,6 +93,15 @@ pub fn register(env: &mut Env) {
             Ok(Value::Str(s.to_lowercase()))
         } else {
             Ok(Value::Str(s.to_uppercase()))
+        }
+    });
+
+    // The upper-case form of a string, which scripts load from the express tools.
+    env.def_subr("XSTRCASE", |args, _| {
+        if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
+        match &args[0] {
+            Value::Str(s) => Ok(Value::Str(s.to_uppercase())),
+            other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         }
     });
 
@@ -190,6 +208,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("CHR", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
+            Value::Int(0) => Ok(Value::Str(String::new())),
             Value::Int(n) => {
                 let c = char::from_u32(*n as u32).unwrap_or('\0');
                 Ok(Value::Str(c.to_string()))
@@ -202,8 +221,10 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(s) => {
-                let parsed = crate::parser::parse_one(s.trim());
-                Ok(parsed.unwrap_or(Value::Nil))
+                if s.trim().is_empty() {
+                    return Ok(Value::Nil);
+                }
+                crate::parser::parse_one(s.trim()).map_err(read_error)
             }
             other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         }
@@ -222,6 +243,23 @@ pub fn register(env: &mut Env) {
 
         if wcmatch(text, pattern) { Ok(Value::T) } else { Ok(Value::Nil) }
     });
+}
+
+/// What `read` reports for text it cannot read, in the reference's words.
+fn read_error(e: LispError) -> LispError {
+    let msg = e.to_string();
+    let text = if msg.contains("Unexpected ')'") {
+        "extra right paren on input"
+    } else if msg.contains("Unterminated string") {
+        "malformed string on input"
+    } else if msg.contains("Missing ')'") || msg.contains("Unexpected EOF") {
+        "malformed list on input"
+    } else if msg.contains("'.'") || msg.contains("dotted pair") {
+        "misplaced dot on input"
+    } else {
+        return e;
+    };
+    LispError::Eval(text.to_string())
 }
 
 /// `wcmatch`: `pattern` is a comma-separated list; the text matches when it

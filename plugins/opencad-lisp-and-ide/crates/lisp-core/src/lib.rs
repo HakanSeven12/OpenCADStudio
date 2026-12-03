@@ -689,6 +689,46 @@ mod tests {
         }
     }
 
+    /// String and reader edge cases worded and answered as the reference does.
+    #[test]
+    fn string_edges_match_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(strlen "ab" "cd")"#, "4"),
+            ("(strlen)", "0"),
+            (r#"(msg 'substr '("hello" 0))"#, r#""bad argument value: positive 0""#),
+            (r#"(msg 'substr '("hello" 2 -1))"#, r#""bad argument value: non-negative: -1""#),
+            (r#"(substr "hello" 2 100)"#, r#""ello""#),
+            (r#"(vl-string-search "" "abc")"#, "3"),
+            (r#"(msg 'vl-string-search '("c" "abc" 5))"#, r#""bad argument value: string position out of range 5""#),
+            (r#"(vl-string-search "a" "abca" 1)"#, "3"),
+            (r#"(vl-string-subst "x" "" "abc")"#, r#""abcx""#),
+            (r#"(vl-filename-extension "abc")"#, "nil"),
+            (r#"(vl-filename-extension "c:/x/y.dwg")"#, r#"".dwg""#),
+            (r#"(msg 'read '("("))"#, r#""malformed list on input""#),
+            (r#"(msg 'read '(")"))"#, r#""extra right paren on input""#),
+            (r#"(msg 'read (list (chr 34)))"#, r#""malformed string on input""#),
+            (r#"(read "")"#, "nil"),
+            (r#"(read "(1 . 2)")"#, "(1 . 2)"),
+            ("(chr 0)", r#""""#),
+            ("(vl-list->string '(0 65))", r#""A""#),
+            (r#"(atof "1e500")"#, "0.0"),
+            ("(vl-symbolp nil)", "nil"),
+            ("(vl-symbolp 'a)", "T"),
+            (r#"(xstrcase "abc")"#, r#""ABC""#),
+        ] {
+            let got = eval_str(call, &mut env).unwrap().to_string().replace("Evaluation error: ", "");
+            assert_eq!(got, want, "{call}");
+        }
+    }
+
     #[test]
     fn a_caught_error_is_not_the_handlers() {
         let mut env = create_default_env();

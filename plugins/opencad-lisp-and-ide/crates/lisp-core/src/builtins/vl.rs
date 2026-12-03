@@ -318,19 +318,14 @@ pub fn register(env: &mut Env) {
             actual: args[0].to_string(),
         })?;
         let mut strings = Vec::with_capacity(items.len());
-        for item in items {
+        for item in items.into_iter().rev() {
             match item {
-                Value::Str(s) => strings.push(s),
-                other => {
-                    return Err(LispError::TypeError {
-                        expected: "string",
-                        actual: other.to_string(),
-                    })
-                }
+                Value::Str(s) => strings.push((s.to_lowercase(), s)),
+                _ => return Ok(Value::Nil),
             }
         }
-        strings.sort();
-        let vals: Vec<Value> = strings.into_iter().map(Value::Str).collect();
+        let strings = stable_sort(strings, &mut |a, b| Ok(a.0 < b.0))?;
+        let vals: Vec<Value> = strings.into_iter().map(|(_, s)| Value::Str(s)).collect();
         Ok(Value::from_slice(&vals))
     });
 
@@ -519,6 +514,9 @@ pub fn register(env: &mut Env) {
             curr = &c.cdr;
         }
         if !curr.is_nil() {
+            if matches!(args[1], Value::Cons(_)) {
+                return Err(crate::builtins::list::bad_list(&args[1]));
+            }
             return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
         }
         Ok(Value::from_slice(&filtered))
@@ -578,7 +576,12 @@ pub fn register(env: &mut Env) {
         let mut idx: i64 = 0;
         let mut curr = &args[1];
         while let Value::Cons(c) = curr {
-            if &c.car == item {
+            // An integer never matches a real here, unlike in member.
+            let same_kind = !matches!(
+                (item, &c.car),
+                (Value::Int(_), Value::Real(_)) | (Value::Real(_), Value::Int(_))
+            );
+            if same_kind && &c.car == item {
                 return Ok(Value::Int(idx));
             }
             idx += 1;
@@ -599,32 +602,17 @@ pub fn register(env: &mut Env) {
             return Ok(Value::from_slice(&list));
         }
         let comparator = crate::eval::resolve_callable(&args[1], env_rc)?;
-
-        // Custom sort using the resolved comparator lambda or subr
-        let mut sort_error: Option<LispError> = None;
-        list.sort_by(|a, b| {
-            if sort_error.is_some() {
-                return std::cmp::Ordering::Equal;
-            }
-            match crate::eval::apply(&comparator, &[a.clone(), b.clone()], env_rc) {
-                Ok(res) => {
-                    if res.is_truthy() {
-                        std::cmp::Ordering::Less
-                    } else {
-                        std::cmp::Ordering::Greater
-                    }
-                }
-                Err(e) => {
-                    sort_error = Some(e);
-                    std::cmp::Ordering::Equal
-                }
-            }
+        list = stable_sort(list, &mut |a, b| {
+            Ok(crate::eval::apply(&comparator, &[a.clone(), b.clone()], env_rc)?.is_truthy())
+        })?;
+        // The reference drops repeats of the same integer or symbol (not of reals, strings or lists).
+        let mut ints = std::collections::HashSet::new();
+        let mut syms = std::collections::HashSet::new();
+        list.retain(|v| match v {
+            Value::Int(n) => ints.insert(*n),
+            Value::Sym(s) => syms.insert(*s),
+            _ => true,
         });
-
-        if let Some(err) = sort_error {
-            return Err(err);
-        }
-
         Ok(Value::from_slice(&list))
     });
 
@@ -636,32 +624,13 @@ pub fn register(env: &mut Env) {
                 return Err(LispError::TypeError { expected: "list", actual: args[0].to_string() });
             },
         };
-        let mut indices: Vec<usize> = (0..list.len()).collect();
+        // Equal elements come out last first, as in the reference.
+        let mut indices: Vec<usize> = (0..list.len()).rev().collect();
         if indices.len() > 1 {
             let comparator = crate::eval::resolve_callable(&args[1], env_rc)?;
-            let mut sort_error: Option<LispError> = None;
-            indices.sort_by(|&i, &j| {
-                if sort_error.is_some() {
-                    return std::cmp::Ordering::Equal;
-                }
-                match crate::eval::apply(&comparator, &[list[i].clone(), list[j].clone()], env_rc) {
-                    Ok(res) => {
-                        if res.is_truthy() {
-                            std::cmp::Ordering::Less
-                        } else {
-                            std::cmp::Ordering::Greater
-                        }
-                    }
-                    Err(e) => {
-                        sort_error = Some(e);
-                        std::cmp::Ordering::Equal
-                    }
-                }
-            });
-
-            if let Some(err) = sort_error {
-                return Err(err);
-            }
+            indices = stable_sort(indices, &mut |&i, &j| {
+                Ok(crate::eval::apply(&comparator, &[list[i].clone(), list[j].clone()], env_rc)?.is_truthy())
+            })?;
         }
 
         let result_vals: Vec<Value> = indices.into_iter().map(|idx| Value::Int(idx as i64)).collect();
@@ -1493,4 +1462,33 @@ fn cvunit_scalar(val: f64, from_unit: &str, to_unit: &str) -> Option<f64> {
         }
         _ => None,
     }
+}
+
+/// A stable merge sort: an element only moves before an earlier one when `less(later, earlier)`
+/// says so, so elements the comparator does not order keep their order.
+pub(crate) fn stable_sort<T: Clone>(
+    items: Vec<T>,
+    less: &mut dyn FnMut(&T, &T) -> Result<bool, LispError>,
+) -> Result<Vec<T>, LispError> {
+    if items.len() <= 1 {
+        return Ok(items);
+    }
+    let mut left = items;
+    let right = left.split_off(left.len() / 2);
+    let left = stable_sort(left, less)?;
+    let right = stable_sort(right, less)?;
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut i, mut j) = (0, 0);
+    while i < left.len() && j < right.len() {
+        if less(&right[j], &left[i])? {
+            out.push(right[j].clone());
+            j += 1;
+        } else {
+            out.push(left[i].clone());
+            i += 1;
+        }
+    }
+    out.extend_from_slice(&left[i..]);
+    out.extend_from_slice(&right[j..]);
+    Ok(out)
 }

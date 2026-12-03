@@ -203,7 +203,7 @@ fn test_conformance_vl_extensions() {
 
     // vl-list-*
     assert_eq!(eval_str("(vl-list-length '(1 2 3))", &mut env).unwrap(), Value::Int(3));
-    assert_eq!(eval_str("(vl-sort '(3 1 4 1 5) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(1), Value::Int(3), Value::Int(4), Value::Int(5)]));
+    assert_eq!(eval_str("(vl-sort '(3 1 4 1 5) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(3), Value::Int(4), Value::Int(5)]));
     assert_eq!(eval_str("(vl-sort-i '(30 10 20) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(2), Value::Int(0)]));
     assert_eq!(eval_str("(vl-remove 2 '(1 2 3 2 4))", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(3), Value::Int(4)]));
     assert_eq!(eval_str("(vl-every 'numberp '(1 2 3))", &mut env).unwrap(), Value::T);

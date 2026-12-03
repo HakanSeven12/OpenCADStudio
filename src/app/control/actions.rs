@@ -194,6 +194,9 @@ pub(super) const NAMES: &[&str] = &[
     "pc_section",
     "ribbon_tab",
     "ribbon_dropdown",
+    // `value=<tab>/<button>`: click a ribbon button by the anchor or target
+    // `keytips` with `all` lists, whether it has a key tip code or not.
+    "ribbon_press",
     "plugin_install",
     "plugin_search",
     "keytips",
@@ -3313,6 +3316,15 @@ impl OpenCADStudio {
                 })
             }
             "ribbon_dropdown" => Message::Panels(PanelsMsg::ToggleRibbonDropdown(string(req, "value")?.into())),
+            "ribbon_press" => {
+                let spec = string(req, "value")?;
+                let (tab, button) = spec
+                    .split_once('/')
+                    .ok_or_else(|| failure("invalid_value", "Use <tab>/<button>"))?;
+                self.ribbon
+                    .press_message(tab, button)
+                    .ok_or_else(|| failure("no_button", "No such button on that ribbon tab"))?
+            }
             // The Password Protected PDF window, one field per call:
             // "password=<text>", "show=0|1", "remember=0|1", "ok", "cancel" or
             // "help".

@@ -248,7 +248,12 @@
 /// v39 appends `TableOperation::DrawingOpen` (open or switch to a drawing by
 /// path, then a layout). A v38 host cannot decode it, so a plugin that sends
 /// it declares v39.
-pub const API_VERSION: u32 = 39;
+/// v40 appends `SolidPrimitive::Cone` (cone or frustum),
+/// `SolidOperation::Sweep` (a profile along a path) and
+/// `TableOperation::LinetypeLoad` (linetypes from `.lin` text, complex ones
+/// included). A v39 host cannot decode them, so a plugin that sends them
+/// declares v40.
+pub const API_VERSION: u32 = 40;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -110,6 +110,14 @@ pub enum SolidPrimitive {
         height: f64,
         sides: u32,
     },
+    /// Right circular cone or frustum standing on the plane through
+    /// `center`; `top_radius` 0 gives a cone (API v40).
+    Cone {
+        center: [f64; 3],
+        base_radius: f64,
+        top_radius: f64,
+        height: f64,
+    },
 }
 
 /// How two solids combine.
@@ -367,6 +375,11 @@ pub enum TableOperation {
     /// once the drawing is the active one; the session then acts on it, and
     /// `tab_id` names it. The result is the layout's handle, else null.
     DrawingOpen { path: String, layout: Option<String> },
+    /// Add the linetypes a `.lin` source defines, complex ones with text and
+    /// shapes included (`*NAME,description` then `A,0.5,-0.2,["G",Standard,S=0.1,X=-0.05,Y=-0.05],-0.2`).
+    /// Refused when it defines none or a name the drawing already has. Returns
+    /// the first linetype's handle (API v40).
+    LinetypeLoad { definition: String },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.
@@ -429,11 +442,6 @@ pub enum SolidOperation {
         layer: Option<String>,
         delete_source: bool,
     },
-    /// Combine two solids into a new one. Both operands are consumed unless
-    /// `keep_operands`; the result goes on `layer` or the first operand's
-    /// layer. The kernel refuses some cases (coincident faces, cuts it has no
-    /// closed form for); a refusal changes nothing. Curved operands can take a
-    /// second or two, and the host thread is busy meanwhile.
     /// Embed a picture file as an OLE frame whose bottom-left corner is at
     /// `origin`, `width` drawing units wide, keeping the picture's aspect.
     /// PNG, JPEG and BMP are stored as read; other formats are re-encoded as
@@ -444,12 +452,29 @@ pub enum SolidOperation {
         width: f64,
         layer: Option<String>,
     },
+    /// Combine two solids into a new one. Both operands are consumed unless
+    /// `keep_operands`; the result goes on `layer` or the first operand's
+    /// layer. The kernel refuses some cases (coincident faces, cuts it has no
+    /// closed form for); a refusal changes nothing. Curved operands can take a
+    /// second or two, and the host thread is busy meanwhile.
     Boolean {
         first: Handle,
         second: Handle,
         operation: SolidBoolean,
         layer: Option<String>,
         keep_operands: bool,
+    },
+    /// Sweep a planar profile along a path entity (line, arc, circle,
+    /// polyline, 3D polyline, ellipse or spline), as the SWEEP command does
+    /// with its default options: a solid when the profile is closed, a
+    /// surface when it is open. The result goes on `layer`, or the profile's
+    /// layer when `None`; `delete_profile` erases the profile afterwards. The
+    /// path is kept (API v40).
+    Sweep {
+        profile: Handle,
+        path: Handle,
+        layer: Option<String>,
+        delete_profile: bool,
     },
 }
 
@@ -1727,7 +1752,9 @@ pub trait HostApi {
     fn read_record(&self, handle: Handle, app_name: &str) -> Option<&ExtendedDataRecord>;
     /// Attach `record` to entity `handle`, replacing any existing record for the
     /// same application and registering the APPID. Returns `false` if the entity
-    /// does not exist.
+    /// does not exist or is on a locked layer, or when the record is larger
+    /// than a DWG keeps for one application (32767 bytes encoded, about 16000
+    /// characters of text), which a save would otherwise drop silently.
     fn write_record(&mut self, handle: Handle, record: ExtendedDataRecord) -> bool;
     /// Remove the XDATA record for `app_name` from entity `handle`. Returns
     /// `true` if a record was removed.

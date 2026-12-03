@@ -1128,6 +1128,21 @@ impl Ribbon {
         tips
     }
 
+    /// What clicking button `button` (its anchor or target, as the `all`
+    /// state lists them, coded or not) on tab `tab` sends: a tool runs, a
+    /// dropdown or panel opens. For automation.
+    pub fn press_message(&self, tab: &str, button: &str) -> Option<Message> {
+        let index = self.modules.iter().position(|module| module.id() == tab)?;
+        let tip = self
+            .module_tips(index)
+            .into_iter()
+            .find(|tip| tip.anchor == button || tip.target == button)?;
+        match tip.action {
+            Action::Run(message) | Action::Open(message) => Some(message),
+            Action::Tab(_) => None,
+        }
+    }
+
     /// The state for automation: level, path, and the codes with whether
     /// their widget showed in the last frame. `all` adds every tab's buttons
     /// and their dropdown items, coded or not.

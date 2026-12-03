@@ -271,6 +271,9 @@ mod tests {
                 to: "M".into(),
             },
             TableOperation::LinetypeDelete { name: "M".into() },
+            TableOperation::LinetypeLoad {
+                definition: "*GAS,Gas ----GAS----\nA,0.5,-0.2,[\"GAS\",Standard,S=0.1,X=-0.1,Y=-0.05],-0.25\n".into(),
+            },
             TableOperation::LayoutCreate { name: "S".into() },
             TableOperation::LayoutRename {
                 from: "S".into(),
@@ -381,6 +384,21 @@ mod tests {
                 direction: [0.0, 0.0, 2.0],
                 layer: None,
                 delete_source: true,
+            },
+            SolidOperation::Create {
+                primitive: SolidPrimitive::Cone {
+                    center: [0.0; 3],
+                    base_radius: 0.3,
+                    top_radius: 0.1,
+                    height: 8.0,
+                },
+                layer: None,
+            },
+            SolidOperation::Sweep {
+                profile: document::Handle::new(6),
+                path: document::Handle::new(7),
+                layer: Some("CABLE".into()),
+                delete_profile: true,
             },
         ] {
             let bytes = bincode::serialize(&PluginRequest::SolidOperation {

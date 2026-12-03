@@ -320,6 +320,71 @@ fn nearer_grip(
                 .is_some_and(|(index, _, _, _)| !is_custom_block_marker(&grips[*index])))
 }
 
+/// How close a segment's midpoint grip may come to another grip on screen
+/// before it is hidden: about where the two markers start to overlap.
+pub const GRIP_CROWD_PX: f32 = 2.0 * GRIP_HALF_PX + 2.0;
+
+/// A segment's midpoint stretch grip (a section line's rectangles are not).
+pub fn is_segment_mid(shape: GripShape, is_midpoint: bool) -> bool {
+    shape == GripShape::Rectangle && is_midpoint
+}
+
+/// Which of the grips placed at `points` (`None` = off screen; true = a
+/// segment's midpoint grip, see [`is_segment_mid`]) are midpoint grips
+/// crowded by another grip: those are not drawn and not
+/// picked, so a short segment's end grips stay visible and reachable when
+/// the view is zoomed out.
+pub fn crowded_segment_mids(points: &[(Option<Point>, bool)]) -> Vec<bool> {
+    let cell = |p: Point| ((p.x / GRIP_CROWD_PX).floor() as i64, (p.y / GRIP_CROWD_PX).floor() as i64);
+    let mut grid: rustc_hash::FxHashMap<(i64, i64), Vec<Point>> = Default::default();
+    for (p, mid) in points {
+        if let (Some(p), false) = (p, *mid) {
+            grid.entry(cell(*p)).or_default().push(*p);
+        }
+    }
+    points
+        .iter()
+        .map(|(p, mid)| {
+            let Some(p) = p.filter(|_| *mid && !grid.is_empty()) else {
+                return false;
+            };
+            let (cx, cy) = cell(p);
+            (cx - 1..=cx + 1).any(|x| {
+                (cy - 1..=cy + 1).any(|y| {
+                    grid.get(&(x, y)).is_some_and(|near| {
+                        near.iter().any(|q| (q.x - p.x).hypot(q.y - p.y) < GRIP_CROWD_PX)
+                    })
+                })
+            })
+        })
+        .collect()
+}
+
+/// The nearest grip within `GRIP_THRESHOLD_PX` of `cursor`, given each grip's
+/// screen place and distance from the cursor (`place`), crowded midpoint
+/// grips left out.
+fn nearest_grip(
+    grips: &[GripDef],
+    place: impl Fn(&GripDef) -> Option<(Point, f32)>,
+) -> Option<(usize, usize, bool, DVec3)> {
+    let placed: Vec<_> = grips.iter().map(place).collect();
+    let crowded = crowded_segment_mids(
+        &grips.iter().zip(&placed).map(|(g, p)| (p.map(|(p, _)| p), is_segment_mid(g.shape, g.is_midpoint))).collect::<Vec<_>>(),
+    );
+    let mut best_dist = GRIP_THRESHOLD_PX;
+    let mut best: Option<(usize, usize, bool, DVec3)> = None;
+    for (index, g) in grips.iter().enumerate() {
+        let Some((_, d)) = placed[index].filter(|_| !crowded[index]) else {
+            continue;
+        };
+        if nearer_grip(d, best_dist, g, &best, grips) {
+            best_dist = d;
+            best = Some((index, g.id, g.is_midpoint, g.world));
+        }
+    }
+    best
+}
+
 /// Paper-space hit-test variant (mirrors `find_hit_grip` but uses 2-D projection).
 pub fn find_hit_grip_paper(
     cursor: Point,
@@ -330,10 +395,7 @@ pub fn find_hit_grip_paper(
     half_h: f32,
     bounds: Rectangle,
 ) -> Option<(usize, usize, bool, DVec3)> {
-    let mut best_dist = GRIP_THRESHOLD_PX;
-    let mut best: Option<(usize, usize, bool, DVec3)> = None;
-
-    for (index, g) in grips.iter().enumerate() {
+    nearest_grip(grips, |g| {
         let screen = marker_screen_position(
             Point::new(
                 (g.world.x as f32 - tx + half_w) / (2.0 * half_w) * bounds.width,
@@ -341,15 +403,8 @@ pub fn find_hit_grip_paper(
             ),
             g.shape,
         );
-        let dx = screen.x - cursor.x;
-        let dy = screen.y - cursor.y;
-        let d = (dx * dx + dy * dy).sqrt();
-        if nearer_grip(d, best_dist, g, &best, grips) {
-            best_dist = d;
-            best = Some((index, g.id, g.is_midpoint, g.world));
-        }
-    }
-    best
+        Some((screen, screen.distance(cursor)))
+    })
 }
 
 /// Find the closest grip within `GRIP_THRESHOLD_PX` pixels of `cursor`.
@@ -360,22 +415,12 @@ pub fn find_hit_grip(
     camera: &crate::scene::view::camera::Camera,
     bounds: Rectangle,
 ) -> Option<(usize, usize, bool, DVec3)> {
-    let mut best_dist = GRIP_THRESHOLD_PX;
-    let mut best: Option<(usize, usize, bool, DVec3)> = None;
     // One view matrix for every grip, not one per pointer move and grip.
     let project = camera.projector(bounds);
-
-    for (index, g) in grips.iter().enumerate() {
-        let Some((screen, dir)) = placed_marker(g, project(g.world), project) else {
-            continue;
-        };
-        let d = marker_distance(g.shape, screen, dir, cursor);
-        if nearer_grip(d, best_dist, g, &best, grips) {
-            best_dist = d;
-            best = Some((index, g.id, g.is_midpoint, g.world));
-        }
-    }
-    best
+    nearest_grip(grips, |g| {
+        let (screen, dir) = placed_marker(g, project(g.world), project)?;
+        Some((Point::new(screen.x, screen.y), marker_distance(g.shape, screen, dir, cursor)))
+    })
 }
 
 /// Project an f64 world point with an explicit relative-to-eye `(view_rot,
@@ -433,21 +478,11 @@ pub fn find_hit_grip_rte(
     eye: DVec3,
     bounds: Rectangle,
 ) -> Option<(usize, usize, bool, DVec3)> {
-    let mut best_dist = GRIP_THRESHOLD_PX;
-    let mut best: Option<(usize, usize, bool, DVec3)> = None;
-
-    for (index, g) in grips.iter().enumerate() {
-        let project = |world: DVec3| project_rte(world, view_rot, eye, bounds);
-        let Some((screen, dir)) = placed_marker(g, project(g.world), project) else {
-            continue;
-        };
-        let d = marker_distance(g.shape, screen, dir, cursor);
-        if nearer_grip(d, best_dist, g, &best, grips) {
-            best_dist = d;
-            best = Some((index, g.id, g.is_midpoint, g.world));
-        }
-    }
-    best
+    let project = |world: DVec3| project_rte(world, view_rot, eye, bounds);
+    nearest_grip(grips, |g| {
+        let (screen, dir) = placed_marker(g, project(g.world), project)?;
+        Some((Point::new(screen.x, screen.y), marker_distance(g.shape, screen, dir, cursor)))
+    })
 }
 
 #[cfg(test)]

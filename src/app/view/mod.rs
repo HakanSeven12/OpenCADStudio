@@ -1577,11 +1577,25 @@ bg={bg_ms:.1}ms n={view_count}"
                             }
                         }
                     }
-                    let markers = screen_grips
+                    // Zoomed out, a short segment's midpoint grip would cover
+                    // its end grips: it is left out, as the pick leaves it.
+                    let crowded = crate::scene::pick::grip::crowded_segment_mids(
+                        &screen_grips
+                            .iter()
+                            .map(|(_, screen, mid, shape, _)| {
+                                (
+                                    (screen.x.is_finite() && screen.y.is_finite()).then_some(*screen),
+                                    crate::scene::pick::grip::is_segment_mid(*shape, *mid),
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    let mut markers: Vec<crate::ui::overlay::GripMarker> = screen_grips
                         .into_iter()
                         .enumerate()
-                        .filter(|(_, (_, screen, _, _, _))| {
-                            screen.x.is_finite()
+                        .filter(|(index, (_, screen, _, _, _))| {
+                            !crowded[*index]
+                                && screen.x.is_finite()
                                 && screen.y.is_finite()
                                 && screen.x >= -bounds.width
                                 && screen.x <= bounds.width * 2.0
@@ -1621,6 +1635,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             }
                         })
                         .collect();
+                    // End and vertex grips draw over midpoint grips.
+                    markers.sort_by_key(|m| m.shape != crate::scene::model::object::GripShape::Rectangle);
                     (markers, boxes)
                 } else {
                     (vec![], vec![])

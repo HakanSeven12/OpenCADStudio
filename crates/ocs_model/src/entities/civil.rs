@@ -1124,6 +1124,20 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
             if let Some(d) = volume {
                 rows.push(row("Base Surface", "ext_civil_base_surface", d.sources.get(1).map(|h| surface_name_of(document, *h)).unwrap_or_default()));
                 rows.push(row("Comparison Surface", "ext_civil_comparison_surface", d.sources.first().map(|h| surface_name_of(document, *h)).unwrap_or_default()));
+                let (cut_factor, fill_factor) = match d.operation {
+                    document::classes::civil::TinOperation::TinVolume { cut_factor, fill_factor } | document::classes::civil::TinOperation::GridVolume { cut_factor, fill_factor, .. } => (cut_factor, fill_factor),
+                    _ => (1.0, 1.0),
+                };
+                rows.push(row("Cut Factor", "ext_civil_cut_factor", format!("{cut_factor:.3}")));
+                rows.push(row("Fill Factor", "ext_civil_fill_factor", format!("{fill_factor:.3}")));
+                if let Some(surface) = surface_tin(data) {
+                    // Adjusted by the factors.
+                    let (cut, fill) = cut_fill(surface.visible_triangles());
+                    let (cut, fill) = (cut * cut_factor, fill * fill_factor);
+                    rows.push(row("Cut volume", "ext_civil_cut_volume", format!("{cut:.3}")));
+                    rows.push(row("Fill volume", "ext_civil_fill_volume", format!("{fill:.3}")));
+                    rows.push(row("Net volume", "ext_civil_net_volume", format!("{:.3}", fill - cut)));
+                }
             }
             rows
         }
@@ -1138,6 +1152,32 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
         return Vec::new();
     }
     vec![crate::entities::object::PropSection { title: crate::t!("Class").into_owned(), props: rows }]
+}
+
+/// Cut and fill volumes (both positive) of a volume surface, whose
+/// elevations are the comparison surface minus the base: a triangle whose
+/// depths change sign is split along its zero line, so both are exact.
+fn cut_fill(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (f64, f64) {
+    let (mut cut, mut fill) = (0.0, 0.0);
+    for [p, q, r] in triangles {
+        let area = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() / 2.0;
+        let d = [p.z, q.z, r.z];
+        let total = area * (d[0] + d[1] + d[2]) / 3.0;
+        // The signed volume of the corner the zero line cuts off at `i`.
+        let corner = |i: usize| {
+            let (a, b, c) = (d[i], d[(i + 1) % 3], d[(i + 2) % 3]);
+            area * a.powi(3) / (3.0 * (a - b) * (a - c))
+        };
+        let above = match d.iter().filter(|z| **z > 0.0).count() {
+            0 => 0.0,
+            1 => corner(d.iter().position(|z| *z > 0.0).unwrap_or(0)),
+            2 => total - corner(d.iter().position(|z| *z <= 0.0).unwrap_or(0)),
+            _ => total,
+        };
+        fill += above;
+        cut += above - total;
+    }
+    (cut, fill)
 }
 
 fn surface_name_of(document: &document::Document, h: u64) -> String {
@@ -2750,5 +2790,25 @@ mod tests {
         assert!((a.x - 0.75f64.sqrt()).abs() < 1e-9 && (a.y - 0.5).abs() < 1e-9);
         assert!((b.x - 9.0).abs() < 1e-9);
         assert!(footprints[0].contains(v(0.2, 0.2)) && !footprints[1].contains(v(8.0, 0.0)));
+    }
+}
+
+#[cfg(test)]
+mod cut_fill_tests {
+    use document::types::Vector3;
+
+    /// The unit square as two triangles, at depth `f(x, y)`.
+    fn square(f: fn(f64, f64) -> f64) -> Vec<[Vector3; 3]> {
+        let v = |x: f64, y: f64| Vector3::new(x, y, f(x, y));
+        vec![[v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0)], [v(0.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)]]
+    }
+
+    #[test]
+    fn crossing_planes_split_at_the_zero_line() {
+        let close = |(cut, fill): (f64, f64), want: (f64, f64)| (cut - want.0).abs() < 1e-12 && (fill - want.1).abs() < 1e-12;
+        assert!(close(super::cut_fill(square(|_, _| 2.0).into_iter()), (0.0, 2.0)));
+        assert!(close(super::cut_fill(square(|x, _| -x).into_iter()), (0.5, 0.0)));
+        assert!(close(super::cut_fill(square(|x, _| x - 0.5).into_iter()), (0.125, 0.125)));
+        assert!(close(super::cut_fill(square(|x, y| x + y - 1.0).into_iter()), (1.0 / 6.0, 1.0 / 6.0)));
     }
 }

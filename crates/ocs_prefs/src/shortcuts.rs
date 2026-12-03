@@ -7,13 +7,21 @@ pub const ACCEL: &str = "CMD";
 #[cfg(not(target_os = "macos"))]
 pub const ACCEL: &str = "CTRL";
 
-/// Bindings a platform expects of every application.
+/// Bindings a platform expects of every application. Cmd+W closes the
+/// active drawing there, so selection cycling rides Ctrl+W instead (#4113).
 #[cfg(target_os = "macos")]
-pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CMD+,", "OPTIONS")];
+pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
+    ("CMD+,", "OPTIONS"),
+    ("CMD+W", "CLOSE"),
+    ("CTRL+W", "TOGGLESELECTIONCYCLING"),
+];
 /// Ctrl+click is the right-click of a one-button macOS mouse, so only the
 /// other platforms give Ctrl+right-click the snap menu.
 #[cfg(not(target_os = "macos"))]
-pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CTRL+RIGHTCLICK", "SNAPMENU")];
+pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
+    ("CTRL+RIGHTCLICK", "SNAPMENU"),
+    ("CTRL+W", "TOGGLESELECTIONCYCLING"),
+];
 
 /// Every active binding shipped with a fresh configuration. Values are command
 /// names where possible; the small set of input actions is resolved below.
@@ -53,7 +61,6 @@ pub fn default_bindings() -> BTreeMap<String, String> {
         (format!("{ACCEL}+N"), "NEW"),
         (format!("{ACCEL}+O"), "OPEN"),
         (format!("{ACCEL}+P"), "PLOT"),
-        (format!("{ACCEL}+W"), "TOGGLESELECTIONCYCLING"),
         (format!("{ACCEL}+R"), "NEXTVIEWPORT"),
         (format!("{ACCEL}+Q"), "QUIT"),
         (format!("{ACCEL}+S"), "SAVE"),

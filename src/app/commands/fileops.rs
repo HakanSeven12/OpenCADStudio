@@ -172,7 +172,7 @@ impl OpenCADStudio {
 
     /// File commands ask on the command line, not in a dialog.
     pub(in crate::app) fn file_prompts_on_command_line(&self) -> bool {
-        !crate::sys::file_dia() || self.scripts.script_running
+        !crate::sys::file_dia() || self.script_answers()
     }
 
     /// The drawing's file name, or its tab title before its first save.

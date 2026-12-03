@@ -1,8 +1,9 @@
 //! Customize User Interface (CUI): the user's own ribbon panels, shown on
 //! the My Tools tab, and the way to the keyboard shortcuts. Panels are made,
 //! named, ordered and deleted on the left; the selected panel's commands are
-//! added (by name or alias), ordered and removed on the right. Every change
-//! shows on the ribbon at once.
+//! added (by name or alias), ordered and removed on the right. The same two
+//! sides edit the user's own commands ([`super::user_command_editor`]).
+//! Every change shows on the ribbon at once.
 
 use crate::ui::message::Message;
 use crate::ui::kit;
@@ -10,6 +11,9 @@ use crate::ui::ribbon::CustomPanel;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{dialog_button, hdivider};
 use crate::ui::style::{chrome, kit_metrics as km};
+use crate::ui::user_commands::{UserCommand, valid_name};
+use std::collections::BTreeMap;
+use super::{user_command_editor as own, user_command_import as import};
 use iced::widget::{Space, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
 
@@ -23,6 +27,10 @@ pub struct State {
     /// The suggestion list was closed (Esc, a click outside) for the text
     /// typed so far; typing opens it again.
     pub suggestions_hidden: bool,
+    /// The user's own commands.
+    pub own: own::State,
+    /// A file whose commands the user looks at before they are taken.
+    pub review: Option<import::Review>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,9 +53,14 @@ pub enum Msg {
     /// Close the suggestion list without picking.
     HideSuggestions,
     Shortcuts,
-    /// Pick a file and write the user's panels to it.
+    /// An edit of the user's own commands.
+    Own(own::Msg),
+    /// An answer about the file being imported.
+    Review(import::Msg),
+    /// Pick a file and write the user's panels and commands to it.
     Export,
-    /// Pick a file whose panels replace the user's.
+    /// Pick a file whose panels replace the user's and whose commands are
+    /// added to them.
     Import,
     /// The export finished: the file written, or why it failed. `None`
     /// when the picker was dismissed.
@@ -60,50 +73,60 @@ pub enum Msg {
 /// Marker of an exported panels file, so another JSON file is not taken
 /// for one.
 const FILE_MARK: &str = "opencad-ribbon-panels";
-const FILE_VERSION: u32 = 1;
+/// Version 2 added the commands and their pictures.
+const FILE_VERSION: u32 = 2;
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct PanelsFile {
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PanelsFile {
     format: String,
     version: u32,
-    panels: Vec<CustomPanel>,
+    pub panels: Vec<CustomPanel>,
+    /// The user's own commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<UserCommand>,
+    /// The commands' pictures: file name, and bytes in base64.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub icons: BTreeMap<String, String>,
 }
 
-/// The text of a panels file: the user's panels, in their order.
-pub fn panels_to_string(panels: &[CustomPanel]) -> String {
+/// The text of a panels file: the user's panels and commands, in their
+/// order. Without commands it is a version 1 file, which older builds read.
+pub fn panels_to_string(panels: &[CustomPanel], commands: &[UserCommand]) -> String {
     let file = PanelsFile {
         format: FILE_MARK.to_owned(),
-        version: FILE_VERSION,
+        version: if commands.is_empty() { 1 } else { FILE_VERSION },
         panels: panels.to_vec(),
+        commands: commands.to_vec(),
+        icons: import::pictures(commands),
     };
     serde_json::to_string_pretty(&file).unwrap_or_default()
 }
 
-/// The panels in a panels file's text. A command this build does not know is
+/// What a panels file's text has. A panel's command this build does not know is
 /// kept as written (like one typed in the dialog); empty commands are
-/// dropped. Anything that is not a panels file of this or an older version
+/// dropped, and so is one of the user's commands with a name that cannot be
+/// typed or that came before. Anything that is not a panels file of this or an older version
 /// is an error and nothing is returned.
-pub fn panels_from_str(text: &str) -> Result<Vec<CustomPanel>, String> {
-    let file: PanelsFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+pub fn panels_from_str(text: &str) -> Result<PanelsFile, String> {
+    let mut file: PanelsFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if file.format != FILE_MARK {
         return Err(format!("not a panels file: format \"{}\"", file.format));
     }
     if file.version == 0 || file.version > FILE_VERSION {
         return Err(format!("unsupported panels file version {}", file.version));
     }
-    Ok(file
-        .panels
-        .into_iter()
-        .map(|panel| CustomPanel {
-            title: panel.title,
-            commands: panel
-                .commands
-                .into_iter()
-                .map(|command| command.trim().to_owned())
-                .filter(|command| !command.is_empty())
-                .collect(),
-        })
-        .collect())
+    for panel in &mut file.panels {
+        for command in &mut panel.commands {
+            *command = command.trim().to_owned();
+        }
+        panel.commands.retain(|command| !command.is_empty());
+    }
+    let mut names = std::collections::HashSet::new();
+    file.commands.retain_mut(|command| {
+        command.name = command.name.trim().to_uppercase();
+        valid_name(&command.name) && names.insert(command.name.clone())
+    });
+    Ok(file)
 }
 
 fn msg(m: Msg) -> Message {
@@ -118,6 +141,9 @@ pub const DIALOG_WIDTH: f32 = 760.0;
 
 /// Width of the panel list on the left.
 const PANELS_WIDTH: f32 = 210.0;
+
+/// The framed list on the left.
+pub const LIST_ID: &str = "ribbon-customize-list";
 
 /// Natural height of the two framed lists. The dialog is measured once at
 /// this height and keeps its size: adding, removing or filtering rows never
@@ -135,7 +161,7 @@ fn list_height(sizing: &crate::ui::modal::ModalSizing) -> Length {
 }
 
 /// A framed, inset area (the panel list, the command list).
-fn well<'a>(content: impl Into<Element<'a, Message>>, height: Length) -> Element<'a, Message> {
+pub(super) fn well<'a>(content: impl Into<Element<'a, Message>>, height: Length) -> Element<'a, Message> {
     container(content)
         .width(Length::Fill)
         .height(height)
@@ -153,7 +179,7 @@ fn well<'a>(content: impl Into<Element<'a, Message>>, height: Length) -> Element
 }
 
 /// A muted line centred in an empty list.
-fn empty_note<'a>(note: String) -> Element<'a, Message> {
+pub(super) fn empty_note<'a>(note: String) -> Element<'a, Message> {
     container(
         text(note)
             .size(12)
@@ -166,7 +192,7 @@ fn empty_note<'a>(note: String) -> Element<'a, Message> {
 }
 
 /// An icon button of a list toolbar; `None` greys it out.
-fn tool<'a>(art: &'static [u8], tip: String, m: Option<Msg>) -> Element<'a, Message> {
+pub(super) fn tool<'a>(art: &'static [u8], tip: String, m: Option<Msg>) -> Element<'a, Message> {
     let icon = if m.is_some() {
         kit::tool_icon(art)
     } else {
@@ -178,8 +204,64 @@ fn tool<'a>(art: &'static [u8], tip: String, m: Option<Msg>) -> Element<'a, Mess
 fn panels_column<'a>(
     state: &State,
     panels: &[CustomPanel],
+    commands: &[UserCommand],
+    taken: &[Option<String>],
     height: Length,
 ) -> Element<'a, Message> {
+    // What is made sits in the list's own header, with + next to the name of
+    // the list it adds to; ordering and deleting act on the picked row, under
+    // it.
+    let shows_own = state.own.shown;
+    let header = row![
+        container(kit::tabs(
+            vec![
+                (
+                    crate::tr!("ribbon-customize", "panels"),
+                    msg(Msg::Own(own::Msg::Show(false))),
+                ),
+                (
+                    crate::tr!("user-commands", "list"),
+                    msg(Msg::Own(own::Msg::Show(true))),
+                ),
+            ],
+            shows_own as usize,
+        ))
+        .width(Length::Fill),
+        if shows_own {
+            tool(
+                crate::ui::icons::PLUS,
+                crate::tr!("user-commands", "new"),
+                Some(Msg::Own(own::Msg::New)),
+            )
+        } else {
+            tool(
+                crate::ui::icons::PLUS,
+                crate::tr!("ribbon-customize", "new-panel"),
+                Some(Msg::NewPanel),
+            )
+        },
+    ]
+    .spacing(4)
+    .align_y(iced::Center);
+    let (list, toolbar) = if shows_own {
+        (
+            own::list(&state.own, commands, taken),
+            own::toolbar(&state.own, commands.len()),
+        )
+    } else {
+        panel_list(state, panels)
+    };
+    column![header, container(well(list, height)).id(LIST_ID), toolbar]
+        .spacing(6)
+        .width(Length::Fixed(PANELS_WIDTH))
+        .into()
+}
+
+/// The panels and the buttons under them.
+fn panel_list<'a>(
+    state: &State,
+    panels: &[CustomPanel],
+) -> (Element<'a, Message>, Element<'a, Message>) {
     let selected = state.selected.filter(|index| *index < panels.len());
     let list: Element<'a, Message> = if panels.is_empty() {
         empty_note(crate::tr!("ribbon-customize", "no-panels").to_string())
@@ -198,20 +280,6 @@ fn panels_column<'a>(
         }
         kit::scroll_area(container(rows).padding(iced::Padding::ZERO.top(2.0)))
     };
-    // New panel sits in the list's own header, next to the title of what
-    // it adds to; ordering and deleting act on the picked row, under it.
-    let header = row![
-        text(crate::tr!("ribbon-customize", "panels"))
-            .size(12)
-            .style(muted_style),
-        Space::new().width(Length::Fill),
-        tool(
-            crate::ui::icons::PLUS,
-            crate::tr!("ribbon-customize", "new-panel").to_string(),
-            Some(Msg::NewPanel),
-        ),
-    ]
-    .align_y(iced::Center);
     let toolbar = row![
         Space::new().width(Length::Fill),
         tool(
@@ -234,10 +302,7 @@ fn panels_column<'a>(
     ]
     .spacing(2)
     .align_y(iced::Center);
-    column![header, well(list, height), toolbar]
-    .spacing(6)
-    .width(Length::Fixed(PANELS_WIDTH))
-    .into()
+    (list, toolbar.into())
 }
 
 fn panel_editor<'a>(
@@ -357,14 +422,38 @@ fn panel_editor<'a>(
     .into()
 }
 
+/// `taken`: for each of `commands`, what else answers to its name.
 pub fn view_window<'a>(
-    state: &State,
+    state: &'a State,
     suggestions: &[String],
     panels: &[CustomPanel],
+    commands: &'a [UserCommand],
+    taken: &[Option<String>],
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let height = list_height(&sizing);
-    let right: Element<'a, Message> = match state.selected.and_then(|index| panels.get(index)) {
+    let fill = sizing.height == Length::Fill;
+    let width = if sizing.width == Length::Fill {
+        Length::Fill
+    } else {
+        Length::Fixed(DIALOG_WIDTH)
+    };
+    if let Some(review) = &state.review {
+        return container(import::view(review, height))
+            .padding(16)
+            .width(width)
+            .into();
+    }
+    let panel = state.selected.and_then(|index| panels.get(index));
+    let command = state.own.selected.and_then(|index| commands.get(index));
+    let right: Element<'a, Message> = match panel {
+        _ if state.own.shown => match command {
+            Some(command) => {
+                let taken = state.own.selected.and_then(|index| taken.get(index)?.clone());
+                own::editor(&state.own, command, taken, height)
+            }
+            None => own::nothing_picked(height),
+        },
         Some(panel) => panel_editor(state, suggestions, panel, height),
         // Without a panel the right side keeps a frame, so the dialog does
         // not change shape when one is picked.
@@ -412,12 +501,15 @@ pub fn view_window<'a>(
     .spacing(8)
     .align_y(iced::Center);
 
-    let fill = sizing.height == Length::Fill;
     column![
-        text(crate::tr!("ribbon-customize", "hint"))
+        text(if state.own.shown {
+            crate::tr!("user-commands", "hint")
+        } else {
+            crate::tr!("ribbon-customize", "hint")
+        })
             .size(12)
             .style(muted_style),
-        row![panels_column(state, panels, height), right]
+        row![panels_column(state, panels, commands, taken, height), right]
             .spacing(16)
             .height(if fill { Length::Fill } else { Length::Shrink }),
         hdivider(Length::Fill),
@@ -425,11 +517,7 @@ pub fn view_window<'a>(
     ]
     .spacing(12)
     .padding(16)
-    .width(if sizing.width == Length::Fill {
-        Length::Fill
-    } else {
-        Length::Fixed(DIALOG_WIDTH)
-    })
+    .width(width)
     .into()
 }
 
@@ -460,8 +548,13 @@ mod file_tests {
     #[test]
     fn a_panels_file_round_trips() {
         let panels = vec![panel("Mine", &["LINE", "NOSUCHCOMMAND"]), panel("Empty", &[])];
-        assert_eq!(panels_from_str(&panels_to_string(&panels)), Ok(panels));
-        assert_eq!(panels_from_str(&panels_to_string(&[])), Ok(Vec::new()));
+        let read = |panels: &[CustomPanel]| {
+            let file = panels_from_str(&panels_to_string(panels, &[])).expect("a panels file");
+            assert_eq!((file.version, file.commands.len()), (1, 0));
+            file.panels
+        };
+        assert_eq!(read(&panels), panels);
+        assert_eq!(read(&[]), []);
     }
 
     #[test]
@@ -484,8 +577,17 @@ mod file_tests {
         let text = r#"{"format":"opencad-ribbon-panels","version":1,
             "panels":[{"title":"A","commands":[" LINE ","","FUTURE_CMD"]}]}"#;
         assert_eq!(
-            panels_from_str(text),
+            panels_from_str(text).map(|file| file.panels),
             Ok(vec![panel("A", &["LINE", "FUTURE_CMD"])])
         );
+    }
+
+    #[test]
+    fn a_command_that_cannot_be_typed_is_dropped() {
+        let text = r#"{"format":"opencad-ribbon-panels","version":2,"panels":[],
+            "commands":[{"name":" mark "},{"name":"MARK"},{"name":"A B"},{"name":""}]}"#;
+        let file = panels_from_str(text).expect("a panels file");
+        let names: Vec<_> = file.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["MARK"]);
     }
 }

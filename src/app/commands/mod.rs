@@ -117,6 +117,9 @@ mod table_style_var;
 mod text_edit;
 mod text_layer;
 pub(crate) mod ucsfollow;
+mod user_command_edit;
+mod user_commands;
+pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
 mod xclip;
@@ -383,6 +386,9 @@ impl OpenCADStudio {
             .unwrap_or_else(|| {
                 self.command_line
                     .push_error(crate::tf!("Unknown command: {cmd}").as_ref());
+                // The rows after it were meant as that command's answers;
+                // typed as commands of their own they would do something else.
+                self.stop_user_commands();
                 self.finish_dispatch(cmd)
             })
     }
@@ -759,6 +765,10 @@ impl OpenCADStudio {
             self.restore_add_selected_defaults();
         }
         self.reset_command_start_state(i);
+
+        if let Some(rows) = self.user_command_rows(cmd) {
+            return Some(self.run_user_command(cmd, rows));
+        }
 
         if let Some(path_str) = cmd.strip_prefix("OPEN_RECENT:") {
             let path = PathBuf::from(path_str);

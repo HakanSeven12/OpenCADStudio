@@ -92,6 +92,8 @@ pub mod spell_dialog;
 pub mod table_cell_dialog;
 pub mod tool_palettes;
 pub mod update_notice;
+pub mod user_command_editor;
+pub mod user_command_import;
 pub mod visual_styles;
 pub mod wblock;
 pub mod xref_attach;

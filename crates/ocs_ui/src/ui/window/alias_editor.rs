@@ -22,8 +22,12 @@ pub enum AliasField {
 }
 
 /// Build the alias editor content. `rows` is the live working buffer.
+/// The search box, focused when the editor opens.
+pub const SEARCH_ID: &str = "alias-editor-search";
+
 pub fn view_window<'a>(
     rows: &'a [(String, String)],
+    filter: &str,
     import_report: &'a str,
     pending_add: bool,
     reset_confirm: bool,
@@ -60,8 +64,22 @@ pub fn view_window<'a>(
     )
     .padding(gutter);
 
+    // Filters by alias or command; the draft row always stays.
+    let search = row![
+        crate::ui::kit::search_field(t!("Search…").as_ref(), filter, |v| Message::Alias(AliasMsg::EditorFilter(v)))
+            .id(iced::widget::Id::new(SEARCH_ID))
+            .style(text_input::default),
+        button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 12.0))
+            .on_press_maybe((!filter.is_empty()).then(|| Message::Alias(AliasMsg::EditorFilter(String::new()))))
+            .padding([2, 6])
+            .style(button::text),
+    ]
+    .spacing(4)
+    .align_y(iced::Center);
+
     let mut list = column![].spacing(3);
-    for (idx, (alias, cmd)) in rows.iter().enumerate() {
+    for idx in super::shortcuts::visible_rows(rows, filter, pending_add) {
+        let (alias, cmd) = &rows[idx];
         let alias_key = alias.trim().to_uppercase();
         let duplicate = !alias_key.is_empty() && duplicate_aliases.contains(alias_key.as_str());
         let alias_box = text_input(t!("alias").as_ref(), alias)
@@ -251,7 +269,7 @@ pub fn view_window<'a>(
             title,
             hint,
             text(import_report).size(11).style(muted_style),
-            Space::new().height(6),
+            search,
             head,
             scrollable(container(list).padding(gutter)).height(sizing.height),
             Space::new().height(6),
@@ -338,6 +356,8 @@ pub enum AliasMsg {
     /// Pick an AutoCAD/OpenCAD PGP file, then merge supported aliases for review.
     EditorImport,
     EditorImported(Option<Result<Vec<u8>, String>>),
+    /// Search text: shows only the rows whose alias or command contains it.
+    EditorFilter(String),
     /// Live edit of the alias or command in row `idx`.
     EditorInput {
         idx: usize,
@@ -386,6 +406,8 @@ pub struct AliasEditor {
     pub alias_close_confirm: bool,
     /// Summary of the most recent PGP import; never activates the working rows.
     pub alias_import_report: String,
+    /// Search text; filters the displayed rows only.
+    pub alias_filter: String,
 }
 
 
@@ -427,6 +449,10 @@ impl AliasEditor {
                 }
                 // Typing never finishes the addition — only the draft row's
                 // check button does, so no half-visible "ghost" row appears.
+                AliasEffect::None
+            }
+            AliasMsg::EditorFilter(value) => {
+                self.alias_filter = value;
                 AliasEffect::None
             }
             AliasMsg::EditorImport => AliasEffect::PickImport,

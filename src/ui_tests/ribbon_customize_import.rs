@@ -30,7 +30,7 @@ fn an_import_replaces_the_panels_and_a_bad_one_changes_nothing() {
 
     let wanted = vec![panel("A", &["LINE"]), panel("B", &["CIRCLE"])];
     let _ = app.update(Message::RibbonCustomize(Msg::Imported(Some(Ok(
-        panels_to_string(&wanted),
+        panels_to_string(&wanted, &[]),
     )))));
     assert_eq!(app.ribbon.custom_panels(), wanted);
 }

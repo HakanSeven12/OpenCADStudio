@@ -551,7 +551,7 @@ impl CadCommand for InterpolatePointCommand {
                 if typed.is_empty() {
                     return Some(CmdResult::NeedPoint);
                 }
-                CmdResult::ReportError(format!("{}\n{}", t("*Invalid selection*"), t("Expects a point or Points]:")))
+                CmdResult::ReportError(format!("{}\n{}", t("*Invalid selection*"), t("Expects a point or [Points]:")))
             }
             Step::FirstElevation => {
                 let z = if typed.is_empty() { Some(self.a.z) } else { number(typed) };

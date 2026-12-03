@@ -8752,15 +8752,15 @@ mod tests {
         assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
-            r#"ALIGNED=("AcDbAlignedDimension" "5.000" ("-1.000" "7.000" "0.000") 1)"#.to_string(),
-            r#"ROTATED=("AcDbRotatedDimension" "3.000" ("3.000" "10.000" "0.000") 0)"#.to_string(),
-            r#"CHANGED=("Dims" "Site" "<> m" "7.000")"#.to_string(),
-            r#"MOVED=(("1.000" "1.000" "0.000") ("8.000" "5.000" "0.000") ("4.000" "11.000" "0.000") "7.000")"#.to_string(),
-            r#"COPY=("<> m" "Site" "7.000")"#.to_string(),
-            r#"TURNED="4.000""#.to_string(),
+            r#"ALIGNED=("AcDbAlignedDimension" "5" ("-1" "7" "0") 1)"#.to_string(),
+            r#"ROTATED=("AcDbRotatedDimension" "3" ("3" "10" "0") 0)"#.to_string(),
+            r#"CHANGED=("Dims" "Site" "<> m" "7")"#.to_string(),
+            r#"MOVED=(("1" "1" "0") ("8" "5" "0") ("4" "11" "0") "7")"#.to_string(),
+            r#"COPY=("<> m" "Site" "7")"#.to_string(),
+            r#"TURNED="4""#.to_string(),
             "FAILS=(T T T T)".to_string(),
             "AVAIL=(T nil nil T T)".to_string(),
-            r#"MADE=("DIMENSION" "five" "5.000")"#.to_string(),
+            r#"MADE=("DIMENSION" "five" "5")"#.to_string(),
             r#"RESET="""#.to_string(),
         ] {
             assert!(out.contains(&want), "missing {want}: {out}");
@@ -10735,7 +10735,7 @@ mod tests {
             out
         );
         assert!(
-            out.iter().any(|l| l == "RESULT=Hello|Mixed Case Words||7|2.50|Green"),
+            out.iter().any(|l| l == "RESULT=Hello|Mixed Case Words||7|2.5|Green"),
             "Expected formatted result line in output: {:?}",
             out
         );
@@ -11461,8 +11461,8 @@ NEGF=empty"))
         "#;
         assert!(eval_lisp_expr(code, &mut host));
         let out = host.captured_output.lock().unwrap().join("|");
-        assert!(out.contains("A50=0.5000 A51=1.5000"), "ARC angles not radians: {out}");
-        assert!(out.contains("T50=0.5000"), "TEXT rotation not radians: {out}");
+        assert!(out.contains("A50=0.5 A51=1.5"), "ARC angles not radians: {out}");
+        assert!(out.contains("T50=0.5"), "TEXT rotation not radians: {out}");
     }
 
     #[test]

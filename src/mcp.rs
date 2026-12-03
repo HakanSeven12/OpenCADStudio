@@ -102,7 +102,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "fe991aa268e93806c3ccd8c913bc9003ea743421dd6deaa2859c341ef4196c0c";
+const TOOL_SCHEMA_DIGEST: &str = "e5da8cb96a1dbf9c4746d2f2acea8a5ce02733b1f6456b1177408488054fec78";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

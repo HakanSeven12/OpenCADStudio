@@ -626,6 +626,43 @@ mod tests {
         );
     }
 
+    /// atoms-family, setcfg/getcfg, vl-propagate, vlax-ldata-test and the compiled-application
+    /// queries answer as in the reference.
+    #[test]
+    fn symbol_and_config_queries_match_the_reference() {
+        let mut env = create_default_env();
+        eval_str("(setq zz-nil nil zz-five 5) (defun c:zzq () 1)", &mut env).unwrap();
+        for (call, want) in [
+            (r#"(atoms-family 1 '("CAR" "NOSUCHFN_X" "pi"))"#, r#"("CAR" nil "PI")"#),
+            (r#"(atoms-family 0 '("CAR" "ZZ-NIL" "C:ZZQ"))"#, "(CAR nil C:ZZQ)"),
+            ("(type (car (atoms-family 1)))", "STR"),
+            ("(type (car (atoms-family 0)))", "SYM"),
+            (r#"(and (member "ZZ-FIVE" (atoms-family 1)) T)"#, "T"),
+            (r#"(setcfg "appdata/test/k" "v")"#, r#""v""#),
+            (r#"(getcfg "AppData/Test/K")"#, r#""v""#),
+            (r#"(getcfg "AppData/Test/Missing")"#, r#""""#),
+            (r#"(setcfg "Other/K" "v")"#, "nil"),
+            (r#"(getcfg "AppData")"#, "nil"),
+            ("(vl-propagate 'zz-five)", "5"),
+            ("(vl-propagate 'zz-unbound)", "nil"),
+            ("(vlax-ldata-test '(1 \"a\" 2.5 (1 . 2)))", "T"),
+            ("(vlax-ldata-test nil)", "T"),
+            (r#"(vl-vlx-loaded-p "nosuch")"#, "nil"),
+            ("(vl-list-loaded-vlx)", "nil"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap().to_string(), want, "{call}");
+        }
+        for call in [
+            "(atoms-family 1 '(CAR))",
+            r#"(atoms-family 1 "CAR")"#,
+            r#"(setcfg "AppData/x" 5)"#,
+            "(vl-propagate nil)",
+            "(vl-vlx-loaded-p 5)",
+        ] {
+            assert!(eval_str(call, &mut env).is_err(), "{call}");
+        }
+    }
+
     #[test]
     fn a_caught_error_is_not_the_handlers() {
         let mut env = create_default_env();

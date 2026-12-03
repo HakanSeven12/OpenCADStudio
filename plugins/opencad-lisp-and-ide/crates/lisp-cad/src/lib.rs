@@ -2,6 +2,7 @@ pub mod activex;
 mod activex_dim;
 mod activex_hatch;
 mod activex_mtext;
+mod activex_polyline;
 mod activex_table;
 pub mod bridge;
 mod activex_items;

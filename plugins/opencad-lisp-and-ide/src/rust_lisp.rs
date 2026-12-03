@@ -1186,6 +1186,14 @@ mod block_objects;
 #[path = "extents.rs"]
 mod extents;
 
+/// LWPOLYLINE widths: group 43 and the vertex widths.
+#[path = "polyline_width.rs"]
+mod polyline_width;
+
+/// Arc length dimensions (`entmake` of ARC_DIMENSION).
+#[path = "arc_dimension.rs"]
+mod arc_dimension;
+
 /// Dynamic blocks: their objects and the values of an insert.
 #[path = "dynamic_blocks.rs"]
 pub(crate) mod dynamic_blocks;
@@ -3118,9 +3126,11 @@ fn apply_elist_to_entity(
                     _ => {}
                 }
             }
-            if !new_verts.is_empty() {
+            let had_vertices = !new_verts.is_empty();
+            if had_vertices {
                 poly.vertices = new_verts;
             }
+            polyline_width::apply(poly, elist, had_vertices);
         }
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         EntityType::Spline(s) => spline::apply(s, elist),
@@ -6274,6 +6284,7 @@ fn dxf_to_entity(
             }
             poly.vertices.push(v);
         }
+        polyline_width::apply(&mut poly, elist, true);
         poly.common.layer = layer;
         if let Some(col) = ent_color {
             poly.common.color = col;
@@ -6334,6 +6345,15 @@ fn dxf_to_entity(
         Ok(EntityType::Insert(insert))
     } else if etype.eq_ignore_ascii_case("DIMENSION") {
         let mut dim = dimension_from_elist(elist)?;
+        let common = &mut dim.base_mut().common;
+        common.layer = layer;
+        if let Some(col) = ent_color {
+            common.color = col;
+        }
+        Ok(EntityType::Dimension(Box::new(dim)))
+    } else if etype.eq_ignore_ascii_case(arc_dimension::DXF_NAME) {
+        let mut dim = CadDimension::Arc(arc_dimension::from_elist(elist)?);
+        apply_elist_to_dimension(&mut dim, elist);
         let common = &mut dim.base_mut().common;
         common.layer = layer;
         if let Some(col) = ent_color {
@@ -6630,12 +6650,15 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
             list.push((70, DxfValue::Int(if p.is_closed { 1 } else { 0 })));
+            if let Some(w) = polyline_width::constant(p) {
+                list.push((43, DxfValue::Real(w)));
+            }
             list.push((38, DxfValue::Real(p.elevation)));
             list.push((90, DxfValue::Int(p.vertices.len() as i64)));
-            for v in &p.vertices {
+            for (v, (start, end)) in p.vertices.iter().zip(polyline_width::widths(p)) {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
-                list.push((40, DxfValue::Real(v.start_width)));
-                list.push((41, DxfValue::Real(v.end_width)));
+                list.push((40, DxfValue::Real(start)));
+                list.push((41, DxfValue::Real(end)));
                 list.push((42, DxfValue::Real(v.bulge)));
             }
             list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
@@ -6803,6 +6826,7 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                     list.push((13, DxfValue::Point([dim.first_extension_point.x, dim.first_extension_point.y, dim.first_extension_point.z])));
                     list.push((14, DxfValue::Point([dim.second_extension_point.x, dim.second_extension_point.y, dim.second_extension_point.z])));
                     list.push((15, DxfValue::Point([dim.center_point.x, dim.center_point.y, dim.center_point.z])));
+                    arc_dimension::push_arc_part(&mut list, dim);
                     (8, dim.definition_point)
                 }
                 CadDimension::LargeRadial(dim) => {

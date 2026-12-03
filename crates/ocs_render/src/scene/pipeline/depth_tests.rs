@@ -872,3 +872,77 @@ fn meshes_hide_2d_behind_them_despite_draw_order() {
         );
     }
 }
+
+/// The 3-D wireframe lets true depth decide between objects at different
+/// heights and keeps draw order only for objects in one plane. Seen along +Z
+/// (clip z = world z), a solid hatch at Z = 0.5 drawn late (order 1.5) lies
+/// under two lines: an edge of a 3D object a little above it (Z = 0.49, no
+/// draw order) and a line on the hatch's own plane drawn after it (order
+/// 1.6). With the whole order, as in the 2-D wireframe, the hatch moves 0.03
+/// towards the camera and covers the edge above it; in the 3-D wireframe
+/// both lines show over it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_3d_wireframe_keeps_draw_order_only_within_a_plane() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    for packed in [false, true] {
+        let mut limits = adapter.limits();
+        if packed {
+            limits.max_storage_buffers_per_shader_stage = 0;
+        }
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+        let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+        uniforms.view_rot = glam::Mat4::IDENTITY;
+        uniforms.eye_high = [0.; 3];
+        uniforms.eye_low = [0.; 3];
+        let mut fill = solid_fill_at(-0.9, 0.9, 0.5, None);
+        fill.boundary =
+            std::sync::Arc::new(vec![[-0.9, -0.2], [0.9, -0.2], [0.9, 0.2], [-0.9, 0.2]]);
+        fill.fill_plane_boundary = Some(fill.boundary.clone());
+        fill.color = [0.0, 0.0, 1.0, 1.0];
+        fill.draw_depth = 1.5;
+        pipeline.upload_hatches(&device, &queue, &[fill]);
+        pipeline.compute_hatch_lod(&queue, uniforms.view_rot, glam::DVec3::ZERO, SIZE, SIZE);
+        let line = |id: u64, x: f32, z: f32| {
+            WireModel::solid(
+                id.to_string(),
+                vec![[x, -0.65, z], [x, 0.65, z]],
+                [1., 0., 0., 1.],
+                false,
+            )
+        };
+        let wires = [line(1, -0.3, 0.49), line(2, 0.3, 0.5)];
+        let depths = [(2, [1.6, 0.])].into_iter().collect();
+        let red_at = |bytes: &[u8], x: f32| color_at(bytes, x)[0];
+
+        let whole = pixels(&device, &queue, &mut pipeline, &uniforms, &wires, &depths);
+        assert_eq!(
+            red_at(&whole, -0.3),
+            0,
+            "with the whole draw order the later hatch covers the edge, packed={packed}"
+        );
+
+        pipeline.set_draw_order_share(&queue, WIREFRAME_3D_DRAW_ORDER_SHARE);
+        let wireframe_3d = pixels(&device, &queue, &mut pipeline, &uniforms, &wires, &depths);
+        assert!(
+            red_at(&wireframe_3d, -0.3) > 0,
+            "the hatch covers an edge above it, packed={packed}"
+        );
+        assert!(
+            red_at(&wireframe_3d, 0.3) > 0,
+            "the hatch covers a line drawn after it on its plane, packed={packed}"
+        );
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}

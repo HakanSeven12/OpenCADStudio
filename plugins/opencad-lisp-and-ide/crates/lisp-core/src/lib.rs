@@ -9,7 +9,7 @@ pub mod parser;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub use ast::{Cons, ExprSpan, Symbol, UserFunction, Value};
+pub use ast::{variant_number_text, Cons, ExprSpan, SafeArray, Symbol, UserFunction, Value, Variant};
 pub use env::Env;
 pub use error::{
     finalize_error_diagnostic, get_last_error_diagnostic, set_debug_breakpoints,

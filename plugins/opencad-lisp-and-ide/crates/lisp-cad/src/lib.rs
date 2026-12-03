@@ -20,6 +20,7 @@ pub mod reactors;
 pub mod registry;
 pub mod ui_builtins;
 pub mod ui_types;
+pub mod variants;
 
 mod activex_attdef;
 mod activex_block;

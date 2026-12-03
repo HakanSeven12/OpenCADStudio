@@ -121,7 +121,7 @@ pub(crate) fn has_property(prop: &str, write: bool) -> bool {
 /// The objects of `AppendItems`: an array of objects, a list of them or one object.
 fn objects(val: &Value) -> Result<Vec<u64>, LispError> {
     let list = match val {
-        Value::SafeArray(items) => items.to_vec(),
+        Value::SafeArray(a) => a.items.borrow().clone(),
         Value::VlaObject(_) => vec![val.clone()],
         other => other.to_vec().ok_or_else(|| LispError::TypeError {
             expected: "array of objects",

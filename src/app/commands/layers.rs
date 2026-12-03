@@ -930,12 +930,20 @@ impl OpenCADStudio {
     fn apply_layiso(&mut self, i: usize, selected_layers: rustc_hash::FxHashSet<String>) {
         let mode = self.tabs[i].layiso_mode;
         let layiso_history_before = self.tabs[i].layiso_state.clone();
+        // The current layer is isolated like any other: when none of the
+        // selected objects is on it, one of the isolated layers becomes
+        // current and LAYUNISO gives the old one back.
         let current_layer = self.tabs[i].active_layer.clone();
+        let previous_current = if selected_layers.contains(&current_layer) {
+            None
+        } else {
+            selected_layers.iter().min().cloned().and_then(|layer| {
+                self.set_current_layer_name(i, &layer).ok().map(|()| current_layer.clone())
+            })
+        };
         let before: Vec<_> = self.tabs[i].scene.session.document.layers.iter()
             .filter(|layer| {
                 !selected_layers.contains(&layer.name)
-                    && layer.name != current_layer
-                    && layer.name != "0"
                     && match mode {
                         crate::app::tab_document::LayisoMode::Off => !layer.is_off(),
                         crate::app::tab_document::LayisoMode::LockAndFade => !layer.is_locked(),
@@ -967,6 +975,7 @@ impl OpenCADStudio {
         let layiso_history_after = Some(crate::app::tab_document::LayisoState {
             mode,
             layers: snapshots,
+            previous_current,
         });
         self.tabs[i].layiso_state = layiso_history_after.clone();
 
@@ -2527,6 +2536,10 @@ fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         app.tabs[i].dirty = true;
     }
     app.tabs[i].layiso_state = None;
+    if let Some(layer) = &state.previous_current {
+        // The layer may have been deleted or renamed since LAYISO.
+        let _ = app.set_current_layer_name(i, layer);
+    }
     app.commit_layer_undo(i, undo);
     app.record_layiso_history(i, history_len, layiso_history_before, None);
     app.refresh_layer_flags(&changed);

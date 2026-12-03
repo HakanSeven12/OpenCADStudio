@@ -35,6 +35,9 @@ pub(super) struct LayisoLayerSnapshot {
 pub(super) struct LayisoState {
     pub(super) mode: LayisoMode,
     pub(super) layers: Vec<LayisoLayerSnapshot>,
+    /// The current layer before LAYISO made an isolated layer current;
+    /// LAYUNISO makes it current again.
+    pub(super) previous_current: Option<String>,
 }
 
 // ── Dynamic input ──────────────────────────────────────────────────────────

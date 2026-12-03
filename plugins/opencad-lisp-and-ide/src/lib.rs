@@ -79,10 +79,19 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 context::set_active_tab_id(tab_id);
                 reactor_events::selection_changed(tab_id);
             }
+            HostNotification::DocumentChangedDelta { tab_id, modified, deleted, full_refresh_required, .. } => {
+                context::set_active_tab_id(tab_id);
+                let values = |hs: Vec<ocs_plugin_api::host::Handle>| hs.into_iter().map(|h| h.value()).collect();
+                reactor_events::document_changed(tab_id, values(modified), values(deleted), full_refresh_required);
+            }
+            HostNotification::DocumentChangedRegions { tab_id, entities, .. } => {
+                context::set_active_tab_id(tab_id);
+                // An empty list means the host does not know what changed.
+                let all = entities.is_empty();
+                reactor_events::document_changed(tab_id, entities.into_iter().map(|h| h.value()).collect(), Vec::new(), all);
+            }
             HostNotification::DocumentChangedV4 { tab_id, .. }
-            | HostNotification::DrawingChanged { tab_id, .. }
-            | HostNotification::DocumentChangedRegions { tab_id, .. }
-            | HostNotification::DocumentChangedDelta { tab_id, .. } => {
+            | HostNotification::DrawingChanged { tab_id, .. } => {
                 context::set_active_tab_id(tab_id);
             }
             HostNotification::PanelAction { panel_id, control_id, action, value } => {

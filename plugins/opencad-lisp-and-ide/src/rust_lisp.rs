@@ -307,6 +307,13 @@ enum LispTask {
         event: &'static str,
         args: Vec<String>,
     },
+    /// Changed and erased objects from a host notification, for object reactors;
+    /// `all` when the host cannot say which objects changed.
+    FireObjectReactors {
+        modified: Vec<u64>,
+        deleted: Vec<u64>,
+        all: bool,
+    },
     WithTab {
         tab_id: u64,
         task: Box<LispTask>,
@@ -446,6 +453,61 @@ fn with_lisp_reactors(
 fn fire_reactor_event(env: &mut std::rc::Rc<std::cell::RefCell<Env>>, event: &str, args: &[String]) -> Vec<String> {
     let args: Vec<Value> = args.iter().map(|a| Value::Str(a.clone())).collect();
     lisp_cad::reactors::fire_editor(env, event, Value::from_slice(&args))
+}
+
+struct ObjectChanges<'a> {
+    modified: &'a [u64],
+    deleted: &'a [u64],
+    all: bool,
+}
+
+/// Runs the object reactors for erased and changed owners. An owner counts as
+/// changed only when its data differs from `prints`, the data after its last
+/// event: changes the callbacks make themselves (even to their own owner) do
+/// not fire the reactors again, and `all` can check every owner.
+fn fire_object_events(
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    prints: &mut HashMap<u64, String>,
+    fingerprint: &dyn Fn(u64) -> Option<String>,
+    changes: ObjectChanges,
+) -> Vec<String> {
+    use lisp_cad::reactors;
+    let mut errors = Vec::new();
+    for h in reactors::watched_owners(":VLR-ERASED") {
+        if changes.deleted.contains(&h) {
+            errors.extend(reactors::fire_object(env, h, ":VLR-ERASED", Value::Nil));
+        }
+    }
+    for h in changes.deleted {
+        prints.remove(h);
+    }
+    let mut fired = false;
+    for h in reactors::watched_owners(":VLR-MODIFIED") {
+        if !(changes.all || changes.modified.contains(&h)) || changes.deleted.contains(&h) {
+            continue;
+        }
+        let Some(now) = fingerprint(h) else { continue };
+        if prints.get(&h) == Some(&now) {
+            continue;
+        }
+        prints.insert(h, now);
+        errors.extend(reactors::fire_object(env, h, ":VLR-MODIFIED", Value::Nil));
+        fired = true;
+    }
+    if fired {
+        for h in reactors::watched_owners(":VLR-MODIFIED") {
+            if let Some(now) = fingerprint(h) {
+                prints.insert(h, now);
+            }
+        }
+    }
+    errors
+}
+
+/// Queues object changes for `tab_id`'s object reactors on the LISP worker.
+pub(crate) fn queue_object_changes(tab_id: u64, modified: Vec<u64>, deleted: Vec<u64>, all: bool) {
+    let task = LispTask::FireObjectReactors { modified, deleted, all };
+    let _ = get_task_tx().send(LispTask::WithTab { tab_id, task: Box::new(task) });
 }
 
 /// Queues a reactor event for `tab_id` on the LISP worker.
@@ -701,10 +763,13 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                     },
                 )));
 
+                // Per tab: the data of each object-reactor owner after its last event.
+                let mut owner_prints: HashMap<u64, HashMap<u64, String>> = HashMap::new();
                 while let Ok(task) = rx.recv() {
                     let (active_tab, task) = match task {
                         LispTask::CloseTab { tab_id } => {
                             tab_envs.remove(&tab_id);
+                            owner_prints.remove(&tab_id);
                             lisp_cad::reactors::drop_scope(tab_id);
                             continue;
                         }
@@ -804,6 +869,22 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             begin_host_dirty_batch(&global_bridge);
                             for e in fire_reactor_event(&mut env, event, &args) {
+                                emit_interactive_output(&e);
+                            }
+                            finish_host_dirty_batch(&global_bridge);
+                            close_leaked_undo_marks(&global_bridge);
+                            flush_lisp_output();
+                        }
+                        LispTask::FireObjectReactors { modified, deleted, all } => {
+                            crate::context::set_worker_tx(None);
+                            global_bridge.lock().unwrap().reset_stream();
+                            begin_host_dirty_batch(&global_bridge);
+                            let fingerprint = |h: u64| {
+                                global_bridge.lock().ok()?.ent_get(h, None).ok().map(|recs| format!("{recs:?}"))
+                            };
+                            let prints = owner_prints.entry(active_tab).or_default();
+                            let changes = ObjectChanges { modified: &modified, deleted: &deleted, all };
+                            for e in fire_object_events(&mut env, prints, &fingerprint, changes) {
                                 emit_interactive_output(&e);
                             }
                             finish_host_dirty_batch(&global_bridge);
@@ -7849,6 +7930,50 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_reactors_fire_on_real_changes_only() {
+        use lisp_cad::{create_cad_env, MockCadBridge};
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock.clone());
+        let run = |code: &str, env: &mut std::rc::Rc<std::cell::RefCell<Env>>| eval_str(code, env).unwrap().to_string();
+        run(
+            r#"(progn
+                (setq p (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+                (setq q (entmakex '((0 . "LINE") (8 . "0") (10 0.0 1.0 0.0) (11 1.0 1.0 0.0))))
+                (defun layer (e l) (entmod (subst (cons 8 l) (assoc 8 (entget e)) (entget e))))
+                (setq seen nil)
+                ; The callback changes its own owner, as a routine that tags what it saw would.
+                (defun note (o r args)
+                  (setq seen (cons (vlr-current-reaction-name) seen))
+                  (if (= (vlr-current-reaction-name) :vlr-modified) (layer (vlax-vla-object->ename o) "SEEN")))
+                (vlr-object-reactor (list (vlax-ename->vla-object p)) nil '((:vlr-modified . note) (:vlr-erased . note))))"#,
+            &mut env,
+        );
+        let handle = |name: &str, env: &mut std::rc::Rc<std::cell::RefCell<Env>>| match eval_str(name, env).unwrap() {
+            Value::Ename(h) => h,
+            other => panic!("{other}"),
+        };
+        let (p, q) = (handle("p", &mut env), handle("q", &mut env));
+        let fingerprint = |h: u64| mock.lock().ok()?.ent_get(h, None).ok().map(|recs| format!("{recs:?}"));
+        let mut prints = HashMap::new();
+        let mut fire = |env: &mut std::rc::Rc<std::cell::RefCell<Env>>, modified: &[u64], deleted: &[u64], all: bool| {
+            let changes = ObjectChanges { modified, deleted, all };
+            assert!(fire_object_events(env, &mut prints, &fingerprint, changes).is_empty());
+        };
+        fire(&mut env, &[p], &[], false);
+        assert_eq!(run("(length seen)", &mut env), "1");
+        // The change the callback made comes back as a change: it does not fire again.
+        fire(&mut env, &[p], &[], false);
+        fire(&mut env, &[], &[], true);
+        fire(&mut env, &[q], &[], false);
+        assert_eq!(run("(length seen)", &mut env), "1");
+        run(r#"(layer p "USER")"#, &mut env);
+        fire(&mut env, &[p, q], &[], false);
+        assert_eq!(run("(list (length seen) (cdr (assoc 8 (entget p))))", &mut env), r#"(2 "SEEN")"#);
+        fire(&mut env, &[], &[p], false);
+        assert_eq!(run("(car seen)", &mut env), ":VLR-ERASED");
+    }
 
     #[test]
     fn command_events_reach_command_reactors() {

@@ -464,6 +464,24 @@ fn newest(app: &OpenCADStudio, keep: fn(&EntityType) -> bool) -> String {
     format!("{:X}", newest_handle(app, keep).value())
 }
 
+/// The objects that `keep` accepts, the oldest first.
+fn handles_of(app: &OpenCADStudio, keep: fn(&EntityType) -> bool) -> Vec<document::Handle> {
+    let mut handles: Vec<document::Handle> = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter(|entity| keep(entity))
+        .map(|entity| entity.common().handle)
+        .collect();
+    handles.sort_by_key(|handle| handle.value());
+    handles
+}
+
+fn is_mline(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::MLine(_))
+}
+
 fn is_line(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Line(_))
 }
@@ -588,6 +606,139 @@ fn draw_and_modify_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
                 Step::Feed(Box::new(|_| StepInput::Enter)),
             ],
         ),
+    ]
+}
+
+/// The other ways to draw an arc, a circle and a rectangle, and the
+/// commands that edit a polyline, a text, a multiline or a group.
+fn draw_group_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
+    use crate::command::StepInput;
+    use glam::DVec3;
+    let circle = format!("{:X}", d.circle);
+    let polyline = document::Handle::new(d.polyline);
+    let text = document::Handle::new(d.text);
+    let (line, upright) = (
+        document::Handle::new(d.line),
+        document::Handle::new(d.upright),
+    );
+    let run =
+        |name: &str, command: &str| with_setup(&[], name, vec![Step::Run(command.to_string())]);
+    vec![
+        run(
+            "ARC by center, start and chord length",
+            "ARC_CSL 0,90 5,90 4",
+        ),
+        run(
+            "ARC by start, center and chord length",
+            "ARC_SCL 5,90 0,90 4",
+        ),
+        run("ARC by start, center and angle", "ARC_SCA 5,90 0,90 90"),
+        run("ARC by center, start and angle", "ARC_CSA 0,90 5,90 90"),
+        run("ARC by start, end and angle", "ARC_SEA 5,90 0,95 90"),
+        run("ARC by start, end and direction", "ARC_SED 5,90 0,95 90"),
+        run("ARC by start, end and radius", "ARC_SER 5,90 0,95 6"),
+        run("ARC by start, center and end", "ARC_SCE 5,90 0,90 0,95"),
+        run("CIRCLE by center and diameter", "CIRCLE_CD 0,110 4"),
+        run("RECTANG from its center", "RECT_CEN 20,110 24,112"),
+        run("RECTANG rotated", "RECT_ROT 40,110 50,115 4"),
+        run("DIMCENTER of the circle", &format!("DIMCENTER {circle}")),
+        // A typed point does not pick an object at these prompts: the
+        // rows give the pick as a click on the drawing gives it.
+        with_setup(
+            &[],
+            "ADDVERTEX on the polyline",
+            vec![
+                Step::Open("ADDVERTEX".to_string(), "command"),
+                Step::Feed(Box::new(move |_| {
+                    StepInput::EntityPick(polyline, DVec3::new(5.0, 20.0, 0.0))
+                })),
+                Step::Feed(Box::new(|_| StepInput::Point(DVec3::new(5.0, 18.0, 0.0)))),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+            ],
+        ),
+        with_setup(
+            &[],
+            "DELVERTEX of the polyline",
+            vec![
+                Step::Open("DELVERTEX".to_string(), "command"),
+                Step::Feed(Box::new(move |_| {
+                    StepInput::EntityPick(polyline, DVec3::new(10.0, 20.0, 0.0))
+                })),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+            ],
+        ),
+        run(
+            "REVERSE of the polyline",
+            &format!("REVERSE {:X}", d.polyline),
+        ),
+        with_setup(
+            &[],
+            "TORIENT of the text",
+            vec![
+                Step::Open("TORIENT".to_string(), "command"),
+                Step::Feed(Box::new(move |_| StepInput::SelectionComplete(vec![text]))),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+                Step::Feed(Box::new(|_| StepInput::Text("90".to_string()))),
+            ],
+        ),
+        with_setup(&[], "GROUP of two lines", group(line, upright)),
+        // The group is made first; UNGROUP must give it back on UNDO.
+        (
+            group(line, upright),
+            Case {
+                name: "UNGROUP of a group of two lines".to_string(),
+                steps: vec![
+                    Step::Open("UNGROUP".to_string(), "command"),
+                    Step::Feed(Box::new(move |_| StepInput::SelectionComplete(vec![line]))),
+                    Step::Feed(Box::new(|_| StepInput::Enter)),
+                ],
+            },
+        ),
+        with_setup(
+            &[],
+            "-ATTDEF of a tag",
+            vec![
+                Step::Open("-ATTDEF".to_string(), "command"),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+                Step::Feed(Box::new(|_| StepInput::Text("ROOM".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Text("Room".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Text("101".to_string()))),
+                Step::Feed(Box::new(|_| StepInput::Point(DVec3::new(0.0, 150.0, 0.0)))),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
+            ],
+        ),
+        with_setup(
+            &["MLINE 0,130 20,130 ", "MLINE 10,120 10,140 "],
+            "MLEDIT closed cross",
+            vec![
+                Step::Open("MLEDIT".to_string(), "command"),
+                Step::Feed(Box::new(|_| StepInput::Text("CC".to_string()))),
+                Step::Feed(Box::new(|app: &OpenCADStudio| {
+                    let across = handles_of(app, is_mline)[0];
+                    StepInput::EntityPick(across, DVec3::new(5.0, 130.0, 0.0))
+                })),
+                Step::Feed(Box::new(|app: &OpenCADStudio| {
+                    StepInput::EntityPick(
+                        newest_handle(app, is_mline),
+                        DVec3::new(10.0, 125.0, 0.0),
+                    )
+                })),
+            ],
+        ),
+    ]
+}
+
+/// GROUP of `first` and `second`, named PAIR.
+fn group(first: document::Handle, second: document::Handle) -> Vec<Step> {
+    use crate::command::StepInput;
+    vec![
+        Step::Open("GROUP".to_string(), "command"),
+        Step::Feed(Box::new(move |_| {
+            StepInput::SelectionComplete(vec![first, second])
+        })),
+        Step::Feed(Box::new(|_| StepInput::Enter)),
+        Step::Feed(Box::new(|_| StepInput::Text("PAIR".to_string()))),
     ]
 }
 
@@ -867,6 +1018,18 @@ fn every_annotation_command_is_undone_and_redone_exactly() {
 fn every_draw_and_modify_command_is_undone_and_redone_exactly() {
     let (_, d) = drawing();
     let failures: Vec<String> = draw_and_modify_cases(&d)
+        .iter()
+        .flat_map(|(setup, case)| check_after(&case.name, setup, &case.steps))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The same for the other ways to draw an arc, a circle and a rectangle,
+/// and for the commands that edit a polyline, a text, a multiline or a group.
+#[test]
+fn every_other_way_to_draw_or_edit_is_undone_and_redone_exactly() {
+    let (_, d) = drawing();
+    let failures: Vec<String> = draw_group_cases(&d)
         .iter()
         .flat_map(|(setup, case)| check_after(&case.name, setup, &case.steps))
         .collect();

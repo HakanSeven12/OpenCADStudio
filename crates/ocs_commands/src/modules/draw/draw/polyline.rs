@@ -263,8 +263,12 @@ impl Sub {
     pub fn arc_prompt(self, tangent: Option<Vec2>) -> Option<String> {
         if self.is_chord_step() {
             let t = tangent.map_or(DVec2::X, |t| t.as_dvec2());
-            let default = format!("{:.4}", t.y.atan2(t.x).to_degrees().rem_euclid(360.0));
-            let default = default.trim_end_matches('0').trim_end_matches('.');
+            // The typed chord is read as a plain angle from the X axis
+            // (`parse_typed_angle`, no ANGBASE), so the default is written
+            // the same way: as an angle, not a direction.
+            let default = crate::entities::prompt_values::angle(
+                t.y.atan2(t.x).rem_euclid(std::f64::consts::TAU),
+            );
             return Some(
                 crate::t!(
                     "Specify direction of chord for arc (hold Ctrl to switch direction) <%{default}>:",

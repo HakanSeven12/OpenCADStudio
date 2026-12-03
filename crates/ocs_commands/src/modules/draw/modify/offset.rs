@@ -712,7 +712,7 @@ impl CadCommand for OffsetCommand {
                 let d = if THROUGH.get() {
                     "Through".to_owned()
                 } else {
-                    format!("{:.4}", defaults::get_offset_dist())
+                    crate::entities::prompt_values::length(defaults::get_offset_dist())
                 };
                 t!(
                     "OFFSET  Specify offset distance or [Through/Erase/Layer] <%{d}>:",
@@ -739,7 +739,7 @@ impl CadCommand for OffsetCommand {
                     std::borrow::Cow::Borrowed("")
                 };
                 if self.drag_start {
-                    let d = format!("{:.4}", defaults::get_offset_dist());
+                    let d = crate::entities::prompt_values::length(defaults::get_offset_dist());
                     return if *multiple {
                         t!(
                             "OFFSET%{n} Multiple  Click through point or type distance, negative for the other side [Erase/Layer] <%{d}>:",
@@ -792,7 +792,9 @@ impl CadCommand for OffsetCommand {
                 CmdOption::new("Through", "T"),
                 CmdOption::new("Erase", "E"),
                 CmdOption::new("Layer", "L"),
-                CmdOption::enter(&format!("{:.4}", defaults::get_offset_dist())),
+                CmdOption::enter(&crate::entities::prompt_values::length(
+                    defaults::get_offset_dist(),
+                )),
             ],
             Step::SelectObject { .. } => vec![
                 CmdOption::new("Exit", "E"),
@@ -806,9 +808,8 @@ impl CadCommand for OffsetCommand {
                 }
                 opts.push(CmdOption::new("Erase", "E"));
                 opts.push(CmdOption::new("Layer", "L"));
-                opts.push(CmdOption::enter(&format!(
-                    "{:.4}",
-                    defaults::get_offset_dist()
+                opts.push(CmdOption::enter(&crate::entities::prompt_values::length(
+                    defaults::get_offset_dist(),
                 )));
                 opts
             }

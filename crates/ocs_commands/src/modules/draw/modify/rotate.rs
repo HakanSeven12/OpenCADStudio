@@ -215,7 +215,7 @@ impl CadCommand for RotateCommand {
                     .into_owned()
             }
             Step::Angle { .. } if self.spatial => {
-                let a = format!("{:.4}", self.default_angle);
+                let a = crate::entities::prompt_values::angle(self.default_angle.to_radians());
                 t!(
                     "3DROTATE  Specify rotation angle or [Copy/Reference]  <%{a}>:",
                     a = a
@@ -223,7 +223,7 @@ impl CadCommand for RotateCommand {
                 .into_owned()
             }
             Step::Angle { .. } => {
-                let a = format!("{:.4}", self.default_angle);
+                let a = crate::entities::prompt_values::angle(self.default_angle.to_radians());
                 t!(
                     "ROTATE  Specify rotation angle or [Copy/Reference]  <%{a}>:",
                     a = a
@@ -235,7 +235,7 @@ impl CadCommand for RotateCommand {
             }
             Step::RefSecond { .. } => t!("ROTATE  Specify second reference point:").into_owned(),
             Step::RefNew { ref_angle, .. } => {
-                let a = format!("{:.1}°", ref_angle.to_degrees());
+                let a = crate::entities::prompt_values::direction(*ref_angle);
                 t!("ROTATE  Specify new absolute angle  [ref=%{a}]:", a = a).into_owned()
             }
         }

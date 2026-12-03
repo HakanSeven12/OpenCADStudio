@@ -1152,6 +1152,10 @@ fn dxf_to_i64(val: &DxfValue) -> Option<i64> {
     }
 }
 
+/// MTEXT background mask groups (entget / entmake / entmod).
+#[path = "mtext_mask.rs"]
+mod mtext_mask;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -2649,6 +2653,7 @@ fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
 }
 
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
+    mtext_mask::apply(mt, elist);
     for (code, val) in elist {
         match (*code, val) {
             (1, DxfValue::Str(s)) => mt.value = s.clone(),
@@ -6348,6 +6353,7 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((41, DxfValue::Real(mt.rectangle_width)));
             list.push((71, DxfValue::Int(mt.attachment_point as i64)));
             list.push((7, DxfValue::Str(mt.style.clone())));
+            mtext_mask::push_groups(mt, &mut list);
         }
         EntityType::Solid(s) => {
             list.insert(0, (0, DxfValue::Str("SOLID".into())));

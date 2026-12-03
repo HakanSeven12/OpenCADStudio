@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex_dim;
+use crate::activex_mtext;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
@@ -621,6 +622,11 @@ fn get_entity_property(
         return Ok(value);
     }
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_mtext::DXF_NAME {
+        if let Some(value) = activex_mtext::get_property(&records, prop_upper) {
+            return Ok(value);
+        }
+    }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::get_property(br, handle, prop_upper) {
             return done;
@@ -854,6 +860,14 @@ pub fn vlax_put_property(
         return Ok(Value::Nil);
     }
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_mtext::DXF_NAME {
+        if let Some(groups) = activex_mtext::put_property(&records, prop_upper, val) {
+            for (code, value) in groups? {
+                set_dxf_code(&mut records, code, value);
+            }
+            return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);
+        }
+    }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
             return done;
@@ -1998,7 +2012,7 @@ pub fn vlax_property_available_p(
                 "MTEXT" => matches!(
                     prop_upper,
                     "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT" | "STYLENAME" | "ATTACHMENTPOINT" | "WIDTH"
-                ),
+                ) || activex_mtext::has_property(prop_upper),
                 "TEXT" | "ATTRIB" => {
                     matches!(
                         prop_upper,

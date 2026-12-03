@@ -128,3 +128,30 @@ fn dashed(path: Vec<[f64; 2]>, name: &str, color: [f32; 4]) -> WireModel {
     wire.pattern = DASH_PATTERN;
     wire
 }
+
+/// Preview wire for a 3D fence or polygon path trailing `cursor`, using the
+/// shared dashed/solid style of [`FencePick::preview_styled`].
+pub fn preview_path_3d_styled(
+    points: &[glam::DVec3],
+    cursor: glam::DVec3,
+    closed: bool,
+    name: &str,
+    dashed_line: bool,
+) -> WireModel {
+    let mut path: Vec<[f32; 3]> = points
+        .iter()
+        .map(|p| [p.x as f32, p.y as f32, p.z as f32])
+        .collect();
+    path.push([cursor.x as f32, cursor.y as f32, cursor.z as f32]);
+    if closed {
+        if let Some(first) = points.first() {
+            path.push([first.x as f32, first.y as f32, first.z as f32]);
+        }
+    }
+    let mut wire = WireModel::solid(name.into(), path, WireModel::CYAN, false);
+    if dashed_line {
+        wire.pattern_length = DASH_LENGTH;
+        wire.pattern = DASH_PATTERN;
+    }
+    wire
+}

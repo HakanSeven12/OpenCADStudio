@@ -425,17 +425,27 @@ pub fn stretch(
     excluded: &dyn Fn(glam::DVec3) -> bool,
     delta: glam::DVec3,
 ) -> bool {
+    let inside = |corner: glam::DVec3| {
+        corner.x >= win_min.x
+            && corner.x <= win_max.x
+            && corner.y >= win_min.y
+            && corner.y <= win_max.y
+            && !excluded(corner)
+    };
+    stretch_with(vp, &inside, delta)
+}
+
+/// Stretch a viewport by any `inside` corner predicate (box or polygon).
+pub fn stretch_with(
+    vp: &mut Viewport,
+    inside_corner: &dyn Fn(glam::DVec3) -> bool,
+    delta: glam::DVec3,
+) -> bool {
     let hw = vp.width * 0.5;
     let hh = vp.height * 0.5;
     let (left, right) = (vp.center.x - hw, vp.center.x + hw);
     let (bottom, top) = (vp.center.y - hh, vp.center.y + hh);
-    let inside = |x: f64, y: f64| {
-        x >= win_min.x
-            && x <= win_max.x
-            && y >= win_min.y
-            && y <= win_max.y
-            && !excluded(glam::DVec3::new(x, y, 0.0))
-    };
+    let inside = |x: f64, y: f64| inside_corner(glam::DVec3::new(x, y, 0.0));
 
     let bottom_left = inside(left, bottom);
     let bottom_right = inside(right, bottom);

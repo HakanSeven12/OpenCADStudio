@@ -184,18 +184,10 @@ pub enum HostRequest {
     /// STRETCH crossing-window selection. The command can accumulate several
     /// independent crossing windows before Enter ends the selection stage.
     StretchWindow {
-        /// Handles already gathered by previous crossing windows / preselection.
-        handles: Vec<document::Handle>,
-        /// Every crossing window gathered so far.
-        windows: Vec<(glam::DVec3, glam::DVec3)>,
-        /// Previously selected vertices removed with Shift+click or Shift+window.
-        excluded_points: Vec<(document::Handle, glam::DVec3)>,
-        /// A Shift+window excludes points inside this area without adding a
-        /// new crossing window or subtracting whole entities.
-        subtract_window: Option<(glam::DVec3, glam::DVec3)>,
-        /// Objects taken out with Shift+click. They stay out when the crossing
-        /// windows are queried again for this command.
-        removed_handles: Vec<document::Handle>,
+        /// Everything needed to resolve and highlight the current stretch set.
+        state: StretchSelectionState,
+        /// Deferred action: a Shift+window subtraction or a new selection.
+        action: Option<StretchAction>,
     },
     /// Resolve a profile, bounded area, or solid face for PRESSPULL.
     PresspullPick {
@@ -940,11 +932,13 @@ pub enum DocumentEdit {
         operation: HatchEditOperation,
     },
     /// Stretch entities: move only vertices/endpoints inside any gathered
-    /// crossing window.
+    /// crossing area.
     StretchEntities {
         handles: Vec<document::Handle>,
-        /// Independent crossing windows that define the points to move.
-        windows: Vec<(glam::DVec3, glam::DVec3)>,
+        /// Entities that move as a whole, bypassing the vertex-inside test.
+        whole: Vec<document::Handle>,
+        /// Plane-aware areas; a vertex moves if inside any of them.
+        areas: Vec<StretchArea>,
         /// Vertices explicitly removed from this operation using Shift+click.
         excluded_points: Vec<(document::Handle, glam::DVec3)>,
         /// Translation vector applied once to every selected point.

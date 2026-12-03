@@ -529,6 +529,7 @@ impl crate::command::SelectionOptions for SelectObjectsCommand {
             .as_ref()
             .map(|pick| crate::command::SelectionPath {
                 points: pick.points.clone(),
+                points_3d: Vec::new(),
                 closed: pick.closed,
                 crossing: self.pick_crossing,
                 implied: self.pending_cmd == IMPLIED_PATH_DONE,

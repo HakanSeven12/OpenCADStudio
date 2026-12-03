@@ -2423,13 +2423,18 @@ impl OpenCADStudio {
                 .active_cmd
                 .as_ref()
                 .and_then(|c| c.drag_selection().and_then(|c| c.window_first_corner()));
+            let window_crossing = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .and_then(|c| c.drag_selection())
+                .is_some_and(|c| c.window_is_crossing(effective));
             self.tabs[i]
                 .scene
                 .selection
                 .borrow_mut()
                 .gesture
                 .preview_box = if is_window_corner {
-                window_first.map(|c1| (proj(c1), p_full, true))
+                window_first.map(|c1| (proj(c1), p_full, window_crossing))
             } else {
                 None
             };

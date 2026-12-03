@@ -2507,7 +2507,8 @@ fn a_fixed_entity_resists_a_stretch() {
         handles: vec![document::Handle::new(
             u64::from_str_radix(&handle, 16).unwrap(),
         )],
-        windows: vec![(
+        whole: Vec::new(),
+        areas: vec![crate::command::StretchArea::box_world(
             glam::DVec3::new(-1.0, -1.0, 0.0),
             glam::DVec3::new(11.0, 1.0, 0.0),
         )],

@@ -5,7 +5,10 @@
 // viewport events from main.rs and returns `CmdResult` tokens that tell
 // the host what to do next.
 
-pub use crate::entities::transform::{EntityTransform, WorkingPlane};
+pub use crate::entities::transform::{
+    CompiledStretchAreas, EntityTransform, StretchArea, StretchAreaError, WorkingPlane,
+    MAX_STRETCH_POLYGON_POINTS,
+};
 pub use crate::snap::{DeferredPick, DimensionAssociationSource, TangentObject};
 
 pub mod aliases;
@@ -2271,6 +2274,9 @@ impl CommandSuggestion {
 pub struct SelectionPath {
     /// Vertices placed so far, in drawing coordinates.
     pub points: Vec<[f64; 2]>,
+    /// Same path in world 3D, preserving UCS/Z. Empty for purely 2D paths —
+    /// the host falls back to `points` in that case.
+    pub points_3d: Vec<DVec3>,
     /// A polygon (closed) rather than a fence.
     pub closed: bool,
     /// Also catch what crosses the edge, not only what lies inside.
@@ -2284,6 +2290,80 @@ pub struct SelectionPath {
 pub enum PointField {
     Description,
     Elevation,
+}
+
+/// State carried from the STRETCH command to the host: the gathered selection
+/// plus the plane-aware areas whose enclosed vertices move.
+#[derive(Clone, Debug, Default)]
+pub struct StretchSelectionState {
+    pub handles: Vec<Handle>,
+    pub whole: Vec<Handle>,
+    pub areas: Vec<StretchArea>,
+    pub excluded_points: Vec<(Handle, DVec3)>,
+    pub removed_handles: Vec<Handle>,
+    pub removing: bool,
+}
+
+/// Deferred action attached to a `StretchWindow` result.
+#[derive(Clone, Debug)]
+pub enum StretchAction {
+    /// Shift+window: exclude points inside this area from the stretch set.
+    Subtract(StretchArea),
+    /// Resolve a fresh selection request into the stretch set.
+    Resolve(StretchSelection),
+}
+
+/// A selection request STRETCH defers to the host for resolution.
+#[derive(Clone, Debug)]
+pub enum StretchSelection {
+    Handles {
+        handles: Vec<Handle>,
+        whole: bool,
+        removing: bool,
+    },
+    Box {
+        a: DVec3,
+        b: DVec3,
+        plane: WorkingPlane,
+        crossing: bool,
+        removing: bool,
+    },
+    Polygon {
+        points: Vec<DVec3>,
+        plane: WorkingPlane,
+        crossing: bool,
+        removing: bool,
+    },
+    Fence {
+        points: Vec<DVec3>,
+        removing: bool,
+    },
+    Keyword {
+        keyword: StretchKeyword,
+        removing: bool,
+    },
+}
+
+/// Selection keywords STRETCH resolves through the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StretchKeyword {
+    All,
+    Last,
+    Previous,
+}
+
+/// Prompt for a clicked box waiting for its opposite corner.
+pub fn box_corner_prompt() -> String {
+    crate::t!("Specify opposite corner or [Fence/WPolygon/CPolygon]:").into_owned()
+}
+
+/// Command-line buttons offered while a clicked box waits for its corner.
+pub fn box_corner_options() -> Vec<CmdOption> {
+    vec![
+        CmdOption::new(crate::t!("Fence").as_ref(), "F"),
+        CmdOption::new(crate::t!("WPolygon").as_ref(), "WP"),
+        CmdOption::new(crate::t!("CPolygon").as_ref(), "CP"),
+    ]
 }
 
 pub trait CadCommand: Send {
@@ -3391,6 +3471,37 @@ pub trait DragSelection {
     /// selection. `None` before the first corner is set. (#291)
     fn window_first_corner(&self) -> Option<glam::DVec3> {
         None
+    }
+    /// Whether the marquee from `window_first_corner()` to `cursor` selects
+    /// by crossing rather than enclosure. Default `true` keeps the historic
+    /// right-to-left crossing behavior.
+    fn window_is_crossing(&self, _cursor: glam::DVec3) -> bool {
+        true
+    }
+    /// Plane-aware counterpart of [`Self::on_drag_selection`], fed the full
+    /// world points the host unprojected from the marquee (Z retained). The
+    /// default projects into the working plane and reuses the 2D method;
+    /// commands whose selection depends on the plane override this directly.
+    fn on_drag_selection_3d(
+        &mut self,
+        fence: &[glam::DVec3],
+        window: Option<(glam::DVec3, glam::DVec3)>,
+        crossing: bool,
+        plane: WorkingPlane,
+    ) -> Option<CmdResult> {
+        let flat: Vec<[f64; 2]> = fence
+            .iter()
+            .map(|point| {
+                let local = plane.to_local(*point);
+                [local.x, local.y]
+            })
+            .collect();
+        let window = window.map(|(a, b)| {
+            let la = plane.to_local(a);
+            let lb = plane.to_local(b);
+            ([la.x, la.y], [lb.x, lb.y])
+        });
+        self.on_drag_selection(&flat, window, crossing)
     }
 }
 

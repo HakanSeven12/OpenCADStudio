@@ -1628,29 +1628,18 @@ impl OpenCADStudio {
                 self.handle_set_plot_window(p1, p2);
             }
             CmdResult::Request(HostRequest::QuickPrint(handles)) => return self.handle_quick_print(handles),
-            CmdResult::Request(HostRequest::StretchWindow {
-                handles,
-                windows,
-                excluded_points,
-                subtract_window,
-                removed_handles,
-            }) => {
-                self.handle_stretch_window(
-                    handles,
-                    windows,
-                    excluded_points,
-                    subtract_window,
-                    removed_handles,
-                );
+            CmdResult::Request(HostRequest::StretchWindow { state, action }) => {
+                self.handle_stretch_window(state, action);
             }
             CmdResult::Edit(DocumentEdit::StretchEntities {
                 handles,
-                windows,
+                whole,
+                areas,
                 excluded_points,
                 delta,
             }) => {
                 if let Some(task) =
-                    self.handle_stretch_entities(handles, windows, excluded_points, delta)
+                    self.handle_stretch_entities(handles, whole, areas, excluded_points, delta)
                 {
                     return task;
                 }
@@ -2112,6 +2101,22 @@ impl OpenCADStudio {
         closed: bool,
         crossing: bool,
     ) -> Vec<Handle> {
+        let pts_3d: Vec<glam::DVec3> = path
+            .iter()
+            .map(|p| glam::DVec3::new(p[0], p[1], 0.0))
+            .collect();
+        self.path_pick_handles_3d(i, &pts_3d, closed, crossing)
+    }
+
+    /// 3D world-space counterpart of [`Self::path_pick_handles`], preserving
+    /// Z coordinates when picking in an active UCS or 3D plane.
+    pub(super) fn path_pick_handles_3d(
+        &mut self,
+        i: usize,
+        path: &[glam::DVec3],
+        closed: bool,
+        crossing: bool,
+    ) -> Vec<Handle> {
         let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
         let bounds = iced::Rectangle {
             x: 0.0,
@@ -2126,14 +2131,7 @@ impl OpenCADStudio {
         let (view_rot, eye, all_wires) = self.pick_view(i, &edit_cam, bounds);
         let screen: Vec<iced::Point> = path
             .iter()
-            .map(|p| {
-                crate::scene::pick::hit_test::world_to_screen(
-                    glam::DVec3::new(p[0], p[1], 0.0),
-                    view_rot,
-                    eye,
-                    bounds,
-                )
-            })
+            .map(|&p| crate::scene::pick::hit_test::world_to_screen(p, view_rot, eye, bounds))
             .collect();
         let all_wires = if screen.iter().all(|point| bounds.contains(*point)) {
             all_wires
@@ -2165,17 +2163,26 @@ impl OpenCADStudio {
         let bit = if path.implied { 1 } else { 2 };
         let navigating =
             self.tabs[i].orbit_mode || self.tabs[i].pan_mode || self.tabs[i].zoom_dynamic_mode;
-        let mut points = path.points;
-        points.push([cursor.x, cursor.y]);
+        let mut points_3d = if !path.points_3d.is_empty() {
+            path.points_3d
+        } else {
+            path.points
+                .iter()
+                .map(|p| glam::DVec3::new(p[0], p[1], 0.0))
+                .collect()
+        };
+        points_3d.push(cursor);
         let enough = if path.closed { 3 } else { 2 };
-        if self.theme.model_space.selection_preview & bit == 0 || navigating || points.len() < enough {
+        if self.theme.model_space.selection_preview & bit == 0 || navigating || points_3d.len() < enough
+        {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
             return;
         }
         if path.closed {
-            points.push(points[0]);
+            points_3d.push(points_3d[0]);
         }
-        let mut handles = self.path_pick_handles(i, &points, path.closed, path.crossing);
+        let mut handles =
+            self.path_pick_handles_3d(i, &points_3d, path.closed, path.crossing);
         handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
         self.filter_handles_reject_locked(i, &mut handles);
         self.tabs[i].scene.set_box_hover_highlights_limited(

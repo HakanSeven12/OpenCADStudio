@@ -2208,56 +2208,8 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
 
-        // The selectable objects of the current space: those drawn with wires,
-        // and fills (hatches have no wire of their own).
-        let space_objects = || -> Vec<Handle> {
-            let scene = &self.tabs[i].scene;
-            let space = scene.interaction_block_handle();
-            // Each object once, from the set picks read in this space (the
-            // active viewport's model wires in MSPACE, not every viewport
-            // projected onto the sheet). A block copy drawn as a stub carries
-            // its own handle, so the stubs are not expanded. Typing Last on a
-            // sheet of 13 viewports took 8 s and 2.8 GB before.
-            let mut seen: std::collections::HashSet<Handle> = std::collections::HashSet::new();
-            let mut handles: Vec<Handle> = scene
-                .whole_hit_test_wires()
-                .iter()
-                .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
-                .filter(|h| seen.insert(*h))
-                .collect();
-            let fills: Vec<Handle> = scene
-                .models.hatches
-                .keys()
-                .copied()
-                .filter(|h| {
-                    !seen.contains(h)
-                        && scene.session.document.get_entity(*h).is_some_and(|e| {
-                            let owner = e.common().owner_handle;
-                            owner == space || owner.is_null()
-                        })
-                })
-                .collect();
-            handles.extend(fills);
-            handles
-        };
-        let add: Vec<Handle> = match kw.as_str() {
-            // Every selectable object of the current space.
-            "ALL" => space_objects(),
-            "P" | "PREVIOUS" => self.tabs[i]
-                .prev_selection
-                .iter()
-                .copied()
-                .filter(|&h| self.tabs[i].scene.session.document.get_entity(h).is_some())
-                .collect(),
-            // Highest handle among the selectable wires of the current space —
-            // handles are handed out monotonically, so that is the most
-            // recently created object.
-            "L" | "LAST" => space_objects()
-                .into_iter()
-                .max_by_key(|h| h.value())
-                .into_iter()
-                .collect(),
-            _ => return None,
+        let Some(add) = self.resolve_selection_keyword_handles(i, &kw) else {
+            return None;
         };
         if add.is_empty() {
             self.command_line.push_info(
@@ -2292,15 +2244,70 @@ impl OpenCADStudio {
         Some(self.feed_command(StepInput::SelectionComplete(handles)))
     }
 
+    /// Resolve `ALL`, `L`/`LAST`, or `P`/`PREVIOUS` in tab `i`. Returns `None`
+    /// for any other token.
+    pub(in crate::app) fn resolve_selection_keyword_handles(
+        &self,
+        i: usize,
+        kw: &str,
+    ) -> Option<Vec<Handle>> {
+        // The selectable objects of the current space: those drawn with wires,
+        // and fills (hatches have no wire of their own).
+        let space_objects = || -> Vec<Handle> {
+            let scene = &self.tabs[i].scene;
+            let space = scene.interaction_block_handle();
+            let mut handles: Vec<Handle> = scene
+                .entity_wires()
+                .iter()
+                .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
+                .collect();
+            let fills: Vec<Handle> = scene
+                .models
+                .hatches
+                .keys()
+                .copied()
+                .filter(|h| {
+                    !handles.contains(h)
+                        && scene.session.document.get_entity(*h).is_some_and(|e| {
+                            let owner = e.common().owner_handle;
+                            owner == space || owner.is_null()
+                        })
+                })
+                .collect();
+            handles.extend(fills);
+            handles
+        };
+        match kw.trim().trim_start_matches('_').to_ascii_uppercase().as_str() {
+            // Every selectable object of the current space.
+            "ALL" => Some(space_objects()),
+            "P" | "PREVIOUS" => Some(
+                self.tabs[i]
+                    .prev_selection
+                    .iter()
+                    .copied()
+                    .filter(|&h| self.tabs[i].scene.session.document.get_entity(h).is_some())
+                    .collect(),
+            ),
+            // Highest handle among the selectable wires of the current space —
+            // handles are handed out monotonically, so that is the most
+            // recently created object.
+            "L" | "LAST" => Some(
+                space_objects()
+                    .into_iter()
+                    .max_by_key(|h| h.value())
+                    .into_iter()
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
     /// The prompt a box clicked in empty space shows while it waits for its
     /// opposite corner: the corner, or a Fence / WPolygon / CPolygon that
     /// starts from the clicked point.
     pub(in crate::app) fn push_box_corner_prompt(&mut self) {
-        self.command_line.push_info(&Self::box_corner_prompt());
-    }
-
-    fn box_corner_prompt() -> String {
-        crate::t!("Specify opposite corner or [Fence/WPolygon/CPolygon]:").into_owned()
+        self.command_line
+            .push_info(&crate::command::box_corner_prompt());
     }
 
     /// Whether a clicked box waits for its opposite corner where a Fence,
@@ -2332,15 +2339,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn box_corner_step(
         &self,
     ) -> Option<(String, Vec<crate::command::CmdOption>)> {
-        use crate::command::CmdOption;
         self.box_corner_prompt_pending().then(|| {
             (
-                Self::box_corner_prompt(),
-                vec![
-                    CmdOption::new(crate::t!("Fence").as_ref(), "F"),
-                    CmdOption::new(crate::t!("WPolygon").as_ref(), "WP"),
-                    CmdOption::new(crate::t!("CPolygon").as_ref(), "CP"),
-                ],
+                crate::command::box_corner_prompt(),
+                crate::command::box_corner_options(),
             )
         })
     }

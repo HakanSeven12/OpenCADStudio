@@ -1119,7 +1119,7 @@ impl OpenCADStudio {
     /// content kind and the items/pick shown in the window.
     pub(super) fn control_design_center(&self) -> Value {
         use crate::ui::window::design_center::KINDS;
-        let Some(state) = self.design_center.as_ref() else {
+        let Some(state) = self.dialogs.design_center.as_ref() else {
             return failure("no_modal", "Design Center is not open");
         };
         json!({

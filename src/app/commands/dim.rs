@@ -944,8 +944,10 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             let min_y = lo[1].min(hi[1]);
             let max_x = lo[0].max(hi[0]);
             let max_y = lo[1].max(hi[1]);
-            let win_min = glam::DVec3::new(min_x, min_y, f64::NEG_INFINITY);
-            let win_max = glam::DVec3::new(max_x, max_y, f64::INFINITY);
+            // StretchArea stores plane-local XY only; use a finite Z
+            // so the box is accepted (non-finite corners are rejected).
+            let win_min = glam::DVec3::new(min_x, min_y, 0.0);
+            let win_max = glam::DVec3::new(max_x, max_y, 0.0);
 
             let touches = |h: document::Handle| -> bool {
                 let entity_wires = app.tabs[i].scene.wire_models_for(&[h]);
@@ -970,16 +972,8 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
                                 && y1.is_finite()
                             {
                                 windows.push((
-                                    glam::DVec3::new(
-                                        x0 - 1e-4,
-                                        y0 - 1e-4,
-                                        f64::NEG_INFINITY,
-                                    ),
-                                    glam::DVec3::new(
-                                        x1 + 1e-4,
-                                        y1 + 1e-4,
-                                        f64::INFINITY,
-                                    ),
+                                    glam::DVec3::new(x0 - 1e-4, y0 - 1e-4, 0.0),
+                                    glam::DVec3::new(x1 + 1e-4, y1 + 1e-4, 0.0),
                                 ));
                             }
                         }
@@ -990,7 +984,9 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         StretchCommand::preselected_with_windows(handles, wires, windows)
     };
     app.command_line.push_info(&new_cmd.prompt());
+    app.command_line.set_step_options(new_cmd.options());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    app.push_ucs_to_cmd(i);
     Some(app.finish_dispatch(command_text))
 }
 

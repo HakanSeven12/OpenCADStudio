@@ -318,7 +318,7 @@ impl OpenCADStudio {
                 );
                 return Task::none();
             };
-            if self.tabs[i].scene.document.block_records.get(&block_name).is_none() {
+            if self.tabs[i].scene.session.document.block_records.get(&block_name).is_none() {
                 self.command_line.push_error(
                     crate::tf!("ADDSELECTED: block \"{block_name}\" is not defined in this drawing.").as_ref(),
                 );
@@ -326,9 +326,7 @@ impl OpenCADStudio {
             }
             let preview = self.tabs[i].scene.block_preview_wires(&block_name);
             let units = self.tabs[i]
-                .scene
-                .document
-                .header
+                .scene.session.document.header
                 .insertion_units
                 .to_string();
             let cmd = crate::modules::insert::insert_block::InsertBlockCommand::classic_for_block(

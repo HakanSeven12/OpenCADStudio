@@ -281,7 +281,7 @@ impl OpenCADStudio {
         }
         if let Some(get) = req["get"].as_array() {
             let scene = &self.tabs[self.active_tab].scene;
-            let selection_cycling = self.selection_cycling;
+            let selection_cycling = self.selection_ui.selection_cycling;
             let mut values = serde_json::Map::new();
             for name in get {
                 let name = name.as_str().unwrap_or("");

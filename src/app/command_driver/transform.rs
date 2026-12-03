@@ -275,101 +275,218 @@ impl OpenCADStudio {
 
     pub(super) fn handle_stretch_window(
         &mut self,
-        mut handles: Vec<Handle>,
-        windows: Vec<(glam::DVec3, glam::DVec3)>,
-        mut excluded_points: Vec<(Handle, glam::DVec3)>,
-        subtract_window: Option<(glam::DVec3, glam::DVec3)>,
-        removed_handles: Vec<Handle>,
+        state: crate::command::StretchSelectionState,
+        action: Option<crate::command::StretchAction>,
     ) {
+        use crate::command::{
+            CompiledStretchAreas, StretchAction, StretchKeyword, StretchSelection,
+            StretchSelectionState,
+        };
         use crate::modules::draw::modify::stretch::is_excluded;
+        let StretchSelectionState {
+            mut handles,
+            mut whole,
+            areas,
+            mut excluded_points,
+            removed_handles,
+            removing,
+        } = state;
+        let (subtract_area, pending_selection) = match action {
+            Some(StretchAction::Subtract(sub)) => (Some(sub), None),
+            Some(StretchAction::Resolve(sel)) => (None, Some(sel)),
+            None => (None, None),
+        };
         let i = self.active_tab;
-        let scene = &self.tabs[i].scene;
-        let source = (scene.epochs.geometry_epoch, scene.interaction_space_key_pub());
-        let previous_source = self.tabs[i].active_cmd.as_ref()
-            .and_then(|command| command.stretch_edit())
-            .and_then(|edit| edit.stretch_window_source());
-        if let Some((min, max)) = subtract_window {
+        if let Some(sub) = &subtract_area {
             // Subtract only the vertex grips that STRETCH actually selected.
             // Testing whole entities would remove all of their vertices,
-            // including points outside the subtraction rectangle.
+            // including points outside the subtraction area.
+            let compiled_sub = CompiledStretchAreas::new(std::slice::from_ref(sub));
             for (&handle, grip) in self.tabs[i]
                 .selected_grip_handles
                 .iter()
                 .zip(self.tabs[i].selected_grips.iter())
             {
                 let world = grip.world;
-                let inside = world.x >= min.x - 1e-9
-                    && world.x <= max.x + 1e-9
-                    && world.y >= min.y - 1e-9
-                    && world.y <= max.y + 1e-9;
-                if inside && !is_excluded(&excluded_points, handle, world) {
+                if compiled_sub.contains(world) && !is_excluded(&excluded_points, handle, world) {
                     excluded_points.push((handle, world));
                 }
             }
         }
-        // Accumulate every entity touched by any crossing window. Keep STRETCH
-        // in its selection stage; Enter is what advances to the base point.
-        {
-            let scene = &self.tabs[i].scene;
 
-            // Previous windows already contributed their handles against this
-            // source. A document edit or space change makes them eligible for
-            // a fresh query. Subtraction uses the existing grips.
-            let start = if subtract_window.is_some() {
-                windows.len()
-            } else if previous_source == Some(source) {
-                windows.len().saturating_sub(1)
-            } else {
-                0
+        if let Some(selection) = pending_selection {
+            let (found, sel_whole, sel_removing) = match selection {
+                StretchSelection::Handles {
+                    handles: hs,
+                    whole: is_whole,
+                    removing: rem,
+                } => (hs, is_whole, rem),
+                StretchSelection::Box {
+                    a,
+                    b,
+                    plane,
+                    crossing,
+                    removing: rem,
+                } => {
+                    let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+                    let hs = if canvas.0 <= 1.0 || canvas.1 <= 1.0 {
+                        let min = a.min(b);
+                        let max = a.max(b);
+                        self.tabs[i]
+                            .scene
+                            .interaction_handles_in_world_aabb([min.x, min.y, max.x, max.y])
+                            .into_iter()
+                            .collect()
+                    } else if plane.is_identity() {
+                        let bounds = iced::Rectangle {
+                            x: 0.0,
+                            y: 0.0,
+                            width: canvas.0,
+                            height: canvas.1,
+                        };
+                        let edit_cam = self.tabs[i]
+                            .scene
+                            .viewport_edit_frame(canvas)
+                            .map(|(cam, _)| cam);
+                        let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
+                        let sa = crate::scene::pick::hit_test::world_to_screen(
+                            a, view_rot, eye, bounds,
+                        );
+                        let sb = crate::scene::pick::hit_test::world_to_screen(
+                            b, view_rot, eye, bounds,
+                        );
+                        self.box_selection_handles(i, &edit_cam, bounds, sa, sb, crossing)
+                            .0
+                    } else {
+                        let la = plane.to_local(a);
+                        let lb = plane.to_local(b);
+                        let min = la.min(lb);
+                        let max = la.max(lb);
+                        let corners = [
+                            plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
+                            plane.to_world(glam::DVec3::new(max.x, min.y, 0.0)),
+                            plane.to_world(glam::DVec3::new(max.x, max.y, 0.0)),
+                            plane.to_world(glam::DVec3::new(min.x, max.y, 0.0)),
+                            plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
+                        ];
+                        self.path_pick_handles_3d(i, &corners, true, crossing)
+                    };
+                    (hs, false, rem)
+                }
+                StretchSelection::Polygon {
+                    mut points,
+                    plane: _,
+                    crossing,
+                    removing: rem,
+                } => {
+                    let hs = if points.len() >= 3 {
+                        points.push(points[0]);
+                        self.path_pick_handles_3d(i, &points, true, crossing)
+                    } else {
+                        Vec::new()
+                    };
+                    (hs, false, rem)
+                }
+                StretchSelection::Fence {
+                    points,
+                    removing: rem,
+                } => {
+                    let hs = if points.len() >= 2 {
+                        self.path_pick_handles_3d(i, &points, false, true)
+                    } else {
+                        Vec::new()
+                    };
+                    (hs, true, rem)
+                }
+                StretchSelection::Keyword {
+                    keyword,
+                    removing: rem,
+                } => {
+                    let kw = match keyword {
+                        StretchKeyword::All => "ALL",
+                        StretchKeyword::Last => "L",
+                        StretchKeyword::Previous => "P",
+                    };
+                    let hs = self
+                        .resolve_selection_keyword_handles(i, kw)
+                        .unwrap_or_default();
+                    if hs.is_empty() {
+                        self.command_line.push_info(
+                            crate::t!(match keyword {
+                                StretchKeyword::Previous => "No previous selection set.",
+                                StretchKeyword::All => "Nothing to select.",
+                                StretchKeyword::Last => "No last object.",
+                            })
+                            .as_ref(),
+                        );
+                    }
+                    (hs, true, rem)
+                }
             };
-            for (win_min, win_max) in &windows[start..] {
-                handles.extend(
-                    scene
-                        .interaction_handles_in_world_aabb([
-                            win_min.x, win_min.y, win_max.x, win_max.y,
-                        ])
-                        .into_iter()
-                        .filter(|&handle| {
-                            !scene.is_layer_locked(handle) && !scene.native_edit_disabled(handle)
-                        }),
-                );
+
+            let filtered: Vec<Handle> = {
+                let scene = &self.tabs[i].scene;
+                found
+                    .into_iter()
+                    .filter(|&handle| {
+                        !scene.is_layer_locked(handle)
+                            && !scene.native_edit_disabled(handle)
+                            && scene.passes_selection_filter(handle)
+                    })
+                    .collect()
+            };
+            if sel_removing {
+                handles.retain(|h| !filtered.contains(h));
+                whole.retain(|h| !filtered.contains(h));
+                excluded_points.retain(|(owner, _)| handles.contains(owner));
+            } else {
+                for h in filtered {
+                    if removed_handles.contains(&h) {
+                        continue;
+                    }
+                    if !handles.contains(&h) {
+                        handles.push(h);
+                    }
+                    if sel_whole && !whole.contains(&h) {
+                        whole.push(h);
+                    }
+                }
             }
         }
 
         let removed: rustc_hash::FxHashSet<_> = removed_handles.iter().copied().collect();
         handles.retain(|handle| {
-            !removed.contains(handle) && !self.tabs[i].scene.native_edit_disabled(*handle)
+            !removed.contains(handle)
+                && !self.tabs[i].scene.is_layer_locked(*handle)
+                && !self.tabs[i].scene.native_edit_disabled(*handle)
         });
         handles.sort_unstable_by_key(|handle| handle.value());
         handles.dedup();
+        whole.retain(|handle| handles.contains(handle));
+        whole.sort_unstable_by_key(|handle| handle.value());
+        whole.dedup();
 
-        let mut preview_wires = Vec::new();
         if handles.is_empty() {
+            self.tabs[i].scene.session.deselect_all();
+            self.refresh_selected_grips();
             self.command_line
                 .push_output(crate::t!("STRETCH: nothing crosses the window.").as_ref());
         } else {
-            // Visual feedback must only highlight entities that actually have a
-            // stretchable point inside one of the crossing windows. `handles` can
-            // contain the whole candidate/preselection set, while `windows` decides
-            // which vertices will really move.
-            let point_inside = |point: glam::DVec3| {
-                const EPS: f64 = 1.0e-9;
-
-                windows.iter().any(|(win_min, win_max)| {
-                    point.x >= win_min.x - EPS
-                        && point.x <= win_max.x + EPS
-                        && point.y >= win_min.y - EPS
-                        && point.y <= win_max.y + EPS
-                        && point.z >= win_min.z - EPS
-                        && point.z <= win_max.z + EPS
-                })
-            };
+            // Visual feedback must only highlight entities that actually move:
+            // whole-selected entities or entities with at least one stretchable
+            // point inside one of the accumulated areas.
+            let compiled_areas = CompiledStretchAreas::new(&areas);
 
             let mut visual_handles = Vec::new();
 
-            for (handle, wires) in self.tabs[i].scene.wire_models_with_handles(&handles) {
+            for &handle in &handles {
+                if whole.contains(&handle) {
+                    visual_handles.push(handle);
+                    continue;
+                }
+                let wires = self.tabs[i].scene.wire_models_for(&[handle]);
                 let active_point = |point: glam::DVec3| {
-                    point_inside(point) && !is_excluded(&excluded_points, handle, point)
+                    compiled_areas.contains(point) && !is_excluded(&excluded_points, handle, point)
                 };
 
                 // A viewport has no key vertices: its corners are what stretches.
@@ -408,14 +525,13 @@ impl OpenCADStudio {
                 if viewport_hit || affected {
                     visual_handles.push(handle);
                 }
-                preview_wires.extend(wires);
             }
 
             self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.select_entities(&visual_handles);
             self.refresh_selected_grips();
             // STRETCH temporary grips: keep only the actual vertices/endpoints
-            // that lie inside one of the accumulated crossing windows.
+            // that move (whole-selected entities or inside one of the areas).
             //
             // Mid-segment grips are deliberately excluded: STRETCH moves vertices,
             // not the midpoint affordances used by normal grip editing.
@@ -427,7 +543,7 @@ impl OpenCADStudio {
                 .zip(std::mem::take(&mut self.tabs[i].selected_grips))
             {
                 if !grip.is_midpoint
-                    && point_inside(grip.world)
+                    && (whole.contains(&handle) || compiled_areas.contains(grip.world))
                     && !is_excluded(&excluded_points, handle, grip.world)
                 {
                     stretch_grip_handles.push(handle);
@@ -442,22 +558,31 @@ impl OpenCADStudio {
         use crate::command::CadCommand;
         use crate::modules::draw::modify::stretch::StretchCommand;
 
-        let window_source = if subtract_window.is_none() { Some(source) } else { previous_source };
-        let cmd = StretchCommand::with_windows(handles, preview_wires, windows, excluded_points)
+        let wires = self.tabs[i].scene.wire_models_for(&handles);
+
+        let cmd = StretchCommand::with_areas(handles, whole, wires, areas, excluded_points)
             .with_removed(removed_handles)
-            .with_window_source(window_source);
+            .with_removing(removing);
 
         self.command_line.push_info(&CadCommand::prompt(&cmd));
+        self.command_line.set_step_options(CadCommand::options(&cmd));
         self.tabs[i].active_cmd = Some(Box::new(cmd));
+        self.push_ucs_to_cmd(i);
+        self.sync_dyn_fields();
     }
 
     pub(super) fn handle_stretch_entities(
         &mut self,
         mut handles: Vec<Handle>,
-        windows: Vec<(glam::DVec3, glam::DVec3)>,
+        whole: Vec<Handle>,
+        areas: Vec<crate::command::StretchArea>,
         excluded_points: Vec<(Handle, glam::DVec3)>,
         delta: glam::DVec3,
     ) -> Option<Task<Message>> {
+        use crate::command::{CompiledStretchAreas, EntityTransform};
+        use crate::modules::draw::modify::stretch::{
+            is_excluded, stretch_entity_in_areas_except, stretch_entity_with_predicate,
+        };
         let i = self.active_tab;
         handles.retain(|handle| {
             !self.tabs[i].scene.is_layer_locked(*handle)
@@ -489,72 +614,106 @@ impl OpenCADStudio {
         let mut count = 0usize;
         let mut changed_handles = Vec::new();
         let mut driven_refs = Vec::new();
+        let compiled_areas = CompiledStretchAreas::new(&areas);
 
         // Dimensions whose points moved — their baked *D block is
         // stale afterwards and must be dropped (see #398 / #372).
         let mut stretched_dims: Vec<document::Handle> = Vec::new();
         for handle in &handles {
+            let is_whole = whole.contains(handle);
+            let has_excluded = excluded_points.iter().any(|(owner, _)| owner == handle);
             // Subtract only this entity's explicitly removed vertices. The same
             // predicate gates preview, geometry mutation and inferred constraints.
-            let in_win = |x: f64, y: f64| -> bool {
-                windows
-                    .iter()
-                    .any(|(min, max)| x >= min.x && x <= max.x && y >= min.y && y <= max.y)
-                    && !crate::modules::draw::modify::stretch::is_excluded(
-                        &excluded_points,
-                        *handle,
-                        glam::DVec3::new(x, y, 0.0),
-                    )
+            let in_win = |point: glam::DVec3| -> bool {
+                (is_whole || compiled_areas.contains(point))
+                    && !is_excluded(&excluded_points, *handle, point)
             };
             let before = self.tabs[i].scene.session.document.get_entity_arc(*handle);
             if let Some(entity) = before.as_deref() {
                 use crate::scene::parametric_constraints::ParametricRef;
-                match entity {
-                    document::EntityType::Line(line) => {
-                        if in_win(line.start.x, line.start.y) {
-                            driven_refs.push(ParametricRef::point(*handle, 0));
+                if is_whole && !has_excluded {
+                    driven_refs.push(ParametricRef::whole(*handle));
+                } else {
+                    match entity {
+                        document::EntityType::Line(line) => {
+                            if in_win(glam::DVec3::new(line.start.x, line.start.y, line.start.z)) {
+                                driven_refs.push(ParametricRef::point(*handle, 0));
+                            }
+                            if in_win(glam::DVec3::new(line.end.x, line.end.y, line.end.z)) {
+                                driven_refs.push(ParametricRef::point(*handle, 1));
+                            }
                         }
-                        if in_win(line.end.x, line.end.y) {
-                            driven_refs.push(ParametricRef::point(*handle, 1));
+                        document::EntityType::LwPolyline(polyline) => {
+                            if let Some(world) = crate::entities::curve::lwpolyline_world_xy(polyline)
+                            {
+                                let elev = world.elevation;
+                                for (index, vertex) in world.vertices.iter().enumerate() {
+                                    if in_win(glam::DVec3::new(
+                                        vertex.location.x,
+                                        vertex.location.y,
+                                        elev,
+                                    )) {
+                                        driven_refs
+                                            .push(ParametricRef::point(*handle, index as i32));
+                                    }
+                                }
+                            }
                         }
-                    }
-                    document::EntityType::LwPolyline(polyline) => {
-                        if let Some(world) = crate::entities::curve::lwpolyline_world_xy(polyline) {
-                            for (index, vertex) in world.vertices.iter().enumerate() {
-                                if in_win(vertex.location.x, vertex.location.y) {
+                        document::EntityType::Polyline2D(polyline) => {
+                            for (index, vertex) in polyline.vertices.iter().enumerate() {
+                                if in_win(glam::DVec3::new(
+                                    vertex.location.x,
+                                    vertex.location.y,
+                                    vertex.location.z,
+                                )) {
                                     driven_refs.push(ParametricRef::point(*handle, index as i32));
                                 }
                             }
                         }
-                    }
-                    document::EntityType::Polyline2D(polyline) => {
-                        for (index, vertex) in polyline.vertices.iter().enumerate() {
-                            if in_win(vertex.location.x, vertex.location.y) {
-                                driven_refs.push(ParametricRef::point(*handle, index as i32));
-                            }
+                        document::EntityType::Circle(circle)
+                            if in_win(glam::DVec3::new(
+                                circle.center.x,
+                                circle.center.y,
+                                circle.center.z,
+                            )) =>
+                        {
+                            driven_refs.push(ParametricRef::center(*handle));
                         }
+                        document::EntityType::Arc(arc)
+                            if in_win(glam::DVec3::new(arc.center.x, arc.center.y, arc.center.z)) =>
+                        {
+                            driven_refs.push(ParametricRef::center(*handle));
+                        }
+                        _ => {}
                     }
-                    document::EntityType::Circle(circle)
-                        if in_win(circle.center.x, circle.center.y) =>
-                    {
-                        driven_refs.push(ParametricRef::center(*handle));
-                    }
-                    document::EntityType::Arc(arc) if in_win(arc.center.x, arc.center.y) => {
-                        driven_refs.push(ParametricRef::center(*handle));
-                    }
-                    _ => {}
                 }
             }
             let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) else {
                 continue;
             };
-            let stretched = crate::modules::draw::modify::stretch::stretch_entity_except(
-                entity,
-                *handle,
-                &windows,
-                &excluded_points,
-                delta,
-            );
+            let stretched = if is_whole && !has_excluded {
+                crate::entities::dispatch::apply_transform(
+                    entity,
+                    &EntityTransform::Translate(delta),
+                );
+                true
+            } else if is_whole {
+                stretch_entity_with_predicate(
+                    entity,
+                    *handle,
+                    &|_| true,
+                    &excluded_points,
+                    delta,
+                )
+            } else {
+                stretch_entity_in_areas_except(
+                    entity,
+                    *handle,
+                    &areas,
+                    &excluded_points,
+                    delta,
+                )
+            };
             if stretched && matches!(entity, document::EntityType::Dimension(_)) {
                 stretched_dims.push(*handle);
             }
@@ -630,16 +789,22 @@ mod stretch_window_feedback_tests {
     const OVER_TOP_RIGHT: (DVec3, DVec3) =
         (DVec3::new(19.0, 9.0, 0.0), DVec3::new(21.0, 11.0, 0.0));
 
+    fn box_area(win: (DVec3, DVec3)) -> crate::command::StretchArea {
+        crate::command::StretchArea::box_world(win.0, win.1)
+    }
+
     #[test]
     fn a_viewport_corner_in_the_window_highlights_the_viewport() {
         let (mut app, i, handle) = app_with_viewport();
         app.handle_stretch_window(
-            vec![handle],
-            vec![OVER_TOP_RIGHT],
-            Vec::new(),
+            crate::command::StretchSelectionState {
+                handles: vec![handle],
+                areas: vec![box_area(OVER_TOP_RIGHT)],
+                excluded_points: Vec::new(),
+                ..Default::default()
+            },
             None,
-            Vec::new(),
-        );
+            );
         assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handle));
     }
 
@@ -648,12 +813,14 @@ mod stretch_window_feedback_tests {
         let (mut app, i, handle) = app_with_viewport();
         let along_an_edge = (DVec3::new(5.0, 9.0, 0.0), DVec3::new(15.0, 11.0, 0.0));
         app.handle_stretch_window(
-            vec![handle],
-            vec![along_an_edge],
-            Vec::new(),
+            crate::command::StretchSelectionState {
+                handles: vec![handle],
+                areas: vec![box_area(along_an_edge)],
+                excluded_points: Vec::new(),
+                ..Default::default()
+            },
             None,
-            Vec::new(),
-        );
+            );
         assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&handle));
     }
 
@@ -662,13 +829,226 @@ mod stretch_window_feedback_tests {
         let (mut app, i, handle) = app_with_viewport();
         let corner = DVec3::new(20.0, 10.0, 0.0);
         app.handle_stretch_window(
-            vec![handle],
-            vec![OVER_TOP_RIGHT],
-            vec![(handle, corner)],
+            crate::command::StretchSelectionState {
+                handles: vec![handle],
+                areas: vec![box_area(OVER_TOP_RIGHT)],
+                excluded_points: vec![(handle, corner)],
+                ..Default::default()
+            },
             None,
-            Vec::new(),
-        );
+            );
         assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&handle));
+    }
+
+    #[test]
+    fn polygon_area_over_rectangle_and_polyline_moves_only_interior_vertices() {
+        use document::entities::{LwPolyline, LwVertex};
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
+        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            DVec3::new(-5.0, -5.0, 0.0),
+            DVec3::new(25.0, 25.0, 0.0),
+            1600.0 / 900.0,
+        );
+
+        // Rectangle (0,0)-(10,0)-(10,6)-(0,6), closed.
+        let mut rect = LwPolyline::new();
+        rect.is_closed = true;
+        rect.vertices = vec![
+            LwVertex::from_coords(0.0, 0.0),
+            LwVertex::from_coords(10.0, 0.0),
+            LwVertex::from_coords(10.0, 6.0),
+            LwVertex::from_coords(0.0, 6.0),
+        ];
+        let rect_h = app.tabs[i].scene.add_entity(EntityType::LwPolyline(rect));
+
+        // Open polyline with 3 vertices: (0,12), (5,12), (10,12).
+        let mut poly = LwPolyline::new();
+        poly.vertices = vec![
+            LwVertex::from_coords(0.0, 12.0),
+            LwVertex::from_coords(5.0, 12.0),
+            LwVertex::from_coords(10.0, 12.0),
+        ];
+        let poly_h = app.tabs[i].scene.add_entity(EntityType::LwPolyline(poly));
+
+        // Diagonal diamond/triangle polygon covering (10,0), (10,6) of rect
+        // and middle vertex (5,12) of poly, leaving (0,0), (0,6), (0,12), (10,12) outside.
+        let polygon_pts = vec![
+            DVec3::new(4.0, 11.0, 0.0),
+            DVec3::new(6.0, 11.0, 0.0),
+            DVec3::new(12.0, 7.0, 0.0),
+            DVec3::new(12.0, -2.0, 0.0),
+            DVec3::new(8.0, -2.0, 0.0),
+            DVec3::new(8.0, 7.0, 0.0),
+            DVec3::new(5.0, 14.0, 0.0),
+            DVec3::new(4.0, 13.0, 0.0),
+        ];
+        let area = crate::command::StretchArea::polygon_world(&polygon_pts).unwrap();
+        app.handle_stretch_window(
+            crate::command::StretchSelectionState {
+                areas: vec![area.clone()],
+                ..Default::default()
+            },
+            Some(crate::command::StretchAction::Resolve(
+                crate::command::StretchSelection::Polygon {
+                    points: polygon_pts,
+                    plane: crate::command::WorkingPlane::default(),
+                    crossing: true,
+                    removing: false,
+                },
+            )),
+        );
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&rect_h));
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&poly_h));
+        // Only the 3 vertices inside the polygon (two on rect, one on poly) have grips.
+        assert_eq!(app.tabs[i].selected_grips.len(), 3);
+
+        let _ = app.handle_stretch_entities(
+            vec![rect_h, poly_h],
+            Vec::new(),
+            vec![area],
+            Vec::new(),
+            DVec3::new(3.0, 1.0, 0.0),
+        );
+
+        let EntityType::LwPolyline(rect_after) =
+            app.tabs[i].scene.session.document.get_entity(rect_h).unwrap()
+        else {
+            panic!("rect");
+        };
+        assert_eq!(rect_after.vertices[0].location.x, 0.0);
+        assert_eq!(rect_after.vertices[1].location.x, 13.0);
+        assert_eq!(rect_after.vertices[1].location.y, 1.0);
+        assert_eq!(rect_after.vertices[2].location.x, 13.0);
+        assert_eq!(rect_after.vertices[2].location.y, 7.0);
+        assert_eq!(rect_after.vertices[3].location.x, 0.0);
+
+        let EntityType::LwPolyline(poly_after) =
+            app.tabs[i].scene.session.document.get_entity(poly_h).unwrap()
+        else {
+            panic!("poly");
+        };
+        assert_eq!(poly_after.vertices[0].location.x, 0.0);
+        assert_eq!(poly_after.vertices[1].location.x, 8.0);
+        assert_eq!(poly_after.vertices[1].location.y, 13.0);
+        assert_eq!(poly_after.vertices[2].location.x, 10.0);
+    }
+
+    #[test]
+    fn fence_over_lines_moves_whole_entities_and_single_undo_reverts() {
+        use document::entities::Line;
+        use document::types::Vector3;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
+        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            DVec3::new(-5.0, -5.0, 0.0),
+            DVec3::new(25.0, 25.0, 0.0),
+            1600.0 / 900.0,
+        );
+
+        let crossed = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 5.0, 0.0),
+            Vector3::new(10.0, 5.0, 0.0),
+        )));
+        let untouched = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 15.0, 0.0),
+            Vector3::new(10.0, 15.0, 0.0),
+        )));
+
+        app.handle_stretch_window(
+            crate::command::StretchSelectionState::default(),
+            Some(crate::command::StretchAction::Resolve(
+                crate::command::StretchSelection::Fence {
+                    points: vec![DVec3::new(5.0, 0.0, 0.0), DVec3::new(5.0, 10.0, 0.0)],
+                    removing: false,
+                },
+            )),
+        );
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&crossed));
+        assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&untouched));
+
+        let _ = app.handle_stretch_entities(
+            vec![crossed],
+            vec![crossed],
+            Vec::new(),
+            Vec::new(),
+            DVec3::new(4.0, 2.0, 0.0),
+        );
+        let EntityType::Line(l) = app.tabs[i].scene.session.document.get_entity(crossed).unwrap() else {
+            panic!("line");
+        };
+        assert_eq!(l.start, Vector3::new(4.0, 7.0, 0.0));
+        assert_eq!(l.end, Vector3::new(14.0, 7.0, 0.0));
+
+        // STRETCH commits as one undo step.
+        app.undo_active_tab();
+        let EntityType::Line(l_undone) = app.tabs[i].scene.session.document.get_entity(crossed).unwrap()
+        else {
+            panic!("line");
+        };
+        assert_eq!(l_undone.start, Vector3::new(0.0, 5.0, 0.0));
+        assert_eq!(l_undone.end, Vector3::new(10.0, 5.0, 0.0));
+    }
+
+    #[test]
+    fn polygon_stretch_in_rotated_and_elevated_ucs() {
+        use document::entities::Line;
+        use document::types::Vector3;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
+        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            DVec3::new(-5.0, -5.0, 0.0),
+            DVec3::new(25.0, 25.0, 0.0),
+            1600.0 / 900.0,
+        );
+
+        let plane = crate::command::WorkingPlane::new(
+            DVec3::new(10.0, 10.0, 5.0),
+            DVec3::Y,
+            DVec3::NEG_X,
+        );
+        let p_in = plane.to_world(DVec3::new(2.0, 2.0, 0.0));
+        let p_out = plane.to_world(DVec3::new(12.0, 2.0, 0.0));
+        let line_h = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(p_in.x, p_in.y, p_in.z),
+            Vector3::new(p_out.x, p_out.y, p_out.z),
+        )));
+
+        let poly_pts = vec![
+            plane.to_world(DVec3::new(0.0, 0.0, 0.0)),
+            plane.to_world(DVec3::new(5.0, 0.0, 0.0)),
+            plane.to_world(DVec3::new(5.0, 5.0, 0.0)),
+            plane.to_world(DVec3::new(0.0, 5.0, 0.0)),
+        ];
+        let area = crate::command::StretchArea::try_polygon_on_plane(&poly_pts, plane).unwrap();
+        let delta = plane.vector_to_world(DVec3::new(3.0, 0.0, 0.0));
+        let _ = app.handle_stretch_entities(
+            vec![line_h],
+            Vec::new(),
+            vec![area],
+            Vec::new(),
+            delta,
+        );
+
+        let EntityType::Line(after) = app.tabs[i].scene.session.document.get_entity(line_h).unwrap()
+        else {
+            panic!("line");
+        };
+        let expected_in = p_in + delta;
+        assert!((after.start.x - expected_in.x).abs() < 1e-9);
+        assert!((after.start.y - expected_in.y).abs() < 1e-9);
+        assert!((after.start.z - expected_in.z).abs() < 1e-9);
+        assert!((after.end.x - p_out.x).abs() < 1e-9);
+        assert!((after.end.y - p_out.y).abs() < 1e-9);
+        assert!((after.end.z - p_out.z).abs() < 1e-9);
     }
 }
 

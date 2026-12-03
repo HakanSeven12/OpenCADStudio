@@ -1458,6 +1458,39 @@ fn set_boundary_point(hatch: &mut Hatch, point: BoundaryPoint, x: f64, y: f64) {
     }
 }
 
+/// Non-associative hatch boundary grip `(grip_id, world_pos)` entries in the
+/// exact order used by [`Hatch::grips`]. Empty when associative.
+pub fn stretch_boundary_vertices(hatch: &Hatch) -> Vec<(usize, glam::DVec3)> {
+    if hatch.is_associative {
+        return Vec::new();
+    }
+    let first = usize::from(!hatch.pattern.lines.is_empty());
+    let elev = hatch.elevation;
+    boundary_points(hatch)
+        .into_iter()
+        .enumerate()
+        .map(|(k, (_, [x, y]))| (first + k, glam::DVec3::new(x, y, elev)))
+        .collect()
+}
+
+/// Translate the non-associative hatch boundary vertices matching `ids`
+/// (in [`Hatch::grips`] coordinates). Returns `true` if any point moved.
+pub fn translate_boundary_vertices(hatch: &mut Hatch, ids: &[usize], delta: glam::DVec3) -> bool {
+    if hatch.is_associative || ids.is_empty() {
+        return false;
+    }
+    let first = usize::from(!hatch.pattern.lines.is_empty());
+    let pts = boundary_points(hatch);
+    let mut moved = false;
+    for (k, (point, [x, y])) in pts.into_iter().enumerate() {
+        if ids.contains(&(first + k)) {
+            set_boundary_point(hatch, point, x + delta.x, y + delta.y);
+            moved = true;
+        }
+    }
+    moved
+}
+
 /// The boundary vertex a grip stands for, when it is one that vertices can
 /// be added after or removed at.
 fn vertex_point_at(hatch: &Hatch, grip_id: usize) -> Option<BoundaryPoint> {

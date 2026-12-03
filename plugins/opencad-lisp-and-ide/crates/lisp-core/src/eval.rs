@@ -1435,8 +1435,11 @@ pub fn apply_with_depth(
                         let val = args.get(i).cloned().unwrap_or(Value::Nil);
                         guard.bindings.bind_fresh(param, val);
                     }
+                    // A local that repeats an argument's name keeps the argument's value.
                     for &local in &user_fn.locals {
-                        guard.bindings.bind_fresh(local, Value::Nil);
+                        if !user_fn.params.contains(&local) {
+                            guard.bindings.bind_fresh(local, Value::Nil);
+                        }
                     }
                 }
                 call_env

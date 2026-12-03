@@ -7234,6 +7234,57 @@ mod tests {
     }
 
     #[test]
+    fn test_vla_summary_info_custom_properties() {
+        let mut host = crate::context::DebugHost::new(None);
+        host.document_mut().summary_info.title = "Plan".into();
+        host.document_mut().summary_info.custom_properties = vec![("Client".into(), "A".into())];
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        let code = r#"
+          (setq si (vla-get-SummaryInfo (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (defun get (key / val)
+            (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-GetCustomByKey (list si key 'val))) "none" val))
+          (show "TITLE" (list (vla-get-Title si) (vla-get-Author si) (vlax-get si 'Title)))
+          (show "FOUND" (list (get "Client") (get "client ") (get "Street")))
+          (vla-AddCustomInfo si "Street" "Main")
+          (vla-SetCustomByKey si "client" "B")
+          (show "AFTER" (list (vla-NumCustomInfo si) (get "Client") (get "Street")))
+          (vla-GetCustomByIndex si 1 'k 'v)
+          (show "SECOND" (list k v))
+          (vla-SetCustomByIndex si 1 "Street" "Side")
+          (vlax-invoke si 'AddCustomInfo "Nr" "7")
+          (show "MORE" (list (get "Street") (get "Nr")))
+          (defun fails (f a) (vl-catch-all-error-p (vl-catch-all-apply f (cons si a))))
+          (show "FAILS" (list (fails 'vla-AddCustomInfo '("CLIENT" "x")) (fails 'vla-SetCustomByKey '("No" "x"))
+                              (fails 'vla-GetCustomByIndex '(9 k v)) (fails 'vla-AddCustomInfo '(" " "x"))
+                              (fails 'vla-SetCustomByIndex '(1 "Renamed" "x"))
+                              (fails 'vla-RemoveCustomByKey '("Client")) (fails 'vla-put-Title '("x"))))
+          (show "AVAIL" (list (vlax-property-available-p si 'Title) (vlax-property-available-p si 'Title t)
+                              (vlax-method-applicable-p si 'GetCustomByKey)
+                              (vlax-method-applicable-p si 'RemoveCustomByKey)))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"TITLE=("Plan" "" "Plan")"#,
+            r#"FOUND=("A" "A" "none")"#,
+            r#"AFTER=(2 "B" "Main")"#,
+            r#"SECOND=("Street" "Main")"#,
+            r#"MORE=("Side" "7")"#,
+            "FAILS=(T T T T T T T)",
+            "AVAIL=(T nil T nil)",
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+        let props = &host.document().summary_info.custom_properties;
+        let want = [("Client", "B"), ("Street", "Side"), ("Nr", "7")].map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(props.as_slice(), want.as_slice());
+    }
+
+    #[test]
     fn test_rust_lisp_sample_demo_eval_and_dispatch() {
         let sample_demo = r#"
             (defun draw-target (center radius / p1 p2 p3 p4)
@@ -9665,57 +9716,6 @@ NEGF=empty"))
             Some(EntityType::AttributeEntity(a)) => assert_eq!(a.value, "NEW", "flat ATTRIB not updated"),
             _ => panic!("flat ATTRIB missing"),
         }
-    }
-
-    #[test]
-    fn test_vla_summary_info_custom_properties() {
-        let mut host = crate::context::DebugHost::new(None);
-        host.document_mut().summary_info.title = "Plan".into();
-        host.document_mut().summary_info.custom_properties = vec![("Client".into(), "A".into())];
-        host.add_entity(EntityType::Line(Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(1.0, 0.0, 0.0),
-        )));
-        let code = r#"
-          (setq si (vla-get-SummaryInfo (vla-get-Document (vlax-ename->vla-object (entnext)))))
-          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
-          (defun get (key / val)
-            (if (vl-catch-all-error-p (vl-catch-all-apply 'vla-GetCustomByKey (list si key 'val))) "none" val))
-          (show "TITLE" (list (vla-get-Title si) (vla-get-Author si) (vlax-get si 'Title)))
-          (show "FOUND" (list (get "Client") (get "client ") (get "Street")))
-          (vla-AddCustomInfo si "Street" "Main")
-          (vla-SetCustomByKey si "client" "B")
-          (show "AFTER" (list (vla-NumCustomInfo si) (get "Client") (get "Street")))
-          (vla-GetCustomByIndex si 1 'k 'v)
-          (show "SECOND" (list k v))
-          (vla-SetCustomByIndex si 1 "Street" "Side")
-          (vlax-invoke si 'AddCustomInfo "Nr" "7")
-          (show "MORE" (list (get "Street") (get "Nr")))
-          (defun fails (f a) (vl-catch-all-error-p (vl-catch-all-apply f (cons si a))))
-          (show "FAILS" (list (fails 'vla-AddCustomInfo '("CLIENT" "x")) (fails 'vla-SetCustomByKey '("No" "x"))
-                              (fails 'vla-GetCustomByIndex '(9 k v)) (fails 'vla-AddCustomInfo '(" " "x"))
-                              (fails 'vla-SetCustomByIndex '(1 "Renamed" "x"))
-                              (fails 'vla-RemoveCustomByKey '("Client")) (fails 'vla-put-Title '("x"))))
-          (show "AVAIL" (list (vlax-property-available-p si 'Title) (vlax-property-available-p si 'Title t)
-                              (vlax-method-applicable-p si 'GetCustomByKey)
-                              (vlax-method-applicable-p si 'RemoveCustomByKey)))
-        "#;
-        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
-        let out = host.captured_output.lock().unwrap().join("|");
-        for want in [
-            r#"TITLE=("Plan" "" "Plan")"#,
-            r#"FOUND=("A" "A" "none")"#,
-            r#"AFTER=(2 "B" "Main")"#,
-            r#"SECOND=("Street" "Main")"#,
-            r#"MORE=("Side" "7")"#,
-            "FAILS=(T T T T T T T)",
-            "AVAIL=(T nil T nil)",
-        ] {
-            assert!(out.contains(want), "missing {want}: {out}");
-        }
-        let props = &host.document().summary_info.custom_properties;
-        let want = [("Client", "B"), ("Street", "Side"), ("Nr", "7")].map(|(k, v)| (k.to_string(), v.to_string()));
-        assert_eq!(props.as_slice(), want.as_slice());
     }
 
     #[test]

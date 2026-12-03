@@ -687,3 +687,6 @@ path = "tests/zoom_extents_xline.rs"
 [[test]]
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
+
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "114d7e831f907141d0e700ede3df42b4815290e2" }

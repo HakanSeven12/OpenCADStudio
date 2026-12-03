@@ -607,6 +607,9 @@ mod tests {
             ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"SCREENSIZE\" (10 10))))", "T"),
             ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWSIZE\" 10.0)))", "T"),
             ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWCTR\" (1.0 1.0 0.0))))", "T"),
+            ("(type (getvar \"LOCALROOTPREFIX\"))", "STR"),
+            ("(type (getvar \"MYDOCUMENTSPREFIX\"))", "STR"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"LOCALROOTPREFIX\" \"x\")))", "T"),
         ];
         for (expr, want) in cases {
             host.outputs.clear();

@@ -1607,6 +1607,15 @@ fn typed_host_value(value: HostSettingValue, known: Option<&DxfValue>) -> DxfVal
     }
 }
 
+/// A folder as the `...PREFIX` variables give it: ending in a separator.
+fn folder_prefix(dir: &std::path::Path) -> String {
+    let mut text = dir.to_string_lossy().into_owned();
+    if !text.ends_with(['\\', '/']) {
+        text.push(std::path::MAIN_SEPARATOR);
+    }
+    text
+}
+
 fn default_sysvars() -> HashMap<String, DxfValue> {
     let mut m = HashMap::new();
     let default_doc = CadDocument::new();
@@ -1694,11 +1703,15 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("DIMANNO".into(), DxfValue::Int(0));
     m.insert("DIMZIN".into(), DxfValue::Int(8));
     m.insert("DYNPROMPT".into(), DxfValue::Int(1));
-    let mut temp = std::env::temp_dir().to_string_lossy().into_owned();
-    if !temp.ends_with(['\\', '/']) {
-        temp.push(std::path::MAIN_SEPARATOR);
-    }
-    m.insert("TEMPPREFIX".into(), DxfValue::Str(temp));
+    m.insert("TEMPPREFIX".into(), DxfValue::Str(folder_prefix(&std::env::temp_dir())));
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("OpenCADStudio"))
+        .unwrap_or_else(crate::paths::ocs_config_dir);
+    m.insert("ROAMABLEROOTPREFIX".into(), DxfValue::Str(folder_prefix(&crate::paths::ocs_config_dir())));
+    m.insert("LOCALROOTPREFIX".into(), DxfValue::Str(folder_prefix(&local)));
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
+    let documents = std::path::PathBuf::from(home).join("Documents");
+    m.insert("MYDOCUMENTSPREFIX".into(), DxfValue::Str(documents.to_string_lossy().into_owned()));
     m.insert("ACADVER".into(), DxfValue::Str("24.0".into()));
     m.insert("DWGNAME".into(), DxfValue::Str("Drawing1.dwg".into()));
     m.insert("DWGPREFIX".into(), DxfValue::Str("".into()));
@@ -5043,6 +5056,10 @@ impl CadBridge for OpenCadRustBridge {
         if key.is_empty() {
             return Err("Empty system variable name".to_string());
         }
+        if key == "ROAMABLEROOTPREFIX" {
+            // Routines keep their own files (dialogs, settings) in its Support folder.
+            let _ = std::fs::create_dir_all(crate::paths::ocs_config_dir().join("Support"));
+        }
         if let "DATE" | "CDATE" = key.as_str() {
             let now = crate::clock::local_time().ok_or("The local time is not available")?;
             return Ok(DxfValue::Real(if key == "DATE" { now.date() } else { now.cdate() }));
@@ -5094,7 +5111,9 @@ impl CadBridge for OpenCadRustBridge {
             return Err("Empty system variable name".to_string());
         }
 
-        if let "SCREENSIZE" | "VIEWSIZE" | "VIEWCTR" = key.as_str() {
+        if let "SCREENSIZE" | "VIEWSIZE" | "VIEWCTR" | "ROAMABLEROOTPREFIX" | "LOCALROOTPREFIX"
+        | "MYDOCUMENTSPREFIX" = key.as_str()
+        {
             return Err(format!("{key} is read-only"));
         }
 
@@ -7941,6 +7960,20 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_folders_end_in_a_separator() {
+        assert_eq!(folder_prefix(std::path::Path::new("C:\\Users\\me\\")), "C:\\Users\\me\\");
+        assert!(folder_prefix(std::path::Path::new("/home/me")).ends_with(std::path::MAIN_SEPARATOR));
+        let vars = default_sysvars();
+        let text = |key: &str| match vars.get(key) {
+            Some(DxfValue::Str(s)) => s.clone(),
+            other => panic!("{key}: {other:?}"),
+        };
+        assert_eq!(text("ROAMABLEROOTPREFIX"), folder_prefix(&crate::paths::ocs_config_dir()));
+        assert!(text("LOCALROOTPREFIX").ends_with(['\\', '/']));
+        assert!(text("MYDOCUMENTSPREFIX").ends_with("Documents"));
+    }
 
     #[test]
     fn test_decode_lsp_bytes_utf8_and_cp1252() {

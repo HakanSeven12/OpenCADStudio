@@ -8573,4 +8573,24 @@ mod tests {
             assert_ne!(app.active_modal, Some(ModalKind::DataExtractionUnsaved));
         }
     }
+
+    // LAYMCUR also uses the shared object picker when nothing is preselected;
+    // automation state must name LAYMCUR, not the internal SELECT picker.
+    mod laymcur_command_name_tests {
+        use super::*;
+        use super::request;
+
+        #[test]
+        fn laymcur_reports_laymcur_in_automation_state() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let started = request(&mut app, json!({"op":"start","cmd":"LAYMCUR"}));
+            assert_eq!(started["ok"], true, "{started}");
+            let state = request(&mut app, json!({"op":"state"}));
+            assert_eq!(
+                state["command"]["name"], "LAYMCUR",
+                "state must name the command the client started: {state}"
+            );
+        }
+    }
 }

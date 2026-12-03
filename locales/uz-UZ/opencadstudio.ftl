@@ -8139,6 +8139,7 @@ dgn-import =
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
 ifc2plan =
+    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = "{ $name }" IFC manbasi taqdim etildi. Uning havolalarini yangilash uchun XRELOAD ni ishga tushiring.
     .title = IFC qavat rejasi

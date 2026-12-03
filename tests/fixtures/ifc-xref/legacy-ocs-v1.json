@@ -1,0 +1,5054 @@
+{
+  "cases": {
+    "bom": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13421F2F23DE8D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=13421F2F23DE8D"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "14D42F4F8BD9B3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14D42F4F8BD9B3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "183AB316443AF3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=183AB316443AF3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18F080555B666F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=18F080555B666F"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19B7A21F552EA9",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19B7A21F552EA9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19BCB3DBF23897",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19BCB3DBF23897"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1A148FAD87AFF2",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1A148FAD87AFF2"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B2E59CC2E4DAE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B2E59CC2E4DAE"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1B365F046D50BC",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B365F046D50BC"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C4F67C72F1658",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C4F67C72F1658"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C54105861B228",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C54105861B228"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D90A710CAF892",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D90A710CAF892"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "coincident-walls": [
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1130654F7B726C",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1130654F7B726C"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "12081230C3391A",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=12081230C3391A"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13CA9CB84158F5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=13CA9CB84158F5"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1674A07B93B053",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1674A07B93B053"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "17DA9AF3AC2902",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=17DA9AF3AC2902"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18E8B1C4847E44",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=18E8B1C4847E44"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1AE385542D8CFD",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1AE385542D8CFD"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1B3C62DC47F8D0",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1B3C62DC47F8D0"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1BB456A0B11245",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1BB456A0B11245"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C1309232B4F72",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1C1309232B4F72"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C704263D9BEF5",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1C704263D9BEF5"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1FC58AC588F944",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=c6ad24eab34800557d5b9defd7473e7238893f618613e830ccd2fc8deb40d7b3",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1FC58AC588F944"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "duplicate-globalid": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "200809DD4BBA02",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=200809DD4BBA02"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "200FF702A2B010",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=200FF702A2B010"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2015514E93EEF0",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=2015514E93EEF0"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "20297CD6141B92",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=20297CD6141B92"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2294B07693F4ED",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=2294B07693F4ED"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "22CE3CE06CDFE0",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=22CE3CE06CDFE0"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2309CD124CC80B",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=2309CD124CC80B"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "23B329E4DEAFFE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=23B329E4DEAFFE"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "24122A1BD3A432",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=24122A1BD3A432"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "24F662B0EA72A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=24F662B0EA72A6"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2545593A42880C",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=2545593A42880C"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "25A34C72E18EE1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=25A34C72E18EE1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "271A372A1485A9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=271A372A1485A9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "27A692F6AD64ED",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=27A692F6AD64ED"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "27CCAED6A4D045",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=27CCAED6A4D045"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "281686678E85D6",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=281686678E85D6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "285F76BCAEAC37",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=285F76BCAEAC37"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "28838DD753FAD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=28838DD753FAD4"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2AA41DC30AF371",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=2AA41DC30AF371"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "2AB995069F99C4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=2AB995069F99C4"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2B6F69941AD27E",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=2B6F69941AD27E"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2DDE19F2CE4272",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=2DDE19F2CE4272"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2E3E526AC6F310",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000006",
+          "xref-key=2E3E526AC6F310"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2E85AF89507484",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=2c5a37e84db1d683c25e4dd25db1defc92b0f056ca678cbc8768dbe27db154c4",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=2E85AF89507484"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "millimetre-walls": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c079000064000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c079000064000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13421F2F23DE8D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=13421F2F23DE8D"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4079000064000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "14D42F4F8BD9B3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14D42F4F8BD9B3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c079000064000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4079000064000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c079000064000000",
+          "0000000000000000"
+        ],
+        "handle": "183AB316443AF3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=183AB316443AF3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18F080555B666F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=18F080555B666F"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4079000064000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19B7A21F552EA9",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19B7A21F552EA9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4034000037000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19BCB3DBF23897",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19BCB3DBF23897"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1A148FAD87AFF2",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1A148FAD87AFF2"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B2E59CC2E4DAE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B2E59CC2E4DAE"
+        ],
+        "start_bits": [
+          "c034000037000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4079000064000000",
+          "0000000000000000"
+        ],
+        "handle": "1B365F046D50BC",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B365F046D50BC"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c034000037000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C4F67C72F1658",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C4F67C72F1658"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C54105861B228",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C54105861B228"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D90A710CAF892",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D90A710CAF892"
+        ],
+        "start_bits": [
+          "4034000037000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=cc7f5e48c80e46a4866fc66d0dbddb0e418a686b914d817142862c2eeeba25b9",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "missing-globalid": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2115AFEF6E5146",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2115AFEF6E5146"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2193CC2E952A7B",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2193CC2E952A7B"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2420CAE5A307DD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2420CAE5A307DD"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "24396D43D0E5AF",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=24396D43D0E5AF"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "253559F236171D",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=253559F236171D"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "26BE5BCA5FB924",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=26BE5BCA5FB924"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "2708C9F2CCB435",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2708C9F2CCB435"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "28A2A7443D7FCD",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=28A2A7443D7FCD"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2BF7D019398589",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2BF7D019398589"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "2BFE722383BB9F",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2BFE722383BB9F"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2C2FE163246734",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2C2FE163246734"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2DB0F7966B1959",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2DB0F7966B1959"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "missing-globalid-bom": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2115AFEF6E5146",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2115AFEF6E5146"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2193CC2E952A7B",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2193CC2E952A7B"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2420CAE5A307DD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2420CAE5A307DD"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "24396D43D0E5AF",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=24396D43D0E5AF"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "253559F236171D",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=253559F236171D"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "26BE5BCA5FB924",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=26BE5BCA5FB924"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "2708C9F2CCB435",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2708C9F2CCB435"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "28A2A7443D7FCD",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=28A2A7443D7FCD"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2BF7D019398589",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2BF7D019398589"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "2BFE722383BB9F",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2BFE722383BB9F"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2C2FE163246734",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2C2FE163246734"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "2DB0F7966B1959",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=12eee3dee0e6ed0033c19b8ba85cd7bcb3b62f02c694d894338c3ea6ee5fddd2",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|",
+          "xref-key=2DB0F7966B1959"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "placed-walls": [
+      {
+        "end_bits": [
+          "c05f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10B0F07700FB47",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=10B0F07700FB47"
+        ],
+        "start_bits": [
+          "c05f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "0000000000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1218E36945E173",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1218E36945E173"
+        ],
+        "start_bits": [
+          "405f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c05f400000000000",
+          "4077700000000000",
+          "0000000000000000"
+        ],
+        "handle": "14471A506D412E",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14471A506D412E"
+        ],
+        "start_bits": [
+          "c05f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "405f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "15FA9961603844",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=15FA9961603844"
+        ],
+        "start_bits": [
+          "405f400000000000",
+          "c077700000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "405f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "179171311F7403",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=179171311F7403"
+        ],
+        "start_bits": [
+          "0000000000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c05f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19F5E5A3F30735",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19F5E5A3F30735"
+        ],
+        "start_bits": [
+          "0000000000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "405f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B7529FDC2957B",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B7529FDC2957B"
+        ],
+        "start_bits": [
+          "405f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c05f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C747E7EC2846F",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C747E7EC2846F"
+        ],
+        "start_bits": [
+          "c05f400000000000",
+          "4077700000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "405f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D19AF20DA9485",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D19AF20DA9485"
+        ],
+        "start_bits": [
+          "c05f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c05f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D24700149EE41",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D24700149EE41"
+        ],
+        "start_bits": [
+          "405f400000000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "405f400000000000",
+          "c077700000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F9E1DCDB34154",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1F9E1DCDB34154"
+        ],
+        "start_bits": [
+          "405f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "0000000000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1FC15E593DE671",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=43b421f626db11ae8f8797d1e3a937dc1a9fcb08e0d6a0dd9e236b97ab50e432",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1FC15E593DE671"
+        ],
+        "start_bits": [
+          "c05f400000000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "two-walls": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13421F2F23DE8D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=13421F2F23DE8D"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "14D42F4F8BD9B3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14D42F4F8BD9B3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "183AB316443AF3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=183AB316443AF3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18F080555B666F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=18F080555B666F"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19B7A21F552EA9",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19B7A21F552EA9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19BCB3DBF23897",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19BCB3DBF23897"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1A148FAD87AFF2",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1A148FAD87AFF2"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B2E59CC2E4DAE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B2E59CC2E4DAE"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1B365F046D50BC",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B365F046D50BC"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C4F67C72F1658",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C4F67C72F1658"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C54105861B228",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C54105861B228"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D90A710CAF892",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D90A710CAF892"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "wall-moved": [
+      {
+        "end_bits": [
+          "40bbbbfff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "10794BCCCA3CD4",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=10794BCCCA3CD4"
+        ],
+        "start_bits": [
+          "40bbbbfff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bbbbfff9c00000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "115E69651D9732",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=115E69651D9732"
+        ],
+        "start_bits": [
+          "40bbbbfff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bbbbfff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1230A765476F8F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1230A765476F8F"
+        ],
+        "start_bits": [
+          "40baf40006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13421F2F23DE8D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=13421F2F23DE8D"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "14D42F4F8BD9B3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14D42F4F8BD9B3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40baf40006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1579127D9D78D1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1579127D9D78D1"
+        ],
+        "start_bits": [
+          "40bbbbfff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bb6bfffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "162E6A2E4138DE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=162E6A2E4138DE"
+        ],
+        "start_bits": [
+          "40baf40006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bb440001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "165FABBD443060",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=165FABBD443060"
+        ],
+        "start_bits": [
+          "40bbbbfff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bbbbfff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "168F598D2E91CD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=168F598D2E91CD"
+        ],
+        "start_bits": [
+          "40bbbbfff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40baf40006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1817E82E7E96A6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1817E82E7E96A6"
+        ],
+        "start_bits": [
+          "40baf40006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "183AB316443AF3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=183AB316443AF3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18F080555B666F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=18F080555B666F"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40baf40006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19799419DE43D9",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19799419DE43D9"
+        ],
+        "start_bits": [
+          "40bb440001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40baf40006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "199A59D8159DF5",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=199A59D8159DF5"
+        ],
+        "start_bits": [
+          "40baf40006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19B7A21F552EA9",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19B7A21F552EA9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19BCB3DBF23897",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19BCB3DBF23897"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1A148FAD87AFF2",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1A148FAD87AFF2"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B2E59CC2E4DAE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B2E59CC2E4DAE"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1B365F046D50BC",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B365F046D50BC"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C4F67C72F1658",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C4F67C72F1658"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C54105861B228",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C54105861B228"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D90A710CAF892",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D90A710CAF892"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40bbbbfff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F62AE65A8DF05",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F62AE65A8DF05"
+        ],
+        "start_bits": [
+          "40bb6bfffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40baf40006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F8CFAAE39084A",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=399f61fe8b8d476c1046023bc55a6e466eed643287c93f82778829dffb4db11b",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F8CFAAE39084A"
+        ],
+        "start_bits": [
+          "40baf40006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ],
+    "wall-with-opening": [
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1172A0379DE46E",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1172A0379DE46E"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "4091db6da5000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "122355B1924F2D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=122355B1924F2D"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "122913CF61C2F4",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=122913CF61C2F4"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "122A41EBDC5861",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=122A41EBDC5861"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "407f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "12B3EF817FFC1B",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=12B3EF817FFC1B"
+        ],
+        "start_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "12D13AEC247AA6",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=12D13AEC247AA6"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "1338BD9E2DF8E3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1338BD9E2DF8E3"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "13421F2F23DE8D",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=13421F2F23DE8D"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "4091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "13E4790018FFCE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=13E4790018FFCE"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b761b6e5400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "145D62DD37807F",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=145D62DD37807F"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "14D42F4F8BD9B3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=14D42F4F8BD9B3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "4091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "15346E246E9EAF",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=15346E246E9EAF"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1537D34829CF35",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1537D34829CF35"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "154C19D7C6747E",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=154C19D7C6747E"
+        ],
+        "start_bits": [
+          "40b783fffec00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c091db6da5000000",
+          "0000000000000000"
+        ],
+        "handle": "1690825F29DEFB",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1690825F29DEFB"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "17C2D052159A11",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=17C2D052159A11"
+        ],
+        "start_bits": [
+          "40b761b6e5400000",
+          "407f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "183AB316443AF3",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=183AB316443AF3"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "18F080555B666F",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=18F080555B666F"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c07f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19557814160B30",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=19557814160B30"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19B7A21F552EA9",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19B7A21F552EA9"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "19BCB3DBF23897",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=19BCB3DBF23897"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1A148FAD87AFF2",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1A148FAD87AFF2"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1AD4B929E6560A",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1AD4B929E6560A"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c091db6da5000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b75c0001400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1AF8F8F74B0887",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1AF8F8F74B0887"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1B2E59CC2E4DAE",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B2E59CC2E4DAE"
+        ],
+        "start_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c059000006400000",
+          "4078ffffe7000000",
+          "0000000000000000"
+        ],
+        "handle": "1B365F046D50BC",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1B365F046D50BC"
+        ],
+        "start_bits": [
+          "c059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1BC301A0204997",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1BC301A0204997"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b761b6e5400000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1BE6E3C1E0A782",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1BE6E3C1E0A782"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "407f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "c033ffffba000000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C4F67C72F1658",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C4F67C72F1658"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C54105861B228",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1C54105861B228"
+        ],
+        "start_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1C82877A3BFDDD",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1C82877A3BFDDD"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "4059000006400000",
+          "409f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1D90A710CAF892",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=40|IFCWALL|0000000000000000000006",
+          "xref-key=1D90A710CAF892"
+        ],
+        "start_bits": [
+          "4033ffffba000000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1ECF2BFC03A4F8",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1ECF2BFC03A4F8"
+        ],
+        "start_bits": [
+          "40b7d3fff9c00000",
+          "409f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "407f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F3E15F83458BF",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F3E15F83458BF"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "407f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b70c0006400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F3E425ECB4174",
+        "layer": "IFC-CUT",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F3E425ECB4174"
+        ],
+        "start_bits": [
+          "40b761b6e5400000",
+          "c07f400000000000",
+          "0000000000000000"
+        ]
+      },
+      {
+        "end_bits": [
+          "40b7d3fff9c00000",
+          "c09f400000000000",
+          "0000000000000000"
+        ],
+        "handle": "1F4AEDA29ED9A1",
+        "layer": "IFC-PROJECTION",
+        "source_xdata": [
+          "v1",
+          "file=building.ifc",
+          "sha256=1c8dbf66d1a837d0e15c630f964f939df4b9ce834f2c5a1a27c45e98ac36df7a",
+          "project=0000000000000000000001",
+          "ifc=41|IFCWALL|0000000000000000000007",
+          "xref-key=1F4AEDA29ED9A1"
+        ],
+        "start_bits": [
+          "40b70c0006400000",
+          "c09f400000000000",
+          "0000000000000000"
+        ]
+      }
+    ]
+  },
+  "section_blob": "52de5264d356fe263ee2567141f8163c55999675",
+  "source_commit": "e766db75c4fe24d0e2e6505e24b0f0ac8a488a3d"
+}

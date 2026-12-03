@@ -1061,7 +1061,7 @@ fn resolve_xrefs_with_ifc_batch(
     ifc_sources: ifc_slice::ReadBatch,
 ) -> Vec<XrefInfo> {
     let mut result = Vec::new();
-    let ifc_views = ifc_slice::views(doc);
+    let ifc_views = ifc_slice::view_requests(doc);
     // Auto-resolve every xref — frustum + LOD culling keep GPU cost bounded.
     let mut xref_entries: Vec<(String, String, Handle)> = Vec::new();
     for br in doc.block_records.iter() {
@@ -1132,9 +1132,10 @@ fn resolve_xrefs_with_ifc_batch(
             let format = session
                 .and_then(|s| s.external_source(br_handle))
                 .map(|source| source.source.format());
-            let ifc_read = ifc_views
-                .get(&br_handle)
-                .map(|view| ifc_sources.read(&raw_path, base_dir, view));
+            let ifc_read = ifc_views.get(&br_handle).map(|view| match view {
+                Ok(view) => ifc_sources.read(&raw_path, base_dir, view),
+                Err(error) => ifc_slice::failed_read(&raw_path, base_dir, error),
+            });
             let mut read = if let Some(read) = ifc_read {
                 read
             } else if let Some(bytes) =
@@ -2481,9 +2482,9 @@ fn set_handle(entity: &mut EntityType, h: Handle) {
     entity.common_mut().handle = h;
 }
 
+pub use crate::entities::xref_info::{XrefInfo, XrefStatus};
 /// Re-exported so CLI + tests share one derivation with the model.
 pub use crate::io::xref_model::child_key;
-pub use crate::entities::xref_info::{XrefInfo, XrefStatus};
 
 /// Unified reference list for the XREF manager.
 ///
@@ -6428,7 +6429,6 @@ mod web_registry_tests {
         }
         assert_eq!(std::fs::read(host.join(&n1)).unwrap(), b"first");
         assert_eq!(std::fs::read(host.join(&n2)).unwrap(), b"second");
-
 
         let _ = std::fs::remove_dir_all(&root);
     }

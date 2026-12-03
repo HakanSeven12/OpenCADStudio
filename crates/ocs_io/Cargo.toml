@@ -15,6 +15,8 @@ test-hooks = []
 workspace = true
 
 [dependencies]
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
 serde_json = "1"
@@ -46,9 +48,6 @@ lopdf = { version = "0.47.0", default-features = false }
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "text"] }
 rustc-hash = "2"
 sha2 = "0.11"
-ifc-lite-core = "=30.0.0"
-ifc-lite-geometry = "=30.0.0"
-ifc-lite-processing = "=30.0.0"
 fontdb = "0.23"
 ttf-parser = "0.25"
 i18n-embed-fl = "0.10"

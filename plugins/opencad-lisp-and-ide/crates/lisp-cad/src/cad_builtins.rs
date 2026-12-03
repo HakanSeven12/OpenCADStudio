@@ -1523,6 +1523,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ),
         (
             0,
+            &["ACNONECONTENT", "ACBLOCKCONTENT", "ACMTEXTCONTENT", "ACTOLERANCECONTENT"][..],
+        ),
+        (
+            0,
             &[
                 "ACHATCHPATTERNTYPEUSERDEFINED",
                 "ACHATCHPATTERNTYPEPREDEFINED",
@@ -1573,6 +1577,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("COLOR", "VLA-GET-COLOR", "VLA-PUT-COLOR"),
         ("LINETYPE", "VLA-GET-LINETYPE", "VLA-PUT-LINETYPE"),
         ("TEXTSTRING", "VLA-GET-TEXTSTRING", "VLA-PUT-TEXTSTRING"),
+        ("CONTENTTYPE", "VLA-GET-CONTENTTYPE", "VLA-PUT-CONTENTTYPE"),
+        ("CONTENTBLOCKNAME", "VLA-GET-CONTENTBLOCKNAME", "VLA-PUT-CONTENTBLOCKNAME"),
+        ("OBJECTID", "VLA-GET-OBJECTID", "VLA-PUT-OBJECTID"),
+        ("OBJECTID32", "VLA-GET-OBJECTID32", "VLA-PUT-OBJECTID32"),
         ("HEIGHT", "VLA-GET-HEIGHT", "VLA-PUT-HEIGHT"),
         ("ROTATION", "VLA-GET-ROTATION", "VLA-PUT-ROTATION"),
         ("STYLENAME", "VLA-GET-STYLENAME", "VLA-PUT-STYLENAME"),
@@ -1671,6 +1679,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("REGEN", "VLA-REGEN"),
         ("ITEM", "VLA-ITEM"),
         ("ADD", "VLA-ADD"),
+        ("GETBLOCKATTRIBUTEVALUE", "VLA-GETBLOCKATTRIBUTEVALUE"),
+        ("GETBLOCKATTRIBUTEVALUE32", "VLA-GETBLOCKATTRIBUTEVALUE32"),
+        ("SETBLOCKATTRIBUTEVALUE", "VLA-SETBLOCKATTRIBUTEVALUE"),
+        ("SETBLOCKATTRIBUTEVALUE32", "VLA-SETBLOCKATTRIBUTEVALUE32"),
         ("ADDLINE", "VLA-ADDLINE"),
         ("ADDCIRCLE", "VLA-ADDCIRCLE"),
         ("ADDARC", "VLA-ADDARC"),

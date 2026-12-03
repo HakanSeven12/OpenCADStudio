@@ -210,6 +210,11 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// Name of the block definition whose table record is `record`.
+    fn block_record_name(&self, _record: u64) -> Option<String> {
+        None
+    }
+
     fn block_is_dynamic(&self, _name: &str) -> bool {
         false
     }

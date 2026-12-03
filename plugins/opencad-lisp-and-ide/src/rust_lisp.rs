@@ -1174,6 +1174,10 @@ mod hatch_loops;
 #[path = "wipeout.rs"]
 mod wipeout;
 
+/// MULTILEADER content groups (entget / entmod).
+#[path = "mleader.rs"]
+mod mleader;
+
 /// Attributes of several lines (entget / entmake / entmod).
 #[path = "mtext_attribute.rs"]
 mod mtext_attribute;
@@ -3135,6 +3139,7 @@ fn apply_elist_to_entity(
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         EntityType::Spline(s) => spline::apply(s, elist),
         EntityType::Wipeout(w) => wipeout::apply(w, elist),
+        EntityType::MultiLeader(ml) => mleader::apply(ml, elist),
         EntityType::Hatch(h) => {
             if let Err(e) = hatch::apply(h, elist) {
                 eprintln!("[opencad_lisp] entmod: {e}");
@@ -4008,6 +4013,17 @@ impl CadBridge for OpenCadRustBridge {
         with_document(|doc| block_objects::record_handle(doc, name))
             .ok()
             .flatten()
+    }
+
+    fn block_record_name(&self, record: u64) -> Option<String> {
+        with_document(|doc| {
+            doc.block_records
+                .iter()
+                .find(|r| r.handle.value() == record)
+                .map(|r| r.name.clone())
+        })
+        .ok()
+        .flatten()
     }
 
     fn block_is_dynamic(&self, name: &str) -> bool {
@@ -6881,6 +6897,10 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Spline(e) => {
             list.insert(0, (0, DxfValue::Str("SPLINE".into())));
             spline::push_groups(e, &mut list);
+        }
+        EntityType::MultiLeader(e) => {
+            list.insert(0, (0, DxfValue::Str("MULTILEADER".into())));
+            mleader::push_groups(e, &mut list);
         }
         EntityType::Wipeout(e) => {
             list.insert(0, (0, DxfValue::Str("WIPEOUT".into())));
@@ -10619,6 +10639,81 @@ NEGF=empty"))
             .map(|r| r.style.as_ref().is_some_and(|s| s.text_height == 2.0 && s.sets(Prop::TEXT_HEIGHT)))
             .collect();
         assert_eq!(heights, [false, false, true, true], "data rows only");
+    }
+
+    #[test]
+    fn multileader_content_read_and_changed_through_activex() {
+        use ocs_plugin_api::host::codec::entities::{BlockAttribute, MultiLeader};
+        let mut host = crate::context::DebugHost::new(None);
+        let made = eval_lisp_expr(
+            r#"(entmake '((0 . "BLOCK") (2 . "TAG2") (70 . 2) (10 0.0 0.0 0.0)))
+               (entmake '((0 . "ATTDEF") (8 . "0") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "A") (2 . "NO") (3 . "No") (70 . 0)))
+               (entmake '((0 . "ATTDEF") (8 . "0") (10 0.0 -2.0 0.0) (40 . 1.0) (1 . "B") (2 . "ROW") (3 . "Row") (70 . 0)))
+               (entmake '((0 . "ENDBLK")))"#,
+            &mut host,
+        );
+        assert!(made, "{:?}", host.captured_output.lock().unwrap());
+        let record = host.document().block_records.get("TAG2").expect("block TAG2").handle;
+        let no = host
+            .document()
+            .entities()
+            .find_map(|e| match e {
+                EntityType::AttributeDefinition(a) if a.tag == "NO" => Some(a.common.handle),
+                _ => None,
+            })
+            .expect("ATTDEF NO");
+        let mut block_leader = MultiLeader::new();
+        block_leader.set_block_content(record, Vector3::new(5.0, 5.0, 0.0));
+        let mut value = BlockAttribute::new("1");
+        value.attribute_definition_handle = Some(no);
+        block_leader.block_attributes.push(value);
+        let block_leader = host.add_entity(EntityType::MultiLeader(Box::new(block_leader)));
+        let text_leader = MultiLeader::with_text("P1", Vector3::new(9.0, 0.0, 0.0), vec![Vector3::ZERO]);
+        let text_leader = host.add_entity(EntityType::MultiLeader(Box::new(text_leader)));
+
+        // As a numbering routine does it: find the attributes of the content block, then set them.
+        let code = format!(
+            r#"(setq b (vlax-ename->vla-object (handent "{:X}")) t1 (vlax-ename->vla-object (handent "{:X}")))
+               (setq ids nil tags nil)
+               (vlax-for sub (vla-item (vla-get-blocks (vla-get-document b))
+                                       (vla-get-contentblockname b))
+                 (if (= "AcDbAttributeDefinition" (vla-get-objectname sub))
+                   (if (vlax-property-available-p sub 'objectid32)
+                     (setq ids (cons (vla-get-objectid32 sub) ids) tags (cons (vla-get-tagstring sub) tags)))))
+               (setq ids (reverse ids))
+               (princ (list "READ" (cdr (assoc 0 (entget (vlax-vla-object->ename b))))
+                            (vla-get-objectname b) (= acblockcontent (vla-get-contenttype b))
+                            (vla-get-contentblockname b) (reverse tags)
+                            (vla-getblockattributevalue32 b (car ids)) (vla-getblockattributevalue b (cadr ids))
+                            (vlax-method-applicable-p b 'setblockattributevalue32)
+                            (= acmtextcontent (vla-get-contenttype t1)) (vla-get-textstring t1)))
+               (terpri)
+               (vla-setblockattributevalue32 b (car ids) "17")
+               (vla-setblockattributevalue b (cadr ids) "C")
+               (vla-put-textstring t1 "P2")
+               (princ (list "BAD" (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-textstring (list b "x")))
+                            (vl-catch-all-error-p (vl-catch-all-apply 'vla-setblockattributevalue (list t1 (car ids) "x")))))
+               (terpri)"#,
+            block_leader.value(),
+            text_leader.value()
+        );
+        let ok = eval_lisp_expr(&code, &mut host);
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(ok, "{out}");
+        assert!(
+            out.contains(r#"("READ" "MULTILEADER" "AcDbMLeader" T "TAG2" ("NO" "ROW") "1" "B" T T "P1")"#),
+            "{out}"
+        );
+        assert!(out.contains(r#"("BAD" T T)"#), "{out}");
+        let Some(EntityType::MultiLeader(ml)) = host.document().get_entity(block_leader) else {
+            panic!("block multileader gone");
+        };
+        let values: Vec<_> = ml.block_attributes.iter().map(|a| (a.index, a.text.as_str())).collect();
+        assert_eq!(values, [(0, "17"), (1, "C")]);
+        let Some(EntityType::MultiLeader(ml)) = host.document().get_entity(text_leader) else {
+            panic!("text multileader gone");
+        };
+        assert_eq!(ml.text(), Some("P2"));
     }
 
     #[test]

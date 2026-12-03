@@ -67,10 +67,7 @@ pub(crate) fn handle_error(
         return;
     };
     let msg = match e {
-        LispError::UserError(msg) => msg.clone(),
-        LispError::UserExit => "quit / exit abort".to_string(),
-        LispError::Cad(msg) if msg == FUNCTION_CANCELLED => msg.clone(),
-        other => other.to_string(),
+        other => other.reference_message(),
     };
     // What the handler does must not show in the report of this error.
     let unwinding = error::take_unwind_state();
@@ -514,7 +511,7 @@ mod tests {
         // Verify *error* was invoked and captured the error message
         assert_eq!(
             eval_str("err-result", &mut env).unwrap(),
-            Value::Str("Intercepted: Division by zero".into())
+            Value::Str("Intercepted: divide by zero".into())
         );
 
         // Verify explicit (error "Custom failure")
@@ -547,15 +544,45 @@ mod tests {
         assert!(eval_str("(cmd)", &mut env).is_err());
         assert!(get_last_error_diagnostic().is_some());
         let mut value = |code: &str| format!("{}", eval_str(code, &mut env).unwrap());
-        assert_eq!(value("log"), r#"("Division by zero")"#);
+        assert_eq!(value("log"), r#"("divide by zero")"#);
         assert_eq!(value("restored"), "42");
         assert_eq!(value("old"), "nil");
         // Outside the command the global one is back.
         assert!(eval_str("(inner)", &mut env).is_err());
         assert_eq!(
             format!("{}", eval_str("(car log)", &mut env).unwrap()),
-            r#""global Division by zero""#
+            r#""global divide by zero""#
         );
+    }
+
+    /// What a script reads from a caught error is worded as the reference words it.
+    #[test]
+    fn caught_errors_read_like_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(msg '+ '(1 "a"))"#, r#"bad argument type: numberp: "a""#),
+            (r#"(msg 'strlen '(1))"#, "bad argument type: stringp 1"),
+            (r#"(msg 'itoa '(1.5))"#, "bad argument type: fixnump: 1.5"),
+            (r#"(msg 'length '(1))"#, "bad argument type: listp 1"),
+            (r#"(msg 'vl-symbol-name '(1))"#, "bad argument type: symbolp 1"),
+            (r#"(msg '/ '(1 0))"#, "divide by zero"),
+            (r#"(msg 'abs nil)"#, "too few arguments"),
+            (r#"(msg 'abs '(1 2))"#, "too many arguments"),
+            (r#"(msg 'nosuchfn nil)"#, "no function definition: NOSUCHFN"),
+            (r#"(msg 'exit nil)"#, "quit / exit abort"),
+            (r#"(msg 'sqrt '(-1))"#, "function undefined for argument: -1"),
+            (r#"(msg 1 nil)"#, "bad function: 1"),
+            (r#"(msg 'gcd '(1.5 2))"#, "bad argument type: fixnump: 1.5"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap(), Value::Str(want.into()), "{call}");
+        }
     }
 
     #[test]

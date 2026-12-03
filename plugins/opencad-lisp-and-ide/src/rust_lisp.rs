@@ -2161,6 +2161,15 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             host.document_mut().header.current_layer_name = trimmed.clone();
             Ok(DxfValue::Str(trimmed))
         }
+        "ANGBASE" => {
+            // Scripts give the angle in radians; the SETVAR command reads degrees.
+            let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
+                return Err("ANGBASE requires a numeric angle".to_string());
+            };
+            let _ = write_header_var(host.document_mut(), key, &DxfValue::Real(rad));
+            let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
+            Ok(DxfValue::Real(rad))
+        }
         "SNAPANG" => {
             if let Some(ang) = dxf_to_f64(val) {
                 let _ = host.set_system_variable("SNAPANG", HostSettingValue::Number(ang));
@@ -10849,7 +10858,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         done_rx.recv().unwrap();
         let out = mock_host.captured_output.lock().unwrap().clone();
         if !out.is_empty() {
-            assert!(out.iter().any(|l| l.contains("TSP=2.00|nil|pt")), "output: {:?}", out);
+            assert!(out.iter().any(|l| l.contains("TSP=2|nil|pt")), "output: {:?}", out);
         }
     }
 

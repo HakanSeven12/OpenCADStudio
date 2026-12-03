@@ -1647,6 +1647,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_cetransparency,
     },
     CommandVar {
+        names: &["CELWEIGHT"],
+        run: setvar_celweight,
+    },
+    CommandVar {
         names: &["PDFIMPORTMODE", "PDFIMPORTFILTER", "PDFIMPORTLAYERS"],
         run: setvar_pdfimportmode,
     },
@@ -1986,6 +1990,51 @@ fn setvar_xdwgfadectl(
         app.command_line.push_output(
             &crate::ui::command_line::value_prompt(name, &current),
         );
+        app.pending.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// A CELWEIGHT value: -1 ByLayer, -2 ByBlock, -3 Default, or one of the
+/// standard lineweights in hundredths of a millimetre.
+fn parse_celweight(value: &str) -> Option<i16> {
+    let v = value.trim().parse::<i16>().ok()?;
+    match v {
+        -3..=-1 => Some(v),
+        0.. => crate::ui::window::attman_dialog::parse_lineweight(&format!("{}", f64::from(v) / 100.0))
+            .filter(|weight| weight.value() == v)
+            .map(|_| v),
+        _ => None,
+    }
+}
+
+/// CELWEIGHT: the lineweight new objects get.
+fn setvar_celweight(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.tabs[i].scene.session.document.header.current_line_weight;
+    if let Some(value) = &value {
+        match parse_celweight(value) {
+            Some(weight) => {
+                if current != weight {
+                    app.push_undo_snapshot(i, name);
+                    app.tabs[i].scene.session.document.header.current_line_weight = weight;
+                    app.tabs[i].dirty = true;
+                    app.refresh_properties();
+                }
+                app.command_line.push_output(&format!("CELWEIGHT = {weight}"));
+            }
+            None => app.command_line.push_rejection(
+                "CELWEIGHT: expected ByLayer (-1), ByBlock (-2), Default (-3) or a standard lineweight in hundredths of a millimetre.",
+            ),
+        }
+    } else {
+        app.command_line
+            .push_output(&crate::ui::command_line::value_prompt("CELWEIGHT", &current.to_string()));
         app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))

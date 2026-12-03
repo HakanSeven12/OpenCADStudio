@@ -520,6 +520,30 @@ mod tests {
     }
 
     #[test]
+    fn celweight_and_cetransparency_are_read_and_set() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let cases = [
+            ("(list (getvar \"CELWEIGHT\") (getvar \"CETRANSPARENCY\"))", "(-1 -1)"),
+            ("(setvar \"CELWEIGHT\" 25)", "25"),
+            ("(setvar \"CETRANSPARENCY\" 30)", "30"),
+            ("(list (getvar \"CELWEIGHT\") (getvar \"CETRANSPARENCY\"))", "(25 30)"),
+            // Not a standard lineweight, not a transparency: refused, the value stays.
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"CELWEIGHT\" 26)))", "T"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"CETRANSPARENCY\" 91)))", "T"),
+            ("(setvar \"CETRANSPARENCY\" -2)", "-2"),
+            ("(list (getvar \"CELWEIGHT\") (getvar \"CETRANSPARENCY\"))", "(25 -2)"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+        assert!(host.commands.iter().any(|c| c.trim() == "SETVAR CELWEIGHT 25"), "{:?}", host.commands);
+        assert!(host.commands.iter().any(|c| c.trim() == "SETVAR CETRANSPARENCY 30"), "{:?}", host.commands);
+    }
+
+    #[test]
     fn test_opencad_lisp_setvar_dynmode_and_ctab_host_dispatch() {
         let mut host = MockHost::new();
         let plugin = OpenCadLispPlugin;

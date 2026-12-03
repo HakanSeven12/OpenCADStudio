@@ -312,6 +312,55 @@ fn direct_ifc_xref_reports_split_at_opening() {
     probe_case("opening", OPENING, 250.0);
 }
 
+/// The Properties panel asks this for every selected dimension (#3231):
+/// a dimension counts its own references that point into an IFC XREF by a
+/// path (the ones reported unresolved), and a dimension without such
+/// references counts none.
+#[test]
+fn unresolved_counts_only_the_dimensions_own_ifc_xref_references() {
+    let model = ifc_plan::load_model(ORIGINAL).unwrap();
+    let view = View::new(&model, 0, 1.2, 1.5).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(IFC_NAME), ORIGINAL).unwrap();
+    let mut scene = Scene::new();
+    for _ in 0..66_000 {
+        scene.session.document.allocate_handle();
+    }
+    let (block, insert) = attach(&mut scene, dir.path(), &view);
+    let doc = &mut scene.session.document;
+    let on_the_xref = add_dimension(doc, block, insert, 250.0);
+    let on_its_own = doc
+        .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
+            DimensionLinear::horizontal(
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(100.0, 0.0, 0.0),
+            ),
+        ))))
+        .unwrap();
+    assert_eq!(ifc_slice::unresolved(doc, Some(on_the_xref), None), 0);
+    assert_eq!(ifc_slice::unresolved(doc, Some(on_its_own), None), 0);
+
+    // The first point's reference now ends on the XREF's insert and names
+    // its line by a path: the form of a reference reported unresolved.
+    for object in doc.objects.values_mut() {
+        let ObjectType::Associative(object) = object else {
+            continue;
+        };
+        let AssociativeData::DimensionAssociation(association) = &mut object.data else {
+            continue;
+        };
+        if association.dimension == on_the_xref {
+            let reference = &mut association.references[0][0];
+            reference.xrefs = vec![insert];
+            reference.xref_paths = vec!["2F".to_owned()];
+        }
+    }
+    assert_eq!(ifc_slice::unresolved(doc, Some(on_the_xref), None), 1);
+    assert_eq!(ifc_slice::unresolved(doc, Some(on_its_own), None), 0);
+    assert_eq!(ifc_slice::unresolved(doc, None, Some(block)), 1);
+    assert_eq!(ifc_slice::unresolved(doc, None, None), 1);
+}
+
 #[test]
 fn browser_ifc_xref_reloads_registered_source_and_preserves_dimensions() {
     use std::sync::Arc;

@@ -435,7 +435,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_attmode0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    app.dispatch_draw("ATTDISP OFF", i)
+    super::draw::start_attdisp_args(app, "ATTDISP OFF", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -444,7 +444,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_attmode1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    app.dispatch_draw("ATTDISP NORMAL", i)
+    super::draw::start_attdisp_args(app, "ATTDISP NORMAL", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -453,7 +453,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_attmode2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    app.dispatch_draw("ATTDISP ON", i)
+    super::draw::start_attdisp_args(app, "ATTDISP ON", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

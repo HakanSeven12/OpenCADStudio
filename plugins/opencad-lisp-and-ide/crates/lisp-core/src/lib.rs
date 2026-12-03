@@ -231,6 +231,36 @@ mod tests {
     }
 
     #[test]
+    fn reals_and_strings_print_like_the_reference() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();
+        // Values checked against the reference.
+        for (code, want) in [
+            ("(vl-prin1-to-string pi)", r#""3.14159""#),
+            ("(vl-princ-to-string pi)", r#""3.14159""#),
+            ("(vl-prin1-to-string 1e10)", r#""1.0e+10""#),
+            ("(vl-prin1-to-string 123456.0)", r#""123456.0""#),
+            ("(vl-prin1-to-string 1234567.0)", r#""1.23457e+06""#),
+            ("(vl-prin1-to-string 0.0001)", r#""0.0001""#),
+            ("(vl-prin1-to-string 0.00001)", r#""1.0e-05""#),
+            ("(vl-prin1-to-string 2.5e-10)", r#""2.5e-10""#),
+            ("(vl-prin1-to-string -0.0)", r#""0.0""#),
+            ("(vl-prin1-to-string 1e100)", r#""1.0e+100""#),
+            ("(vl-prin1-to-string 999999.5)", r#""1.0e+06""#),
+            ("(vl-prin1-to-string 99999.95)", r#""99999.9""#),
+            ("(vl-prin1-to-string 123.456789)", r#""123.457""#),
+            ("(vl-prin1-to-string (list 1.0 2.5 pi))", r#""(1.0 2.5 3.14159)""#),
+            ("(vl-prin1-to-string (exp 1000))", r#""inf.0""#),
+            ("(vl-prin1-to-string 0.30000000000000004)", r#""0.3""#),
+            ("(vl-prin1-to-string 12.0)", r#""12.0""#),
+            ("(vl-prin1-to-string \"tab\\there\")", r#""\"tab\\there\"""#),
+            ("(vl-prin1-to-string \"nl\\nx\")", r#""\"nl\\nx\"""#),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+    }
+
+    #[test]
     fn function_quotes_a_lambda_or_a_name() {
         let mut env = create_default_env();
         let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();

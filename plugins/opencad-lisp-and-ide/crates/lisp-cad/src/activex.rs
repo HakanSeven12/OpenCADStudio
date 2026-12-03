@@ -90,6 +90,7 @@ pub const VLA_LAYERS: u64 = VLA_SYNTHETIC_PREFIX | 5;
 pub const VLA_BLOCKS: u64 = VLA_SYNTHETIC_PREFIX | 6;
 pub const VLA_LAYOUTS: u64 = VLA_SYNTHETIC_PREFIX | 7;
 pub const VLA_UTILITY: u64 = VLA_SYNTHETIC_PREFIX | 8;
+pub const VLA_SUMMARY: u64 = VLA_SYNTHETIC_PREFIX | 9;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TableItemKind {
@@ -382,6 +383,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_BLOCKS => "IAcadBlocks".to_string(),
         VLA_LAYOUTS => "IAcadLayouts".to_string(),
         VLA_UTILITY => "IAcadUtility".to_string(),
+        VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 match item.kind {
@@ -421,6 +423,7 @@ pub fn vlax_get_property(
             "BLOCKS" => Ok(Value::VlaObject(VLA_BLOCKS)),
             "LAYOUTS" => Ok(Value::VlaObject(VLA_LAYOUTS)),
             "UTILITY" => Ok(Value::VlaObject(VLA_UTILITY)),
+            "SUMMARYINFO" => Ok(Value::VlaObject(VLA_SUMMARY)),
             "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
             "OBJECTNAME" => Ok(Value::Str("IAcadDocument".into())),
             "NAME" => Ok(Value::Str(br.document_name())),
@@ -490,6 +493,15 @@ pub fn vlax_get_property(
                 "ActiveX property '{}' is not supported on IAcadUtility",
                 prop_upper
             ))),
+        },
+        VLA_SUMMARY => match prop_upper {
+            "OBJECTNAME" => Ok(Value::Str("IAcadSummaryInfo".into())),
+            _ => br.drawing_property(prop_upper).map(Value::Str).ok_or_else(|| {
+                LispError::Cad(format!(
+                    "ActiveX property '{}' is not supported on IAcadSummaryInfo",
+                    prop_upper
+                ))
+            }),
         },
         _ => {
             if let Some(item) = lookup_table_item(handle) {
@@ -930,6 +942,99 @@ pub fn vlax_put_property(
     Ok(Value::Nil)
 }
 
+/// Methods of the `SummaryInfo` object: the custom drawing properties. A key matches trimmed and
+/// ignoring case, as the host compares names.
+fn invoke_summary_method(
+    br: &mut dyn CadBridge,
+    method_upper: &str,
+    extra: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
+) -> Result<Value, LispError> {
+    let count = |n: usize, expected: &'static str| {
+        if extra.len() == n {
+            Ok(())
+        } else {
+            Err(LispError::WrongArgCount { expected, actual: extra.len() })
+        }
+    };
+    let text = |v: &Value| match v {
+        Value::Str(s) => Ok(s.clone()),
+        other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+    };
+    let symbol = |v: &Value| match v {
+        Value::Sym(s) => Ok(s.clone()),
+        other => Err(LispError::TypeError { expected: "output variable symbol", actual: other.to_string() }),
+    };
+    let props = br.custom_properties();
+    let find = |key: &str| {
+        let key = key.trim().to_lowercase();
+        props.iter().position(|(n, _)| n.trim().to_lowercase() == key)
+    };
+    let at = |v: &Value| match v {
+        Value::Int(i) => usize::try_from(*i)
+            .ok()
+            .filter(|i| *i < props.len())
+            .ok_or_else(|| LispError::Cad(format!("Custom property index {} out of range", i))),
+        other => Err(LispError::TypeError { expected: "integer index", actual: other.to_string() }),
+    };
+    let missing = |key: &str| LispError::Cad(format!("Custom property '{}' not found", key));
+    match method_upper {
+        "NUMCUSTOMINFO" => {
+            count(0, "0")?;
+            Ok(Value::Int(props.len() as i64))
+        }
+        "GETCUSTOMBYKEY" => {
+            count(2, "2 (key 'value)")?;
+            let key = text(&extra[0])?;
+            let out = symbol(&extra[1])?;
+            let i = find(&key).ok_or_else(|| missing(&key))?;
+            Env::setq(env_rc, out, Value::Str(props[i].1.clone()));
+            Ok(Value::Nil)
+        }
+        "GETCUSTOMBYINDEX" => {
+            count(3, "3 (index 'key 'value)")?;
+            let i = at(&extra[0])?;
+            let (key, value) = (symbol(&extra[1])?, symbol(&extra[2])?);
+            Env::setq(env_rc, key, Value::Str(props[i].0.clone()));
+            Env::setq(env_rc, value, Value::Str(props[i].1.clone()));
+            Ok(Value::Nil)
+        }
+        "SETCUSTOMBYKEY" => {
+            count(2, "2 (key value)")?;
+            let (key, value) = (text(&extra[0])?, text(&extra[1])?);
+            let i = find(&key).ok_or_else(|| missing(&key))?;
+            br.set_custom_property(&props[i].0, &value).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "SETCUSTOMBYINDEX" => {
+            count(3, "3 (index key value)")?;
+            let i = at(&extra[0])?;
+            let (key, value) = (text(&extra[1])?, text(&extra[2])?);
+            if find(&key) != Some(i) {
+                return Err(LispError::Cad("Renaming a custom property is not supported".into()));
+            }
+            br.set_custom_property(&props[i].0, &value).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "ADDCUSTOMINFO" => {
+            count(2, "2 (key value)")?;
+            let (key, value) = (text(&extra[0])?, text(&extra[1])?);
+            if key.trim().is_empty() {
+                return Err(LispError::Cad("A custom property needs a name".into()));
+            }
+            if find(&key).is_some() {
+                return Err(LispError::Cad(format!("Custom property '{}' already exists", key)));
+            }
+            br.set_custom_property(&key, &value).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        _ => Err(LispError::Cad(format!(
+            "ActiveX method '{}' is not supported on IAcadSummaryInfo",
+            method_upper
+        ))),
+    }
+}
+
 pub fn vlax_invoke_method(
     br: &mut dyn CadBridge,
     handle: u64,
@@ -956,6 +1061,7 @@ pub fn vlax_invoke_method(
                 method_upper
             ))),
         },
+        VLA_SUMMARY => invoke_summary_method(br, method_upper, extra, env_rc),
         VLA_MODELSPACE | VLA_PAPERSPACE => invoke_space_method(br, handle, method_upper, extra),
         VLA_LAYERS => match method_upper {
             "ITEM" => {
@@ -1760,7 +1866,7 @@ pub fn vlax_property_available_p(
                         | "LAYERS"
                         | "BLOCKS"
                         | "LAYOUTS"
-                        | "UTILITY"
+                        | "UTILITY" | "SUMMARYINFO"
                         | "APPLICATION"
                         | "OBJECTNAME"
                         | "NAME"
@@ -1776,6 +1882,9 @@ pub fn vlax_property_available_p(
             !check_writable && matches!(prop_upper, "COUNT" | "OBJECTNAME" | "DOCUMENT")
         }
         VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
+        VLA_SUMMARY => {
+            !check_writable && (prop_upper == "OBJECTNAME" || br.drawing_property(prop_upper).is_some())
+        }
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 return match item.kind {
@@ -1860,6 +1969,15 @@ pub fn vlax_property_available_p(
 pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &str) -> bool {
     match handle {
         VLA_APP | VLA_UTILITY => false,
+        VLA_SUMMARY => matches!(
+            method_upper,
+            "NUMCUSTOMINFO"
+                | "GETCUSTOMBYKEY"
+                | "GETCUSTOMBYINDEX"
+                | "SETCUSTOMBYKEY"
+                | "SETCUSTOMBYINDEX"
+                | "ADDCUSTOMINFO"
+        ),
         VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN"),
         VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
             method_upper,

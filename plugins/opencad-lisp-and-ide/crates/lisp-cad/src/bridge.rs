@@ -85,6 +85,21 @@ pub trait CadBridge: Send + Sync {
         Err("per-viewport layer colour is not available in this host".into())
     }
 
+    /// A standard drawing property by its upper-case ActiveX name (`TITLE`, `AUTHOR`, ...).
+    fn drawing_property(&self, _name: &str) -> Option<String> {
+        None
+    }
+
+    /// The custom drawing properties as `(name, value)`, in order.
+    fn custom_properties(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// Set the value of a custom drawing property, or append the property when it is new.
+    fn set_custom_property(&mut self, _name: &str, _value: &str) -> Result<(), String> {
+        Err("custom drawing properties are not available in this host".into())
+    }
+
     /// A new TABLE in the current table style, its title row merged.
     fn table_make(
         &mut self,

@@ -617,6 +617,9 @@ fn get_entity_property(
 ) -> Result<Value, LispError> {
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    if let Some(value) = crate::activex_attdef::get_property(&records, &etype, prop_upper) {
+        return Ok(value);
+    }
     let obj_name = dxf_type_to_object_name(&etype);
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::get_property(br, handle, prop_upper) {
@@ -845,6 +848,11 @@ pub fn vlax_put_property(
 
     let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    if let Some(done) = crate::activex_attdef::put_property(br, &mut records, &etype, prop_upper, val) {
+        done?;
+        br.ent_mod(&records).map_err(LispError::Cad)?;
+        return Ok(Value::Nil);
+    }
     let obj_name = dxf_type_to_object_name(&etype);
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
@@ -1538,7 +1546,7 @@ fn invoke_entity_method(
                         pt[0] = base[0] + rx * c - ry * s;
                         pt[1] = base[1] + rx * s + ry * c;
                     }
-                } else if matches!(*code, 50 | 51) {
+                } else if *code == 50 || (*code == 51 && etype == "ARC") {
                     if let DxfValue::Real(a) = val {
                         *a = (*a + ang).rem_euclid(TAU);
                     }
@@ -1564,7 +1572,7 @@ fn invoke_entity_method(
                         pt[1] = base[1] + (pt[1] - base[1]) * sf;
                         pt[2] = base[2] + (pt[2] - base[2]) * sf;
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
                         *r *= sf.abs();
                     }
@@ -1674,7 +1682,7 @@ fn invoke_entity_method(
                     if let DxfValue::Point(pt) = val {
                         *pt = xform_pt(*pt);
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
                         if scale_x > 1e-12 {
                             *r *= scale_x;
@@ -1974,6 +1982,9 @@ pub fn vlax_property_available_p(
                 return false;
             };
             let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+            if crate::activex_attdef::has_property(&etype, prop_upper, check_writable) {
+                return true;
+            }
             let common_ro = matches!(
                 prop_upper,
                 "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION"

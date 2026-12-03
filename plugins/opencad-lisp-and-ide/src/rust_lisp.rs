@@ -2572,6 +2572,82 @@ fn apply_elist_to_text(t: &mut CadText, elist: &[(i16, DxfValue)]) {
         justified_points(elist, justified, t.insertion_point, t.alignment_point);
 }
 
+/// Group codes of an ATTDEF (entmake and entmod).
+fn apply_elist_to_attdef(
+    a: &mut ocs_plugin_api::host::codec::entities::AttributeDefinition,
+    elist: &[(i16, DxfValue)],
+) {
+    use ocs_plugin_api::host::codec::entities::{
+        AttributeFlags, HorizontalAlignment, VerticalAlignment,
+    };
+    let is_justified = |a: &ocs_plugin_api::host::codec::entities::AttributeDefinition| {
+        a.horizontal_alignment != HorizontalAlignment::Left
+            || a.vertical_alignment != VerticalAlignment::Baseline
+    };
+    let was_justified = is_justified(a);
+    for (code, val) in elist {
+        match (*code, val) {
+            (1, DxfValue::Str(s)) => a.default_value = s.clone(),
+            (2, DxfValue::Str(s)) => a.tag = s.clone(),
+            (3, DxfValue::Str(s)) => a.prompt = s.clone(),
+            (7, DxfValue::Str(s)) => a.text_style = s.clone(),
+            (210, DxfValue::Point(p)) => a.normal = Vector3::new(p[0], p[1], p[2]),
+            (39 | 40 | 41 | 50 | 51, v) => {
+                if let Some(r) = dxf_to_f64(v) {
+                    match *code {
+                        39 => a.thickness = r,
+                        40 => a.height = r,
+                        41 => a.width_factor = r,
+                        50 => a.rotation = r,
+                        _ => a.oblique_angle = r,
+                    }
+                }
+            }
+            (70..=74 | 280, v) => {
+                if let Some(n) = dxf_to_i64(v) {
+                    match *code {
+                        70 => a.flags = AttributeFlags::from_bits(n as i32),
+                        71 => a.text_generation_flags = n as i16,
+                        72 => a.horizontal_alignment = HorizontalAlignment::from_value(n as i16),
+                        73 => a.field_length = n as i16,
+                        74 => a.vertical_alignment = VerticalAlignment::from_value(n as i16),
+                        // A version number can come first with the same code; the lock is the last.
+                        _ => a.lock_position = n != 0,
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let (insertion, alignment) = justified_points(
+        elist,
+        is_justified(a),
+        a.insertion_point,
+        was_justified.then_some(a.alignment_point),
+    );
+    a.insertion_point = insertion;
+    if let Some(point) = alignment {
+        a.alignment_point = point;
+    }
+}
+
+/// The ATTDEF an entmake list describes. The host refuses a bad one without a message.
+fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
+    let mut a = ocs_plugin_api::host::codec::entities::AttributeDefinition::new(
+        String::new(),
+        String::new(),
+        String::new(),
+    );
+    apply_elist_to_attdef(&mut a, elist);
+    if a.tag.is_empty() || a.tag.contains(char::is_whitespace) {
+        return Err("entmake ATTDEF needs a tag without spaces (group 2)".into());
+    }
+    if !(a.height.is_finite() && a.height > 0.0) {
+        return Err("entmake ATTDEF needs a height above 0 (group 40)".into());
+    }
+    Ok(EntityType::AttributeDefinition(a))
+}
+
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
     for (code, val) in elist {
         match (*code, val) {
@@ -2630,6 +2706,13 @@ fn apply_elist_to_attrib(
                     a.vertical_alignment = VerticalAlignment::from_value(n as i16);
                 }
             }
+            (70, v) => {
+                if let Some(n) = dxf_to_i64(v) {
+                    a.flags =
+                        ocs_plugin_api::host::codec::entities::AttributeFlags::from_bits(n as i32);
+                }
+            }
+            (280, v) => a.lock_position = dxf_to_i64(v).is_some_and(|n| n != 0),
             _ => {}
         }
     }
@@ -2966,6 +3049,7 @@ fn apply_elist_to_entity(
                 poly.vertices = new_verts;
             }
         }
+        EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         _ => {}
     }
 }
@@ -5925,6 +6009,13 @@ fn dxf_to_entity(
             mtext.common.color = col;
         }
         Ok(EntityType::MText(Box::new(mtext)))
+    } else if etype.eq_ignore_ascii_case("ATTDEF") {
+        let mut attdef = attdef_from_elist(elist)?;
+        attdef.common_mut().layer = layer;
+        if let Some(col) = ent_color {
+            attdef.common_mut().color = col;
+        }
+        Ok(attdef)
     } else if etype.eq_ignore_ascii_case("SOLID") {
         let c0 = p10.unwrap_or([0.0, 0.0, 0.0]);
         let c1 = p11.unwrap_or(c0);
@@ -6006,6 +6097,8 @@ fn fill_attrib_dxf(
     list.push((72, DxfValue::Int(a.horizontal_alignment.to_value() as i64)));
     list.push((11, DxfValue::Point([a.alignment_point.x, a.alignment_point.y, a.alignment_point.z])));
     list.push((74, DxfValue::Int(a.vertical_alignment.to_value() as i64)));
+    list.push((70, DxfValue::Int(a.flags.to_bits() as i64)));
+    list.push((280, DxfValue::Int(a.lock_position as i64)));
     if let Some(o) = owner {
         list.push((330, DxfValue::Handle(o)));
     }
@@ -6262,6 +6355,45 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((11, DxfValue::Point([s.second_corner.x, s.second_corner.y, s.second_corner.z])));
             list.push((12, DxfValue::Point([s.third_corner.x, s.third_corner.y, s.third_corner.z])));
             list.push((13, DxfValue::Point([s.fourth_corner.x, s.fourth_corner.y, s.fourth_corner.z])));
+        }
+        EntityType::AttributeDefinition(a) => {
+            list.insert(0, (0, DxfValue::Str("ATTDEF".into())));
+            list.extend([
+                (
+                    10,
+                    DxfValue::Point([
+                        a.insertion_point.x,
+                        a.insertion_point.y,
+                        a.insertion_point.z,
+                    ]),
+                ),
+                (40, DxfValue::Real(a.height)),
+                (1, DxfValue::Str(a.default_value.clone())),
+                (
+                    50,
+                    DxfValue::Real(a.rotation.rem_euclid(std::f64::consts::TAU)),
+                ),
+                (41, DxfValue::Real(a.width_factor)),
+                (51, DxfValue::Real(a.oblique_angle)),
+                (7, DxfValue::Str(a.text_style.clone())),
+                (71, DxfValue::Int(a.text_generation_flags as i64)),
+                (72, DxfValue::Int(a.horizontal_alignment.to_value() as i64)),
+                (
+                    11,
+                    DxfValue::Point([
+                        a.alignment_point.x,
+                        a.alignment_point.y,
+                        a.alignment_point.z,
+                    ]),
+                ),
+                (210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])),
+                (3, DxfValue::Str(a.prompt.clone())),
+                (2, DxfValue::Str(a.tag.clone())),
+                (70, DxfValue::Int(a.flags.to_bits() as i64)),
+                (73, DxfValue::Int(a.field_length as i64)),
+                (74, DxfValue::Int(a.vertical_alignment.to_value() as i64)),
+                (280, DxfValue::Int(a.lock_position as i64)),
+            ]);
         }
         EntityType::Insert(ins) => {
             let tau = std::f64::consts::TAU;
@@ -9982,6 +10114,67 @@ NEGF=empty"))
             .map(|r| r.style.as_ref().is_some_and(|s| s.text_height == 2.0 && s.sets(Prop::TEXT_HEIGHT)))
             .collect();
         assert_eq!(heights, [false, false, true, true], "data rows only");
+    }
+
+    #[test]
+    fn attdef_made_read_changed_and_used_in_a_block() {
+        use ocs_plugin_api::host::codec::entities::{HorizontalAlignment, VerticalAlignment};
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq e (entmakex '((0 . "ATTDEF") (8 . "0") (10 1.0 2.0 0.0) (11 1.0 2.0 0.0) (40 . 0.25) (1 . "0")
+                              (2 . "IDX") (3 . "Panel index") (70 . 0) (72 . 1) (74 . 2))))
+          (setq o (vlax-ename->vla-object e) g (entget e))
+          (princ (list "GET" (cdr (assoc 0 g)) (cdr (assoc 2 g)) (cdr (assoc 3 g)) (cdr (assoc 1 g)) (cdr (assoc 280 g)))) (terpri)
+          (entmod (subst '(3 . "Number") (assoc 3 g) g))
+          (vla-put-LockPosition o :vlax-true)
+          (vla-put-Invisible o :vlax-true)
+          (vla-put-TextString o "7")
+          (vla-Move o '(0.0 0.0 0.0) '(10.0 0.0 0.0))
+          (vla-Rotate o '(11.0 2.0 0.0) 0.5)
+          (vla-ScaleEntity o '(11.0 2.0 0.0) 2.0)
+          (princ (list "SS" (sslength (ssget "_X" '((0 . "ATTDEF") (2 . "IDX")))))) (terpri)
+          (princ (list "BAD" (vl-catch-all-error-p (vl-catch-all-apply 'entmake
+                   '(((0 . "ATTDEF") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "") (2 . "A B") (3 . ""))))))) (terpri)
+          (entmake '((0 . "BLOCK") (2 . "ATB") (70 . 2) (10 0.0 0.0 0.0)))
+          (entmake '((0 . "ATTDEF") (8 . "0") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "") (2 . "PWR") (3 . "Power") (70 . 1)))
+          (princ (list "END" (entmake '((0 . "ENDBLK"))))) (terpri)
+        "#;
+        let ok = eval_lisp_expr(code, &mut host);
+        assert!(ok, "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(
+            out.contains(r#"("GET" "ATTDEF" "IDX" "Panel index" "0" 0)"#),
+            "{out}"
+        );
+        assert!(out.contains(r#"("SS" 1)"#), "{out}");
+        assert!(out.contains(r#"("BAD" T)"#), "{out}");
+        assert!(out.contains(r#"("END" "ATB")"#), "{out}");
+        // DebugHost keeps the copies the block is made from, so look them up by tag.
+        let def = |tag: &str| {
+            host.document()
+                .entities()
+                .find_map(|e| match e {
+                    EntityType::AttributeDefinition(a) if a.tag == tag => Some(a.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no ATTDEF {tag}"))
+        };
+        let in_block = def("PWR");
+        assert!(in_block.flags.invisible && in_block.prompt == "Power");
+        let a = def("IDX");
+        assert_eq!(
+            (a.tag.as_str(), a.prompt.as_str(), a.default_value.as_str()),
+            ("IDX", "Number", "7")
+        );
+        assert!(a.lock_position && a.flags.invisible && !a.flags.constant);
+        assert_eq!(a.horizontal_alignment, HorizontalAlignment::Center);
+        assert_eq!(a.vertical_alignment, VerticalAlignment::Middle);
+        let at = a.alignment_point;
+        assert!(
+            (at.x - 11.0).abs() < 1e-9 && (at.y - 2.0).abs() < 1e-9,
+            "{at:?}"
+        );
+        assert_eq!((a.height, a.rotation, a.oblique_angle), (0.5, 0.5, 0.0));
     }
 
     #[test]

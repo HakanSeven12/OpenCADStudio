@@ -76,7 +76,7 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        if is_real { Ok(Value::Real(acc_real)) } else { Ok(Value::Int(acc_int)) }
+        if is_real { Ok(Value::Real(acc_real)) } else { Ok(Value::Int(wrap32(acc_int))) }
     });
 
     env.def_subr("*", |args, _| {
@@ -156,7 +156,7 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        if is_real { Ok(Value::Real(acc_real)) } else { Ok(Value::Int(acc_int)) }
+        if is_real { Ok(Value::Real(acc_real)) } else { Ok(Value::Int(wrap32(acc_int))) }
     });
 
     env.def_subr("1+", |args, _| {

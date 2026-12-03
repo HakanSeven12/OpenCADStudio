@@ -1427,12 +1427,15 @@ fn tessellate_wires(
                 // Selection forces a single uniform colour — never split.
                 let split_by_color = !selected;
 
-                // Bins: key = (Some(rgb), bold). Bold strokes bin separately so
-                // the editor preview can draw them with a wider pen.
+                // Bins: key = (Some(rgb), bold, filled). Bold strokes bin
+                // separately so the editor preview can draw them with a wider
+                // pen; filled (TrueType) glyphs bin apart from pen strokes so
+                // their outlines skip the entity lineweight (#4111).
                 struct TextBin {
                     color: Option<[f32; 3]>,
                     by_layer: bool,
                     bold: bool,
+                    filled: bool,
                     pts: Vec<[f32; 3]>,
                     pts_low: Vec<[f32; 3]>,
                     fill_tris: Vec<[f32; 3]>,
@@ -1443,12 +1446,18 @@ fn tessellate_wires(
                 let find_or_make = |key: Option<[f32; 3]>,
                                     by_layer: bool,
                                     bold: bool,
+                                    filled: bool,
                                     bins: &mut Vec<TextBin>,
                                     firsts: &mut Vec<bool>|
                  -> usize {
                     if let Some(i) = bins
                         .iter()
-                        .position(|b| b.color == key && b.by_layer == by_layer && b.bold == bold)
+                        .position(|b| {
+                            b.color == key
+                                && b.by_layer == by_layer
+                                && b.bold == bold
+                                && b.filled == filled
+                        })
                     {
                         i
                     } else {
@@ -1456,6 +1465,7 @@ fn tessellate_wires(
                             color: key,
                             by_layer,
                             bold,
+                            filled,
                             pts: Vec::new(),
                             pts_low: Vec::new(),
                             fill_tris: Vec::new(),
@@ -1485,8 +1495,14 @@ fn tessellate_wires(
                     let bin_key = if split_by_color { group.color } else { None };
                     let bin_by_layer = split_by_color && group.by_layer;
                     let group_bold = group.run.as_ref().is_some_and(|r| r.bold);
-                    let bi =
-                        find_or_make(bin_key, bin_by_layer, group_bold, &mut bins, &mut bin_first);
+                    let bi = find_or_make(
+                        bin_key,
+                        bin_by_layer,
+                        group_bold,
+                        !group.fill_tris.is_empty(),
+                        &mut bins,
+                        &mut bin_first,
+                    );
 
                     // 1. Process outline strokes
                     for stroke in &group.strokes {
@@ -2028,7 +2044,11 @@ fn tessellate_wires(
                     // draws them thicker (these stroke wires exist only when
                     // strokes are forced, i.e. the preview; the main render uses
                     // SDF where bold is a wider baked pen).
-                    let bin_lw = if bin.bold {
+                    // A filled glyph's outline only smooths the fill's edge;
+                    // TrueType text takes no lineweight, so it stays a hairline.
+                    let bin_lw = if bin.filled {
+                        0.0
+                    } else if bin.bold {
                         line_weight_px.max(1.0) * 2.4
                     } else {
                         line_weight_px

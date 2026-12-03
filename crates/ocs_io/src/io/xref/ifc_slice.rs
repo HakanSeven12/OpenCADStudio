@@ -398,25 +398,19 @@ pub fn source_keys(doc: &Document, block: Handle) -> Option<HashMap<Handle, Hand
     )
 }
 
+/// The references of `dimension` (or of every dimension) that point into an
+/// IFC XREF (of `block`, or of any) by a path: the ones reported unresolved.
 pub fn unresolved(
     doc: &Document,
     dimension: Option<Handle>,
     block: Option<Handle>,
 ) -> usize {
-    let ifc_inserts: HashSet<_> = doc
-        .entities()
-        .filter_map(|entity| {
-            let EntityType::Insert(insert) = entity else {
-                return None;
-            };
-            let br = doc.block_records.get(&insert.block_name)?;
-            (block.is_none_or(|handle| handle == br.handle)
-                && is_ifc(Path::new(&br.xref_path))
-                && View::from_insert(insert).is_some())
-            .then_some(insert.common.handle)
-        })
-        .collect();
-    doc.objects
+    // Only a reference that names a path into an XREF can count, and most
+    // dimensions have none: find those first, so the Properties panel does
+    // not walk every entity of the drawing for each selected dimension
+    // (#3231).
+    let into_xrefs: Vec<_> = doc
+        .objects
         .values()
         .filter_map(|object| {
             let ObjectType::Associative(object) = object else {
@@ -430,6 +424,28 @@ pub fn unresolved(
                 .then_some(assoc)
         })
         .flat_map(|assoc| assoc.references.iter().flatten())
+        .filter(|reference| {
+            !reference.xref_paths.is_empty() || !reference.intersection_xref_paths.is_empty()
+        })
+        .collect();
+    if into_xrefs.is_empty() {
+        return 0;
+    }
+    let ifc_inserts: HashSet<_> = doc
+        .entities()
+        .filter_map(|entity| {
+            let EntityType::Insert(insert) = entity else {
+                return None;
+            };
+            let br = doc.block_records.get(&insert.block_name)?;
+            (block.is_none_or(|handle| handle == br.handle)
+                && is_ifc(Path::new(&br.xref_path))
+                && View::from_insert(insert).is_some())
+            .then_some(insert.common.handle)
+        })
+        .collect();
+    into_xrefs
+        .into_iter()
         .filter(|reference| {
             (!reference.xref_paths.is_empty()
                 && reference

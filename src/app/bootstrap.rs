@@ -6,6 +6,9 @@ pub fn run() -> iced::Result {
     // UI text follows the desktop's interface font: generic sans-serif, iced's
     // default font, is remapped to it before the first window opens.
     crate::sys::startup_times::mark("run: entry");
+    // The memory free before any drawing is read: the large surface
+    // question measures surfaces against it.
+    let _ = crate::sysinfo::system_info();
     crate::sys::ui_font::apply(crate::sys::ui_font::detect().as_ref());
     crate::sys::startup_times::mark("run: ui_font applied");
     iced::daemon(

@@ -174,15 +174,30 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
         .collect()
 }
 
-/// Whether a surface is large enough for the question. Measured on
-/// reference samples: a grid of 270 400 nodes is not asked about and one of
-/// 273 529 is; a TIN of 255 025 vertices is not and one of 257 049 is.
-// ponytail: the limits are picked inside the measured ranges; the
-// application's own measure is not known (grids and TINs differ).
+/// Whether a surface is large enough for the question. Measured: the same
+/// drawing is asked about or not depending on the memory free before the
+/// application starts (a grid of 360 000 nodes is not asked about with
+/// 3.8 GB free and is with 2.7 GB; one of 640 000 is not with 5.8 GB, one of
+/// 1 000 000 is), whatever the surface style shows: about 8.7 KB a grid node
+/// fits those, and a TIN vertex takes about 6 % more (the grid and TIN limits
+/// measured the same morning). The memory counted is the one available when
+/// this program started, before any drawing was read.
+// ponytail: the memory is read once a run; a run that goes on while other
+// programs take or free memory keeps the start's figure. Without a figure
+// the node counts measured on that morning's machine stand in.
 fn is_large(data: &ArchEntityData) -> bool {
-    match grid_surface(data) {
-        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum::<usize>() >= 272_000,
-        None => data.tin_surface().is_some_and(|t| t.vertices.len() >= 256_000),
+    const GRID_NODE_BYTES: f64 = 8.7 * 1024.0;
+    const TIN_VERTEX_BYTES: f64 = 9.2 * 1024.0;
+    let (count, bytes, fallback) = match grid_surface(data) {
+        Some(g) => (g.columns.iter().map(|c| c.nodes.len()).sum::<usize>(), GRID_NODE_BYTES, 272_000),
+        None => match data.tin_surface() {
+            Some(t) => (t.vertices.len(), TIN_VERTEX_BYTES, 256_000),
+            None => return false,
+        },
+    };
+    match crate::sysinfo::system_info().ram_available {
+        0 => count >= fallback,
+        free => count as f64 * bytes > free as f64,
     }
 }
 

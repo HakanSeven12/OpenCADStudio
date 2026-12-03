@@ -1162,6 +1162,10 @@ mod mtext_mask;
 #[path = "block_objects.rs"]
 mod block_objects;
 
+/// Dynamic blocks: their objects and the values of an insert.
+#[path = "dynamic_blocks.rs"]
+mod dynamic_blocks;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -2099,6 +2103,15 @@ impl OpenCadRustBridge {
         }
         parts.reverse();
         parts
+    }
+
+    /// The entries of a dictionary made by scripts, or of one in the drawing.
+    fn dict_entries(&self, dict_handle: u64) -> Option<Vec<(String, u64)>> {
+        self.dictionaries.get(&dict_handle).cloned().or_else(|| {
+            with_document(|doc| dynamic_blocks::entries(doc, dict_handle))
+                .ok()
+                .flatten()
+        })
     }
 
     fn hydrate_host_dict(&mut self, dict_handle: u64) {
@@ -3853,6 +3866,30 @@ impl CadBridge for OpenCadRustBridge {
             .flatten()
     }
 
+    fn block_record(&self, name: &str) -> Option<u64> {
+        with_document(|doc| block_objects::record_handle(doc, name))
+            .ok()
+            .flatten()
+    }
+
+    fn block_is_dynamic(&self, name: &str) -> bool {
+        with_document(|doc| dynamic_blocks::is_dynamic(doc, name)).unwrap_or(false)
+    }
+
+    fn dynamic_properties(
+        &self,
+        definition: &str,
+        insert: u64,
+    ) -> Result<Vec<lisp_cad::bridge::DynamicProperty>, String> {
+        with_document(|doc| dynamic_blocks::properties(doc, definition, insert))?
+    }
+
+    fn extension_dictionary(&self, owner: u64) -> Option<u64> {
+        with_document(|doc| dynamic_blocks::extension_dictionary(doc, owner))
+            .ok()
+            .flatten()
+    }
+
     fn block_make(&mut self, name: &str) -> Result<(), String> {
         block_objects::make_block(name)
     }
@@ -3973,7 +4010,10 @@ impl CadBridge for OpenCadRustBridge {
             if let Some(dxf) = result {
                 return Ok(dxf);
             }
-            return Err(format!("Entity <{:X}> not found in snapshot", handle));
+            return with_document(|doc| dynamic_blocks::object_to_dxf(doc, handle))
+                .ok()
+                .flatten()
+                .ok_or_else(|| format!("Entity <{:X}> not found in snapshot", handle));
         }
 
         if result.is_none() {
@@ -3983,6 +4023,8 @@ impl CadBridge for OpenCadRustBridge {
                     result = Some(dxf);
                 } else if let Some(ent) = host.document().get_entity(h) {
                     result = Some(entity_to_dxf_with_xdata(ent, h, app_list, Some(host)));
+                } else {
+                    result = dynamic_blocks::object_to_dxf(host.document(), handle);
                 }
             });
         }
@@ -5208,8 +5250,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn effective_block_name(&self, insert: u64) -> Option<String> {
-        crate::context::with_host(|h| {
-            let doc = h.document();
+        with_document(|doc| {
             let handle = Handle::new(insert);
             let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
                 return None;
@@ -5504,14 +5545,11 @@ impl CadBridge for OpenCadRustBridge {
         set_next: bool,
     ) -> Option<Vec<(i16, DxfValue)>> {
         self.hydrate_host_dict(dict_handle);
-        let found = self.dictionaries.get(&dict_handle).and_then(|entries| {
-            entries
-                .iter()
-                .enumerate()
-                .find(|(_, (k, _))| k.eq_ignore_ascii_case(key))
-                .map(|(idx, (_, obj_h))| (idx, *obj_h))
-        });
-        let (idx, obj_h) = found?;
+        let entries = self.dict_entries(dict_handle)?;
+        let idx = entries
+            .iter()
+            .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
+        let obj_h = entries[idx].1;
         if set_next {
             self.dict_cursors.insert(dict_handle, idx + 1);
         }
@@ -5571,14 +5609,12 @@ impl CadBridge for OpenCadRustBridge {
         rewind: bool,
     ) -> Option<Vec<(i16, DxfValue)>> {
         self.hydrate_host_dict(dict_handle);
+        let entries = self.dict_entries(dict_handle);
         let cursor = self.dict_cursors.entry(dict_handle).or_insert(0);
         if rewind {
             *cursor = 0;
         }
-        let next_obj = self
-            .dictionaries
-            .get(&dict_handle)
-            .and_then(|entries| entries.get(*cursor).map(|(_, h)| *h));
+        let next_obj = entries.and_then(|entries| entries.get(*cursor).map(|(_, h)| *h));
         if let Some(obj_h) = next_obj {
             *cursor += 1;
             self.ent_get(obj_h, None).ok()

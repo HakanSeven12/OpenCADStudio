@@ -8,6 +8,7 @@ use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex_block;
 use crate::activex_dim;
+use crate::activex_dynamic;
 use crate::activex_mtext;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
@@ -409,6 +410,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_LAYOUTS => "IAcadLayouts".to_string(),
         VLA_UTILITY => "IAcadUtility".to_string(),
         VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
+        _ if activex_dynamic::is_property(handle) => activex_dynamic::LABEL.to_string(),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 match item.kind {
@@ -540,6 +542,9 @@ pub fn vlax_get_property(
             }),
         },
         _ => {
+            if activex_dynamic::is_property(handle) {
+                return activex_dynamic::get_property(br, handle, prop_upper);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 return get_table_item_property(br, &item, prop_upper);
             }
@@ -628,6 +633,9 @@ fn get_entity_property(
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     if let Some(value) = crate::activex_attdef::get_property(&records, &etype, prop_upper) {
+        return Ok(value);
+    }
+    if let Some(value) = activex_dynamic::entity_property(br, handle, &etype, prop_upper) {
         return Ok(value);
     }
     let obj_name = dxf_type_to_object_name(&etype);
@@ -826,6 +834,9 @@ pub fn vlax_put_property(
         return Ok(Value::Nil);
     }
 
+    if activex_dynamic::is_property(handle) {
+        return activex_dynamic::put_property(br, handle, prop_upper, val);
+    }
     if let Some(item) = lookup_table_item(handle) {
         if activex_items::has_property(&item.kind, prop_upper, true) {
             return activex_items::put_property(br, &item, prop_upper, val);
@@ -1554,6 +1565,12 @@ fn invoke_entity_method(
             br.ent_del(handle).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
+        "GETDYNAMICBLOCKPROPERTIES" if etype == "INSERT" => {
+            activex_dynamic::properties(br, handle)
+        }
+        "GETEXTENSIONDICTIONARY" => {
+            activex_dynamic::dictionary(br.extension_dictionary(handle), extra)
+        }
         "GETATTRIBUTES" if etype == "INSERT" => Ok(Value::from_slice(&insert_attributes(br, handle))),
         "UPDATE" | "HIGHLIGHT" => {
             let _ = br.redraw(Some(handle), None);
@@ -2030,6 +2047,9 @@ pub fn vlax_property_available_p(
             }
         }
         _ => {
+            if activex_dynamic::is_property(handle) {
+                return activex_dynamic::has_property(prop_upper, check_writable);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 if activex_items::has_property(&item.kind, prop_upper, check_writable) {
                     return true;
@@ -2060,6 +2080,9 @@ pub fn vlax_property_available_p(
             let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
             if crate::activex_attdef::has_property(&etype, prop_upper, check_writable) {
                 return true;
+            }
+            if activex_dynamic::has_entity_property(&etype, prop_upper) {
+                return !check_writable;
             }
             let common_ro = matches!(
                 prop_upper,
@@ -2164,7 +2187,10 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             let Ok(records) = br.ent_get(handle, None) else {
                 return false;
             };
-            if method_upper == "GETATTRIBUTES" {
+            if method_upper == "GETEXTENSIONDICTIONARY" {
+                return true;
+            }
+            if matches!(method_upper, "GETATTRIBUTES" | "GETDYNAMICBLOCKPROPERTIES") {
                 return dxf_str(&records, 0) == Some("INSERT");
             }
             if dxf_str(&records, 0) == Some(activex_table::DXF_NAME) {

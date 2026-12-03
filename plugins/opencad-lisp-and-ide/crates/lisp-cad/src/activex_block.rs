@@ -4,6 +4,7 @@
 use lisp_core::{LispError, Value};
 
 use crate::activex::{self, TableItemKind, TableItemRef};
+use crate::activex_dynamic;
 use crate::activex_items::vlax_bool;
 use crate::bridge::CadBridge;
 
@@ -31,7 +32,10 @@ pub(crate) fn items(br: &dyn CadBridge, name: &str) -> Result<Vec<Value>, LispEr
 }
 
 pub(crate) fn has_property(prop: &str) -> bool {
-    matches!(prop, "COUNT" | "ORIGIN" | "ISLAYOUT" | "ISXREF")
+    matches!(
+        prop,
+        "COUNT" | "ORIGIN" | "ISLAYOUT" | "ISXREF" | "ISDYNAMICBLOCK" | "HASEXTENSIONDICTIONARY"
+    )
 }
 
 /// `None`: not a property served here.
@@ -46,6 +50,9 @@ pub(crate) fn get_property(
     if prop == "COUNT" {
         return Some(items(br, name).map(|all| Value::Int(all.len() as i64)));
     }
+    if let Some(value) = activex_dynamic::definition_property(br, name, prop) {
+        return Some(Ok(value));
+    }
     let Some(record) = br.tbl_search("BLOCK", name) else {
         return Some(Err(LispError::Cad(format!("Block '{name}' not found"))));
     };
@@ -57,7 +64,8 @@ pub(crate) fn get_property(
 }
 
 pub(crate) fn has_method(name: &str, method: &str) -> bool {
-    method == "ITEM" || (!is_layout(name) && (method == "DELETE" || draws(method)))
+    matches!(method, "ITEM" | "GETEXTENSIONDICTIONARY")
+        || (!is_layout(name) && (method == "DELETE" || draws(method)))
 }
 
 /// The methods of model space that work in a definition. A table cannot be made there.
@@ -100,6 +108,9 @@ pub(crate) fn invoke(
                 .then(|| all.get(index as usize).cloned())
                 .flatten()
                 .ok_or_else(|| LispError::Cad(format!("Collection index {index} out of range")))
+        }
+        "GETEXTENSIONDICTIONARY" => {
+            activex_dynamic::dictionary(activex_dynamic::definition_dictionary(br, name), extra)
         }
         "DELETE" => {
             count_args(extra, 0, "0")?;

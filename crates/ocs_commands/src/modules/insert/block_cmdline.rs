@@ -1092,20 +1092,38 @@ enum BlockReplaceStep {
 /// BLOCKREPLACE — ask for the old block, then the new one (typed, or taken
 /// from a picked reference), then whether to purge the old definition, and
 /// hand them to the app, which retargets every reference and rebuilds its
-/// attributes.
+/// attributes. With block references preselected, only those are replaced
+/// (they may show different blocks) and the old block is not asked for.
 pub struct BlockReplaceCommand {
     step: BlockReplaceStep,
     table: BlockTable,
     /// The block each reference in the drawing shows.
     reference_blocks: rustc_hash::FxHashMap<Handle, String>,
+    /// The preselected references to replace; empty = every reference of
+    /// the named block.
+    selected: Vec<Handle>,
 }
 
 impl BlockReplaceCommand {
-    pub fn new(table: BlockTable, reference_blocks: rustc_hash::FxHashMap<Handle, String>) -> Self {
+    pub fn new(
+        table: BlockTable,
+        reference_blocks: rustc_hash::FxHashMap<Handle, String>,
+        preselected: &[Handle],
+    ) -> Self {
+        let selected: Vec<Handle> = preselected
+            .iter()
+            .copied()
+            .filter(|handle| reference_blocks.contains_key(handle))
+            .collect();
         Self {
-            step: BlockReplaceStep::Old,
+            step: if selected.is_empty() {
+                BlockReplaceStep::Old
+            } else {
+                BlockReplaceStep::New(String::new())
+            },
             table,
             reference_blocks,
+            selected,
         }
     }
 
@@ -1150,6 +1168,10 @@ impl CadCommand for BlockReplaceCommand {
         match &self.step {
             BlockReplaceStep::Old => "Enter name of the block to replace or [?/Pick]:".to_string(),
             BlockReplaceStep::OldPick | BlockReplaceStep::NewPick(_) => "Select a block reference:".to_string(),
+            BlockReplaceStep::New(_) if !self.selected.is_empty() => format!(
+                "Enter name of the block to replace the {} selected reference(s) with or [?/Pick]:",
+                self.selected.len()
+            ),
             BlockReplaceStep::New(old) => {
                 format!("Enter name of the block to replace {old} with or [?/Pick]:")
             }
@@ -1196,7 +1218,11 @@ impl CadCommand for BlockReplaceCommand {
                 "N" | "NO" => "N",
                 _ => return Some(CmdResult::ReportError("Invalid option keyword.".to_string())),
             };
-            return Some(CmdResult::Dispatch(format!("_BLOCKREPLACE_APPLY {old}\t{new}\t{purge}")));
+            let handles: Vec<String> = self.selected.iter().map(|h| format!("{:X}", h.value())).collect();
+            return Some(CmdResult::Dispatch(format!(
+                "_BLOCKREPLACE_APPLY {old}\t{new}\t{purge}\t{}",
+                handles.join(" ")
+            )));
         }
         if self.picking() {
             return None;

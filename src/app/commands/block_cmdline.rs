@@ -347,21 +347,33 @@ impl OpenCADStudio {
         );
     }
 
-    /// BLOCKREPLACE: point every reference of `old` at `new`, then rebuild its
-    /// attributes from the new definition. Values whose tag survives are kept;
-    /// tags only the new block defines take their default; tags only the old
-    /// block had are dropped.
-    pub(in crate::app) fn blockreplace(&mut self, i: usize, old: &str, new: &str) -> bool {
+    /// BLOCKREPLACE: point every reference of `old` at `new` (or, when `only`
+    /// names references, just those), then rebuild their attributes from the
+    /// new definition. Values whose tag survives are kept; tags only the new
+    /// block defines take their default; tags only the old block had are
+    /// dropped. Returns the names of the blocks that were replaced.
+    pub(in crate::app) fn blockreplace(
+        &mut self,
+        i: usize,
+        old: &str,
+        new: &str,
+        only: &[document::Handle],
+    ) -> Option<Vec<String>> {
         let doc = &self.tabs[i].scene.session.document;
-        let Some(old_name) = doc
-            .block_records
-            .iter()
-            .find(|record| record.name.eq_ignore_ascii_case(old))
-            .map(|record| record.name.clone())
-        else {
-            self.command_line
-                .push_error(crate::tf!("BLOCKREPLACE: no block named \"{old}\".").as_ref());
-            return false;
+        let old_name = if only.is_empty() {
+            let Some(name) = doc
+                .block_records
+                .iter()
+                .find(|record| record.name.eq_ignore_ascii_case(old))
+                .map(|record| record.name.clone())
+            else {
+                self.command_line
+                    .push_error(crate::tf!("BLOCKREPLACE: no block named \"{old}\".").as_ref());
+                return None;
+            };
+            name
+        } else {
+            String::new()
         };
         let Some(new_name) = doc
             .block_records
@@ -371,19 +383,22 @@ impl OpenCADStudio {
         else {
             self.command_line
                 .push_error(crate::tf!("BLOCKREPLACE: no block named \"{new}\".").as_ref());
-            return false;
+            return None;
         };
         if old_name.eq_ignore_ascii_case(&new_name) {
             self.command_line.push_info(
                 crate::tf!("BLOCKREPLACE: \"{new_name}\" already is the target.").as_ref(),
             );
-            return false;
+            return None;
         }
+        let shown = reference_blocks(doc);
         let targets: Vec<document::Handle> = doc
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Insert(insert)
-                    if insert.block_name.eq_ignore_ascii_case(&old_name) =>
+                    if (only.is_empty() && insert.block_name.eq_ignore_ascii_case(&old_name))
+                        || (only.contains(&insert.common.handle)
+                            && !insert.block_name.eq_ignore_ascii_case(&new_name)) =>
                 {
                     Some(insert.common.handle)
                 }
@@ -391,11 +406,24 @@ impl OpenCADStudio {
             })
             .collect();
         if targets.is_empty() {
-            self.command_line.push_info(
-                crate::tf!("BLOCKREPLACE: no references of \"{old_name}\" to replace.").as_ref(),
-            );
-            return false;
+            if only.is_empty() {
+                self.command_line.push_info(
+                    crate::tf!("BLOCKREPLACE: no references of \"{old_name}\" to replace.").as_ref(),
+                );
+            } else {
+                self.command_line.push_info(
+                    crate::tf!("BLOCKREPLACE: the selected references already use \"{new_name}\".").as_ref(),
+                );
+            }
+            return None;
         }
+        let mut old_names: Vec<String> = if only.is_empty() {
+            vec![old_name]
+        } else {
+            targets.iter().filter_map(|handle| shown.get(handle).cloned()).collect()
+        };
+        old_names.sort_unstable();
+        old_names.dedup();
         let attdefs = block_attribute_definitions(doc, &new_name);
         let base = crate::scene::render_graph::block_base_point(doc, &new_name);
 
@@ -417,12 +445,13 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.command_line.push_output(
             crate::tf!(
-                "BLOCKREPLACE: {} reference(s) of \"{old_name}\" now use \"{new_name}\".",
-                targets.len()
+                "BLOCKREPLACE: {} reference(s) of \"{}\" now use \"{new_name}\".",
+                targets.len(),
+                old_names.join("\", \"")
             )
             .as_ref(),
         );
-        true
+        Some(old_names)
     }
 }
 
@@ -521,7 +550,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// rebuild their attributes from the new definition.
 fn start_blockreplace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let doc = &app.tabs[i].scene.session.document;
-    let command = BlockReplaceCommand::new(BlockTable::of(doc), reference_blocks(doc));
+    let preselected: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+    let command = BlockReplaceCommand::new(BlockTable::of(doc), reference_blocks(doc), &preselected);
     app.command_line.push_info(&crate::command::CadCommand::prompt(&command));
     app.start_block_cmdline(i, Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -659,12 +689,26 @@ fn start_blockreplace_apply_args(app: &mut OpenCADStudio, command_text: &str, i:
     let (Some(old), Some(new)) = (parts.next(), parts.next()) else {
         return None;
     };
-    let replaced = app.blockreplace(i, old.trim(), new.trim());
+    let purge = parts.next() == Some("Y");
+    let only: Vec<document::Handle> = parts
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .filter_map(|h| u64::from_str_radix(h, 16).ok().map(document::Handle::new))
+        .collect();
+    let replaced = app.blockreplace(i, old.trim(), new.trim(), &only);
+    if !only.is_empty() {
+        app.tabs[i].scene.session.deselect_all();
+    }
     let finished = app.finish_dispatch(command_text);
-    if replaced && parts.next() == Some("Y") {
-        // The old definition goes when nothing refers to it any more; a
+    if let (Some(old_names), true) = (replaced, purge) {
+        // An old definition goes when nothing refers to it any more; a
         // space or comma in its name would split PURGE's name list.
-        let pattern: String = old.trim().chars().map(|c| if c == ' ' || c == ',' { '?' } else { c }).collect();
+        let pattern = old_names
+            .iter()
+            .map(|name| name.chars().map(|c| if c == ' ' || c == ',' { '?' } else { c }).collect::<String>())
+            .collect::<Vec<_>>()
+            .join(",");
         return Some(Task::batch([finished, app.dispatch_command(&format!("PURGE BLOCKS {pattern}"))]));
     }
     Some(finished)

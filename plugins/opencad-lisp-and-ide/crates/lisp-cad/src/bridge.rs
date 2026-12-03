@@ -1,3 +1,7 @@
+/// What `CadBridge::set_var` answers for a value the variable does not take; setvar turns it
+/// into the reference's message with the name and the value.
+pub const SETVAR_REJECTED: &str = "variable setting rejected";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum GrReadEvent {
     Key(i64),

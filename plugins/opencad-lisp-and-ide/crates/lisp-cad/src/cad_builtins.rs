@@ -1026,6 +1026,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "string or symbol variable name", actual: other.to_string() }),
         };
+        let rejected = || LispError::Eval(format!("{}: \"{}\" {}", crate::bridge::SETVAR_REJECTED, name, args[1]));
+        // No variable takes nil, T or a symbol; these variables hold 2D points.
+        if matches!(args[1], Value::Nil | Value::T | Value::Sym(_)) {
+            return Err(rejected());
+        }
+        let upper = name.to_ascii_uppercase();
+        if matches!(upper.as_str(), "LIMMIN" | "LIMMAX" | "SNAPBASE" | "SNAPUNIT" | "GRIDUNIT")
+            && args[1].to_vec().is_some_and(|c| c.len() != 2)
+        {
+            return Err(rejected());
+        }
 
         let dxf_val = match &args[1] {
             Value::Str(s) => DxfValue::Str(s.clone()),
@@ -1051,7 +1062,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
 
         let mut br = b.lock().unwrap();
-        br.set_var(name, dxf_val).map_err(LispError::Cad)?;
+        br.set_var(name, dxf_val)
+            .map_err(|e| if e == crate::bridge::SETVAR_REJECTED { rejected() } else { LispError::Cad(e) })?;
         Ok(args[1].clone())
     });
 

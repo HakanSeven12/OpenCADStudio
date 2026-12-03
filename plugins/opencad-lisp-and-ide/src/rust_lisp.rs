@@ -1350,6 +1350,9 @@ pub(crate) mod dynamic_blocks;
 #[path = "layout_copy.rs"]
 mod layout_copy;
 
+#[path = "setvar_rules.rs"]
+mod setvar_rules;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -5314,6 +5317,25 @@ impl CadBridge for OpenCadRustBridge {
             return Err(format!("{key} is read-only"));
         }
 
+        let current = self.get_var(&key).ok();
+        if setvar_rules::refused(&key, current.as_ref(), &val) {
+            return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
+        }
+        if let Some((table, name)) = setvar_rules::named_table(&key, &val) {
+            // Only a drawing that answers can say the name is missing.
+            let exists = with_host(|h| {
+                let doc = h.document();
+                match table {
+                    "LAYER" => doc.layers.get(&name).is_some(),
+                    "LTYPE" => doc.line_types.get(&name).is_some(),
+                    _ => doc.text_styles.get(&name).is_some(),
+                }
+            });
+            if matches!(exists, Ok(false)) {
+                return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
+            }
+        }
+
         // Special handling for CECOLOR: sync self.current_color and forward to host
         if key == "CECOLOR" {
             let raw_str = dxf_to_str(&val);
@@ -5337,7 +5359,7 @@ impl CadBridge for OpenCadRustBridge {
                 self.sysvars.insert(key, canonical_val);
                 return Ok(());
             } else {
-                return Err(format!("Invalid CECOLOR value: {}", raw_str));
+                return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
             }
         }
 
@@ -5369,7 +5391,7 @@ impl CadBridge for OpenCadRustBridge {
         };
 
         if let "CELWEIGHT" | "CETRANSPARENCY" = key.as_str() {
-            valid_number_var(&key, &coerced_val)?;
+            valid_number_var(&key, &coerced_val).map_err(|_| lisp_cad::bridge::SETVAR_REJECTED.to_string())?;
         }
         if key == "CTABLESTYLE" {
             let name = dxf_to_str(&coerced_val);

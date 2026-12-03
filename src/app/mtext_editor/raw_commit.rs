@@ -256,6 +256,7 @@ impl crate::app::OpenCADStudio {
             return true;
         }
         let editing = ed.editing;
+        let joins_run = ed.joins_run;
         let keep_width = ed.keep_width;
         let field_host = ed.field_host.clone();
         // A FIELD host's template is made from its edited text; a value
@@ -415,6 +416,12 @@ impl crate::app::OpenCADStudio {
                     .scene
                     .bump_entities(&[(h, crate::scene::ChangeKind::Modified)]);
                 self.tabs[i].dirty = true;
+                if let Some(run) = joins_run {
+                    // Push the change now, so it can join the run of the
+                    // command that made the entity.
+                    self.finish_pending_history(i);
+                    self.tabs[i].history.join_run(run);
+                }
             }
             h
         } else {

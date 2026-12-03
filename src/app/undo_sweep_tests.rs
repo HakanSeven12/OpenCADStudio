@@ -304,6 +304,28 @@ fn editor_cases() -> Vec<Case> {
                 Step::Send(Box::new(Message::TextInline(TextInlineMsg::Ok))),
             ],
         },
+        // The command ends before its editor opens: the text the editor
+        // commits must still be one undo step with what the command made.
+        Case {
+            name: "MLEADER with its text".to_string(),
+            steps: vec![
+                Step::Open("MLEADER 0,0 10,10".to_string(), "mtext_editor"),
+                Step::Send(Box::new(Message::MText(MTextMsg::Insert(
+                    "Note".to_string(),
+                )))),
+                Step::Send(Box::new(Message::MText(MTextMsg::Ok))),
+            ],
+        },
+        Case {
+            name: "LEADER with MTEXT text".to_string(),
+            steps: vec![
+                Step::Open("LEADER 0,0 10,10 ENTER ENTER M".to_string(), "mtext_editor"),
+                Step::Send(Box::new(Message::MText(MTextMsg::Insert(
+                    "Note".to_string(),
+                )))),
+                Step::Send(Box::new(Message::MText(MTextMsg::Ok))),
+            ],
+        },
     ]
 }
 
@@ -679,16 +701,26 @@ fn check_steps(name: &str, steps: &[Step]) -> Vec<String> {
     check_after(name, &[], steps)
 }
 
+/// The steps that UNDO can take back on the active tab: all the entries of
+/// one command are one step.
+fn undo_steps(app: &OpenCADStudio) -> usize {
+    let tab = app.active_tab;
+    app.tabs[tab]
+        .history
+        .undo_stack
+        .step_labels(app.open_command_run(tab))
+        .len()
+}
+
 /// `check_steps` in a place that the `setup` steps go to first (a layout,
 /// the block editor). The drawing after the setup is the one that UNDO must
 /// give back, and the setup's own undo steps are not counted.
 fn check_after(name: &str, setup: &[Step], steps: &[Step]) -> Vec<String> {
     let (mut app, _) = drawing();
-    let tab = app.active_tab;
     if let Err(failure) = run_steps(&mut app, name, setup) {
         return vec![failure];
     }
-    let steps_before = app.tabs[tab].history.undo_stack.len();
+    let steps_before = undo_steps(&app);
     let before = snapshot(&app);
     if let Err(failure) = run_steps(&mut app, name, steps) {
         return vec![failure];
@@ -698,7 +730,7 @@ fn check_after(name: &str, setup: &[Step], steps: &[Step]) -> Vec<String> {
         return vec![format!("{name}: changed nothing")];
     }
     let mut failures = Vec::new();
-    let steps = app.tabs[tab].history.undo_stack.len() - steps_before;
+    let steps = undo_steps(&app) - steps_before;
     if steps != 1 {
         failures.push(format!("{name}: {steps} undo steps"));
     }

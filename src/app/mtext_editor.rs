@@ -172,6 +172,9 @@ pub struct MTextEditorState {
     redo: Vec<raw_commit::EditorSnapshot>,
     /// `Some` when editing an existing entity; `None` for a fresh MText.
     pub editing: Option<Handle>,
+    /// The undo run of the command that made `editing` and opened this
+    /// editor as it ended: the text this editor commits joins that run.
+    pub(super) joins_run: Option<u64>,
     /// When true the panel shows the rendered preview; when false the raw
     /// code/text input. Toggled so the two never stack.
     pub show_preview: bool,
@@ -312,6 +315,7 @@ impl MTextEditorState {
             // own width when editing an existing MText.
             rect_width: (height * 20.0).max(1.0),
             keep_width: false,
+            joins_run: None,
             rect_width_draft: None,
             box_dragging: false,
             height_dragging: false,

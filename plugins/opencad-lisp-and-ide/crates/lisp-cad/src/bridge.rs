@@ -65,6 +65,22 @@ pub enum TableQuery {
     KindTextHeight(i64),
 }
 
+/// One value a dynamic block lets the user choose on an insert.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicProperty {
+    /// The parameter object it comes from; one parameter can give two properties.
+    pub parameter: u64,
+    pub name: String,
+    pub description: String,
+    /// 0 none, 1 angle in radians, 2 distance, 3 area.
+    pub units: i16,
+    pub show: bool,
+    pub read_only: bool,
+    pub value: DxfValue,
+    /// The choices; empty when any value goes.
+    pub allowed: Vec<DxfValue>,
+}
+
 /// Block definition settings; `None` = not stated, or leave as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BlockProps {
@@ -140,6 +156,29 @@ pub trait CadBridge: Send + Sync {
 
     /// The entities of a block definition in order; `None` when there is no such block.
     fn block_members(&self, _name: &str) -> Option<Vec<u64>> {
+        None
+    }
+
+    /// Handle of the table record of a block definition.
+    fn block_record(&self, _name: &str) -> Option<u64> {
+        None
+    }
+
+    fn block_is_dynamic(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// The properties of an insert made from the dynamic block `definition`.
+    fn dynamic_properties(
+        &self,
+        _definition: &str,
+        _insert: u64,
+    ) -> Result<Vec<DynamicProperty>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Extension dictionary of an entity or of a block's table record.
+    fn extension_dictionary(&self, _owner: u64) -> Option<u64> {
         None
     }
 

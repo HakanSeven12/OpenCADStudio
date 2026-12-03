@@ -11,6 +11,7 @@ use crate::activex_dim;
 use crate::activex_dynamic;
 use crate::activex_layouts;
 use crate::activex_groups::{self, VLA_GROUPS};
+use crate::activex_prefs;
 use crate::activex_mtext;
 use crate::activex_hatch;
 use crate::activex_polyline;
@@ -425,6 +426,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_UTILITY => "IAcadUtility".to_string(),
         VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
         _ if activex_dynamic::is_property(handle) => activex_dynamic::LABEL.to_string(),
+        _ if activex_prefs::is_prefs(handle) => activex_prefs::label(handle).to_string(),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 match item.kind {
@@ -454,6 +456,7 @@ pub fn vlax_get_property(
             "OBJECTNAME" => Ok(Value::Str("IAcadApplication".into())),
             "NAME" => Ok(Value::Str("OpenCAD Studio".into())),
             "VERSION" => Ok(Value::Str("1.0".into())),
+            "PREFERENCES" => Ok(Value::VlaObject(activex_prefs::VLA_PREFERENCES)),
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadApplication",
                 prop_upper
@@ -561,6 +564,9 @@ pub fn vlax_get_property(
         _ => {
             if activex_dynamic::is_property(handle) {
                 return activex_dynamic::get_property(br, handle, prop_upper);
+            }
+            if activex_prefs::is_prefs(handle) {
+                return activex_prefs::get_property(handle, prop_upper);
             }
             if let Some(item) = lookup_table_item(handle) {
                 return get_table_item_property(br, &item, prop_upper);
@@ -872,6 +878,9 @@ pub fn vlax_put_property(
 
     if activex_dynamic::is_property(handle) {
         return activex_dynamic::put_property(br, handle, prop_upper, val);
+    }
+    if activex_prefs::is_prefs(handle) {
+        return activex_prefs::put_property(handle, prop_upper, val);
     }
     if let Some(item) = lookup_table_item(handle) {
         if activex_items::has_property(&item.kind, prop_upper, true) {
@@ -2164,7 +2173,8 @@ pub fn vlax_property_available_p(
 ) -> bool {
     match handle {
         VLA_APP => {
-            !check_writable && matches!(prop_upper, "ACTIVEDOCUMENT" | "DOCUMENT" | "OBJECTNAME" | "NAME" | "VERSION")
+            !check_writable
+                && matches!(prop_upper, "ACTIVEDOCUMENT" | "DOCUMENT" | "OBJECTNAME" | "NAME" | "VERSION" | "PREFERENCES")
         }
         VLA_DOC => {
             if check_writable {
@@ -2206,6 +2216,9 @@ pub fn vlax_property_available_p(
         _ => {
             if activex_dynamic::is_property(handle) {
                 return activex_dynamic::has_property(prop_upper, check_writable);
+            }
+            if activex_prefs::is_prefs(handle) {
+                return activex_prefs::has_property(handle, prop_upper, check_writable);
             }
             if let Some(item) = lookup_table_item(handle) {
                 if activex_items::has_property(&item.kind, prop_upper, check_writable) {

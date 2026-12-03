@@ -37,4 +37,5 @@ At `Enter an annotation option [None/Mtext]:` you can choose:
 ## Notes
 - The arrow size, text style and text height come from the current dimension style.
 - The text is linked to the leader, so they stay together when you edit them.
+- With the **Mtext** option, one `UNDO` removes the leader and the text you typed in the editor.
 - To draw multileaders, use [`MLEADER`](MLEADER-Command).

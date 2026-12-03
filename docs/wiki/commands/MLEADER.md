@@ -39,3 +39,4 @@ Options:
 ## Notes
 - Default settings come from the current multileader style. Choose it in the style list on the Leaders panel, or edit it with [`MLEADERSTYLE`](MLEADERSTYLE-Command).
 - Press Enter after two or more points to finish the leader early.
+- One `UNDO` removes the multileader and the text you typed in the editor.

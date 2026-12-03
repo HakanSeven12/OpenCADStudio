@@ -22,6 +22,7 @@ Minimum DXF Codes by Entity:
 • TEXT:       (0 . \"TEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
 • MTEXT:      (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
 • ATTDEF:     (0 . \"ATTDEF\") (1 . \"default\") (2 . \"TAG\") (3 . \"prompt\") (10 x y z) (40 . height) [(70 . flags) (72 . h) (74 . v) (11 x y z) (280 . lock)]
+              several lines: then (71 . 4) (101 . \"Embedded Object\") (41 . width) (1 . \"text\")
 • POINT:      (0 . \"POINT\") (10 x y z)
 • SOLID:      (0 . \"SOLID\") (10 p1) (11 p2) (12 p3) (13 p4)
 • INSERT:     (0 . \"INSERT\") (2 . \"BLOCK\") (10 x y z) [(41 . sx) (42 . sy) (50 . rot_rad)]

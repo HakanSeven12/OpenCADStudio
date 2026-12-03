@@ -1912,10 +1912,22 @@ impl OpenCADStudio {
     }
 
     pub(super) fn open_data_extraction(&mut self) {
+        self.open_data_extraction_with_settings(false);
+    }
+
+    /// ATTEXT opens the extraction wizard on an unsaved drawing too: unlike
+    /// DATAEXTRACTION it does not need to persist a `.dxex` settings file next
+    /// to the drawing, so the unsaved-drawing notice is not shown.
+    pub(super) fn open_attext(&mut self) {
+        self.open_data_extraction_with_settings(true);
+    }
+
+    fn open_data_extraction_with_settings(&mut self, in_memory: bool) {
         let i = self.active_tab;
         // The extraction keeps settings next to the drawing and lists the
-        // drawing among its sources, so it needs a saved drawing.
-        if self.tabs[i].current_path.is_none() {
+        // drawing among its sources, so DATAEXTRACTION needs a saved drawing.
+        // ATTEXT carries its settings in memory for this session instead.
+        if !in_memory && self.tabs[i].current_path.is_none() {
             self.reset_annotation_modal(ModalKind::DataExtractionUnsaved);
             return;
         }

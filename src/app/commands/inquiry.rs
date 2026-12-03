@@ -2043,8 +2043,20 @@ fn start_dataextraction_2(app: &mut OpenCADStudio, command_text: &str, _i: usize
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DATAEXTRACTION", "EATTEXT", "ATTEXT"],
+    names: &["DATAEXTRACTION", "EATTEXT"],
     start: start_dataextraction_2,
+});
+
+/// ATTEXT works on an unsaved drawing: it keeps its settings in memory
+/// instead of writing a `.dxex` file next to the drawing.
+fn start_attext(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_attext();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTEXT"],
+    start: start_attext,
 });
 
 fn start_findall(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {

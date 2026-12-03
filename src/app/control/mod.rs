@@ -8555,4 +8555,22 @@ mod tests {
             assert_eq!(state["modal"], "DraftingSettings", "{state}");
         }
     }
+    // ATTEXT opens the attribute-extraction wizard on an unsaved drawing, where
+    // DATAEXTRACTION first asks the operator to save the drawing.
+    mod attext_unsaved_tests {
+        use super::*;
+        use super::request;
+        use crate::app::ModalKind;
+
+        #[test]
+        fn attext_opens_the_wizard_on_an_unsaved_drawing() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let started = request(&mut app, json!({"op":"run","cmd":"ATTEXT"}));
+            assert_eq!(started["ok"], true, "{started}");
+            let state = request(&mut app, json!({"op":"state"}));
+            assert_eq!(state["modal"], "DataExtraction", "{state}");
+            assert_ne!(app.active_modal, Some(ModalKind::DataExtractionUnsaved));
+        }
+    }
 }

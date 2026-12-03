@@ -323,9 +323,9 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
         let Some(suffix) = data.grid_surface_file() else { continue };
         let file = dir.join(format!("{}{suffix}", stem.to_string_lossy()));
         let member = std::fs::File::open(&file).ok().and_then(|f| zip::ZipArchive::new(f).ok()).and_then(|mut z| {
-            let mut bytes = Vec::new();
+            let mut bytes: Vec<u8> = Vec::new();
             let mut m = z.by_index(0).ok()?;
-            let named = (m.name().to_string(), m.last_modified().unwrap_or_default());
+            let named = (m.name().ok()?.to_string(), m.last_modified().unwrap_or_default());
             std::io::Read::read_to_end(&mut m, &mut bytes).ok()?;
             Some((bytes, named))
         });

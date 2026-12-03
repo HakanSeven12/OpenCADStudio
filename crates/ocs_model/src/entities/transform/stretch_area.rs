@@ -232,7 +232,12 @@ impl StretchArea {
                 if !b.min[0].is_finite() || !b.max[0].is_finite() {
                     return false;
                 }
-                let eps = scaled_eps(lp.x, lp.y, [b.min[0], b.min[1], b.max[0], b.max[1]], base_tol);
+                let eps = scaled_eps(
+                    lp.x,
+                    lp.y,
+                    [b.min[0], b.min[1], b.max[0], b.max[1]],
+                    base_tol,
+                );
                 lp.x >= b.min[0] - eps
                     && lp.x <= b.max[0] + eps
                     && lp.y >= b.min[1] - eps
@@ -366,7 +371,10 @@ mod tests {
             DVec3::new(0.0, 0.0, 0.0),
             DVec3::new(10.0, 10.0, 0.0),
         ] {
-            assert!(compiled.contains(pt), "expected edge/corner point {pt:?} inside");
+            assert!(
+                compiled.contains(pt),
+                "expected edge/corner point {pt:?} inside"
+            );
         }
         assert!(!compiled.contains(DVec3::new(10.001, 5.0, 0.0)));
         assert!(!compiled.contains(DVec3::new(-0.001, 5.0, 0.0)));
@@ -433,7 +441,10 @@ mod tests {
             DVec3::new(0.0, 1.0, 0.0),
         ];
         assert_eq!(validate_stretch_path(&triangle), Ok(()));
-        assert_eq!(validate_stretch_path(&triangle[..2]), Err(StretchAreaError::TooFewPoints { count: 2, min: 3 }));
+        assert_eq!(
+            validate_stretch_path(&triangle[..2]),
+            Err(StretchAreaError::TooFewPoints { count: 2, min: 3 })
+        );
 
         let mut over: Vec<DVec3> = (0..=MAX_STRETCH_POLYGON_POINTS)
             .map(|k| DVec3::new(k as f64, 0.0, 0.0))
@@ -456,7 +467,10 @@ mod tests {
         );
         over[1].x = f64::NAN;
         over.truncate(3);
-        assert_eq!(validate_stretch_path(&over), Err(StretchAreaError::NonFinitePoint));
+        assert_eq!(
+            validate_stretch_path(&over),
+            Err(StretchAreaError::NonFinitePoint)
+        );
     }
 
     #[test]
@@ -470,7 +484,10 @@ mod tests {
             [4.0, 12.0],
             [0.0, 12.0],
         ];
-        let poly_3d: Vec<DVec3> = poly_2d.iter().map(|&[x, y]| DVec3::new(x, y, 0.0)).collect();
+        let poly_3d: Vec<DVec3> = poly_2d
+            .iter()
+            .map(|&[x, y]| DVec3::new(x, y, 0.0))
+            .collect();
         let area = StretchArea::polygon_world(&poly_3d).unwrap();
         let compiled = CompiledStretchAreas::new(std::slice::from_ref(&area));
 

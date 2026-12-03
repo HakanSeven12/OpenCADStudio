@@ -374,8 +374,7 @@ fn stretch_cpolygon_wpolygon_fence_box_and_remove_work_end_to_end() {
 
     let line_pts = |app: &OpenCADStudio, h: Handle| {
         let document::EntityType::Line(l) = app.tabs[app.active_tab]
-            .scene
-            .document
+            .scene.session.document
             .get_entity(h)
             .unwrap()
         else {
@@ -473,8 +472,7 @@ fn stretch_window_and_left_to_right_box_only_move_fully_enclosed_objects() {
 
         let line_pts = |app: &OpenCADStudio, h: Handle| {
             let document::EntityType::Line(l) = app.tabs[app.active_tab]
-                .scene
-                .document
+                .scene.session.document
                 .get_entity(h)
                 .unwrap()
             else {
@@ -515,8 +513,7 @@ fn stretch_remove_then_add_reinstates_the_objects() {
 
     let line_pts = |app: &OpenCADStudio, h: Handle| {
         let document::EntityType::Line(l) = app.tabs[app.active_tab]
-            .scene
-            .document
+            .scene.session.document
             .get_entity(h)
             .unwrap()
         else {
@@ -563,8 +560,7 @@ fn a_window_that_touches_no_vertex_changes_neither_dirty_nor_undo() {
         "a no-op must not push an undo entry"
     );
     let document::EntityType::Line(l) = app.tabs[app.active_tab]
-        .scene
-        .document
+        .scene.session.document
         .get_entity(crossing)
         .unwrap()
     else {

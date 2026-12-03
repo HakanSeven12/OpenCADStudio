@@ -63,22 +63,6 @@ pub fn is_excluded(excluded: &[(Handle, DVec3)], handle: Handle, point: DVec3) -
     })
 }
 
-/// [`stretch_entity`] for the entity `handle` against world-XY `(min, max)`
-/// windows, leaving points listed in `excluded` in place.
-pub fn stretch_entity_except(
-    entity: &mut document::EntityType,
-    handle: Handle,
-    windows: &[(DVec3, DVec3)],
-    excluded: &[(Handle, DVec3)],
-    delta: DVec3,
-) -> bool {
-    let areas: Vec<StretchArea> = windows
-        .iter()
-        .map(|&(min, max)| StretchArea::box_world(min, max))
-        .collect();
-    stretch_entity_in_areas_except(entity, handle, &areas, excluded, delta)
-}
-
 /// Stretch `entity` by `delta` for vertices lying inside any [`StretchArea`]
 /// of `areas`, leaving points listed in `excluded` in place.
 pub fn stretch_entity_in_areas_except(
@@ -679,39 +663,6 @@ impl StretchCommand {
         self
     }
 
-    /// A window enclosing every vertex of the current selection, or `None`
-    /// when nothing is selected. Padded so a vertex exactly on the boundary
-    /// counts as inside rather than depending on the comparison's edge.
-    pub(crate) fn selection_bounds(&self) -> Option<(DVec3, DVec3)> {
-        let mut min = DVec3::splat(f64::INFINITY);
-        let mut max = DVec3::splat(f64::NEG_INFINITY);
-        let mut any = false;
-        for wire in &self.wire_models {
-            for index in 0..wire.points.len() {
-                let point = wire_point(wire, index);
-                if !point.is_finite() {
-                    continue;
-                }
-                min = min.min(point);
-                max = max.max(point);
-                any = true;
-            }
-            if wire.points.is_empty() {
-                let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
-                if x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite() {
-                    min = min.min(DVec3::new(x0, y0, 0.0));
-                    max = max.max(DVec3::new(x1, y1, 0.0));
-                    any = true;
-                }
-            }
-        }
-        if !any {
-            return None;
-        }
-        let pad = (max - min).length().max(1.0) * 1e-6;
-        Some((min - DVec3::splat(pad), max + DVec3::splat(pad)))
-    }
-
     fn emit_stretch_window(
         &self,
         areas: Vec<StretchArea>,
@@ -863,10 +814,6 @@ impl StretchCommand {
         }
     }
 
-    fn handle_is_whole(&self, handle: Handle) -> bool {
-        self.whole.contains(&handle)
-    }
-
     fn entity_moves(&self, handle: Handle, entity: &document::EntityType) -> bool {
         // One authoritative plan: the same answer the host uses for highlights
         // and for the commit. No clone-and-probe duplicate decision.
@@ -874,17 +821,6 @@ impl StretchCommand {
         let areas = CompiledStretchAreas::new(&self.areas);
         plan_stretch(entity, handle, &areas, &whole, &self.excluded_points).moves_any()
     }
-}
-
-/// A wire vertex rebuilt from its double-single halves.
-fn wire_point(wire: &WireModel, index: usize) -> DVec3 {
-    let high = wire.points[index];
-    let low = wire.points_low.get(index).unwrap_or([0.0; 3]);
-    DVec3::new(
-        high[0] as f64 + low[0] as f64,
-        high[1] as f64 + low[1] as f64,
-        high[2] as f64 + low[2] as f64,
-    )
 }
 
 impl StretchCommand {
@@ -1349,57 +1285,19 @@ impl crate::command::DragSelection for StretchCommand {
         window: Option<([f64; 2], [f64; 2])>,
         crossing: bool,
     ) -> Option<CmdResult> {
-        if !matches!(self.step, Step::Select) {
-            return None;
-        }
-        if let Some((min, max)) = window {
-            let a = DVec3::new(min[0], min[1], self.plane.origin.z);
-            let b = DVec3::new(max[0], max[1], self.plane.origin.z);
-            let mut areas = self.areas.clone();
-            if !self.removing {
-                areas.push(StretchArea::box_on_plane(a, b, self.plane));
-            }
-            return Some(self.emit_stretch_window(
-                areas,
-                None,
-                Some(StretchSelection::Box {
-                    a,
-                    b,
-                    plane: self.plane,
-                    crossing,
-                    removing: self.removing,
-                }),
-            ));
-        }
-        let mut points: Vec<DVec3> = fence
-            .iter()
-            .take(MAX_STRETCH_POLYGON_POINTS + 1)
-            .filter(|p| p[0].is_finite() && p[1].is_finite())
-            .map(|p| DVec3::new(p[0], p[1], self.plane.origin.z))
-            .collect();
-        if points.len() > 3 && points.first() == points.last() {
-            points.pop();
-        }
-        if points.len() < 3 {
-            return None;
-        }
-        points.truncate(MAX_STRETCH_POLYGON_POINTS);
-        let mut areas = self.areas.clone();
-        if !self.removing {
-            if let Ok(area) = StretchArea::try_polygon_on_plane(&points, self.plane) {
-                areas.push(area);
-            }
-        }
-        Some(self.emit_stretch_window(
-            areas,
-            None,
-            Some(StretchSelection::Polygon {
-                points,
-                plane: self.plane,
-                crossing,
-                removing: self.removing,
-            }),
-        ))
+        let lift = |point: [f64; 2]| self.plane.to_world(DVec3::new(point[0], point[1], 0.0));
+        let fence = fence.iter().copied().map(lift).collect();
+        let window = window.map(|(a, b)| (lift(a), lift(b)));
+        self.finish_drag_selection(fence, window, crossing)
+    }
+    fn on_drag_selection_3d(
+        &mut self,
+        fence: &[DVec3],
+        window: Option<(DVec3, DVec3)>,
+        crossing: bool,
+        _plane: WorkingPlane,
+    ) -> Option<CmdResult> {
+        self.finish_drag_selection(fence.to_vec(), window, crossing)
     }
     fn window_corner_pick(&self) -> bool {
         // The two selection corners are free points; Ortho/Polar must not
@@ -1620,6 +1518,7 @@ impl StretchCommand {
 #[cfg(test)]
 mod shift_stretch_tests {
     use super::*;
+    use crate::command::{DragSelection, ModifierKeys, PreviewExtras, StretchEdit};
     use crate::command::{StretchAction, StretchAreaError, StretchSelectionState};
     use document::entities::Line;
     use document::types::Vector3;
@@ -2215,6 +2114,72 @@ mod shift_stretch_tests {
             .map(|(_, point)| point.x)
             .collect();
         assert_eq!(xs, vec![0.0, 12.0, 12.0, 0.0]);
+    }
+
+    #[test]
+    fn drag_box_both_directions_and_3d_lasso_preserve_plane_and_reject_oversize() {
+        // Drag box in crossing and window directions: both record a plane box
+        // area and forward `crossing` to the host selection query.
+        for crossing in [true, false] {
+            let mut cmd = StretchCommand::new(vec![], vec![]);
+            let a = DVec3::new(0.0, 0.0, 0.0);
+            let b = DVec3::new(10.0, 10.0, 0.0);
+            let Some(CmdResult::Request(HostRequest::StretchWindow {
+                state: StretchSelectionState { areas, .. },
+                action:
+                    Some(StretchAction::Resolve(StretchSelection::Box {
+                        crossing: got_crossing,
+                        ..
+                    })),
+            })) = cmd.on_drag_selection_3d(&[a, b], Some((a, b)), crossing, WorkingPlane::default())
+            else {
+                panic!("expected StretchWindow for drag box (crossing={crossing})");
+            };
+            assert_eq!(got_crossing, crossing);
+            assert_eq!(areas.len(), 1);
+            assert!(areas[0].is_box());
+        }
+
+        // Tilted UCS 3D drag lasso retains Z through `on_drag_selection_3d`.
+        let angle = std::f64::consts::FRAC_PI_4;
+        let tilted = WorkingPlane::new(
+            DVec3::new(0.0, 0.0, 5.0),
+            DVec3::X,
+            DVec3::new(0.0, angle.cos(), angle.sin()),
+        );
+        let mut cmd = StretchCommand::new(vec![], vec![]);
+        cmd.set_working_plane(tilted);
+        let lasso = vec![
+            tilted.to_world(DVec3::new(0.0, 0.0, 0.0)),
+            tilted.to_world(DVec3::new(10.0, 0.0, 0.0)),
+            tilted.to_world(DVec3::new(10.0, 10.0, 0.0)),
+            tilted.to_world(DVec3::new(0.0, 10.0, 0.0)),
+        ];
+        let Some(CmdResult::Request(HostRequest::StretchWindow {
+            state: StretchSelectionState { areas, .. },
+            action: Some(StretchAction::Resolve(StretchSelection::Polygon { points, .. })),
+        })) = cmd.on_drag_selection_3d(&lasso, None, true, tilted)
+        else {
+            panic!("expected StretchWindow for 3D drag lasso");
+        };
+        assert_eq!(areas.len(), 1);
+        assert!(areas[0].is_polygon());
+        assert_eq!(points, lasso);
+        assert!(areas[0].contains(tilted.to_world(DVec3::new(5.0, 5.0, 0.0))));
+        assert!(!areas[0].contains(tilted.to_world(DVec3::new(15.0, 5.0, 0.0))));
+
+        // Oversize drag lasso (> MAX_STRETCH_POLYGON_POINTS) is rejected rather
+        // than truncated.
+        let mut oversize = StretchCommand::new(vec![], vec![]);
+        let too_many: Vec<DVec3> = (0..=MAX_STRETCH_POLYGON_POINTS)
+            .map(|k| DVec3::new(k as f64, 0.0, 0.0))
+            .collect();
+        let result =
+            oversize.on_drag_selection_3d(&too_many, None, true, WorkingPlane::default());
+        assert!(
+            matches!(result, Some(CmdResult::ReportError(_))),
+            "oversize drag lasso must return ReportError"
+        );
     }
 }
 

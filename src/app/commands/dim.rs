@@ -938,6 +938,22 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     let new_cmd = if handles.is_empty() {
         StretchCommand::new(handles, wires)
     } else {
+        // Index the one tessellation by handle instead of asking the scene
+        // for each handle again (and again for outsiders). An entity can
+        // tessellate into several wires, so keep them all: the old per-handle
+        // loop tested and boxed every one.
+        let mut aabb_by_handle: std::collections::HashMap<document::Handle, Vec<[f64; 4]>> =
+            std::collections::HashMap::new();
+        for wire in &wires {
+            let Some(handle) = crate::scene::Scene::handle_from_wire_name(&wire.name) else {
+                continue;
+            };
+            aabb_by_handle
+                .entry(handle)
+                .or_default()
+                .push(wire.aabb.map(f64::from));
+        }
+
         let mut windows = Vec::new();
         if let Some((lo, hi)) = app.tabs[i].last_crossing_window {
             let min_x = lo[0].min(hi[0]);
@@ -950,10 +966,10 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             let win_max = glam::DVec3::new(max_x, max_y, 0.0);
 
             let touches = |h: document::Handle| -> bool {
-                let entity_wires = app.tabs[i].scene.wire_models_for(&[h]);
-                entity_wires.iter().any(|wire| {
-                    let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
-                    x0 <= max_x && x1 >= min_x && y0 <= max_y && y1 >= min_y
+                aabb_by_handle.get(&h).is_some_and(|boxes| {
+                    boxes.iter().any(|[x0, y0, x1, y1]| {
+                        *x0 <= max_x && *x1 >= min_x && *y0 <= max_y && *y1 >= min_y
+                    })
                 })
             };
 
@@ -962,20 +978,18 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
                 // Any handle that does not touch the crossing window was selected
                 // outside it (e.g. individually picked), so it moves as a whole.
                 for h in &handles {
-                    if !touches(*h) {
-                        let entity_wires = app.tabs[i].scene.wire_models_for(&[*h]);
-                        for w in &entity_wires {
-                            let [x0, y0, x1, y1] = w.aabb.map(f64::from);
-                            if x0.is_finite()
-                                && y0.is_finite()
-                                && x1.is_finite()
-                                && y1.is_finite()
-                            {
-                                windows.push((
-                                    glam::DVec3::new(x0 - 1e-4, y0 - 1e-4, 0.0),
-                                    glam::DVec3::new(x1 + 1e-4, y1 + 1e-4, 0.0),
-                                ));
-                            }
+                    if touches(*h) {
+                        continue;
+                    }
+                    let Some(boxes) = aabb_by_handle.get(h) else {
+                        continue;
+                    };
+                    for [x0, y0, x1, y1] in boxes {
+                        if [x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
+                            windows.push((
+                                glam::DVec3::new(x0 - 1e-4, y0 - 1e-4, 0.0),
+                                glam::DVec3::new(x1 + 1e-4, y1 + 1e-4, 0.0),
+                            ));
                         }
                     }
                 }

@@ -4383,8 +4383,7 @@ mod add_selected_insert_tests {
             ))],
         );
         let reference = app.tabs[i]
-            .scene
-            .document
+            .scene.session.document
             .add_entity(EntityType::Insert(Insert::new("VALVE", Vector3::ZERO)))
             .unwrap();
         app.tabs[i].scene.select_entity(reference, true);
@@ -4413,8 +4412,7 @@ mod add_selected_insert_tests {
         let _ = app.feed_command(crate::command::StepInput::Enter);
         assert!(app.command_line.last_error.is_none());
         let placed = app.tabs[i]
-            .scene
-            .document
+            .scene.session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -4429,11 +4427,10 @@ mod add_selected_insert_tests {
         // A reference whose definition is not in the drawing is still refused.
         app.tabs[i].active_cmd = None;
         let orphan = app.tabs[i]
-            .scene
-            .document
+            .scene.session.document
             .add_entity(EntityType::Insert(Insert::new("MISSING", Vector3::ZERO)))
             .unwrap();
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(orphan, true);
         let _ = app.run_command_line("ADDSELECTED");
         assert!(

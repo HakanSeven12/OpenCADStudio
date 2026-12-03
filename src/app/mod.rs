@@ -1016,6 +1016,8 @@ pub(crate) struct PointInput {
     last_vp_click_time: Option<Instant>,
     /// Screen position of the previous viewport left-click release.
     last_vp_click_pos: Option<Point>,
+    /// A right-drag selection gesture in progress.
+    drag_right: bool,
 }
 
 
@@ -2824,6 +2826,7 @@ impl OpenCADStudio {
                 drop: None,
                 last_vp_click_time: None,
                 last_vp_click_pos: None,
+                drag_right: false,
             },
             keys: KeyState {
                 alt_down: false,

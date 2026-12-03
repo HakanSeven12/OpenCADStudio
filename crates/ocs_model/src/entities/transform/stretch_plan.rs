@@ -316,7 +316,7 @@ pub fn plan_stretch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::StretchArea;
+    use crate::entities::transform::StretchArea;
     use document::entities::Line;
     use document::types::Vector3;
 

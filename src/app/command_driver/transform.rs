@@ -674,11 +674,6 @@ impl OpenCADStudio {
         let mut stretched_dims: Vec<document::Handle> = Vec::new();
         for (handle, plan) in &plans {
             let before = self.tabs[i].scene.session.document.get_entity_arc(*handle);
-            let is_arc_whole = matches!(
-                before.as_deref(),
-                Some(document::EntityType::Arc(_))
-            ) && plan.point_ids().contains(&0)
-                && plan.point_ids().contains(&1);
 
             // The plan already says which points move, so the constraint
             // references follow from it instead of a second containment test.
@@ -856,7 +851,7 @@ mod stretch_window_feedback_tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             DVec3::new(-5.0, -5.0, 0.0),
             DVec3::new(25.0, 25.0, 0.0),
             1600.0 / 900.0,
@@ -943,6 +938,22 @@ mod stretch_window_feedback_tests {
         assert_eq!(poly_after.vertices[1].location.x, 8.0);
         assert_eq!(poly_after.vertices[1].location.y, 13.0);
         assert_eq!(poly_after.vertices[2].location.x, 10.0);
+
+        // Single undo reverts all area-stretched vertices across both entities.
+        app.undo_active_tab();
+        let EntityType::LwPolyline(rect_undone) =
+            app.tabs[i].scene.session.document.get_entity(rect_h).unwrap()
+        else {
+            panic!("rect");
+        };
+        assert_eq!(rect_undone.vertices[1].location.x, 10.0);
+        assert_eq!(rect_undone.vertices[2].location.y, 6.0);
+        let EntityType::LwPolyline(poly_undone) =
+            app.tabs[i].scene.session.document.get_entity(poly_h).unwrap()
+        else {
+            panic!("poly");
+        };
+        assert_eq!(poly_undone.vertices[1].location.x, 5.0);
     }
 
     #[test]
@@ -954,7 +965,7 @@ mod stretch_window_feedback_tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             DVec3::new(-5.0, -5.0, 0.0),
             DVec3::new(25.0, 25.0, 0.0),
             1600.0 / 900.0,
@@ -1017,7 +1028,7 @@ mod stretch_window_feedback_tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             DVec3::new(-5.0, -5.0, 0.0),
             DVec3::new(25.0, 25.0, 0.0),
             1600.0 / 900.0,
@@ -1056,6 +1067,58 @@ mod stretch_window_feedback_tests {
         assert!((after.end.x - p_out.x).abs() < 1e-9);
         assert!((after.end.y - p_out.y).abs() < 1e-9);
         assert!((after.end.z - p_out.z).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tilted_ucs_box_through_handle_stretch_window_resolves_in_plane() {
+        use document::entities::Line;
+        use document::types::Vector3;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+
+        let angle = std::f64::consts::FRAC_PI_4;
+        let plane = crate::command::WorkingPlane::new(
+            DVec3::new(10.0, 5.0, 5.0),
+            DVec3::X,
+            DVec3::new(0.0, angle.cos(), angle.sin()),
+        );
+        let p_in = plane.to_world(DVec3::new(2.0, 2.0, 0.0));
+        let p_out = plane.to_world(DVec3::new(12.0, 2.0, 0.0));
+        let away_a = plane.to_world(DVec3::new(30.0, 30.0, 0.0));
+        let away_b = plane.to_world(DVec3::new(40.0, 30.0, 0.0));
+
+        let line_h = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(p_in.x, p_in.y, p_in.z),
+            Vector3::new(p_out.x, p_out.y, p_out.z),
+        )));
+        let away_h = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(away_a.x, away_a.y, away_a.z),
+            Vector3::new(away_b.x, away_b.y, away_b.z),
+        )));
+
+        let a = plane.to_world(DVec3::new(0.0, 0.0, 0.0));
+        let b = plane.to_world(DVec3::new(5.0, 5.0, 0.0));
+        let area = crate::command::StretchArea::box_on_plane(a, b, plane);
+        app.handle_stretch_window(
+            crate::command::StretchSelectionState {
+                areas: vec![area],
+                ..Default::default()
+            },
+            Some(crate::command::StretchAction::Resolve(
+                crate::command::StretchSelection::Box {
+                    a,
+                    b,
+                    plane,
+                    crossing: true,
+                    removing: false,
+                },
+            )),
+        );
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&line_h));
+        assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&away_h));
+        assert_eq!(app.tabs[i].selected_grips.len(), 1);
     }
 }
 

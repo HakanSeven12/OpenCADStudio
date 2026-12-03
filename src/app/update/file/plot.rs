@@ -3892,6 +3892,7 @@ impl OpenCADStudio {
                         .collect()
                 })
                 .unwrap_or_default(),
+            job_name: Some(self.active_stem("")),
         }
     }
 

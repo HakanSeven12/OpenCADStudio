@@ -94,7 +94,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "entnext",
         signature: "(entnext [ename]) -> ename | nil",
-        description: "Returns the first non-deleted entity name in the drawing, or the entity following the specified ename.",
+        description: "Returns the first non-deleted entity name in the drawing, or the entity following the specified ename. From a block definition (tblobjname, or group -2 of its tblsearch record) it goes through the entities of the block and ends with nil.",
         snippet: "(setq cur (entnext))\n(while cur\n  (princ (cdr (assoc 0 (entget cur))))\n  (setq cur (entnext cur))\n)\n",
         category: "CAD Database",
         dxf_summary: None,

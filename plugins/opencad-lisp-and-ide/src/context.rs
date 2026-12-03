@@ -262,8 +262,9 @@ impl HostApi for DebugHost {
                 }
                 _ => {}
             }
+            return false;
         }
-        false
+        self.ensure_doc().remove_entity(handle).is_some()
     }
     fn bump_geometry(&mut self) {
         if let Some(s) = &self.sender {
@@ -479,6 +480,54 @@ impl HostApi for DebugHost {
                 }
                 if let Some(value) = scale_uniformly {
                     record.scale_uniformly = value;
+                }
+                Ok(record.handle)
+            }
+            ocs_plugin_api::host::TableOperation::BlockCreate { name, entities, erase_originals, description, .. } => {
+                use ocs_plugin_api::host::codec::entities::{Block, BlockEnd};
+                use ocs_plugin_api::host::EntityType;
+                let doc = self.ensure_doc();
+                if doc.block_records.get(&name).is_some() {
+                    return Err(format!("block {name:?} already exists"));
+                }
+                let copies: Vec<EntityType> = entities.iter().filter_map(|h| doc.get_entity(*h).cloned()).collect();
+                if copies.is_empty() {
+                    return Err("a block needs at least one entity".into());
+                }
+                let mut record = ocs_plugin_api::host::codec::tables::BlockRecord::new(name.clone());
+                record.handle = doc.allocate_handle();
+                record.block_entity_handle = doc.allocate_handle();
+                record.block_end_handle = doc.allocate_handle();
+                record.description = description.unwrap_or_default();
+                let (owner, begin, end) = (record.handle, record.block_entity_handle, record.block_end_handle);
+                let _ = doc.block_records.add(record);
+                let mut members = vec![(EntityType::Block(Block::new(name, Default::default())), begin)];
+                members.extend(copies.into_iter().map(|e| (e, ocs_plugin_api::host::Handle::NULL)));
+                members.push((EntityType::BlockEnd(BlockEnd::new()), end));
+                for (mut entity, handle) in members {
+                    entity.common_mut().handle = handle;
+                    entity.common_mut().owner_handle = owner;
+                    let _ = doc.add_entity(entity);
+                }
+                if erase_originals {
+                    for handle in entities {
+                        doc.remove_entity(handle);
+                    }
+                }
+                Ok(owner)
+            }
+            ocs_plugin_api::host::TableOperation::BlockEntityAdd { block, mut entity } => {
+                let doc = self.ensure_doc();
+                let owner = doc.block_records.get(&block).ok_or("no such block")?.handle;
+                entity.common_mut().handle = ocs_plugin_api::host::Handle::NULL;
+                entity.common_mut().owner_handle = owner;
+                doc.add_entity(entity).map_err(|e| e.to_string())
+            }
+            ocs_plugin_api::host::TableOperation::BlockDelete { name } => {
+                let doc = self.ensure_doc();
+                let record = doc.block_records.remove(&name).ok_or("no such block")?;
+                for handle in &record.entity_handles {
+                    doc.remove_entity(*handle);
                 }
                 Ok(record.handle)
             }

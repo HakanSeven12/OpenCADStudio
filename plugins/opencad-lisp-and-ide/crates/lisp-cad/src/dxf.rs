@@ -30,7 +30,7 @@ pub fn dxf_to_lisp(records: &[(i16, DxfValue)]) -> Value {
                 pairs.push(Value::cons(code_val, Value::Real(*r)));
             }
             DxfValue::Handle(h) => {
-                if matches!(*code, -1 | 330 | 340 | 350 | 360) {
+                if matches!(*code, -2 | -1 | 330 | 340 | 350 | 360) {
                     pairs.push(Value::cons(code_val, Value::Ename(*h)));
                 } else {
                     pairs.push(Value::cons(code_val, Value::Str(format!("{:X}", h))));

@@ -1004,6 +1004,8 @@ pub struct OpenCadRustBridge {
     pub pending_block: Option<PendingBlock>,
     /// `entmake` of INSERT(66 . 1), ATTRIB..., SEQEND in progress.
     pub pending_insert: Option<Insert>,
+    /// The block definition that takes the entities made now, instead of the drawing.
+    pub block_target: Option<String>,
     /// Name of the block the last ENDBLK defined, taken by `entmake` as its return value.
     pub made_block_name: Option<String>,
     /// Stand-in handles for entities that exist only inside an unfinished BLOCK or INSERT sequence.
@@ -1155,6 +1157,10 @@ fn dxf_to_i64(val: &DxfValue) -> Option<i64> {
 /// MTEXT background mask groups (entget / entmake / entmod).
 #[path = "mtext_mask.rs"]
 mod mtext_mask;
+
+/// Block definitions: their record, members, and making them.
+#[path = "block_objects.rs"]
+mod block_objects;
 
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
@@ -2075,6 +2081,7 @@ impl OpenCadRustBridge {
             pending_block: None,
             pending_insert: None,
             made_block_name: None,
+            block_target: None,
             next_pending_seq: 1,
         }
     }
@@ -3840,6 +3847,24 @@ impl CadBridge for OpenCadRustBridge {
         .flatten()
     }
 
+    fn block_members(&self, name: &str) -> Option<Vec<u64>> {
+        with_document(|doc| doc.block_records.get(name).map(|b| block_objects::members(doc, b)))
+            .ok()
+            .flatten()
+    }
+
+    fn block_make(&mut self, name: &str) -> Result<(), String> {
+        block_objects::make_block(name)
+    }
+
+    fn block_delete(&mut self, name: &str) -> Result<(), String> {
+        block_objects::delete_block(name)
+    }
+
+    fn block_target(&mut self, name: Option<&str>) {
+        self.block_target = name.map(str::to_owned);
+    }
+
     fn set_block_props(&mut self, name: &str, props: lisp_cad::bridge::BlockProps) -> Result<(), String> {
         use ocs_plugin_api::host::TableOperation;
         let lisp_cad::bridge::BlockProps { units, description, explodable, scale_uniformly } = props;
@@ -3922,6 +3947,11 @@ impl CadBridge for OpenCadRustBridge {
             }
             if !rec.iter().any(|(c, _)| *c == 5) {
                 rec.push((5, DxfValue::Handle(handle)));
+            }
+            if tbl == "BLOCK" {
+                let owner = with_document(|doc| block_objects::record_handle(doc, sym)).ok().flatten();
+                rec.extend(owner.map(|h| (330, DxfValue::Handle(h))));
+                rec.push((8, DxfValue::Str("0".into())));
             }
             return Ok(rec);
         }
@@ -4146,6 +4176,11 @@ impl CadBridge for OpenCadRustBridge {
         if obj_type.as_deref() == Some("LAYER") {
             return make_layer_record(elist);
         }
+        if let Some(block) = self.block_target.clone() {
+            let layer = self.current_layer();
+            let entity = dxf_to_entity(elist, &layer, self.current_color)?;
+            return block_objects::add_member(&block, entity);
+        }
         if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
             return Ok(done);
         }
@@ -4230,6 +4265,17 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
+        if let Some(prev) = handle {
+            if let Some((table, name)) = self.table_obj_lookup.get(&prev) {
+                if table != "BLOCK" {
+                    return None;
+                }
+                return with_document(|doc| block_objects::first_member(doc, name)).ok().flatten();
+            }
+            if let Ok(Some(next)) = with_document(|doc| block_objects::next_member(doc, prev)) {
+                return next;
+            }
+        }
         let mut all_handles: Vec<u64> = Vec::new();
         let _ = with_host(|h| {
             let chains = attrib_chains(h.document());
@@ -5090,7 +5136,7 @@ impl CadBridge for OpenCadRustBridge {
                 "LAYER" => doc.layers.get(symbol).map(layer_to_dxf),
                 "LTYPE" => doc.line_types.get(symbol).map(ltype_to_dxf),
                 "STYLE" => doc.text_styles.get(symbol).map(style_to_dxf),
-                "BLOCK" => doc.block_records.get(symbol).map(block_to_dxf),
+                "BLOCK" => doc.block_records.get(symbol).map(|b| block_objects::block_to_dxf(doc, b)),
                 "DIMSTYLE" => doc.dim_styles.get(symbol).map(dimstyle_to_dxf),
                 "APPID" => doc.app_ids.get(symbol).map(appid_to_dxf),
                 "VIEW" => doc.views.get(symbol).map(view_to_dxf),
@@ -5107,13 +5153,15 @@ impl CadBridge for OpenCadRustBridge {
         if rewind {
             *cursor = 0;
         }
+        let at = *cursor;
         let all_entries = crate::context::with_host(|h| {
             let doc = h.document();
             let entries: Vec<Vec<(i16, DxfValue)>> = match tbl_upper.as_str() {
                 "LAYER" => doc.layers.iter().map(layer_to_dxf).collect(),
                 "LTYPE" => doc.line_types.iter().map(ltype_to_dxf).collect(),
                 "STYLE" => doc.text_styles.iter().map(style_to_dxf).collect(),
-                "BLOCK" => doc.block_records.iter().map(block_to_dxf).collect(),
+                // Only the one at the cursor: a record lists the members of its block.
+                "BLOCK" => return doc.block_records.iter().nth(at).map(|b| block_objects::block_to_dxf(doc, b)).into_iter().collect(),
                 "DIMSTYLE" => doc.dim_styles.iter().map(dimstyle_to_dxf).collect(),
                 "APPID" => doc.app_ids.iter().map(appid_to_dxf).collect(),
                 "VIEW" => doc.views.iter().map(view_to_dxf).collect(),
@@ -5124,8 +5172,9 @@ impl CadBridge for OpenCadRustBridge {
             entries
         }).unwrap_or_default();
 
-        if *cursor < all_entries.len() {
-            let item = all_entries[*cursor].clone();
+        let index = if tbl_upper == "BLOCK" { 0 } else { at };
+        if index < all_entries.len() {
+            let item = all_entries[index].clone();
             *cursor += 1;
             Some(item)
         } else {
@@ -5800,16 +5849,6 @@ fn style_to_dxf(st: &ocs_plugin_api::host::codec::tables::TextStyle) -> Vec<(i16
         (42, DxfValue::Real(st.last_height)),
         (3, DxfValue::Str(st.font_file.clone())),
         (4, DxfValue::Str(String::new())),
-    ]
-}
-
-fn block_to_dxf(blk: &ocs_plugin_api::host::codec::tables::BlockRecord) -> Vec<(i16, DxfValue)> {
-    vec![
-        (0, DxfValue::Str("BLOCK".into())),
-        (2, DxfValue::Str(blk.name.clone())),
-        (70, DxfValue::Int(0)),
-        (10, DxfValue::Point([0.0, 0.0, 0.0])),
-        (1, DxfValue::Str(String::new())),
     ]
 }
 
@@ -6579,6 +6618,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([t.insertion_point.x, t.insertion_point.y, t.insertion_point.z])));
             list.push((91, DxfValue::Int(t.rows.len() as i64)));
             list.push((92, DxfValue::Int(t.columns.len() as i64)));
+        }
+        EntityType::BlockEnd(_) => {
+            list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));

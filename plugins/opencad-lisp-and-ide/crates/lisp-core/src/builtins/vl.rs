@@ -1143,12 +1143,14 @@ pub fn register(env: &mut Env) {
     // ── Extended LISP Catch-All Error Handling ───────────────────────────────
 
     env.def_subr("VL-CATCH-ALL-APPLY", |args, env_rc| {
-        if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
+        // The argument list is optional: `(vl-catch-all-apply f)` calls `f` with none.
+        if !(1..=2).contains(&args.len()) { return Err(LispError::WrongArgCount { expected: "1 or 2", actual: args.len() }); }
         let func = &args[0];
-        let arg_list = match args[1].to_vec() {
+        let list = args.get(1).cloned().unwrap_or(Value::Nil);
+        let arg_list = match list.to_vec() {
             Some(v) => v,
-            None => if args[1].is_nil() { Vec::new() } else {
-                return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+            None => if list.is_nil() { Vec::new() } else {
+                return Err(LispError::TypeError { expected: "list", actual: list.to_string() });
             },
         };
 

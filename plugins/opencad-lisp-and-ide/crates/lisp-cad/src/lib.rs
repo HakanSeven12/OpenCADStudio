@@ -19,6 +19,7 @@ pub mod ui_types;
 mod activex_attdef;
 mod activex_block;
 mod activex_dynamic;
+mod activex_prefs;
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -92,9 +92,45 @@ pub fn file_on_disk(path: &str) -> bool {
     {
         return true;
     }
+    // A missing font is asked about by every text that names it, hundreds of
+    // thousands of times in a large drawing (#2761); the answer is kept for a
+    // moment, so a font copied in by hand is still found on a later redraw.
+    #[cfg(not(target_arch = "wasm32"))]
+    if missing_files()
+        .lock()
+        .is_ok_and(|missing| missing.get(path).is_some_and(|at| at.elapsed() < MISSING_MEMORY))
+    {
+        return false;
+    }
     #[cfg(test)]
     DISK_CHECKS.with(|count| count.set(count.get() + 1));
-    std::path::Path::new(path).is_file()
+    let found = std::path::Path::new(path).is_file();
+    #[cfg(not(target_arch = "wasm32"))]
+    if !found {
+        if let Ok(mut missing) = missing_files().lock() {
+            missing.insert(path.to_string(), std::time::Instant::now());
+        }
+    }
+    found
+}
+
+/// How long a font file found missing is not asked about again.
+#[cfg(not(target_arch = "wasm32"))]
+const MISSING_MEMORY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Forgets the missing font files: the font folders changed or a font was
+/// downloaded.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn forget_missing_files() {
+    if let Ok(mut missing) = missing_files().lock() {
+        missing.clear();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn missing_files() -> &'static Mutex<HashMap<String, std::time::Instant>> {
+    static M: OnceLock<Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 #[cfg(test)]

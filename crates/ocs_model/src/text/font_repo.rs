@@ -271,6 +271,7 @@ pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
 fn forget_font_paths() {
     #[cfg(test)]
     let _not_counting = KEEP_FONT_PATHS.read().unwrap_or_else(|e| e.into_inner());
+    crate::text::shx::forget_missing_files();
     font_paths()
         .write()
         .unwrap_or_else(|e| e.into_inner())

@@ -242,6 +242,91 @@ pub fn is_reduced(data: &ArchEntityData) -> bool {
     data.surface_less_detail() == Some(true)
 }
 
+/// Drawing units a logical pixel of the model view, as last given by
+/// [`set_view_scale`] (0 before any).
+// ponytail: one value for the whole process, the active drawing's; a second
+// drawing open at another scale draws its less-detail surfaces for that one
+// until it becomes current again.
+static VIEW_SCALE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Sets the model view's scale (drawing units a logical pixel) that the
+/// surfaces drawn with less detail pick their contours for.
+pub fn set_view_scale(world_per_pixel: f64) {
+    VIEW_SCALE.store(world_per_pixel.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn view_scale() -> f64 {
+    f64::from_bits(VIEW_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The closest contour interval a surface drawn with less detail shows at
+/// a view of `world_per_pixel` drawing units a logical pixel; 0 where it
+/// shows all its contours. Measured on grids of 1 and 2 units, minor
+/// intervals of 0.5 and 1 and an elevation range of 10: all contours (majors
+/// included) while a device pixel is under 0.2415·√spacing units; past it
+/// a first level, a second one at √2 times that, no more; a level draws the
+/// elevations that are multiples of a twentieth of the range times 2^level
+/// (1, then 2), never closer than the minor interval, the majors among them
+/// as majors.
+// ponytail: fitted on one elevation range and two spacings, so a
+// twentieth of the range could as well be an absolute 0.5; a TIN takes the
+// mean spacing of its points.
+pub fn less_detail_step(data: &ArchEntityData, world_per_pixel: f64) -> f64 {
+    if !(world_per_pixel > 0.0 && world_per_pixel.is_finite()) {
+        return 0.0;
+    }
+    let (spacing, range) = cached(data, 0x5u64 << 56, |d| {
+        let (spacing, zs): (f64, Vec<f64>) = match grid_surface(d) {
+            Some(g) => ((g.spacing.x * g.spacing.y).abs().sqrt(), g.columns.iter().flat_map(|c| c.nodes.iter().flatten().copied()).collect()),
+            None => {
+                let t = d.tin_surface()?;
+                let points: Vec<_> = t.vertices.iter().filter(|v| v.flags & 0x80 != 0 && v.flags & 1 == 0).map(|v| v.position).collect();
+                let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+                for p in &points {
+                    lo = [lo[0].min(p.x), lo[1].min(p.y)];
+                    hi = [hi[0].max(p.x), hi[1].max(p.y)];
+                }
+                (((hi[0] - lo[0]) * (hi[1] - lo[1]) / points.len().max(1) as f64).sqrt(), points.iter().map(|p| p.z).collect())
+            }
+        };
+        let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(*z), b.max(*z)));
+        Some((spacing, if hi > lo { hi - lo } else { 0.0 }))
+    });
+    let start = 0.2415 * spacing.sqrt();
+    let device = world_per_pixel / display_scale();
+    if !(start > 0.0) || range <= 0.0 || device < start {
+        return 0.0;
+    }
+    let level = ((2.0 * (device / start).log2()).floor() as i32 + 1).clamp(1, 2);
+    range / 20.0 * f64::from(1 << level)
+}
+
+/// Device pixels to a logical pixel of the screen.
+fn display_scale() -> f64 {
+    #[cfg(target_os = "windows")]
+    {
+        // SAFETY: no arguments; returns the system DPI.
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() };
+        if dpi > 0 {
+            return f64::from(dpi) / 96.0;
+        }
+    }
+    1.0
+}
+
+/// The surfaces drawn with less detail, with their record.
+pub fn reduced_surfaces(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Extended(x) => match &x.data {
+                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && is_reduced(d) => Some((e.common().handle, d)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
 pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
@@ -377,10 +462,8 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
         )
     });
     if let Some((minor, major)) = contour_intervals(document, &handles) {
-        // Less detail: every other minor contour (measured: about half the
-        // lines at the drawing's extents; the zoom rule is not known).
-        let less = is_reduced(data);
-        let minor = if less { minor * 2.0 } else { minor };
+        // Less detail: the contours the model view's scale leaves.
+        let minor = if is_reduced(data) { minor.max(less_detail_step(data, view_scale())) } else { minor };
         let is_major = move |z: f64| is_major_contour(z, major);
         let contours = move |surface: &TinSurface, want_major: bool| {
             chains(

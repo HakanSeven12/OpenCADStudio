@@ -563,6 +563,31 @@ mod tests {
     }
 
     #[test]
+    fn findfile_and_load_dialog_look_in_the_drawing_folder() {
+        use ocs_plugin_api::host::HostSettingValue::Text;
+        let dir = std::env::temp_dir().join("ocs_lisp_findfile_drawing_folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("findfile_probe.dcl"), "probe : dialog { label = \"Probe\"; ok_only; }").unwrap();
+        let mut prefix = dir.to_string_lossy().into_owned();
+        prefix.push(std::path::MAIN_SEPARATOR);
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        host.sysvars.insert("DWGPREFIX".into(), Text(prefix));
+        let cases = [
+            // A plain path, the way the drawing folder reads.
+            ("(= (findfile \"findfile_probe.dcl\") (strcat (getvar \"DWGPREFIX\") \"findfile_probe.dcl\"))", "T"),
+            ("(findfile \"findfile_missing.dcl\")", "nil"),
+            ("(> (load_dialog \"findfile_probe.dcl\") 0)", "T"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn test_opencad_lisp_setvar_dynmode_and_ctab_host_dispatch() {
         let mut host = MockHost::new();
         let plugin = OpenCadLispPlugin;

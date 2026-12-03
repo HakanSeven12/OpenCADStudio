@@ -634,7 +634,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Elevation Difference <.>:" => Some(("civil-cmd", "points-interp-difference")),
         "Elevation Difference <{}>:" => Some(("civil-cmd", "points-interp-difference-default")),
         "Enter number of points <{}>:" => Some(("civil-cmd", "points-interp-count")),
-        "Expects a point or Points]:" => Some(("civil-cmd", "points-interp-expects-points")),
+        "Expects a point or [Points]:" => Some(("civil-cmd", "points-interp-expects-points")),
         "Expects a point or Window/Crossing/BOX/Fence/WPolygon/CPolygon/AUto" => Some(("civil-cmd", "points-interp-expects-selection")),
         "Horiz Dist: {:.3}" => Some(("civil-cmd", "points-interp-horizontal")),
         "Pick a first point object:" => Some(("civil-cmd", "points-interp-pick-first")),

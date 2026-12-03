@@ -71,6 +71,7 @@ impl Drop for PluginRequest<'_, '_> {
 mod classes;
 mod commands;
 mod entities;
+mod groups_save;
 mod host_api;
 mod interactive;
 mod parametric_grips;

@@ -5577,6 +5577,52 @@ impl CadBridge for OpenCadRustBridge {
         }
     }
 
+    fn group_names(&self) -> Vec<String> {
+        with_document(|doc| {
+            let mut groups: Vec<_> = doc
+                .objects
+                .values()
+                .filter_map(|o| match o {
+                    ocs_plugin_api::host::document::objects::ObjectType::Group(g) => {
+                        Some((g.handle.value(), g.name.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            groups.sort();
+            groups.into_iter().map(|(_, name)| name).collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn group_members(&self, name: &str) -> Option<Vec<u64>> {
+        with_document(|doc| {
+            doc.objects.values().find_map(|o| match o {
+                ocs_plugin_api::host::document::objects::ObjectType::Group(g)
+                    if g.name.eq_ignore_ascii_case(name) =>
+                {
+                    Some(g.entities.iter().map(|h| h.value()).collect())
+                }
+                _ => None,
+            })
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn add_group(&mut self, name: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::GroupCreate { name: name.to_owned(), members: Vec::new() })
+    }
+
+    fn append_to_group(&mut self, name: &str, handles: &[u64]) -> Result<(), String> {
+        let members = handles.iter().map(|h| ocs_plugin_api::host::Handle::new(*h)).collect();
+        table_op(ocs_plugin_api::host::TableOperation::GroupAppend { name: name.to_owned(), members })
+    }
+
+    fn save_document_as(&mut self, path: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::DrawingSaveAs { path: path.to_owned() })
+    }
+
     fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
         if ename.is_none() {
             if let Some(bridge) = active_interactive() {

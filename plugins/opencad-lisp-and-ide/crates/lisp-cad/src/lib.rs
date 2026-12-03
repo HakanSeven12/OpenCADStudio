@@ -8,6 +8,7 @@ mod activex_table;
 pub mod bridge;
 mod activex_items;
 mod activex_layouts;
+mod activex_groups;
 pub mod cad_builtins;
 mod color_dialog;
 pub mod curve;

@@ -242,6 +242,9 @@ impl<'a> HostSession<'a> {
             TableOperation::BlockVisibilitySet { insert, state } => {
                 self.block_visibility_set(insert, &state)
             }
+            TableOperation::GroupCreate { name, members } => self.group_create(&name, &members),
+            TableOperation::GroupAppend { name, members } => self.group_append(&name, &members),
+            TableOperation::DrawingSaveAs { path } => self.drawing_save_as(&path),
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }

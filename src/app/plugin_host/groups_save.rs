@@ -1,0 +1,106 @@
+// Named groups and save-as for plugins (API v43).
+
+use super::validation::validated_symbol_name;
+use super::*;
+
+impl<'a> HostSession<'a> {
+    /// The handles of `members` that are entities, or the first that is not.
+    fn group_members(&self, members: &[Handle]) -> Result<Vec<Handle>, String> {
+        let document = self.document();
+        members
+            .iter()
+            .map(|handle| match document.get_entity(*handle) {
+                Some(_) => Ok(*handle),
+                None => Err(format!("{handle:?} is not an entity")),
+            })
+            .collect()
+    }
+
+    fn group_named(&self, name: &str) -> Option<&document::objects::Group> {
+        self.app.tabs[self.tab]
+            .scene
+            .session
+            .groups()
+            .find(|group| group.name.eq_ignore_ascii_case(name))
+    }
+
+    /// `TableOperation::GroupCreate`.
+    pub(super) fn group_create(
+        &mut self,
+        name: &str,
+        members: &[Handle],
+    ) -> Result<Handle, String> {
+        let name = validated_symbol_name(name, "group name")?;
+        if self.group_named(&name).is_some() {
+            return Err(format!("a group named \"{name}\" already exists"));
+        }
+        let mut handles = self.group_members(members)?;
+        let mut seen = std::collections::HashSet::new();
+        handles.retain(|handle| seen.insert(*handle));
+        self.push_undo("Group");
+        let handle = self.app.tabs[self.tab].scene.create_group(name, handles);
+        self.finish_group_change();
+        Ok(handle)
+    }
+
+    /// `TableOperation::GroupAppend`.
+    pub(super) fn group_append(
+        &mut self,
+        name: &str,
+        members: &[Handle],
+    ) -> Result<Handle, String> {
+        let group = self
+            .group_named(name.trim())
+            .ok_or_else(|| format!("no group named \"{}\"", name.trim()))?;
+        let (group_handle, group_name) = (group.handle, group.name.clone());
+        let mut present: std::collections::HashSet<Handle> =
+            group.entities.iter().copied().collect();
+        let new: Vec<Handle> = self
+            .group_members(members)?
+            .into_iter()
+            .filter(|handle| present.insert(*handle))
+            .collect();
+        if new.is_empty() {
+            return Ok(group_handle);
+        }
+        self.push_undo("Group Add");
+        for handle in new {
+            self.app.tabs[self.tab]
+                .scene
+                .add_entity_to_group_named(&group_name, handle);
+        }
+        self.finish_group_change();
+        Ok(group_handle)
+    }
+
+    fn finish_group_change(&mut self) {
+        self.app.tabs[self.tab].dirty = true;
+        self.publish_document_view();
+    }
+
+    /// `TableOperation::DrawingSaveAs`: SAVEAS without its prompts.
+    pub(super) fn drawing_save_as(&mut self, path: &str) -> Result<Handle, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut path = std::path::PathBuf::from(path.trim().trim_matches('"'));
+            if path.as_os_str().is_empty() {
+                return Err("no file name".to_owned());
+            }
+            // Like SAVEAS with the default type: a name without extension is a DWG.
+            if path.extension().is_none() {
+                path.set_extension("dwg");
+            }
+            let version = self.app.tabs[self.tab].scene.session.document.version;
+            self.app
+                .save_tab_synchronously_protected_as(self.tab, path, version, true, false)
+                .map_err(|error| error.to_string())?;
+            self.publish_document_view();
+            Ok(Handle::NULL)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err("saving is not available here".to_owned())
+        }
+    }
+}

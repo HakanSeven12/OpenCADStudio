@@ -5585,3 +5585,84 @@ fn api_v40_cone_sweep_linetype_load_and_xdata_limit() {
         "the refused record leaves the stored one"
     );
 }
+
+/// A plugin makes a named group, appends to it (members already in it are
+/// skipped), each in one undo step; a taken name, an unknown group or a
+/// handle that is not an entity is refused with nothing changed.
+#[test]
+fn plugin_makes_and_extends_a_named_group() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut add_line = |app: &mut OpenCADStudio, x: f64| {
+        let mut line = Line::default();
+        line.end.x = x;
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (a, b, c) = (add_line(&mut app, 1.0), add_line(&mut app, 2.0), add_line(&mut app, 3.0));
+    app.finish_pending_history(0);
+    let depth = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.len();
+    let members = |app: &OpenCADStudio, name: &str| {
+        app.tabs[0]
+            .scene
+            .session
+            .groups()
+            .find(|g| g.name == name)
+            .map(|g| g.entities.clone())
+    };
+    let run = |app: &mut OpenCADStudio, op: Op| {
+        let mut host = HostSession::new(app, 0);
+        let result = host.table_operation(op);
+        drop(host);
+        app.finish_pending_history(0);
+        result
+    };
+    let before = depth(&app);
+
+    let made = run(&mut app, Op::GroupCreate { name: "Row-1".into(), members: vec![a, b, a] }).unwrap();
+    assert!(!made.is_null());
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, b]), "in order, once each");
+    assert_eq!(depth(&app), before + 1, "one undo step");
+    assert!(run(&mut app, Op::GroupCreate { name: "row-1".into(), members: vec![] }).is_err(), "taken");
+    assert!(run(&mut app, Op::GroupCreate { name: "a*b".into(), members: vec![] }).is_err(), "bad name");
+    assert!(
+        run(&mut app, Op::GroupCreate { name: "Row-2".into(), members: vec![Handle::new(0xFFFF_FF)] }).is_err(),
+        "not an entity"
+    );
+    assert_eq!(members(&app, "Row-2"), None);
+
+    assert_eq!(run(&mut app, Op::GroupAppend { name: "ROW-1".into(), members: vec![b, c] }), Ok(made));
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, b, c]));
+    assert_eq!(depth(&app), before + 2);
+    assert!(run(&mut app, Op::GroupAppend { name: "Row-1".into(), members: vec![Handle::new(0xFFFF_FF)] }).is_err());
+    assert!(run(&mut app, Op::GroupAppend { name: "Nope".into(), members: vec![a] }).is_err());
+    assert_eq!(depth(&app), before + 2, "refusals record nothing");
+
+    app.undo_steps(1);
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, b]), "undo takes the appended one out");
+}
+
+/// A plugin saves the drawing under a new name; the tab then is that file.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn plugin_saves_the_drawing_under_a_new_name() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut line = Line::default();
+    line.end.x = 5.0;
+    app.tabs[0].scene.add_entity(EntityType::Line(line));
+    app.finish_pending_history(0);
+    let dir = std::env::temp_dir().join(format!("ocs-plugin-saveas-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("sheet");
+    let mut host = HostSession::new(&mut app, 0);
+    host.table_operation(Op::DrawingSaveAs { path: target.display().to_string() }).unwrap();
+    assert!(host.table_operation(Op::DrawingSaveAs { path: "  ".into() }).is_err());
+    drop(host);
+    let saved = target.with_extension("dwg");
+    assert!(saved.is_file(), "a name without extension is saved as DWG");
+    assert_eq!(app.tabs[0].current_path.as_deref(), Some(saved.as_path()));
+    assert!(!app.tabs[0].dirty);
+    let _ = std::fs::remove_dir_all(&dir);
+}

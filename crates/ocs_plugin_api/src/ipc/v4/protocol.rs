@@ -324,6 +324,17 @@ mod tests {
                 insert: document::Handle::new(0x2B),
                 state: "Open".into(),
             },
+            TableOperation::GroupCreate {
+                name: "Row-1".into(),
+                members: vec![document::Handle::new(0x2C), document::Handle::new(0x2D)],
+            },
+            TableOperation::GroupAppend {
+                name: "Row-1".into(),
+                members: vec![document::Handle::new(0x2E)],
+            },
+            TableOperation::DrawingSaveAs {
+                path: "C:/Sheets/A-101.rev2.dwg".into(),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

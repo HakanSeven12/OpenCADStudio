@@ -34,6 +34,7 @@ pub(crate) fn has_property(kind: &TableItemKind, prop: &str, write: bool) -> boo
             !write && matches!(prop, "NAME" | "DESCRIPTION" | "OBJECTNAME" | "DOCUMENT")
         }
         TableItemKind::Block => matches!(prop, "UNITS" | "COMMENTS" | "EXPLODABLE" | "BLOCKSCALING"),
+        TableItemKind::Group => false,
     }
 }
 

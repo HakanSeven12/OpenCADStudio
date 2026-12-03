@@ -273,6 +273,11 @@ pub trait CadBridge: Send + Sync {
     fn table_get(&self, _handle: u64, _query: TableQuery) -> Result<DxfValue, String> {
         Err("tables are not available in this host".into())
     }
+    /// The cell of table `handle` under `point` seen along the table's normal, as
+    /// (row, column); a merged cell answers with its top-left cell. `None`: no cell there.
+    fn table_hit_test(&self, _handle: u64, _point: [f64; 3]) -> Result<Option<(usize, usize)>, String> {
+        Err("tables are not available in this host".into())
+    }
 
     /// The paper-space layouts in tab order, without `Model`.
     fn layout_names(&self) -> Vec<String> {

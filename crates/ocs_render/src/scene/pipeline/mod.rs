@@ -277,6 +277,10 @@ pub struct Pipeline {
     meshes_hide_2d: bool,
     mesh_occluder_pipeline: wgpu::RenderPipeline,
     mesh_plain_occluder_pipeline: wgpu::RenderPipeline,
+    /// How much of the draw order this viewport keeps: `[share, 0, 0, 0]`,
+    /// set by [`Pipeline::set_draw_order_share`] (`draw_order_share` in
+    /// draw_order.wgsl).
+    draw_order_buffer: wgpu::Buffer,
     background_texture: wgpu::Texture,
     environment_texture: wgpu::Texture,
     background_sampler: wgpu::Sampler,
@@ -569,6 +573,7 @@ struct FrameViews<'a> {
     shadow: &'a wgpu::TextureView,
     shadow_sampler: &'a wgpu::Sampler,
     mesh_depth: &'a wgpu::TextureView,
+    draw_order: &'a wgpu::Buffer,
 }
 
 fn frame_bind_group(
@@ -590,6 +595,7 @@ fn frame_bind_group(
             entry(5, wgpu::BindingResource::TextureView(views.shadow)),
             entry(6, wgpu::BindingResource::Sampler(views.shadow_sampler)),
             entry(7, wgpu::BindingResource::TextureView(views.mesh_depth)),
+            entry(8, views.draw_order.as_entire_binding()),
         ],
     })
 }
@@ -2638,6 +2644,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             shadow: self.shadow_view(),
             shadow_sampler: &self.shadow_sampler,
             mesh_depth: &self.mesh_depth_view,
+            draw_order: &self.draw_order_buffer,
         };
         let frame = frame_bind_group(device, &self.frame_bgl, &self.uniform_buffer, &views);
         let selection = frame_bind_group(
@@ -2672,6 +2679,16 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             _ => return,
         }
         self.rebuild_frame_bind_group(device);
+    }
+
+    /// The share of the draw order this viewport keeps: 1 everywhere but in
+    /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]).
+    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, share: f32) {
+        queue.write_buffer(
+            &self.draw_order_buffer,
+            0,
+            bytemuck::cast_slice(&[share, 0.0, 0.0, 0.0]),
+        );
     }
 
     pub fn upload_uniforms(
@@ -5029,6 +5046,12 @@ fn draw_order_options(compare: wgpu::CompareFunction) -> wgpu::PipelineCompilati
 }
 
 /// Format of the mesh depth target, `Pipeline::mesh_depth_view`.
+/// Share of the draw order the 3-D wireframe keeps. That style lets true
+/// depth decide between objects at different heights, so the order has to
+/// stay far below any real gap in depth; a hundredth of it still settles
+/// which of two objects in one plane, such as a line on a hatch, is on top.
+pub const WIREFRAME_3D_DRAW_ORDER_SHARE: f32 = 0.01;
+
 const MESH_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 fn create_mesh_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture {

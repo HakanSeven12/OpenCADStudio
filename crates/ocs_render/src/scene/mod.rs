@@ -2843,9 +2843,6 @@ pub struct Tessellation {
     /// several times per gesture; replay the journal once per key instead
     /// of once per consult.
     interaction_overlay_changes: RefCell<Option<OverlayChanges>>,
-    /// Shared empty map for 3-D wireframe, where true depth wins instead of
-    /// the entity submission order used by the optimized 2-D style.
-    no_draw_depths: Arc<HashMap<u64, [f32; 2]>>,
     /// Pending REDRAW force set, keyed by viewport `instance_id`. Populated by
     /// `request_refresh` and drained per-id by `refresh_consume` from whichever
     /// builder owns that instance. Never touches geometry_epoch/block_epoch.
@@ -2971,7 +2968,6 @@ impl Tessellation {
             wire_cache: RefCell::new(None),
             interaction_index_pending_key: std::cell::Cell::new(None),
             interaction_overlay_changes: RefCell::new(None),
-            no_draw_depths: Arc::new(HashMap::default()),
             pending_refresh: std::cell::RefCell::new(rustc_hash::FxHashSet::default()),
             last_tess_ms: std::cell::Cell::new(0.0),
             last_tess_wires: std::cell::Cell::new(0),

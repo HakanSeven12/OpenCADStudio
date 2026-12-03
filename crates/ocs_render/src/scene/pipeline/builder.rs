@@ -90,6 +90,18 @@ impl Pipeline {
                     },
                     count: None,
                 },
+                // How much of the draw order this viewport keeps
+                // (`draw_order_share` in draw_order.wgsl).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -167,6 +179,17 @@ impl Pipeline {
             background_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let environment_view =
             environment_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let draw_order_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewer.draw_order_share"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &draw_order_buffer,
+            0,
+            bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
+        );
         let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1));
         let mesh_depth_view =
             mesh_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -177,6 +200,7 @@ impl Pipeline {
             shadow: &shadow_fallback_view,
             shadow_sampler: &shadow_sampler,
             mesh_depth: &mesh_depth_view,
+            draw_order: &draw_order_buffer,
         };
         let uniform_bind_group =
             frame_bind_group(device, &frame_bgl, &uniform_buffer, &frame_views);
@@ -2084,6 +2108,7 @@ impl Pipeline {
             selection_uniform_bind_group,
             shadow_uniform_bind_group,
             mesh_depth_bind_group,
+            draw_order_buffer,
             mesh_depth_texture,
             mesh_depth_view,
             meshes_hide_2d: true,

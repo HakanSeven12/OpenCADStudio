@@ -1352,3 +1352,96 @@ fn split_highlight_rebuilds_when_depth_changes() {
     let cache = p.selected_highlight_gpu_cache.as_ref().unwrap();
     assert_eq!(cache.depth_generation, 2);
 }
+
+/// A dimension draws its arrowheads from its own `*D` block, so a drawing
+/// with thousands of dimensions holds thousands of instanced block fills.
+/// The fill upload, which runs again after an edit such as COPY, packs them
+/// into shared buffers instead of creating a vertex and an instance buffer
+/// for each block: thousands of buffers took more than a second (#3231).
+/// Each block still draws its own triangles at its own place.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn block_fills_share_their_gpu_buffers() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    const BLOCKS: u64 = 1000;
+    let fill = |source_id: u64, copy: u64| {
+        let x = source_id as f32;
+        let mut wire = WireModel {
+            name: (source_id * 10 + copy).to_string(),
+            render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+                source_id,
+                translation: [0.0, copy as f64 * 5.0, 0.0],
+            }),
+            ..Default::default()
+        };
+        // One arrowhead triangle, a different shape in each block.
+        wire.fill_tris = vec![
+            [x, 0.0, 0.0],
+            [x + 1.0, 0.5, 0.0],
+            [x, 1.0 + x * 0.001, 0.0],
+        ];
+        wire
+    };
+    // Each block placed twice, so every chunk draws more than one instance.
+    let wires: Vec<WireModel> = (1..=BLOCKS)
+        .flat_map(|source| [fill(source, 0), fill(source, 1)])
+        .collect();
+    let gpu = face3d_gpu::Face3DGpu::from_wires(
+        &device,
+        &queue,
+        &[],
+        &wires,
+        true,
+        true,
+        glam::Vec3::Z,
+        &rustc_hash::FxHashMap::default(),
+    );
+    assert!(gpu.block_chunks_3d.is_empty());
+    let chunks = &gpu.block_chunks_2d;
+    // Buffers are told apart by handle; a set of them trips clippy.
+    let mut buffers: Vec<&wgpu::Buffer> = Vec::new();
+    for buffer in chunks
+        .iter()
+        .flat_map(|chunk| [&chunk.vertex_buffer, &chunk.instance_buffer])
+    {
+        if !buffers.contains(&buffer) {
+            buffers.push(buffer);
+        }
+    }
+    assert!(
+        buffers.len() <= 4,
+        "{} block fills uploaded {} buffers",
+        BLOCKS,
+        buffers.len()
+    );
+    // Every block keeps its own three vertices, drawn at both its places.
+    assert_eq!(chunks.len() as u64, BLOCKS);
+    assert!(chunks
+        .iter()
+        .all(|chunk| chunk.vertex_count == 3 && chunk.instance_count == 2));
+    // No two blocks draw the same vertices or the same places.
+    let instance_size = std::mem::size_of::<face3d_gpu::Face3DInstance>() as u64;
+    let index = |buffer: &wgpu::Buffer| buffers.iter().position(|b| *b == buffer).unwrap();
+    let mut vertices = std::collections::HashSet::new();
+    let mut places = std::collections::HashSet::new();
+    for chunk in chunks {
+        for vertex in chunk.vertices() {
+            assert!(vertices.insert((index(&chunk.vertex_buffer), vertex)));
+        }
+        assert_eq!(chunk.instance_offset % instance_size, 0);
+        for place in 0..u64::from(chunk.instance_count) {
+            let byte = chunk.instance_offset + place * instance_size;
+            assert!(places.insert((index(&chunk.instance_buffer), byte)));
+            assert!(byte + instance_size <= chunk.instance_buffer.size());
+        }
+        let vertex_size = std::mem::size_of::<face3d_gpu::Face3DVertex>() as u64;
+        assert!(u64::from(chunk.vertices().end) * vertex_size <= chunk.vertex_buffer.size());
+    }
+}

@@ -589,6 +589,33 @@ mod tests {
     }
 
     #[test]
+    fn view_variables_come_from_the_host_view() {
+        use ocs_plugin_api::host::HostSettingValue::{Number, Text};
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        host.sysvars.insert("VIEWSIZE".into(), Number(50.0));
+        host.sysvars.insert("VIEWCTR".into(), Text("10,20,0".into()));
+        host.sysvars.insert("SCREENSIZE".into(), Text("1000,500".into()));
+        let cases = [
+            ("(getvar \"VIEWSIZE\")", "50.0"),
+            ("(getvar \"VIEWCTR\")", "(10.0 20.0 0.0)"),
+            // Points in the plane are two numbers.
+            ("(getvar \"SCREENSIZE\")", "(1000.0 500.0)"),
+            ("(/ (getvar 'VIEWSIZE) (cadr (getvar 'SCREENSIZE)))", "0.1"),
+            ("(length (getvar \"LIMMAX\"))", "2"),
+            // Read-only.
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"SCREENSIZE\" (10 10))))", "T"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWSIZE\" 10.0)))", "T"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWCTR\" (1.0 1.0 0.0))))", "T"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
     fn entmake_layer_creates_a_layer_record() {
         let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();

@@ -3489,6 +3489,31 @@ fn system_variables_change_without_command_reentry() {
 }
 
 #[test]
+fn view_system_variables_follow_the_view() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let mut camera = app.tabs[0].scene.view_state.camera.borrow_mut();
+        camera.target = glam::DVec3::new(10.0, 20.0, 0.0);
+    }
+    let height = 2.0 * f64::from(app.tabs[0].scene.view_state.camera.borrow().ortho_size());
+    let host = HostSession::new(&mut app, 0);
+    assert_eq!(host.system_variable("VIEWSIZE"), Some(HostSettingValue::Number(height)));
+    assert_eq!(
+        host.system_variable("viewctr"),
+        Some(HostSettingValue::Text("10,20,0".into()))
+    );
+    // Not drawn yet: no size to give.
+    assert_eq!(host.system_variable("SCREENSIZE"), None);
+    app.tabs[0].scene.selection.borrow_mut().view.vp_size = (1000.0, 500.0);
+    let host = HostSession::new(&mut app, 0);
+    assert_eq!(
+        host.system_variable("SCREENSIZE"),
+        Some(HostSettingValue::Text("1000,500".into()))
+    );
+}
+
+#[test]
 fn xdata_record_round_trips_and_registers_appid() {
     let mut app = OpenCADStudio::new_for_test();
     let mut host = HostSession::new(&mut app, 0);

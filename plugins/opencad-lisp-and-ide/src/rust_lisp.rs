@@ -1656,6 +1656,7 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("LASTPOINT".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("VIEWCTR".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("VIEWSIZE".into(), DxfValue::Real(100.0));
+    m.insert("SCREENSIZE".into(), DxfValue::Point([1600.0, 900.0, 0.0]));
     m.insert("LIMMIN".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("LIMMAX".into(), DxfValue::Point([420.0, 297.0, 0.0]));
     m.insert("EXTMIN".into(), DxfValue::Point([0.0, 0.0, 0.0]));
@@ -5091,6 +5092,10 @@ impl CadBridge for OpenCadRustBridge {
         let key = name.trim().to_ascii_uppercase();
         if key.is_empty() {
             return Err("Empty system variable name".to_string());
+        }
+
+        if let "SCREENSIZE" | "VIEWSIZE" | "VIEWCTR" = key.as_str() {
+            return Err(format!("{key} is read-only"));
         }
 
         // Special handling for CECOLOR: sync self.current_color and forward to host

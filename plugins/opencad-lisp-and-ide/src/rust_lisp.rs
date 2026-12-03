@@ -11,6 +11,7 @@ use ocs_plugin_api::host::codec::entities::{
 };
 use ocs_plugin_api::host::codec::types::{Vector2, Vector3};
 use ocs_plugin_api::host::Document as CadDocument;
+use ocs_plugin_api::host::codec::types::Transparency;
 use ocs_plugin_api::host::{
     EntityType, ExtendedDataRecord, Handle, HostApi, HostSettingValue, LayerConfig,
     XDataValue, XRecordEntry, XRecordValue,
@@ -1352,10 +1353,46 @@ fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     }
 }
 
+/// CETRANSPARENCY as `getvar` gives it: -1 ByLayer, -2 ByBlock, else a percent.
+fn transparency_number(value: Transparency) -> i64 {
+    if value.is_by_layer() {
+        -1
+    } else if value.is_by_block() {
+        -2
+    } else {
+        (value.as_percent() * 100.0).round() as i64
+    }
+}
+
+/// The standard lineweights, in hundredths of a millimetre.
+const LINEWEIGHTS: [i64; 24] = [
+    0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211,
+];
+
+/// The integer `setvar` may give CELWEIGHT or CETRANSPARENCY; any other value is refused.
+fn valid_number_var(key: &str, val: &DxfValue) -> Result<i64, String> {
+    let n = match val {
+        DxfValue::Int(n) => Some(*n),
+        DxfValue::Real(r) if r.fract() == 0.0 => Some(*r as i64),
+        _ => None,
+    };
+    let ok = match (key, n) {
+        ("CELWEIGHT", Some(n)) => (-3..=-1).contains(&n) || LINEWEIGHTS.contains(&n),
+        ("CETRANSPARENCY", Some(n)) => n == -1 || n == -2 || (0..=90).contains(&n),
+        _ => true,
+    };
+    match n {
+        Some(n) if ok => Ok(n),
+        _ => Err(format!("{key}: invalid value {}", dxf_to_str(val))),
+    }
+}
+
 pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> {
     let h = &doc.header;
     match key {
         "CLAYER" => Some(DxfValue::Str(h.current_layer_name.clone())),
+        "CELWEIGHT" => Some(DxfValue::Int(i64::from(h.current_line_weight))),
+        "CETRANSPARENCY" => Some(DxfValue::Int(transparency_number(doc.current_entity_transparency()))),
         "CELTYPE" => Some(DxfValue::Str(h.current_linetype_name.clone())),
         "TEXTSTYLE" => Some(DxfValue::Str(h.current_text_style_name.clone())),
         "DIMSTYLE" => Some(DxfValue::Str(h.current_dimstyle_name.clone())),
@@ -1422,6 +1459,20 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
 }
 
 pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue) -> Option<DxfValue> {
+    if key == "CETRANSPARENCY" {
+        let n = valid_number_var(key, val).ok()?;
+        doc.set_current_entity_transparency(match n {
+            -1 => Transparency::BY_LAYER,
+            -2 => Transparency::BY_BLOCK,
+            percent => Transparency::from_percent(percent as f64 / 100.0),
+        });
+        return Some(DxfValue::Int(n));
+    }
+    if key == "CELWEIGHT" {
+        let n = valid_number_var(key, val).ok()?;
+        doc.header.current_line_weight = n as i16;
+        return Some(DxfValue::Int(n));
+    }
     if key == "CTABLESTYLE" {
         let name = crate::table_ops::style_named(doc, dxf_to_str(val).trim())?.name.clone();
         doc.header.current_table_style_name = name.clone();
@@ -1737,7 +1788,7 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
         "ATTMODE", "COORDS", "OSMODE", "PICKSTYLE", "SPLINESEGS", "SURFU",
         "SURFV", "SURFTYPE", "SHADEDGE", "MAXACTVP", "CMLJUST", "CMLSCALE",
         "TEXTQLTY", "SORTENTS", "HALOGAP", "TRACEWID", "SKETCHINC", "SKPOLY",
-        "SKTOLERANCE",
+        "SKTOLERANCE", "CELWEIGHT", "CETRANSPARENCY",
     ] {
         if let Some(v) = read_header_var(&default_doc, key) {
             m.insert(key.to_string(), v);
@@ -1874,6 +1925,7 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
             | "GRIDMODE"
             | "GRIDUNIT"
             | "CETRANSPARENCY"
+            | "CELWEIGHT"
             | "LTSCALE"
             | "CELTSCALE"
             | "PDMODE"
@@ -5243,6 +5295,9 @@ impl CadBridge for OpenCadRustBridge {
             _ => val.clone(),
         };
 
+        if let "CELWEIGHT" | "CETRANSPARENCY" = key.as_str() {
+            valid_number_var(&key, &coerced_val)?;
+        }
         if key == "CTABLESTYLE" {
             let name = dxf_to_str(&coerced_val);
             if !with_document(|doc| crate::table_ops::style_named(doc, name.trim()).is_some())? {

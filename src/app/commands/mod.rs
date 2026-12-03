@@ -12,6 +12,8 @@ mod attman;
 mod block_cmdline;
 mod blocks;
 pub(crate) mod blockvars;
+#[cfg(test)]
+mod celweight_tests;
 pub(crate) mod center_vars;
 pub(crate) mod purge;
 #[cfg(test)]

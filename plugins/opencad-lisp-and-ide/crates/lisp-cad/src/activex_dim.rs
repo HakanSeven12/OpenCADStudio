@@ -44,6 +44,30 @@ pub(crate) fn add_dimension(br: &mut dyn CadBridge, args: &[Value], rotated: boo
     br.ent_make(&records).map(Value::VlaObject).map_err(LispError::Cad)
 }
 
+/// `(vla-AddDimArc space center pt1 pt2 arc-pt)`, in the current dimension style: the
+/// length of the arc from `pt1` to `pt2` around `center` that `arc-pt` lies on.
+pub(crate) fn add_dim_arc(br: &mut dyn CadBridge, args: &[Value]) -> Result<Value, LispError> {
+    if args.len() != 4 {
+        return Err(LispError::WrongArgCount {
+            expected: "4 (center ext-line-pt1 ext-line-pt2 arc-pt)",
+            actual: args.len(),
+        });
+    }
+    let center = val_to_point(&args[0])?;
+    let (p1, p2, at) = (val_to_point(&args[1])?, val_to_point(&args[2])?, val_to_point(&args[3])?);
+    let mut records = vec![
+        (0, DxfValue::Str("ARC_DIMENSION".into())),
+        (10, DxfValue::Point(at)),
+        (13, DxfValue::Point(p1)),
+        (14, DxfValue::Point(p2)),
+        (15, DxfValue::Point(center)),
+    ];
+    if let Ok(DxfValue::Str(style)) = br.get_var("DIMSTYLE") {
+        records.push((3, DxfValue::Str(style)));
+    }
+    br.ent_make(&records).map(Value::VlaObject).map_err(LispError::Cad)
+}
+
 fn kind(records: &Records) -> i64 {
     dxf_i64(records, 70).unwrap_or(0) & 7
 }

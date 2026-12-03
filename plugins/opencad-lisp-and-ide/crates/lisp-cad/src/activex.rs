@@ -11,6 +11,7 @@ use crate::activex_dim;
 use crate::activex_dynamic;
 use crate::activex_mtext;
 use crate::activex_hatch;
+use crate::activex_polyline;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
@@ -659,6 +660,11 @@ fn get_entity_property(
             return done;
         }
     }
+    if etype == activex_polyline::DXF_NAME {
+        if let Some(done) = activex_polyline::get_property(&records, prop_upper) {
+            return done;
+        }
+    }
     if etype == activex_dim::DXF_NAME {
         if let Some(value) = activex_dim::get_property(&records, prop_upper) {
             return Ok(value);
@@ -920,6 +926,11 @@ pub fn vlax_put_property(
     }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
+            return done;
+        }
+    }
+    if etype == activex_polyline::DXF_NAME {
+        if let Some(done) = activex_polyline::put_property(br, &records, prop_upper, val) {
             return done;
         }
     }
@@ -1391,6 +1402,7 @@ pub(crate) fn invoke_space_method(
         "ADDTABLE" => activex_table::add_table(br, extra),
         "ADDHATCH" => activex_hatch::add_hatch(br, extra),
         "ADDDIMALIGNED" => activex_dim::add_dimension(br, extra, false),
+        "ADDDIMARC" => activex_dim::add_dim_arc(br, extra),
         "ADDDIMROTATED" => activex_dim::add_dimension(br, extra, true),
         "ADDCIRCLE" => {
             if extra.len() != 2 {
@@ -1577,6 +1589,11 @@ fn invoke_entity_method(
     }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::invoke(br, handle, method_upper, extra) {
+            return done;
+        }
+    }
+    if etype == activex_polyline::DXF_NAME {
+        if let Some(done) = activex_polyline::invoke(br, &records, method_upper, extra, env_rc) {
             return done;
         }
     }
@@ -2191,7 +2208,7 @@ pub fn vlax_property_available_p(
                 "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
-                "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION"),
+                "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
                 "MTEXT" => matches!(
                     prop_upper,
                     "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT" | "STYLENAME" | "ATTACHMENTPOINT" | "WIDTH"
@@ -2272,6 +2289,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDTABLE"
                 | "ADDHATCH"
                 | "ADDDIMALIGNED"
+                | "ADDDIMARC"
                 | "ADDDIMROTATED"
                 | "INSERTBLOCK"
         ),
@@ -2295,6 +2313,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 return dxf_str(&records, 0) == Some("INSERT");
             }
             if dxf_str(&records, 0) == Some(activex_hatch::DXF_NAME) && activex_hatch::has_method(method_upper) {
+                return true;
+            }
+            if dxf_str(&records, 0) == Some(activex_polyline::DXF_NAME) && activex_polyline::has_method(method_upper) {
                 return true;
             }
             if dxf_str(&records, 0) == Some(activex_table::DXF_NAME) {

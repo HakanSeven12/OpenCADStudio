@@ -1678,6 +1678,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("ADDMTEXT", "VLA-ADDMTEXT"),
         ("ADDPOINT", "VLA-ADDPOINT"),
         ("ADDDIMALIGNED", "VLA-ADDDIMALIGNED"),
+        ("ADDDIMARC", "VLA-ADDDIMARC"),
         ("ADDDIMROTATED", "VLA-ADDDIMROTATED"),
         ("ADDLIGHTWEIGHTPOLYLINE", "VLA-ADDLIGHTWEIGHTPOLYLINE"),
         ("INSERTBLOCK", "VLA-INSERTBLOCK"),

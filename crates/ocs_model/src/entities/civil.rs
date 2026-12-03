@@ -176,18 +176,17 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
 
 /// Whether a surface is large enough for the question. Measured: the same
 /// drawing is asked about or not depending on the memory free before the
-/// application starts (a grid of 360 000 nodes is not asked about with
-/// 3.8 GB free and is with 2.7 GB; one of 640 000 is not with 5.8 GB, one of
-/// 1 000 000 is), whatever the surface style shows: about 8.7 KB a grid node
-/// fits those, and a TIN vertex takes about 6 % more (the grid and TIN limits
-/// measured the same morning). The memory counted is the one available when
-/// this program started, before any drawing was read.
-// ponytail: the memory is read once a run; a run that goes on while other
-// programs take or free memory keeps the start's figure. Without a figure
-// the node counts measured on that morning's machine stand in.
+/// application starts, whatever the surface style shows: a grid of 360 000
+/// nodes is not asked about with 3.8 GB free and is with 2.7 GB, one of
+/// 640 000 is not with 5.8 GB, one of 1 000 000 is with 5.7 GB (about
+/// 8.5 KB a node); a TIN of 360 000 vertices is not with 3.9 GB and is with
+/// 3.3 GB (about 10.4 KB a vertex). The memory counted is the one available
+/// as the drawing opens, with what this program itself holds given back.
+// ponytail: fitted limits; without a memory figure the node counts measured
+// on the first morning's machine stand in.
 fn is_large(data: &ArchEntityData) -> bool {
-    const GRID_NODE_BYTES: f64 = 8.7 * 1024.0;
-    const TIN_VERTEX_BYTES: f64 = 9.2 * 1024.0;
+    const GRID_NODE_BYTES: f64 = 8.5 * 1024.0;
+    const TIN_VERTEX_BYTES: f64 = 10.4 * 1024.0;
     let (count, bytes, fallback) = match grid_surface(data) {
         Some(g) => (g.columns.iter().map(|c| c.nodes.len()).sum::<usize>(), GRID_NODE_BYTES, 272_000),
         None => match data.tin_surface() {
@@ -195,7 +194,7 @@ fn is_large(data: &ArchEntityData) -> bool {
             None => return false,
         },
     };
-    match crate::sysinfo::system_info().ram_available {
+    match crate::sysinfo::ram_available_without_us() {
         0 => count >= fallback,
         free => count as f64 * bytes > free as f64,
     }

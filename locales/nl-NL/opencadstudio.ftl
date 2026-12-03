@@ -9801,6 +9801,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = Sleep bestand om te openen of in te voegen
+    .move-to-new-window = Naar nieuw venster verplaatsen
+    .dock-to-main-window = Aan hoofdvenster koppelen
+    .click-to-activate = Klik om te activeren
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — opslagwaarschuwing

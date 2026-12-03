@@ -225,7 +225,7 @@ impl OpenCADStudio {
         let os = self.windows.os_windows.iter().find(|w| w.id == window).copied()?;
         match os.content {
             Detached::Panel(panel) => Some((panel, os)),
-            Detached::Tool(_) => None,
+            Detached::Tool(_) | Detached::Document(_) => None,
         }
     }
 
@@ -515,7 +515,7 @@ impl OpenCADStudio {
         let origin = self.dock_ui.dock_workspace_origin?;
         let p = Point::new(main.x - origin.x, main.y - origin.y);
         let (sw, sh) = self.dock_workspace_size();
-        let vp_h = self.tabs[self.active_tab]
+        let vp_h = self.tabs[self.main_window_tab_index()]
             .scene
             .selection
             .borrow()
@@ -1080,17 +1080,25 @@ impl OpenCADStudio {
         ])
     }
 
-    /// Wayland DnD entered `window`: update the dock preview if this is a
-    /// pallet drag over the main window.
+    /// Wayland DnD entered `window`: update the tab-bar or dock preview if
+    /// this is a detached drawing tab or pallet drag over the main window.
     pub(crate) fn on_window_drag_entered(
         &mut self,
         window: iced::window::Id,
         mime_types: &[String],
         position: Point,
     ) -> Task<Message> {
-        if Some(window) != self.windows.main_window
-            || !mime_types.iter().any(|m| m == PANEL_DRAG_MIME)
+        if Some(window) != self.windows.main_window {
+            return Task::none();
+        }
+        if mime_types
+            .iter()
+            .any(|m| m == crate::app::tool_windows::TAB_DRAG_MIME)
         {
+            self.windows.tab_bar_drop_hover = self.tab_bar_drop_slot_at(position);
+            return Task::none();
+        }
+        if !mime_types.iter().any(|m| m == PANEL_DRAG_MIME) {
             return Task::none();
         }
         self.update_wayland_pallet_preview(position);
@@ -1101,27 +1109,32 @@ impl OpenCADStudio {
         }
     }
 
-    /// Wayland DnD moved inside `window`: move the dock preview to follow.
+    /// Wayland DnD moved inside `window`: update the tab-bar or dock preview.
     pub(crate) fn on_window_drag_moved(&mut self, window: iced::window::Id, position: Point) {
         if Some(window) != self.windows.main_window {
+            return;
+        }
+        if self.windows.wayland_active_drag_tab.is_some() {
+            self.windows.tab_bar_drop_hover = self.tab_bar_drop_slot_at(position);
             return;
         }
         self.update_wayland_pallet_preview(position);
     }
 
-    /// Wayland DnD left `window`: hide the dock preview while outside.
+    /// Wayland DnD left `window`: hide any active tab-bar or dock preview.
     pub(crate) fn on_window_drag_left(&mut self, window: iced::window::Id) {
         if Some(window) != self.windows.main_window {
             return;
         }
+        self.windows.tab_bar_drop_hover = None;
         self.dock_ui.dock_drag_last = None;
         if let Some(DockDrag::Move { target, .. }) = self.dock_ui.dock_drag.as_mut() {
             *target = None;
         }
     }
 
-    /// Wayland DnD payload dropped onto `window`: dock or float the pallet in
-    /// the main window if dropped over the workspace.
+    /// Wayland DnD payload dropped onto `window`: re-attach a detached drawing
+    /// tab onto the tab bar, or dock/float a detached pallet into the workspace.
     pub(crate) fn on_window_drag_dropped(
         &mut self,
         window: iced::window::Id,
@@ -1129,7 +1142,20 @@ impl OpenCADStudio {
         data: &[u8],
         position: Point,
     ) -> Task<Message> {
-        if Some(window) != self.windows.main_window || mime != PANEL_DRAG_MIME {
+        if Some(window) != self.windows.main_window {
+            return Task::none();
+        }
+        if mime == crate::app::tool_windows::TAB_DRAG_MIME {
+            self.windows.tab_bar_drop_hover = None;
+            let tab_id = crate::app::tool_windows::decode_tab_drag(data)
+                .or(self.windows.wayland_active_drag_tab.take());
+            self.windows.wayland_active_drag_tab = None;
+            if let (Some(tab_id), Some(slot)) = (tab_id, self.tab_bar_drop_slot_at(position)) {
+                return self.reattach_tab(tab_id, slot);
+            }
+            return Task::none();
+        }
+        if mime != PANEL_DRAG_MIME {
             return Task::none();
         }
         let drag_info = match self.dock_ui.dock_drag {
@@ -1190,6 +1216,8 @@ impl OpenCADStudio {
         self.dock_ui.dock_drag_last = None;
         self.dock_ui.dock_tear_undo = None;
         self.dock_ui.wayland_drag_origin = None;
+        self.windows.tab_bar_drop_hover = None;
+        self.windows.wayland_active_drag_tab = None;
     }
 
     fn update_wayland_pallet_preview(&mut self, main_pos: Point) {

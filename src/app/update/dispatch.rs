@@ -261,6 +261,59 @@ impl OpenCADStudio {
             Message::Tab(msg) => self.update_tab(msg),
             Message::DocTab(msg) => self.update_doc_tab(msg),
             Message::Window(msg) => self.update_window(msg),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DocWindowBarPress(tab_id) => {
+                if self.windows.wayland_toplevel_drag {
+                    return self.start_wayland_doc_window_drag(tab_id);
+                }
+                self.doc_window_id(tab_id)
+                    .map(iced::window::drag)
+                    .unwrap_or_else(Task::none)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DocWindowTitleBar(tab_id, msg) => self.on_doc_window_title_bar(tab_id, msg),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DocWindow(tab_id, inner) => {
+                let Some(tab_idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                    return Task::none();
+                };
+                let passive = matches!(
+                    inner.as_ref(),
+                    Message::Viewport(
+                        ViewportMsg::Move(_) | ViewportMsg::Scroll(_) | ViewportMsg::Exit
+                    ) | Message::Pane(
+                        crate::ui::messages::PaneMsg::Move(..)
+                            | crate::ui::messages::PaneMsg::Scroll(..)
+                    ) | Message::ViewCube(crate::ui::messages::ViewCubeMsg::CursorMoved(..))
+                );
+                if passive && tab_idx != self.active_tab {
+                    // Pointer motion over an inactive visible window only needs
+                    // to track cursor position for wheel-zoom anchoring — never
+                    // run full snap/hit-test passes or clobber the active
+                    // window's coalesced pointer state.
+                    if let Message::Viewport(ViewportMsg::Move(p)) = *inner {
+                        let mut sel = self.tabs[tab_idx].scene.selection.borrow_mut();
+                        sel.input.last_move_pos = Some(p);
+                        sel.input.pointer_away = false;
+                        return Task::none();
+                    }
+                    let prev_active = self.active_tab;
+                    self.active_tab = tab_idx;
+                    let task = self.update_inner(*inner);
+                    if prev_active < self.tabs.len() {
+                        self.active_tab = prev_active;
+                    }
+                    task
+                } else {
+                    let activate = if tab_idx != self.active_tab {
+                        self.activate_tab_focus(tab_idx)
+                    } else {
+                        Task::none()
+                    };
+                    let inner_task = self.update_inner(*inner);
+                    Task::batch([activate, inner_task])
+                }
+            }
             Message::CommandInput(s) => {
                 self.command_line.typed_at = Some(iced::time::Instant::now());
                 // Keys typed faster than a redraw (a keyboard macro) reach the

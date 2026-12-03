@@ -9802,6 +9802,9 @@ tool-windows =
     .detach = Open in its own window
     .command-history = Command History
     .drop-file-hint = Drop file to open or insert
+    .move-to-new-window = Move to New Window
+    .dock-to-main-window = Dock to Main Window
+    .click-to-activate = Click to activate
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning

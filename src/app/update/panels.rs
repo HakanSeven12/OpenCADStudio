@@ -1036,7 +1036,21 @@ impl OpenCADStudio {
                         let prev = self.active_tab;
                         self.stamp_header_sysvars(prev);
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let cancel_prev =
+                        if idx != self.active_tab && !self.windows.detached_tabs.is_empty() {
+                            self.cancel_active_command_for_window_switch()
+                        } else {
+                            Task::none()
+                        };
                     self.active_tab = idx;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let target_id = self.tabs[idx].id;
+                        if !self.is_tab_detached(target_id) {
+                            self.windows.main_window_tab_id = Some(target_id);
+                        }
+                    }
                     if self.tabs[idx].is_start {
                         self.ribbon.close_dropdown();
                     }
@@ -1083,6 +1097,14 @@ impl OpenCADStudio {
                         crate::scene::text::ttf_glyph::clear_fallback_cache();
                         self.tabs[idx].scene.invalidate_text_geometry_dependencies();
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(doc_win) = self.doc_window_id(self.tabs[idx].id) {
+                        if self.windows.focused_window != Some(doc_win) {
+                            return Task::batch([cancel_prev, iced::window::gain_focus(doc_win)]);
+                        }
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    return cancel_prev;
                 }
                 Task::none()
             }
@@ -1107,6 +1129,37 @@ impl OpenCADStudio {
                 }
                 self.doc_tabs_ui.hovered_doc_tab = None;
                 Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            TabMsg::Detach(tab_id) => self.detach_tab(tab_id, None),
+            #[cfg(not(target_arch = "wasm32"))]
+            TabMsg::Reattach {
+                tab_id,
+                insert_before,
+            } => self.reattach_tab(tab_id, insert_before),
+            #[cfg(not(target_arch = "wasm32"))]
+            TabMsg::TearOut {
+                from_idx,
+                grab_offset,
+            } => {
+                let Some(tab) = self.tabs.get(from_idx) else {
+                    return Task::none();
+                };
+                if tab.is_start {
+                    return Task::none();
+                }
+                let tab_id = tab.id;
+                if self.windows.wayland_toplevel_drag {
+                    return self.start_wayland_tab_tear_out(tab_id, grab_offset);
+                }
+                let at = crate::sys::screen_cursor().map(|p| {
+                    let scale = crate::ui::icons::scale_factor();
+                    iced::Point::new(
+                        p.x / scale - grab_offset.x,
+                        p.y / scale - grab_offset.y,
+                    )
+                });
+                self.detach_tab(tab_id, at)
             }
             TabMsg::Close(tab_id) => {
                 if self

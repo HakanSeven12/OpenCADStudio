@@ -9765,6 +9765,9 @@ tool-windows =
     .detach = 在单独的窗口中打开
     .command-history = 命令历史
     .drop-file-hint = 拖放文件以打开或插入
+    .move-to-new-window = 移动到新窗口
+    .dock-to-main-window = 停靠到主窗口
+    .click-to-activate = 点击以激活
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — 保存警告

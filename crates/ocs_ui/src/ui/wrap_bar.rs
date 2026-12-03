@@ -1392,6 +1392,26 @@ impl<'a> Widget<Message, Theme, Renderer> for ReorderTab<'a> {
                 if let Some(start) = state.pressed_at {
                     let dx = position.x - start.x;
                     let dy = position.y - start.y;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let ReorderSource::Document { from, .. } = &self.source {
+                        const TEAR_OUT_VERTICAL_PX: f32 = 28.0;
+                        if dy.abs() >= TEAR_OUT_VERTICAL_PX {
+                            let bounds = layout.bounds();
+                            let grab_offset = Point::new(
+                                (start.x - bounds.x).max(0.0),
+                                (start.y - bounds.y).max(0.0),
+                            );
+                            state.pressed_at = None;
+                            state.dragging = false;
+                            shell.publish(Message::Tab(TabMsg::TearOut {
+                                from_idx: *from,
+                                grab_offset,
+                            }));
+                            shell.capture_event();
+                            shell.request_redraw();
+                            return;
+                        }
+                    }
                     if state.dragging || dx * dx + dy * dy >= START_DISTANCE_SQUARED {
                         state.dragging = true;
                         shell.capture_event();

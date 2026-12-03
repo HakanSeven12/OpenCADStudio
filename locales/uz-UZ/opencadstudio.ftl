@@ -9802,6 +9802,9 @@ tool-windows =
     .detach = Öz oynasida oçiş
     .command-history = Buyruqlar tarixi
     .drop-file-hint = Ochish yoki joylashtirish uchun faylni tashlang
+    .move-to-new-window = Yangi oynaga ko'chirish
+    .dock-to-main-window = Asosiy oynaga joylashtirish
+    .click-to-activate = Faollashtirish uchun bosing
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — saqlaş ogohlantirişi

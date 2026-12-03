@@ -1885,6 +1885,21 @@ pub enum TabMsg {
         to: usize,
         after: bool,
     },
+    /// Detach the drawing tab with this stable document id into its own peer OS window.
+    #[cfg(not(target_arch = "wasm32"))]
+    Detach(u64),
+    /// Re-attach a detached drawing tab back into the main window's tab bar.
+    #[cfg(not(target_arch = "wasm32"))]
+    Reattach {
+        tab_id: u64,
+        insert_before: Option<usize>,
+    },
+    /// User dragged a drawing tab vertically past the tear-out threshold off the tab bar.
+    #[cfg(not(target_arch = "wasm32"))]
+    TearOut {
+        from_idx: usize,
+        grab_offset: iced::Point,
+    },
     /// Close the tab with this document id. Carries the stable id, not a
     /// vector index: iced dispatches every message built from one view
     /// snapshot before rebuilding it, so an index captured alongside other
@@ -2665,6 +2680,9 @@ pub enum DocumentFileMsg {
     /// A dragged file left the window without being dropped (desktop).
     #[cfg(not(target_arch = "wasm32"))]
     FilesHoveredLeft(iced::window::Id),
+    /// A file was dragged from the desktop and dropped on a specific OS window.
+    #[cfg(not(target_arch = "wasm32"))]
+    FileDroppedOn(iced::window::Id, std::path::PathBuf),
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(std::path::PathBuf),
     FileOpened(u64, crate::loader::OpenDrawingResult),

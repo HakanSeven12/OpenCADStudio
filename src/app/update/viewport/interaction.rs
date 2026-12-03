@@ -315,7 +315,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn flush_owed_pointer_move(&mut self, msg: &Message) -> Task<Message> {
         if self.pointer_pulses.move_owed.is_none()
             || matches!(
-                msg,
+                crate::app::update::unwrap_doc_window(msg),
                 Message::Viewport(ViewportMsg::Move(_))
                     | Message::Pane(PaneMsg::Move(..))
                     | Message::FramePulse(FramePulseMsg::MoveCoalesceTick)

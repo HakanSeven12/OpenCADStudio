@@ -249,7 +249,7 @@ fn test_conformance_cad_and_vlax() {
     assert!(matches!(ss, Value::PickSet(_)));
     assert_eq!(eval_str("(sslength ss1)", &mut env).unwrap(), Value::Int(2));
     assert_eq!(eval_str("(ssname ss1 0)", &mut env).unwrap(), last_e);
-    assert_eq!(eval_str("(ssmemb e1 ss1)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(ssmemb e1 ss1)", &mut env).unwrap(), eval_str("e1", &mut env).unwrap());
 
     // Interactive inputs
     let pt = eval_str("(getpoint \"Pick a point: \")", &mut env).unwrap();
@@ -1048,7 +1048,8 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     let mk_str = mk_dir.to_string_lossy().replace('\\', "/");
     assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::T);
     assert_eq!(eval_str(&format!("(vl-file-directory-p \"{mk_str}\")"), &mut env).unwrap(), Value::T);
-    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::Nil);
+    // A folder that is already there counts as made, as in the reference.
+    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::T);
     let _ = std::fs::remove_dir(&mk_dir);
 
     // textscr / graphscr / grclear / grtext

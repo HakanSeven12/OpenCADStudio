@@ -1373,7 +1373,8 @@ pub fn register(env: &mut Env) {
         if dir.is_empty() {
             return Ok(Value::Nil);
         }
-        Ok(if std::fs::create_dir(dir).is_ok() {
+        // A folder that is already there counts as made.
+        Ok(if std::fs::create_dir(dir).is_ok() || std::path::Path::new(dir).is_dir() {
             Value::T
         } else {
             Value::Nil

@@ -2317,6 +2317,12 @@ pub trait CadCommand: Send {
     /// Short name shown in the command line prompt, e.g. `"LINE"`.
     #[allow(dead_code)]
     fn name(&self) -> &'static str;
+    /// The command name shown to users and reported to automation clients.
+    /// Defaults to `name()`; the shared selection picker overrides it with
+    /// the visible command whose object prompt it is answering.
+    fn reported_name(&self) -> &str {
+        self.name()
+    }
     /// Current prompt string to display in the command line.
     fn prompt(&self) -> String;
 

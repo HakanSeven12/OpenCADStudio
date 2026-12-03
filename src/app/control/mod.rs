@@ -539,7 +539,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
     };
 
     json!({
-        "name":command.name(),
+        "name":command.reported_name(),
         "prompt":command.prompt(),
         "accepts":accepts,
         "input_example":input_example,
@@ -8485,6 +8485,30 @@ mod tests {
             assert!(view["sources"].as_array().is_some_and(|sources| !sources.is_empty()));
             assert_eq!(view["kind"], "LAYER");
             assert!(view["items"].as_array().is_some_and(|items| !items.is_empty()));
+        }
+    }
+
+    // Automation state reports the user-facing command name even when the
+    // shared object picker is answering that command's Select objects prompt.
+    mod picker_command_name_tests {
+        use super::*;
+        use super::request;
+
+        #[test]
+        fn arraypolar_reports_arraypolar_in_automation_state() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let started = request(&mut app, json!({"op":"start","cmd":"ARRAYPOLAR"}));
+            assert_eq!(started["ok"], true, "{started}");
+            let state = request(&mut app, json!({"op":"state"}));
+            assert_eq!(
+                state["command"]["name"], "ARRAYPOLAR",
+                "state must name the command the client started: {state}"
+            );
+            assert_eq!(
+                state["command"]["prompt"], "ARRAYPOLAR  Select objects:",
+                "{state}"
+            );
         }
     }
 }

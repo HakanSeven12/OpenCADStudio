@@ -221,6 +221,10 @@ impl CadCommand for SelectObjectsCommand {
         "SELECT"
     }
 
+    fn reported_name(&self) -> &str {
+        &self.prompt_cmd
+    }
+
     fn prompt(&self) -> String {
         // A command with its own wording keeps it whatever is selected, the
         // way the reference repeats its prompt after every selection.

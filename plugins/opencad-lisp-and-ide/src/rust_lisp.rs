@@ -2669,6 +2669,90 @@ fn attrib_for_host(
     Some(EntityType::AttributeEntity(a))
 }
 
+/// Apply an entget style list to a dimension: text, style and text angle of every kind, the
+/// points and the rotation of linear and aligned ones.
+fn apply_elist_to_dimension(dim: &mut CadDimension, elist: &[(i16, DxfValue)]) {
+    let point = |code: i16| {
+        elist.iter().find_map(|(c, v)| match v {
+            DxfValue::Point(p) if *c == code => Some(Vector3::new(p[0], p[1], p[2])),
+            _ => None,
+        })
+    };
+    let real = |code: i16| elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| dxf_to_f64(v));
+    let text = |code: i16| {
+        elist.iter().find_map(|(c, v)| match v {
+            DxfValue::Str(s) if *c == code => Some(s.clone()),
+            _ => None,
+        })
+    };
+    let before = dim.clone();
+    match dim {
+        CadDimension::Linear(d) => {
+            d.first_point = point(13).unwrap_or(d.first_point);
+            d.second_point = point(14).unwrap_or(d.second_point);
+            d.definition_point = point(10).unwrap_or(d.definition_point);
+            d.rotation = real(50).unwrap_or(d.rotation);
+            d.ext_line_rotation = real(52).unwrap_or(d.ext_line_rotation);
+            d.base.definition_point = d.definition_point;
+        }
+        CadDimension::Aligned(d) => {
+            d.first_point = point(13).unwrap_or(d.first_point);
+            d.second_point = point(14).unwrap_or(d.second_point);
+            d.definition_point = point(10).unwrap_or(d.definition_point);
+            d.ext_line_rotation = real(52).unwrap_or(d.ext_line_rotation);
+            d.base.definition_point = d.definition_point;
+        }
+        _ => {}
+    }
+    let placed = matches!(dim, CadDimension::Linear(_) | CadDimension::Aligned(_));
+    let measurement = dim.measurement();
+    let base = dim.base_mut();
+    if placed {
+        base.actual_measurement = measurement;
+        // Only a text the user moved has a place of its own.
+        if base.text_user_positioned {
+            base.text_middle_point = point(11).unwrap_or(base.text_middle_point);
+        }
+    }
+    if let Some(new) = text(1) {
+        let shown = base.user_text.as_ref().filter(|s| !s.is_empty()).unwrap_or(&base.text);
+        if *shown != new {
+            base.user_text = (!new.is_empty()).then(|| new.clone());
+            base.text = new;
+        }
+    }
+    base.style_name = text(3).unwrap_or_else(|| base.style_name.clone());
+    base.text_rotation = real(53).unwrap_or(base.text_rotation);
+    if *dim != before {
+        let base = dim.base_mut();
+        // The block holds the drawn geometry of the old state, and a zero point asks for
+        // automatic text placement.
+        base.block_name.clear();
+        if placed && !base.text_user_positioned {
+            base.text_middle_point = Vector3::ZERO;
+        }
+    }
+}
+
+/// `entmake` of a linear (group 70 = 0) or aligned (1) dimension.
+fn dimension_from_elist(elist: &[(i16, DxfValue)]) -> Result<CadDimension, String> {
+    use ocs_plugin_api::host::codec::entities::{DimensionAligned, DimensionLinear};
+    let flags = elist.iter().find(|(c, _)| *c == 70).and_then(|(_, v)| dxf_to_i64(v)).unwrap_or(0);
+    for code in [10, 13, 14] {
+        if !elist.iter().any(|(c, v)| *c == code && matches!(v, DxfValue::Point(_))) {
+            return Err(format!("A DIMENSION needs a point in group {}", code));
+        }
+    }
+    let mut dim = match flags & 7 {
+        0 => CadDimension::Linear(DimensionLinear::new(Vector3::ZERO, Vector3::ZERO)),
+        1 => CadDimension::Aligned(DimensionAligned::new(Vector3::ZERO, Vector3::ZERO)),
+        other => return Err(format!("Unsupported entmake dimension type: {}", other)),
+    };
+    dim.base_mut().text_user_positioned = flags & 128 != 0;
+    apply_elist_to_dimension(&mut dim, elist);
+    Ok(dim)
+}
+
 fn apply_elist_to_entity(
     ent: &mut EntityType,
     elist: &[(i16, DxfValue)],
@@ -2795,6 +2879,7 @@ fn apply_elist_to_entity(
                 }
             }
         }
+        EntityType::Dimension(dim) => apply_elist_to_dimension(dim, elist),
         EntityType::Text(txt) => apply_elist_to_text(txt, elist),
         EntityType::MText(mt) => apply_elist_to_mtext(mt, elist),
         EntityType::Insert(ins) => {
@@ -5744,6 +5829,14 @@ fn dxf_to_entity(
             insert.common.color = col;
         }
         Ok(EntityType::Insert(insert))
+    } else if etype.eq_ignore_ascii_case("DIMENSION") {
+        let mut dim = dimension_from_elist(elist)?;
+        let common = &mut dim.base_mut().common;
+        common.layer = layer;
+        if let Some(col) = ent_color {
+            common.color = col;
+        }
+        Ok(EntityType::Dimension(Box::new(dim)))
     } else {
         Err(format!("Unsupported entmake entity type: {}", etype))
     }
@@ -6136,7 +6229,8 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([resolved_def_pt.x, resolved_def_pt.y, resolved_def_pt.z])));
             list.push((42, DxfValue::Real(d.measurement())));
             list.push((53, DxfValue::Real(base.text_rotation)));
-            list.push((70, DxfValue::Int(dim_type_code)));
+            let moved_text = if base.text_user_positioned { 128 } else { 0 };
+            list.push((70, DxfValue::Int(dim_type_code + moved_text)));
         }
         EntityType::AttributeEntity(a) => {
             let owner = a.common.owner_handle;
@@ -7391,6 +7485,88 @@ mod tests {
             }
             other => panic!("Expected CommitManyAndEnd(4), got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_vla_and_entmake_dimensions() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = crate::context::DebugHost::new(None);
+        let _ = host.document_mut().dim_styles.add(DimStyle::new("Site"));
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        let code = r#"
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (defun r (x) (rtos x 2 3))
+          (defun rp (p) (mapcar 'r p))
+          (defun dxf (c o) (cdr (assoc c (entget (vlax-vla-object->ename o)))))
+          (setq a (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (show "ALIGNED" (list (vla-get-ObjectName a) (r (vla-get-Measurement a)) (rp (dxf 10 a)) (dxf 70 a)))
+          (setq b (vla-AddDimRotated ms '(0 0 0) '(3 4 0) '(1 10 0) 0.0))
+          (show "ROTATED" (list (vla-get-ObjectName b) (r (vla-get-Measurement b)) (rp (dxf 10 b)) (dxf 70 b)))
+          (vla-put-Layer b "Dims")
+          (vla-put-StyleName b "Site")
+          (vla-put-TextOverride b "<> m")
+          (vla-put-ExtLine2Point b (vlax-3d-point 7 4 0))
+          (show "CHANGED" (list (vla-get-Layer b) (vla-get-StyleName b) (vla-get-TextOverride b) (r (vla-get-Measurement b))))
+          (vla-Move b '(0 0 0) '(1 1 0))
+          (show "MOVED" (list (rp (dxf 13 b)) (rp (dxf 14 b)) (rp (dxf 10 b)) (r (vla-get-Measurement b))))
+          (setq c (vla-Copy b))
+          (show "COPY" (list (vla-get-TextOverride c) (vla-get-StyleName c) (r (vla-get-Measurement c))))
+          (vla-put-Rotation c (/ pi 2))
+          (show "TURNED" (r (vla-get-Measurement c)))
+          (defun fails (f l) (vl-catch-all-error-p (vl-catch-all-apply f l)))
+          (show "FAILS" (list (fails 'vla-put-StyleName (list b "None")) (fails 'vla-put-Measurement (list b 1.0))
+                              (fails 'vla-AddDimAligned (list ms '(0 0 0) '(1 0 0)))
+                              (fails 'vla-put-Rotation (list a 1.0))))
+          (show "AVAIL" (list (vlax-property-available-p a 'Measurement) (vlax-property-available-p a 'Measurement T)
+                              (vlax-property-available-p a 'Rotation) (vlax-property-available-p b 'Rotation T)
+                              (vlax-method-applicable-p ms 'AddDimAligned)))
+          (entmake '((0 . "DIMENSION") (8 . "Dims") (70 . 33) (10 0.0 2.0 0.0) (13 0.0 0.0 0.0) (14 5.0 0.0 0.0) (1 . "five")))
+          (setq e (entget (entlast)))
+          (show "MADE" (list (cdr (assoc 0 e)) (cdr (assoc 1 e)) (r (cdr (assoc 42 e)))))
+          (entmod (subst (cons 1 "") (assoc 1 e) e))
+          (show "RESET" (cdr (assoc 1 (entget (entlast)))))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"ALIGNED=("AcDbAlignedDimension" "5.000" ("-1.000" "7.000" "0.000") 1)"#.to_string(),
+            r#"ROTATED=("AcDbRotatedDimension" "3.000" ("3.000" "10.000" "0.000") 0)"#.to_string(),
+            r#"CHANGED=("Dims" "Site" "<> m" "7.000")"#.to_string(),
+            r#"MOVED=(("1.000" "1.000" "0.000") ("8.000" "5.000" "0.000") ("4.000" "11.000" "0.000") "7.000")"#.to_string(),
+            r#"COPY=("<> m" "Site" "7.000")"#.to_string(),
+            r#"TURNED="4.000""#.to_string(),
+            "FAILS=(T T T T)".to_string(),
+            "AVAIL=(T nil nil T T)".to_string(),
+            r#"MADE=("DIMENSION" "five" "5.000")"#.to_string(),
+            r#"RESET="""#.to_string(),
+        ] {
+            assert!(out.contains(&want), "missing {want}: {out}");
+        }
+        // A list that changes nothing keeps the dimension and its block.
+        let mut dim = dimension_from_elist(&[
+            (70, DxfValue::Int(0)),
+            (10, DxfValue::Point([0.0, 2.0, 0.0])),
+            (13, DxfValue::Point([0.0; 3])),
+            (14, DxfValue::Point([5.0, 0.0, 0.0])),
+        ])
+        .unwrap();
+        dim.base_mut().block_name = "*D1".into();
+        dim.base_mut().text_middle_point = Vector3::new(2.5, 2.2, 0.0);
+        let list = entity_to_dxf(&EntityType::Dimension(Box::new(dim.clone())));
+        let before = dim.clone();
+        apply_elist_to_dimension(&mut dim, &list);
+        assert_eq!(dim, before);
+        apply_elist_to_dimension(&mut dim, &[(1, DxfValue::Str("x".into()))]);
+        assert_eq!(dim.base().block_name, "");
+        assert_eq!(dim.base().text_middle_point, Vector3::ZERO);
+        // A text with a place of its own moves with the list.
+        dim.base_mut().text_user_positioned = true;
+        apply_elist_to_dimension(&mut dim, &[(11, DxfValue::Point([3.0, 4.0, 0.0]))]);
+        assert_eq!(dim.base().text_middle_point, Vector3::new(3.0, 4.0, 0.0));
     }
 
     #[test]

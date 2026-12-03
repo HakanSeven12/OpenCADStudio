@@ -2597,6 +2597,22 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "vla-AddDimAligned",
+        signature: "(vla-AddDimAligned space ext-pt1 ext-pt2 line-pt) -> vla-object",
+        description: "Adds an aligned dimension in the current dimension style, its dimension line through line-pt.",
+        snippet: "(vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 5 0 0) (vlax-3d-point 0 2 0))\n",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "vla-AddDimRotated",
+        signature: "(vla-AddDimRotated space ext-pt1 ext-pt2 line-pt angle) -> vla-object",
+        description: "Adds a linear dimension in the current dimension style that measures along angle (radians), its dimension line through line-pt.",
+        snippet: "(vla-AddDimRotated ms (vlax-3d-point 0 0 0) (vlax-3d-point 5 3 0) (vlax-3d-point 0 5 0) 0.0)\n",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vla-AddTable",
         signature: "(vla-AddTable space insertion-pt rows columns row-height column-width) -> vla-object",
         description: "Creates a TABLE in the current table style and returns its VLA object. Rows and columns count from 0; the title row is merged when the style has one.",

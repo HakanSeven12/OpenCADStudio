@@ -84,7 +84,9 @@ impl LispError {
 /// with the separator the reference puts before the value.
 fn argument_test(expected: &str) -> &'static str {
     let e = expected.to_ascii_lowercase();
-    if e.starts_with("list of") || e == "list" || e == "association list" {
+    if e == "cons" {
+        "consp "
+    } else if e.starts_with("list of") || e == "list" || e == "association list" {
         "listp "
     } else if e.contains("point") {
         "2D/3D point: "

@@ -585,6 +585,42 @@ mod tests {
         }
     }
 
+    /// Calls the reference refuses: list functions on atoms and dotted tails, user functions
+    /// with the wrong number of arguments. nil still reads as the empty list.
+    #[test]
+    fn list_functions_and_user_calls_refuse_like_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))
+               (defun two (a b) (list a b))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(msg 'car '("a"))"#, r#""bad argument type: consp \"a\"""#),
+            (r#"(msg 'cadr '((1 . 2)))"#, r#""bad argument type: consp 2""#),
+            (r#"(msg 'nth '(1 (1 . 2)))"#, r#""bad list: 2""#),
+            (r#"(msg 'nth '(0 nil))"#, r#""bad argument type: consp nil""#),
+            (r#"(msg 'nth '(-1 (1 2)))"#, r#""bad argument value: non-negative: -1""#),
+            (r#"(msg 'last '("a"))"#, r#""bad argument type: listp \"a\"""#),
+            (r#"(msg 'assoc '(1 ((2 . 3) 4 (1 . 5))))"#, r#""bad association list: (4 (1 . 5))""#),
+            (r#"(msg 'member '(1 (2 . 3)))"#, r#""bad argument type: consp 3""#),
+            (r#"(msg 'close '(nil))"#, r#""bad argument type: streamp nil""#),
+            (r#"(msg 'two '(1))"#, r#""too few arguments""#),
+            (r#"(msg 'two '(1 2 3))"#, r#""too many arguments""#),
+            (r#"(msg '(lambda (x) x) nil)"#, r#""too few arguments""#),
+            ("(car nil)", "nil"),
+            ("(caddr '(1 2))", "nil"),
+            ("(assoc 1 '((2 . 3) (1 . 5)))", "(1 . 5)"),
+            ("(member 1 nil)", "nil"),
+            ("(two 1 2)", "(1 2)"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap().to_string(), want, "{call}");
+        }
+    }
+
     #[test]
     fn a_caught_error_is_not_the_handlers() {
         let mut env = create_default_env();

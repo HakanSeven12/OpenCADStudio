@@ -204,7 +204,7 @@ pub fn register(env: &mut Env) {
                 });
                 Ok(Value::Nil)
             }
-            _ => Ok(Value::Nil),
+            other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),
         }
     });
 

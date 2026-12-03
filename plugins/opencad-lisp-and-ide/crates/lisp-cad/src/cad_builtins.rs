@@ -1465,6 +1465,31 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.set_local(lisp_core::Symbol::new("VLAX-VBVARIANT"), Value::Int(12));
     env.set_local(lisp_core::Symbol::new("VLAX-VBDATAOBJECT"), Value::Int(13));
     env.set_local(lisp_core::Symbol::new("VLAX-VBARRAY"), Value::Int(8192));
+    for (first, names) in [
+        (
+            0,
+            &[
+                "ACALIGNMENTLEFT", "ACALIGNMENTCENTER", "ACALIGNMENTRIGHT", "ACALIGNMENTALIGNED",
+                "ACALIGNMENTMIDDLE", "ACALIGNMENTFIT", "ACALIGNMENTTOPLEFT", "ACALIGNMENTTOPCENTER",
+                "ACALIGNMENTTOPRIGHT", "ACALIGNMENTMIDDLELEFT", "ACALIGNMENTMIDDLECENTER",
+                "ACALIGNMENTMIDDLERIGHT", "ACALIGNMENTBOTTOMLEFT", "ACALIGNMENTBOTTOMCENTER",
+                "ACALIGNMENTBOTTOMRIGHT",
+            ][..],
+        ),
+        (
+            1,
+            &[
+                "ACATTACHMENTPOINTTOPLEFT", "ACATTACHMENTPOINTTOPCENTER", "ACATTACHMENTPOINTTOPRIGHT",
+                "ACATTACHMENTPOINTMIDDLELEFT", "ACATTACHMENTPOINTMIDDLECENTER",
+                "ACATTACHMENTPOINTMIDDLERIGHT", "ACATTACHMENTPOINTBOTTOMLEFT",
+                "ACATTACHMENTPOINTBOTTOMCENTER", "ACATTACHMENTPOINTBOTTOMRIGHT",
+            ][..],
+        ),
+    ] {
+        for (n, name) in (first..).zip(names) {
+            env.set_local(lisp_core::Symbol::new(name), Value::Int(n));
+        }
+    }
 
     // Explicitly bind standard VLA-* / VLA-GET-* / VLA-PUT-* subrs so `(type vla-mirror)`,
     // `(boundp 'vla-copy)`, and `(vl-catch-all-apply 'vla-move ...)` all resolve as SUBRs.

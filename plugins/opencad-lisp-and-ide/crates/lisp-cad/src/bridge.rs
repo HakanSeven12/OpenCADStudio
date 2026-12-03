@@ -191,6 +191,12 @@ pub trait CadBridge: Send + Sync {
         "Drawing1.dwg".to_string()
     }
 
+    /// Name of the block definition an INSERT was made from. A dynamic block with changed
+    /// values points to an anonymous copy; this is the name of the original.
+    fn effective_block_name(&self, _insert: u64) -> Option<String> {
+        None
+    }
+
     fn document_full_name(&self) -> String {
         String::new()
     }

@@ -158,6 +158,8 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "TEXT" => "AcDbText".to_string(),
         "MTEXT" => "AcDbMText".to_string(),
         "INSERT" => "AcDbBlockReference".to_string(),
+        "ATTRIB" => "AcDbAttribute".to_string(),
+        "ATTDEF" => "AcDbAttributeDefinition".to_string(),
         "POINT" => "AcDbPoint".to_string(),
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
@@ -263,6 +265,44 @@ fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
             None
         }
     })
+}
+
+/// Group code of the vertical justification, which TEXT and ATTRIB store differently.
+fn vertical_code(etype: &str) -> i16 {
+    if etype == "ATTRIB" { 74 } else { 73 }
+}
+
+/// The Alignment property (0 to 14) of a TEXT or ATTRIB: 0 to 5 are the horizontal
+/// justifications on the baseline, then three each for top, middle and bottom.
+fn text_alignment(records: &[(i16, DxfValue)], etype: &str) -> i64 {
+    let h = dxf_i64(records, 72).unwrap_or(0);
+    match dxf_i64(records, vertical_code(etype)).unwrap_or(0) {
+        3 => 6 + h.clamp(0, 2),
+        2 => 9 + h.clamp(0, 2),
+        1 => 12 + h.clamp(0, 2),
+        _ => h,
+    }
+}
+
+fn val_to_string(val: &Value) -> String {
+    match val {
+        Value::Str(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The attributes of an INSERT, in order. They follow it in the drawing up to its SEQEND.
+fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut next = br.ent_next(Some(insert));
+    while let Some(h) = next {
+        match br.ent_get(h, None) {
+            Ok(rec) if dxf_str(&rec, 0) == Some("ATTRIB") => out.push(Value::VlaObject(h)),
+            _ => break,
+        }
+        next = br.ent_next(Some(h));
+    }
+    out
 }
 
 fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
@@ -537,18 +577,36 @@ fn get_entity_property(
         "LINETYPE" => Ok(Value::Str(
             dxf_str(&records, 6).unwrap_or("ByLayer").to_string(),
         )),
-        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION") => {
+        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION") => {
             Ok(Value::Str(dxf_str(&records, 1).unwrap_or("").to_string()))
         }
-        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT") => {
+        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
             Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(2.5)))
         }
-        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             Ok(Value::Real(dxf_f64(&records, 50).unwrap_or(0.0)))
         }
-        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
         }
+        "TAGSTRING" if etype == "ATTRIB" => Ok(Value::Str(dxf_str(&records, 2).unwrap_or("").to_string())),
+        "STYLENAME" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
+            Ok(Value::Str(dxf_str(&records, 7).unwrap_or("Standard").to_string()))
+        }
+        "SCALEFACTOR" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            Ok(Value::Real(dxf_f64(&records, 41).unwrap_or(1.0)))
+        }
+        "OBLIQUEANGLE" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            Ok(Value::Real(dxf_f64(&records, 51).unwrap_or(0.0)))
+        }
+        "ALIGNMENT" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            Ok(Value::Int(text_alignment(&records, &etype)))
+        }
+        "TEXTALIGNMENTPOINT" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 11).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "ATTACHMENTPOINT" if etype == "MTEXT" => Ok(Value::Int(dxf_i64(&records, 71).unwrap_or(1))),
+        "WIDTH" if etype == "MTEXT" => Ok(Value::Real(dxf_f64(&records, 41).unwrap_or(0.0))),
         "STARTPOINT" if matches!(etype.as_str(), "LINE" | "ARC" | "LWPOLYLINE" | "POLYLINE") => {
             let info = curve::extract_curve_info(&records);
             Ok(pt_to_lisp(curve::curve_start_point(&info)))
@@ -629,6 +687,14 @@ fn get_entity_property(
             }
         }
         "NAME" if etype == "INSERT" => Ok(Value::Str(dxf_str(&records, 2).unwrap_or("").to_string())),
+        "EFFECTIVENAME" if etype == "INSERT" => Ok(Value::Str(
+            br.effective_block_name(handle)
+                .unwrap_or_else(|| dxf_str(&records, 2).unwrap_or("").to_string()),
+        )),
+        "HASATTRIBUTES" if etype == "INSERT" => {
+            let name = if insert_attributes(br, handle).is_empty() { ":VLAX-FALSE" } else { ":VLAX-TRUE" };
+            Ok(Value::Sym(lisp_core::Symbol::new(name)))
+        }
         "XSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 41).unwrap_or(1.0))),
         "YSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 42).unwrap_or(1.0))),
         "ZSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 43).unwrap_or(1.0))),
@@ -735,21 +801,72 @@ pub fn vlax_put_property(
             };
             set_dxf_code(&mut records, 6, DxfValue::Str(lt));
         }
-        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "DIMENSION") => {
+        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "DIMENSION") => {
             let text = match val {
                 Value::Str(s) => s.clone(),
                 other => other.to_string(),
             };
             set_dxf_code(&mut records, 1, DxfValue::Str(text));
         }
-        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT") => {
+        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
             set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
         }
-        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
         }
-        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "TAGSTRING" if etype == "ATTRIB" => {
+            set_dxf_code(&mut records, 2, DxfValue::Str(val_to_string(val)));
+        }
+        "STYLENAME" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
+            let style = val_to_string(val);
+            if br.tbl_search("STYLE", &style).is_none() {
+                return Err(LispError::Cad(format!("Text style '{}' not found", style)));
+            }
+            set_dxf_code(&mut records, 7, DxfValue::Str(style));
+        }
+        "SCALEFACTOR" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            set_dxf_code(&mut records, 41, DxfValue::Real(val_to_f64(val)?));
+        }
+        "OBLIQUEANGLE" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ALIGNMENT" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            let n = val_to_f64(val)? as i64;
+            let (h, v) = match n {
+                0..=5 => (n, 0),
+                6..=8 => (n - 6, 3),
+                9..=11 => (n - 9, 2),
+                12..=14 => (n - 12, 1),
+                _ => return Err(LispError::Cad(format!("Alignment must be 0 to 14, not {}", n))),
+            };
+            // Left text has no alignment point yet: it starts where the text is.
+            if text_alignment(&records, &etype) == 0 {
+                let at = dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0]);
+                set_dxf_code(&mut records, 11, DxfValue::Point(at));
+            }
+            set_dxf_code(&mut records, 72, DxfValue::Int(h));
+            set_dxf_code(&mut records, vertical_code(&etype), DxfValue::Int(v));
+        }
+        "TEXTALIGNMENTPOINT" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
+            if text_alignment(&records, &etype) == 0 {
+                return Err(LispError::Cad(
+                    "TextAlignmentPoint does not apply to left-aligned text; use InsertionPoint".into(),
+                ));
+            }
+            set_dxf_code(&mut records, 11, DxfValue::Point(val_to_point(val)?));
+        }
+        "ATTACHMENTPOINT" if etype == "MTEXT" => {
+            let n = val_to_f64(val)? as i64;
+            if !(1..=9).contains(&n) {
+                return Err(LispError::Cad(format!("AttachmentPoint must be 1 to 9, not {}", n)));
+            }
+            set_dxf_code(&mut records, 71, DxfValue::Int(n));
+        }
+        "WIDTH" if etype == "MTEXT" => {
+            set_dxf_code(&mut records, 41, DxfValue::Real(val_to_f64(val)?));
         }
         "STARTPOINT" if etype == "LINE" => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
@@ -1061,7 +1178,7 @@ fn invoke_space_method(
                 });
             }
             let pt = val_to_point(&extra[0])?;
-            let _width = val_to_f64(&extra[1])?;
+            let width = val_to_f64(&extra[1])?;
             let txt = match &extra[2] {
                 Value::Str(s) => s.clone(),
                 other => other.to_string(),
@@ -1072,6 +1189,7 @@ fn invoke_space_method(
                     (1, DxfValue::Str(txt)),
                     (10, DxfValue::Point(pt)),
                     (40, DxfValue::Real(2.5)),
+                    (41, DxfValue::Real(width)),
                 ])
                 .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(h))
@@ -1173,6 +1291,7 @@ fn invoke_entity_method(
             br.ent_del(handle).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
+        "GETATTRIBUTES" if etype == "INSERT" => Ok(Value::from_slice(&insert_attributes(br, handle))),
         "UPDATE" | "HIGHLIGHT" => {
             let _ = br.redraw(Some(handle), None);
             Ok(Value::Nil)
@@ -1671,7 +1790,24 @@ pub fn vlax_property_available_p(
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION"),
-                "TEXT" | "MTEXT" => matches!(prop_upper, "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT"),
+                "MTEXT" => matches!(
+                    prop_upper,
+                    "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT" | "STYLENAME" | "ATTACHMENTPOINT" | "WIDTH"
+                ),
+                "TEXT" | "ATTRIB" => {
+                    matches!(
+                        prop_upper,
+                        "TEXTSTRING"
+                            | "HEIGHT"
+                            | "ROTATION"
+                            | "INSERTIONPOINT"
+                            | "STYLENAME"
+                            | "SCALEFACTOR"
+                            | "OBLIQUEANGLE"
+                            | "ALIGNMENT"
+                            | "TEXTALIGNMENTPOINT"
+                    ) || (etype == "ATTRIB" && prop_upper == "TAGSTRING")
+                }
                 "INSERT" => matches!(
                     prop_upper,
                     "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
@@ -1688,7 +1824,7 @@ pub fn vlax_property_available_p(
                     "STARTPOINT" | "ENDPOINT" | "LENGTH" | "AREA" | "COORDINATES"
                 ),
                 "POINT" => prop_upper == "COORDINATES",
-                "INSERT" => prop_upper == "NAME",
+                "INSERT" => matches!(prop_upper, "NAME" | "EFFECTIVENAME" | "HASATTRIBUTES"),
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
                 _ => false,
             };
@@ -1723,8 +1859,11 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             if is_synthetic_vla_handle(handle) {
                 return false;
             }
-            if br.ent_get(handle, None).is_err() {
+            let Ok(records) = br.ent_get(handle, None) else {
                 return false;
+            };
+            if method_upper == "GETATTRIBUTES" {
+                return dxf_str(&records, 0) == Some("INSERT");
             }
             matches!(
                 method_upper,

@@ -4759,6 +4759,33 @@ impl CadBridge for OpenCadRustBridge {
         Ok(Some(ss_id))
     }
 
+    fn effective_block_name(&self, insert: u64) -> Option<String> {
+        crate::context::with_host(|h| {
+            let doc = h.document();
+            let handle = Handle::new(insert);
+            let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
+                return None;
+            };
+            let block = doc.block_records.get(&ins.block_name)?.handle;
+            // Without dynamic data the document answers with the inserted block itself.
+            let definition = doc
+                .dynamic_definition_for_insert(handle)
+                .filter(|d| *d != block)
+                .or_else(|| {
+                    let tag = doc.object_xdata(block)?.get_record("AcDbBlockRepBTag")?;
+                    tag.values.iter().find_map(|v| match v {
+                        XDataValue::Handle(h) => Some(*h),
+                        _ => None,
+                    })
+                })?;
+            doc.block_records
+                .iter()
+                .find(|r| r.handle == definition)
+                .map(|r| r.name.clone())
+        })
+        .unwrap_or(None)
+    }
+
     fn document_name(&self) -> String {
         let full = self.document_full_name();
         if full.is_empty() {
@@ -5722,8 +5749,9 @@ fn canvas_entities(doc: &CadDocument) -> Vec<&EntityType> {
         .collect()
 }
 
-/// Handle space for nested attributes the host never gave a handle.
-const ATTRIB_HANDLE_PREFIX: u64 = 0xFB00_0000_0000_0000;
+/// Handle space for nested attributes the host never gave a handle. It lies outside the ranges of
+/// the non-entity objects (`is_synthetic_vla_handle`), so the attributes work as entities.
+const ATTRIB_HANDLE_PREFIX: u64 = 0x0100_0000_0000_0000;
 
 /// Chains of every INSERT that carries attributes. The host document can hold an INSERT whose
 /// nested attributes have handle 0 while the document also lists a flat ATTRIB (owner = model
@@ -9420,6 +9448,91 @@ NEGF=empty"))
         match host.document().get_entity(Handle::new(flat_h)).cloned() {
             Some(EntityType::AttributeEntity(a)) => assert_eq!(a.value, "NEW", "flat ATTRIB not updated"),
             _ => panic!("flat ATTRIB missing"),
+        }
+    }
+
+    #[test]
+    fn test_vla_attributes_and_text_properties() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        use ocs_plugin_api::host::codec::tables::BlockRecord;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("*U7", Vector3::new(1.0, 2.0, 0.0));
+        for (tag, value) in [("IDX", "1"), ("NAME", "a")] {
+            let mut a = AttributeEntity::new(tag.to_string(), value.to_string());
+            a.height = 2.5;
+            a.text_style = "Standard".to_string();
+            a.insertion_point = Vector3::new(4.0, 5.0, 0.0);
+            ins.attributes.push(a);
+        }
+        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        host.add_entity(EntityType::Insert(Insert::new("PLAIN", Vector3::new(0.0, 0.0, 0.0))));
+        {
+            let doc = host.document_mut();
+            let mut original = BlockRecord::new("DOOR");
+            original.handle = doc.allocate_handle();
+            let mut copy = BlockRecord::new("*U7");
+            copy.handle = doc.allocate_handle();
+            let mut tag = ExtendedDataRecord::new("AcDbBlockRepBTag");
+            tag.values.push(XDataValue::Handle(original.handle));
+            doc.set_object_xdata_record(copy.handle, tag);
+            doc.block_records.add(original).unwrap();
+            doc.block_records.add(copy).unwrap();
+        }
+        let code = r#"
+          (setq i (vlax-ename->vla-object (entnext))
+                al (vlax-invoke i 'GetAttributes)
+                a (cadr al))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (show "TAGS" (mapcar 'vla-get-TagString al))
+          (show "VALUES" (mapcar 'vla-get-TextString al))
+          (show "TYPE" (vla-get-ObjectName a))
+          (show "NAMES" (list (vla-get-Name i) (vla-get-EffectiveName i)))
+          (show "HAS" (= :vlax-true (vla-get-HasAttributes i)))
+          (show "AVAIL" (list (vlax-property-available-p i 'EffectiveName)
+                              (vlax-property-available-p a 'TagString t)
+                              (vlax-method-applicable-p i 'GetAttributes)
+                              (vlax-method-applicable-p a 'GetAttributes)))
+          (vla-put-TextString a "b")
+          (vla-put-Alignment a acAlignmentMiddleCenter)
+          (show "KEPT" (vla-get-TextAlignmentPoint a))
+          (vla-put-TextAlignmentPoint a (vlax-3d-point 14 5 0))
+          (show "ATT" (list (vla-get-TextString a) (vla-get-Alignment a) (vla-get-InsertionPoint a)))
+
+          (setq tx (vlax-ename->vla-object
+                     (entmakex '((0 . "TEXT") (10 1.0 1.0 0.0) (40 . 2.0) (1 . "t")))))
+          (show "LEFT" (vl-catch-all-error-p
+                         (vl-catch-all-apply 'vla-put-TextAlignmentPoint (list tx '(9.0 9.0 0.0)))))
+          (vla-put-Alignment tx acAlignmentMiddleLeft)
+          (vla-put-TextAlignmentPoint tx '(3.0 4.0 0.0))
+          (vla-put-ScaleFactor tx 0.8)
+          (show "TEXT" (list (vla-get-Alignment tx) (cdr (assoc 72 (entget (vlax-vla-object->ename tx))))
+                             (cdr (assoc 73 (entget (vlax-vla-object->ename tx))))
+                             (vla-get-TextAlignmentPoint tx) (vla-get-ScaleFactor tx) (vla-get-StyleName tx)))
+
+          (setq mt (vla-AddMText (vla-get-ModelSpace (vla-get-Document tx)) '(0.0 0.0 0.0) 30.0 "m"))
+          (vla-put-AttachmentPoint mt acAttachmentPointMiddleCenter)
+          (show "MTEXT" (list (vla-get-Width mt) (vla-get-AttachmentPoint mt)))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"TAGS=("IDX" "NAME")"#,
+            r#"VALUES=("1" "a")"#,
+            r#"TYPE="AcDbAttribute""#,
+            r#"NAMES=("*U7" "DOOR")"#,
+            "HAS=T",
+            "AVAIL=(T T T nil)",
+            "KEPT=(4.0 5.0 0.0)",
+            r#"ATT=("b" 10 (14.0 5.0 0.0))"#,
+            "LEFT=T",
+            r#"TEXT=(9 0 2 (3.0 4.0 0.0) 0.8 "Standard")"#,
+            "MTEXT=(30.0 5)",
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+        match host.document().get_entity(Handle::new(ins_h)) {
+            Some(EntityType::Insert(i)) => assert_eq!(i.attributes[1].value, "b"),
+            _ => panic!("INSERT missing"),
         }
     }
 

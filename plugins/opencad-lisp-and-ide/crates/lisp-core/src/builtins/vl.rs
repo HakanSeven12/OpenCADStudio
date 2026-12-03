@@ -1242,6 +1242,104 @@ pub fn register(env: &mut Env) {
         }
     });
 
+    // atoms-family: the symbols that have a value, as symbols (format 0) or names (any other
+    // format). With a list of names it answers for each one, nil where it has no value.
+    env.def_subr("ATOMS-FAMILY", |args, env_rc| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "1 or 2", actual: args.len() });
+        }
+        let as_symbols = match &args[0] {
+            Value::Int(n) => *n == 0,
+            other => return Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        };
+        let mut top = env_rc.clone();
+        loop {
+            let parent = top.borrow().parent.clone();
+            match parent {
+                Some(p) => top = p,
+                None => break,
+            }
+        }
+        let top = top.borrow();
+        let has_value = |sym: &Symbol| top.get(sym).is_some_and(|v| !v.is_nil());
+        let show = |name: &str| {
+            if as_symbols { Value::Sym(Symbol::new(name)) } else { Value::Str(name.to_string()) }
+        };
+        match args.get(1) {
+            None => {
+                let mut names: Vec<&'static str> =
+                    top.bindings.keys().filter(|s| has_value(s)).map(|s| s.as_str()).collect();
+                names.sort_unstable();
+                Ok(Value::from_slice(&names.into_iter().map(show).collect::<Vec<_>>()))
+            }
+            Some(list @ Value::Cons(_)) => {
+                let mut out = Vec::new();
+                for item in list.to_vec().unwrap_or_default() {
+                    let Value::Str(name) = &item else {
+                        return Err(LispError::Eval(format!(
+                            "invalid argument supplied, must be a string. {item}"
+                        )));
+                    };
+                    let name = name.to_ascii_uppercase();
+                    out.push(if has_value(&Symbol::new(&name)) { show(&name) } else { Value::Nil });
+                }
+                Ok(Value::from_slice(&out))
+            }
+            Some(other) => Err(LispError::TypeError { expected: "cons", actual: other.to_string() }),
+        }
+    });
+
+    // There is one drawing, so propagating a variable leaves it as it is; nil when unbound.
+    env.def_subr("VL-PROPAGATE", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Sym(sym) => Ok(env_rc.borrow().get(sym).unwrap_or(Value::Nil)),
+            other => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+        }
+    });
+
+    // Whether a value can be stored with vlax-ldata-put: selection sets, safearrays, files and
+    // functions cannot, nor a list holding one.
+    env.def_subr("VLAX-LDATA-TEST", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        fn storable(v: &Value) -> bool {
+            match v {
+                Value::Cons(c) => storable(&c.car) && storable(&c.cdr),
+                Value::SafeArray(_)
+                | Value::PickSet(_)
+                | Value::File(_)
+                | Value::Subr(_)
+                | Value::USubr(_)
+                | Value::VlaObject(_)
+                | Value::CatchError(_) => false,
+                _ => true,
+            }
+        }
+        Ok(if storable(&args[0]) { Value::T } else { Value::Nil })
+    });
+
+    // No compiled applications are ever loaded.
+    env.def_subr("VL-VLX-LOADED-P", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Str(_) | Value::Sym(_) => Ok(Value::Nil),
+            other => Err(LispError::TypeError { expected: "string or symbol", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("VL-LIST-LOADED-VLX", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
     env.def_subr("VL-SYMBOLP", |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount {

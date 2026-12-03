@@ -1774,6 +1774,34 @@ fn parse_cecolor_str(col_str: &str) -> Option<(Option<ocs_plugin_api::host::code
     }
 }
 
+/// The host sends every number as a float and a point as "x,y,z" text;
+/// `getvar` answers with the type the variable has, which the local table
+/// knows: an integer variable gives an integer, a point variable a list.
+fn typed_host_value(value: HostSettingValue, known: Option<&DxfValue>) -> DxfValue {
+    match (value, known) {
+        (HostSettingValue::Number(n), Some(DxfValue::Int(_))) if n.fract() == 0.0 => DxfValue::Int(n as i64),
+        (HostSettingValue::Number(n), _) => DxfValue::Real(n),
+        (HostSettingValue::Text(s), Some(DxfValue::Point(_))) => {
+            let parts: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            match parts[..] {
+                [x, y] => DxfValue::Point([x, y, 0.0]),
+                [x, y, z] => DxfValue::Point([x, y, z]),
+                _ => DxfValue::Str(s),
+            }
+        }
+        (HostSettingValue::Text(s), _) => DxfValue::Str(s),
+    }
+}
+
+/// A folder as the `...PREFIX` variables give it: ending in a separator.
+fn folder_prefix(dir: &std::path::Path) -> String {
+    let mut text = dir.to_string_lossy().into_owned();
+    if !text.ends_with(['\\', '/']) {
+        text.push(std::path::MAIN_SEPARATOR);
+    }
+    text
+}
+
 fn default_sysvars() -> HashMap<String, DxfValue> {
     let mut m = HashMap::new();
     let default_doc = CadDocument::new();
@@ -1823,6 +1851,7 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("LASTPOINT".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("VIEWCTR".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("VIEWSIZE".into(), DxfValue::Real(100.0));
+    m.insert("SCREENSIZE".into(), DxfValue::Point([1600.0, 900.0, 0.0]));
     m.insert("LIMMIN".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("LIMMAX".into(), DxfValue::Point([420.0, 297.0, 0.0]));
     m.insert("EXTMIN".into(), DxfValue::Point([0.0, 0.0, 0.0]));
@@ -1843,6 +1872,32 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("NOMUTT".into(), DxfValue::Int(0));
     m.insert("ERRNO".into(), DxfValue::Int(0));
     m.insert("CMDACTIVE".into(), DxfValue::Int(0));
+    // Read by routines to pick a space, test the UCS or an undo group; the
+    // host answers some of them live, the rest keep these values.
+    m.insert("TILEMODE".into(), DxfValue::Int(1));
+    m.insert("CVPORT".into(), DxfValue::Int(2));
+    m.insert("MEASUREMENT".into(), DxfValue::Int(1));
+    m.insert("MATCHMODE".into(), DxfValue::Int(0));
+    m.insert("WORLDUCS".into(), DxfValue::Int(1));
+    m.insert("UCSORG".into(), DxfValue::Point([0.0, 0.0, 0.0]));
+    m.insert("UCSXDIR".into(), DxfValue::Point([1.0, 0.0, 0.0]));
+    m.insert("UCSYDIR".into(), DxfValue::Point([0.0, 1.0, 0.0]));
+    m.insert("VIEWDIR".into(), DxfValue::Point([0.0, 0.0, 1.0]));
+    m.insert("TARGET".into(), DxfValue::Point([0.0, 0.0, 0.0]));
+    m.insert("UNDOCTL".into(), DxfValue::Int(53));
+    m.insert("PSTYLEMODE".into(), DxfValue::Int(1));
+    m.insert("DIMANNO".into(), DxfValue::Int(0));
+    m.insert("DIMZIN".into(), DxfValue::Int(8));
+    m.insert("DYNPROMPT".into(), DxfValue::Int(1));
+    m.insert("TEMPPREFIX".into(), DxfValue::Str(folder_prefix(&std::env::temp_dir())));
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("OpenCADStudio"))
+        .unwrap_or_else(crate::paths::ocs_config_dir);
+    m.insert("ROAMABLEROOTPREFIX".into(), DxfValue::Str(folder_prefix(&crate::paths::ocs_config_dir())));
+    m.insert("LOCALROOTPREFIX".into(), DxfValue::Str(folder_prefix(&local)));
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
+    let documents = std::path::PathBuf::from(home).join("Documents");
+    m.insert("MYDOCUMENTSPREFIX".into(), DxfValue::Str(documents.to_string_lossy().into_owned()));
     m.insert("ACADVER".into(), DxfValue::Str("24.0".into()));
     m.insert("DWGNAME".into(), DxfValue::Str("Drawing1.dwg".into()));
     m.insert("DWGPREFIX".into(), DxfValue::Str("".into()));
@@ -5188,6 +5243,10 @@ impl CadBridge for OpenCadRustBridge {
         if key.is_empty() {
             return Err("Empty system variable name".to_string());
         }
+        if key == "ROAMABLEROOTPREFIX" {
+            // Routines keep their own files (dialogs, settings) in its Support folder.
+            let _ = std::fs::create_dir_all(crate::paths::ocs_config_dir().join("Support"));
+        }
         if let "DATE" | "CDATE" = key.as_str() {
             let now = crate::clock::local_time().ok_or("The local time is not available")?;
             return Ok(DxfValue::Real(if key == "DATE" { now.date() } else { now.cdate() }));
@@ -5210,12 +5269,10 @@ impl CadBridge for OpenCadRustBridge {
         }
 
         // 2. When not interactive, query the live CAD host if connected to a real OpenCAD Studio instance
+        let known = self.sysvars.get(&key);
         if let Ok(Some(host_val)) = with_host(|h| {
             if let Some(sv) = h.system_variable(&key) {
-                return Some(match sv {
-                    HostSettingValue::Text(s) => DxfValue::Str(s),
-                    HostSettingValue::Number(n) => DxfValue::Real(n),
-                });
+                return Some(typed_host_value(sv, known));
             }
             // Only read from h.document() if the host is a live IPC host (responds to CLAYER system_variable)
             if h.system_variable("CLAYER").is_some() {
@@ -5239,6 +5296,12 @@ impl CadBridge for OpenCadRustBridge {
         let key = name.trim().to_ascii_uppercase();
         if key.is_empty() {
             return Err("Empty system variable name".to_string());
+        }
+
+        if let "SCREENSIZE" | "VIEWSIZE" | "VIEWCTR" | "ROAMABLEROOTPREFIX" | "LOCALROOTPREFIX"
+        | "MYDOCUMENTSPREFIX" = key.as_str()
+        {
+            return Err(format!("{key} is read-only"));
         }
 
         // Special handling for CECOLOR: sync self.current_color and forward to host
@@ -8179,6 +8242,20 @@ mod tests {
             eval_str("(reverse seen)", &mut env).unwrap().to_string(),
             r#"((:VLR-LISPWILLSTART "(setq x 1)") (:VLR-LISPENDED) (:VLR-LISPWILLSTART "(/ 1 0)") (:VLR-LISPCANCELLED))"#
         );
+    }
+
+    #[test]
+    fn profile_folders_end_in_a_separator() {
+        assert_eq!(folder_prefix(std::path::Path::new("C:\\Users\\me\\")), "C:\\Users\\me\\");
+        assert!(folder_prefix(std::path::Path::new("/home/me")).ends_with(std::path::MAIN_SEPARATOR));
+        let vars = default_sysvars();
+        let text = |key: &str| match vars.get(key) {
+            Some(DxfValue::Str(s)) => s.clone(),
+            other => panic!("{key}: {other:?}"),
+        };
+        assert_eq!(text("ROAMABLEROOTPREFIX"), folder_prefix(&crate::paths::ocs_config_dir()));
+        assert!(text("LOCALROOTPREFIX").ends_with(['\\', '/']));
+        assert!(text("MYDOCUMENTSPREFIX").ends_with("Documents"));
     }
 
     #[test]

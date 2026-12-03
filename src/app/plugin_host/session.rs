@@ -114,6 +114,20 @@ impl<'a> HostSession<'a> {
                 };
                 Some(HostSettingValue::Number(f64::from(id)))
             }
+            // The current view: its height in drawing units, its centre, and
+            // the size of the drawing area in pixels (once it has been drawn).
+            "VIEWSIZE" => {
+                let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
+                Some(HostSettingValue::Number(2.0 * f64::from(camera.ortho_size())))
+            }
+            "VIEWCTR" => {
+                let t = self.app.tabs[self.tab].scene.view_state.camera.borrow().target;
+                Some(HostSettingValue::Text(format!("{},{},{}", t.x, t.y, t.z)))
+            }
+            "SCREENSIZE" => {
+                let (w, h) = self.app.tabs[self.tab].scene.selection.borrow().view.vp_size;
+                (w > 0.0 && h > 0.0).then(|| HostSettingValue::Text(format!("{w},{h}")))
+            }
             // Every numeric and point variable `getvar` reads; a point comes
             // as "x,y,z".
             other => {

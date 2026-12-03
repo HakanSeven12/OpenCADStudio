@@ -985,6 +985,13 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     // ── 5. System Variables ───────────────────────────────────────────────────
 
+    /// Variables whose value is a 2D point: `getvar` gives them as (x y).
+    fn is_2d_var(name: &str) -> bool {
+        ["SCREENSIZE", "LIMMIN", "LIMMAX", "SNAPUNIT", "GRIDUNIT", "SNAPBASE"]
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(name))
+    }
+
     let b = bridge.clone();
     env.def_subr("GETVAR", move |args, _| {
         if args.len() != 1 {
@@ -1001,6 +1008,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Ok(DxfValue::Str(s)) => Ok(Value::Str(s)),
             Ok(DxfValue::Int(n)) => Ok(Value::Int(n)),
             Ok(DxfValue::Real(r)) => Ok(Value::Real(r)),
+            Ok(DxfValue::Point(pt)) if is_2d_var(name) => Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1])])),
             Ok(DxfValue::Point(pt)) => Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])])),
             Ok(DxfValue::Handle(h)) => Ok(Value::Str(format!("{:X}", h))),
             Ok(DxfValue::XData(_)) => Ok(Value::Nil),

@@ -602,6 +602,66 @@ mod tests {
     }
 
     #[test]
+    fn getvar_gives_host_values_their_type() {
+        use ocs_plugin_api::host::HostSettingValue::{Number, Text};
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        host.sysvars.insert("OSMODE".into(), Number(16383.0));
+        host.sysvars.insert("TILEMODE".into(), Number(0.0));
+        host.sysvars.insert("LTSCALE".into(), Number(1.0));
+        host.sysvars.insert("INSBASE".into(), Text("1,2,3".into()));
+        let cases = [
+            ("(logand 16384 (getvar \"OSMODE\"))", "0"),
+            ("(type (getvar \"OSMODE\"))", "INT"),
+            ("(getvar \"TILEMODE\")", "0"),
+            ("(getvar \"LTSCALE\")", "1.0"),
+            ("(getvar \"INSBASE\")", "(1.0 2.0 3.0)"),
+            // Not answered by the host: the local values.
+            ("(logand 8 (getvar \"UNDOCTL\"))", "0"),
+            ("(zerop (getvar \"WORLDUCS\"))", "nil"),
+            ("(getvar \"VIEWDIR\")", "(0.0 0.0 1.0)"),
+            ("(getvar \"UCSXDIR\")", "(1.0 0.0 0.0)"),
+            ("(type (getvar \"PSTYLEMODE\"))", "INT"),
+            ("(type (getvar \"TEMPPREFIX\"))", "STR"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
+    fn view_variables_come_from_the_host_view() {
+        use ocs_plugin_api::host::HostSettingValue::{Number, Text};
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        host.sysvars.insert("VIEWSIZE".into(), Number(50.0));
+        host.sysvars.insert("VIEWCTR".into(), Text("10,20,0".into()));
+        host.sysvars.insert("SCREENSIZE".into(), Text("1000,500".into()));
+        let cases = [
+            ("(getvar \"VIEWSIZE\")", "50.0"),
+            ("(getvar \"VIEWCTR\")", "(10.0 20.0 0.0)"),
+            // Points in the plane are two numbers.
+            ("(getvar \"SCREENSIZE\")", "(1000.0 500.0)"),
+            ("(/ (getvar 'VIEWSIZE) (cadr (getvar 'SCREENSIZE)))", "0.1"),
+            ("(length (getvar \"LIMMAX\"))", "2"),
+            // Read-only.
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"SCREENSIZE\" (10 10))))", "T"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWSIZE\" 10.0)))", "T"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"VIEWCTR\" (1.0 1.0 0.0))))", "T"),
+            ("(type (getvar \"LOCALROOTPREFIX\"))", "STR"),
+            ("(type (getvar \"MYDOCUMENTSPREFIX\"))", "STR"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"LOCALROOTPREFIX\" \"x\")))", "T"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
     fn entmake_layer_creates_a_layer_record() {
         let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();

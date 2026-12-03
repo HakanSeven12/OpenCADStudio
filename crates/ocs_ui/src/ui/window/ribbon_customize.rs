@@ -142,6 +142,9 @@ pub const DIALOG_WIDTH: f32 = 760.0;
 /// Width of the panel list on the left.
 const PANELS_WIDTH: f32 = 210.0;
 
+/// The framed list on the left.
+pub const LIST_ID: &str = "ribbon-customize-list";
+
 /// Natural height of the two framed lists. The dialog is measured once at
 /// this height and keeps its size: adding, removing or filtering rows never
 /// moves the buttons under the lists. Resizing the window grows the lists.
@@ -248,7 +251,7 @@ fn panels_column<'a>(
     } else {
         panel_list(state, panels)
     };
-    column![header, well(list, height), toolbar]
+    column![header, container(well(list, height)).id(LIST_ID), toolbar]
         .spacing(6)
         .width(Length::Fixed(PANELS_WIDTH))
         .into()

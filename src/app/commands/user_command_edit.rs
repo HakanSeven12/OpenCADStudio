@@ -511,6 +511,27 @@ mod tests {
                 find(&app, size, label);
             }
         }
+        let bottom = |app: &OpenCADStudio, id: &'static str| {
+            iced_test::Simulator::with_size(iced::Settings::default(), big, app.view_main())
+                .find(iced::widget::Id::new(id))
+                .unwrap_or_else(|_| panic!("{id} not found"))
+                .visible_bounds()
+                .map(|bounds| bounds.y + bounds.height)
+                .unwrap_or_else(|| panic!("{id} not visible"))
+        };
+        let list = bottom(&app, crate::ui::window::ribbon_customize::LIST_ID);
+        let sequence = bottom(&app, crate::ui::window::user_command_editor::SEQUENCE_ID);
+        assert!((list - sequence).abs() < 1.0, "{list} {sequence}");
+        // The line for a name that cannot be used takes room only when it
+        // says something.
+        let y = |app: &OpenCADStudio, label| find(app, big, label).y;
+        let name_gap = y(&app, "Tooltip") - y(&app, "Name");
+        let tooltip_gap = y(&app, "Picture") - y(&app, "Tooltip");
+        assert!((name_gap - tooltip_gap).abs() < 1.0, "{name_gap} {tooltip_gap}");
+        edit(&mut app, Msg::Name("LINE".into()));
+        let error = state(&app).name_error.clone().expect("LINE is taken");
+        let error = find(&app, big, &error);
+        assert!(error.height > 8.0 && error.y + error.height <= y(&app, "Tooltip"));
         let close = find(&app, big, "Keyboard Shortcuts…");
         edit(&mut app, Msg::Show(false));
         let before = find(&app, big, "Keyboard Shortcuts…");

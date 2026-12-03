@@ -1412,6 +1412,13 @@ pub fn apply_with_depth(
         }
 
         Value::USubr(user_fn) => {
+            // The reference refuses a call with a different number of arguments than the
+            // function takes.
+            if args.len() != user_fn.params.len() {
+                let which = if args.len() < user_fn.params.len() { "few" } else { "many" };
+                return Err(LispError::Eval(format!("too {which} arguments")));
+            }
+
             let traced = has_traced_functions() && is_function_traced(user_fn.display_name());
             if traced {
                 trace_enter_usubr(user_fn, args, call_depth);

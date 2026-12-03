@@ -79,6 +79,14 @@ pub fn register(env: &mut Env) {
             Some(Value::Int(n)) => *n.max(&0) as usize,
             Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
+        let char_count = string.chars().count();
+        if start_pos > char_count {
+            return Err(LispError::Eval(format!("bad argument value: string position out of range {start_pos}")));
+        }
+        // The reference finds the empty pattern at the end of the string.
+        if pattern.is_empty() {
+            return Ok(Value::Int(char_count as i64));
+        }
 
         let start_byte = match string.char_indices().nth(start_pos) {
             Some((b, _)) => b,
@@ -356,6 +364,10 @@ pub fn register(env: &mut Env) {
             Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
 
+        // The reference puts the new text at the end for an empty pattern.
+        if pattern.is_empty() {
+            return Ok(Value::Str(format!("{string}{new_str}")));
+        }
         let Some((start_byte, _)) = string.char_indices().nth(start_pos) else {
             return Ok(Value::Str(string.clone()));
         };
@@ -469,6 +481,8 @@ pub fn register(env: &mut Env) {
             let mut bytes = Vec::new();
             for item in items {
                 match item {
+                    // The reference drops a 0 code.
+                    Value::Int(0) => {}
                     Value::Int(n) => bytes.push(n as u8),
                     other => return Err(LispError::TypeError { expected: "integer ASCII code", actual: other.to_string() }),
                 }
@@ -869,8 +883,11 @@ pub fn register(env: &mut Env) {
         match &args[0] {
             Value::Str(p) => {
                 let path = Path::new(p);
-                let ext = path.extension().and_then(|e| e.to_str()).map(|e| format!(".{}", e)).unwrap_or_default();
-                Ok(Value::Str(ext))
+                // A name without an extension gives nil.
+                Ok(path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map_or(Value::Nil, |e| Value::Str(format!(".{e}"))))
             }
             other => Err(LispError::TypeError { expected: "path string", actual: other.to_string() }),
         }
@@ -1232,8 +1249,9 @@ pub fn register(env: &mut Env) {
                 actual: args.len(),
             });
         }
+        // nil is the empty list there, not a symbol.
         match &args[0] {
-            Value::Sym(_) | Value::T | Value::Nil => Ok(Value::T),
+            Value::Sym(_) | Value::T => Ok(Value::T),
             _ => Ok(Value::Nil),
         }
     });

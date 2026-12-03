@@ -1035,7 +1035,8 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     // vl-symbolp / vl-symbol-value
     eval_str("(setq _my_sym_val 99)", &mut env).unwrap();
     assert_eq!(eval_str("(vl-symbolp '_my_sym_val)", &mut env).unwrap(), Value::T);
-    assert_eq!(eval_str("(vl-symbolp nil)", &mut env).unwrap(), Value::T);
+    // nil is the empty list in the reference, not a symbol.
+    assert_eq!(eval_str("(vl-symbolp nil)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vl-symbolp T)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(vl-symbolp 99)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vl-symbol-value '_my_sym_val)", &mut env).unwrap(), Value::Int(99));

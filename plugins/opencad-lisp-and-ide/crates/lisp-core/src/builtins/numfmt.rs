@@ -437,7 +437,8 @@ pub fn atof(s: &str) -> f64 {
             i = j;
         }
     }
-    s[..i].parse().unwrap_or(0.0)
+    // A number too large for a real reads as 0, as in the reference.
+    s[..i].parse().ok().filter(|v: &f64| v.is_finite()).unwrap_or(0.0)
 }
 
 /// atoi: the integer at the start of the text, clamped to 32 bits.

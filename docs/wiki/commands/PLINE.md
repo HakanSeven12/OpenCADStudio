@@ -44,4 +44,5 @@ In arc mode:
 - Clicking on the start point again (for example with an endpoint snap) closes the polyline.
 - The polyline already exists while you draw, so you can snap to its earlier segments. Pressing Esc keeps the segments drawn so far.
 - The polyline is drawn in the current UCS.
+- The chord direction in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)). It is measured from the X axis, as you type it.
 - Edit polylines later with [`PEDIT`](PEDIT-Command).

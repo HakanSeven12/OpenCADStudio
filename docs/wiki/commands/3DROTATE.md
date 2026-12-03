@@ -22,4 +22,5 @@ related: ROTATE, 3DMIRROR, 3DALIGN, 3DMOVE
 ## Notes
 - The angle is measured in the plane square to the chosen axis.
 - The last angle you used becomes the default for the next rotation.
+- The default angle uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)).
 - A preview of the rotated objects and an angle arc follow the cursor.

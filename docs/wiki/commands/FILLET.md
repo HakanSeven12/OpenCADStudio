@@ -24,4 +24,5 @@ With a radius of 0 the two objects are trimmed or extended to a sharp corner.
 - You can fillet lines, arcs, polyline segments, rays, construction lines, circles, ellipses and splines.
 - If a 3D solid edge is selected when you start `FILLET`, it runs [`FILLETEDGE`](FILLETEDGE-Command) instead.
 - The radius and trim mode are remembered for the next time.
+- The radius in the prompts uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).
 - Objects on locked layers cannot be changed.

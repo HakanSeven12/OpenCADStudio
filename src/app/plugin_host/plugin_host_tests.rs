@@ -206,6 +206,116 @@ fn plugin_sets_custom_properties_in_one_undo_step() {
     assert_eq!(props(&app), before, "undo puts the old properties back");
 }
 
+/// A plugin sets a block's insertion units in one undo step; a code outside
+/// 0-24, a missing block or the same value change nothing.
+#[test]
+fn plugin_sets_block_units_in_one_undo_step() {
+    use document::entities::{EntityType, Line};
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let line = app.tabs[0]
+        .scene
+        .session
+        .document
+        .add_entity(EntityType::Line(Line::default()))
+        .unwrap();
+    let mut host = HostSession::new(&mut app, 0);
+    host.table_operation(Op::BlockCreate {
+        name: "Panel".into(),
+        entities: vec![line],
+        base_point: [0.0; 3],
+        erase_originals: false,
+        description: None,
+    })
+    .unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    let units = |app: &OpenCADStudio| app.tabs[0].scene.session.document.block_records.get("Panel").unwrap().units;
+    let set = |name: &str, units: i16| Op::BlockUnitsSet { name: name.into(), units };
+    assert_eq!(units(&app), 0);
+    let undo_before = app.tabs[0].history.undo_stack.len();
+
+    let mut host = HostSession::new(&mut app, 0);
+    assert!(host.table_operation(set("Panel", 25)).is_err(), "not a units code");
+    assert!(host.table_operation(set("Missing", 6)).is_err(), "no such block");
+    host.table_operation(set(" panel ", 6)).unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    assert_eq!(units(&app), 6, "metres");
+    assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 1, "one undo step");
+
+    let mut host = HostSession::new(&mut app, 0);
+    host.table_operation(set("Panel", 6)).unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 1, "no change, no undo step");
+
+    app.undo_steps(1);
+    assert_eq!(units(&app), 0, "undo puts the old units back");
+}
+
+/// A plugin sets the standard drawing properties and replaces the custom
+/// list (removing and renaming) in one undo step, as DWGPROPS OK does.
+#[test]
+fn plugin_sets_drawing_properties_in_one_undo_step() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let pairs = |p: &[(&str, &str)]| -> Vec<(String, String)> {
+        p.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect()
+    };
+    let set = |title: Option<&str>, hyperlink: Option<&str>, custom: Option<&[(&str, &str)]>| {
+        Op::DrawingPropertiesSet {
+            title: title.map(str::to_owned),
+            subject: None,
+            author: None,
+            keywords: None,
+            comments: None,
+            revision_number: None,
+            hyperlink_base: hyperlink.map(str::to_owned),
+            custom: custom.map(pairs),
+        }
+    };
+    let document = &mut app.tabs[0].scene.session.document;
+    document.summary_info.author = "A".into();
+    document.summary_info.custom_properties = pairs(&[("Cost", "1"), ("Address", "x")]);
+    document.header.hyperlink_base = "http://h/".into();
+    let before = document.summary_info.clone();
+    app.finish_pending_history(0);
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    let info = |app: &OpenCADStudio| app.tabs[0].scene.session.document.summary_info.clone();
+
+    let mut host = HostSession::new(&mut app, 0);
+    assert!(
+        host.table_operation(set(None, None, Some(&[("A", "1"), ("a ", "2")]))).is_err(),
+        "the same name twice"
+    );
+    // The hyperlink base only in the header reads as it is shown: no change.
+    host.table_operation(set(None, Some("http://h/"), None)).unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    assert_eq!(info(&app), before);
+    assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before, "nothing recorded");
+
+    let mut host = HostSession::new(&mut app, 0);
+    host.table_operation(set(Some("Plan"), Some("http://new/"), Some(&[(" Price ", "1")])))
+        .unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    let after = info(&app);
+    assert_eq!((after.title.as_str(), after.author.as_str()), ("Plan", "A"), "unlisted values stay");
+    assert_eq!(after.custom_properties, pairs(&[("Price", "1")]), "renamed, one removed");
+    assert_eq!(after.hyperlink_base, "http://new/");
+    assert_eq!(app.tabs[0].scene.session.document.header.hyperlink_base, "http://new/");
+    assert!(app.tabs[0].dirty);
+    assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 1, "one undo step");
+
+    app.undo_steps(1);
+    assert_eq!(info(&app), before, "undo puts the old properties back");
+    assert_eq!(app.tabs[0].scene.session.document.header.hyperlink_base, "http://h/");
+}
+
 /// A plugin puts the paper-space layout tabs in a new order in one undo
 /// step, and a list that is not exactly the paper-space layouts is refused.
 #[test]

@@ -299,6 +299,20 @@ mod tests {
                 except: vec![document::Handle::new(0x2A)],
                 color: document::types::Color::Index(8),
             },
+            TableOperation::BlockUnitsSet {
+                name: "Panel".into(),
+                units: 6,
+            },
+            TableOperation::DrawingPropertiesSet {
+                title: Some("T".into()),
+                subject: None,
+                author: Some(String::new()),
+                keywords: None,
+                comments: None,
+                revision_number: Some("2".into()),
+                hyperlink_base: None,
+                custom: Some(vec![("Job".into(), "42".into())]),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

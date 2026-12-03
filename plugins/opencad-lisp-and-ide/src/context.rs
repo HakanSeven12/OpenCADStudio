@@ -442,6 +442,46 @@ impl HostApi for DebugHost {
                 }
                 Ok(ocs_plugin_api::host::Handle::NULL)
             }
+            ocs_plugin_api::host::TableOperation::DrawingPropertiesSet {
+                title, subject, author, keywords, comments, revision_number, hyperlink_base, custom,
+            } => {
+                let info = &mut self.ensure_doc().summary_info;
+                for (field, value) in [
+                    (&mut info.title, title),
+                    (&mut info.subject, subject),
+                    (&mut info.author, author),
+                    (&mut info.keywords, keywords),
+                    (&mut info.comments, comments),
+                    (&mut info.revision_number, revision_number),
+                    (&mut info.hyperlink_base, hyperlink_base),
+                ] {
+                    if let Some(value) = value {
+                        *field = value;
+                    }
+                }
+                if let Some(list) = custom {
+                    info.custom_properties = list;
+                }
+                Ok(ocs_plugin_api::host::Handle::NULL)
+            }
+            ocs_plugin_api::host::TableOperation::BlockUnitsSet { name, units } => {
+                let record = self.ensure_doc().block_records.get_mut(&name).ok_or("no such block")?;
+                record.units = units;
+                Ok(record.handle)
+            }
+            ocs_plugin_api::host::TableOperation::BlockModify { name, description, explodable, scale_uniformly } => {
+                let record = self.ensure_doc().block_records.get_mut(&name).ok_or("no such block")?;
+                if let Some(text) = description {
+                    record.description = text;
+                }
+                if let Some(value) = explodable {
+                    record.explodable = value;
+                }
+                if let Some(value) = scale_uniformly {
+                    record.scale_uniformly = value;
+                }
+                Ok(record.handle)
+            }
             _ => Ok(ocs_plugin_api::host::Handle::new(1)),
         }
     }

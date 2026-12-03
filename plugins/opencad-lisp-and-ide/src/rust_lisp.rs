@@ -3703,6 +3703,75 @@ impl CadBridge for OpenCadRustBridge {
             .map(|_| ())
     }
 
+    fn set_drawing_properties(
+        &mut self,
+        standard: &[(String, String)],
+        custom: Option<Vec<(String, String)>>,
+    ) -> Result<(), String> {
+        let (mut title, mut subject, mut author, mut keywords) = (None, None, None, None);
+        let (mut comments, mut revision_number, mut hyperlink_base) = (None, None, None);
+        for (name, value) in standard {
+            let field = match name.as_str() {
+                "TITLE" => &mut title,
+                "SUBJECT" => &mut subject,
+                "AUTHOR" => &mut author,
+                "KEYWORDS" => &mut keywords,
+                "COMMENTS" => &mut comments,
+                "REVISIONNUMBER" => &mut revision_number,
+                "HYPERLINKBASE" => &mut hyperlink_base,
+                other => return Err(format!("{other} is not a drawing property that can be set")),
+            };
+            *field = Some(value.clone());
+        }
+        let operation = ocs_plugin_api::host::TableOperation::DrawingPropertiesSet {
+            title,
+            subject,
+            author,
+            keywords,
+            comments,
+            revision_number,
+            hyperlink_base,
+            custom,
+        };
+        with_host(|h| h.table_operation(operation))
+            .map_err(|e| e.to_string())?
+            .map(|_| ())
+    }
+
+    fn block_props(&self, name: &str) -> Option<lisp_cad::bridge::BlockProps> {
+        with_host(|h| {
+            h.document().block_records.get(name).map(|r| lisp_cad::bridge::BlockProps {
+                units: Some(r.units),
+                description: Some(r.description.clone()),
+                explodable: Some(r.explodable),
+                scale_uniformly: Some(r.scale_uniformly),
+            })
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn set_block_props(&mut self, name: &str, props: lisp_cad::bridge::BlockProps) -> Result<(), String> {
+        use ocs_plugin_api::host::TableOperation;
+        let lisp_cad::bridge::BlockProps { units, description, explodable, scale_uniformly } = props;
+        let mut operations = Vec::new();
+        if let Some(units) = units {
+            operations.push(TableOperation::BlockUnitsSet { name: name.to_owned(), units });
+        }
+        if description.is_some() || explodable.is_some() || scale_uniformly.is_some() {
+            operations.push(TableOperation::BlockModify {
+                name: name.to_owned(),
+                description,
+                explodable,
+                scale_uniformly,
+            });
+        }
+        for operation in operations {
+            with_host(|h| h.table_operation(operation)).map_err(|e| e.to_string())??;
+        }
+        Ok(())
+    }
+
     fn layout_names(&self) -> Vec<String> {
         use ocs_plugin_api::host::document::objects::ObjectType;
         with_host(|h| {
@@ -7446,8 +7515,8 @@ mod tests {
           (defun fails (f a) (vl-catch-all-error-p (vl-catch-all-apply f (cons si a))))
           (show "FAILS" (list (fails 'vla-AddCustomInfo '("CLIENT" "x")) (fails 'vla-SetCustomByKey '("No" "x"))
                               (fails 'vla-GetCustomByIndex '(9 k v)) (fails 'vla-AddCustomInfo '(" " "x"))
-                              (fails 'vla-SetCustomByIndex '(1 "Renamed" "x"))
-                              (fails 'vla-RemoveCustomByKey '("Client")) (fails 'vla-put-Title '("x"))))
+                              (fails 'vla-SetCustomByIndex '(1 "client" "x"))
+                              (fails 'vla-RemoveCustomByKey '("Gone")) (fails 'vla-put-LastSavedBy '("x"))))
           (show "AVAIL" (list (vlax-property-available-p si 'Title) (vlax-property-available-p si 'Title t)
                               (vlax-method-applicable-p si 'GetCustomByKey)
                               (vlax-method-applicable-p si 'RemoveCustomByKey)))
@@ -7461,13 +7530,73 @@ mod tests {
             r#"SECOND=("Street" "Main")"#,
             r#"MORE=("Side" "7")"#,
             "FAILS=(T T T T T T T)",
-            "AVAIL=(T nil T nil)",
+            "AVAIL=(T T T T)",
         ] {
             assert!(out.contains(want), "missing {want}: {out}");
         }
         let props = &host.document().summary_info.custom_properties;
         let want = [("Client", "B"), ("Street", "Side"), ("Nr", "7")].map(|(k, v)| (k.to_string(), v.to_string()));
         assert_eq!(props.as_slice(), want.as_slice());
+    }
+
+    /// Routines write drawing properties (Cartus removes one by key) and set the
+    /// units of the blocks they build (`vla-put-Units`).
+    #[test]
+    fn test_vla_drawing_and_block_properties_are_written() {
+        let mut host = crate::context::DebugHost::new(None);
+        host.document_mut().summary_info.custom_properties =
+            vec![("Client".into(), "A".into()), ("Adresa".into(), "x".into())];
+        {
+            let doc = host.document_mut();
+            let mut panel = ocs_plugin_api::host::codec::tables::BlockRecord::new("Panel");
+            panel.handle = doc.allocate_handle();
+            doc.block_records.add(panel).unwrap();
+        }
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        let code = r#"
+          (setq doc (vla-get-Document (vlax-ename->vla-object (entnext))) si (vla-get-SummaryInfo doc))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (defun fails (f a) (vl-catch-all-error-p (vl-catch-all-apply f a)))
+          (vla-RemoveCustomByKey si "adresa")
+          (vla-SetCustomByIndex si 0 "Customer" "B")
+          (vla-AddCustomInfo si "Nr" "7")
+          (vla-AddCustomInfo si "Tmp" "t")
+          (vla-RemoveCustomByIndex si 2)
+          (vla-put-Title si "Plan")
+          (vlax-put si 'Comments "c")
+          (show "SI" (list (vla-get-Title si) (vla-get-Comments si) (vla-NumCustomInfo si)))
+          (setq b (vla-Item (vla-get-Blocks doc) "panel"))
+          (defun block () (list (vla-get-Units b) (vla-get-Comments b) (vla-get-Explodable b) (vla-get-BlockScaling b)))
+          (show "BLOCK" (block))
+          (vla-put-Units b 6)
+          (vla-put-Comments b "PV")
+          (vla-put-Explodable b :vlax-false)
+          (vla-put-BlockScaling b 1)
+          (show "AFTER" (block))
+          (show "BAD" (list (fails 'vla-put-Units (list b 25)) (fails 'vla-put-Units (list b 1.5))
+                            (fails 'vla-put-BlockScaling (list b 2)) (fails 'vla-RemoveCustomByIndex (list si 5))
+                            (fails 'vla-put-Title (list si 1))))
+          (show "AVAIL" (list (vlax-property-available-p b 'Units t) (vlax-property-available-p b 'BlockScaling)
+                              (vlax-method-applicable-p si 'RemoveCustomByIndex)))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"SI=("Plan" "c" 2)"#,
+            r#"BLOCK=(0 "" :VLAX-TRUE 0)"#,
+            r#"AFTER=(6 "PV" :VLAX-FALSE 1)"#,
+            "BAD=(T T T T T)",
+            "AVAIL=(T T T)",
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+        let props = &host.document().summary_info.custom_properties;
+        let want = [("Customer", "B"), ("Nr", "7")].map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(props.as_slice(), want.as_slice());
+        assert_eq!(host.document().block_records.get("Panel").unwrap().units, 6);
     }
 
     #[test]

@@ -6442,39 +6442,22 @@ pub(super) fn recent_files_panel<'a>(
                 dir
             };
 
-            // Leading DWG preview thumbnail (fixed box keeps rows aligned even
-            // when a file has no readable preview).
-            let thumb: Element<'a, Message> = match thumbs.get(path).and_then(|o| o.as_ref()) {
-                Some(h) => container(
-                    iced::widget::image(h.clone())
-                        .content_fit(iced::ContentFit::Contain)
-                        .width(Fill)
-                        .height(Fill),
-                )
-                .width(crate::ui::style::start_metrics::THUMB_W)
-                .height(crate::ui::style::start_metrics::THUMB_H)
-                .into(),
-                None => iced::widget::Space::new()
-                    .width(crate::ui::style::start_metrics::THUMB_W)
-                    .height(crate::ui::style::start_metrics::THUMB_H)
-                    .into(),
-            };
-
+            // Text only, from the left edge: the Preview view shows the
+            // thumbnails. Name and folder stay on one line, cut in the middle
+            // to the row's width, so they never run under the pin and remove
+            // buttons.
             let path_for_open = path.clone();
             let open_btn = button(
-                row![
-                    thumb,
-                    column![
-                        text(crate::ui::text_util::elide(&name, 28))
-                            .size(crate::ui::style::text::UI_LARGE),
-                        text(crate::ui::text_util::elide(&dir, 38))
-                            .size(crate::ui::style::text::UI_SMALL)
-                            .style(start_muted_style),
-                    ]
-                    .spacing(crate::ui::style::start_metrics::GAP_XS),
+                column![
+                    crate::ui::kit::one_line_middle(text(name))
+                        .size(crate::ui::style::text::UI_LARGE)
+                        .width(Fill),
+                    crate::ui::kit::one_line_middle(text(dir))
+                        .size(crate::ui::style::text::UI_SMALL)
+                        .style(start_muted_style)
+                        .width(Fill),
                 ]
-                .spacing(crate::ui::style::start_metrics::GAP_M)
-                .align_y(iced::Center),
+                .spacing(crate::ui::style::start_metrics::GAP_XS),
             )
             .on_press(Message::FileOpen(FileOpenMsg::OpenRecent(path_for_open)))
             .padding([6, 12])

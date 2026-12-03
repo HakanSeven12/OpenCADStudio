@@ -698,18 +698,33 @@ impl OpenCADStudio {
         }
 
         self.tabs[i].dirty = true;
+        // Commit while the command still runs, so the entity joins its run.
+        if let Some(pd) = pending {
+            self.commit_undo_delta(i, pd);
+        }
+        let run = self.tabs[i].history.command_run;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.restore_pre_cmd_tangent();
         self.ribbon.deactivate_tool();
-        if let Some(pd) = pending {
-            self.commit_undo_delta(i, pd);
-        }
         if let Some(h) = handle {
-            return Some(self.begin_text_edit(h));
+            return Some(self.begin_text_edit_in_run(h, run));
         }
         None
+    }
+
+    /// [`Self::begin_text_edit`] for an entity that the command of `run`
+    /// made as it ended. The editor's text joins that run, so one UNDO takes
+    /// back the entity and its text together.
+    fn begin_text_edit_in_run(&mut self, handle: Handle, run: Option<u64>) -> Task<Message> {
+        let task = self.begin_text_edit(handle);
+        if let Some(editor) = self.mtext_editor.as_mut() {
+            if editor.editing == Some(handle) {
+                editor.joins_run = run;
+            }
+        }
+        task
     }
 
     pub(super) fn handle_commit_many_and_edit_text(
@@ -740,17 +755,19 @@ impl OpenCADStudio {
             self.tabs[i].scene.link_leader_annotation(lh, ah);
         }
         self.tabs[i].dirty = true;
+        // Commit while the command still runs, so the entities join its run.
+        if let Some(pd) = pending {
+            self.commit_undo_delta(i, pd);
+        }
+        let run = self.tabs[i].history.command_run;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.restore_pre_cmd_tangent();
         self.ribbon.deactivate_tool();
-        if let Some(pd) = pending {
-            self.commit_undo_delta(i, pd);
-        }
         if open_editor {
             if let Some(h) = edit_handle {
-                return Some(self.begin_text_edit(h));
+                return Some(self.begin_text_edit_in_run(h, run));
             }
         }
         None

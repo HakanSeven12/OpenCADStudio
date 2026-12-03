@@ -415,6 +415,19 @@ impl HistoryState {
         }
         self.command_run
     }
+
+    /// The newest undo entry, made in no run, joins `run` when the entry
+    /// under it is the last entry of `run`. An editor that a command opens
+    /// as it ends (the text of a new multileader) commits after the run has
+    /// ended; this makes its change one step with the command's. With any
+    /// other entry between the two, nothing changes.
+    pub(in crate::app) fn join_run(&mut self, run: u64) {
+        if let [.., below, newest] = self.undo_stack.1.as_mut_slice() {
+            if *below == run && *newest == 0 {
+                *newest = run;
+            }
+        }
+    }
 }
 
 /// Retain the reference census between edits. Ordinary checks are constant

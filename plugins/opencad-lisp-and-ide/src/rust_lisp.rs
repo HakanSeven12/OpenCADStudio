@@ -1350,6 +1350,9 @@ pub(crate) mod dynamic_blocks;
 #[path = "layout_copy.rs"]
 mod layout_copy;
 
+#[path = "entity_header.rs"]
+mod entity_header;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -4430,7 +4433,18 @@ impl CadBridge for OpenCadRustBridge {
                     return Ok(dxf);
                 }
             }
-            result = bridge.query_entity(handle, |ent| entity_to_dxf_with_xdata(ent, h, app_list, None));
+            // query_entity holds the snapshot lock while it reads, so the layouts come first.
+            let layouts = bridge
+                .doc_snapshot
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(entity_header::Layouts::of))
+                .unwrap_or_default();
+            result = bridge.query_entity(handle, |ent| {
+                let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, None);
+                entity_header::add(&mut dxf, ent, &layouts);
+                dxf
+            });
             if let Some(dxf) = result {
                 return Ok(dxf);
             }
@@ -4446,7 +4460,9 @@ impl CadBridge for OpenCadRustBridge {
                 if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
                     result = Some(dxf);
                 } else if let Some(ent) = host.document().get_entity(h) {
-                    result = Some(entity_to_dxf_with_xdata(ent, h, app_list, Some(host)));
+                    let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
+                    entity_header::add(&mut dxf, ent, &entity_header::Layouts::of(host.document()));
+                    result = Some(dxf);
                 } else {
                     result = dynamic_blocks::object_to_dxf(host.document(), handle);
                 }
@@ -4862,9 +4878,10 @@ impl CadBridge for OpenCadRustBridge {
             }
         } else if is_implied {
             let _ = with_host(|host| {
+                let layouts = entity_header::Layouts::of(host.document());
                 for h in host.selection() {
                     if let Some(ent) = host.document().get_entity(h) {
-                        candidates.push((h.value(), entity_to_dxf(ent)));
+                        candidates.push((h.value(), entity_list(ent, &layouts)));
                     }
                 }
             });
@@ -4872,9 +4889,10 @@ impl CadBridge for OpenCadRustBridge {
             flush_lisp_output();
             let mut preselected = Vec::new();
             let _ = with_host(|host| {
+                let layouts = entity_header::Layouts::of(host.document());
                 for h in host.selection() {
                     if let Some(ent) = host.document().get_entity(h) {
-                        preselected.push((h.value(), entity_to_dxf(ent)));
+                        preselected.push((h.value(), entity_list(ent, &layouts)));
                     }
                 }
             });
@@ -4922,8 +4940,9 @@ impl CadBridge for OpenCadRustBridge {
                 } else {
                     // Headless fallback: no interactive host listening, read document entities
                     let _ = with_host(|host| {
+                        let layouts = entity_header::Layouts::of(host.document());
                         for ent in canvas_entities(host.document()) {
-                            let mut elist = entity_to_dxf(ent);
+                            let mut elist = entity_list(ent, &layouts);
                             if let Some(apps) = app_list {
                                 let mut xdata_apps = Vec::new();
                                 for app_name in apps {
@@ -4943,16 +4962,21 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
         } else {
+            let layouts = with_host(|host| entity_header::Layouts::of(host.document())).unwrap_or_default();
             if let Some(bridge) = active_interactive() {
                 if let Ok(list) = bridge.coordinator.pending_entities.lock() {
                     for ent in list.iter() {
-                        candidates.push((ent.common().handle.value(), entity_to_dxf(ent)));
+                        candidates.push((ent.common().handle.value(), entity_list(ent, &layouts)));
                     }
                 }
             }
             let _ = with_host(|host| {
                 for ent in canvas_entities(host.document()) {
-                    let mut elist = entity_to_dxf(ent);
+                    // An entity made in this command can be both pending and in the document.
+                    if candidates.iter().any(|(h, _)| *h == ent.common().handle.value()) {
+                        continue;
+                    }
+                    let mut elist = entity_list(ent, &layouts);
                     if let Some(apps) = app_list {
                         let mut xdata_apps = Vec::new();
                         for app_name in apps {
@@ -4974,7 +4998,7 @@ impl CadBridge for OpenCadRustBridge {
                 let _ = with_host(|host| {
                     for h in host.selection() {
                         if let Some(ent) = host.document().get_entity(h) {
-                            candidates.push((h.value(), entity_to_dxf(ent)));
+                            candidates.push((h.value(), entity_list(ent, &layouts)));
                         }
                     }
                 });
@@ -6976,6 +7000,13 @@ fn with_document<R: Send>(f: impl FnOnce(&CadDocument) -> R + Send) -> Result<R,
     with_host(|host| f(host.document())).map_err(|e| e.to_string())
 }
 
+/// The list entget gives: `entity_to_dxf` with the entity name, owner, layout and subclass groups.
+fn entity_list(ent: &EntityType, layouts: &entity_header::Layouts) -> Vec<(i16, DxfValue)> {
+    let mut list = entity_to_dxf(ent);
+    entity_header::add(&mut list, ent, layouts);
+    list
+}
+
 fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
     list.push((5, DxfValue::Handle(ent.common().handle.value())));
@@ -6989,24 +7020,28 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("LINE".into())));
             list.push((10, DxfValue::Point([l.start.x, l.start.y, l.start.z])));
             list.push((11, DxfValue::Point([l.end.x, l.end.y, l.end.z])));
+            list.push((210, DxfValue::Point([l.normal.x, l.normal.y, l.normal.z])));
         }
         EntityType::Circle(c) => {
             list.insert(0, (0, DxfValue::Str("CIRCLE".into())));
             list.push((10, DxfValue::Point([c.center.x, c.center.y, c.center.z])));
             list.push((40, DxfValue::Real(c.radius)));
+            list.push((210, DxfValue::Point([c.normal.x, c.normal.y, c.normal.z])));
         }
         EntityType::Point(p) => {
             list.insert(0, (0, DxfValue::Str("POINT".into())));
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
+            list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
+            list.push((50, DxfValue::Real(p.x_axis_angle)));
         }
         EntityType::Arc(a) => {
             let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
+            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
             list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
             list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
-            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));

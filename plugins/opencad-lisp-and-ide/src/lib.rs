@@ -320,6 +320,46 @@ mod tests {
                         Err("Layer not found".to_string())
                     }
                 }
+                ocs_plugin_api::host::TableOperation::GroupCreate { name, members } => {
+                    use ocs_plugin_api::host::document::objects::{Group, ObjectType};
+                    let taken = self.doc.objects.values().any(|o| {
+                        matches!(o, ObjectType::Group(g) if g.name.eq_ignore_ascii_case(&name))
+                    });
+                    if taken || name.is_empty() {
+                        return Err(format!("group name \"{name}\" refused"));
+                    }
+                    let mut group = Group::new(&name);
+                    group.handle = self.doc.allocate_handle();
+                    group.add_entities(members);
+                    let handle = group.handle;
+                    self.doc.objects.insert(handle, ObjectType::Group(group));
+                    Ok(handle)
+                }
+                ocs_plugin_api::host::TableOperation::GroupAppend { name, members } => {
+                    use ocs_plugin_api::host::document::objects::ObjectType;
+                    if members.iter().any(|h| self.doc.get_entity(*h).is_none()) {
+                        return Err("not an entity".into());
+                    }
+                    let group = self
+                        .doc
+                        .objects
+                        .values_mut()
+                        .find_map(|o| match o {
+                            ObjectType::Group(g) if g.name.eq_ignore_ascii_case(&name) => Some(g),
+                            _ => None,
+                        })
+                        .ok_or("no such group")?;
+                    for handle in members {
+                        if !group.entities.contains(&handle) {
+                            group.entities.push(handle);
+                        }
+                    }
+                    Ok(group.handle)
+                }
+                ocs_plugin_api::host::TableOperation::DrawingSaveAs { path } => {
+                    self.commands.push(format!("SAVEAS {path}"));
+                    Ok(Handle::NULL)
+                }
                 ocs_plugin_api::host::TableOperation::LayoutSetCurrent { name } => {
                     self.sysvars.insert("CTAB".to_string(), ocs_plugin_api::host::HostSettingValue::Text(name));
                     Ok(Handle::new(1))
@@ -609,6 +649,53 @@ mod tests {
               (vlax-for lt lts (if (= (strcase (vla-get-Name lt)) "CONTINUOUS") (setq n (1+ n))))
               (list n (= (type (vla-get-Description (vla-Item lts "Continuous"))) 'STR)))"#, "(1 T)");
         assert!(!run(&mut host, "(vla-Item lts \"NoSuchLinetype\")").1.is_empty());
+    }
+
+    #[test]
+    fn groups_added_filled_and_read_through_activex() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let run = |host: &mut MockHost, code: &str| {
+            host.errors.clear();
+            host.outputs.clear();
+            plugin.dispatch(host, code);
+            (host.outputs.last().cloned().unwrap_or_default(), host.errors.join(" "))
+        };
+        // As a routine groups what it drew: a free name, an empty group, then the objects.
+        let (out, errors) = run(&mut host, r#"(progn
+              (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+              (setq e1 (entlast))
+              (entmake '((0 . "LINE") (10 0.0 1.0 0.0) (11 1.0 1.0 0.0)))
+              (setq e2 (entlast)
+                    doc (vla-get-Document (vlax-ename->vla-object e1))
+                    groups (vla-get-Groups doc) n 1)
+              (while (not (vl-catch-all-error-p
+                            (vl-catch-all-apply 'vla-Item (list groups (strcat "ROW-" (itoa n))))))
+                (setq n (1+ n)))
+              (setq grp (vla-Add groups (strcat "ROW-" (itoa n))))
+              (vla-AppendItems grp
+                (vlax-make-variant (vlax-safearray-fill
+                  (vlax-make-safearray vlax-vbObject '(0 . 1))
+                  (mapcar 'vlax-ename->vla-object (list e1 e2)))))
+              (vla-AppendItems grp (list (vlax-ename->vla-object e1)))
+              (setq names nil)
+              (vlax-for o grp (setq names (cons (vla-get-ObjectName o) names)))
+              (list (vla-get-Name grp) (vla-get-Count grp) (vla-get-Count groups)
+                    (vla-get-ObjectName (vla-Item groups 0)) names
+                    (equal (vla-Item grp 1) (vlax-ename->vla-object e2))))"#);
+        assert!(errors.is_empty(), "{errors}");
+        assert_eq!(out, r#"("ROW-1" 2 1 "IAcadGroup" ("AcDbLine" "AcDbLine") T)"#);
+
+        assert!(!run(&mut host, r#"(vla-Add groups "row-1")"#).1.is_empty(), "taken");
+        assert!(!run(&mut host, r#"(vla-Item groups "Nope")"#).1.is_empty());
+        assert_eq!(
+            run(&mut host, "(list (vlax-method-applicable-p groups 'Add) (vlax-method-applicable-p grp 'AppendItems) (vlax-method-applicable-p doc 'SaveAs))").0,
+            "(T T T)"
+        );
+        let (_, errors) = run(&mut host, r#"(vla-SaveAs doc "C:/Jobs/A.rev2.dwg")"#);
+        assert!(errors.is_empty(), "{errors}");
+        assert_eq!(host.commands.last().map(String::as_str), Some("SAVEAS C:/Jobs/A.rev2.dwg"));
     }
 
     #[test]

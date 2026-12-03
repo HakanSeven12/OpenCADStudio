@@ -477,6 +477,31 @@ pub trait CadBridge: Send + Sync {
         Err("layout tabs cannot be reordered in this host".into())
     }
 
+    /// The names of the drawing's named groups.
+    fn group_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The entities of group `name`, in order; `None` when there is no such group.
+    fn group_members(&self, _name: &str) -> Option<Vec<u64>> {
+        None
+    }
+
+    /// Add an empty named group.
+    fn add_group(&mut self, _name: &str) -> Result<(), String> {
+        Err("groups cannot be added in this host".into())
+    }
+
+    /// Append these entities to group `name`; those already in it stay once.
+    fn append_to_group(&mut self, _name: &str, _handles: &[u64]) -> Result<(), String> {
+        Err("groups cannot be changed in this host".into())
+    }
+
+    /// Save the drawing to `path`, which then is its file.
+    fn save_document_as(&mut self, _path: &str) -> Result<(), String> {
+        Err("the drawing cannot be saved from LISP in this host".into())
+    }
+
     // Transient graphics & low-level input (redraw / grdraw / grvecs / grread)
     fn redraw(&mut self, _ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
         Ok(())

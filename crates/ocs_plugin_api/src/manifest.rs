@@ -260,7 +260,11 @@
 /// references and bounds), `HostApi::set_ribbon_enabled` (grey a ribbon
 /// button out) and `HostApi::set_status_text` (status bar text slots), with
 /// their request/response pairs. A v41 host cannot decode them.
-pub const API_VERSION: u32 = 42;
+/// v43 appends `TableOperation::GroupCreate`, `TableOperation::GroupAppend`
+/// (named groups) and `TableOperation::DrawingSaveAs` (save the drawing under
+/// a new name). A v42 host cannot decode them, so a plugin that sends them
+/// declares v43.
+pub const API_VERSION: u32 = 43;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

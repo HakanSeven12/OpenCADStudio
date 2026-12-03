@@ -9,6 +9,7 @@ use lisp_core::{Env, LispError, Symbol, Value};
 use crate::activex_block;
 use crate::activex_dim;
 use crate::activex_dynamic;
+use crate::activex_groups::{self, VLA_GROUPS};
 use crate::activex_mtext;
 use crate::activex_hatch;
 use crate::activex_polyline;
@@ -106,6 +107,7 @@ pub enum TableItemKind {
     Block,
     Layout,
     Linetype,
+    Group,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -394,8 +396,10 @@ pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<
             .into_iter()
             .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layout, &n)))
             .collect()),
+        VLA_GROUPS => Ok(activex_groups::collection(br)),
         _ => match lookup_table_item(handle) {
             Some(item) if matches!(item.kind, TableItemKind::Block) => activex_block::items(br, &item.name),
+            Some(item) if matches!(item.kind, TableItemKind::Group) => activex_groups::items(br, &item.name),
             _ => Err(LispError::Cad(format!(
                 "ActiveX object {} is not an iterable collection",
                 object_label(br, handle)
@@ -414,6 +418,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_LINETYPES => "IAcadLineTypes".to_string(),
         VLA_BLOCKS => "IAcadBlocks".to_string(),
         VLA_LAYOUTS => "IAcadLayouts".to_string(),
+        VLA_GROUPS => "IAcadGroups".to_string(),
         VLA_UTILITY => "IAcadUtility".to_string(),
         VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
         _ if activex_dynamic::is_property(handle) => activex_dynamic::LABEL.to_string(),
@@ -424,6 +429,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
                     TableItemKind::Block => "IAcadBlock".to_string(),
                     TableItemKind::Layout => "IAcadLayout".to_string(),
                     TableItemKind::Linetype => "IAcadLineType".to_string(),
+                    TableItemKind::Group => "IAcadGroup".to_string(),
                 }
             } else if let Ok(recs) = br.ent_get(handle, None) {
                 dxf_type_to_object_name(dxf_str(&recs, 0).unwrap_or(""))
@@ -457,6 +463,7 @@ pub fn vlax_get_property(
             "LINETYPES" => Ok(Value::VlaObject(VLA_LINETYPES)),
             "BLOCKS" => Ok(Value::VlaObject(VLA_BLOCKS)),
             "LAYOUTS" => Ok(Value::VlaObject(VLA_LAYOUTS)),
+            "GROUPS" => Ok(Value::VlaObject(VLA_GROUPS)),
             "UTILITY" => Ok(Value::VlaObject(VLA_UTILITY)),
             "SUMMARYINFO" => Ok(Value::VlaObject(VLA_SUMMARY)),
             "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
@@ -530,6 +537,7 @@ pub fn vlax_get_property(
                 prop_upper
             ))),
         },
+        VLA_GROUPS => activex_groups::collection_property(br, prop_upper),
         VLA_UTILITY => match prop_upper {
             "OBJECTNAME" => Ok(Value::Str("IAcadUtility".into())),
             "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
@@ -628,6 +636,7 @@ fn get_table_item_property(
             "ActiveX property '{}' is not supported on IAcadLineType",
             prop_upper
         ))),
+        TableItemKind::Group => activex_groups::property(br, &item.name, prop_upper),
     }
 }
 
@@ -1205,6 +1214,7 @@ pub fn vlax_invoke_method(
 ) -> Result<Value, LispError> {
     match handle {
         VLA_DOC => match method_upper {
+            "SAVEAS" => activex_groups::save_as(br, extra),
             "STARTUNDOMARK" => {
                 br.start_undo_mark().map_err(LispError::Cad)?;
                 Ok(Value::Nil)
@@ -1341,10 +1351,14 @@ pub fn vlax_invoke_method(
                 method_upper
             ))),
         },
+        VLA_GROUPS => activex_groups::collection_method(br, method_upper, extra),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 if matches!(item.kind, TableItemKind::Block) {
                     return activex_block::invoke(br, handle, &item, method_upper, extra);
+                }
+                if matches!(item.kind, TableItemKind::Group) {
+                    return activex_groups::invoke(br, &item.name, method_upper, extra);
                 }
             }
             if is_synthetic_vla_handle(handle) {
@@ -2138,6 +2152,7 @@ pub fn vlax_property_available_p(
                         | "LINETYPES"
                         | "BLOCKS"
                         | "LAYOUTS"
+                        | "GROUPS"
                         | "UTILITY" | "SUMMARYINFO"
                         | "APPLICATION"
                         | "OBJECTNAME"
@@ -2154,6 +2169,7 @@ pub fn vlax_property_available_p(
             !check_writable && matches!(prop_upper, "COUNT" | "OBJECTNAME" | "DOCUMENT")
         }
         VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
+        VLA_GROUPS => activex_groups::collection_has_property(prop_upper, check_writable),
         VLA_SUMMARY => {
             if check_writable {
                 summary_writable(br, prop_upper)
@@ -2171,6 +2187,7 @@ pub fn vlax_property_available_p(
                 }
                 return match item.kind {
                     TableItemKind::Linetype => false,
+                    TableItemKind::Group => activex_groups::has_property(prop_upper, check_writable),
                     TableItemKind::Layer => {
                         if check_writable {
                             matches!(prop_upper, "COLOR" | "FREEZE" | "LOCK" | "LAYERON")
@@ -2275,7 +2292,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "REMOVECUSTOMBYKEY"
                 | "REMOVECUSTOMBYINDEX"
         ),
-        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN"),
+        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN" | "SAVEAS"),
         VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
             method_upper,
             "ITEM"
@@ -2295,10 +2312,14 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
         ),
         VLA_LAYERS | VLA_BLOCKS => matches!(method_upper, "ITEM" | "ADD"),
         VLA_LINETYPES | VLA_LAYOUTS => method_upper == "ITEM",
+        VLA_GROUPS => activex_groups::collection_has_method(method_upper),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
-                return matches!(item.kind, TableItemKind::Block)
-                    && activex_block::has_method(&item.name, method_upper);
+                return match item.kind {
+                    TableItemKind::Block => activex_block::has_method(&item.name, method_upper),
+                    TableItemKind::Group => activex_groups::has_method(method_upper),
+                    _ => false,
+                };
             }
             if is_synthetic_vla_handle(handle) {
                 return false;

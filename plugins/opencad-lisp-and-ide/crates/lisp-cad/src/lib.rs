@@ -6,6 +6,7 @@ mod activex_polyline;
 mod activex_table;
 pub mod bridge;
 mod activex_items;
+mod activex_groups;
 pub mod cad_builtins;
 pub mod curve;
 pub mod dcl;

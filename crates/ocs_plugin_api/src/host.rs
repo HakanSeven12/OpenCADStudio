@@ -385,6 +385,20 @@ pub enum TableOperation {
     /// they are. Refused for a block without that state and on a locked layer
     /// (API v41).
     BlockVisibilitySet { insert: Handle, state: String },
+    /// Add a named group of the entities `members`, in that order (none is
+    /// allowed: an empty group). Refused for an empty name, a name a group
+    /// already has, or a handle that is not an entity. Returns the group's
+    /// handle (API v43).
+    GroupCreate { name: String, members: Vec<Handle> },
+    /// Append the entities `members` to the group called `name`; those already
+    /// in it are skipped. Refused for an unknown group or a handle that is not
+    /// an entity, with nothing appended. Returns the group's handle (API v43).
+    GroupAppend { name: String, members: Vec<Handle> },
+    /// Save the active drawing to `path`, which then is the drawing's file, as
+    /// SAVEAS does. A `.dxf` path writes DXF; a path without an extension gets
+    /// `.dwg`. An existing file is replaced. Returns a
+    /// null handle (API v43).
+    DrawingSaveAs { path: String },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

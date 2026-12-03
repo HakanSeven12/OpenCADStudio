@@ -266,6 +266,22 @@ impl Scene {
             .map(|r| r.handle)
     }
 
+    /// The paper layout a new entity goes to: the one whose block `owner` is,
+    /// else the current sheet when no viewport is active (PSPACE).
+    fn paper_layout_for(&self, owner: Handle) -> Option<String> {
+        if !owner.is_null() && owner != self.model_space_block_handle() {
+            let owned = self.session.document.objects.values().find_map(|o| match o {
+                ObjectType::Layout(l) if l.block_record == owner => Some(l.name.clone()),
+                _ => None,
+            });
+            if owned.is_some() {
+                return owned;
+            }
+        }
+        (self.session.current_layout != "Model" && self.session.active_viewport.is_none())
+            .then(|| self.session.current_layout.clone())
+    }
+
     pub fn add_entity(&mut self, entity: EntityType) -> Handle {
         self.add_entity_internal(entity, true)
     }
@@ -436,6 +452,8 @@ impl Scene {
         // Route to the correct block based on current editing mode:
         //   - BEDIT block editor: geometry belongs to the edited block record,
         //     so it becomes part of the block definition (issue #261).
+        //   - An owner that is a paper layout's block: that layout, whichever
+        //     tab is current (a copy of a sheet onto another sheet).
         //   - PSPACE (paper layout, no active viewport): paper-space layout block.
         //   - MSPACE or model layout: model space (document default).
         let handle = if let Some(br) = self.block_edit.block_edit_block {
@@ -468,8 +486,7 @@ impl Scene {
                 super::block_visibility::admit_member(&mut self.session.document, br, handle, current);
             }
             handle
-        } else if self.session.current_layout != "Model" && self.session.active_viewport.is_none() {
-            let layout_name = self.session.current_layout.clone();
+        } else if let Some(layout_name) = self.paper_layout_for(entity.common().owner_handle) {
             self.session.document
                 .add_entity_to_layout(entity, &layout_name)
                 .unwrap_or(Handle::NULL)

@@ -5,6 +5,7 @@ mod activex_mtext;
 mod activex_table;
 pub mod bridge;
 mod activex_items;
+mod activex_layouts;
 pub mod cad_builtins;
 pub mod curve;
 pub mod dcl;

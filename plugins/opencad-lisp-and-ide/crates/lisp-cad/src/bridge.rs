@@ -477,6 +477,27 @@ pub trait CadBridge: Send + Sync {
         Err("layout tabs cannot be reordered in this host".into())
     }
 
+    /// Add an empty paper-space layout called `name`, as the last tab.
+    fn add_layout(&mut self, _name: &str) -> Result<(), String> {
+        Err("layouts cannot be added in this host".into())
+    }
+
+    /// Name of the block that holds the entities of a layout (`Model` too).
+    fn layout_block_name(&self, _layout: &str) -> Option<String> {
+        None
+    }
+
+    /// Give paper-space layout `to` the sheet size, rotation and plot scale of `from`.
+    fn copy_page_setup(&mut self, _from: &str, _to: &str) -> Result<(), String> {
+        Err("page setups cannot be copied in this host".into())
+    }
+
+    /// Copy an entity, with what it owns (attributes), into the layout whose block is called
+    /// `block`; returns the copy.
+    fn copy_entity_to_layout_block(&mut self, _handle: u64, _block: &str) -> Result<u64, String> {
+        Err("entities cannot be copied to another layout in this host".into())
+    }
+
     // Transient graphics & low-level input (redraw / grdraw / grvecs / grread)
     fn redraw(&mut self, _ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
         Ok(())

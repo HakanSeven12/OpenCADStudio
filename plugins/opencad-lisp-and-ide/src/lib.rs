@@ -320,6 +320,28 @@ mod tests {
                         Err("Layer not found".to_string())
                     }
                 }
+                ocs_plugin_api::host::TableOperation::LayoutCreate { name } => {
+                    self.doc.add_layout(&name).map_err(|e| e.to_string())
+                }
+                ocs_plugin_api::host::TableOperation::LayoutSetPage { name, paper_size, rotation, scale } => {
+                    let layout = self.doc.objects.values_mut().find_map(|o| match o {
+                        ocs_plugin_api::host::document::objects::ObjectType::Layout(l) if l.name == name => Some(l),
+                        _ => None,
+                    });
+                    let layout = layout.ok_or("Layout not found")?;
+                    if let Some([w, h]) = paper_size {
+                        layout.paper_width = w;
+                        layout.paper_height = h;
+                    }
+                    if let Some(r) = rotation {
+                        layout.plot_rotation = (r / 90) as i16;
+                    }
+                    if let Some([n, d]) = scale {
+                        layout.plot_scale_numerator = n;
+                        layout.plot_scale_denominator = d;
+                    }
+                    Ok(Handle::NULL)
+                }
                 ocs_plugin_api::host::TableOperation::LayoutSetCurrent { name } => {
                     self.sysvars.insert("CTAB".to_string(), ocs_plugin_api::host::HostSettingValue::Text(name));
                     Ok(Handle::new(1))
@@ -609,6 +631,98 @@ mod tests {
               (vlax-for lt lts (if (= (strcase (vla-get-Name lt)) "CONTINUOUS") (setq n (1+ n))))
               (list n (= (type (vla-get-Description (vla-Item lts "Continuous"))) 'STR)))"#, "(1 T)");
         assert!(!run(&mut host, "(vla-Item lts \"NoSuchLinetype\")").1.is_empty());
+    }
+
+    #[test]
+    fn layout_copied_with_add_copyfrom_and_copyobjects() {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        use ocs_plugin_api::host::codec::entities::{Line, Viewport};
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let first = host
+            .doc
+            .objects
+            .values_mut()
+            .find_map(|o| match o {
+                ObjectType::Layout(l) if l.name != "Model" => {
+                    (l.paper_width, l.paper_height, l.plot_rotation) = (420.0, 297.0, 1);
+                    (l.plot_scale_numerator, l.plot_scale_denominator) = (1.0, 50.0);
+                    Some(l.name.clone())
+                }
+                _ => None,
+            })
+            .expect("a paper layout");
+        let mut line = Line::default();
+        line.end.x = 10.0;
+        line.common.layer = "0".into();
+        host.doc.add_entity_to_layout(EntityType::Line(line), &first).expect("line on the sheet");
+        let mut viewport = Viewport::new();
+        viewport.id = 2;
+        host.doc.add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), &first).expect("viewport");
+
+        let run = |host: &mut MockHost, code: &str| {
+            host.errors.clear();
+            host.outputs.clear();
+            plugin.dispatch(host, code);
+            (host.outputs.last().cloned().unwrap_or_default(), host.errors.join(" "))
+        };
+        // As a tab-copy routine does it: a new layout, the page setup, then every object.
+        let (out, errors) = run(&mut host, &format!(r#"(progn
+              (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+              (setq doc (vla-get-Document (vlax-ename->vla-object (entlast)))
+                    lays (vla-get-Layouts doc) old (vla-Item lays "{first}")
+                    new (vla-Add lays "{first} (2)") objs nil)
+              (vla-CopyFrom new old)
+              (vlax-for o (vla-get-Block old) (setq objs (cons o objs)))
+              (vla-CopyObjects doc
+                (vlax-make-variant (vlax-safearray-fill
+                  (vlax-make-safearray vlax-vbObject (cons 0 (1- (length objs)))) (reverse objs)))
+                (vla-get-Block new))
+              (setq names nil)
+              (vlax-for o (vla-get-Block new) (setq names (cons (vla-get-ObjectName o) names)))
+              (list (vla-get-Count (vla-get-Block old)) (reverse names)))"#));
+        assert!(errors.is_empty(), "{errors}");
+        let copied = format!("{first} (2)");
+        let layouts: Vec<_> = host
+            .doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::Layout(l) => Some(l.clone()),
+                _ => None,
+            })
+            .collect();
+        let new = layouts.iter().find(|l| l.name == copied).expect("the new layout");
+        assert_eq!(
+            (new.paper_width, new.paper_height, new.plot_rotation, new.plot_scale_denominator),
+            (420.0, 297.0, 1, 50.0)
+        );
+        let owned = |kind: fn(&EntityType) -> bool| {
+            host.doc
+                .entities()
+                .filter(|e| e.common().owner_handle == new.block_record && kind(e))
+                .count()
+        };
+        assert_eq!(owned(|e| matches!(e, EntityType::Line(_))), 1, "{out}");
+        let ids: Vec<i16> = host
+            .doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Viewport(v) if v.common.owner_handle == new.block_record => Some(v.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids.iter().filter(|id| **id == 1).count(), 1, "one sheet viewport: {ids:?}");
+        assert!(ids.contains(&2), "{ids:?}");
+
+        // Only into model space or a layout, and only a layout's page setup.
+        assert!(!run(&mut host, r#"(vla-Add lays "Model")"#).1.is_empty());
+        assert!(!run(&mut host, "(vla-CopyFrom new (vla-Item lays \"Model\"))").1.is_empty());
+        assert_eq!(
+            run(&mut host, "(list (vlax-method-applicable-p lays 'Add) (vlax-method-applicable-p new 'CopyFrom) (vlax-method-applicable-p doc 'CopyObjects))").0,
+            "(T T T)"
+        );
     }
 
     #[test]

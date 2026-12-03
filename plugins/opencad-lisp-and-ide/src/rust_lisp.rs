@@ -1189,6 +1189,8 @@ mod extents;
 /// Dynamic blocks: their objects and the values of an insert.
 #[path = "dynamic_blocks.rs"]
 pub(crate) mod dynamic_blocks;
+#[path = "layout_copy.rs"]
+mod layout_copy;
 
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
@@ -5513,6 +5515,25 @@ impl CadBridge for OpenCadRustBridge {
 
     fn set_layout_order(&mut self, names: &[String]) -> Result<(), String> {
         table_op(ocs_plugin_api::host::TableOperation::LayoutSetTabOrder { names: names.to_vec() })
+    }
+
+    fn add_layout(&mut self, name: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::LayoutCreate { name: name.into() })
+    }
+
+    fn layout_block_name(&self, layout: &str) -> Option<String> {
+        with_document(|doc| layout_copy::block_name(doc, layout)).ok().flatten()
+    }
+
+    fn copy_page_setup(&mut self, from: &str, to: &str) -> Result<(), String> {
+        table_op(with_document(|doc| layout_copy::page_setup(doc, from, to))??)
+    }
+
+    fn copy_entity_to_layout_block(&mut self, handle: u64, block: &str) -> Result<u64, String> {
+        match with_document(|doc| layout_copy::copy(doc, handle, block))?? {
+            layout_copy::Copy::Existing(h) => Ok(h),
+            layout_copy::Copy::Add(entity) => self.commit_entity(*entity, None),
+        }
     }
 
     fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {

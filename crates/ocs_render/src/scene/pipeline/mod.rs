@@ -263,6 +263,24 @@ pub struct Pipeline {
     selection_uniform_buffer: wgpu::Buffer,
     selection_uniform_bind_group: wgpu::BindGroup,
     shadow_uniform_bind_group: wgpu::BindGroup,
+    /// The frame group for the pass that writes `mesh_depth_view`: the same,
+    /// but with a placeholder at the mesh depth slot, which a pass cannot
+    /// sample while it draws into it.
+    mesh_depth_bind_group: wgpu::BindGroup,
+    /// The depth of the filled meshes alone, one sample per pixel, written
+    /// before any 2D is drawn. 2D behind it is not drawn, whatever its draw
+    /// order (`behind_meshes` in draw_order.wgsl).
+    mesh_depth_texture: wgpu::Texture,
+    mesh_depth_view: wgpu::TextureView,
+    /// Whether the visual style draws faces opaque. See-through faces leave
+    /// what is behind them visible, so they hide no 2D.
+    meshes_hide_2d: bool,
+    mesh_occluder_pipeline: wgpu::RenderPipeline,
+    mesh_plain_occluder_pipeline: wgpu::RenderPipeline,
+    /// How much of the draw order this viewport keeps: `[share, 0, 0, 0]`,
+    /// set by [`Pipeline::set_draw_order_share`] (`draw_order_share` in
+    /// draw_order.wgsl).
+    draw_order_buffer: wgpu::Buffer,
     background_texture: wgpu::Texture,
     environment_texture: wgpu::Texture,
     background_sampler: wgpu::Sampler,
@@ -554,6 +572,8 @@ struct FrameViews<'a> {
     background_sampler: &'a wgpu::Sampler,
     shadow: &'a wgpu::TextureView,
     shadow_sampler: &'a wgpu::Sampler,
+    mesh_depth: &'a wgpu::TextureView,
+    draw_order: &'a wgpu::Buffer,
 }
 
 fn frame_bind_group(
@@ -574,6 +594,8 @@ fn frame_bind_group(
             entry(4, wgpu::BindingResource::Sampler(views.background_sampler)),
             entry(5, wgpu::BindingResource::TextureView(views.shadow)),
             entry(6, wgpu::BindingResource::Sampler(views.shadow_sampler)),
+            entry(7, wgpu::BindingResource::TextureView(views.mesh_depth)),
+            entry(8, views.draw_order.as_entire_binding()),
         ],
     })
 }
@@ -2615,12 +2637,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         let environment_view = self
             .environment_texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let views = FrameViews {
+        let mut views = FrameViews {
             background: &background_view,
             environment: &environment_view,
             background_sampler: &self.background_sampler,
             shadow: self.shadow_view(),
             shadow_sampler: &self.shadow_sampler,
+            mesh_depth: &self.mesh_depth_view,
+            draw_order: &self.draw_order_buffer,
         };
         let frame = frame_bind_group(device, &self.frame_bgl, &self.uniform_buffer, &views);
         let selection = frame_bind_group(
@@ -2629,8 +2653,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             &self.selection_uniform_buffer,
             &views,
         );
+        views.mesh_depth = &self.shadow_fallback_view;
+        let mesh_depth = frame_bind_group(device, &self.frame_bgl, &self.uniform_buffer, &views);
         self.uniform_bind_group = frame;
         self.selection_uniform_bind_group = selection;
+        self.mesh_depth_bind_group = mesh_depth;
     }
 
     /// Allocate or drop the shadow target to match `shadow_enabled`.
@@ -2654,6 +2681,16 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.rebuild_frame_bind_group(device);
     }
 
+    /// The share of the draw order this viewport keeps: 1 everywhere but in
+    /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]).
+    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, share: f32) {
+        queue.write_buffer(
+            &self.draw_order_buffer,
+            0,
+            bytemuck::cast_slice(&[share, 0.0, 0.0, 0.0]),
+        );
+    }
+
     pub fn upload_uniforms(
         &mut self,
         device: &wgpu::Device,
@@ -2661,6 +2698,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         uniforms: &Uniforms,
     ) {
         self.shadow_enabled = uniforms.shadow_params[0] > 0.5;
+        self.meshes_hide_2d = uniforms.visual_style[1] >= 1.0;
         self.sync_shadow_target(device);
         let mut uniforms = *uniforms;
         if self.shadow_full.is_none() {
@@ -2927,6 +2965,87 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// blit uniform buffer (written by `upload_blit_uv` during `prepare`)
     /// so a viewport that hangs off the canvas still composites the correct
     /// sub-rectangle to the visible portion of the surface.
+    /// Pass 0: the depth of the filled meshes, into `mesh_depth_view`, before
+    /// any 2D is drawn. Draw order moves 2D towards the camera to sort it
+    /// among itself, by far more than a model's height; the 2D shaders check
+    /// their real depth against this one, so the meshes in front still hide
+    /// them. Faces drawn as wires or see-through hide nothing: the target is
+    /// only cleared. A hidden-line view hides with every face, the way its own
+    /// depth pass does; a shaded one with the opaque faces it fills.
+    fn draw_mesh_depth(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raster: Rectangle,
+        mesh_wireframe: bool,
+        hidden_line: bool,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("mesh_depth.render_pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.mesh_depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if mesh_wireframe || !self.meshes_hide_2d {
+            return;
+        }
+        pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+        pass.set_bind_group(0, &self.mesh_depth_bind_group, &[]);
+        for (index, c) in self.active_mesh_chunks_indexed() {
+            pass.set_pipeline(if c.compact_vertices {
+                &self.mesh_plain_occluder_pipeline
+            } else {
+                &self.mesh_occluder_pipeline
+            });
+            pass.set_bind_group(
+                1,
+                c.material_bind_group
+                    .as_ref()
+                    .unwrap_or(&self.mesh_default_material_bind_group),
+                &[],
+            );
+            pass.set_vertex_buffer(0, c.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, c.instance_buffer.slice(..));
+            if hidden_line && c.transp_index_count != 0 {
+                pass.set_index_buffer(c.transp_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..c.transp_index_count, 0, 0..c.instance_count);
+            }
+            if c.index_count == 0 {
+                continue;
+            }
+            // The same levels of detail the fill pass draws, so a line on a
+            // face meets the face it is drawn on.
+            match self.mesh_lod_draws.get(&index).filter(|_| !hidden_line) {
+                None => {
+                    pass.set_index_buffer(c.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..c.index_count, 0, 0..c.instance_count);
+                }
+                Some(draws) => {
+                    let mut bound = None;
+                    for &(level, start, count) in draws {
+                        if bound != Some(level) {
+                            let buffer = match level {
+                                0 => &c.index_buffer,
+                                level => &c.lod_index_buffers[level as usize - 1],
+                            };
+                            pass.set_index_buffer(buffer.slice(..), wgpu::IndexFormat::Uint32);
+                            bound = Some(level);
+                        }
+                        pass.draw_indexed(start..start + count, 0, 0..c.instance_count);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn render(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -3023,6 +3142,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // is what makes a pure cursor move cost one fullscreen blit instead of
         // re-rasterizing the whole drawing every frame.
         if !self.skip_geometry {
+            self.draw_mesh_depth(encoder, raster, mesh_wireframe, hidden_line);
             // ── Pass 1: hatch fills ────────────────────────────────────────────
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4268,6 +4388,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             self.wire_highlight_target = None;
             let depth_tex = create_depth_texture(device, size);
             self.depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+            self.mesh_depth_texture = create_mesh_depth_texture(device, size);
+            self.mesh_depth_view = self
+                .mesh_depth_texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            self.rebuild_frame_bind_group(device);
             let resolve_tex = create_resolve_texture(device, size, self.surface_format);
             let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
             self.msaa_view = if msaa_samples() > 1 {
@@ -4896,6 +5021,51 @@ fn create_shadow_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+/// Fragment options of a 2D pipeline drawn over everything, such as the
+/// selection or a preview: meshes do not hide it either.
+fn over_meshes_options() -> wgpu::PipelineCompilationOptions<'static> {
+    wgpu::PipelineCompilationOptions {
+        constants: &[("hidden_by_meshes", 0.0)],
+        ..Default::default()
+    }
+}
+
+/// Fragment options of a 2D pipeline that tests depth with `compare`: one
+/// that draws whatever the depth is draws over the meshes too.
+fn draw_order_options(compare: wgpu::CompareFunction) -> wgpu::PipelineCompilationOptions<'static> {
+    if compare == wgpu::CompareFunction::Always {
+        over_meshes_options()
+    } else {
+        wgpu::PipelineCompilationOptions::default()
+    }
+}
+
+/// Format of the mesh depth target, `Pipeline::mesh_depth_view`.
+/// Share of the draw order the 3-D wireframe keeps. That style lets true
+/// depth decide between objects at different heights, so the order has to
+/// stay far below any real gap in depth; a hundredth of it still settles
+/// which of two objects in one plane, such as a line on a hatch, is on top.
+pub const WIREFRAME_3D_DRAW_ORDER_SHARE: f32 = 0.01;
+
+const MESH_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+fn create_mesh_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("viewer.mesh_depth_texture"),
+        size: wgpu::Extent3d {
+            width: size.width.max(1),
+            height: size.height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: MESH_DEPTH_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     })

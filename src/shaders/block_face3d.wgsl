@@ -26,6 +26,8 @@ struct VertexIn {
 struct VertexOut {
     @invariant @builtin(position) clip_pos: vec4<f32>,
     @location(0) color: vec4<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(1) raw_depth: vec2<f32>,
 }
 
 @vertex
@@ -34,6 +36,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let rel = (v.position - u.eye_high + v.translation)
         + (v.position_low + v.translation_low - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    out.raw_depth = out.clip_pos.zw;
     out.clip_pos = apply_draw_order(out.clip_pos, v.source_depth + v.instance_depth);
     out.color = v.color;
     return out;
@@ -41,5 +44,8 @@ fn vs_main(v: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     return vec4<f32>(in.color.rgb, select(1.0, in.color.a, u.transparency_enable > 0.5));
 }

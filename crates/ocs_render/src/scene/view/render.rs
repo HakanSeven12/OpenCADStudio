@@ -220,6 +220,10 @@ pub struct ViewportData {
     /// wireframe, but become outlines in the 3-D wireframe. HATCH uses its
     /// own pipeline and is intentionally unaffected.
     pub(in crate::scene) show_2d_solid_fills: bool,
+    /// How much of the entity draw order the viewport keeps: all of it, or
+    /// in the 3-D wireframe only enough to settle objects in one plane
+    /// ([`crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE`]).
+    pub(in crate::scene) draw_order_share: f32,
     /// Whether the active render mode wants 3D mesh fills uploaded. Off
     /// in `Wireframe2D` / `Wireframe3D`; on for every shaded variant. Set
     /// at the same point `view_wireframe` is computed so the two stay in
@@ -308,7 +312,8 @@ pub struct Primitive {
 /// [`document::entities::ViewportRenderMode`]. Each shaded variant fills
 /// 3D faces and meshes; the pure wireframes drop the fill and keep only
 /// edges. The optimized 2-D wireframe retains planar SOLID interiors and
-/// entity draw order; the 3-D wireframe uses true depth and outlines them.
+/// entity draw order; the 3-D wireframe outlines them and lets true depth
+/// decide, keeping draw order only between objects in one plane.
 /// `*WithEdges` variants render both. HiddenLine uses a depth
 /// prepass: face/mesh fills are uploaded but routed through depth-only
 /// pipelines so hidden edges drop out. `FlatShaded` vs `GouraudShaded`
@@ -623,6 +628,7 @@ impl Primitive {
                 *value /= scale.max(1e-3);
             }
             inner.upload_uniforms(device, queue, &uniforms);
+            inner.set_draw_order_share(queue, vp.draw_order_share);
 
             // ── Scene-render cache ────────────────────────────────────────
             // A pure cursor move — or any frame where the view, geometry,
@@ -1930,6 +1936,7 @@ fn render_signature(
     vp.fill_mode.hash(&mut h);
     vp.view_wireframe.hash(&mut h);
     vp.show_2d_solid_fills.hash(&mut h);
+    vp.draw_order_share.to_bits().hash(&mut h);
     vp.mesh_fill.hash(&mut h);
     vp.show_3d_edges.hash(&mut h);
     vp.display_silhouette.hash(&mut h);
@@ -5592,16 +5599,16 @@ impl Scene {
         // are NOT part of this buffer anymore (they go in a separate per-frame
         // overlay buffer below), so the base id is the source's stable content
         // gen — a drag or camera move never re-uploads the base wire set.
-        let base_wire_content_id = match &sheet_split {
+        let wire_content_id = match &sheet_split {
             Some(split) => (styled_gen ^ split.key.wrapping_mul(0x9E37_79B9_7F4A_7C15))
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(inst.sheet_over)),
             None => styled_gen,
         };
-        let base_wire_patch = if sheet_split.is_some() {
+        let wire_patch = if sheet_split.is_some() {
             None
         } else {
-            self.model_wire_patch_for(base_wire_content_id)
+            self.model_wire_patch_for(wire_content_id)
         };
         // Split Face3D wires from the rest. The split is content-only (keyed
         // by the wire-set content id), so while the geometry is unchanged it's
@@ -5611,10 +5618,10 @@ impl Scene {
             let cached = {
                 self.caches.split_cache
                     .borrow()
-                    .get(&base_wire_content_id)
+                    .get(&wire_content_id)
                     .cloned()
             };
-            let inherited_empty = if let Some((base, patch)) = base_wire_patch.as_ref() {
+            let inherited_empty = if let Some((base, patch)) = wire_patch.as_ref() {
                 if patch.face_pass_changed {
                     None
                 } else {
@@ -5669,12 +5676,12 @@ impl Scene {
                 if c.len() > cap {
                     c.clear();
                 }
-                c.insert(base_wire_content_id, (fa.clone(), oa.clone()));
+                c.insert(wire_content_id, (fa.clone(), oa.clone()));
                 (fa, oa)
             });
             self.caches.split_cache
                 .borrow_mut()
-                .entry(base_wire_content_id)
+                .entry(wire_content_id)
                 .or_insert_with(|| (fa.clone(), oa.clone()));
             (fa, oa.unwrap_or_else(|| Arc::clone(&base_arc)))
         };
@@ -5684,19 +5691,6 @@ impl Scene {
         // and unchanged while a command preview or grip drag is live.
         let all_wires = other_arc;
         vp_mark("split");
-        // The 3-D wireframe deliberately ignores entity draw order and lets
-        // true depth decide overlaps. Tag its resident wire id separately so
-        // switching between the 2-D and 3-D styles rebuilds the GPU constants
-        // even though the world-space geometry itself did not change. The
-        // incremental patch's base id receives the same tag, preserving the
-        // arena fast path after the first mode switch.
-        let wire_mode_tag =
-            u64::from(inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D);
-        let wire_content_id = base_wire_content_id
-            .wrapping_mul(2)
-            .wrapping_add(wire_mode_tag);
-        let wire_patch = base_wire_patch
-            .map(|(base, patch)| (base.wrapping_mul(2).wrapping_add(wire_mode_tag), patch));
         // A live overlay belongs to one drawing space, but every viewport that
         // displays that space must project the same world-space preview. In a
         // paper layout, model-space overlays go to all content viewports while
@@ -6022,12 +6016,7 @@ impl Scene {
         } else {
             0x3000_0000_0000_0000 | inst.handle.value()
         };
-        let draw_depths = if inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D
-        {
-            Arc::clone(&self.tessellation.no_draw_depths)
-        } else {
-            self.draw_depth_map()
-        };
+        let draw_depths = self.draw_depth_map();
         vp_mark("meshes-depths");
         let text_verts =
             self.gather_text_verts(&all_wires, wire_content_id, text_source_key, &draw_depths);
@@ -6153,6 +6142,13 @@ impl Scene {
             fill_mode: self.session.document.header.fill_mode,
             view_wireframe,
             show_2d_solid_fills: flags.show_2d_solid_fills,
+            draw_order_share: if inst.render_mode
+                == document::entities::ViewportRenderMode::Wireframe3D
+            {
+                crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE
+            } else {
+                1.0
+            },
             mesh_fill: flags.mesh_fill,
             show_3d_edges: flags.show_3d_edges,
             // The wireframe styles show silhouettes by DISPSILH alone; the

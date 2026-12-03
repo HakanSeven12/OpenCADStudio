@@ -78,6 +78,30 @@ impl Pipeline {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                // The depth of the filled meshes, which hides 2D behind them
+                // (`behind_meshes` in draw_order.wgsl).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                // How much of the draw order this viewport keeps
+                // (`draw_order_share` in draw_order.wgsl).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -155,17 +179,36 @@ impl Pipeline {
             background_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let environment_view =
             environment_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let frame_views = FrameViews {
+        let draw_order_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewer.draw_order_share"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &draw_order_buffer,
+            0,
+            bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
+        );
+        let mesh_depth_texture = create_mesh_depth_texture(device, Size::new(1, 1));
+        let mesh_depth_view =
+            mesh_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame_views = FrameViews {
             background: &background_view,
             environment: &environment_view,
             background_sampler: &background_sampler,
             shadow: &shadow_fallback_view,
             shadow_sampler: &shadow_sampler,
+            mesh_depth: &mesh_depth_view,
+            draw_order: &draw_order_buffer,
         };
         let uniform_bind_group =
             frame_bind_group(device, &frame_bgl, &uniform_buffer, &frame_views);
         let selection_uniform_bind_group =
             frame_bind_group(device, &frame_bgl, &selection_uniform_buffer, &frame_views);
+        frame_views.mesh_depth = &shadow_fallback_view;
+        let mesh_depth_bind_group =
+            frame_bind_group(device, &frame_bgl, &uniform_buffer, &frame_views);
         let shadow_uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow.frame_bind_group"),
             layout: &shadow_frame_bgl,
@@ -494,7 +537,7 @@ impl Pipeline {
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: over_meshes_options(),
             }),
             multiview_mask: None,
             cache: None,
@@ -524,7 +567,7 @@ impl Pipeline {
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: over_meshes_options(),
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -579,7 +622,7 @@ impl Pipeline {
                             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        compilation_options: draw_order_options(depth_compare),
                     }),
                     multiview_mask: None,
                     cache: None,
@@ -1467,6 +1510,52 @@ impl Pipeline {
                 cache: None,
             });
 
+        // The depth of the filled meshes alone, for `behind_meshes` in
+        // draw_order.wgsl: one sample per pixel, no colour. The faces are
+        // pushed back by a few pixels of their own slope, so a line or a fill
+        // lying on a face, as wide as that, is not behind it (#3119).
+        let make_mesh_occluder_pipeline = |label: &str, entry: &str, compact: bool| {
+            let vertex_layout = if compact {
+                mesh_gpu::MeshPlainVertex::layout()
+            } else {
+                mesh_gpu::MeshVertex::layout()
+            };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&mesh_layout),
+                vertex: wgpu::VertexState {
+                    module: &mesh_shader,
+                    entry_point: Some(entry),
+                    buffers: &[vertex_layout, mesh_gpu::MeshInstanceGpu::layout()],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: MESH_DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 4.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let mesh_occluder_pipeline =
+            make_mesh_occluder_pipeline("mesh.occluder.pipeline", "vs_main", false);
+        let mesh_plain_occluder_pipeline =
+            make_mesh_occluder_pipeline("mesh.plain.occluder.pipeline", "vs_main_plain", true);
+
         // ── Face3D pipeline ────────────────────────────────────────────────
         let face3d_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("face3d.shader"),
@@ -2018,6 +2107,13 @@ impl Pipeline {
             selection_uniform_buffer,
             selection_uniform_bind_group,
             shadow_uniform_bind_group,
+            mesh_depth_bind_group,
+            draw_order_buffer,
+            mesh_depth_texture,
+            mesh_depth_view,
+            meshes_hide_2d: true,
+            mesh_occluder_pipeline,
+            mesh_plain_occluder_pipeline,
             background_texture,
             environment_texture,
             background_sampler,

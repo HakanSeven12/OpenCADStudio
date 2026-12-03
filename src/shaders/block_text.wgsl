@@ -41,6 +41,8 @@ struct VertOut {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) @interpolate(flat) pen: f32,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(3) raw_depth: vec2<f32>,
 }
 
 @vertex
@@ -49,6 +51,7 @@ fn vs_main(v: VertIn) -> VertOut {
     let rel = (v.pos - u.eye_high + v.translation)
         + (v.pos_low + v.translation_low - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    out.raw_depth = out.clip_pos.zw;
     out.clip_pos = apply_draw_order(out.clip_pos, v.source_depth + v.instance_depth);
     out.uv = v.uv;
     out.color = v.color;
@@ -62,6 +65,9 @@ const ATLAS_V_EXTENT: f32 = 8192.0;
 
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let dims = vec2<f32>(textureDimensions(atlas_tex));
     // V is baked against the atlas's largest height, so a growth leaves
     // every glyph quad valid; the texture is only as tall as it has grown.

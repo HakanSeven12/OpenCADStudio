@@ -5,6 +5,13 @@
 // CAD 2D draw order. Limit displacement to less than half the available
 // clip-space room, so we never push valid geometry across near/far planes.
 // This is a screen-only GPU change; PDF order uses its own stable sorting.
+//
+// A viewport keeps all of that order except in the 3-D wireframe, where true
+// depth decides overlaps: there only a hundredth of it is left
+// (`Pipeline::set_draw_order_share`), far below any real gap in depth yet
+// enough to settle objects in one plane, such as a line drawn on a hatch.
+@group(0) @binding(8) var<uniform> draw_order_share: vec4<f32>;
+
 fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // An instance hidden in place carries a depth no entity ever has: send it
     // outside the clip volume so it draws nothing until it is written back.
@@ -20,7 +27,30 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     if order < -1.5 && clip.z >= 0.0 && clip.z <= clip.w {
         return vec4<f32>(clip.xy, clip.w * (1.0 - 1.0e-6), clip.w);
     }
+    let kept = order * draw_order_share.x;
     let room = 0.5 * max(0.0, min(clip.z, clip.w - clip.z));
-    let scale = min(0.02 * max(clip.w, 0.0), room / (1.0 + abs(order)));
-    return vec4<f32>(clip.xy, clip.z - order * scale, clip.w);
+    let scale = min(0.02 * max(clip.w, 0.0), room / (1.0 + abs(kept)));
+    return vec4<f32>(clip.xy, clip.z - kept * scale, clip.w);
+}
+
+// Draw order only sorts 2D among itself. The depth of the filled 3D meshes in
+// front, written before any 2D by a pass of its own (`Pipeline::render`), still
+// hides a fragment whose real depth (`raw`, the clip z and w before
+// `apply_draw_order`) is behind them, however far its order moved it forward.
+// A fragment on a mesh's face is not behind it: that pass leaves the faces a
+// few pixels' slope further back. Overlays drawn over everything (selection,
+// previews) turn this off.
+@group(0) @binding(7) var mesh_depth: texture_depth_2d;
+override hidden_by_meshes: bool = true;
+
+fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
+    if !hidden_by_meshes || raw.y <= 0.0 {
+        return false;
+    }
+    let size = vec2<i32>(textureDimensions(mesh_depth));
+    let pixel = vec2<i32>(floor(frag.xy));
+    if any(pixel < vec2<i32>(0)) || any(pixel >= size) {
+        return false;
+    }
+    return raw.x / raw.y > textureLoad(mesh_depth, pixel, 0);
 }

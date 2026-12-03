@@ -98,6 +98,8 @@ struct VIn  {
 struct VOut {
     @invariant @builtin(position) clip: vec4<f32>,
     @location(0)       xz:   vec2<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(1) raw_depth: vec2<f32>,
 }
 
 @vertex fn vs_main(v: VIn) -> VOut {
@@ -113,6 +115,7 @@ struct VOut {
                        v.pos.y + h.origin_low.y + v.translation_low.y - u.eye_low.y,
                        v.pos.z - u.eye_low.z);
     o.clip = u.view_rot * vec4<f32>(hi + lo, 1.0);
+    o.raw_depth = o.clip.zw;
     o.clip = apply_draw_order(o.clip, v.draw_depth);
     o.xz   = vec2<f32>(v.pos.x, v.pos.y);
     return o;
@@ -252,6 +255,9 @@ fn family_coverage(fam: LineFamily, scale: f32) -> f32 {
     // Taken here, in uniform control flow — see check_family.
     let ddx_xz = dpdx(v.xz);
     let ddy_xz = dpdy(v.xz);
+    if behind_meshes(v.clip, v.raw_depth) {
+        discard;
+    }
 
     let base_mode = h.mode & 0xFFu;
     let gk = (h.mode >> 8u) & 15u;

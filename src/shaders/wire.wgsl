@@ -128,6 +128,8 @@ struct VertexOut {
     @location(9) @interpolate(flat) cap_ends:       vec3<f32>,
     // Dot half-width and signed across distance, both in world units.
     @location(10)                   dot:            vec2<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(11) raw_depth: vec2<f32>,
 }
 
 // Half-width of one segment end: a tapered band's own end width wins, then a
@@ -223,6 +225,7 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
 }
 
 @vertex fn vs_main(@builtin(vertex_index) vid: u32, in: InstanceIn) -> VertexOut {
+    var raw_depth = vec2<f32>(0.0, 1.0);
     // Two-triangle quad corner table:
     //   vid 0,1,2 = (A,-1) (B,-1) (B,+1)
     //   vid 3,4,5 = (A,-1) (B,+1) (A,+1)
@@ -289,6 +292,7 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
         let pos_rel = mix(rel_a, rel_b, which_end);
         let world_pos = pos_rel + perp_world * (eff_hw * side) + world_dir * along;
         var clip_pos = u.view_rot * vec4<f32>(world_pos, 1.0);
+        raw_depth = clip_pos.zw;
         clip_pos = apply_draw_order(clip_pos, in.misc.x);
 
         final_clip = clip_pos;
@@ -335,6 +339,7 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
         let offset_px = perp * qhw * side + dir * qhw * ext;
         let ndc_offset = offset_px / (u.viewport_size * 0.5);
         var clip_pos_out = clip_pos + vec4<f32>(ndc_offset * clip_pos.w, 0.0, 0.0);
+        raw_depth = clip_pos_out.zw;
         clip_pos_out = apply_draw_order(clip_pos_out, in.misc.x);
 
         final_clip = clip_pos_out;
@@ -362,6 +367,7 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
 
     var out: VertexOut;
     out.clip_pos       = final_clip;
+    out.raw_depth = raw_depth;
     out.color          = in.color;
     out.distance       = out_dist;
     out.cap            = out_cap;
@@ -463,6 +469,9 @@ fn cap_pixel(cap: vec2<f32>) -> f32 {
 }
 
 @fragment fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     // Negative pattern length is the persistent-arena tombstone sentinel.
     // Discard before cap/alpha work so deleted slabs cannot write color/depth.
     let px = cap_pixel(in.cap);
@@ -494,6 +503,9 @@ fn cap_pixel(cap: vec2<f32>) -> f32 {
 // mesh reads as a shaded surface framed by black edges. Keeps the dash/LOD
 // logic identical to `fs_main`; only the RGB is forced to the edge colour.
 @fragment fn fs_black(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let px = cap_pixel(in.cap);
     if in.pattern_length < 0.0 {
         discard;

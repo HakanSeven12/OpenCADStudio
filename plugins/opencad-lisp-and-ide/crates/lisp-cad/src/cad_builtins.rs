@@ -1256,7 +1256,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "key string/symbol", actual: other.to_string() }),
         };
-        let val_repr = format!("{}", args[2]);
+        let val_repr = lisp_core::ast::exact_repr(&args[2]);
         let mut br = b.lock().unwrap();
         br.ldata_put(dict, key, &val_repr).map_err(LispError::Cad)?;
         Ok(args[2].clone())

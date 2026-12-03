@@ -255,6 +255,11 @@ mod tests {
         ] {
             assert_eq!(eval(code), want, "{code}");
         }
+        // Stored values keep every digit and read back as they were.
+        let stored = eval_str("(list pi 1e10 \"a\\tb\\ec\")", &mut env).unwrap();
+        let text = crate::ast::exact_repr(&stored);
+        assert_eq!(text, "(3.141592653589793 10000000000.0 \"a\\tb\\ec\")");
+        assert_eq!(crate::parse_one(&text).unwrap(), stored);
     }
 
     #[test]

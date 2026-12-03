@@ -483,9 +483,26 @@ impl fmt::Debug for Value {
     }
 }
 
+thread_local! {
+    /// Set while `exact_repr` prints: reals keep every digit.
+    static EXACT_REALS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `v` printed with every digit of its reals, for values stored as text and read back
+/// (`vlax-ldata-put`), which the six-digit display form would round.
+pub fn exact_repr(v: &Value) -> String {
+    EXACT_REALS.with(|e| e.set(true));
+    let text = v.to_string();
+    EXACT_REALS.with(|e| e.set(false));
+    text
+}
+
 /// A real as the reference prints it: six significant digits, like C's
 /// `%g`, but always with a decimal point ("1.0", "1.0e+10", "1.23457e+06").
 pub fn format_real(r: f64) -> String {
+    if r.is_finite() && EXACT_REALS.with(|e| e.get()) {
+        return if r.fract() == 0.0 { format!("{r:.1}") } else { format!("{r}") };
+    }
     if r.is_nan() {
         return "NaN".into();
     }

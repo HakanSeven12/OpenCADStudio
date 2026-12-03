@@ -174,6 +174,7 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
                         'n' => s.push('\n'),
                         't' => s.push('\t'),
                         'r' => s.push('\r'),
+                        'e' => s.push('\u{1b}'),
                         '"' => s.push('"'),
                         '\\' => s.push('\\'),
                         other => s.push(other),

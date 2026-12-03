@@ -2607,18 +2607,27 @@ impl Ribbon {
             .selected(initial_selected)
             .query(self.layer_filter.clone())
             .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let state_manager = button(
-            row![
-                crate::ui::icons::themed_arrow_right(9.0),
-                text(t!("Layer State Manager…")).size(ui_text::UI),
-            ]
-            .spacing(7)
-            .align_y(iced::Center),
-        )
-        .on_press(Message::LayerState(LayerStateMsg::ManagerOpen))
-        .style(crate::ui::kit::dropdown_row_style)
-        .width(Fill)
-        .padding([6, 10]);
+        let footer_row = |label: String, msg: Message| {
+            button(
+                row![
+                    crate::ui::icons::themed_arrow_right(9.0),
+                    text(label).size(ui_text::UI),
+                ]
+                .spacing(7)
+                .align_y(iced::Center),
+            )
+            .on_press(msg)
+            .style(crate::ui::kit::dropdown_row_style)
+            .width(Fill)
+            .padding([6, 10])
+        };
+        let state_manager = column![
+            footer_row(format!("{}…", t!("Layer Manager")), Message::MenuCommand("LAYER".into())),
+            footer_row(
+                t!("Layer State Manager…").into_owned(),
+                Message::LayerState(LayerStateMsg::ManagerOpen),
+            ),
+        ];
         // Saved layer states restore with one click, as the manager's
         // Restore does.
         let states = column(self.layer_states.iter().map(|name| {

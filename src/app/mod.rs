@@ -348,6 +348,9 @@ impl SnapDwell {
 /// when the moving pick (`hover_pick_due`) has not already answered it.
 pub const HOVER_DWELL_MS: u128 = 500;
 
+/// The smallest main window; a reported size below it is a minimized one.
+pub const MAIN_WINDOW_MIN: (f32, f32) = (480.0, 320.0);
+
 struct SelectionCycle {
     tab_id: u64,
     point: Point,
@@ -3959,6 +3962,7 @@ impl OpenCADStudio {
         crate::sys::startup_times::mark("boot: App constructed");
         let (id, open_task) = window::open(window::Settings {
             maximized: true,
+            min_size: Some(iced::Size::new(MAIN_WINDOW_MIN.0, MAIN_WINDOW_MIN.1)),
             // The app draws the title bar over the ribbon; macOS keeps its
             // frame for the traffic lights, over a content view that runs
             // under the hidden title.

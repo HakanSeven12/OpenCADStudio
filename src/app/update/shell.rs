@@ -75,6 +75,14 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            // Minimized, the window reports a size no real one has (0 x 0,
+            // or 160 x 28 for the frameless window on Windows); fitting the
+            // floating ribbon panels into it moved them all to the top-left.
+            WindowMsg::Resized(w, h)
+                if w < crate::app::MAIN_WINDOW_MIN.0 || h < crate::app::MAIN_WINDOW_MIN.1 =>
+            {
+                Task::none()
+            }
             WindowMsg::Resized(w, h) => {
                 self.vp_size = ((w - 440.0).max(200.0), h);
                 self.win_size = (w, h);

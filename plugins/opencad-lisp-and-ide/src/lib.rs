@@ -8,6 +8,7 @@ pub mod dispatcher;
 pub mod ribbon;
 pub mod ide;
 pub mod rust_lisp;
+mod reactor_events;
 mod table_ops;
 pub mod appload;
 
@@ -57,6 +58,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::SelectionChangedV4 { tab_id, handles } => {
                 context::set_active_tab_id(tab_id);
+                reactor_events::selection_changed(tab_id);
                 let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
                 interactive::update_selection(u64s.clone());
                 ide::server::ide_selection_changed(u64s);
@@ -66,13 +68,30 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
+                reactor_events::tab_closed(tab_id);
                 rust_lisp::clean_tab_state(tab_id);
             }
+            HostNotification::CommandStateChanged { tab_id, command } => {
+                context::set_active_tab_id(tab_id);
+                reactor_events::command_state_changed(tab_id, command);
+            }
+            HostNotification::SelectionChangedDigest { tab_id, .. } => {
+                context::set_active_tab_id(tab_id);
+                reactor_events::selection_changed(tab_id);
+            }
+            HostNotification::DocumentChangedDelta { tab_id, modified, deleted, full_refresh_required, .. } => {
+                context::set_active_tab_id(tab_id);
+                let values = |hs: Vec<ocs_plugin_api::host::Handle>| hs.into_iter().map(|h| h.value()).collect();
+                reactor_events::document_changed(tab_id, values(modified), values(deleted), full_refresh_required);
+            }
+            HostNotification::DocumentChangedRegions { tab_id, entities, .. } => {
+                context::set_active_tab_id(tab_id);
+                // An empty list means the host does not know what changed.
+                let all = entities.is_empty();
+                reactor_events::document_changed(tab_id, entities.into_iter().map(|h| h.value()).collect(), Vec::new(), all);
+            }
             HostNotification::DocumentChangedV4 { tab_id, .. }
-            | HostNotification::CommandStateChanged { tab_id, .. }
-            | HostNotification::DrawingChanged { tab_id, .. }
-            | HostNotification::DocumentChangedRegions { tab_id, .. }
-            | HostNotification::DocumentChangedDelta { tab_id, .. } => {
+            | HostNotification::DrawingChanged { tab_id, .. } => {
                 context::set_active_tab_id(tab_id);
             }
             HostNotification::PanelAction { panel_id, control_id, action, value } => {

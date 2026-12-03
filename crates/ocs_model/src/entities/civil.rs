@@ -236,6 +236,32 @@ fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<Strin
     GRIDS.get_or_init(Default::default)
 }
 
+/// The member name and date of each grid file, by record: read from the
+/// file, or given when the grid was made. Measured: the application names
+/// the member as a temporary file (`tmp<hex>.tmp`, not the handle), dates
+/// it when the grid was made, and copies the file as it is on a later save
+/// (a new name included).
+fn file_members() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, (String, zip::DateTime)>> {
+    static MEMBERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, (String, zip::DateTime)>>> = std::sync::OnceLock::new();
+    MEMBERS.get_or_init(Default::default)
+}
+
+/// The local time as a zip date (1980-01-01 where it cannot be read).
+fn zip_now() -> zip::DateTime {
+    #[cfg(target_os = "windows")]
+    {
+        let mut t = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>() };
+        // SAFETY: `t` is a writable SYSTEMTIME.
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+        let b = |v: u16| u8::try_from(v).unwrap_or(0);
+        zip::DateTime::from_date_and_time(t.wYear, b(t.wMonth), b(t.wDay), b(t.wHour), b(t.wMinute), b(t.wSecond)).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        zip::DateTime::default()
+    }
+}
+
 /// A grid surface's grid, from its record or (a million nodes or more) from
 /// the file beside its drawing that [`load_file_grids`] read.
 pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::GridSurface> {
@@ -249,8 +275,13 @@ pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::G
 /// the drawing (written with it, see [`write_file_grids`]).
 pub fn register_file_grid(data: &ArchEntityData, grid: document::classes::civil::GridSurface) {
     if data.grid_surface_file().is_some() {
+        let key = data.decode().strings;
+        if let Ok(mut members) = file_members().lock() {
+            let seed = key.iter().rev().find_map(|s| s.strip_suffix(".grs")?.strip_prefix('_').and_then(|h| u64::from_str_radix(h, 16).ok())).unwrap_or(0);
+            members.entry(key.clone()).or_insert_with(|| (format!("tmp{:X}.tmp", seed & 0xFFFF), zip_now()));
+        }
         if let Ok(mut grids) = file_grids().lock() {
-            grids.insert(data.decode().strings, std::sync::Arc::new(grid));
+            grids.insert(key, std::sync::Arc::new(grid));
         }
     }
 }
@@ -268,7 +299,8 @@ pub fn write_file_grids(doc: &document::Document, path: &std::path::Path) {
         let member = document::classes::civil::grid_file_member(&grid);
         let write = || -> zip::result::ZipResult<()> {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{}{suffix}", stem.to_string_lossy())))?);
-            zip.start_file(format!("tmp{:X}.tmp", e.common().handle.value() & 0xFFFF), zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
+            let (name, date) = file_members().lock().ok().and_then(|m| m.get(&data.decode().strings).cloned()).unwrap_or_else(|| (format!("tmp{:X}.tmp", e.common().handle.value() & 0xFFFF), zip_now()));
+            zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).last_modified_time(date))?;
             std::io::Write::write_all(&mut zip, &member)?;
             zip.finish().map(|_| ())
         };
@@ -292,12 +324,18 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
         let file = dir.join(format!("{}{suffix}", stem.to_string_lossy()));
         let member = std::fs::File::open(&file).ok().and_then(|f| zip::ZipArchive::new(f).ok()).and_then(|mut z| {
             let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut z.by_index(0).ok()?, &mut bytes).ok()?;
-            Some(bytes)
+            let mut m = z.by_index(0).ok()?;
+            let named = (m.name().to_string(), m.last_modified().unwrap_or_default());
+            std::io::Read::read_to_end(&mut m, &mut bytes).ok()?;
+            Some((bytes, named))
         });
-        if let Some(grid) = member.and_then(|m| data.grid_surface_from_file(&m)) {
+        if let Some((grid, named)) = member.and_then(|(m, named)| Some((data.grid_surface_from_file(&m)?, named))) {
+            let key = data.decode().strings;
+            if let Ok(mut members) = file_members().lock() {
+                members.insert(key.clone(), named);
+            }
             if let Ok(mut grids) = file_grids().lock() {
-                grids.insert(data.decode().strings, std::sync::Arc::new(grid));
+                grids.insert(key, std::sync::Arc::new(grid));
             }
         }
     }

@@ -218,7 +218,11 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
         let tok = if atom_str == "." {
             Token::Dot
         } else if let Ok(val) = atom_str.parse::<i64>() {
-            Token::Int(val)
+            if (-(i32::MAX as i64)..=i32::MAX as i64).contains(&val) {
+                Token::Int(val)
+            } else {
+                Token::Real(val as f64)
+            }
         } else if let Ok(val) = atom_str.parse::<f64>() {
             Token::Real(val)
         } else {

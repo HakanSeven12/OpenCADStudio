@@ -8511,4 +8511,31 @@ mod tests {
             );
         }
     }
+
+    // The bridge sysvar reader exposes the drawing settings the tutorial uses:
+    // drafting toggles, unit formats and dimension-style variables.
+    mod sysvar_read_tests {
+        use super::*;
+        use super::request;
+
+        #[test]
+        fn tutorial_sysvars_are_readable_through_the_bridge() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let names = [
+                "orthomode", "attdia", "attreq", "attmode", "dimassoc",
+                "measurement", "lunits", "luprec", "aunits", "auprec",
+                "dimtxt", "dimasz", "dimexo", "dimscale", "psltscale",
+            ];
+            let r = request(&mut app, json!({"op":"sysvar","get":names}));
+            assert_eq!(r["ok"], true, "{r}");
+            let values = &r["result"]["values"];
+            for name in names {
+                assert!(
+                    values.get(name).is_some(),
+                    "{name} must be readable: {values}"
+                );
+            }
+        }
+    }
 }

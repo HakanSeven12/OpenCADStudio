@@ -565,8 +565,8 @@ pub(crate) mod tests {
             ),
         );
         for want in [
-            r#"("DYN" :VLAX-TRUE :VLAX-TRUE :VLAX-TRUE)"#,
-            r#"("HAS" :VLAX-TRUE :VLAX-FALSE)"#,
+            r#"("DYN" :vlax-true :vlax-true :vlax-true)"#,
+            r#"("HAS" :vlax-true :vlax-false)"#,
             r#"("GRAPH" "ACAD_EVALUATION_GRAPH" ENAME)"#,
             r#"("PAR" "BLOCKVISIBILITYPARAMETER" "Position" 2)"#,
             r#"("STATE" "Open")"#,
@@ -598,8 +598,8 @@ pub(crate) mod tests {
             ),
         );
         for want in [
-            r#"("P" "Position" "Open" ("Open" "Shut") :VLAX-FALSE 0 "How it stands")"#,
-            r#"("P" "Position" "Shut" ("Open" "Shut") :VLAX-FALSE 0 "How it stands")"#,
+            r#"("P" "Position" "Open" ("Open" "Shut") :vlax-false 0 "How it stands")"#,
+            r#"("P" "Position" "Shut" ("Open" "Shut") :vlax-false 0 "How it stands")"#,
             r#"("SAME" nil "OTHER" T)"#,
         ] {
             assert!(out.contains(want), "{want}\n{out}");
@@ -777,7 +777,7 @@ pub(crate) mod tests {
               (vl-catch-all-error-p (vl-catch-all-apply 'vlax-invoke (list i 'GetExtensionDictionary)))))"#,
         );
         assert!(
-            out.contains(r#"("PLAIN" :VLAX-FALSE nil :VLAX-FALSE T)"#),
+            out.contains(r#"("PLAIN" :vlax-false nil :vlax-false T)"#),
             "{out}"
         );
     }

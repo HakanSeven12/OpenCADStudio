@@ -151,9 +151,25 @@ impl fmt::Debug for Symbol {
     }
 }
 
+impl Symbol {
+    /// The name as the reference prints it. Symbols are read in one case, but a few built-in
+    /// ones keep a lower-case name: `variant`, `safearray`, `:vlax-true`, `:vlax-false`,
+    /// `:vlax-null`.
+    pub fn print_name(&self) -> &'static str {
+        match self.as_str() {
+            "VARIANT" => "variant",
+            "SAFEARRAY" => "safearray",
+            ":VLAX-TRUE" => ":vlax-true",
+            ":VLAX-FALSE" => ":vlax-false",
+            ":VLAX-NULL" => ":vlax-null",
+            name => name,
+        }
+    }
+}
+
 impl fmt::Display for Symbol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str(self.print_name())
     }
 }
 

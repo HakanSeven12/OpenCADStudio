@@ -8509,8 +8509,8 @@ mod tests {
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
             r#"SI=("Plan" "c" 2)"#,
-            r#"BLOCK=(0 "" :VLAX-TRUE 0)"#,
-            r#"AFTER=(6 "PV" :VLAX-FALSE 1)"#,
+            r#"BLOCK=(0 "" :vlax-true 0)"#,
+            r#"AFTER=(6 "PV" :vlax-false 1)"#,
             "BAD=(T T T T T)",
             "AVAIL=(T T T)",
         ] {
@@ -10978,10 +10978,10 @@ NEGF=empty"))
         eval_lisp_expr(code, &mut host);
         let out = host.captured_output.lock().unwrap().join("");
         for want in [
-            "TITLE=(:VLAX-TRUE 0 0)",
-            "MID=(:VLAX-TRUE 1 1)",
-            "MERGED=(:VLAX-TRUE 2 0)",
-            "OUT=((:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil))",
+            "TITLE=(:vlax-true 0 0)",
+            "MID=(:vlax-true 1 1)",
+            "MERGED=(:vlax-true 2 0)",
+            "OUT=((:vlax-false nil nil) (:vlax-false nil nil) (:vlax-false nil nil))",
             "SET=(2 2 \"N1\")",
             "CAN=T",
             "BAD=T",

@@ -564,7 +564,7 @@ mod tests {
             (vla-Move (vlax-ename->vla-object (entlast)) lo hi)
             (box "MOVED" (entlast))"#,
             &[
-                ("TYPE", "SAFEARRAY"),
+                ("TYPE", "safearray"),
                 ("SHOWN", "#<safearray...>"),
                 ("LIST", "no"),
                 ("CAR", "nil"),

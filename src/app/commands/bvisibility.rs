@@ -988,7 +988,11 @@ fn start_bvstate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opti
     if app.bv_placement_refused(i) {
         return Some(Task::none());
     }
-    let block = app.visibility_block(i, "BVSTATE")?;
+    // Outside the Block Editor, visibility_block has said why: the command
+    // is handled, so no "Unknown command" follows.
+    let Some(block) = app.visibility_block(i, "BVSTATE") else {
+        return Some(Task::none());
+    };
     let document = &app.tabs[i].scene.session.document;
     let names = visibility::parameter(document, block)
         .map(|parameter| visibility::state_names(document, parameter.handle))
@@ -1015,7 +1019,10 @@ fn start_bvhide_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     if app.bv_placement_refused(i) {
         return Some(Task::none());
     }
-    app.visibility_block(i, cmd)?;
+    // As in BVSTATE: the refusal is the answer.
+    if app.visibility_block(i, cmd).is_none() {
+        return Some(Task::none());
+    }
     let hide = cmd == "BVHIDE";
     let pending = if hide { "_BVHIDE" } else { "_BVSHOW" };
     if !app.tabs[i].scene.session.selection_set.selected.is_empty() {
@@ -1043,7 +1050,10 @@ fn start_bvhide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     if app.bv_placement_refused(i) {
         return Some(Task::none());
     }
-    let block = app.visibility_block(i, &cmd[1..])?;
+    // As in BVSTATE: the refusal is the answer.
+    let Some(block) = app.visibility_block(i, &cmd[1..]) else {
+        return Some(Task::none());
+    };
     let handles: Vec<Handle> = app.tabs[i]
         .scene
         .selected_handles_in_order()
@@ -1082,7 +1092,11 @@ fn start_bvstate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     if app.bv_placement_refused(i) {
         return Some(Task::none());
     }
-    let block = app.visibility_block(i, "BVSTATE")?;
+    // Outside the Block Editor, visibility_block has said why: the command
+    // is handled, so no "Unknown command" follows.
+    let Some(block) = app.visibility_block(i, "BVSTATE") else {
+        return Some(Task::none());
+    };
     let fields: Vec<&str> = cmd.split(SEP).skip(1).collect();
     app.push_undo_snapshot(i, "BVSTATE");
     let parameter = app.visibility_parameter(i, block)?;

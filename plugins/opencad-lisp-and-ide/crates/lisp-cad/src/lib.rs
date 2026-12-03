@@ -7,6 +7,7 @@ mod activex_mleader;
 mod activex_table;
 pub mod bridge;
 mod activex_items;
+mod activex_layouts;
 pub mod cad_builtins;
 mod color_dialog;
 pub mod curve;

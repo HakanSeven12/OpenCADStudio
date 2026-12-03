@@ -9,6 +9,7 @@ use lisp_core::{Env, LispError, Symbol, Value};
 use crate::activex_block;
 use crate::activex_dim;
 use crate::activex_dynamic;
+use crate::activex_layouts;
 use crate::activex_mtext;
 use crate::activex_hatch;
 use crate::activex_polyline;
@@ -621,6 +622,7 @@ fn get_table_item_property(
             "NAME" => Ok(Value::Str(item.name.clone())),
             "OBJECTNAME" => Ok(Value::Str("IAcadLayout".into())),
             "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            "BLOCK" => activex_layouts::block(br, &item.name),
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadLayout",
                 prop_upper
@@ -1231,6 +1233,7 @@ pub fn vlax_invoke_method(
                 br.redraw(None, None).map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
+            "COPYOBJECTS" => activex_layouts::copy_objects(br, extra),
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadDocument",
                 method_upper
@@ -1350,6 +1353,7 @@ pub fn vlax_invoke_method(
                 let name = found.ok_or_else(|| LispError::Cad(format!("Layout {} not found", extra[0])))?;
                 Ok(Value::VlaObject(intern_table_item(TableItemKind::Layout, name)))
             }
+            "ADD" => activex_layouts::add(br, extra),
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadLayouts",
                 method_upper
@@ -1359,6 +1363,9 @@ pub fn vlax_invoke_method(
             if let Some(item) = lookup_table_item(handle) {
                 if matches!(item.kind, TableItemKind::Block) {
                     return activex_block::invoke(br, handle, &item, method_upper, extra);
+                }
+                if item.kind == TableItemKind::Layout && method_upper == "COPYFROM" {
+                    return activex_layouts::copy_from(br, &item.name, extra);
                 }
             }
             if is_synthetic_vla_handle(handle) {
@@ -2203,6 +2210,7 @@ pub fn vlax_property_available_p(
                     TableItemKind::Block | TableItemKind::Layout => {
                         !check_writable
                             && (matches!(prop_upper, "NAME" | "OBJECTNAME" | "DOCUMENT")
+                                || (item.kind == TableItemKind::Layout && prop_upper == "BLOCK")
                                 || (matches!(item.kind, TableItemKind::Block)
                                     && activex_block::has_property(prop_upper)))
                     }
@@ -2295,7 +2303,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "REMOVECUSTOMBYKEY"
                 | "REMOVECUSTOMBYINDEX"
         ),
-        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN"),
+        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN" | "COPYOBJECTS"),
         VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
             method_upper,
             "ITEM"
@@ -2313,12 +2321,15 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDDIMROTATED"
                 | "INSERTBLOCK"
         ),
-        VLA_LAYERS | VLA_BLOCKS => matches!(method_upper, "ITEM" | "ADD"),
-        VLA_LINETYPES | VLA_LAYOUTS => method_upper == "ITEM",
+        VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => matches!(method_upper, "ITEM" | "ADD"),
+        VLA_LINETYPES => method_upper == "ITEM",
         _ => {
             if let Some(item) = lookup_table_item(handle) {
-                return matches!(item.kind, TableItemKind::Block)
-                    && activex_block::has_method(&item.name, method_upper);
+                return match item.kind {
+                    TableItemKind::Block => activex_block::has_method(&item.name, method_upper),
+                    TableItemKind::Layout => method_upper == "COPYFROM",
+                    _ => false,
+                };
             }
             if is_synthetic_vla_handle(handle) {
                 return false;

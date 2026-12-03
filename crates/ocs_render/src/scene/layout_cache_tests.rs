@@ -744,3 +744,35 @@ fn scale_pill_model_layout_unchanged() {
     );
     assert!(scene.viewport_annotation_scale_synced().is_none());
 }
+
+/// An entity whose owner is another sheet's block goes to that sheet, not to
+/// the current one; an unowned one still goes to the current sheet.
+#[test]
+fn an_entity_owned_by_another_sheet_goes_there() {
+    let mut scene = Scene::new();
+    scene.add_layout("P1").unwrap();
+    scene.add_layout("P2").unwrap();
+    scene.session.current_layout = "P1".to_string();
+    let block_of = |scene: &Scene, name: &str| {
+        scene
+            .session
+            .document
+            .objects
+            .values()
+            .find_map(|o| match o {
+                ObjectType::Layout(l) if l.name == name => Some(l.block_record),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let p2 = block_of(&scene, "P2");
+    let mut line = document::entities::Line::default();
+    line.end.x = 1.0;
+    line.common.owner_handle = p2;
+    let owned = scene.add_entity(document::EntityType::Line(line.clone()));
+    line.common.owner_handle = Handle::NULL;
+    let unowned = scene.add_entity(document::EntityType::Line(line));
+    let owner = |h| scene.session.document.get_entity(h).unwrap().common().owner_handle;
+    assert_eq!(owner(owned), p2);
+    assert_eq!(owner(unowned), block_of(&scene, "P1"));
+}

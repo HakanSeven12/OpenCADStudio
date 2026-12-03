@@ -117,7 +117,8 @@ impl<'a> Boxes<'a> {
                 Some(from_groups(&entity_to_dxf(entity)).ocs_to_wcs(p.normal))
             }
             EntityType::Polyline2D(p) => Some(from_groups(&old_polyline(p)).ocs_to_wcs(p.normal)),
-            EntityType::Wipeout(_) => Some(from_groups(&entity_to_dxf(entity))),
+            // The boundary of a hatch, arcs and ellipse parts tight (the model box is loose).
+            EntityType::Wipeout(_) | EntityType::Hatch(_) => Some(from_groups(&entity_to_dxf(entity))),
             EntityType::Ray(_) | EntityType::XLine(_) => None,
             _ => Some(entity.as_entity().bounding_box()),
         }

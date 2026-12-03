@@ -452,7 +452,8 @@ mod tests {
         assert!(out.contains("PUT=((7.0 8.0 0.0) (7.0 8.0 0.0))"), "{out}");
         let out = run(
             &mut host,
-            r#"(vla-put-MTextAttribute o :vlax-false)
+            r#"(setq e (entlast) o (vlax-ename->vla-object e))
+               (vla-put-MTextAttribute o :vlax-false)
                (show "OFF" (list (vla-get-MTextAttribute o) (vla-get-TextString o) (assoc 101 (entget e))))"#,
         );
         assert!(

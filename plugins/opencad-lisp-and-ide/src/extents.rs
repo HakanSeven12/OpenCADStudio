@@ -555,7 +555,7 @@ mod tests {
             (row "TYPE" (type lo))
             (row "SHOWN" (vl-prin1-to-string lo))
             (row "LIST" (if (listp lo) "yes" "no"))
-            (row "CAR" (car lo))
+            (row "CAR" (if (vl-catch-all-error-p (vl-catch-all-apply 'car (list lo))) "fails" "works"))
             (row "BOUNDS" (strcat (itoa (vlax-safearray-get-l-bound lo 1)) " " (itoa (vlax-safearray-get-u-bound lo 1))))
             (row "ITEM" (num (vlax-safearray-get-element hi 1)))
             (row "OUTSIDE" (if (vl-catch-all-error-p (vl-catch-all-apply 'vlax-safearray-get-element (list hi 3))) "fails" "works"))
@@ -567,7 +567,7 @@ mod tests {
                 ("TYPE", "SAFEARRAY"),
                 ("SHOWN", "#<safearray...>"),
                 ("LIST", "no"),
-                ("CAR", "nil"),
+                ("CAR", "fails"),
                 ("BOUNDS", "0 2"),
                 ("ITEM", "22"),
                 ("OUTSIDE", "fails"),

@@ -133,7 +133,7 @@ mod tests {
 
         // entget with app list should return the -3 group
         let xdata_val = eval_str(
-            r#"(cdr (assoc 1000 (car (cdr (assoc -3 (entget e '("TEST_APP")))))))"#,
+            r#"(cdr (assoc 1000 (cdadr (assoc -3 (entget e '("TEST_APP"))))))"#,
             &mut env,
         )
         .unwrap();

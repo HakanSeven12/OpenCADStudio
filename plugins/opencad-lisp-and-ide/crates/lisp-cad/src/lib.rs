@@ -11,6 +11,8 @@ pub mod registry;
 pub mod ui_builtins;
 pub mod ui_types;
 
+mod activex_attdef;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};

@@ -450,6 +450,19 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let mut p10 = None;
     let mut rad = None;
     let mut etype = "";
+    // Left text on the baseline has no alignment point: its group 11 stays at 0,0,0.
+    let is_text = elist.iter().any(|(code, val)| {
+        *code == 0
+            && matches!(val, DxfValue::Str(s) if ["TEXT", "ATTRIB", "ATTDEF"].iter().any(|t| s.eq_ignore_ascii_case(t)))
+    });
+    // Group 73 is the vertical alignment of TEXT, but the field length of the other two.
+    let is_plain_text = elist.iter().any(|(code, val)| {
+        *code == 0 && matches!(val, DxfValue::Str(s) if s.eq_ignore_ascii_case("TEXT"))
+    });
+    let vertical = if is_plain_text { 73 } else { 74 };
+    let justified = elist.iter().any(|(code, val)| {
+        (*code == 72 || *code == vertical) && matches!(val, DxfValue::Int(n) if *n != 0)
+    });
 
     for (code, val) in elist {
         match (*code, val) {
@@ -460,6 +473,7 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
                 }
                 points.push(*p);
             }
+            (11, _) if is_text && !justified => {}
             (11..=16, DxfValue::Point(p)) => points.push(*p),
             (40, DxfValue::Real(r)) => rad = Some(*r),
             (40, DxfValue::Int(n)) => rad = Some(*n as f64),
@@ -470,7 +484,7 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let is_radial = etype.eq_ignore_ascii_case("CIRCLE")
         || etype.eq_ignore_ascii_case("ARC")
         || (points.len() == 1
-            && !etype.eq_ignore_ascii_case("TEXT")
+            && !is_text
             && !etype.eq_ignore_ascii_case("MTEXT")
             && !etype.eq_ignore_ascii_case("DIMENSION")
             && !etype.eq_ignore_ascii_case("ARC_DIMENSION")

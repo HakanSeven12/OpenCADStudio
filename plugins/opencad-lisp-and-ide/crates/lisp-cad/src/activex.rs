@@ -222,7 +222,7 @@ pub(crate) fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
     Ok([x, y, z])
 }
 
-fn val_to_bool(val: &Value) -> bool {
+pub(crate) fn val_to_bool(val: &Value) -> bool {
     match val {
         Value::Nil => false,
         Value::Int(0) => false,
@@ -231,7 +231,7 @@ fn val_to_bool(val: &Value) -> bool {
     }
 }
 
-fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
+pub(crate) fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
         if let DxfValue::Str(s) = v {
             Some(s.as_str())
@@ -241,7 +241,7 @@ fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
     })
 }
 
-fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
+pub(crate) fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
         DxfValue::Real(r) => Some(*r),
         DxfValue::Int(n) => Some(*n as f64),
@@ -249,7 +249,7 @@ fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
     })
 }
 
-fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
+pub(crate) fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
         DxfValue::Int(n) => Some(*n),
         DxfValue::Real(r) => Some(*r as i64),
@@ -257,7 +257,7 @@ fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
     })
 }
 
-fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
+pub(crate) fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
         if let DxfValue::Point(pt) = v {
             Some(*pt)
@@ -527,6 +527,9 @@ fn get_entity_property(
 ) -> Result<Value, LispError> {
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    if let Some(value) = crate::activex_attdef::get_property(&records, &etype, prop_upper) {
+        return Ok(value);
+    }
     let obj_name = dxf_type_to_object_name(&etype);
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::get_property(br, handle, prop_upper) {
@@ -721,6 +724,11 @@ pub fn vlax_put_property(
 
     let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    if let Some(done) = crate::activex_attdef::put_property(br, &mut records, &etype, prop_upper, val) {
+        done?;
+        br.ent_mod(&records).map_err(LispError::Cad)?;
+        return Ok(Value::Nil);
+    }
     let obj_name = dxf_type_to_object_name(&etype);
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
@@ -1251,7 +1259,7 @@ fn invoke_entity_method(
                         pt[0] = base[0] + rx * c - ry * s;
                         pt[1] = base[1] + rx * s + ry * c;
                     }
-                } else if matches!(*code, 50 | 51) {
+                } else if *code == 50 || (*code == 51 && etype == "ARC") {
                     if let DxfValue::Real(a) = val {
                         *a = (*a + ang).rem_euclid(TAU);
                     }
@@ -1277,7 +1285,7 @@ fn invoke_entity_method(
                         pt[1] = base[1] + (pt[1] - base[1]) * sf;
                         pt[2] = base[2] + (pt[2] - base[2]) * sf;
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
                         *r *= sf.abs();
                     }
@@ -1387,7 +1395,7 @@ fn invoke_entity_method(
                     if let DxfValue::Point(pt) = val {
                         *pt = xform_pt(*pt);
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
                         if scale_x > 1e-12 {
                             *r *= scale_x;
@@ -1679,6 +1687,9 @@ pub fn vlax_property_available_p(
                 return false;
             };
             let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+            if crate::activex_attdef::has_property(&etype, prop_upper, check_writable) {
+                return true;
+            }
             let common_ro = matches!(
                 prop_upper,
                 "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION"

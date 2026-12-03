@@ -3974,17 +3974,6 @@ impl Scene {
         }
     }
 
-    /// World units per screen pixel at the current viewport size. Returns
-    /// `None` until the first render captures real bounds.
-    ///
-    /// Also returns `None` in paper space: `last_world_per_pixel` tracks the
-    /// model camera, so a cached value applied to mm-sheet entity AABBs would
-    /// be a stale model-world wpp and cull every paper-space annotation.
-    /// Paper-space callers use their own scale instead.
-    /// Rasterise the underlays again when the view's scale has moved to
-    /// another quarter-octave step and stayed there briefly (not on every
-    /// frame of a zoom), and likewise the OLE pictures of the current layout
-    /// and the underlays on its sheet.
     /// Draws again the surfaces drawn with less detail whose contours the
     /// model view's new scale changes (see `civil::less_detail_step`).
     pub fn refresh_reduced_surfaces(&mut self) {
@@ -4012,6 +4001,10 @@ impl Scene {
         }
     }
 
+    /// Rasterise the underlays again when the view's scale has moved to
+    /// another quarter-octave step and stayed there briefly (not on every
+    /// frame of a zoom), and likewise the OLE pictures of the current layout
+    /// and the underlays on its sheet.
     pub fn refresh_underlay_resolution(&mut self, now: iced::time::Instant) {
         let generation = self.epochs.camera_generation;
         if let Some((wpp, view)) = self.model_view_scale() {
@@ -4170,6 +4163,13 @@ impl Scene {
         self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
     }
 
+    /// World units per screen pixel at the current viewport size. Returns
+    /// `None` until the first render captures real bounds.
+    ///
+    /// Also returns `None` in paper space: `last_world_per_pixel` tracks the
+    /// model camera, so a cached value applied to mm-sheet entity AABBs would
+    /// be a stale model-world wpp and cull every paper-space annotation.
+    /// Paper-space callers use their own scale instead.
     pub fn world_per_pixel(&self) -> Option<f32> {
         if self.session.current_layout != "Model" {
             return None;

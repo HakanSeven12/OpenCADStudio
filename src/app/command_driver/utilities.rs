@@ -1529,6 +1529,18 @@ impl OpenCADStudio {
         chain: bool,
         script_restricted: bool,
     ) -> Task<Message> {
+        // A script row starts a command as written, while the command line
+        // sends the verb in uppercase: do the same here.
+        // An answer to a running command keeps its case.
+        let upper;
+        let starts = self.tabs[self.active_tab].active_cmd.is_none() && self.text_inline.is_none();
+        let cmd = match upper_verb(cmd).filter(|_| starts) {
+            Some(line) => {
+                upper = line;
+                upper.as_str()
+            }
+            None => cmd,
+        };
         if script_restricted {
             if !self.prefs.script_commands {
                 let err = "running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1".to_owned();
@@ -2827,6 +2839,24 @@ impl OpenCADStudio {
     }
 }
 
+/// `line` with its first word in uppercase, as the command line sends it, or
+/// `None` when nothing changes. Arguments keep their case (names, paths,
+/// text), and a LISP expression or variable is left alone.
+fn upper_verb(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    if line.starts_with(['(', '!']) {
+        return None;
+    }
+    let (verb, rest) = match line.split_once(char::is_whitespace) {
+        Some((verb, _)) => (verb, &line[verb.len()..]),
+        None => (line, ""),
+    };
+    if !verb.chars().any(char::is_lowercase) {
+        return None;
+    }
+    Some(format!("{}{rest}", verb.to_uppercase()))
+}
+
 /// The words of a command line, a `"double quoted"` run (a layer or style
 /// name with spaces) staying one word with its quotes, so the line can be
 /// rejoined for the next command unchanged. Only a quote that starts a word
@@ -3006,5 +3036,41 @@ mod quoted_word_tests {
             app.tabs[0].active_cmd.is_none(),
             "_.ZOOM _E should finish ZOOM EXTENTS rather than staying in ZOOM WINDOW"
         );
+    }
+}
+
+#[cfg(test)]
+mod upper_verb_tests {
+    use super::upper_verb;
+
+    #[test]
+    fn only_the_first_word_is_uppercased() {
+        assert_eq!(
+            upper_verb("-layer New Ab").as_deref(),
+            Some("-LAYER New Ab")
+        );
+        assert_eq!(upper_verb("zoom").as_deref(), Some("ZOOM"));
+        assert_eq!(upper_verb("ZOOM e"), None);
+        assert_eq!(upper_verb("(setq a 1)"), None);
+        assert_eq!(upper_verb("!a"), None);
+    }
+
+    /// A row with a lowercase command name starts that command, and its
+    /// answers keep their case.
+    #[test]
+    fn a_script_runs_lowercase_command_names() {
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for line in ["circle", "1,1", "2", "-layer new Walls", ""] {
+            let _ = app.feed_script_line(line);
+        }
+        let document = &app.tabs[i].scene.session.document;
+        let circles = document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Circle(_)))
+            .count();
+        assert_eq!(circles, 1);
+        assert!(document.layers.iter().any(|layer| layer.name == "Walls"));
     }
 }

@@ -297,6 +297,14 @@ impl OpenCADStudio {
             None => (None, None),
         };
         let i = self.active_tab;
+        // One viewport-size guard for the whole handler. The Box branch used
+        // to fall back to a world-XY AABB that ignored both the working plane
+        // and the crossing direction; with no usable canvas we simply resolve
+        // nothing instead.
+        let canvas_usable = {
+            let (width, height) = self.tabs[i].scene.selection.borrow().view.vp_size;
+            width > 1.0 && height > 1.0
+        };
         if let Some(sub) = &subtract_area {
             // Subtract only the vertex grips that STRETCH actually selected.
             // Testing whole entities would remove all of their vertices,
@@ -329,14 +337,27 @@ impl OpenCADStudio {
                     removing: rem,
                 } => {
                     let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
-                    let hs = if canvas.0 <= 1.0 || canvas.1 <= 1.0 {
-                        let min = a.min(b);
-                        let max = a.max(b);
-                        self.tabs[i]
-                            .scene
-                            .interaction_handles_in_world_aabb([min.x, min.y, max.x, max.y])
-                            .into_iter()
-                            .collect()
+                    let hs = if !canvas_usable {
+                        // No screen projection available (headless / mini view).
+                        // Resolve against the plane-aware area geometrically
+                        // instead of the old world-XY AABB that ignored both
+                        // the plane and the crossing direction.
+                        use crate::entities::transform::stretchable_points;
+                        match crate::command::StretchArea::try_box_on_plane(a, b, plane) {
+                            Ok(area) => {
+                                let compiled = CompiledStretchAreas::new(std::slice::from_ref(&area));
+                                self.tabs[i]
+                                    .scene.session.document.entities()
+                                    .filter(|entity| {
+                                        stretchable_points(entity)
+                                            .iter()
+                                            .any(|point| compiled.contains(point.world))
+                                    })
+                                    .map(|entity| entity.common().handle)
+                                    .collect()
+                            }
+                            Err(_) => Vec::new(),
+                        }
                     } else if plane.is_identity() {
                         let bounds = iced::Rectangle {
                             x: 0.0,

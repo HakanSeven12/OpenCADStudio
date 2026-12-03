@@ -890,6 +890,67 @@ fn wire_point(wire: &WireModel, index: usize) -> DVec3 {
     )
 }
 
+impl StretchCommand {
+    /// Shared tail for both drag entry points. Works in full world 3D so a
+    /// tilted UCS keeps its Z and the area matches the marquee the user drew.
+    fn finish_drag_selection(
+        &mut self,
+        fence: Vec<DVec3>,
+        window: Option<(DVec3, DVec3)>,
+        crossing: bool,
+    ) -> Option<CmdResult> {
+        if !matches!(self.step, Step::Select) {
+            return None;
+        }
+        if let Some((a, b)) = window {
+            let mut areas = self.areas.clone();
+            if !self.removing {
+                match StretchArea::try_box_on_plane(a, b, self.plane) {
+                    Ok(area) => areas.push(area),
+                    Err(err) => return Some(CmdResult::ReportError(err.message())),
+                }
+            }
+            return Some(self.emit_stretch_window(
+                areas,
+                None,
+                Some(StretchSelection::Box {
+                    a,
+                    b,
+                    plane: self.plane,
+                    crossing,
+                    removing: self.removing,
+                }),
+            ));
+        }
+        let mut points = fence;
+        if points.len() > 3 && points.first() == points.last() {
+            points.pop();
+        }
+        // Reject rather than silently truncate: a truncated lasso is not the
+        // polygon the user drew. One validator enforces the cap everywhere.
+        if let Err(err) = crate::entities::transform::validate_stretch_path(&points) {
+            return Some(CmdResult::ReportError(err.message()));
+        }
+        let mut areas = self.areas.clone();
+        if !self.removing {
+            if let Ok(area) = StretchArea::try_polygon_on_plane(&points, self.plane) {
+                areas.push(area);
+            }
+        }
+        Some(self.emit_stretch_window(
+            areas,
+            None,
+            Some(StretchSelection::Polygon {
+                points,
+                plane: self.plane,
+                crossing,
+                removing: self.removing,
+            }),
+        ))
+    }
+
+}
+
 impl CadCommand for StretchCommand {
     fn name(&self) -> &'static str {
         "STRETCH"

@@ -2094,26 +2094,18 @@ impl OpenCADStudio {
                     if !poly_fence {
                         points.push(points[0]);
                     }
+                    // Retain the full world point: a tilted UCS needs its Z
+                    // to build the same plane area the user drew.
                     let fence = points
                         .into_iter()
                         .map(|point| {
                             let local = Point::new(point.x - tile_off.x, point.y - tile_off.y);
-                            let world = self.cursor_model_point(i, &edit_cam, local, bounds);
-                            [world.x, world.y]
+                            self.cursor_model_point(i, &edit_cam, local, bounds)
                         })
                         .collect::<Vec<_>>();
                     let (min, max) = fence.iter().fold(
-                        (
-                            [f64::INFINITY, f64::INFINITY],
-                            [f64::NEG_INFINITY, f64::NEG_INFINITY],
-                        ),
-                        |(mut min, mut max), point| {
-                            min[0] = min[0].min(point[0]);
-                            min[1] = min[1].min(point[1]);
-                            max[0] = max[0].max(point[0]);
-                            max[1] = max[1].max(point[1]);
-                            (min, max)
-                        },
+                        (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)),
+                        |(min, max), point| (min.min(*point), max.max(*point)),
                     );
                     Some((fence, (!poly_fence).then_some((min, max))))
                 } else if let Some(anchor) = box_anchor {
@@ -2126,23 +2118,11 @@ impl OpenCADStudio {
                     ];
                     let fence = points
                         .into_iter()
-                        .map(|point| {
-                            let world = self.cursor_model_point(i, &edit_cam, point, bounds);
-                            [world.x, world.y]
-                        })
+                        .map(|point| self.cursor_model_point(i, &edit_cam, point, bounds))
                         .collect::<Vec<_>>();
                     let (min, max) = fence.iter().fold(
-                        (
-                            [f64::INFINITY, f64::INFINITY],
-                            [f64::NEG_INFINITY, f64::NEG_INFINITY],
-                        ),
-                        |(mut min, mut max), point| {
-                            min[0] = min[0].min(point[0]);
-                            min[1] = min[1].min(point[1]);
-                            max[0] = max[0].max(point[0]);
-                            max[1] = max[1].max(point[1]);
-                            (min, max)
-                        },
+                        (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)),
+                        |(min, max), point| (min.min(*point), max.max(*point)),
                     );
                     Some((fence, Some((min, max))))
                 } else {
@@ -2151,25 +2131,29 @@ impl OpenCADStudio {
 
                 if let Some((fence, window)) = drag_geometry {
                     if self.tabs[i].active_cmd.is_none() {
-                        self.tabs[i].last_crossing_window = window.filter(|_| {
-                            if poly_drag {
-                                poly_crossing
-                            } else {
-                                box_crossing
-                            }
-                        });
+                        self.tabs[i].last_crossing_window = window
+                            .filter(|_| {
+                                if poly_drag {
+                                    poly_crossing
+                                } else {
+                                    box_crossing
+                                }
+                            })
+                            .map(|(a, b)| ([a.x, a.y], [b.x, b.y]));
                     }
+                    let plane = if self.tabs[i].editing_model_space() {
+                        self.tabs[i].ucs_xform().working_plane()
+                    } else {
+                        crate::command::WorkingPlane::default()
+                    };
+                    let crossing = if poly_drag { poly_crossing } else { box_crossing };
                     let result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
-                        command.drag_selection_mut().and_then(|c| c.on_drag_selection(
-                            &fence,
-                            window,
-                            if poly_drag {
-                                poly_crossing
-                            } else {
-                                box_crossing
-                            },
-                        ))
+                        if let Some(c) = command.modifier_keys_mut() {
+                            c.set_shift(self.keys.shift_down);
+                        }
+                        command.drag_selection_mut().and_then(|c| {
+                            c.on_drag_selection_3d(&fence, window, crossing, plane)
+                        })
                     });
                     if let Some(result) = result {
                         let mut selection = self.tabs[i].scene.selection.borrow_mut();
@@ -2546,30 +2530,30 @@ was_selected={}",
                     ];
                     let command_fence = box_points
                         .into_iter()
-                        .map(|point| {
-                            let world = self.cursor_model_point(i, &edit_cam, point, bounds);
-                            [world.x, world.y]
-                        })
-                        .collect::<Vec<_>>();
+                        .map(|point| self.cursor_model_point(i, &edit_cam, point, bounds))
+                        .collect::<Vec<glam::DVec3>>();
                     let (command_min, command_max) = command_fence.iter().fold(
                         (
-                            [f64::INFINITY, f64::INFINITY],
-                            [f64::NEG_INFINITY, f64::NEG_INFINITY],
+                            glam::DVec3::splat(f64::INFINITY),
+                            glam::DVec3::splat(f64::NEG_INFINITY),
                         ),
-                        |(mut min, mut max), point| {
-                            min[0] = min[0].min(point[0]);
-                            min[1] = min[1].min(point[1]);
-                            max[0] = max[0].max(point[0]);
-                            max[1] = max[1].max(point[1]);
-                            (min, max)
-                        },
+                        |(min, max), point| (min.min(*point), max.max(*point)),
                     );
+                    let plane = if self.tabs[i].editing_model_space() {
+                        self.tabs[i].ucs_xform().working_plane()
+                    } else {
+                        crate::command::WorkingPlane::default()
+                    };
                     let command_result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
-                        command.drag_selection_mut().and_then(|c| c.on_drag_selection(
-                            &command_fence,
-                            Some((command_min, command_max)),
-                            box_crossing,
+                        if let Some(c) = command.modifier_keys_mut() {
+                            c.set_shift(self.keys.shift_down);
+                        }
+                        command.drag_selection_mut().and_then(|c| {
+                            c.on_drag_selection_3d(
+                                &command_fence,
+                                Some((command_min, command_max)),
+                                box_crossing,
+                            plane,
                         ))
                     });
                     if let Some(result) = command_result {
@@ -2593,7 +2577,7 @@ was_selected={}",
                         && !self.selection_ui.select_remove_mode
                     {
                         self.tabs[i].last_crossing_window = if crossing {
-                            Some((command_min, command_max))
+                            Some(([command_min.x, command_min.y], [command_max.x, command_max.y]))
                         } else {
                             None
                         };

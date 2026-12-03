@@ -1,28 +1,159 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::rc::{Rc, Weak};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::env::Env;
 use crate::error::LispError;
 
-/// Case-insensitive OpenCAD LISP symbol (stored normalized as uppercase).
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct Symbol(pub String);
+/// Pre-interned symbol names indexed `0..PREINTERNED_SYMBOLS.len()`.
+const PREINTERNED_SYMBOLS: &[&str] = &[
+    "",
+    "QUOTE",
+    "FUNCTION",
+    "QUASIQUOTE",
+    "UNQUOTE",
+    "UNQUOTE-SPLICING",
+    "SETQ",
+    "DEFUN",
+    "LAMBDA",
+    "IF",
+    "COND",
+    "WHILE",
+    "REPEAT",
+    "FOREACH",
+    "VLAX-FOR",
+    "PROGN",
+    "AND",
+    "OR",
+    "EVAL",
+    "SET",
+    "BOUNDP",
+    "TRACE",
+    "UNTRACE",
+    "LET",
+    "*ERROR*",
+    "/",
+    "VLAX-GET-PROPERTY",
+    "VLAX-PUT-PROPERTY",
+    "VLAX-INVOKE-METHOD",
+    "VLAX-COLLECTION-ITEMS",
+];
+
+pub const SYM_EMPTY: Symbol = Symbol(0);
+pub const SYM_QUOTE: Symbol = Symbol(1);
+pub const SYM_FUNCTION: Symbol = Symbol(2);
+pub const SYM_QUASIQUOTE: Symbol = Symbol(3);
+pub const SYM_UNQUOTE: Symbol = Symbol(4);
+pub const SYM_UNQUOTE_SPLICING: Symbol = Symbol(5);
+pub const SYM_SETQ: Symbol = Symbol(6);
+pub const SYM_DEFUN: Symbol = Symbol(7);
+pub const SYM_LAMBDA: Symbol = Symbol(8);
+pub const SYM_IF: Symbol = Symbol(9);
+pub const SYM_COND: Symbol = Symbol(10);
+pub const SYM_WHILE: Symbol = Symbol(11);
+pub const SYM_REPEAT: Symbol = Symbol(12);
+pub const SYM_FOREACH: Symbol = Symbol(13);
+pub const SYM_VLAX_FOR: Symbol = Symbol(14);
+pub const SYM_PROGN: Symbol = Symbol(15);
+pub const SYM_AND: Symbol = Symbol(16);
+pub const SYM_OR: Symbol = Symbol(17);
+pub const SYM_EVAL: Symbol = Symbol(18);
+pub const SYM_SET: Symbol = Symbol(19);
+pub const SYM_BOUNDP: Symbol = Symbol(20);
+pub const SYM_TRACE: Symbol = Symbol(21);
+pub const SYM_UNTRACE: Symbol = Symbol(22);
+pub const SYM_LET: Symbol = Symbol(23);
+pub const SYM_ERROR: Symbol = Symbol(24);
+pub const SYM_SLASH: Symbol = Symbol(25);
+pub const SYM_VLAX_GET_PROP: Symbol = Symbol(26);
+pub const SYM_VLAX_PUT_PROP: Symbol = Symbol(27);
+pub const SYM_VLAX_INVOKE: Symbol = Symbol(28);
+pub const SYM_VLAX_COLL_ITEMS: Symbol = Symbol(29);
+
+struct SymbolInterner {
+    map: HashMap<&'static str, u32>,
+    names: Vec<&'static str>,
+}
+
+fn symbol_interner() -> &'static RwLock<SymbolInterner> {
+    static INTERNER: OnceLock<RwLock<SymbolInterner>> = OnceLock::new();
+    INTERNER.get_or_init(|| {
+        let mut map = HashMap::with_capacity(256);
+        let mut names = Vec::with_capacity(256);
+        for (i, &s) in PREINTERNED_SYMBOLS.iter().enumerate() {
+            map.insert(s, i as u32);
+            names.push(s);
+        }
+        RwLock::new(SymbolInterner { map, names })
+    })
+}
+
+/// Case-insensitive interned OpenCAD LISP symbol (stored normalized as uppercase).
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct Symbol(u32);
 
 impl Symbol {
     pub fn new(name: &str) -> Self {
-        Self(name.to_ascii_uppercase())
+        // Fast stack uppercase path for typical identifiers (<= 64 bytes) avoids heap alloc on hit.
+        let bytes = name.as_bytes();
+        let mut stack_buf = [0u8; 64];
+        let upper_owned: String;
+        let upper: &str = if bytes.len() <= stack_buf.len() {
+            for (dst, &b) in stack_buf.iter_mut().zip(bytes.iter()) {
+                *dst = b.to_ascii_uppercase();
+            }
+            // SAFETY: ASCII uppercasing preserves valid UTF-8 byte boundaries.
+            unsafe { std::str::from_utf8_unchecked(&stack_buf[..bytes.len()]) }
+        } else {
+            upper_owned = name.to_ascii_uppercase();
+            upper_owned.as_str()
+        };
+
+        let interner = symbol_interner();
+        if let Ok(guard) = interner.read() {
+            if let Some(&id) = guard.map.get(upper) {
+                return Self(id);
+            }
+        }
+
+        let mut guard = interner.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(&id) = guard.map.get(upper) {
+            return Self(id);
+        }
+        let leaked: &'static str = Box::leak(upper.to_owned().into_boxed_str());
+        let id = guard.names.len() as u32;
+        guard.names.push(leaked);
+        guard.map.insert(leaked, id);
+        Self(id)
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    #[inline]
+    pub fn id(self) -> u32 {
+        self.0
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &'static str {
+        let idx = self.0 as usize;
+        if idx < PREINTERNED_SYMBOLS.len() {
+            return PREINTERNED_SYMBOLS[idx];
+        }
+        let guard = symbol_interner().read().unwrap_or_else(|e| e.into_inner());
+        guard.names[idx]
+    }
+}
+
+impl fmt::Debug for Symbol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Symbol({:?})", self.as_str())
     }
 }
 
 impl fmt::Display for Symbol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -47,29 +178,38 @@ pub struct ExprSpan {
     pub end_col: u32,
 }
 
-/// A standard Lisp cons cell (car . cdr) with optional source span metadata.
+struct ExprSpanTable {
+    map: HashMap<usize, (Weak<Cons>, ExprSpan)>,
+    next_prune_at: usize,
+}
+
+impl ExprSpanTable {
+    fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            next_prune_at: 4096,
+        }
+    }
+}
+
+thread_local! {
+    /// Side-table storing parser `ExprSpan` metadata keyed by `Rc<Cons>` pointer address.
+    /// Keeping spans off `Cons` avoids 20+ bytes of overhead on every runtime cons cell while
+    /// storing a `Weak<Cons>` ensures freed addresses are never confused with new cells.
+    static EXPR_SPANS: RefCell<ExprSpanTable> = RefCell::new(ExprSpanTable::new());
+}
+
+/// An immutable Lisp cons cell `(car . cdr)`.
 #[derive(Clone, Debug)]
 pub struct Cons {
     pub car: Value,
     pub cdr: Value,
-    pub span: Option<ExprSpan>,
 }
 
 impl Cons {
+    #[inline]
     pub fn new(car: Value, cdr: Value) -> Self {
-        Self {
-            car,
-            cdr,
-            span: None,
-        }
-    }
-
-    pub fn with_span(car: Value, cdr: Value, span: ExprSpan) -> Self {
-        Self {
-            car,
-            cdr,
-            span: Some(span),
-        }
+        Self { car, cdr }
     }
 }
 
@@ -151,6 +291,12 @@ impl PartialEq for UserFunction {
 /// Native built-in primitive function pointer.
 pub type NativeFn = Arc<dyn Fn(&[Value], &mut Rc<RefCell<Env>>) -> Result<Value, LispError> + Send + Sync>;
 
+/// Boxed built-in primitive definition (keeps `Value::Subr` to a single 8-byte pointer).
+pub struct SubrDef {
+    pub name: &'static str,
+    pub func: NativeFn,
+}
+
 /// All dynamically typed values in OpenCAD LISP.
 #[derive(Clone)]
 pub enum Value {
@@ -160,11 +306,8 @@ pub enum Value {
     Real(f64),
     Str(String),
     Sym(Symbol),
-    Cons(Rc<RefCell<Cons>>),
-    Subr {
-        name: &'static str,
-        func: NativeFn,
-    },
+    Cons(Rc<Cons>),
+    Subr(Arc<SubrDef>),
     USubr(Arc<UserFunction>),
     Ename(u64),
     PickSet(u64),
@@ -174,35 +317,41 @@ pub enum Value {
 }
 
 impl Value {
+    #[inline]
     pub fn is_truthy(&self) -> bool {
         !matches!(self, Value::Nil)
     }
 
+    #[inline]
     pub fn is_nil(&self) -> bool {
         matches!(self, Value::Nil)
     }
 
     /// Empty-name symbol returned by 0-argument `(princ)`, `(prin1)`, and `(print)`
     /// for quiet command/script exits (distinct from `nil` per standard OpenCAD LISP).
+    #[inline]
     pub fn quiet_symbol() -> Self {
-        Value::Sym(Symbol(String::new()))
+        Value::Sym(SYM_EMPTY)
     }
 
     /// Returns `true` if this value is the empty-name quiet symbol.
+    #[inline]
     pub fn is_quiet_symbol(&self) -> bool {
-        matches!(self, Value::Sym(s) if s.as_str().is_empty())
+        matches!(self, Value::Sym(SYM_EMPTY))
     }
 
+    #[inline]
     pub fn car(&self) -> Value {
         match self {
-            Value::Cons(c) => c.borrow().car.clone(),
+            Value::Cons(c) => c.car.clone(),
             _ => Value::Nil,
         }
     }
 
+    #[inline]
     pub fn cdr(&self) -> Value {
         match self {
-            Value::Cons(c) => c.borrow().cdr.clone(),
+            Value::Cons(c) => c.cdr.clone(),
             _ => Value::Nil,
         }
     }
@@ -216,7 +365,7 @@ impl Value {
             Value::Str(_) => "STR",
             Value::Sym(_) => "SYM",
             Value::Cons(_) => "LIST",
-            Value::Subr { .. } => "SUBR",
+            Value::Subr(_) => "SUBR",
             Value::USubr(_) => "USUBR",
             Value::Ename(_) => "ENAME",
             Value::PickSet(_) => "PICKSET",
@@ -229,12 +378,11 @@ impl Value {
     /// Converts a cons chain into a vector of items if it is a proper list.
     pub fn to_vec(&self) -> Option<Vec<Value>> {
         let mut result = Vec::new();
-        let mut curr = self.clone();
+        let mut curr = self;
 
         while let Value::Cons(cons_rc) = curr {
-            let cons = cons_rc.borrow();
-            result.push(cons.car.clone());
-            curr = cons.cdr.clone();
+            result.push(cons_rc.car.clone());
+            curr = &cons_rc.cdr;
         }
 
         if curr.is_nil() {
@@ -248,7 +396,7 @@ impl Value {
     pub fn from_slice(items: &[Value]) -> Self {
         let mut list = Value::Nil;
         for item in items.iter().rev() {
-            list = Value::Cons(Rc::new(RefCell::new(Cons::new(item.clone(), list))));
+            list = Value::Cons(Rc::new(Cons::new(item.clone(), list)));
         }
         list
     }
@@ -262,22 +410,42 @@ impl Value {
 
     /// Returns the source `ExprSpan` attached to the head of this `Cons` list, if any.
     pub fn expr_span(&self) -> Option<ExprSpan> {
-        match self {
-            Value::Cons(c) => c.borrow().span,
-            _ => None,
-        }
+        let Value::Cons(c) = self else {
+            return None;
+        };
+        let key = Rc::as_ptr(c) as usize;
+        EXPR_SPANS.with(|spans| {
+            let table = spans.borrow();
+            table.map.get(&key).and_then(|(weak, span)| {
+                if weak.strong_count() > 0 {
+                    Some(*span)
+                } else {
+                    None
+                }
+            })
+        })
     }
 
     /// Attaches a source `ExprSpan` to the head `Cons` cell if this value is a `Cons`.
     pub fn set_expr_span(&self, span: ExprSpan) {
         if let Value::Cons(c) = self {
-            c.borrow_mut().span = Some(span);
+            let key = Rc::as_ptr(c) as usize;
+            let weak = Rc::downgrade(c);
+            EXPR_SPANS.with(|spans| {
+                let mut table = spans.borrow_mut();
+                if table.map.len() >= table.next_prune_at {
+                    table.map.retain(|_, (w, _)| w.strong_count() > 0);
+                    table.next_prune_at = (table.map.len().saturating_mul(2)).max(4096);
+                }
+                table.map.insert(key, (weak, span));
+            });
         }
     }
 
     /// Creates a cons cell: (cons car cdr)
+    #[inline]
     pub fn cons(car: Value, cdr: Value) -> Self {
-        Value::Cons(Rc::new(RefCell::new(Cons::new(car, cdr))))
+        Value::Cons(Rc::new(Cons::new(car, cdr)))
     }
 }
 
@@ -292,8 +460,8 @@ impl PartialEq for Value {
             (Value::Real(a), Value::Int(b)) => *a == (*b as f64),
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Sym(a), Value::Sym(b)) => a == b,
-            (Value::Cons(a), Value::Cons(b)) => *a.borrow() == *b.borrow(),
-            (Value::Subr { name: a, .. }, Value::Subr { name: b, .. }) => a == b,
+            (Value::Cons(a), Value::Cons(b)) => Rc::ptr_eq(a, b) || **a == **b,
+            (Value::Subr(a), Value::Subr(b)) => a.name == b.name,
             (Value::USubr(a), Value::USubr(b)) => a == b,
             (Value::Ename(a), Value::Ename(b)) => a == b,
             (Value::PickSet(a), Value::PickSet(b)) => a == b,
@@ -328,22 +496,17 @@ impl fmt::Display for Value {
             Value::Sym(s) => write!(f, "{}", s),
             Value::Cons(cons_rc) => {
                 write!(f, "(")?;
-                let mut curr = cons_rc.clone();
+                let mut curr: &Cons = cons_rc;
                 let mut first = true;
 
                 loop {
-                    let (car, cdr) = {
-                        let c = curr.borrow();
-                        (c.car.clone(), c.cdr.clone())
-                    };
-
                     if !first {
                         write!(f, " ")?;
                     }
-                    write!(f, "{}", car)?;
+                    write!(f, "{}", curr.car)?;
                     first = false;
 
-                    match cdr {
+                    match &curr.cdr {
                         Value::Nil => break,
                         Value::Cons(next) => curr = next,
                         other => {
@@ -354,7 +517,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, ")")
             }
-            Value::Subr { name, .. } => write!(f, "#<SUBR :{{{}}}>", name),
+            Value::Subr(subr) => write!(f, "#<SUBR :{{{}}}>", subr.name),
             Value::USubr(u) => write!(f, "{:?}", u),
             Value::Ename(h) => write!(f, "<Entity name: {:08X}>", h),
             Value::PickSet(h) => write!(f, "<Selection set: {:08X}>", h),

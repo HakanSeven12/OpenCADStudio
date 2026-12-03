@@ -2,12 +2,18 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ast::{Symbol, UserFunction, Value};
+use crate::ast::{
+    Symbol, UserFunction, Value, SYM_AND, SYM_BOUNDP, SYM_COND, SYM_DEFUN, SYM_ERROR, SYM_EVAL,
+    SYM_FOREACH, SYM_FUNCTION, SYM_IF, SYM_LAMBDA, SYM_LET, SYM_OR, SYM_PROGN, SYM_QUASIQUOTE,
+    SYM_QUOTE, SYM_REPEAT, SYM_SET, SYM_SETQ, SYM_SLASH, SYM_TRACE, SYM_UNQUOTE,
+    SYM_UNQUOTE_SPLICING, SYM_UNTRACE, SYM_VLAX_COLL_ITEMS, SYM_VLAX_FOR, SYM_VLAX_GET_PROP,
+    SYM_VLAX_INVOKE, SYM_VLAX_PUT_PROP, SYM_WHILE,
+};
 use crate::env::Env;
 use crate::error::{
-    active_call_depth, debug_enter_cons, debug_exit_cons, debug_pop_depth, is_debug_hook_enabled,
-    is_function_traced, pop_active_frame, push_active_call, record_error_frame,
-    record_error_primitive, record_failing_expr, LispError,
+    active_call_depth, debug_enter_cons, debug_exit_cons, debug_pop_depth, has_traced_functions,
+    is_debug_hook_enabled, is_function_traced, pop_active_frame, push_active_call,
+    record_error_frame, record_error_primitive, record_failing_expr, LispError,
 };
 
 /// Maximum user function call recursion depth before raising `LispError::StackOverflow`.
@@ -80,6 +86,118 @@ fn trace_exit_usubr(user_fn: &UserFunction, res: &Result<Value, LispError>, dept
     }
 }
 
+thread_local! {
+    /// Reusable pool of argument buffers so function calls do not allocate a fresh
+    /// `Vec<Value>` on the heap while keeping `eval_with_depth`'s stack frame tiny.
+    static ARG_BUF_POOL: RefCell<Vec<Vec<Value>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct PooledArgs(Vec<Value>);
+
+impl PooledArgs {
+    #[inline]
+    fn take() -> Self {
+        let buf = ARG_BUF_POOL.with(|pool| pool.borrow_mut().pop()).unwrap_or_default();
+        Self(buf)
+    }
+
+    #[inline]
+    fn push(&mut self, val: Value) {
+        self.0.push(val);
+    }
+
+    #[inline]
+    fn as_slice(&self) -> &[Value] {
+        self.0.as_slice()
+    }
+}
+
+impl Drop for PooledArgs {
+    #[inline]
+    fn drop(&mut self) {
+        self.0.clear();
+        let buf = std::mem::take(&mut self.0);
+        if buf.capacity() > 0 && buf.capacity() <= 64 {
+            let _ = ARG_BUF_POOL.try_with(|pool| {
+                let mut p = pool.borrow_mut();
+                if p.len() < 128 {
+                    p.push(buf);
+                }
+            });
+        }
+    }
+}
+
+/// Checks that `val` is a proper list (`Nil` or cons chain ending in `Nil`) without allocating.
+#[inline]
+fn is_proper_list(val: &Value) -> bool {
+    let mut curr = val;
+    while let Value::Cons(c) = curr {
+        curr = &c.cdr;
+    }
+    curr.is_nil()
+}
+
+/// Counts the elements of a proper list without allocating; returns `None` if dotted/improper.
+#[inline]
+fn proper_list_len(val: &Value) -> Option<usize> {
+    let mut len = 0usize;
+    let mut curr = val;
+    while let Value::Cons(c) = curr {
+        len += 1;
+        curr = &c.cdr;
+    }
+    if curr.is_nil() {
+        Some(len)
+    } else {
+        None
+    }
+}
+
+/// Evaluates every expression in a proper cons list `head` in order, returning the last result.
+#[inline]
+fn eval_body_list(
+    head: &Value,
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Value, LispError> {
+    let mut last = Value::Nil;
+    let mut curr = head;
+    while let Value::Cons(c) = curr {
+        last = eval_with_depth(&c.car, env, call_depth)?;
+        curr = &c.cdr;
+    }
+    Ok(last)
+}
+
+/// Resolves a callable expression (symbol or quoted `(LAMBDA ...)`) once so higher-order
+/// loops (`mapcar`, `vl-sort`, `vl-every`, `vl-some`, etc.) do not re-lookup symbols or
+/// re-construct `UserFunction` closures on every iteration.
+pub fn resolve_callable(func: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+    let mut current = func.clone();
+    for _ in 0..8 {
+        match &current {
+            Value::Subr(_) | Value::USubr(_) => return Ok(current),
+            Value::Sym(sym) => {
+                if let Some(resolved) = env.borrow().get(sym) {
+                    current = resolved;
+                } else {
+                    // Keep unresolved symbol so dynamic `VLA-*` dispatch in `apply_with_depth` works.
+                    return Ok(current);
+                }
+            }
+            Value::Cons(c) => {
+                if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
+                    return eval_lambda(&c.cdr, env);
+                }
+                return Ok(current);
+            }
+            _ => return Ok(current),
+        }
+    }
+    Ok(current)
+}
+
 /// Evaluates a Lisp expression in the given environment.
 pub fn eval(expr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
     eval_with_depth(expr, env, 0)
@@ -95,298 +213,452 @@ pub fn eval_with_depth(
         return Err(LispError::StackOverflow);
     }
 
-    match expr {
-        Value::Nil | Value::T | Value::Int(_) | Value::Real(_) | Value::Str(_) => Ok(expr.clone()),
-        Value::Subr { .. }
+    let cons_rc = match expr {
+        Value::Nil | Value::T | Value::Int(_) | Value::Real(_) | Value::Str(_) => {
+            return Ok(expr.clone());
+        }
+        Value::Subr(_)
         | Value::USubr(_)
         | Value::Ename(_)
         | Value::PickSet(_)
         | Value::VlaObject(_)
         | Value::CatchError(_)
-        | Value::File(_) => Ok(expr.clone()),
-        Value::Sym(sym) => Ok(env.borrow().get(sym).unwrap_or(Value::Nil)),
-        Value::Cons(cons_rc) => {
-            let is_debug = is_debug_hook_enabled();
-            let mut dbg_guard = DebugConsGuard {
-                active: if is_debug {
-                    debug_enter_cons(expr, env)?
-                } else {
-                    false
-                },
-                completed: false,
-            };
+        | Value::File(_) => return Ok(expr.clone()),
+        Value::Sym(sym) => return Ok(env.borrow().get(sym).unwrap_or(Value::Nil)),
+        Value::Cons(cons_rc) => cons_rc,
+    };
 
-            let res = (|| -> Result<Value, LispError> {
-                let (car, cdr) = {
-                    let c = cons_rc.borrow();
-                    (c.car.clone(), c.cdr.clone())
-                };
+    let is_debug = is_debug_hook_enabled();
+    let mut dbg_guard = DebugConsGuard {
+        active: if is_debug {
+            debug_enter_cons(expr, env)?
+        } else {
+            false
+        },
+        completed: false,
+    };
 
-            // Check for special forms if car is a symbol
-            if let Value::Sym(ref op_sym) = car {
-                let op_name = op_sym.as_str();
-                match op_name {
-                    // `function` is `quote` for a function: there is no compiler here.
-                    "QUOTE" | "FUNCTION" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid quote syntax".into()))?;
-                        if args.is_empty() {
-                            record_error_primitive(op_name);
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "1",
-                                actual: 0,
-                            });
-                        }
-                        return Ok(args[0].clone());
-                    }
+    let car = &cons_rc.car;
+    let cdr = &cons_rc.cdr;
 
-                    "QUASIQUOTE" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid quasiquote syntax".into()))?;
-                        if args.len() != 1 {
-                            record_error_primitive("QUASIQUOTE");
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "1",
-                                actual: args.len(),
-                            });
-                        }
-                        return eval_quasiquote(&args[0], env, 0, call_depth);
-                    }
+    let res = 'eval_cons: {
+        // Check for special forms if car is a symbol (pure u32 integer match on pre-interned IDs)
+        if let Value::Sym(op_sym) = *car {
+            match op_sym {
+                // `function` is `quote` for a function: there is no compiler here.
+                SYM_QUOTE | SYM_FUNCTION => break 'eval_cons eval_quote(op_sym.as_str(), expr, cdr),
+                SYM_QUASIQUOTE => break 'eval_cons eval_quasiquote_form(expr, cdr, env, call_depth),
 
-                    "UNQUOTE" | "UNQUOTE-SPLICING" => {
-                        record_error_primitive(op_name);
-                        record_failing_expr(expr);
-                        return Err(LispError::Syntax(
-                            "unquote or unquote-splicing outside of quasiquote".into(),
-                        ));
-                    }
-
-                    "SETQ" => {
-                        let res = eval_setq(&cdr, env, call_depth);
-                        if let Err(ref e) = res {
-                            if !matches!(e, LispError::UserExit) {
-                                record_error_primitive("SETQ");
-                                record_failing_expr(expr);
-                            }
-                        }
-                        return res;
-                    }
-                    "DEFUN" => {
-                        let res = eval_defun(&cdr, env);
-                        if let Err(ref e) = res {
-                            if !matches!(e, LispError::UserExit) {
-                                record_error_primitive("DEFUN");
-                                record_failing_expr(expr);
-                            }
-                        }
-                        return res;
-                    }
-                    "LAMBDA" => {
-                        let res = eval_lambda(&cdr, env);
-                        if let Err(ref e) = res {
-                            if !matches!(e, LispError::UserExit) {
-                                record_error_primitive("LAMBDA");
-                                record_failing_expr(expr);
-                            }
-                        }
-                        return res;
-                    }
-
-                    "IF" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid if syntax".into()))?;
-                        if args.len() < 2 || args.len() > 3 {
-                            record_error_primitive("IF");
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "2 or 3 (test then [else])",
-                                actual: args.len(),
-                            });
-                        }
-                        let test_res = eval_with_depth(&args[0], env, call_depth)?;
-                        if test_res.is_truthy() {
-                            return eval_with_depth(&args[1], env, call_depth);
-                        } else if args.len() == 3 {
-                            return eval_with_depth(&args[2], env, call_depth);
-                        } else {
-                            return Ok(Value::Nil);
-                        }
-                    }
-
-                    "COND" => return eval_cond(&cdr, env, call_depth),
-                    "WHILE" => return eval_while(&cdr, env, call_depth),
-                    "REPEAT" => return eval_repeat(&cdr, env, call_depth),
-                    "FOREACH" => return eval_foreach(&cdr, env, call_depth),
-                    "VLAX-FOR" => return eval_vlax_for(&cdr, env, call_depth),
-
-                    "PROGN" => {
-                        let exprs = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid progn syntax".into()))?;
-                        let mut last = Value::Nil;
-                        for sub in exprs {
-                            last = eval_with_depth(&sub, env, call_depth)?;
-                        }
-                        return Ok(last);
-                    }
-
-                    "AND" => {
-                        let exprs = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid and syntax".into()))?;
-                        if exprs.is_empty() {
-                            return Ok(Value::T);
-                        }
-                        let mut last = Value::T;
-                        for sub in exprs {
-                            let res = eval_with_depth(&sub, env, call_depth)?;
-                            if !res.is_truthy() {
-                                return Ok(Value::Nil);
-                            }
-                            last = res;
-                        }
-                        return Ok(last);
-                    }
-
-                    "OR" => {
-                        let exprs = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid or syntax".into()))?;
-                        for sub in exprs {
-                            let res = eval_with_depth(&sub, env, call_depth)?;
-                            if res.is_truthy() {
-                                return Ok(res);
-                            }
-                        }
-                        return Ok(Value::Nil);
-                    }
-
-                    "EVAL" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid eval syntax".into()))?;
-                        if args.len() != 1 {
-                            record_error_primitive("EVAL");
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "1",
-                                actual: args.len(),
-                            });
-                        }
-                        let evaluated_arg = eval_with_depth(&args[0], env, call_depth)?;
-                        return eval_with_depth(&evaluated_arg, env, call_depth);
-                    }
-
-                    "SET" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid set syntax".into()))?;
-                        if args.len() != 2 {
-                            record_error_primitive("SET");
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "2 (sym-expr val-expr)",
-                                actual: args.len(),
-                            });
-                        }
-                        let target = eval_with_depth(&args[0], env, call_depth)?;
-                        let sym = match target {
-                            Value::Sym(s) => s,
-                            other => {
-                                record_error_primitive("SET");
-                                record_failing_expr(expr);
-                                return Err(LispError::TypeError {
-                                    expected: "symbol",
-                                    actual: other.to_string(),
-                                });
-                            }
-                        };
-                        let val = eval_with_depth(&args[1], env, call_depth)?;
-                        Env::setq(env, sym, val.clone());
-                        return Ok(val);
-                    }
-
-                    "BOUNDP" => {
-                        let args = cdr
-                            .to_vec()
-                            .ok_or_else(|| LispError::Syntax("Invalid boundp syntax".into()))?;
-                        if args.len() != 1 {
-                            record_error_primitive("BOUNDP");
-                            record_failing_expr(expr);
-                            return Err(LispError::WrongArgCount {
-                                expected: "1",
-                                actual: args.len(),
-                            });
-                        }
-                        let target = eval_with_depth(&args[0], env, call_depth)?;
-                        let sym = match target {
-                            Value::Sym(s) => s,
-                            _ => return Ok(Value::Nil),
-                        };
-                        if env.borrow().get(&sym).is_some() {
-                            return Ok(Value::T);
-                        } else {
-                            return Ok(Value::Nil);
-                        }
-                    }
-
-                    "TRACE" => return eval_trace(&cdr, env, call_depth),
-                    "UNTRACE" => return eval_untrace(&cdr, env, call_depth),
-                    "LET" => return eval_let(&cdr, env, call_depth),
-
-                    _ => {}
-                }
-            }
-
-            // Normal function application: evaluate operator and all arguments
-            let func = match &car {
-                Value::Sym(op_sym) => {
-                    let maybe_f = env.borrow().get(op_sym);
-                    if let Some(f) = maybe_f {
-                        f
-                    } else if let Some(vla_res) = try_eval_dynamic_vla(op_sym.as_str(), &cdr, env, call_depth)? {
-                        return Ok(vla_res);
-                    } else {
-                        record_failing_expr(expr);
-                        return Err(LispError::UnboundSymbol(op_sym.to_string()));
-                    }
-                }
-                _ => eval_with_depth(&car, env, call_depth)?,
-            };
-
-            let raw_args = cdr
-                .to_vec()
-                .ok_or_else(|| LispError::Syntax("Malformed function argument list".into()))?;
-            let mut evaluated_args = Vec::with_capacity(raw_args.len());
-            for arg in raw_args {
-                evaluated_args.push(eval_with_depth(&arg, env, call_depth)?);
-            }
-
-            let res = apply_with_depth(&func, &evaluated_args, env, call_depth);
-            if let Err(ref e) = res {
-                if !matches!(e, LispError::UserExit) {
+                SYM_UNQUOTE | SYM_UNQUOTE_SPLICING => {
+                    record_error_primitive(op_sym.as_str());
                     record_failing_expr(expr);
+                    break 'eval_cons Err(LispError::Syntax(
+                        "unquote or unquote-splicing outside of quasiquote".into(),
+                    ));
                 }
-            }
-            res
-        })();
 
-        match res {
-            Ok(val) => {
-                if dbg_guard.active {
-                    dbg_guard.completed = true;
-                    debug_exit_cons(expr, &val, env)?;
+                SYM_SETQ => {
+                    let res = eval_setq(cdr, env, call_depth);
+                    if let Err(ref e) = res {
+                        if !matches!(e, LispError::UserExit) {
+                            record_error_primitive("SETQ");
+                            record_failing_expr(expr);
+                        }
+                    }
+                    break 'eval_cons res;
                 }
-                Ok(val)
+                SYM_DEFUN => {
+                    let res = eval_defun(cdr, env);
+                    if let Err(ref e) = res {
+                        if !matches!(e, LispError::UserExit) {
+                            record_error_primitive("DEFUN");
+                            record_failing_expr(expr);
+                        }
+                    }
+                    break 'eval_cons res;
+                }
+                SYM_LAMBDA => {
+                    let res = eval_lambda(cdr, env);
+                    if let Err(ref e) = res {
+                        if !matches!(e, LispError::UserExit) {
+                            record_error_primitive("LAMBDA");
+                            record_failing_expr(expr);
+                        }
+                    }
+                    break 'eval_cons res;
+                }
+
+                SYM_IF => {
+                    let (test_expr, then_expr, else_expr) = match unpack_if(expr, cdr) {
+                        Ok(parts) => parts,
+                        Err(e) => break 'eval_cons Err(e),
+                    };
+                    let test_res = match eval_with_depth(test_expr, env, call_depth) {
+                        Ok(v) => v,
+                        Err(e) => break 'eval_cons Err(e),
+                    };
+                    break 'eval_cons if test_res.is_truthy() {
+                        eval_with_depth(then_expr, env, call_depth)
+                    } else if let Some(el) = else_expr {
+                        eval_with_depth(el, env, call_depth)
+                    } else {
+                        Ok(Value::Nil)
+                    };
+                }
+                SYM_COND => break 'eval_cons eval_cond(cdr, env, call_depth),
+                SYM_WHILE => break 'eval_cons eval_while(cdr, env, call_depth),
+                SYM_REPEAT => break 'eval_cons eval_repeat(cdr, env, call_depth),
+                SYM_FOREACH => break 'eval_cons eval_foreach(cdr, env, call_depth),
+                SYM_VLAX_FOR => break 'eval_cons eval_vlax_for(cdr, env, call_depth),
+                SYM_PROGN => break 'eval_cons eval_progn(cdr, env, call_depth),
+                SYM_AND => break 'eval_cons eval_and(cdr, env, call_depth),
+                SYM_OR => break 'eval_cons eval_or(cdr, env, call_depth),
+                SYM_EVAL => break 'eval_cons eval_eval_form(expr, cdr, env, call_depth),
+                SYM_SET => break 'eval_cons eval_set_form(expr, cdr, env, call_depth),
+                SYM_BOUNDP => break 'eval_cons eval_boundp_form(expr, cdr, env, call_depth),
+                SYM_TRACE => break 'eval_cons eval_trace(cdr, env, call_depth),
+                SYM_UNTRACE => break 'eval_cons eval_untrace(cdr, env, call_depth),
+                SYM_LET => break 'eval_cons eval_let(cdr, env, call_depth),
+
+                _ => {}
             }
-            Err(e) => Err(e),
         }
+
+        // Normal function application: evaluate operator and all arguments
+        let func = match car {
+            Value::Sym(op_sym) => {
+                let maybe_f = env.borrow().get(op_sym);
+                if let Some(f) = maybe_f {
+                    f
+                } else {
+                    match try_eval_dynamic_vla(op_sym.as_str(), cdr, env, call_depth) {
+                        Ok(Some(vla_res)) => break 'eval_cons Ok(vla_res),
+                        Ok(None) => {
+                            record_failing_expr(expr);
+                            break 'eval_cons Err(LispError::UnboundSymbol(op_sym.to_string()));
+                        }
+                        Err(e) => break 'eval_cons Err(e),
+                    }
+                }
+            }
+            _ => match eval_with_depth(car, env, call_depth) {
+                Ok(f) => f,
+                Err(e) => break 'eval_cons Err(e),
+            },
+        };
+
+        let mut evaluated_args = PooledArgs::take();
+        let mut arg_curr = cdr;
+        while let Value::Cons(c) = arg_curr {
+            match eval_with_depth(&c.car, env, call_depth) {
+                Ok(v) => evaluated_args.push(v),
+                Err(e) => break 'eval_cons Err(e),
+            }
+            arg_curr = &c.cdr;
+        }
+        if !arg_curr.is_nil() {
+            break 'eval_cons Err(LispError::Syntax("Malformed function argument list".into()));
+        }
+
+        let res = apply_with_depth(&func, evaluated_args.as_slice(), env, call_depth);
+        if let Err(ref e) = res {
+            if !matches!(e, LispError::UserExit) {
+                record_failing_expr(expr);
+            }
+        }
+        res
+    };
+
+    match res {
+        Ok(val) => {
+            if dbg_guard.active {
+                dbg_guard.completed = true;
+                debug_exit_cons(expr, &val, env)?;
+            }
+            Ok(val)
+        }
+        Err(e) => Err(e),
     }
+}
+
+#[inline(never)]
+fn eval_quote(op_name: &str, expr: &Value, cdr: &Value) -> Result<Value, LispError> {
+    let Value::Cons(c) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive(op_name);
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid quote syntax".into()));
+    };
+    if !is_proper_list(&c.cdr) {
+        return Err(LispError::Syntax("Invalid quote syntax".into()));
+    }
+    Ok(c.car.clone())
+}
+
+#[inline(never)]
+fn eval_quasiquote_form(
+    expr: &Value,
+    cdr: &Value,
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Value, LispError> {
+    let Value::Cons(c) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive("QUASIQUOTE");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid quasiquote syntax".into()));
+    };
+    if !c.cdr.is_nil() {
+        if let Some(extra) = proper_list_len(&c.cdr) {
+            record_error_primitive("QUASIQUOTE");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 1 + extra,
+            });
+        }
+        return Err(LispError::Syntax("Invalid quasiquote syntax".into()));
+    }
+    eval_quasiquote(&c.car, env, 0, call_depth)
+}
+
+#[inline(never)]
+fn unpack_if<'a>(
+    expr: &Value,
+    cdr: &'a Value,
+) -> Result<(&'a Value, &'a Value, Option<&'a Value>), LispError> {
+    let Value::Cons(c1) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive("IF");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (test then [else])",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid if syntax".into()));
+    };
+    let Value::Cons(c2) = &c1.cdr else {
+        if c1.cdr.is_nil() {
+            record_error_primitive("IF");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (test then [else])",
+                actual: 1,
+            });
+        }
+        return Err(LispError::Syntax("Invalid if syntax".into()));
+    };
+    let else_expr = match &c2.cdr {
+        Value::Nil => None,
+        Value::Cons(c3) => {
+            if !c3.cdr.is_nil() {
+                if let Some(extra) = proper_list_len(&c3.cdr) {
+                    record_error_primitive("IF");
+                    record_failing_expr(expr);
+                    return Err(LispError::WrongArgCount {
+                        expected: "2 or 3 (test then [else])",
+                        actual: 3 + extra,
+                    });
+                }
+                return Err(LispError::Syntax("Invalid if syntax".into()));
+            }
+            Some(&c3.car)
+        }
+        _ => return Err(LispError::Syntax("Invalid if syntax".into())),
+    };
+    Ok((&c1.car, &c2.car, else_expr))
+}
+
+#[inline(never)]
+fn eval_progn(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
+    let mut last = Value::Nil;
+    let mut curr = cdr;
+    while let Value::Cons(c) = curr {
+        last = eval_with_depth(&c.car, env, call_depth)?;
+        curr = &c.cdr;
+    }
+    if !curr.is_nil() {
+        return Err(LispError::Syntax("Invalid progn syntax".into()));
+    }
+    Ok(last)
+}
+
+#[inline(never)]
+fn eval_and(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
+    if cdr.is_nil() {
+        return Ok(Value::T);
+    }
+    let mut last = Value::T;
+    let mut curr = cdr;
+    while let Value::Cons(c) = curr {
+        let res = eval_with_depth(&c.car, env, call_depth)?;
+        if !res.is_truthy() {
+            return Ok(Value::Nil);
+        }
+        last = res;
+        curr = &c.cdr;
+    }
+    if !curr.is_nil() {
+        return Err(LispError::Syntax("Invalid and syntax".into()));
+    }
+    Ok(last)
+}
+
+#[inline(never)]
+fn eval_or(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
+    let mut curr = cdr;
+    while let Value::Cons(c) = curr {
+        let res = eval_with_depth(&c.car, env, call_depth)?;
+        if res.is_truthy() {
+            return Ok(res);
+        }
+        curr = &c.cdr;
+    }
+    if !curr.is_nil() {
+        return Err(LispError::Syntax("Invalid or syntax".into()));
+    }
+    Ok(Value::Nil)
+}
+
+#[inline(never)]
+fn eval_eval_form(
+    expr: &Value,
+    cdr: &Value,
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Value, LispError> {
+    let Value::Cons(c) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive("EVAL");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid eval syntax".into()));
+    };
+    if !c.cdr.is_nil() {
+        if let Some(extra) = proper_list_len(&c.cdr) {
+            record_error_primitive("EVAL");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 1 + extra,
+            });
+        }
+        return Err(LispError::Syntax("Invalid eval syntax".into()));
+    }
+    let evaluated_arg = eval_with_depth(&c.car, env, call_depth)?;
+    eval_with_depth(&evaluated_arg, env, call_depth)
+}
+
+#[inline(never)]
+fn eval_set_form(
+    expr: &Value,
+    cdr: &Value,
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Value, LispError> {
+    let Value::Cons(c1) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive("SET");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "2 (sym-expr val-expr)",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid set syntax".into()));
+    };
+    let Value::Cons(c2) = &c1.cdr else {
+        if c1.cdr.is_nil() {
+            record_error_primitive("SET");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "2 (sym-expr val-expr)",
+                actual: 1,
+            });
+        }
+        return Err(LispError::Syntax("Invalid set syntax".into()));
+    };
+    if !c2.cdr.is_nil() {
+        if let Some(extra) = proper_list_len(&c2.cdr) {
+            record_error_primitive("SET");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "2 (sym-expr val-expr)",
+                actual: 2 + extra,
+            });
+        }
+        return Err(LispError::Syntax("Invalid set syntax".into()));
+    }
+    let target = eval_with_depth(&c1.car, env, call_depth)?;
+    let sym = match target {
+        Value::Sym(s) => s,
+        other => {
+            record_error_primitive("SET");
+            record_failing_expr(expr);
+            return Err(LispError::TypeError {
+                expected: "symbol",
+                actual: other.to_string(),
+            });
+        }
+    };
+    let val = eval_with_depth(&c2.car, env, call_depth)?;
+    Env::setq(env, sym, val.clone());
+    Ok(val)
+}
+
+#[inline(never)]
+fn eval_boundp_form(
+    expr: &Value,
+    cdr: &Value,
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Value, LispError> {
+    let Value::Cons(c) = cdr else {
+        if cdr.is_nil() {
+            record_error_primitive("BOUNDP");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid boundp syntax".into()));
+    };
+    if !c.cdr.is_nil() {
+        if let Some(extra) = proper_list_len(&c.cdr) {
+            record_error_primitive("BOUNDP");
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 1 + extra,
+            });
+        }
+        return Err(LispError::Syntax("Invalid boundp syntax".into()));
+    }
+    let target = eval_with_depth(&c.car, env, call_depth)?;
+    let sym = match target {
+        Value::Sym(s) => s,
+        _ => return Ok(Value::Nil),
+    };
+    if env.borrow().get(&sym).is_some() {
+        Ok(Value::T)
+    } else {
+        Ok(Value::Nil)
     }
 }
 
@@ -459,28 +731,34 @@ fn eval_untrace(
 
 #[inline(never)]
 fn eval_setq(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    let args = cdr
-        .to_vec()
+    let len = proper_list_len(cdr)
         .ok_or_else(|| LispError::Syntax("Invalid setq syntax".into()))?;
-    if args.len() % 2 != 0 {
+    if len % 2 != 0 {
         return Err(LispError::Syntax(
             "setq requires an even number of arguments (sym val ...)".into(),
         ));
     }
     let mut last_val = Value::Nil;
-    for chunk in args.chunks(2) {
-        let sym = match &chunk[0] {
-            Value::Sym(s) => s.clone(),
-            other => {
+    let mut curr = cdr;
+    while let Value::Cons(sym_cell) = curr {
+        let sym = match sym_cell.car {
+            Value::Sym(s) => s,
+            ref other => {
                 return Err(LispError::TypeError {
                     expected: "symbol to set",
                     actual: other.to_string(),
                 })
             }
         };
-        let val = eval_with_depth(&chunk[1], env, call_depth)?;
+        let Value::Cons(val_cell) = &sym_cell.cdr else {
+            return Err(LispError::Syntax(
+                "setq requires an even number of arguments (sym val ...)".into(),
+            ));
+        };
+        let val = eval_with_depth(&val_cell.car, env, call_depth)?;
         Env::setq(env, sym, val.clone());
         last_val = val;
+        curr = &val_cell.cdr;
     }
     Ok(last_val)
 }
@@ -519,13 +797,13 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
 
     if name_sym.as_str().starts_with("C:") {
         let cmd_name = &name_sym.as_str()[2..];
-        if let Some(hook) = &env.borrow().command_hook {
+        if let Some(hook) = env.borrow().root_command_hook() {
             hook(cmd_name);
         }
     }
 
     env.borrow_mut()
-        .set_local(name_sym.clone(), Value::USubr(user_fn));
+        .set_local(name_sym, Value::USubr(user_fn));
     Ok(Value::Sym(name_sym))
 }
 
@@ -556,53 +834,58 @@ fn eval_lambda(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErr
 
 #[inline(never)]
 fn eval_cond(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    let clauses = cdr
-        .to_vec()
-        .ok_or_else(|| LispError::Syntax("Invalid cond syntax".into()))?;
-    for clause in clauses {
-        let clause_items = clause
-            .to_vec()
-            .ok_or_else(|| LispError::Syntax("cond clause must be a list".into()))?;
-        if clause_items.is_empty() {
+    if !is_proper_list(cdr) {
+        return Err(LispError::Syntax("Invalid cond syntax".into()));
+    }
+    let mut curr = cdr;
+    while let Value::Cons(c) = curr {
+        if c.car.is_nil() {
+            curr = &c.cdr;
             continue;
         }
-        let test_val = eval_with_depth(&clause_items[0], env, call_depth)?;
+        let Value::Cons(cl) = &c.car else {
+            return Err(LispError::Syntax("cond clause must be a list".into()));
+        };
+        if !is_proper_list(&cl.cdr) {
+            return Err(LispError::Syntax("cond clause must be a list".into()));
+        }
+        let test_val = eval_with_depth(&cl.car, env, call_depth)?;
         if test_val.is_truthy() {
-            if clause_items.len() == 1 {
+            if cl.cdr.is_nil() {
                 return Ok(test_val);
             }
-            let mut last = Value::Nil;
-            for expr in &clause_items[1..] {
-                last = eval_with_depth(expr, env, call_depth)?;
-            }
-            return Ok(last);
+            return eval_body_list(&cl.cdr, env, call_depth);
         }
+        curr = &c.cdr;
     }
     Ok(Value::Nil)
 }
 
 #[inline(never)]
 fn eval_while(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    let args = cdr
-        .to_vec()
-        .ok_or_else(|| {
-            record_error_primitive("WHILE");
-            LispError::Syntax("Invalid while syntax".into())
-        })?;
-    if args.is_empty() {
+    let Value::Cons(c) = cdr else {
         record_error_primitive("WHILE");
-        return Err(LispError::WrongArgCount {
-            expected: "at least 1 (test body...)",
-            actual: 0,
-        });
+        if cdr.is_nil() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 1 (test body...)",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid while syntax".into()));
+    };
+    if !is_proper_list(&c.cdr) {
+        record_error_primitive("WHILE");
+        return Err(LispError::Syntax("Invalid while syntax".into()));
     }
-    let test_expr = &args[0];
-    let body = &args[1..];
+    let test_expr = &c.car;
+    let body_head = &c.cdr;
     let mut last_val = Value::Nil;
 
     while eval_with_depth(test_expr, env, call_depth)?.is_truthy() {
-        for expr in body {
-            last_val = eval_with_depth(expr, env, call_depth)?;
+        let mut b = body_head;
+        while let Value::Cons(bc) = b {
+            last_val = eval_with_depth(&bc.car, env, call_depth)?;
+            b = &bc.cdr;
         }
     }
     Ok(last_val)
@@ -610,20 +893,21 @@ fn eval_while(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Res
 
 #[inline(never)]
 fn eval_repeat(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    let args = cdr
-        .to_vec()
-        .ok_or_else(|| {
-            record_error_primitive("REPEAT");
-            LispError::Syntax("Invalid repeat syntax".into())
-        })?;
-    if args.is_empty() {
+    let Value::Cons(c) = cdr else {
         record_error_primitive("REPEAT");
-        return Err(LispError::WrongArgCount {
-            expected: "at least 1 (count body...)",
-            actual: 0,
-        });
+        if cdr.is_nil() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 1 (count body...)",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid repeat syntax".into()));
+    };
+    if !is_proper_list(&c.cdr) {
+        record_error_primitive("REPEAT");
+        return Err(LispError::Syntax("Invalid repeat syntax".into()));
     }
-    let count = match eval_with_depth(&args[0], env, call_depth)? {
+    let count = match eval_with_depth(&c.car, env, call_depth)? {
         Value::Int(n) => n.max(0) as usize,
         Value::Real(r) => r.max(0.0) as usize,
         other => {
@@ -634,12 +918,14 @@ fn eval_repeat(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Re
             });
         }
     };
-    let body = &args[1..];
+    let body_head = &c.cdr;
     let mut last_val = Value::Nil;
 
     for _ in 0..count {
-        for expr in body {
-            last_val = eval_with_depth(expr, env, call_depth)?;
+        let mut b = body_head;
+        while let Value::Cons(bc) = b {
+            last_val = eval_with_depth(&bc.car, env, call_depth)?;
+            b = &bc.cdr;
         }
     }
     Ok(last_val)
@@ -691,9 +977,12 @@ fn eval_let(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Resul
         }
     }
 
-    let let_env = Env::with_parent(env.clone());
-    for (sym, val) in evaluated_bindings {
-        let_env.borrow_mut().set_local(sym, val);
+    let let_env = Env::with_parent_capacity(env.clone(), evaluated_bindings.len());
+    {
+        let mut guard = let_env.borrow_mut();
+        for (sym, val) in evaluated_bindings {
+            guard.set_local(sym, val);
+        }
     }
 
     let mut let_env_rc = let_env;
@@ -722,8 +1011,7 @@ fn try_eval_dynamic_vla(
             });
         }
         let obj = eval_with_depth(&raw_args[0], env, call_depth)?;
-        let get_prop_sym = crate::ast::Symbol::new("VLAX-GET-PROPERTY");
-        let func = env.borrow().get(&get_prop_sym).ok_or_else(|| {
+        let func = env.borrow().get(&SYM_VLAX_GET_PROP).ok_or_else(|| {
             LispError::UnboundSymbol("VLAX-GET-PROPERTY".to_string())
         })?;
         let res = apply_with_depth(&func, &[obj, Value::Str(prop.to_string())], env, call_depth)?;
@@ -739,8 +1027,7 @@ fn try_eval_dynamic_vla(
         }
         let obj = eval_with_depth(&raw_args[0], env, call_depth)?;
         let val = eval_with_depth(&raw_args[1], env, call_depth)?;
-        let put_prop_sym = crate::ast::Symbol::new("VLAX-PUT-PROPERTY");
-        let func = env.borrow().get(&put_prop_sym).ok_or_else(|| {
+        let func = env.borrow().get(&SYM_VLAX_PUT_PROP).ok_or_else(|| {
             LispError::UnboundSymbol("VLAX-PUT-PROPERTY".to_string())
         })?;
         let res = apply_with_depth(&func, &[obj, Value::Str(prop.to_string()), val], env, call_depth)?;
@@ -758,8 +1045,7 @@ fn try_eval_dynamic_vla(
         for a in raw_args {
             evaluated.push(eval_with_depth(&a, env, call_depth)?);
         }
-        let invoke_sym = crate::ast::Symbol::new("VLAX-INVOKE-METHOD");
-        let func = env.borrow().get(&invoke_sym);
+        let func = env.borrow().get(&SYM_VLAX_INVOKE);
         if let Some(f) = func {
             let mut invoke_args = Vec::with_capacity(evaluated.len() + 1);
             invoke_args.push(evaluated[0].clone());
@@ -839,22 +1125,34 @@ fn try_apply_dynamic_vla(
 
 #[inline(never)]
 fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    let args = cdr
-        .to_vec()
-        .ok_or_else(|| {
-            record_error_primitive("FOREACH");
-            LispError::Syntax("Invalid foreach syntax".into())
-        })?;
-    if args.len() < 2 {
+    let Value::Cons(c1) = cdr else {
         record_error_primitive("FOREACH");
-        return Err(LispError::WrongArgCount {
-            expected: "at least 2 (var list body...)",
-            actual: args.len(),
-        });
+        if cdr.is_nil() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 2 (var list body...)",
+                actual: 0,
+            });
+        }
+        return Err(LispError::Syntax("Invalid foreach syntax".into()));
+    };
+    let Value::Cons(c2) = &c1.cdr else {
+        record_error_primitive("FOREACH");
+        if c1.cdr.is_nil() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 2 (var list body...)",
+                actual: 1,
+            });
+        }
+        return Err(LispError::Syntax("Invalid foreach syntax".into()));
+    };
+    let body_head = &c2.cdr;
+    if !is_proper_list(body_head) {
+        record_error_primitive("FOREACH");
+        return Err(LispError::Syntax("Invalid foreach syntax".into()));
     }
-    let var_sym = match &args[0] {
-        Value::Sym(s) => s.clone(),
-        other => {
+    let var_sym = match c1.car {
+        Value::Sym(s) => s,
+        ref other => {
             record_error_primitive("FOREACH");
             return Err(LispError::TypeError {
                 expected: "iteration variable symbol",
@@ -862,16 +1160,24 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
             });
         }
     };
-    let list_val = eval_with_depth(&args[1], env, call_depth)?;
-    let items = list_val.to_vec().unwrap_or_default();
-    let body = &args[2..];
-    let mut last_val = Value::Nil;
+    let list_val = eval_with_depth(&c2.car, env, call_depth)?;
+    if !matches!(list_val, Value::Cons(_)) || !is_proper_list(&list_val) {
+        return Ok(Value::Nil);
+    }
 
-    for item in items {
-        Env::setq(env, var_sym.clone(), item);
-        for expr in body {
-            last_val = eval_with_depth(expr, env, call_depth)?;
+    // Resolve the scope frame for `var_sym` once before iterating instead of walking the chain each step.
+    let target_env = Env::resolve_setq_target(env, &var_sym);
+    let mut last_val = Value::Nil;
+    let mut curr = &list_val;
+
+    while let Value::Cons(item_cell) = curr {
+        target_env.borrow_mut().set_local(var_sym, item_cell.car.clone());
+        let mut b = body_head;
+        while let Value::Cons(bc) = b {
+            last_val = eval_with_depth(&bc.car, env, call_depth)?;
+            b = &bc.cdr;
         }
+        curr = &item_cell.cdr;
     }
     Ok(last_val)
 }
@@ -902,8 +1208,7 @@ fn eval_vlax_for(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> 
     let collection_val = eval_with_depth(&args[1], env, call_depth)?;
     let items: Vec<Value> = match &collection_val {
         Value::VlaObject(_) => {
-            let helper_sym = Symbol::new("VLAX-COLLECTION-ITEMS");
-            let helper = env.borrow().get(&helper_sym).ok_or_else(|| {
+            let helper = env.borrow().get(&SYM_VLAX_COLL_ITEMS).ok_or_else(|| {
                 LispError::Cad("ActiveX collection iteration is not initialized".into())
             })?;
             let list_val = apply_with_depth(&helper, &[collection_val], env, call_depth)?;
@@ -919,10 +1224,11 @@ fn eval_vlax_for(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> 
             });
         }
     };
+    let target_env = Env::resolve_setq_target(env, &var_sym);
     let body = &args[2..];
     let mut last_val = Value::Nil;
     for item in items {
-        Env::setq(env, var_sym.clone(), item);
+        target_env.borrow_mut().set_local(var_sym.clone(), item);
         for expr in body {
             last_val = eval_with_depth(expr, env, call_depth)?;
         }
@@ -941,15 +1247,13 @@ fn eval_quasiquote(
         return Err(LispError::StackOverflow);
     }
     match expr {
-        Value::Cons(c_rc) => {
-            let (car, cdr) = {
-                let c = c_rc.borrow();
-                (c.car.clone(), c.cdr.clone())
-            };
+        Value::Cons(c) => {
+            let car = &c.car;
+            let cdr = &c.cdr;
 
-            if let Value::Sym(ref s) = car {
-                match s.as_str() {
-                    "QUASIQUOTE" => {
+            if let Value::Sym(s) = *car {
+                match s {
+                    SYM_QUASIQUOTE => {
                         let args = cdr
                             .to_vec()
                             .ok_or_else(|| LispError::Syntax("Invalid quasiquote".into()))?;
@@ -962,11 +1266,11 @@ fn eval_quasiquote(
                         let expanded =
                             eval_quasiquote(&args[0], env, quote_level + 1, call_depth)?;
                         return Ok(Value::from_slice(&[
-                            Value::Sym(Symbol::new("QUASIQUOTE")),
+                            Value::Sym(SYM_QUASIQUOTE),
                             expanded,
                         ]));
                     }
-                    "UNQUOTE" if quote_level == 0 => {
+                    SYM_UNQUOTE if quote_level == 0 => {
                         let args = cdr
                             .to_vec()
                             .ok_or_else(|| LispError::Syntax("Invalid unquote".into()))?;
@@ -978,7 +1282,7 @@ fn eval_quasiquote(
                         }
                         return eval_with_depth(&args[0], env, call_depth);
                     }
-                    "UNQUOTE" => {
+                    SYM_UNQUOTE => {
                         let args = cdr
                             .to_vec()
                             .ok_or_else(|| LispError::Syntax("Invalid unquote".into()))?;
@@ -991,16 +1295,16 @@ fn eval_quasiquote(
                         let expanded =
                             eval_quasiquote(&args[0], env, quote_level - 1, call_depth)?;
                         return Ok(Value::from_slice(&[
-                            Value::Sym(Symbol::new("UNQUOTE")),
+                            Value::Sym(SYM_UNQUOTE),
                             expanded,
                         ]));
                     }
-                    "UNQUOTE-SPLICING" if quote_level == 0 => {
+                    SYM_UNQUOTE_SPLICING if quote_level == 0 => {
                         return Err(LispError::Syntax(
                             ",@ (unquote-splicing) not valid outside of a list".into(),
                         ));
                     }
-                    "UNQUOTE-SPLICING" => {
+                    SYM_UNQUOTE_SPLICING => {
                         let args = cdr.to_vec().ok_or_else(|| {
                             LispError::Syntax("Invalid unquote-splicing".into())
                         })?;
@@ -1013,7 +1317,7 @@ fn eval_quasiquote(
                         let expanded =
                             eval_quasiquote(&args[0], env, quote_level - 1, call_depth)?;
                         return Ok(Value::from_slice(&[
-                            Value::Sym(Symbol::new("UNQUOTE-SPLICING")),
+                            Value::Sym(SYM_UNQUOTE_SPLICING),
                             expanded,
                         ]));
                     }
@@ -1023,52 +1327,46 @@ fn eval_quasiquote(
 
             // Normal list traversal: check if car is (UNQUOTE-SPLICING ...) at quote_level == 0
             if quote_level == 0 {
-                if let Value::Cons(ref car_c) = car {
-                    let (car_car, car_cdr) = {
-                        let c = car_c.borrow();
-                        (c.car.clone(), c.cdr.clone())
-                    };
-                    if let Value::Sym(ref s) = car_car {
-                        if s.as_str() == "UNQUOTE-SPLICING" {
-                            let args = car_cdr.to_vec().ok_or_else(|| {
-                                LispError::Syntax("Invalid unquote-splicing".into())
-                            })?;
-                            if args.is_empty() {
-                                return Err(LispError::WrongArgCount {
-                                    expected: "1",
-                                    actual: 0,
-                                });
-                            }
-                            let spliced_val = eval_with_depth(&args[0], env, call_depth)?;
-                            let rest = eval_quasiquote(&cdr, env, 0, call_depth)?;
-
-                            let spliced_items = match spliced_val {
-                                Value::Nil => Vec::new(),
-                                Value::Cons(_) => spliced_val.to_vec().ok_or_else(|| {
-                                    LispError::TypeError {
-                                        expected: "proper list for unquote-splicing",
-                                        actual: spliced_val.to_string(),
-                                    }
-                                })?,
-                                other => {
-                                    return Err(LispError::TypeError {
-                                        expected: "list for unquote-splicing",
-                                        actual: other.to_string(),
-                                    })
-                                }
-                            };
-                            let mut result = rest;
-                            for item in spliced_items.into_iter().rev() {
-                                result = Value::cons(item, result);
-                            }
-                            return Ok(result);
+                if let Value::Cons(car_c) = car {
+                    if matches!(car_c.car, Value::Sym(SYM_UNQUOTE_SPLICING)) {
+                        let args = car_c.cdr.to_vec().ok_or_else(|| {
+                            LispError::Syntax("Invalid unquote-splicing".into())
+                        })?;
+                        if args.is_empty() {
+                            return Err(LispError::WrongArgCount {
+                                expected: "1",
+                                actual: 0,
+                            });
                         }
+                        let spliced_val = eval_with_depth(&args[0], env, call_depth)?;
+                        let rest = eval_quasiquote(cdr, env, 0, call_depth)?;
+
+                        let spliced_items = match spliced_val {
+                            Value::Nil => Vec::new(),
+                            Value::Cons(_) => spliced_val.to_vec().ok_or_else(|| {
+                                LispError::TypeError {
+                                    expected: "proper list for unquote-splicing",
+                                    actual: spliced_val.to_string(),
+                                }
+                            })?,
+                            other => {
+                                return Err(LispError::TypeError {
+                                    expected: "list for unquote-splicing",
+                                    actual: other.to_string(),
+                                })
+                            }
+                        };
+                        let mut result = rest;
+                        for item in spliced_items.into_iter().rev() {
+                            result = Value::cons(item, result);
+                        }
+                        return Ok(result);
                     }
                 }
             }
 
-            let expanded_car = eval_quasiquote(&car, env, quote_level, call_depth)?;
-            let expanded_cdr = eval_quasiquote(&cdr, env, quote_level, call_depth)?;
+            let expanded_car = eval_quasiquote(car, env, quote_level, call_depth)?;
+            let expanded_cdr = eval_quasiquote(cdr, env, quote_level, call_depth)?;
             Ok(Value::cons(expanded_car, expanded_cdr))
         }
         _ => Ok(expr.clone()),
@@ -1092,16 +1390,14 @@ pub fn apply_with_depth(
     }
 
     match func {
-        Value::Subr {
-            name,
-            func: native_fn,
-        } => {
-            let traced = is_function_traced(name);
+        Value::Subr(subr) => {
+            let name = subr.name;
+            let traced = has_traced_functions() && is_function_traced(name);
             if traced {
                 trace_enter_subr(name, args);
             }
 
-            let res = native_fn(args, env);
+            let res = (subr.func)(args, env);
 
             if traced {
                 trace_exit_subr(name, &res);
@@ -1115,7 +1411,7 @@ pub fn apply_with_depth(
         }
 
         Value::USubr(user_fn) => {
-            let traced = is_function_traced(user_fn.display_name());
+            let traced = has_traced_functions() && is_function_traced(user_fn.display_name());
             if traced {
                 trace_enter_usubr(user_fn, args, call_depth);
             }
@@ -1128,20 +1424,25 @@ pub fn apply_with_depth(
             };
             let _frame_guard = ActiveFrameGuard(pushed);
 
-            let call_env = Env::with_parent(user_fn.env.clone());
+            let has_bindings = !user_fn.params.is_empty() || !user_fn.locals.is_empty();
+            let mut call_env_ref = if has_bindings {
+                let total = user_fn.params.len() + user_fn.locals.len();
+                let call_env = Env::with_parent_capacity(user_fn.env.clone(), total);
+                {
+                    let mut guard = call_env.borrow_mut();
+                    for (i, &param) in user_fn.params.iter().enumerate() {
+                        let val = args.get(i).cloned().unwrap_or(Value::Nil);
+                        guard.bindings.bind_fresh(param, val);
+                    }
+                    for &local in &user_fn.locals {
+                        guard.bindings.bind_fresh(local, Value::Nil);
+                    }
+                }
+                call_env
+            } else {
+                user_fn.env.clone()
+            };
 
-            // Bind formal parameters
-            for (i, param) in user_fn.params.iter().enumerate() {
-                let val = args.get(i).cloned().unwrap_or(Value::Nil);
-                call_env.borrow_mut().set_local(param.clone(), val);
-            }
-
-            // Initialize local variables to nil
-            for local in &user_fn.locals {
-                call_env.borrow_mut().set_local(local.clone(), Value::Nil);
-            }
-
-            let mut call_env_ref = call_env;
             let mut last_val = Value::Nil;
             for expr in &user_fn.body {
                 match eval_with_depth(expr, &mut call_env_ref, call_depth + 1) {
@@ -1155,12 +1456,14 @@ pub fn apply_with_depth(
                             record_error_frame(user_fn, args);
                         }
                         // An `*error*` that is local to this function is gone once it returns.
-                        crate::handle_error(
-                            &e,
-                            &mut call_env_ref,
-                            |env| env.bindings.get(&Symbol::new("*ERROR*")).cloned(),
-                            call_depth + 1,
-                        );
+                        if has_bindings {
+                            crate::handle_error(
+                                &e,
+                                &mut call_env_ref,
+                                |env| env.bindings.get(&SYM_ERROR).cloned(),
+                                call_depth + 1,
+                            );
+                        }
                         return Err(e);
                     }
                 }
@@ -1174,13 +1477,10 @@ pub fn apply_with_depth(
             Ok(last_val)
         }
 
-        Value::Cons(c_rc) => {
-            let car = c_rc.borrow().car.clone();
-            if let Value::Sym(ref s) = car {
-                if s.as_str() == "LAMBDA" {
-                    let lambda_fn = eval_with_depth(func, env, call_depth)?;
-                    return apply_with_depth(&lambda_fn, args, env, call_depth);
-                }
+        Value::Cons(c) => {
+            if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
+                let lambda_fn = eval_lambda(&c.cdr, env)?;
+                return apply_with_depth(&lambda_fn, args, env, call_depth);
             }
             Err(LispError::Eval(format!(
                 "Cannot invoke non-function value: {}",
@@ -1217,7 +1517,7 @@ fn parse_param_list(val: &Value) -> Result<(Vec<Symbol>, Vec<Symbol>), LispError
     for item in items {
         match item {
             Value::Sym(s) => {
-                if s.as_str() == "/" {
+                if s == SYM_SLASH {
                     in_locals = true;
                 } else if in_locals {
                     locals.push(s);

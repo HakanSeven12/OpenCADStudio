@@ -263,6 +263,8 @@ pub struct InteractiveCoordinator {
     ack_tx: Mutex<Sender<()>>,
     ack_rx: Mutex<Receiver<()>>,
     pub pending_entities: Mutex<Vec<EntityType>>,
+    /// Handle -> index accelerator for `pending_entities` (always locked after `pending_entities`).
+    pending_index: Mutex<std::collections::HashMap<Handle, usize>>,
     pub doc_snapshot: Arc<Mutex<Option<CadDocument>>>,
     pub rubber_band: Mutex<RubberBandSpec>,
     pub modal_dialog: Mutex<Option<ocs_plugin_api::dialog::DialogDef>>,
@@ -314,6 +316,7 @@ impl InteractiveCoordinator {
             ack_tx: Mutex::new(ack_tx),
             ack_rx: Mutex::new(ack_rx),
             pending_entities: Mutex::new(Vec::new()),
+            pending_index: Mutex::new(std::collections::HashMap::new()),
             doc_snapshot,
             rubber_band: Mutex::new(RubberBandSpec::None),
             modal_dialog: Mutex::new(None),
@@ -570,7 +573,82 @@ impl InteractiveCoordinator {
         if !has_edits && !has_commands {
             return Vec::new();
         }
-        self.pending_entities.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
+        let taken = self
+            .pending_entities
+            .lock()
+            .map(|mut list| {
+                if let Ok(mut idx) = self.pending_index.lock() {
+                    idx.clear();
+                }
+                std::mem::take(&mut *list)
+            })
+            .unwrap_or_default();
+        taken
+    }
+
+    /// Resolves `handle` in `pending_entities` in O(1) amortized time using `pending_index`.
+    fn lookup_pending_slot(
+        list: &[EntityType],
+        index: &mut std::collections::HashMap<Handle, usize>,
+        handle: Handle,
+    ) -> Option<usize> {
+        if let Some(&pos) = index.get(&handle) {
+            if list.get(pos).is_some_and(|e| e.common().handle == handle) {
+                return Some(pos);
+            }
+        }
+        if index.len() != list.len() {
+            index.clear();
+            for (i, e) in list.iter().enumerate() {
+                index.insert(e.common().handle, i);
+            }
+            return index.get(&handle).copied();
+        }
+        None
+    }
+
+    pub fn find_pending_entity(&self, handle: Handle) -> Option<EntityType> {
+        let list = self.pending_entities.lock().ok()?;
+        let mut index = self.pending_index.lock().ok()?;
+        let pos = Self::lookup_pending_slot(&list, &mut index, handle)?;
+        list.get(pos).cloned()
+    }
+
+    pub fn update_pending_entity(&self, handle: Handle, ent: EntityType) -> bool {
+        let Ok(mut list) = self.pending_entities.lock() else {
+            return false;
+        };
+        let Ok(mut index) = self.pending_index.lock() else {
+            return false;
+        };
+        if let Some(pos) = Self::lookup_pending_slot(&list, &mut index, handle) {
+            list[pos] = ent;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn remove_pending_entity(&self, handle: Handle) -> bool {
+        let Ok(mut list) = self.pending_entities.lock() else {
+            return false;
+        };
+        let Ok(mut index) = self.pending_index.lock() else {
+            return false;
+        };
+        let Some(pos) = Self::lookup_pending_slot(&list, &mut index, handle) else {
+            return false;
+        };
+        index.remove(&handle);
+        if pos + 1 == list.len() {
+            list.pop();
+        } else {
+            list.remove(pos);
+            for (i, e) in list.iter().enumerate().skip(pos) {
+                index.insert(e.common().handle, i);
+            }
+        }
+        true
     }
 
     pub fn queue_command_first(&self, cmd: String) {
@@ -1268,7 +1346,12 @@ impl LispInteractiveBridge {
         }
         let val = entity.common().handle.value();
         if let Ok(mut list) = self.coordinator.pending_entities.lock() {
+            let idx = list.len();
+            let ent_handle = entity.common().handle;
             list.push(entity.clone());
+            if let Ok(mut map) = self.coordinator.pending_index.lock() {
+                map.insert(ent_handle, idx);
+            }
         }
         if let Ok(mut guard) = self.doc_snapshot.lock() {
             if let Some(doc) = guard.as_mut() {

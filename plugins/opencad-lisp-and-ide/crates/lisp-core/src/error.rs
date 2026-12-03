@@ -167,15 +167,22 @@ pub(crate) struct UnwindState {
 }
 
 #[derive(Clone)]
-struct ActiveCall {
+struct ActiveCallEntry {
     user_fn: Arc<UserFunction>,
-    args: Vec<Value>,
+    arg_start: usize,
+    arg_len: usize,
+}
+
+#[derive(Default)]
+struct ActiveCallStack {
+    frames: Vec<ActiveCallEntry>,
+    arg_values: Vec<Value>,
 }
 
 thread_local! {
     static UNWIND_STATE: RefCell<UnwindState> = RefCell::new(UnwindState::default());
     static LAST_DIAGNOSTIC: RefCell<Option<ErrorDiagnostic>> = const { RefCell::new(None) };
-    static ACTIVE_CALL_STACK: RefCell<Vec<ActiveCall>> = const { RefCell::new(Vec::new()) };
+    static ACTIVE_CALL_STACK: RefCell<ActiveCallStack> = RefCell::new(ActiveCallStack::default());
     static TRACED_FUNCTIONS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static DEBUG_SEXPR_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static THREAD_DEBUG_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -255,33 +262,46 @@ pub fn get_last_error_diagnostic() -> Option<ErrorDiagnostic> {
 }
 
 /// Pushes an active call frame onto the live execution stack (used by `vl-bt` and `trace`).
+/// Stores argument values in a single contiguous thread-local buffer to avoid per-call `Vec` allocations.
+#[inline]
 pub fn push_active_call(user_fn: Arc<UserFunction>, args: &[Value]) {
     ACTIVE_CALL_STACK.with(|stack| {
-        stack.borrow_mut().push(ActiveCall {
+        let mut st = stack.borrow_mut();
+        let arg_start = st.arg_values.len();
+        st.arg_values.extend_from_slice(args);
+        st.frames.push(ActiveCallEntry {
             user_fn,
-            args: args.to_vec(),
+            arg_start,
+            arg_len: args.len(),
         });
     });
 }
 
 /// Pops the top call frame from the live execution stack.
+#[inline]
 pub fn pop_active_frame() {
     ACTIVE_CALL_STACK.with(|stack| {
-        stack.borrow_mut().pop();
+        let mut st = stack.borrow_mut();
+        if let Some(entry) = st.frames.pop() {
+            st.arg_values.truncate(entry.arg_start);
+        }
     });
 }
 
 /// Returns a snapshot of the current active call stack (from innermost to outermost).
 pub fn get_active_call_stack() -> Vec<ErrorFrame> {
     ACTIVE_CALL_STACK.with(|stack| {
-        stack
-            .borrow()
+        let st = stack.borrow();
+        st.frames
             .iter()
             .rev()
-            .map(|ac| ErrorFrame {
-                func_name: ac.user_fn.display_name().to_string(),
-                call_expr: ac.user_fn.format_call(&ac.args),
-                defun_source: ac.user_fn.format_defun(),
+            .map(|ac| {
+                let slice = &st.arg_values[ac.arg_start..ac.arg_start + ac.arg_len];
+                ErrorFrame {
+                    func_name: ac.user_fn.display_name().to_string(),
+                    call_expr: ac.user_fn.format_call(slice),
+                    defun_source: ac.user_fn.format_defun(),
+                }
             })
             .collect()
     })
@@ -289,7 +309,7 @@ pub fn get_active_call_stack() -> Vec<ErrorFrame> {
 
 /// Returns the current active call depth.
 pub fn active_call_depth() -> usize {
-    ACTIVE_CALL_STACK.with(|stack| stack.borrow().len())
+    ACTIVE_CALL_STACK.with(|stack| stack.borrow().frames.len())
 }
 
 /// Enables tracing for a function symbol (normalized uppercase).
@@ -313,6 +333,12 @@ pub fn untrace_all() -> Vec<String> {
         v.sort();
         v
     })
+}
+
+/// Fast check whether any function is currently being traced.
+#[inline]
+pub fn has_traced_functions() -> bool {
+    TRACED_FUNCTIONS.with(|set| !set.borrow().is_empty())
 }
 
 /// Checks whether a function symbol is currently traced.
@@ -517,6 +543,7 @@ pub fn check_debug_pause(
         let locals = Env::inspect_locals(env);
         let stack: Vec<(String, usize)> = ACTIVE_CALL_STACK.with(|s| {
             s.borrow()
+                .frames
                 .iter()
                 .rev()
                 .map(|ac| (ac.user_fn.display_name().to_string(), span.start_line as usize))

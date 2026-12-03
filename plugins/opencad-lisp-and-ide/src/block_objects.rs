@@ -133,7 +133,7 @@ pub(super) fn next_member(doc: &CadDocument, handle: u64) -> Option<Option<u64>>
 
 /// The drawing as the host holds it. While a command is interactive `document()` is the
 /// command's own copy.
-fn host_document(h: &dyn HostApi) -> CadDocument {
+pub(super) fn host_document(h: &dyn HostApi) -> CadDocument {
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     if active_interactive().is_some() {
         if let Some(sender) = get_global_sender() {
@@ -179,7 +179,7 @@ fn add_stand_in(h: &mut dyn HostApi) -> Result<Handle, String> {
 }
 
 /// Let the host hand out handles above those of the entities a command has not committed yet.
-fn pass_uncommitted_handles(h: &mut dyn HostApi) -> Result<(), String> {
+pub(super) fn pass_uncommitted_handles(h: &mut dyn HostApi) -> Result<(), String> {
     if active_interactive().is_some_and(|a| a.has_uncommitted_handles()) {
         let stand_in = add_stand_in(h)?;
         h.remove_entity(stand_in);
@@ -188,7 +188,7 @@ fn pass_uncommitted_handles(h: &mut dyn HostApi) -> Result<(), String> {
 }
 
 /// Change the copy of the drawing an interactive command works on.
-fn edit_snapshot(edit: impl FnOnce(&mut CadDocument)) {
+pub(super) fn edit_snapshot(edit: impl FnOnce(&mut CadDocument)) {
     if let Some(active) = active_interactive() {
         if let Ok(mut guard) = active.doc_snapshot.lock() {
             if let Some(doc) = guard.as_mut() {

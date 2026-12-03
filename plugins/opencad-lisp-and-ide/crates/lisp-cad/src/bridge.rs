@@ -177,6 +177,16 @@ pub trait CadBridge: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Give an insert one of the states of its visibility parameter.
+    fn set_visibility_state(
+        &mut self,
+        _insert: u64,
+        _parameter: u64,
+        _state: &str,
+    ) -> Result<(), String> {
+        Err("Visibility states cannot be changed in this host".into())
+    }
+
     /// Extension dictionary of an entity or of a block's table record.
     fn extension_dictionary(&self, _owner: u64) -> Option<u64> {
         None

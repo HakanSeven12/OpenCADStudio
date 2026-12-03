@@ -255,6 +255,121 @@ fn plugin_sets_block_units_in_one_undo_step() {
     assert_eq!(units(&app), 0, "undo puts the old units back");
 }
 
+/// A plugin shows a visibility state on one block reference in one undo step.
+/// The value reads back, also after a save, and the definition and the other
+/// references stay as they are.
+#[test]
+fn plugin_sets_a_visibility_state_on_one_reference() {
+    use crate::scene::block_visibility;
+    use document::entities::{EntityType, Insert, Line};
+    use document::types::Vector3;
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let line = |y: f64| {
+        EntityType::Line(Line::from_points(
+            Vector3::new(0.0, y, 0.0),
+            Vector3::new(5.0, y, 0.0),
+        ))
+    };
+    let scene = &mut app.tabs[0].scene;
+    scene.define_block_raw("GATE", Vector3::ZERO, vec![line(0.0), line(1.0)]);
+    scene.define_block_raw("PLAIN", Vector3::ZERO, vec![line(0.0)]);
+    let doc = &mut scene.session.document;
+    let record = doc.block_records.get("GATE").unwrap();
+    let (definition, members) = (record.handle, record.entity_handles.clone());
+    let parameter = block_visibility::create(doc, definition, Vector3::new(1.0, 2.0, 0.0)).unwrap();
+    let shut = block_visibility::add_state(doc, parameter, "Shut", 0).unwrap();
+    block_visibility::set_visible(doc, parameter, shut, &[members[0]], false);
+    let mut insert = |name: &str, layer: &str| {
+        let mut insert = Insert::new(name, Vector3::new(20.0, 0.0, 0.0));
+        insert.common.layer = layer.into();
+        doc.add_entity(EntityType::Insert(insert)).unwrap()
+    };
+    let (first, second) = (insert("GATE", "0"), insert("GATE", "0"));
+    let (plain, locked) = (insert("PLAIN", "0"), insert("GATE", "Locked"));
+    let mut layer = document::tables::Layer::new("Locked");
+    layer.handle = doc.allocate_handle();
+    layer.lock();
+    doc.layers.add(layer).unwrap();
+    let open = doc.dynamic_visibility_for_insert(first).unwrap().1.states[0]
+        .name
+        .clone();
+
+    let value = |doc: &document::Document, insert: Handle| {
+        let all = doc
+            .dynamic_block_properties(definition, Some(insert))
+            .unwrap();
+        let found = all.into_iter().find(|p| p.type_code == 5).unwrap();
+        format!("{:?}", found.value)
+    };
+    let hidden = |doc: &document::Document, insert: Handle| {
+        let Some(EntityType::Insert(i)) = doc.get_entity(insert) else {
+            panic!("no reference");
+        };
+        let record = doc.block_records.get(&i.block_name).unwrap();
+        let members = record.entity_handles.iter();
+        members
+            .filter(|h| doc.get_entity(**h).is_some_and(|e| e.common().invisible))
+            .count()
+    };
+    let set = |app: &mut OpenCADStudio, insert: Handle, state: &str| {
+        let mut host = HostSession::new(app, 0);
+        let result = host.table_operation(Op::BlockVisibilitySet {
+            insert,
+            state: state.into(),
+        });
+        drop(host);
+        app.finish_pending_history(0);
+        result
+    };
+    let depth = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.len();
+    let before = depth(&app);
+
+    assert!(set(&mut app, first, "Ajar").is_err(), "no such state");
+    assert!(set(&mut app, plain, "Shut").is_err(), "no states");
+    assert!(
+        set(&mut app, members[0], "Shut").is_err(),
+        "not a reference"
+    );
+    assert!(set(&mut app, locked, "Shut").is_err(), "locked layer");
+    set(&mut app, first, &open).unwrap();
+    assert_eq!(depth(&app), before, "nothing changed, no undo step");
+
+    assert_eq!(set(&mut app, first, "Shut"), Ok(first));
+    assert_eq!(depth(&app), before + 1, "one undo step");
+    let doc = &app.tabs[0].scene.session.document;
+    assert!(value(doc, first).contains("Shut"), "{}", value(doc, first));
+    assert!(value(doc, second).contains(&open), "{}", value(doc, second));
+    assert_eq!((hidden(doc, first), hidden(doc, second)), (1, 0));
+    assert!(
+        !doc.get_entity(members[0]).unwrap().common().invisible,
+        "definition"
+    );
+    for extension in ["dwg", "dxf"] {
+        let bytes = crate::io::save_to_bytes(doc, extension, doc.version).unwrap();
+        let loaded = crate::io::load_bytes(&format!("gate.{extension}"), bytes).unwrap();
+        assert!(value(&loaded, first).contains("Shut"), "{extension}");
+        assert!(value(&loaded, second).contains(&open), "{extension}");
+        assert_eq!(
+            (hidden(&loaded, first), hidden(&loaded, second)),
+            (1, 0),
+            "{extension}"
+        );
+    }
+    set(&mut app, first, "Shut").unwrap();
+    assert_eq!(depth(&app), before + 1, "shown already, no undo step");
+    set(&mut app, first, &open).unwrap();
+    let doc = &app.tabs[0].scene.session.document;
+    assert!(value(doc, first).contains(&open));
+    assert_eq!(hidden(doc, first), 0);
+
+    app.undo_steps(2);
+    let doc = &app.tabs[0].scene.session.document;
+    assert!(value(doc, first).contains(&open), "undo");
+    assert_eq!(hidden(doc, first), 0, "undo");
+}
+
 /// A plugin sets the standard drawing properties and replaces the custom
 /// list (removing and renaming) in one undo step, as DWGPROPS OK does.
 #[test]

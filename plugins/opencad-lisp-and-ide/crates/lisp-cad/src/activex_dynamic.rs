@@ -38,17 +38,19 @@ pub(crate) fn is_property(handle: u64) -> bool {
     handle & PREFIX_MASK == PROPERTY_PREFIX
 }
 
-fn find(br: &dyn CadBridge, handle: u64) -> Result<DynamicProperty, LispError> {
+/// The property and the insert it belongs to.
+fn find(br: &dyn CadBridge, handle: u64) -> Result<(u64, DynamicProperty), LispError> {
     let item = registry()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get((handle & !PREFIX_MASK) as usize)
         .cloned();
     item.and_then(|item| {
-        read(br, item.insert)
+        let p = read(br, item.insert)
             .ok()?
             .into_iter()
-            .find(|p| p.parameter == item.parameter && p.name == item.name)
+            .find(|p| p.parameter == item.parameter && p.name == item.name)?;
+        Some((item.insert, p))
     })
     .ok_or_else(|| LispError::Cad("The dynamic block property no longer exists".into()))
 }
@@ -117,7 +119,7 @@ pub(crate) fn get_property(
     if prop == "OBJECTNAME" {
         return Ok(Value::Str(LABEL.into()));
     }
-    let p = find(br, handle)?;
+    let (_, p) = find(br, handle)?;
     Ok(match prop {
         "VALUE" => lisp(&p.value),
         "PROPERTYNAME" => Value::Str(p.name),
@@ -129,10 +131,10 @@ pub(crate) fn get_property(
     })
 }
 
-/// Only the value the insert has already is accepted: a new one needs the host to rebuild
-/// the insert.
+/// A visibility state can be changed. Of the other parameters only the value the insert has
+/// already is accepted.
 pub(crate) fn put_property(
-    br: &dyn CadBridge,
+    br: &mut dyn CadBridge,
     handle: u64,
     prop: &str,
     val: &Value,
@@ -142,7 +144,7 @@ pub(crate) fn put_property(
             "ActiveX property '{prop}' is not writable on {LABEL}"
         )));
     }
-    let p = find(br, handle)?;
+    let (insert, p) = find(br, handle)?;
     let same = match (&p.value, val) {
         (DxfValue::Str(old), Value::Str(new)) => old == new,
         (DxfValue::Int(_) | DxfValue::Real(_), Value::Int(_) | Value::Real(_)) => {
@@ -151,6 +153,17 @@ pub(crate) fn put_property(
         _ => false,
     };
     if same {
+        return Ok(Value::Nil);
+    }
+    if let (DxfValue::Str(_), Value::Str(new)) = (&p.value, val) {
+        if !p.allowed.contains(&DxfValue::Str(new.clone())) {
+            return Err(LispError::Cad(format!(
+                "'{new}' is not a value of the dynamic block property '{}'",
+                p.name
+            )));
+        }
+        br.set_visibility_state(insert, p.parameter, new)
+            .map_err(LispError::Cad)?;
         return Ok(Value::Nil);
     }
     Err(LispError::Cad(format!(

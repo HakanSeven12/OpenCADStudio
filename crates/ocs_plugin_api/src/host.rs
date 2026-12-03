@@ -380,6 +380,11 @@ pub enum TableOperation {
     /// Refused when it defines none or a name the drawing already has. Returns
     /// the first linetype's handle (API v40).
     LinetypeLoad { definition: String },
+    /// Show visibility state `state` on the block reference `insert`, as its
+    /// Visibility property does: other references and the definition stay as
+    /// they are. Refused for a block without that state and on a locked layer
+    /// (API v41).
+    BlockVisibilitySet { insert: Handle, state: String },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

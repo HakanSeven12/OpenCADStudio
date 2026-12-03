@@ -1176,7 +1176,7 @@ mod block_objects;
 
 /// Dynamic blocks: their objects and the values of an insert.
 #[path = "dynamic_blocks.rs"]
-mod dynamic_blocks;
+pub(crate) mod dynamic_blocks;
 
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
@@ -3902,6 +3902,22 @@ impl CadBridge for OpenCadRustBridge {
         insert: u64,
     ) -> Result<Vec<lisp_cad::bridge::DynamicProperty>, String> {
         with_document(|doc| dynamic_blocks::properties(doc, definition, insert))?
+    }
+
+    fn set_visibility_state(
+        &mut self,
+        insert: u64,
+        parameter: u64,
+        state: &str,
+    ) -> Result<(), String> {
+        let shown = dynamic_blocks::set_visibility_state(insert, parameter, state)?;
+        // An edit of the insert that still waits for the host must not bring the old block back.
+        if let Some(&at) = self.deferred_entmods_index.get(&Handle::new(insert)) {
+            if let Some((_, EntityType::Insert(edited), _)) = self.deferred_entmods.get_mut(at) {
+                dynamic_blocks::show(edited, &shown);
+            }
+        }
+        Ok(())
     }
 
     fn extension_dictionary(&self, owner: u64) -> Option<u64> {

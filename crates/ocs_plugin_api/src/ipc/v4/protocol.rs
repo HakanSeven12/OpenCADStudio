@@ -320,6 +320,10 @@ mod tests {
                 path: "C:/Sheets/A-101.dwg".into(),
                 layout: Some("A-101".into()),
             },
+            TableOperation::BlockVisibilitySet {
+                insert: document::Handle::new(0x2B),
+                state: "Open".into(),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

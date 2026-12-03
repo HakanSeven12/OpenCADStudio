@@ -253,7 +253,10 @@
 /// `TableOperation::LinetypeLoad` (linetypes from `.lin` text, complex ones
 /// included). A v39 host cannot decode them, so a plugin that sends them
 /// declares v40.
-pub const API_VERSION: u32 = 40;
+/// v41 appends `TableOperation::BlockVisibilitySet` (the visibility state of
+/// one block reference). A v40 host cannot decode it, so a plugin that sends
+/// it declares v41.
+pub const API_VERSION: u32 = 41;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

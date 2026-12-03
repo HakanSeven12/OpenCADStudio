@@ -2872,7 +2872,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-GetDynamicBlockProperties",
         signature: "(vla-GetDynamicBlockProperties insert) -> list",
-        description: "Returns the properties of a dynamic block reference as a list of VLA objects with PropertyName, Value, AllowedValues, Description, ReadOnly, Show and UnitsType. Value can be read, not changed. Empty for a plain block.",
+        description: "Returns the properties of a dynamic block reference as a list of VLA objects with PropertyName, Value, AllowedValues, Description, ReadOnly, Show and UnitsType. Value can be read; only a visibility state can be changed, to one of AllowedValues. Empty for a plain block.",
         snippet: "(foreach p (vlax-invoke insert 'GetDynamicBlockProperties) (print (list (vla-get-PropertyName p) (vla-get-Value p))))\n",
         category: "Object Model",
         dxf_summary: None,

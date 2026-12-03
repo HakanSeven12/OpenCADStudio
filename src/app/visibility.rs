@@ -804,66 +804,102 @@ impl OpenCADStudio {
         // references share, gets its own evaluated copy first, so the state
         // picked for it leaves the definition and the others alone.
         self.push_undo_snapshot(i, "Visibility State");
-        self.tabs[i].scene.visibility_representation(insert_handle);
+        let applied = Self::set_visibility_state(&mut self.tabs[i].scene, insert_handle, state_idx);
+        // Nothing applied must not leave the list the operator picked from
+        // hanging over the drawing either.
+        self.block_dialogs.visibility_popup = None;
+        if applied {
+            self.tabs[i].dirty = true;
+            self.refresh_selected_grips();
+        }
+    }
+
+    /// Give the reference its own evaluated copy and show the state in it.
+    /// The caller has taken the undo snapshot. False: the state does not
+    /// apply to the reference.
+    pub(super) fn set_visibility_state(
+        scene: &mut crate::scene::Scene,
+        insert_handle: Handle,
+        state_idx: usize,
+    ) -> bool {
+        scene.visibility_representation(insert_handle);
 
         // Resolve everything against an immutable borrow first.
-        let mut resolved_anon_name = None;
-        let mapping = {
-            let doc = &self.tabs[i].scene.session.document;
+        let resolved = {
+            let doc = &scene.session.document;
             (|| {
                 let Some(EntityType::Insert(ins)) = doc.get_entity(insert_handle) else {
                     return None;
                 };
                 let anon_name = ins.block_name.clone();
-                resolved_anon_name = Some(anon_name.clone());
                 let (def_block, param) = doc.dynamic_visibility_for_insert(insert_handle)?;
-                Self::state_mapping(doc, def_block, &anon_name, state_idx, param)
+                let mapping = Self::state_mapping(doc, def_block, &anon_name, state_idx, param)?;
+                let state = param.states.get(state_idx)?.name.clone();
+                Some((
+                    anon_name,
+                    mapping,
+                    param.eval_node_id,
+                    param.def_point,
+                    state,
+                ))
             })()
         };
-        let Some(mapping) = mapping else {
-            // Nothing was applied, so do not leave the list the operator
-            // picked from hanging over the drawing.
-            self.block_dialogs.visibility_popup = None;
-            return;
+        let Some((anon_name, mapping, id, point, state)) = resolved else {
+            return false;
         };
 
         // Apply the state's rule to the members it governs. The copy keeps the
         // flag the definition gave anything outside the set.
-        {
-            let doc = &mut self.tabs[i].scene.session.document;
-            let state = doc
-                .dynamic_visibility_for_insert(insert_handle)
-                .and_then(|(_, param)| {
-                    let name = param.states.get(state_idx)?.name.clone();
-                    Some((param.eval_node_id, name))
-                });
-            if let Some((id, name)) = state {
-                crate::scene::block_actions::instance::save_visibility_name(
-                    doc,
-                    insert_handle,
-                    id,
-                    &name,
-                );
+        let doc = &mut scene.session.document;
+        crate::scene::block_actions::instance::save_visibility_name(
+            doc,
+            insert_handle,
+            id,
+            point,
+            &state,
+        );
+        for (idx, h) in mapping.anon_handles.iter().enumerate() {
+            if !mapping.governed_idx.contains(&idx) {
+                continue;
             }
-            for (idx, h) in mapping.anon_handles.iter().enumerate() {
-                if !mapping.governed_idx.contains(&idx) {
-                    continue;
-                }
-                let visible = mapping.visible_idx.contains(&idx);
-                if let Some(e) = doc.get_entity_mut(*h) {
-                    e.common_mut().invisible =
-                        !visible || crate::scene::block_construction::is_construction(e.common());
-                }
+            let visible = mapping.visible_idx.contains(&idx);
+            if let Some(e) = doc.get_entity_mut(*h) {
+                e.common_mut().invisible =
+                    !visible || crate::scene::block_construction::is_construction(e.common());
             }
         }
+        scene.bump_block_visibility(insert_handle, &anon_name);
+        true
+    }
 
-        self.block_dialogs.visibility_popup = None;
-        if let Some(anon_name) = resolved_anon_name {
-            self.tabs[i]
-                .scene
-                .bump_block_visibility(insert_handle, &anon_name);
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_selected_grips();
+    /// The index of the state called `name`, or `None` when the reference
+    /// shows it already and its saved value says so.
+    pub(super) fn visibility_state_index(
+        doc: &document::Document,
+        insert: Handle,
+        name: &str,
+    ) -> Result<Option<usize>, String> {
+        let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else {
+            return Err(format!("entity {insert:?} is not a block reference"));
+        };
+        let (definition, parameter) = doc
+            .dynamic_visibility_for_insert(insert)
+            .ok_or_else(|| format!("block reference {insert:?} has no visibility states"))?;
+        let index = parameter
+            .states
+            .iter()
+            .position(|state| state.name == name)
+            .ok_or_else(|| format!("no visibility state \"{name}\""))?;
+        let shown = Self::state_mapping(doc, definition, &reference.block_name, index, parameter)
+            .and_then(|mapping| mapping.changes(doc))
+            .ok_or_else(|| format!("visibility state \"{name}\" does not fit {insert:?}"))?
+            .is_empty();
+        let saved = crate::scene::block_actions::instance::saved_visibility_name(
+            doc,
+            insert,
+            parameter.eval_node_id,
+        );
+        let same = shown && saved.map_or(index == 0, |saved| saved == name);
+        Ok((!same).then_some(index))
     }
 }

@@ -1,13 +1,16 @@
 //! Dynamic blocks for scripts: the objects behind a definition (`entget`, `dictsearch`) and
 //! the values chosen for one insert.
 
+use super::block_objects::{edit_snapshot, host_document, pass_uncommitted_handles};
+use crate::context::{active_interactive, with_host};
 use lisp_cad::bridge::{DxfValue, DynamicProperty};
+use ocs_plugin_api::host::codec::entities::Insert;
 use ocs_plugin_api::host::codec::objects::{
     BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DynamicBlockData,
     ObjectType,
 };
 use ocs_plugin_api::host::codec::tables::BlockRecord;
-use ocs_plugin_api::host::{Document as CadDocument, Handle};
+use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, TableOperation};
 
 type Groups = Vec<(i16, DxfValue)>;
 
@@ -241,6 +244,123 @@ pub(super) fn properties(
         .collect())
 }
 
+/// The block an insert shows and the dictionary with its saved values.
+#[derive(Default)]
+pub(super) struct Shown {
+    block: String,
+    dictionary: Option<Handle>,
+}
+
+pub(super) fn show(insert: &mut Insert, shown: &Shown) {
+    insert.block_name.clone_from(&shown.block);
+    insert.common.xdictionary_handle = shown.dictionary;
+}
+
+/// Change the visibility state of one insert. The host does it at once, also while a command
+/// waits for input: an insert this command has just made goes to the host first, and the
+/// command's copy of the drawing gets the result.
+pub(super) fn set_visibility_state(
+    insert: u64,
+    parameter: u64,
+    state: &str,
+) -> Result<Shown, String> {
+    let handle = Handle::new(insert);
+    let is_visibility = super::with_document(|doc| {
+        matches!(
+            doc.objects.get(&Handle::new(parameter)),
+            Some(ObjectType::BlockVisibilityParameter(_))
+        )
+    })?;
+    if !is_visibility {
+        return Err("Only a visibility state can be changed from a script yet".to_string());
+    }
+    with_host(|h| {
+        let active = active_interactive();
+        pass_uncommitted_handles(h)?;
+        if let Some(active) = &active {
+            if let Some(made) = active.coordinator.find_pending_entity(handle) {
+                if h.add_entity(made).is_null() {
+                    return Err("the insert is on a locked layer".to_string());
+                }
+                active.coordinator.remove_pending_entity(handle);
+            }
+        }
+        h.table_operation(TableOperation::BlockVisibilitySet {
+            insert: handle,
+            state: state.to_owned(),
+        })?;
+        h.set_dirty();
+        h.bump_geometry();
+        let Some(active) = active else {
+            return Ok(Shown::default());
+        };
+        let doc = host_document(h);
+        active.reserve_handles_below(doc.next_handle());
+        let Some(EntityType::Insert(changed)) = doc.get_entity(handle) else {
+            return Err("the insert is not in the drawing".to_string());
+        };
+        let shown = Shown {
+            block: changed.block_name.clone(),
+            dictionary: doc.extension_dictionary_handle(handle),
+        };
+        edit_snapshot(|copy| {
+            if let Some(EntityType::Insert(old)) = copy.get_entity_mut(handle) {
+                show(old, &shown);
+            }
+            copy_block(&doc, copy, &shown.block);
+            copy_objects(&doc, copy, shown.dictionary);
+            if let Some(block) = doc.block_representations.get(&handle) {
+                copy.block_representations.insert(handle, *block);
+            }
+        });
+        Ok(shown)
+    })
+    .map_err(|e| e.to_string())?
+}
+
+/// Bring a block and what it shows from one drawing into its copy.
+fn copy_block(from: &CadDocument, to: &mut CadDocument, name: &str) {
+    let Some(record) = from.block_records.get(name) else {
+        return;
+    };
+    if to.block_records.get(name).is_none() {
+        let mut made = record.clone();
+        made.entity_handles.clear();
+        let _ = to.block_records.add(made);
+    }
+    if let Some(data) = from.object_xdata.get(&record.handle) {
+        to.object_xdata.insert(record.handle, data.clone());
+    }
+    copy_objects(from, to, from.extension_dictionary_handle(record.handle));
+    let markers = [record.block_entity_handle, record.block_end_handle];
+    for handle in record.entity_handles.iter().chain(&markers) {
+        let Some(entity) = from.get_entity(*handle) else {
+            continue;
+        };
+        match to.get_entity_mut(*handle) {
+            Some(old) => old.common_mut().invisible = entity.common().invisible,
+            None => {
+                let _ = to.add_entity(entity.clone());
+            }
+        }
+    }
+}
+
+/// Bring a dictionary and everything under it.
+fn copy_objects(from: &CadDocument, to: &mut CadDocument, top: Option<Handle>) {
+    let mut open: Vec<Handle> = top.into_iter().collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(handle) = open.pop() {
+        let Some(object) = from.objects.get(&handle).filter(|_| seen.insert(handle)) else {
+            continue;
+        };
+        if let ObjectType::Dictionary(d) = object {
+            open.extend(d.entries.iter().map(|(_, h)| *h));
+        }
+        to.objects.insert(handle, object.clone());
+    }
+}
+
 fn value(v: &BlockEvalValue) -> Option<DxfValue> {
     Some(match v {
         BlockEvalValue::None => return None,
@@ -254,8 +374,9 @@ fn value(v: &BlockEvalValue) -> Option<DxfValue> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::context::DebugHost;
+    use ocs_plugin_api::host::codec::entities::{Circle, Insert};
     use ocs_plugin_api::host::codec::objects::{
         BlockEvaluationGraph, BlockEvaluationNode, BlockVisibilityParameter, BlockVisibilityState,
         Dictionary, DynamicBlockData, DynamicBlockObject, ObjectType, XRecord, XRecordEntry,
@@ -263,7 +384,7 @@ mod tests {
     };
     use ocs_plugin_api::host::codec::tables::BlockRecord;
     use ocs_plugin_api::host::codec::xdata::{ExtendedDataRecord, XDataValue};
-    use ocs_plugin_api::host::{EntityType, Handle, HostApi};
+    use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, HostApi};
 
     fn eval(host: &mut DebugHost, code: &str) -> String {
         host.captured_output.lock().unwrap().clear();
@@ -274,8 +395,7 @@ mod tests {
     }
 
     /// Put a dictionary with these entries in the drawing.
-    fn dictionary(host: &mut DebugHost, owner: Handle, entries: &[(&str, Handle)]) -> Handle {
-        let doc = host.document_mut();
+    fn dictionary(doc: &mut CadDocument, owner: Handle, entries: &[(&str, Handle)]) -> Handle {
         let mut d = Dictionary::new();
         d.handle = doc.allocate_handle();
         d.owner = owner;
@@ -286,6 +406,54 @@ mod tests {
         let handle = d.handle;
         doc.objects.insert(handle, ObjectType::Dictionary(d));
         handle
+    }
+
+    /// The dictionaries that keep the state of an insert.
+    fn saved_state(doc: &mut CadDocument, owner: Handle, state: &str) -> Handle {
+        let mut saved = XRecord::new();
+        saved.handle = doc.allocate_handle();
+        saved.add_entry(XRecordEntry::new(1, XRecordValue::String(state.into())));
+        let mut inner = saved.handle;
+        doc.objects.insert(inner, ObjectType::XRecord(saved));
+        for key in [
+            "7",
+            "ACAD_ENHANCEDBLOCKDATA",
+            "AppDataCache",
+            "AcDbBlockRepresentation",
+        ] {
+            inner = dictionary(doc, owner, &[(key, inner)]);
+        }
+        inner
+    }
+
+    /// What the host does with `BlockVisibilitySet`, as far as these tests look at it: the
+    /// insert shows a new anonymous block and keeps the state.
+    pub(crate) fn host_sets_state(
+        doc: &mut CadDocument,
+        insert: Handle,
+        state: &str,
+    ) -> Result<Handle, String> {
+        if doc.get_entity(insert).is_none() {
+            return Err("the insert is not in the host".into());
+        }
+        let block = doc.block_records.get("GATE").unwrap().handle;
+        let mut shown = BlockRecord::new(format!("*U{}", doc.next_handle()));
+        shown.handle = doc.allocate_handle();
+        let (name, record) = (shown.name.clone(), shown.handle);
+        doc.block_records.add(shown).unwrap();
+        let mut tag = ExtendedDataRecord::new("AcDbBlockRepBTag");
+        tag.values.push(XDataValue::Handle(block));
+        doc.set_object_xdata_record(record, tag);
+        let mut circle = Circle::new();
+        circle.common.owner_handle = record;
+        doc.add_entity(EntityType::Circle(circle)).unwrap();
+        let saved = saved_state(doc, insert, state);
+        let Some(EntityType::Insert(changed)) = doc.get_entity_mut(insert) else {
+            panic!("no insert");
+        };
+        changed.block_name = name;
+        changed.common.xdictionary_handle = Some(saved);
+        Ok(insert)
     }
 
     /// Block GATE with the states Open (line) and Shut (circle), inserted twice. The second
@@ -347,26 +515,12 @@ mod tests {
             ..Default::default()
         });
         doc.objects.insert(graph, ObjectType::DynamicBlock(object));
-        let mut saved = XRecord::new();
-        saved.handle = doc.allocate_handle();
-        saved.add_entry(XRecordEntry::new(1, XRecordValue::String("Shut".into())));
-        let saved_handle = saved.handle;
-        doc.objects.insert(saved_handle, ObjectType::XRecord(saved));
-
         let extension = doc.ensure_extension_dictionary(block);
         let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&extension) else {
             panic!("no extension dictionary");
         };
         d.entries.push(("ACAD_ENHANCEDBLOCK".to_string(), graph));
-        let mut inner = dictionary(&mut host, graph, &[("7", saved_handle)]);
-        for key in [
-            "ACAD_ENHANCEDBLOCKDATA",
-            "AppDataCache",
-            "AcDbBlockRepresentation",
-        ] {
-            inner = dictionary(&mut host, graph, &[(key, inner)]);
-        }
-        let doc = host.document_mut();
+        let inner = saved_state(doc, insert, "Shut");
         let mut copy = BlockRecord::new("*U1");
         copy.handle = doc.allocate_handle();
         let mut tag = ExtendedDataRecord::new("AcDbBlockRepBTag");
@@ -439,7 +593,7 @@ mod tests {
                   (terpri)))
               (setq p (car (vlax-invoke i2 'GetDynamicBlockProperties)))
               (princ (list "SAME" (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-Value (list p "Shut")))
-                "OTHER" (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-Value (list p "Open")))))
+                "OTHER" (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-Value (list p "Half")))))
               (terpri)"#
             ),
         );
@@ -450,6 +604,122 @@ mod tests {
         ] {
             assert!(out.contains(want), "{want}\n{out}");
         }
+    }
+
+    #[test]
+    fn a_script_changes_the_state_of_one_insert() {
+        let mut host = drawing();
+        let out = eval(
+            &mut host,
+            &format!(
+                r#"{FIND}
+              (defun val (i) (vlax-variant-value (vla-get-Value (car (vlax-invoke i 'GetDynamicBlockProperties)))))
+              (vla-put-Value (car (vlax-invoke i1 'GetDynamicBlockProperties)) "Shut")
+              (princ (list "FIRST" (val i1) (val i2) (vla-get-EffectiveName i1))) (terpri)
+              (vla-put-Value (car (vlax-invoke i2 'GetDynamicBlockProperties)) (vlax-make-variant "Open"))
+              (princ (list "THEN" (val i1) (val i2) (vla-get-EffectiveName i2))) (terpri)"#
+            ),
+        );
+        for want in [
+            r#"("FIRST" "Shut" "Shut" "GATE")"#,
+            r#"("THEN" "Shut" "Open" "GATE")"#,
+        ] {
+            assert!(out.contains(want), "{want}\n{out}");
+        }
+    }
+
+    /// While a command waits for input, the host does not know the inserts it has just made and
+    /// not its edits; the command works on a copy.
+    #[test]
+    fn a_running_command_changes_the_state_of_its_new_insert() {
+        use crate::context::{set_active_interactive, HostGuard};
+        use crate::interactive::{InteractionMode, LispInteractiveBridge};
+        use lisp_cad::bridge::{CadBridge, DxfValue};
+        let mut host = drawing();
+        let copy = host.document().clone();
+        let base = copy.next_handle();
+        let old = copy
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Insert(i) if i.insert_point.x == 1.0 => Some(i.common.handle.value()),
+                _ => None,
+            })
+            .unwrap();
+        let _guard = HostGuard::new(&mut host);
+        let (bridge, _command) =
+            LispInteractiveBridge::new(String::new(), InteractionMode::Point, base, Some(copy));
+        set_active_interactive(Some(bridge.clone()));
+        let mut lisp = super::super::OpenCadRustBridge::new();
+        let place = |x: f64| {
+            vec![
+                (0, DxfValue::Str("INSERT".into())),
+                (2, DxfValue::Str("GATE".into())),
+                (8, DxfValue::Str("0".into())),
+                (10, DxfValue::Point([x, 0.0, 0.0])),
+            ]
+        };
+        let new = lisp.ent_make(&place(3.0)).unwrap();
+        let later = lisp.ent_make(&place(4.0)).unwrap();
+        let moved = lisp.ent_mod(&[
+            (-1, DxfValue::Handle(old)),
+            (10, DxfValue::Point([5.0, 0.0, 0.0])),
+        ]);
+        let parameter = lisp.dynamic_properties("GATE", new).unwrap()[0].parameter;
+        let wrong = lisp.set_visibility_state(new, parameter + 1, "Shut");
+        let set: Vec<_> = [new, old]
+            .into_iter()
+            .map(|i| lisp.set_visibility_state(i, parameter, "Shut"))
+            .collect();
+        let values: Vec<_> = [new, old, later]
+            .into_iter()
+            .map(|i| {
+                let name = lisp.effective_block_name(i).unwrap_or("GATE".into());
+                lisp.dynamic_properties(&name, i).unwrap()[0].value.clone()
+            })
+            .collect();
+        let next = bridge.allocate_handle();
+        let waiting: Vec<u64> = bridge
+            .coordinator
+            .pending_entities
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e.common().handle.value())
+            .collect();
+        let edited = lisp.deferred_entmods.clone();
+        let shown = super::super::with_document(|doc| {
+            let Some(EntityType::Insert(i)) = doc.get_entity(Handle::new(old)) else {
+                panic!("no insert");
+            };
+            let record = doc.block_records.get(&i.block_name).unwrap();
+            (
+                i.insert_point.x,
+                i.block_name.clone(),
+                super::super::block_objects::members(doc, record).len(),
+            )
+        })
+        .unwrap();
+        set_active_interactive(None);
+        drop(_guard);
+
+        moved.unwrap();
+        assert!(wrong.is_err());
+        assert!(set.iter().all(Result::is_ok), "{set:?}");
+        let text = |s: &str| DxfValue::Str(s.into());
+        assert_eq!(values, [text("Shut"), text("Shut"), text("Open")]);
+        assert_eq!(waiting, [later], "the new insert went to the host");
+        assert!(next.value() >= host.document().next_handle());
+        assert_eq!((shown.0, shown.2), (5.0, 1), "the copy keeps the move");
+        let in_host = |h: u64| match host.document().get_entity(Handle::new(h)) {
+            Some(EntityType::Insert(i)) => Insert::clone(i),
+            _ => panic!("no insert"),
+        };
+        assert_eq!(in_host(new).insert_point.x, 3.0);
+        assert_eq!(in_host(old).block_name, shown.1);
+        let Some((_, EntityType::Insert(i), _)) = edited.first() else {
+            panic!("the move does not wait for the host");
+        };
+        assert_eq!((i.insert_point.x, &i.block_name), (5.0, &shown.1));
     }
 
     /// While a command waits for input, its copy of the drawing answers: the host here is empty.

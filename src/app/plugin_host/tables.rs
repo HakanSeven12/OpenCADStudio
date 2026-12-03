@@ -238,6 +238,9 @@ impl<'a> HostSession<'a> {
                 self.custom_properties_set(properties)
             }
             TableOperation::BlockUnitsSet { name, units } => self.block_units_set(&name, units),
+            TableOperation::BlockVisibilitySet { insert, state } => {
+                self.block_visibility_set(insert, &state)
+            }
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }
@@ -684,6 +687,29 @@ impl<'a> HostSession<'a> {
         }
         self.finish_block_change();
         Ok(handle)
+    }
+
+    /// `TableOperation::BlockVisibilitySet`: the Visibility row of a block
+    /// reference.
+    fn block_visibility_set(&mut self, insert: Handle, state: &str) -> Result<Handle, String> {
+        let index = OpenCADStudio::visibility_state_index(self.document(), insert, state)?;
+        let scene = &self.app.tabs[self.tab].scene;
+        if scene.is_layer_locked(insert) {
+            return Err(format!("entity {insert:?} is on a locked layer"));
+        }
+        if scene.native_edit_disabled(insert) {
+            return Err(format!("entity {insert:?} cannot be edited"));
+        }
+        let Some(index) = index else {
+            return Ok(insert);
+        };
+        self.push_undo("Visibility State");
+        if !OpenCADStudio::set_visibility_state(&mut self.app.tabs[self.tab].scene, insert, index) {
+            return Err(format!("visibility state \"{state}\" could not be shown"));
+        }
+        self.finish_block_change();
+        self.refresh_grips_of_active_tab();
+        Ok(insert)
     }
 
     /// `TableOperation::DrawingPropertiesSet`: what DWGPROPS OK does with the

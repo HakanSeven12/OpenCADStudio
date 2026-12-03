@@ -531,6 +531,14 @@ impl HostApi for DebugHost {
                 }
                 Ok(record.handle)
             }
+            #[cfg(test)]
+            ocs_plugin_api::host::TableOperation::BlockVisibilitySet { insert, state } => {
+                crate::rust_lisp::dynamic_blocks::tests::host_sets_state(
+                    self.ensure_doc(),
+                    insert,
+                    &state,
+                )
+            }
             _ => Ok(ocs_plugin_api::host::Handle::new(1)),
         }
     }

@@ -62,6 +62,9 @@ pub enum TableQuery {
     KindTextHeight(i64),
 }
 
+/// Runs an open dialog: hands each event to the callback and returns the response.
+pub type DialogLoop = Box<dyn FnOnce(&mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>>;
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -171,6 +174,18 @@ pub trait CadBridge: Send + Sync {
     ) -> Result<String, String> {
         let _ = callback;
         self.show_dialog(dialog_json)
+    }
+
+    /// A dialog whose callback may use the bridge: the caller runs the loop after
+    /// it has let go of the bridge. `None` when the host has only
+    /// `show_dialog_interactive`.
+    fn begin_dialog(&mut self, _dialog_json: &str) -> Result<Option<DialogLoop>, String> {
+        Ok(None)
+    }
+
+    /// How many dialogs the host has shown so far.
+    fn dialog_count(&self) -> u64 {
+        0
     }
 
     fn register_panel(&mut self, _panel_json: &str) -> Result<bool, String> {

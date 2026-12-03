@@ -1545,6 +1545,213 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
 
+    // ── DCL dialogs ──────────────────────────────────────────────────────────
+    ApiDoc {
+        name: "load_dialog",
+        signature: "(load_dialog file) -> int",
+        description: "Reads a DCL file (\".dcl\" is added when there is no extension) and returns its id, or a negative number when it cannot be read.",
+        snippet: "(setq id (load_dialog \"my_tool\"))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "unload_dialog",
+        signature: "(unload_dialog id) -> nil",
+        description: "Forgets a DCL file read by load_dialog.",
+        snippet: "(unload_dialog id)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "new_dialog",
+        signature: "(new_dialog name id [action]) -> T | nil",
+        description: "Opens the dialog with that name from a loaded DCL file. start_dialog shows it.
+- [action] (string): the action of the tiles that have none of their own",
+        snippet: "(if (new_dialog \"main\" id)
+  (start_dialog)
+)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "start_dialog",
+        signature: "(start_dialog) -> int",
+        description: "Shows the dialog and waits until it is closed. Returns 1 for OK, 0 for Cancel, or the number given to done_dialog.",
+        snippet: "(setq status (start_dialog))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "done_dialog",
+        signature: "(done_dialog [status])",
+        description: "Closes the dialog. Called from an action.",
+        snippet: "(action_tile \"pick\" \"(done_dialog 2)\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "term_dialog",
+        signature: "(term_dialog) -> nil",
+        description: "Closes all open dialogs.",
+        snippet: "(term_dialog)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "action_tile",
+        signature: "(action_tile key action) -> T | nil",
+        description: "Sets the LISP code (a string) that runs when the tile is used. It can read $key, $value, $data and $reason.",
+        snippet: "(action_tile \"width\" \"(setq width (atof $value))\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "client_data_tile",
+        signature: "(client_data_tile key data) -> nil",
+        description: "Keeps a string with the tile. The action of the tile reads it as $data.",
+        snippet: "(client_data_tile \"width\" \"mm\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "set_tile",
+        signature: "(set_tile key value) -> value | nil",
+        description: "Sets the value of a tile. Values are strings: \"1\" and \"0\" for a toggle, the index for a list.",
+        snippet: "(set_tile \"width\" \"25\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "get_tile",
+        signature: "(get_tile key) -> string | nil",
+        description: "Returns the present value of a tile.",
+        snippet: "(atof (get_tile \"width\"))
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "get_attr",
+        signature: "(get_attr key attribute) -> string",
+        description: "Returns an attribute of a tile as it is in the DCL file.",
+        snippet: "(get_attr \"width\" \"label\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "mode_tile",
+        signature: "(mode_tile key mode) -> nil",
+        description: "Enables (0) or disables (1) a tile. The other modes (focus, select, highlight) do nothing.",
+        snippet: "(mode_tile \"width\" 1)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "start_list",
+        signature: "(start_list key [operation [index]])",
+        description: "Starts to change the entries of a list tile: 1 changes the entry at the index, 2 adds entries, 3 replaces all (the default).",
+        snippet: "(start_list \"names\")
+(mapcar 'add_list '(\"A\" \"B\"))
+(end_list)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "add_list",
+        signature: "(add_list string) -> string",
+        description: "Adds or changes an entry of the list opened by start_list.",
+        snippet: "(add_list \"A\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "end_list",
+        signature: "(end_list) -> nil",
+        description: "Ends the change started by start_list.",
+        snippet: "(end_list)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "dimx_tile",
+        signature: "(dimx_tile key) -> int",
+        description: "Returns the last x coordinate of an image tile.",
+        snippet: "(dimx_tile \"picture\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "dimy_tile",
+        signature: "(dimy_tile key) -> int",
+        description: "Returns the last y coordinate of an image tile.",
+        snippet: "(dimy_tile \"picture\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "start_image",
+        signature: "(start_image key)",
+        description: "Starts to draw in an image tile.",
+        snippet: "(start_image \"picture\")
+(fill_image 0 0 (dimx_tile \"picture\") (dimy_tile \"picture\") 5)
+(end_image)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "fill_image",
+        signature: "(fill_image x y width height color) -> int",
+        description: "Draws a filled rectangle in the image tile opened by start_image.",
+        snippet: "(fill_image 0 0 20 10 1)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "vector_image",
+        signature: "(vector_image x1 y1 x2 y2 color) -> int",
+        description: "Draws a line in the image tile opened by start_image.",
+        snippet: "(vector_image 0 0 20 10 7)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "slide_image",
+        signature: "(slide_image x y width height name)",
+        description: "Draws a frame where the slide would be. Slide files are not read.",
+        snippet: "(slide_image 0 0 20 10 \"my_slide\")
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "end_image",
+        signature: "(end_image) -> nil",
+        description: "Ends the drawing started by start_image.",
+        snippet: "(end_image)
+",
+        category: "UI & Panels",
+        dxf_summary: None,
+    },
+
     // ── 13. OpenCAD Native UI Dialogs & Panels (oc-*) ──────────────────────
     ApiDoc {
         name: "oc-dialog",

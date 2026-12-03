@@ -1385,6 +1385,20 @@ fn pair(key: &str, val: Value) -> Value {
 }
 
 /// Register all OpenCAD GUI functions into the Lisp environment.
+/// Show a dialog. The bridge is free while the callback runs: it may draw, or
+/// open another dialog.
+pub(crate) fn run_dialog(
+    bridge: &Arc<Mutex<dyn CadBridge>>,
+    json: &str,
+    callback: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let begun = bridge.lock().unwrap().begin_dialog(json)?;
+    match begun {
+        Some(run) => run(callback),
+        None => bridge.lock().unwrap().show_dialog_interactive(json, callback),
+    }
+}
+
 pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     // ── 1. Traditional MSGBOX ───────────────────────────────────────────────
     let b = bridge.clone();
@@ -2607,8 +2621,6 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             None
         };
 
-        let mut br = b.lock().unwrap();
-
         let resp_json = if let Some(cb_val) = callback_opt {
             let mut cb = |evt_json: &str| -> Result<String, String> {
                 let evt: crate::ui_types::DialogEvent = serde_json::from_str(evt_json)
@@ -2632,9 +2644,9 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     .map_err(|e| format!("Failed to serialize action response: {e}"))
             };
 
-            br.show_dialog_interactive(&json_str, &mut cb).map_err(LispError::Cad)?
+            run_dialog(&b, &json_str, &mut cb).map_err(LispError::Cad)?
         } else {
-            br.show_dialog(&json_str).map_err(LispError::Cad)?
+            b.lock().unwrap().show_dialog(&json_str).map_err(LispError::Cad)?
         };
 
         let response: DialogResponse = serde_json::from_str(&resp_json)

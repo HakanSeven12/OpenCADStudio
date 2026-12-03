@@ -759,12 +759,7 @@ impl CadCommand for DimConstraintCommand {
     fn point_step_accepts_keywords(&self) -> bool {
         matches!(
             self.step,
-            Step::First
-                | Step::PointLinePoint
-                | Step::Value { .. }
-                | Step::AngularFirst
-                | Step::AngularValue { .. }
-                | Step::RadialValue { .. }
+            Step::First | Step::PointLinePoint | Step::AngularFirst
         )
     }
 
@@ -1112,10 +1107,12 @@ impl CadCommand for DimConstraintCommand {
                 };
                 CmdResult::NeedPoint
             }
-            Step::TwoLinesParallel { .. }
-            | Step::Value { .. }
-            | Step::AngularValue { .. }
-            | Step::RadialValue { .. } => CmdResult::NeedPoint,
+            Step::TwoLinesParallel { .. } => CmdResult::NeedPoint,
+            // The value is edited where the dimension was placed; a click
+            // elsewhere ends the edit with the value shown, like Enter.
+            Step::Value { .. } | Step::AngularValue { .. } | Step::RadialValue { .. } => {
+                self.on_enter()
+            }
         }
     }
 

@@ -129,12 +129,9 @@ fn validate_hatch_paths(
                             arc.center.y + arc.radius * angle.sin(),
                         )
                     };
-                    let (start, end) = (point(arc.start_angle), point(arc.end_angle));
-                    if arc.counter_clockwise {
-                        (start, end)
-                    } else {
-                        (end, start)
-                    }
+                    // A clockwise edge runs from its negated start angle.
+                    let sign = if arc.counter_clockwise { 1.0 } else { -1.0 };
+                    (point(sign * arc.start_angle), point(sign * arc.end_angle))
                 }
                 BoundaryEdge::EllipticArc(arc) => {
                     if !arc.center.x.is_finite() || !arc.center.y.is_finite() {
@@ -167,23 +164,16 @@ fn validate_hatch_paths(
                             "Hatch boundary path {pi} edge {ei} ellipse angles must be finite"
                         ));
                     }
-                    let start = ellipse_point(
-                        arc.center,
-                        arc.major_axis_endpoint,
-                        arc.minor_axis_ratio,
-                        arc.start_angle,
-                    );
-                    let end = ellipse_point(
-                        arc.center,
-                        arc.major_axis_endpoint,
-                        arc.minor_axis_ratio,
-                        arc.end_angle,
-                    );
-                    if arc.counter_clockwise {
-                        (start, end)
-                    } else {
-                        (end, start)
-                    }
+                    let point = |angle: f64| {
+                        ellipse_point(
+                            arc.center,
+                            arc.major_axis_endpoint,
+                            arc.minor_axis_ratio,
+                            angle,
+                        )
+                    };
+                    let sign = if arc.counter_clockwise { 1.0 } else { -1.0 };
+                    (point(sign * arc.start_angle), point(sign * arc.end_angle))
                 }
                 BoundaryEdge::Polyline(poly) => {
                     if poly.vertices.len() < 3 {
@@ -2325,7 +2315,8 @@ pub fn validate_canvas_entity_references(
                 return Err(format!("Hatch boundary handle {handle:?} does not exist"));
             }
         }
-        if value.is_associative && count == 0 {
+        // A script may make the hatch first and give it its boundary after that.
+        if value.is_associative && count == 0 && !value.paths.is_empty() {
             return Err("associative Hatch requires boundary handles".into());
         }
         if !value.is_associative && count != 0 {
@@ -3965,6 +3956,45 @@ mod tests {
         hatch.paths.push(path);
         let entity = document::EntityType::Hatch(Box::new(hatch.clone()));
         validate_new_canvas_entity(&entity).unwrap();
+
+        // A clockwise edge runs from its negated start angle: (3, 4) to
+        // (5, 0) around the origin, closed over the centre.
+        let at = |x: f64, y: f64| document::types::Vector2::new(x, y);
+        let begin = 4.0_f64.atan2(3.0);
+        let tau = std::f64::consts::TAU;
+        let mut clockwise = hatch.clone();
+        for (arc_edge, far) in [
+            (
+                BoundaryEdge::CircularArc(document::entities::hatch::CircularArcEdge {
+                    center: at(0.0, 0.0),
+                    radius: 5.0,
+                    start_angle: tau - begin,
+                    end_angle: tau,
+                    counter_clockwise: false,
+                }),
+                at(3.0, 4.0),
+            ),
+            (
+                BoundaryEdge::EllipticArc(document::entities::hatch::EllipticArcEdge {
+                    center: at(0.0, 0.0),
+                    major_axis_endpoint: at(5.0, 0.0),
+                    minor_axis_ratio: 0.5,
+                    start_angle: tau - begin,
+                    end_angle: tau,
+                    counter_clockwise: false,
+                }),
+                at(3.0, 2.0),
+            ),
+        ] {
+            let line = |start, end| BoundaryEdge::Line(LineEdge { start, end });
+            clockwise.paths[0].edges = vec![
+                arc_edge,
+                line(at(5.0, 0.0), at(0.0, 0.0)),
+                line(at(0.0, 0.0), far),
+            ];
+            validate_new_canvas_entity(&document::EntityType::Hatch(Box::new(clockwise.clone())))
+                .unwrap();
+        }
 
         let mut invalid = hatch.clone();
         invalid.paths.clear();

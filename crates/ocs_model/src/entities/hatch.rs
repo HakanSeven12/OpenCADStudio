@@ -838,6 +838,26 @@ fn set_predefined_pattern(h: &mut Hatch, name: &str) {
     h.gradient_color.enabled = false;
 }
 
+/// Give a scripted pattern hatch that names a pattern without listing its
+/// lines the lines of the catalogue, at the hatch's scale and angle. A hatch
+/// with lines, a solid or gradient one and a user-defined one stay as they are.
+pub fn normalize_scripted_hatch(h: &mut Hatch) -> Result<(), String> {
+    if h.is_solid
+        || h.gradient_color.enabled
+        || !h.pattern.lines.is_empty()
+        || h.pattern_type == document::entities::HatchPatternType::UserDefined
+    {
+        return Ok(());
+    }
+    let name = h.pattern.name.clone();
+    if !name.eq_ignore_ascii_case("SOLID") && crate::display::hatch_patterns::find(&name).is_none()
+    {
+        return Err(format!("hatch pattern {name:?} is not known"));
+    }
+    set_predefined_pattern(h, &name);
+    Ok(())
+}
+
 /// Apply what changed on the Hatch panel between `before` and `after` to an
 /// existing hatch (HATCHEDIT's OK). Fields the panel did not change keep
 /// the hatch's own values; colour, layer and transparency are set by the

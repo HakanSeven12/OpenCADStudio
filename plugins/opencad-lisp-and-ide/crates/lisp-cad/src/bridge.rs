@@ -44,6 +44,28 @@ pub enum TableEdit {
     InsertionPoint([f64; 3]),
 }
 
+/// A change to a HATCH for [`CadBridge::hatch_edit`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum HatchEdit {
+    /// A closed boundary from these objects; `flags` as in group 92.
+    Loop {
+        flags: u32,
+        objects: Vec<u64>,
+    },
+    Evaluate,
+    Scale(f64),
+    Angle(f64),
+    /// `kind` as in group 76.
+    Pattern {
+        kind: i64,
+        name: String,
+    },
+    Associative(bool),
+    /// As in group 75.
+    Style(i64),
+    Transform([[f64; 4]; 4]),
+}
+
 /// Runs an open dialog: hands each event to the callback and returns the response.
 pub type DialogLoop = Box<dyn FnOnce(&mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>>;
 
@@ -147,6 +169,23 @@ pub trait CadBridge: Send + Sync {
         _custom: Option<Vec<(String, String)>>,
     ) -> Result<(), String> {
         Err("drawing properties cannot be changed in this host".into())
+    }
+
+    fn hatch_edit(&mut self, _handle: u64, _edit: &HatchEdit) -> Result<(), String> {
+        Err("hatches cannot be changed in this host".into())
+    }
+
+    /// Copy a hatch, mirrored about the line through two points when they are given.
+    fn hatch_copy(
+        &mut self,
+        _handle: u64,
+        _mirror: Option<([f64; 3], [f64; 3])>,
+    ) -> Result<u64, String> {
+        Err("hatches cannot be copied in this host".into())
+    }
+
+    fn hatch_area(&self, _handle: u64) -> Result<f64, String> {
+        Err("the area of a hatch is not known in this host".into())
     }
 
     /// Settings of a block definition, every field filled; `None` when there is no such block.

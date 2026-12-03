@@ -1,5 +1,6 @@
 // Layers, tables, linetypes, layouts, blocks and styles.
 
+use super::entities::fill_scripted_hatch;
 use super::validation::{block_nests, validated_layer_name, validated_symbol_name};
 use super::*;
 
@@ -1059,7 +1060,11 @@ impl<'a> HostSession<'a> {
                     }
                 }
                 entity.common_mut().owner_handle = record_handle;
-                ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)?;
+                fill_scripted_hatch(&mut entity)?;
+                // As in a space, a hatch may get its boundary after it is made.
+                if !matches!(&entity, E::Hatch(hatch) if hatch.paths.is_empty()) {
+                    ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)?;
+                }
                 ocs_plugin_api::entity_coverage::bind_canvas_entity_references(
                     self.document(),
                     &mut entity,

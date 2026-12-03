@@ -315,6 +315,9 @@ pub struct XrefAttachRequest {
     pub path: String,
     pub overlay: bool,
     pub path_type: Pathtype,
+    /// Place the reference at its scale as given, without the factor between
+    /// its unit and the drawing's (a source whose header names the wrong unit).
+    pub ignore_units: bool,
 }
 
 /// Which window the pick opens.

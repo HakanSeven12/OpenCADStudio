@@ -54,6 +54,8 @@ pub enum XrefAttachMsg {
     InsertOnScreen(bool),
     Insert(usize, String),
     PathType(PathTypeChoice),
+    /// Place the reference without its unit factor.
+    IgnoreUnits(bool),
     RotationOnScreen(bool),
     Rotation(String),
     Details(bool),
@@ -106,6 +108,8 @@ pub struct XrefAttachState {
     /// Block unit of the chosen drawing and its factor to the host's unit.
     pub unit_label: String,
     pub unit_factor: String,
+    /// Place the reference at the given scale, its unit factor left out.
+    pub ignore_units: bool,
     pub found_in: String,
     pub saved_path: String,
     pub details: bool,
@@ -131,6 +135,7 @@ impl XrefAttachState {
             rotation: "0".into(),
             unit_label: String::new(),
             unit_factor: String::new(),
+            ignore_units: false,
             found_in: String::new(),
             saved_path: String::new(),
             details: false,
@@ -371,15 +376,25 @@ pub fn view_window<'a>(
         .spacing(5),
         Length::Shrink,
     );
-    let block_unit = group(
-        t!("Block Unit").into_owned(),
-        column![
-            read_only_field(t!("Unit:").into_owned(), &state.unit_label, 52.0),
-            read_only_field(t!("Factor:").into_owned(), &state.unit_factor, 52.0),
-        ]
-        .spacing(5),
-        Length::Shrink,
-    );
+    // A factor other than 1 resizes the reference; say so, as a source whose
+    // header names the wrong unit lands at the wrong size.
+    let scaled = !state.ignore_units
+        && state
+            .unit_factor
+            .parse::<f64>()
+            .is_ok_and(|factor| (factor - 1.0).abs() > 1e-9);
+    let mut unit_rows = column![
+        read_only_field(t!("Unit:").into_owned(), &state.unit_label, 52.0),
+        read_only_field(t!("Factor:").into_owned(), &state.unit_factor, 52.0),
+        labeled_checkbox(t!("Ignore block unit"), state.ignore_units, |v| msg(
+            XrefAttachMsg::IgnoreUnits(v)
+        )),
+    ]
+    .spacing(5);
+    if scaled {
+        unit_rows = unit_rows.push(text(t!("Scaled by the unit factor")).size(11).style(muted_style));
+    }
+    let block_unit = group(t!("Block Unit").into_owned(), unit_rows, Length::Shrink);
     let right = column![path_type, rotation, block_unit]
         .spacing(6)
         .width(Length::FillPortion(1));

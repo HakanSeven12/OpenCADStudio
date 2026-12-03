@@ -52,7 +52,7 @@ fn validate_fields(req: &Value, fields: &[&str]) -> Result<(), Value> {
     Ok(())
 }
 
-fn kind_name(kind: RefKind) -> &'static str {
+pub(crate) fn kind_name(kind: RefKind) -> &'static str {
     match kind {
         RefKind::DwgXref => "dwg_xref",
         RefKind::Image => "image",
@@ -866,6 +866,7 @@ mod tests {
             path: source.to_string_lossy().into_owned(),
             overlay: false,
             path_type: Pathtype::Relative,
+            ignore_units: false,
         };
         let i = app.active_tab;
         let host = app.tabs[i].current_path.clone();

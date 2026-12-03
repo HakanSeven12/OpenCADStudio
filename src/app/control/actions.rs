@@ -194,6 +194,9 @@ pub(super) const NAMES: &[&str] = &[
     "pc_section",
     "ribbon_tab",
     "ribbon_dropdown",
+    // The open plugin dialog: `value=<control id>=<value>`, `button=<id>`,
+    // `submit` or `cancel` (see the arm).
+    "plugin_dialog",
     // `value=<tab>/<button>`: click a ribbon button by the anchor or target
     // `keytips` with `all` lists, whether it has a key tip code or not.
     "ribbon_press",
@@ -3316,6 +3319,96 @@ impl OpenCADStudio {
                 })
             }
             "ribbon_dropdown" => Message::Panels(PanelsMsg::ToggleRibbonDropdown(string(req, "value")?.into())),
+            // The open plugin dialog, one change per call: `<control id>=<value>`
+            // (the text of a text, number, password, date, file or folder
+            // field; `1`/`0` for a checkbox; an option's text or index for a
+            // choice, radio group or list box; a number for a slider; `r,g,b`
+            // for a colour), `button=<id>`, `submit` or `cancel`. The `state`
+            // read lists its rows and values under `plugin_dialog`.
+            "plugin_dialog" => {
+                use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
+                use ocs_plugin_api::dialog::DialogControl as C;
+                fn find<'a>(controls: &'a [C], id: &str) -> Option<&'a C> {
+                    controls.iter().find_map(|control| match control {
+                        C::Fields { controls, .. } | C::Row { controls, .. } | C::Column { controls, .. }
+                            if control.id() != Some(id) =>
+                        {
+                            find(controls, id)
+                        }
+                        _ => (control.id() == Some(id)).then_some(control),
+                    })
+                }
+                if !self.focus_dialog(crate::app::ModalKind::PluginDialog) {
+                    return Err(failure("no_dialog", "No plugin dialog is open"));
+                }
+                let spec = string(req, "value")?;
+                let invalid = || failure("invalid_value", spec);
+                let state = self
+                    .plugins
+                    .plugin_dialog_state
+                    .as_ref()
+                    .ok_or_else(|| failure("no_dialog", "No plugin dialog is open"))?;
+                Message::PluginDialog(match spec {
+                    "submit" => D::Submit,
+                    "cancel" => D::Cancel,
+                    _ => {
+                        let (key, value) = spec.split_once('=').ok_or_else(invalid)?;
+                        let button = key == "button";
+                        let id = if button { value } else { key };
+                        let control = state
+                            .def
+                            .rows
+                            .iter()
+                            .find_map(|row| find(&row.controls, id))
+                            .ok_or_else(|| failure("no_control", format!("The dialog has no control {id}")))?;
+                        let index = |options: &[String]| {
+                            options
+                                .iter()
+                                .position(|option| option == value)
+                                .or_else(|| value.parse().ok().filter(|i| *i < options.len()))
+                                .ok_or_else(invalid)
+                        };
+                        let id = id.to_owned();
+                        match control {
+                            C::Button { action, .. }
+                            | C::StyledButton { action, .. }
+                            | C::ImageButton { action, .. }
+                                if button =>
+                            {
+                                D::ButtonClick(id, action.clone())
+                            }
+                            _ if button => return Err(invalid()),
+                            C::Checkbox { .. } => D::BoolToggle(
+                                id,
+                                match value {
+                                    "1" | "true" => true,
+                                    "0" | "false" => false,
+                                    _ => return Err(invalid()),
+                                },
+                            ),
+                            C::Choice { options, .. } | C::RadioGroup { options, .. } => {
+                                D::ChoiceSelect(id, index(options.as_slice())?)
+                            }
+                            C::ListBox { options, .. } => D::ListSelect(id, index(options.as_slice())?),
+                            C::Slider { .. } => {
+                                D::SliderChange(id, value.parse().map_err(|_| invalid())?)
+                            }
+                            C::Color { .. } => {
+                                let rgb: Vec<u8> =
+                                    value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                                D::ColorChange(id, rgb.try_into().map_err(|_| invalid())?)
+                            }
+                            C::FilePicker { .. } | C::FolderPicker { .. } => {
+                                D::FileTextChange(id, value.to_owned())
+                            }
+                            C::Text { .. } | C::Number { .. } | C::Password { .. } | C::Date { .. } => {
+                                D::TextChange(id, value.to_owned())
+                            }
+                            _ => return Err(invalid()),
+                        }
+                    }
+                })
+            }
             "ribbon_press" => {
                 let spec = string(req, "value")?;
                 let (tab, button) = spec

@@ -703,6 +703,24 @@ mod xref_and_sheet_set_tests {
         );
     }
 
+    /// API v42: a plugin reads the reference, where it is placed and the
+    /// area it covers in the host's coordinates; an unloaded one has no area.
+    #[test]
+    fn plugin_xrefs_list_references_with_inserts_and_extents() {
+        let (mut app, _source_dir, _source, host, _record, name) = m074_host("plugin-xrefs");
+        let listed = crate::plugin::host::HostSession::new(&mut app, host).xrefs();
+        let xref = listed.iter().find(|xref| xref.name == name).expect("the reference is listed");
+        assert_eq!((xref.kind.as_str(), xref.status.as_str()), ("dwg_xref", "loaded"));
+        assert_eq!(xref.inserts.len(), 1);
+        let (min, max) = xref.extents.expect("a loaded reference has an area");
+        assert!((min[0] - 0.0).abs() < 1e-6 && (max[0] - 10.0).abs() < 1e-6, "{min:?} {max:?}");
+
+        let _ = app.run_command_line(&format!("XREF Unload {name}"));
+        let listed = crate::plugin::host::HostSession::new(&mut app, host).xrefs();
+        let xref = listed.iter().find(|xref| xref.name == name).unwrap();
+        assert_eq!((xref.status.as_str(), xref.extents), ("unloaded", None));
+    }
+
     /// M074: reloading clears the unloaded status and restores the geometry.
     #[test]
     fn xref_reload_reports_status_and_restores_geometry() {

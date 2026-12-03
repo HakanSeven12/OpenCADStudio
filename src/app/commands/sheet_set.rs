@@ -358,6 +358,7 @@ fn view_reference(drawing: &str) -> crate::modules::insert::xattach::XrefAttachR
         path: drawing.to_string(),
         overlay: false,
         path_type: crate::io::xref_model::Pathtype::Relative,
+        ignore_units: false,
     }
 }
 

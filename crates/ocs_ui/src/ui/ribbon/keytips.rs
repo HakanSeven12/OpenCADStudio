@@ -1128,6 +1128,11 @@ impl Ribbon {
         tips
     }
 
+    /// Whether a button of any tab has tool id `id`.
+    pub fn has_tool(&self, id: &str) -> bool {
+        (0..self.modules.len()).any(|index| self.module_tips(index).iter().any(|tip| tip.target == id))
+    }
+
     /// What clicking button `button` (its anchor or target, as the `all`
     /// state lists them, coded or not) on tab `tab` sends: a tool runs, a
     /// dropdown or panel opens. For automation.

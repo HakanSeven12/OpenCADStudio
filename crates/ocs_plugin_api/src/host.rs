@@ -483,6 +483,29 @@ pub enum SolidOperation {
     },
 }
 
+/// One reference the drawing attaches, as the External References palette
+/// lists it (API v42).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct XrefInfo {
+    /// The reference's name; a DWG xref's block name.
+    pub name: String,
+    /// `dwg_xref`, `image`, `pdf`, ... as the bridge's `xrefs` read names it.
+    pub kind: String,
+    /// `loaded`, `unloaded`, `not_found`, `failed`, `stale`, ...
+    pub status: String,
+    /// The path the drawing stores.
+    pub saved_path: String,
+    /// Where the host found the file, when it did.
+    pub resolved_path: Option<String>,
+    /// Attached inside another reference rather than to this drawing.
+    pub nested: bool,
+    /// The model-space block references placing a DWG xref.
+    pub inserts: Vec<Handle>,
+    /// The bounds of those references in this drawing's coordinates, while
+    /// the xref is loaded.
+    pub extents: Option<([f64; 3], [f64; 3])>,
+}
+
 /// Value of a host-managed drafting or document setting exposed to plugins.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HostSettingValue {
@@ -2675,6 +2698,28 @@ pub trait HostApi {
         patch: crate::tables::TablePatch,
     ) -> Result<crate::tables::TableRevision, crate::tables::TableReject> {
         self.panel_surface_table_patch(panel_id, patch)
+    }
+
+    /// The references the drawing attaches, a DWG xref with its model-space
+    /// block references and their bounds in this drawing's coordinates
+    /// (API v42).
+    fn xrefs(&mut self) -> Result<Vec<XrefInfo>, String> {
+        Err("this host does not list references".to_owned())
+    }
+
+    /// Grey a ribbon button out (`enabled` false) or enable it again, by its
+    /// tool id: a greyed button cannot be clicked. Returns `false` when no
+    /// ribbon button has that id (API v42).
+    fn set_ribbon_enabled(&mut self, _tool_id: &str, _enabled: bool) -> bool {
+        false
+    }
+
+    /// Show `text` in the status bar under `slot`, replacing what the slot
+    /// showed, or remove the slot with `None`. Slots are shared by all
+    /// plugins, so start the name with your plugin id. Returns `false` when
+    /// the host has no status bar text (API v42).
+    fn set_status_text(&mut self, _slot: &str, _text: Option<&str>) -> bool {
+        false
     }
 }
 

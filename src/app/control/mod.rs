@@ -570,7 +570,7 @@ pub(super) fn xref_status_name(status: &crate::io::xref::XrefStatus) -> &'static
 /// Status label for a live [`crate::io::xref_model::RefStatus`] row. The
 /// palette shows the same vocabulary (`xref_manager::status_label`), so the
 /// automation report and the Reference Manager can never disagree.
-pub(super) fn ref_status_name(status: crate::io::xref_model::RefStatus) -> &'static str {
+pub(crate) fn ref_status_name(status: crate::io::xref_model::RefStatus) -> &'static str {
     use crate::io::xref_model::RefStatus as S;
     match status {
         S::Circular => "circular",
@@ -707,7 +707,7 @@ impl OpenCADStudio {
             }).collect::<Vec<_>>(),
             "selection":tab.scene.selected_handles_in_order().iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),
             "selection_revision":self.control.selection_revision,
-            "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),
+            "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),"plugin_dialog":self.plugins.plugin_dialog_state.as_ref().map(|dialog|json!({"title":dialog.def.title,"plugin":dialog.plugin_id,"rows":dialog.def.rows,"values":dialog.collect_response_map()})),
             "tool_windows":self.tool_ui.tool_windows.iter().map(|t|format!("{:?}",t.kind)).collect::<Vec<_>>(),
             "layout":tab.scene.session.current_layout,
             "block_editor":tab.active_block_edit
@@ -3488,7 +3488,7 @@ mod offscreen_capture;
 mod offscreen_gpu;
 mod plugins;
 pub(in crate::app) mod sheets;
-mod xrefs;
+pub(crate) mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};
 use crate::ui::window::shortcuts::ShortcutMsg;
@@ -6356,6 +6356,69 @@ mod tests {
         );
         assert_ne!(forced["code"], "command_busy");
         assert!(app.control_state()["command"].is_null());
+    }
+
+    /// #3450 B2: the bridge reads and fills an open plugin dialog and
+    /// confirms it. A6: a plugin greys a ribbon button out and shows status
+    /// text.
+    #[test]
+    fn plugin_dialog_is_driven_and_the_plugin_sets_ribbon_and_status() {
+        use ocs_plugin_api::dialog::{DialogControl, DialogDef};
+        use ocs_plugin_api::host::HostApi;
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.open_plugin_dialog(
+            DialogDef::new("Route")
+                .with_control(DialogControl::Text {
+                    id: "name".into(),
+                    label: "Name".into(),
+                    default: String::new(),
+                })
+                .with_control(DialogControl::Checkbox {
+                    id: "lit".into(),
+                    label: "Lit".into(),
+                    default: false,
+                })
+                .with_control(DialogControl::Choice {
+                    id: "kind".into(),
+                    label: "Kind".into(),
+                    options: vec!["Cable".into(), "Duct".into()],
+                    default_index: 0,
+                }),
+        );
+        let action = |app: &mut OpenCADStudio, value: &str| {
+            request(app, json!({"op":"action","name":"plugin_dialog","value":value}))
+        };
+        for value in ["name=K-12", "lit=1", "kind=Duct"] {
+            let reply = action(&mut app, value);
+            assert_eq!(reply["ok"], true, "{value}: {reply}");
+        }
+        assert_eq!(action(&mut app, "nosuch=1")["code"], "no_control");
+        assert_eq!(action(&mut app, "kind=Pole")["code"], "invalid_value");
+        let dialog = app.control_state()["plugin_dialog"].clone();
+        assert_eq!(dialog["title"], "Route");
+        assert_eq!(dialog["values"]["name"], json!({"Text":"K-12"}));
+        assert_eq!(dialog["values"]["lit"], json!({"Bool":true}));
+        assert_eq!(dialog["values"]["kind"]["Choice"]["text"], "Duct");
+        assert_eq!(action(&mut app, "submit")["ok"], true);
+        assert!(app.plugins.plugin_dialog_state.is_none());
+        assert_eq!(action(&mut app, "submit")["code"], "no_dialog");
+
+        let tab = app.active_tab;
+        let mut host = crate::plugin::host::HostSession::new(&mut app, tab);
+        assert!(!host.set_ribbon_enabled("NO_SUCH_TOOL", false));
+        assert!(host.set_ribbon_enabled("LINE", false));
+        assert!(host.set_status_text("acme/terrain", Some("Terrain: none")));
+        drop(host);
+        let _ = request(&mut app, json!({"op":"action","name":"ribbon_press","value":"draw/LINE"}));
+        assert!(app.tabs[tab].active_cmd.is_none(), "a greyed tool does not start");
+        assert_eq!(app.plugins.plugin_status["acme/terrain"], "Terrain: none");
+        let mut host = crate::plugin::host::HostSession::new(&mut app, tab);
+        assert!(host.set_ribbon_enabled("LINE", true));
+        assert!(host.set_status_text("acme/terrain", None));
+        drop(host);
+        assert!(crate::ui::ribbon::tool_enabled("LINE"));
+        assert!(app.plugins.plugin_status.is_empty());
     }
 
     #[test]

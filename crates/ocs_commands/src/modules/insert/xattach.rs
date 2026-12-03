@@ -176,6 +176,7 @@ impl XAttachCommand {
                 path,
                 overlay: false,
                 path_type: Pathtype::Full,
+                ignore_units: false,
             },
             XrefPlacement::on_screen(),
             "XATTACH",
@@ -775,6 +776,7 @@ pub fn prepare_xref_block(
         path: resolve_xref_store_path(path, host_base_dir),
         overlay: false,
         path_type: Pathtype::Full,
+        ignore_units: false,
     };
     prepare_xref_definition(scene, &request, None)
 }

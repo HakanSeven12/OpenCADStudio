@@ -1051,6 +1051,7 @@ impl OpenCADStudio {
                             path: after.trim_matches('"').to_string(),
                             overlay: false,
                             path_type: crate::io::xref_model::Pathtype::Full,
+                            ignore_units: false,
                         },
                         crate::modules::insert::xattach::XrefPlacement::on_screen(),
                         "-XREF",

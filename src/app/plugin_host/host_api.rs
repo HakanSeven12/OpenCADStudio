@@ -210,6 +210,24 @@ impl HostApi for HostSession<'_> {
     fn remove_geo_location(&mut self) -> Result<bool, String> {
         self.remove_geo_location()
     }
+    fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
+        Ok(self.xrefs())
+    }
+    fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
+        if !self.app.ribbon.has_tool(tool_id) {
+            return false;
+        }
+        crate::ui::ribbon::set_tool_enabled(tool_id, enabled);
+        true
+    }
+    fn set_status_text(&mut self, slot: &str, text: Option<&str>) -> bool {
+        let status = &mut self.app.plugins.plugin_status;
+        match text {
+            Some(text) => status.insert(slot.to_owned(), text.to_owned()),
+            None => status.remove(slot),
+        };
+        true
+    }
     fn set_reference_only(&mut self, handle: Handle, reference_only: bool) -> Result<(), String> {
         self.set_reference_only(handle, reference_only)
     }

@@ -2533,6 +2533,8 @@ pub(crate) struct PluginHost {
     plugin_installed_now: rustc_hash::FxHashMap<String, bool>,
     /// A plugin command waiting for the window to draw before it runs.
     pub(super) plugin_frame: Option<plugin_frame::PluginFrame>,
+    /// Status bar text plugins show, by slot (`HostApi::set_status_text`).
+    pub(crate) plugin_status: std::collections::BTreeMap<String, String>,
     /// The waiting command's frame was drawn: it passes the next check.
     pub(super) plugin_frame_drawn: bool,
     /// Commands run to the end where they are (`drive_headless_task`): a
@@ -3476,6 +3478,7 @@ impl OpenCADStudio {
                 plugin_installing: rustc_hash::FxHashSet::default(),
                 plugin_installed_now: rustc_hash::FxHashMap::default(),
                 plugin_frame: None,
+                plugin_status: Default::default(),
                 plugin_frame_drawn: false,
                 plugin_frame_pass: false,
                 plugin_run: None,

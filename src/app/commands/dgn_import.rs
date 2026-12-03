@@ -1151,6 +1151,7 @@ impl OpenCADStudio {
             path: target.to_string_lossy().into_owned(),
             overlay: false,
             path_type: crate::io::xref_model::Pathtype::Relative,
+            ignore_units: false,
         };
         let name = dgn_import::symbol_name(&format!("{stem} - {model}"));
         let full = crate::modules::insert::xattach::resolve_xref_store_path(&xref.path, None);

@@ -1391,6 +1391,11 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            // A key tip, a search hit or `ribbon_press` reach a greyed tool
+            // too; it does nothing, as its button does.
+            RibbonMsg::ToolClick { tool_id, .. } if !crate::ui::ribbon::tool_enabled(&tool_id) => {
+                Task::none()
+            }
             RibbonMsg::ToolClick { tool_id, event } => {
                 // A tool clicked in a minimized ribbon's popup closes it.
                 self.ribbon.close_popup();

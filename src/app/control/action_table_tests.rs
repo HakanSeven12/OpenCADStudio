@@ -382,6 +382,7 @@ const ROWS: &[Row] = &[
     row("ribbon_tab", "{}", Code("invalid_request")),
     row("ribbon_dropdown", r#"{"value":"x"}"#, Completed),
     row("ribbon_dropdown", "{}", Code("invalid_request")),
+    row("plugin_dialog", r#"{"value":"submit"}"#, Code("no_dialog")),
     row("ribbon_press", r#"{"value":"draw/SHAPES"}"#, Completed),
     row("ribbon_press", r#"{"value":"draw/NOSUCH"}"#, Code("no_button")),
     row("ribbon_press", r#"{"value":"draw"}"#, Code("invalid_value")),

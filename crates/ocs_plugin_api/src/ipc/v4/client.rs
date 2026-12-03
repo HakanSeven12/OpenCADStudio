@@ -1541,6 +1541,35 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
+        matches!(
+            self.request(PluginRequest::SetRibbonEnabled {
+                tool_id: tool_id.to_owned(),
+                enabled,
+            }),
+            Ok(PluginResponse::RibbonEnabledSet(true))
+        )
+    }
+
+    fn set_status_text(&mut self, slot: &str, text: Option<&str>) -> bool {
+        matches!(
+            self.request(PluginRequest::SetStatusText {
+                slot: slot.to_owned(),
+                text: text.map(str::to_owned),
+            }),
+            Ok(PluginResponse::StatusTextSet(true))
+        )
+    }
+
+    fn xrefs(&mut self) -> Result<Vec<crate::host::XrefInfo>, String> {
+        match self.request(PluginRequest::Xrefs) {
+            Ok(PluginResponse::Xrefs(result)) => result,
+            Ok(PluginResponse::Error(error)) => Err(error),
+            Ok(other) => Err(format!("unexpected Xrefs response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn remove_geo_location(&mut self) -> Result<bool, String> {
         match self.request(PluginRequest::RemoveGeoLocation) {
             Ok(PluginResponse::GeoLocationRemoved(result)) => result,

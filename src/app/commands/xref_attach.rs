@@ -182,6 +182,7 @@ impl OpenCADStudio {
                     // The reference default (REFPATHTYPE 1): relative once the
                     // drawing is saved, the full path before that.
                     path_type: Pathtype::Relative,
+                    ignore_units: false,
                 };
                 Some(self.start_xref_attach(i, request, XrefPlacement::on_screen(), "-XREF"))
             }
@@ -326,7 +327,10 @@ impl OpenCADStudio {
                     .unwrap_or(0);
                 let wires = scene.block_preview_wires(name);
                 (
-                    command.with_preview(wires, self.xref_unit(i, units)),
+                    command.with_preview(
+                        wires,
+                        if request.ignore_units { 1.0 } else { self.xref_unit(i, units) },
+                    ),
                     Task::none(),
                 )
             }
@@ -394,7 +398,12 @@ impl OpenCADStudio {
             return Task::none();
         }
         let wires = self.tabs[i].scene.wires_for_entities(&entities);
-        let unit = self.xref_unit(i, units);
+        let ignore_units = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.xref_attach().and_then(|c| c.xattach_request()))
+            .is_some_and(|request| request.ignore_units);
+        let unit = if ignore_units { 1.0 } else { self.xref_unit(i, units) };
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
             if let Some(c) = command.xref_attach_mut() { c.on_xref_preview(wires, unit) }
         }
@@ -493,6 +502,7 @@ impl OpenCADStudio {
         mut entity: document::EntityType,
         read: Option<crate::io::xref::XrefRead>,
     ) {
+        let ignore_units = request.ignore_units;
         let host = self.tabs[i].current_path.clone();
         let read = read.or_else(|| {
             let (path, base) =
@@ -578,7 +588,7 @@ impl OpenCADStudio {
         // Resolving merged the reference's layers and linetypes — mirror
         // them into the Layers panel and ribbon dropdowns now (#407).
         self.refresh_layer_panel();
-        let _ = self.commit_entity_handle(entity);
+        let _ = self.commit_entity_handle_with_units(entity, !ignore_units);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
@@ -611,6 +621,7 @@ impl OpenCADStudio {
             } else {
                 Pathtype::Relative
             },
+            ignore_units: false,
         };
         self.place_xref_attach(i, request, document::EntityType::Insert(insert), Some(read));
         self.post_ref_op(i);
@@ -709,6 +720,7 @@ impl OpenCADStudio {
             path: state.path.clone(),
             overlay: state.overlay,
             path_type: state.path_type.0,
+            ignore_units: state.ignore_units,
         };
         state.saved_path = display_path(&stored_path(&request, host.as_deref()));
     }
@@ -947,6 +959,7 @@ impl OpenCADStudio {
                 state.path_type = choice;
                 self.refresh_xref_attach_saved_path(&mut state);
             }
+            XrefAttachMsg::IgnoreUnits(on) => state.ignore_units = on,
             XrefAttachMsg::RotationOnScreen(on) => state.rotation_on_screen = on,
             XrefAttachMsg::Rotation(value) => state.rotation = value,
             XrefAttachMsg::Details(on) => state.details = on,
@@ -982,6 +995,7 @@ impl OpenCADStudio {
                     path: state.path.clone(),
                     overlay: state.overlay,
                     path_type: state.path_type.0,
+                    ignore_units: state.ignore_units,
                 };
                 self.active_modal = None;
                 let i = self.active_tab;
@@ -1064,6 +1078,7 @@ mod xref_attach_read_tests {
             path: path.to_string(),
             overlay: false,
             path_type: Pathtype::Full,
+            ignore_units: false,
         };
         let placement = XrefPlacement {
             insert: Some(DVec3::ZERO),
@@ -1093,6 +1108,38 @@ mod xref_attach_read_tests {
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
             .count()
+    }
+
+    /// #3450 H2: "Ignore block unit" places a source whose header names
+    /// another unit at the scale given; without it the unit factor applies.
+    #[test]
+    fn xref_attach_can_ignore_the_block_unit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("feet.dwg").display().to_string().replace('\\', "/");
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"INSUNITS 2"}"#);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+        let _ = app.automation_op(&format!(r#"{{"op":"save","path":"{path}"}}"#));
+        for (ignore_units, expected) in [(false, 0.3048), (true, 1.0)] {
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            let _ = app.automation_op(r#"{"op":"run","cmd":"INSUNITS 6"}"#);
+            let (mut request, entity) = attach(&path);
+            request.ignore_units = ignore_units;
+            app.place_xref_attach(i, request, entity, None);
+            let scale = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .find_map(|entity| match entity {
+                    document::EntityType::Insert(insert) => Some(insert.x_scale()),
+                    _ => None,
+                })
+                .expect("the reference is placed");
+            assert!((scale - expected).abs() < 1e-9, "ignore {ignore_units}: {scale}");
+        }
     }
 
     #[test]
@@ -1460,6 +1507,7 @@ mod xref_attach_read_tests {
             path: path.to_string(),
             overlay: false,
             path_type: Pathtype::Full,
+            ignore_units: false,
         }
     }
 

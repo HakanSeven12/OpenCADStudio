@@ -2298,6 +2298,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Angle:" => Some(("insert", "xref-attach-angle")),
         "Block Unit" => Some(("insert", "xref-attach-block-unit")),
         "Unit:" => Some(("insert", "xref-attach-unit")),
+        "Ignore block unit" => Some(("insert", "xref-attach-ignore-unit")),
+        "Scaled by the unit factor" => Some(("insert", "xref-attach-unit-scaled")),
         "Factor:" => Some(("insert", "xref-attach-factor")),
         "Found in:" => Some(("insert", "xref-attach-found-in")),
         "Saved path:" => Some(("insert", "xref-attach-saved-path")),

@@ -256,7 +256,11 @@
 /// v41 appends `TableOperation::BlockVisibilitySet` (the visibility state of
 /// one block reference). A v40 host cannot decode it, so a plugin that sends
 /// it declares v41.
-pub const API_VERSION: u32 = 41;
+/// v42 appends `HostApi::xrefs` (the drawing's references with their block
+/// references and bounds), `HostApi::set_ribbon_enabled` (grey a ribbon
+/// button out) and `HostApi::set_status_text` (status bar text slots), with
+/// their request/response pairs. A v41 host cannot decode them.
+pub const API_VERSION: u32 = 42;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

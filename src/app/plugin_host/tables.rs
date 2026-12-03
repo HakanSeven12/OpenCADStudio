@@ -712,6 +712,73 @@ impl<'a> HostSession<'a> {
         Ok(insert)
     }
 
+    /// `HostApi::xrefs`: the External References palette's list, a DWG
+    /// xref with its model-space references and their bounds.
+    pub fn xrefs(&mut self) -> Vec<ocs_plugin_api::host::XrefInfo> {
+        use crate::io::xref_model::{RefKind, RefStatus};
+        let entries = self.app.refresh_xref_report(self.tab);
+        let scene = &self.app.tabs[self.tab].scene;
+        let document = &scene.session.document;
+        let model = scene.model_space_block_handle();
+        entries
+            .iter()
+            .map(|entry| {
+                let placed: Vec<&document::entities::Insert> =
+                    if entry.kind == RefKind::DwgXref && entry.parent_key.is_none() {
+                        document
+                            .entities()
+                            .filter_map(|entity| match entity {
+                                EntityType::Insert(insert)
+                                    if insert.common.owner_handle == model
+                                        && insert.block_name.eq_ignore_ascii_case(&entry.name) =>
+                                {
+                                    Some(insert)
+                                }
+                                _ => None,
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                let local = (entry.status == RefStatus::Loaded)
+                    .then(|| document.block_records.get(&entry.name))
+                    .flatten()
+                    .and_then(|record| scene.visible_block_bounds(record.handle));
+                let extents = local.and_then(|(lo, hi)| {
+                    let mut bounds: Option<([f64; 3], [f64; 3])> = None;
+                    for insert in &placed {
+                        let transform = crate::scene::render_graph::insert_transform(document, insert);
+                        for corner in 0..8 {
+                            let pick = |bit: usize, a: f64, b: f64| if corner & bit == 0 { a } else { b };
+                            let p = transform.apply(document::types::Vector3::new(
+                                pick(1, lo.x, hi.x),
+                                pick(2, lo.y, hi.y),
+                                pick(4, lo.z, hi.z),
+                            ));
+                            let p = [p.x, p.y, p.z];
+                            let (min, max) = bounds.get_or_insert((p, p));
+                            for axis in 0..3 {
+                                min[axis] = min[axis].min(p[axis]);
+                                max[axis] = max[axis].max(p[axis]);
+                            }
+                        }
+                    }
+                    bounds
+                });
+                ocs_plugin_api::host::XrefInfo {
+                    name: entry.name.clone(),
+                    kind: crate::app::control::xrefs::kind_name(entry.kind).to_owned(),
+                    status: crate::app::control::ref_status_name(entry.status).to_owned(),
+                    saved_path: entry.saved_path.clone(),
+                    resolved_path: entry.found_at.clone(),
+                    nested: entry.parent_key.is_some(),
+                    inserts: placed.iter().map(|insert| insert.common.handle).collect(),
+                    extents,
+                }
+            })
+            .collect()
+    }
+
     /// `TableOperation::DrawingPropertiesSet`: what DWGPROPS OK does with the
     /// listed values, the custom list replaced whole when given.
     fn drawing_properties_set(

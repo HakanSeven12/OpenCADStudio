@@ -476,6 +476,12 @@ pub enum PluginRequest {
         panel_id: String,
         patch: crate::tables::TablePatch,
     },
+    /// V42 (additive): the drawing's references (`HostApi::xrefs`).
+    Xrefs,
+    /// V42 (additive): `HostApi::set_ribbon_enabled`.
+    SetRibbonEnabled { tool_id: String, enabled: bool },
+    /// V42 (additive): `HostApi::set_status_text`.
+    SetStatusText { slot: String, text: Option<String> },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -594,6 +600,12 @@ pub enum PluginResponse {
     /// after the atomic apply, or the typed refusal; the stored table
     /// never ends up partially patched.
     PanelTablePatchResult(Result<crate::tables::TableRevision, crate::tables::TableReject>),
+    /// V42 (additive): the drawing's references, or why they were not read.
+    Xrefs(Result<Vec<crate::host::XrefInfo>, String>),
+    /// V42 (additive): whether a ribbon button had that tool id.
+    RibbonEnabledSet(bool),
+    /// V42 (additive): whether the host shows status bar text.
+    StatusTextSet(bool),
 }
 
 /// Messages sent from the host to the plugin runner.

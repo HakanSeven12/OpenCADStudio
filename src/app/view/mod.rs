@@ -4071,6 +4071,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 .geo_data()
                                 .map(crate::entities::object_data::geo_system_label),
                             plugin_busy: self.plugin_busy(),
+                            plugin_status: self.plugins.plugin_status.values().map(String::as_str).collect(),
                         },
                         crate::ui::statusbar::StatusBarModes {
                             grid: self.panels_shown.show_grid,

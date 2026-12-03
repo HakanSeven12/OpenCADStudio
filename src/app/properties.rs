@@ -4619,7 +4619,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
     /// (or `None` if it could not be added). Lets callers follow up — e.g.
     /// open the in-place text editor on a freshly created MultiLeader.
     pub(super) fn commit_entity_handle(&mut self, entity: document::EntityType) -> Option<Handle> {
-        self.commit_entity_handle_with_policies(entity, false, false, false)
+        self.commit_entity_handle_with_policies(entity, false, false, false, true)
     }
 
     pub(super) fn commit_entity_handle_with_dimension_policy(
@@ -4632,21 +4632,32 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             preserve_dimension_layer_and_style,
             false,
             false,
+            true,
         )
+    }
+
+    /// [`Self::commit_entity_handle`]; an INSERT is scaled for its block's
+    /// unit only when `apply_insert_units`.
+    pub(super) fn commit_entity_handle_with_units(
+        &mut self,
+        entity: document::EntityType,
+        apply_insert_units: bool,
+    ) -> Option<Handle> {
+        self.commit_entity_handle_with_policies(entity, false, false, false, apply_insert_units)
     }
 
     pub(super) fn commit_entity_handle_preserve_layer(
         &mut self,
         entity: document::EntityType,
     ) -> Option<Handle> {
-        self.commit_entity_handle_with_policies(entity, false, true, false)
+        self.commit_entity_handle_with_policies(entity, false, true, false, true)
     }
 
     pub(super) fn commit_entity_handle_preserve_style(
         &mut self,
         entity: document::EntityType,
     ) -> Option<Handle> {
-        self.commit_entity_handle_with_policies(entity, false, true, true)
+        self.commit_entity_handle_with_policies(entity, false, true, true, true)
     }
 
     fn commit_entity_handle_with_policies(
@@ -4655,6 +4666,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         preserve_dimension_layer_and_style: bool,
         preserve_entity_layer: bool,
         preserve_entity_style: bool,
+        apply_insert_units: bool,
     ) -> Option<Handle> {
         let i = self.active_tab;
         let tracks_dimension_chain = matches!(
@@ -4802,7 +4814,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         // INSUNITS: when inserting a block whose BlockRecord.units differ
         // from the host's header.insertion_units, scale the new INSERT so
         // 1 source-unit equals the matching host length.
-        if let document::EntityType::Insert(ref mut ins) = entity {
+        if let (true, document::EntityType::Insert(ins)) = (apply_insert_units, &mut entity) {
             let host_units = self.tabs[i].scene.session.document.header.insertion_units;
             let src_units = self.tabs[i]
                 .scene

@@ -116,6 +116,28 @@ thread_local! {
         RefCell::new((0, HashMap::default()));
 }
 
+thread_local! {
+    /// Tool ids a plugin greyed out (`HostApi::set_ribbon_enabled`).
+    static DISABLED_TOOLS: RefCell<std::collections::HashSet<String>> = RefCell::default();
+}
+
+/// Grey ribbon tool `id` out, or enable it again.
+pub fn set_tool_enabled(id: &str, enabled: bool) {
+    DISABLED_TOOLS.with(|tools| {
+        let mut tools = tools.borrow_mut();
+        if enabled {
+            tools.remove(id);
+        } else {
+            tools.insert(id.to_owned());
+        }
+    });
+}
+
+/// Whether ribbon tool `id` can be clicked.
+pub fn tool_enabled(id: &str) -> bool {
+    DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+}
+
 /// Dropdown items that report a state and cannot be picked.
 pub(super) fn is_disabled_item(cmd: &str) -> bool {
     matches!(cmd, "FRAMES3" | "UOSNAP2")
@@ -795,7 +817,9 @@ fn labeled_tool<'a>(
     .spacing(metrics::LABEL_GAP)
     .align_y(iced::Center);
     let btn = button(content)
-        .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
+        .on_press_maybe(
+            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+        )
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(width)
         .height(ROW_H)
@@ -865,7 +889,9 @@ fn small_button<'a>(
             let tool_id = t.id.to_string();
             let tip_text = tool_tip_text(&t!(t.label), tip_command(t));
             let btn = button(make_icon(t.icon, SMALL_ICON))
-                .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
+                .on_press_maybe(
+            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+        )
                 .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
                 .width(Fill)
                 .height(ROW_H)
@@ -1366,7 +1392,9 @@ fn large_item<'a>(
                 .spacing(2)
                 .width(Fill),
             )
-            .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
+            .on_press_maybe(
+            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+        )
             .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
             .width(Fill)
             .height(Length::Fixed(LARGE_H))

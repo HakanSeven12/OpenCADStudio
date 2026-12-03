@@ -989,14 +989,27 @@ fn read_drawing_snapshot(path: &Path) -> std::io::Result<DwgSnapshot> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, ReaderFailure> {
-    DxfReader::from_file(path)
-        .map_err(ReaderFailure::from_reader)?
-        .with_configuration(DxfReaderConfiguration {
-            failsafe,
-            ..DxfReaderConfiguration::default()
-        })
-        .read_with_stats()
-        .map_err(ReaderFailure::from_reader)
+    let config = DxfReaderConfiguration {
+        failsafe,
+        ..DxfReaderConfiguration::default()
+    };
+    match DxfReader::from_file(path) {
+        Ok(reader) => reader
+            .with_configuration(config)
+            .read_with_stats()
+            .map_err(ReaderFailure::from_reader),
+        Err(open_err) => {
+            // Fall back to a shared-read snapshot when another editor holds
+            // the DXF open (e.g. Windows sharing lock).
+            let snapshot = read_drawing_snapshot(path)
+                .map_err(|_| ReaderFailure::from_reader(open_err))?;
+            DxfReader::from_reader(snapshot)
+                .map_err(ReaderFailure::from_reader)?
+                .with_configuration(config)
+                .read_with_stats()
+                .map_err(ReaderFailure::from_reader)
+        }
+    }
 }
 
 /// Canonicalise legacy block-table origins to the post-R10 representation:

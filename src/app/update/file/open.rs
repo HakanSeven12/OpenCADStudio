@@ -122,7 +122,18 @@ impl OpenCADStudio {
             None => None,
         };
         let Some(mut reader) = leased else {
-            return std::fs::read(path);
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                options.share_mode(0x1 | 0x2 | 0x4);
+            }
+            let mut file = options.open(path)?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            return Ok(bytes);
         };
         reader.seek(SeekFrom::Start(0))?;
         let mut bytes = Vec::new();

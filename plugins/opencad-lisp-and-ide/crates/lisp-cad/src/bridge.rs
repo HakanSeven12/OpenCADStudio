@@ -154,6 +154,13 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// Lower and upper corner of the box around an entity, an error when it has none; `None`
+    /// when the host leaves it to the groups `ent_get` returns.
+    #[allow(clippy::type_complexity)]
+    fn entity_extents(&self, _handle: u64) -> Option<Result<([f64; 3], [f64; 3]), String>> {
+        None
+    }
+
     /// The entities of a block definition in order; `None` when there is no such block.
     fn block_members(&self, _name: &str) -> Option<Vec<u64>> {
         None

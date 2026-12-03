@@ -2694,6 +2694,14 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "vlax-safearray-get-element",
+        signature: "(vlax-safearray-get-element safearray index) -> value",
+        description: "Returns one element of a safearray; the first has the index 0.",
+        snippet: "(vla-GetBoundingBox obj 'bbmin 'bbmax)\n(vlax-safearray-get-element bbmin 0)\n",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vlax-safearray-fill",
         signature: "(vlax-safearray-fill safearray value-list) -> safearray",
         description: "Populates a safearray with the elements of value-list and returns it.",
@@ -3072,8 +3080,8 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-GetBoundingBox",
         signature: "(vla-GetBoundingBox obj 'min-sym 'max-sym) -> nil",
-        description: "Computes the entity's axis-aligned bounding box and binds the lower-left and upper-right points to min-sym and max-sym.",
-        snippet: "(vla-GetBoundingBox obj 'bbmin 'bbmax)\n",
+        description: "Computes the entity's axis-aligned bounding box and binds its lower-left and upper-right points to min-sym and max-sym as safearrays. A block reference is measured by the box of its definition, turned and scaled with it, and by its visible attributes. The width of text is an estimate.",
+        snippet: "(vla-GetBoundingBox obj 'bbmin 'bbmax)\n(setq bbmin (vlax-safearray->list bbmin) bbmax (vlax-safearray->list bbmax))\n",
         category: "Object Model",
         dxf_summary: None,
     },

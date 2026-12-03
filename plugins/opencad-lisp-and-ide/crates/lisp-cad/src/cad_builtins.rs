@@ -1403,8 +1403,36 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         match &args[0] {
             Value::Cons(_) | Value::Nil => Ok(args[0].clone()),
+            Value::SafeArray(items) => Ok(Value::from_slice(items)),
             other => Ok(Value::cons(other.clone(), Value::Nil)),
         }
+    });
+
+    env.def_subr("VLAX-SAFEARRAY-GET-ELEMENT", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (safearray index)",
+                actual: args.len(),
+            });
+        }
+        let items = match &args[0] {
+            Value::SafeArray(items) => Some(items.to_vec()),
+            other => other.to_vec(),
+        };
+        let items = items.ok_or_else(|| LispError::TypeError {
+            expected: "safearray",
+            actual: args[0].to_string(),
+        })?;
+        let Value::Int(index) = args[1] else {
+            return Err(LispError::TypeError {
+                expected: "integer index",
+                actual: args[1].to_string(),
+            });
+        };
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| items.get(i).cloned())
+            .ok_or_else(|| LispError::Cad(format!("Safearray index {index} is out of range")))
     });
 
     env.def_subr("VLAX-SAFEARRAY-GET-U-BOUND", move |args, _| {
@@ -1416,6 +1444,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 let len = args[0].to_vec().map(|v| v.len()).unwrap_or(0);
                 Ok(Value::Int((len as i64).saturating_sub(1)))
             }
+            Value::SafeArray(items) => Ok(Value::Int(items.len() as i64 - 1)),
             Value::Nil => Ok(Value::Int(-1)),
             _ => Ok(Value::Int(0)),
         }
@@ -1438,6 +1467,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.def_subr("VLAX-SAFEARRAY-VALUE", move |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (safearray)", actual: args.len() });
+        }
+        if let Value::SafeArray(items) = &args[0] {
+            return Ok(Value::from_slice(items));
         }
         Ok(args[0].clone())
     });

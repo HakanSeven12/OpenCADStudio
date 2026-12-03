@@ -223,7 +223,11 @@ pub(crate) fn val_to_f64(val: &Value) -> Result<f64, LispError> {
 }
 
 pub(crate) fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
-    let items = val.to_vec().ok_or_else(|| LispError::TypeError {
+    let items = match val {
+        Value::SafeArray(items) => Some(items.to_vec()),
+        _ => val.to_vec(),
+    };
+    let items = items.ok_or_else(|| LispError::TypeError {
         expected: "3D point list",
         actual: val.to_string(),
     })?;
@@ -1821,7 +1825,10 @@ fn invoke_entity_method(
             Ok(Value::Nil)
         }
         "GETBOUNDINGBOX" => {
-            let (min_pt, max_pt) = compute_entity_bbox(&records);
+            let (min_pt, max_pt) = match br.entity_extents(handle) {
+                Some(extents) => extents.map_err(LispError::Cad)?,
+                None => compute_entity_bbox(&records),
+            };
             let min_val = pt_to_lisp(min_pt);
             let max_val = pt_to_lisp(max_pt);
             match extra.len() {
@@ -1847,8 +1854,11 @@ fn invoke_entity_method(
                             })
                         }
                     };
-                    Env::setq(env_rc, min_sym, min_val);
-                    Env::setq(env_rc, max_sym, max_val);
+                    let array = |pt: [f64; 3]| {
+                        Value::SafeArray(std::rc::Rc::new(pt.map(Value::Real).to_vec()))
+                    };
+                    Env::setq(env_rc, min_sym, array(min_pt));
+                    Env::setq(env_rc, max_sym, array(max_pt));
                     Ok(Value::Nil)
                 }
                 n => Err(LispError::WrongArgCount {

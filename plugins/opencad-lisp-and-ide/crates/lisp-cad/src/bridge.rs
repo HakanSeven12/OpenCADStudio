@@ -23,6 +23,45 @@ pub enum VpColor {
     Rgb([u8; 3]),
 }
 
+/// A change to a TABLE for [`CadBridge::table_edit`]. Rows and columns count
+/// from 0; `rows` is a sum of row kinds (1 data, 2 title, 4 header).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TableEdit {
+    Text { row: usize, col: usize, text: String },
+    RowHeight { row: usize, height: f64 },
+    ColumnWidth { col: usize, width: f64 },
+    CellTextHeight { row: usize, col: usize, height: f64 },
+    CellTextStyle { row: usize, col: usize, name: String },
+    /// 1-9, top left to bottom right.
+    CellAlignment { row: usize, col: usize, alignment: i32 },
+    Merge { min_row: usize, max_row: usize, min_col: usize, max_col: usize },
+    Unmerge { min_row: usize, max_row: usize, min_col: usize, max_col: usize },
+    KindTextStyle { rows: i64, name: String },
+    KindTextHeight { rows: i64, height: f64 },
+    HorzMargin(f64),
+    VertMargin(f64),
+    Style(String),
+    InsertionPoint([f64; 3]),
+}
+
+/// A value of a TABLE for [`CadBridge::table_get`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TableQuery {
+    Rows,
+    Columns,
+    Width,
+    Height,
+    HorzMargin,
+    VertMargin,
+    Style,
+    InsertionPoint,
+    Text { row: usize, col: usize },
+    RowHeight(usize),
+    ColumnWidth(usize),
+    KindTextStyle(i64),
+    KindTextHeight(i64),
+}
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -44,6 +83,24 @@ pub trait CadBridge: Send + Sync {
         _except: &[u64],
     ) -> Result<(), String> {
         Err("per-viewport layer colour is not available in this host".into())
+    }
+
+    /// A new TABLE in the current table style, its title row merged.
+    fn table_make(
+        &mut self,
+        _point: [f64; 3],
+        _rows: usize,
+        _cols: usize,
+        _row_height: f64,
+        _col_width: f64,
+    ) -> Result<u64, String> {
+        Err("tables are not available in this host".into())
+    }
+    fn table_edit(&mut self, _handle: u64, _edit: &TableEdit) -> Result<(), String> {
+        Err("tables are not available in this host".into())
+    }
+    fn table_get(&self, _handle: u64, _query: TableQuery) -> Result<DxfValue, String> {
+        Err("tables are not available in this host".into())
     }
 
     /// The paper-space layouts in tab order, without `Model`.

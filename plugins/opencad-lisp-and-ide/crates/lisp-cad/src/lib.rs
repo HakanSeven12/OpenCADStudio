@@ -15,6 +15,7 @@ pub mod ui_builtins;
 pub mod ui_types;
 
 mod activex_attdef;
+mod activex_block;
 
 use std::cell::RefCell;
 use std::rc::Rc;

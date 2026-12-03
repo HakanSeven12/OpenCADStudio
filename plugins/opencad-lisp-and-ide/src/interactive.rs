@@ -1223,6 +1223,8 @@ pub struct LispInteractiveBridge {
     has_started: Mutex<bool>,
     base_handle: u64,
     next_offset: AtomicU64,
+    /// `next_offset` when the host last gave out handles itself.
+    host_offset: AtomicU64,
     /// The dialog event whose handler runs now: the host waits for the answer.
     dialog_reply: Mutex<Option<Sender<ocs_plugin_api::dialog::DialogActionResponse>>>,
     pub doc_snapshot: Arc<Mutex<Option<CadDocument>>>,
@@ -1254,6 +1256,7 @@ impl LispInteractiveBridge {
             has_started: Mutex::new(false),
             base_handle,
             next_offset: AtomicU64::new(0),
+            host_offset: AtomicU64::new(0),
             dialog_reply: Mutex::new(None),
             doc_snapshot: snapshot_arc,
         });
@@ -1284,6 +1287,7 @@ impl LispInteractiveBridge {
             has_started: Mutex::new(false),
             base_handle,
             next_offset: AtomicU64::new(0),
+            host_offset: AtomicU64::new(0),
             dialog_reply: Mutex::new(None),
             doc_snapshot: snapshot_arc,
         });
@@ -1320,6 +1324,18 @@ impl LispInteractiveBridge {
     pub fn allocate_handle(&self) -> Handle {
         let offset = self.next_offset.fetch_add(1, Ordering::SeqCst);
         Handle::new(self.base_handle.saturating_add(offset))
+    }
+
+    /// Whether entities were given handles the host does not know about yet.
+    pub fn has_uncommitted_handles(&self) -> bool {
+        self.next_offset.load(Ordering::SeqCst) != self.host_offset.load(Ordering::SeqCst)
+    }
+
+    /// The host gave out handles up to `next` itself: continue from there.
+    pub fn reserve_handles_below(&self, next: u64) {
+        let offset = next.saturating_sub(self.base_handle);
+        self.next_offset.fetch_max(offset, Ordering::SeqCst);
+        self.host_offset.store(self.next_offset.load(Ordering::SeqCst), Ordering::SeqCst);
     }
 
     pub fn add_pending_entity(&self, mut entity: EntityType) -> u64 {

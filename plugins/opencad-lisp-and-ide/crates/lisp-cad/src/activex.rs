@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use lisp_core::{Env, LispError, Symbol, Value};
 
+use crate::activex_block;
 use crate::activex_dim;
 use crate::activex_mtext;
 use crate::activex_table;
@@ -386,10 +387,13 @@ pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<
             .into_iter()
             .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layout, &n)))
             .collect()),
-        _ => Err(LispError::Cad(format!(
-            "ActiveX object {} is not an iterable collection",
-            object_label(br, handle)
-        ))),
+        _ => match lookup_table_item(handle) {
+            Some(item) if matches!(item.kind, TableItemKind::Block) => activex_block::items(br, &item.name),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX object {} is not an iterable collection",
+                object_label(br, handle)
+            ))),
+        },
     }
 }
 
@@ -551,6 +555,11 @@ fn get_table_item_property(
 ) -> Result<Value, LispError> {
     if activex_items::has_property(&item.kind, prop_upper, false) {
         return activex_items::get_property(br, item, prop_upper);
+    }
+    if matches!(item.kind, TableItemKind::Block) {
+        if let Some(value) = activex_block::get_property(br, &item.name, prop_upper) {
+            return value;
+        }
     }
     match item.kind {
         TableItemKind::Layer => {
@@ -1262,6 +1271,7 @@ pub fn vlax_invoke_method(
                     }),
                 }
             }
+            "ADD" => activex_block::add(br, extra),
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadBlocks",
                 method_upper
@@ -1295,6 +1305,11 @@ pub fn vlax_invoke_method(
             ))),
         },
         _ => {
+            if let Some(item) = lookup_table_item(handle) {
+                if matches!(item.kind, TableItemKind::Block) {
+                    return activex_block::invoke(br, handle, &item, method_upper, extra);
+                }
+            }
             if is_synthetic_vla_handle(handle) {
                 return Err(LispError::Cad(format!(
                     "ActiveX method '{}' is not supported on {}",
@@ -1307,7 +1322,7 @@ pub fn vlax_invoke_method(
     }
 }
 
-fn invoke_space_method(
+pub(crate) fn invoke_space_method(
     br: &mut dyn CadBridge,
     space_handle: u64,
     method_upper: &str,
@@ -2098,7 +2113,10 @@ pub fn vlax_property_available_p(
                         }
                     }
                     TableItemKind::Block | TableItemKind::Layout => {
-                        !check_writable && matches!(prop_upper, "NAME" | "OBJECTNAME" | "DOCUMENT")
+                        !check_writable
+                            && (matches!(prop_upper, "NAME" | "OBJECTNAME" | "DOCUMENT")
+                                || (matches!(item.kind, TableItemKind::Block)
+                                    && activex_block::has_property(prop_upper)))
                     }
                 };
             }
@@ -2199,9 +2217,13 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDDIMROTATED"
                 | "INSERTBLOCK"
         ),
-        VLA_LAYERS => matches!(method_upper, "ITEM" | "ADD"),
-        VLA_LINETYPES | VLA_BLOCKS | VLA_LAYOUTS => method_upper == "ITEM",
+        VLA_LAYERS | VLA_BLOCKS => matches!(method_upper, "ITEM" | "ADD"),
+        VLA_LINETYPES | VLA_LAYOUTS => method_upper == "ITEM",
         _ => {
+            if let Some(item) = lookup_table_item(handle) {
+                return matches!(item.kind, TableItemKind::Block)
+                    && activex_block::has_method(&item.name, method_upper);
+            }
             if is_synthetic_vla_handle(handle) {
                 return false;
             }

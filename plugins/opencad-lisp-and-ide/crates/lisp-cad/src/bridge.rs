@@ -138,6 +138,24 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// The entities of a block definition in order; `None` when there is no such block.
+    fn block_members(&self, _name: &str) -> Option<Vec<u64>> {
+        None
+    }
+
+    /// Make a block definition without entities, its base point at 0,0,0.
+    fn block_make(&mut self, _name: &str) -> Result<(), String> {
+        Err("blocks cannot be made in this host".into())
+    }
+
+    fn block_delete(&mut self, _name: &str) -> Result<(), String> {
+        Err("blocks cannot be deleted in this host".into())
+    }
+
+    /// Put the entities `ent_make` makes from now on into a block definition, `None`: into the
+    /// drawing again.
+    fn block_target(&mut self, _name: Option<&str>) {}
+
     /// Change the stated settings of a block definition.
     fn set_block_props(&mut self, _name: &str, _props: BlockProps) -> Result<(), String> {
         Err("block settings cannot be changed in this host".into())

@@ -1115,6 +1115,26 @@ impl OpenCADStudio {
         self.refresh_properties();
         json!({"ok":true,"sections":self.tabs[self.active_tab].properties.sections.iter().map(|s|json!({"title":s.title,"properties":s.props.iter().map(property_json).collect::<Vec<_>>()})).collect::<Vec<_>>()})
     }
+    /// Read-only view of the open Design Center: its source list, the current
+    /// content kind and the items/pick shown in the window.
+    pub(super) fn control_design_center(&self) -> Value {
+        use crate::ui::window::design_center::KINDS;
+        let Some(state) = self.design_center.as_ref() else {
+            return failure("no_modal", "Design Center is not open");
+        };
+        json!({
+            "ok": true,
+            "sources": state.sources.iter().enumerate().map(|(index, (label, _))| json!({
+                "index": index,
+                "label": label,
+                "selected": index == state.source,
+            })).collect::<Vec<_>>(),
+            "kind": KINDS.get(state.kind).copied().unwrap_or(""),
+            "items": state.items,
+            "picked": state.picked,
+        })
+    }
+
     /// The grips of the current selection, as the viewport shows them.
     pub(super) fn control_grips(&self) -> Value {
         let tab = &self.tabs[self.active_tab];

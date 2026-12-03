@@ -791,6 +791,7 @@ impl OpenCADStudio {
                 | "cad_get_blocks"
                 | "cad_extract_block_instances"
                 | "keytips"
+                | "design_center"
                 | "plugins"
                 | "plugin_panels"
         );
@@ -1164,6 +1165,7 @@ impl OpenCADStudio {
                     }
                 }
                 "grips" => self.control_grips(),
+                "design_center" => self.control_design_center(),
                 "keytips" => self
                     .ribbon
                     .keytips_json(req["detail"].as_str() == Some("full")),
@@ -8461,6 +8463,28 @@ mod tests {
                 assert!((c.center.y - 5.0).abs() < 1e-6, "center={:?}", c.center);
             }
             other => panic!("expected Circle, got {other:?}"),
+        }
+    }
+
+    // The Design Center's content is exposed read-only through the control
+    // protocol, so a script can discover what the open window lists.
+    mod design_center_query_tests {
+        use super::*;
+
+        #[test]
+        fn design_center_query_reports_the_open_window() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let absent = request(&mut app, json!({"op":"design_center"}));
+            assert_eq!(absent["code"], "no_modal");
+
+            let opened = request(&mut app, json!({"op":"run","cmd":"ADCENTER"}));
+            assert_eq!(opened["ok"], true, "{opened}");
+            let view = request(&mut app, json!({"op":"design_center"}));
+            assert_eq!(view["ok"], true, "{view}");
+            assert!(view["sources"].as_array().is_some_and(|sources| !sources.is_empty()));
+            assert_eq!(view["kind"], "LAYER");
+            assert!(view["items"].as_array().is_some_and(|items| !items.is_empty()));
         }
     }
 }

@@ -2565,7 +2565,12 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_wipeout_frames_args,
 });
 
-fn start_attdisp_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+/// `ATTDISP <mode>`; the ATTMODE commands start it too.
+pub(super) fn start_attdisp_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let mode = match cmd[8..].trim().to_ascii_uppercase().as_str() {
         "OFF" => 0,
@@ -3176,7 +3181,7 @@ fn start_dcconvertapply(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         );
         app.tabs[i].scene.session.deselect_all();
         app.refresh_properties();
-        return None;
+        return Some(app.finish_dispatch(command_text));
     }
     let constraints_before = app.tabs[i]
         .scene

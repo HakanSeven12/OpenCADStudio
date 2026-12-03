@@ -1269,6 +1269,11 @@ pub(crate) struct ScriptRunner {
     pub(super) script_running: bool,
     /// The next row waits for an open or save to finish.
     pub(super) script_paused: bool,
+    /// The user's commands whose rows are running, the outermost first.
+    pub(super) user_runs: Vec<commands::UserRun>,
+    /// The next Escape is the runner's own, which ends TEXT after its row:
+    /// the rows that follow stay.
+    pub(super) escape_keeps_rows: bool,
 }
 
 
@@ -2900,6 +2905,8 @@ impl OpenCADStudio {
                 script_queue: std::collections::VecDeque::new(),
                 script_running: false,
                 script_paused: false,
+                user_runs: Vec::new(),
+                escape_keeps_rows: false,
             },
             missing_fonts_ui: MissingFontsUi {
                 font_source_input: String::new(),

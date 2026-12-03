@@ -961,8 +961,17 @@ fn group_aliases(
     by_command
 }
 
-/// Whether OCS has the command a menu line starts.
+/// Whether OCS has the command a menu line starts, or the user made it.
 pub fn implemented(line: &str) -> bool {
+    built_in(line)
+        || line
+            .split_whitespace()
+            .next()
+            .is_some_and(crate::ui::user_commands::exists)
+}
+
+/// Whether the command a line starts is one of OCS's own.
+pub fn built_in(line: &str) -> bool {
     thread_local! {
         static KNOWN: rustc_hash::FxHashSet<&'static str> =
             crate::command::all_registered_command_names().into_iter().collect();

@@ -1330,12 +1330,13 @@ impl CommandLine {
                     } else {
                         // Normal command autocomplete keeps its existing command icon,
                         // falling back to the target command's icon for aliases.
-                        let icon_bytes =
-                            crate::modules::registry::command_icon(cmd).or_else(|| {
+                        let icon_bytes = crate::modules::registry::command_icon(cmd)
+                            .or_else(|| {
                                 self.command_aliases.get(cmd.as_str()).and_then(|target| {
                                     crate::modules::registry::command_icon(target)
                                 })
-                            });
+                            })
+                            .or_else(|| crate::ui::user_commands::face(cmd).map(|(_, icon)| icon));
                         let icon: Element<'_, Message> = match icon_bytes {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
@@ -1712,6 +1713,7 @@ pub fn ranked_matches(
         // Plugin names are uppercased to match the built-ins and the needle,
         // so ranking and display stay consistent across both sources.
         .chain(dynamic.iter().map(|cmd| cmd.to_uppercase()))
+        .chain(crate::ui::user_commands::names())
         // Hide aliases (keys of the table); their target command still shows.
         .filter(|cmd| cmd.contains(&needle) && !aliases.contains_key(cmd))
         .collect();

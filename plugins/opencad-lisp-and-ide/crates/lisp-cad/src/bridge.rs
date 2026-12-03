@@ -44,6 +44,9 @@ pub enum TableEdit {
     InsertionPoint([f64; 3]),
 }
 
+/// Runs an open dialog: hands each event to the callback and returns the response.
+pub type DialogLoop = Box<dyn FnOnce(&mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>>;
+
 /// A value of a TABLE for [`CadBridge::table_get`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TableQuery {
@@ -61,9 +64,6 @@ pub enum TableQuery {
     KindTextStyle(i64),
     KindTextHeight(i64),
 }
-
-/// Runs an open dialog: hands each event to the callback and returns the response.
-pub type DialogLoop = Box<dyn FnOnce(&mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>>;
 
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;

@@ -68,6 +68,13 @@ impl OpenCADStudio {
                 return Task::none();
             }
         }
+        // A click on the drawing ends editing an existing text in place and
+        // keeps the change (#4160). While TEXT types a new line the click
+        // belongs to that command.
+        if self.text_inline.is_some() && self.tabs[i].suspended_cmd.is_none() {
+            let committed = self.text_inline_commit();
+            return self.post_editor_closed(committed);
+        }
         // A pending client `getpoint` request turns this click into the
         // answer: the snapped world point under the cursor. The pick must
         // not change the selection while the person is answering, and only

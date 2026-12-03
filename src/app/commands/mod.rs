@@ -282,6 +282,14 @@ impl OpenCADStudio {
         if let Some(task) = self.dispatch_text_editor_tool(cmd) {
             return task;
         }
+        // Another command ends the in-place text editor, keeping what was
+        // typed (#4160); a transparent command leaves it open.
+        if self.text_inline.is_some() && !cmd.trim_start().starts_with('\'') {
+            let i = self.active_tab;
+            self.text_inline_commit();
+            self.tabs[i].suspended_cmd = None;
+            self.pending.pending_command_editor_text = None;
+        }
         self.remember_selection_before_command(cmd);
         let task = self.dispatch_command_inner(cmd, false);
         self.ask_annotation_scale_if_first();

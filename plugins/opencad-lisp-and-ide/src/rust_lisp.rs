@@ -2161,6 +2161,15 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             host.document_mut().header.current_layer_name = trimmed.clone();
             Ok(DxfValue::Str(trimmed))
         }
+        "ANGBASE" => {
+            // Scripts give the angle in radians; the SETVAR command reads degrees.
+            let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
+                return Err("ANGBASE requires a numeric angle".to_string());
+            };
+            let _ = write_header_var(host.document_mut(), key, &DxfValue::Real(rad));
+            let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
+            Ok(DxfValue::Real(rad))
+        }
         "SNAPANG" => {
             if let Some(ang) = dxf_to_f64(val) {
                 let _ = host.set_system_variable("SNAPANG", HostSettingValue::Number(ang));
@@ -8752,15 +8761,15 @@ mod tests {
         assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
-            r#"ALIGNED=("AcDbAlignedDimension" "5.000" ("-1.000" "7.000" "0.000") 1)"#.to_string(),
-            r#"ROTATED=("AcDbRotatedDimension" "3.000" ("3.000" "10.000" "0.000") 0)"#.to_string(),
-            r#"CHANGED=("Dims" "Site" "<> m" "7.000")"#.to_string(),
-            r#"MOVED=(("1.000" "1.000" "0.000") ("8.000" "5.000" "0.000") ("4.000" "11.000" "0.000") "7.000")"#.to_string(),
-            r#"COPY=("<> m" "Site" "7.000")"#.to_string(),
-            r#"TURNED="4.000""#.to_string(),
+            r#"ALIGNED=("AcDbAlignedDimension" "5" ("-1" "7" "0") 1)"#.to_string(),
+            r#"ROTATED=("AcDbRotatedDimension" "3" ("3" "10" "0") 0)"#.to_string(),
+            r#"CHANGED=("Dims" "Site" "<> m" "7")"#.to_string(),
+            r#"MOVED=(("1" "1" "0") ("8" "5" "0") ("4" "11" "0") "7")"#.to_string(),
+            r#"COPY=("<> m" "Site" "7")"#.to_string(),
+            r#"TURNED="4""#.to_string(),
             "FAILS=(T T T T)".to_string(),
             "AVAIL=(T nil nil T T)".to_string(),
-            r#"MADE=("DIMENSION" "five" "5.000")"#.to_string(),
+            r#"MADE=("DIMENSION" "five" "5")"#.to_string(),
             r#"RESET="""#.to_string(),
         ] {
             assert!(out.contains(&want), "missing {want}: {out}");
@@ -10735,7 +10744,7 @@ mod tests {
             out
         );
         assert!(
-            out.iter().any(|l| l == "RESULT=Hello|Mixed Case Words||7|2.50|Green"),
+            out.iter().any(|l| l == "RESULT=Hello|Mixed Case Words||7|2.5|Green"),
             "Expected formatted result line in output: {:?}",
             out
         );
@@ -10849,7 +10858,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         done_rx.recv().unwrap();
         let out = mock_host.captured_output.lock().unwrap().clone();
         if !out.is_empty() {
-            assert!(out.iter().any(|l| l.contains("TSP=2.00|nil|pt")), "output: {:?}", out);
+            assert!(out.iter().any(|l| l.contains("TSP=2|nil|pt")), "output: {:?}", out);
         }
     }
 
@@ -11461,8 +11470,8 @@ NEGF=empty"))
         "#;
         assert!(eval_lisp_expr(code, &mut host));
         let out = host.captured_output.lock().unwrap().join("|");
-        assert!(out.contains("A50=0.5000 A51=1.5000"), "ARC angles not radians: {out}");
-        assert!(out.contains("T50=0.5000"), "TEXT rotation not radians: {out}");
+        assert!(out.contains("A50=0.5 A51=1.5"), "ARC angles not radians: {out}");
+        assert!(out.contains("T50=0.5"), "TEXT rotation not radians: {out}");
     }
 
     #[test]

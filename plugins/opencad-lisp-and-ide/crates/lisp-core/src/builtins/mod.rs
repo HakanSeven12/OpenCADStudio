@@ -2,6 +2,7 @@ pub mod clipboard;
 pub mod io;
 pub mod list;
 pub mod math;
+pub mod numfmt;
 pub mod pred;
 pub mod string;
 pub mod vl;

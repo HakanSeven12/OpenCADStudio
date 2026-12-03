@@ -1,6 +1,10 @@
 use crate::ast::Value;
 use crate::env::Env;
 use crate::error::LispError;
+use crate::ast::Symbol;
+use super::numfmt;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 pub fn register(env: &mut Env) {
     env.def_subr("STRCAT", |args, _| {
@@ -94,7 +98,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("ATOI", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Str(s) => Ok(Value::Int(s.trim().parse::<i64>().unwrap_or(0))),
+            Value::Str(s) => Ok(Value::Int(numfmt::atoi(s))),
             other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         }
     });
@@ -102,91 +106,77 @@ pub fn register(env: &mut Env) {
     env.def_subr("ATOF", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Str(s) => Ok(Value::Real(s.trim().parse::<f64>().unwrap_or(0.0))),
+            Value::Str(s) => Ok(Value::Real(numfmt::atof(s))),
             other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         }
     });
 
-    env.def_subr("RTOS", |args, _| {
+    // rtos / angtos / distof / angtof take their default mode and precision,
+    // and the zero suppression, from the drawing's unit variables.
+    env.def_subr("RTOS", |args, env| {
         if args.is_empty() || args.len() > 3 {
             return Err(LispError::WrongArgCount { expected: "1, 2, or 3", actual: args.len() });
         }
-        let val = match &args[0] {
-            Value::Int(n) => *n as f64,
-            Value::Real(r) => *r,
-            other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
-        };
-        let prec = if args.len() == 3 {
-            match &args[2] {
-                Value::Int(p) => *p.max(&0) as usize,
-                _ => 4,
-            }
+        let val = number_arg(&args[0], "number")?;
+        let mode = optional_int(args, 1, "rtos mode")?.unwrap_or_else(|| sysvar_int(env, "LUNITS", 2));
+        let prec = optional_int(args, 2, "rtos prec")?.unwrap_or_else(|| sysvar_int(env, "LUPREC", 4));
+        if prec < 0 {
+            return Err(LispError::Eval(format!("bad argument value: rtos prec: {prec}")));
+        }
+        let zeros = numfmt::Zeros::from_dimzin(sysvar_int(env, "DIMZIN", 0));
+        numfmt::rtos(val, mode, prec as usize, zeros).map(Value::Str).map_err(LispError::Eval)
+    });
+
+    env.def_subr("ANGTOS", |args, env| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount { expected: "1, 2, or 3", actual: args.len() });
+        }
+        let rad = number_arg(&args[0], "angle in radians")?;
+        let mode = optional_int(args, 1, "angtos mode")?.unwrap_or_else(|| sysvar_int(env, "AUNITS", 0));
+        let prec = optional_int(args, 2, "angtos prec")?.unwrap_or_else(|| sysvar_int(env, "AUPREC", 0));
+        if prec < 0 {
+            return Err(LispError::Eval(format!("bad argument value: angtos prec: {prec}")));
+        }
+        let rad = if mode == 4 {
+            rad
         } else {
-            4
+            let base = sysvar_real(env, "ANGBASE", 0.0);
+            numfmt::relative_angle(rad, base, sysvar_int(env, "ANGDIR", 0) == 1)
         };
-
-        Ok(Value::Str(format!("{:.prec$}", val, prec = prec)))
+        let zeros = numfmt::Zeros::from_dimzin(sysvar_int(env, "DIMZIN", 0));
+        numfmt::angtos(rad, mode, prec as usize, zeros).map(Value::Str).map_err(LispError::Eval)
     });
 
-    env.def_subr("ANGTOS", |args, _| {
-        if args.is_empty() || args.len() > 3 {
-            return Err(LispError::WrongArgCount { expected: "1, 2, or 3", actual: args.len() });
-        }
-        let rad = match &args[0] {
-            Value::Int(n) => *n as f64,
-            Value::Real(r) => *r,
-            other => return Err(LispError::TypeError { expected: "angle in radians", actual: other.to_string() }),
-        };
-        // Convert to degrees by default
-        let deg = rad.to_degrees();
-        Ok(Value::Str(format!("{:.4}", deg)))
-    });
-
-    env.def_subr("ANGTOF", |args, _| {
+    env.def_subr("ANGTOF", |args, env| {
         if args.is_empty() || args.len() > 2 {
             return Err(LispError::WrongArgCount { expected: "1 or 2 (string [mode])", actual: args.len() });
         }
         let s = match &args[0] {
-            Value::Str(s) => s.trim(),
+            Value::Str(s) => s.clone(),
             other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         };
-        // Mode 0 = degrees (default)
-        let mode = if args.len() == 2 {
-            match &args[1] {
-                Value::Int(m) => *m,
-                _ => 0,
+        let mode = optional_int(args, 1, "angtof mode")?.unwrap_or_else(|| sysvar_int(env, "AUNITS", 0));
+        Ok(match numfmt::angtof(&s, mode) {
+            Some((rad, true)) => Value::Real(rad),
+            Some((rad, false)) => {
+                let base = sysvar_real(env, "ANGBASE", 0.0);
+                let rad = if sysvar_int(env, "ANGDIR", 0) == 1 { base - rad } else { base + rad };
+                Value::Real(rad.rem_euclid(2.0 * std::f64::consts::PI))
             }
-        } else {
-            0
-        };
-
-        if let Ok(val) = s.parse::<f64>() {
-            let rad = match mode {
-                0 => val.to_radians(), // degrees -> rad
-                1 => val.to_radians(), // deg/min/sec approx
-                2 => val * (std::f64::consts::PI / 200.0), // grads -> rad
-                3 => val, // already radians
-                _ => val.to_radians(),
-            };
-            Ok(Value::Real(rad))
-        } else {
-            Ok(Value::Nil)
-        }
+            None => Value::Nil,
+        })
     });
 
-    env.def_subr("DISTOF", |args, _| {
+    env.def_subr("DISTOF", |args, env| {
         if args.is_empty() || args.len() > 2 {
             return Err(LispError::WrongArgCount { expected: "1 or 2 (string [mode])", actual: args.len() });
         }
         let s = match &args[0] {
-            Value::Str(s) => s.trim(),
+            Value::Str(s) => s.clone(),
             other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         };
-        if let Ok(val) = s.parse::<f64>() {
-            Ok(Value::Real(val))
-        } else {
-            Ok(Value::Nil)
-        }
+        let mode = optional_int(args, 1, "distof mode")?.unwrap_or_else(|| sysvar_int(env, "LUNITS", 2));
+        Ok(numfmt::distof(&s, mode).map(Value::Real).unwrap_or(Value::Nil))
     });
 
     env.def_subr("ASCII", |args, _| {
@@ -408,5 +398,43 @@ mod wcmatch_tests {
         assert!(wcmatch("test.dwg", "*.dwg"), "`.` matches the dot");
         assert!(wcmatch("LINE123", "LINE*"));
         assert!(wcmatch("", "*"));
+    }
+}
+
+fn number_arg(v: &Value, expected: &'static str) -> Result<f64, LispError> {
+    match v {
+        Value::Int(n) => Ok(*n as f64),
+        Value::Real(r) => Ok(*r),
+        other => Err(LispError::TypeError { expected, actual: other.to_string() }),
+    }
+}
+
+/// An optional integer argument; nil or a missing argument means "use the default".
+fn optional_int(args: &[Value], index: usize, what: &'static str) -> Result<Option<i64>, LispError> {
+    match args.get(index) {
+        None | Some(Value::Nil) => Ok(None),
+        Some(Value::Int(n)) => Ok(Some(*n)),
+        Some(other) => Err(LispError::TypeError { expected: what, actual: other.to_string() }),
+    }
+}
+
+/// A system variable through the host's GETVAR, when one is bound.
+fn sysvar(env: &mut Rc<RefCell<Env>>, name: &str) -> Option<Value> {
+    let getvar = env.borrow().get(&Symbol::new("GETVAR"))?;
+    crate::eval::apply(&getvar, &[Value::Str(name.into())], env).ok()
+}
+
+fn sysvar_int(env: &mut Rc<RefCell<Env>>, name: &str, default: i64) -> i64 {
+    match sysvar(env, name) {
+        Some(Value::Int(n)) => n,
+        _ => default,
+    }
+}
+
+fn sysvar_real(env: &mut Rc<RefCell<Env>>, name: &str, default: f64) -> f64 {
+    match sysvar(env, name) {
+        Some(Value::Real(r)) => r,
+        Some(Value::Int(n)) => n as f64,
+        _ => default,
     }
 }

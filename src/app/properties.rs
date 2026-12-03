@@ -5403,7 +5403,20 @@ fn intersect_into(
             return false;
         };
         section.props.retain_mut(|prop| {
-            let Some(other) = other_section.props.iter().find(|other| other.field == prop.field) else {
+            // Attribute rows all share `field == "attr"`; pair them by tag and
+            // same-tag index instead.
+            let attr_key = |p: &crate::scene::model::object::Property| match &p.value {
+                crate::scene::model::object::PropValue::AttrText { tag, nth, .. } => {
+                    Some((tag.clone(), *nth))
+                }
+                _ => None,
+            };
+            let key = attr_key(prop);
+            let Some(other) = other_section
+                .props
+                .iter()
+                .find(|other| other.field == prop.field && attr_key(other) == key)
+            else {
                 return false;
             };
             if prop.value != other.value {
@@ -5510,6 +5523,13 @@ fn merge_prop_value(
             PropValue::EditChoice {
                 value: VARIES_LABEL.into(),
                 options: merged_options,
+            }
+        }
+        (PropValue::AttrText { tag, nth, .. }, PropValue::AttrText { .. }) => {
+            PropValue::AttrText {
+                tag: tag.clone(),
+                nth: *nth,
+                value: VARIES_LABEL.into(),
             }
         }
         (PropValue::EditText(_), PropValue::EditText(_)) => {

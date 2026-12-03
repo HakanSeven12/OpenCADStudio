@@ -265,11 +265,13 @@ pub fn properties(ins: &Insert) -> Vec<PropSection> {
     let attrs: Vec<Property> = ins
         .attributes
         .iter()
-        .map(|a| Property {
+        .enumerate()
+        .map(|(i, a)| Property {
             label: a.tag.clone(),
             field: "attr",
             value: PropValue::AttrText {
                 tag: a.tag.clone(),
+                nth: ins.attributes[..i].iter().filter(|b| b.tag == a.tag).count(),
                 value: a.value.clone(),
             },
         })

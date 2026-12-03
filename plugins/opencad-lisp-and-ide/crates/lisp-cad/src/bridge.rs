@@ -65,6 +65,16 @@ pub enum TableQuery {
     KindTextHeight(i64),
 }
 
+/// Block definition settings; `None` = not stated, or leave as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlockProps {
+    /// Insertion units, an INSUNITS code.
+    pub units: Option<i16>,
+    pub description: Option<String>,
+    pub explodable: Option<bool>,
+    pub scale_uniformly: Option<bool>,
+}
+
 /// Layer settings beyond colour and state; `None` = not stated, or leave as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerProps {
@@ -111,6 +121,26 @@ pub trait CadBridge: Send + Sync {
     /// Set the value of a custom drawing property, or append the property when it is new.
     fn set_custom_property(&mut self, _name: &str, _value: &str) -> Result<(), String> {
         Err("custom drawing properties are not available in this host".into())
+    }
+
+    /// Set standard drawing properties (`(upper-case ActiveX name, value)`) and,
+    /// when given, replace the whole custom property list, in one step.
+    fn set_drawing_properties(
+        &mut self,
+        _standard: &[(String, String)],
+        _custom: Option<Vec<(String, String)>>,
+    ) -> Result<(), String> {
+        Err("drawing properties cannot be changed in this host".into())
+    }
+
+    /// Settings of a block definition, every field filled; `None` when there is no such block.
+    fn block_props(&self, _name: &str) -> Option<BlockProps> {
+        None
+    }
+
+    /// Change the stated settings of a block definition.
+    fn set_block_props(&mut self, _name: &str, _props: BlockProps) -> Result<(), String> {
+        Err("block settings cannot be changed in this host".into())
     }
 
     /// A new TABLE in the current table style, its title row merged.

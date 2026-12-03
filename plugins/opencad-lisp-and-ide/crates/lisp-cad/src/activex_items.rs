@@ -1,10 +1,10 @@
-//! ActiveX properties of layers, layouts and linetypes that the table search
-//! records do not carry, and the `Linetypes` collection.
+//! ActiveX properties of layers, layouts, linetypes and block definitions that
+//! the table search records do not carry, and the `Linetypes` collection.
 
 use lisp_core::{LispError, Symbol, Value};
 
 use crate::activex::{self, TableItemKind, TableItemRef, VLA_DOC, VLA_SYNTHETIC_PREFIX};
-use crate::bridge::{CadBridge, LayerProps};
+use crate::bridge::{BlockProps, CadBridge, LayerProps};
 
 pub const VLA_LINETYPES: u64 = VLA_SYNTHETIC_PREFIX | 10;
 
@@ -33,7 +33,7 @@ pub(crate) fn has_property(kind: &TableItemKind, prop: &str, write: bool) -> boo
         TableItemKind::Linetype => {
             !write && matches!(prop, "NAME" | "DESCRIPTION" | "OBJECTNAME" | "DOCUMENT")
         }
-        TableItemKind::Block => false,
+        TableItemKind::Block => matches!(prop, "UNITS" | "COMMENTS" | "EXPLODABLE" | "BLOCKSCALING"),
     }
 }
 
@@ -54,6 +54,16 @@ pub(crate) fn get_property(
         }
         TableItemKind::Layout if prop == "MODELTYPE" => {
             Ok(vlax_bool(item.name.eq_ignore_ascii_case("Model")))
+        }
+        TableItemKind::Block => {
+            let props = br.block_props(&item.name).ok_or_else(|| gone("Block"))?;
+            Ok(match prop {
+                "UNITS" => Value::Int(props.units.unwrap_or(0).into()),
+                "COMMENTS" => Value::Str(props.description.unwrap_or_default()),
+                "EXPLODABLE" => vlax_bool(props.explodable.unwrap_or(true)),
+                // acAny 0, acUniform 1.
+                _ => Value::Int(props.scale_uniformly.unwrap_or(false).into()),
+            })
         }
         TableItemKind::Layout => activex::all_layout_names(br)
             .iter()
@@ -91,6 +101,32 @@ pub(crate) fn put_property(
             }
             .map_err(LispError::Cad)?;
             activex::rename_table_item(kind, &item.name, &to);
+        }
+        (TableItemKind::Block, _) => {
+            let mut props = BlockProps::default();
+            match prop {
+                "UNITS" => {
+                    let code = activex::val_to_f64(val)?;
+                    if code.fract() != 0.0 || !(0.0..=24.0).contains(&code) {
+                        return Err(LispError::Cad(format!("{code} is not an insertion units code")));
+                    }
+                    props.units = Some(code as i16);
+                }
+                "COMMENTS" => props.description = Some(text(val)?),
+                "EXPLODABLE" => props.explodable = Some(activex::val_to_bool(val)),
+                _ => {
+                    props.scale_uniformly = Some(match val {
+                        Value::Int(0) => false,
+                        Value::Int(1) => true,
+                        other => {
+                            return Err(LispError::Cad(format!(
+                                "BlockScaling is 0 (any) or 1 (uniform), not {other}"
+                            )))
+                        }
+                    })
+                }
+            }
+            br.set_block_props(&item.name, props).map_err(LispError::Cad)?;
         }
         (TableItemKind::Layout, _) => {
             let order = match val {

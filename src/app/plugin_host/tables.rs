@@ -236,6 +236,10 @@ impl<'a> HostSession<'a> {
             TableOperation::CustomPropertiesSet { properties } => {
                 self.custom_properties_set(properties)
             }
+            TableOperation::BlockUnitsSet { name, units } => self.block_units_set(&name, units),
+            other @ TableOperation::DrawingPropertiesSet { .. } => {
+                self.drawing_properties_set(other)
+            }
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -637,6 +641,85 @@ impl<'a> HostSession<'a> {
         Ok(Handle::NULL)
     }
 
+    /// `TableOperation::BlockUnitsSet`: the Units row of the block properties.
+    fn block_units_set(&mut self, name: &str, units: i16) -> Result<Handle, String> {
+        let (name, handle) = editable_block(self.document(), name.trim())?;
+        if !(0..=24).contains(&units) {
+            return Err(format!("{units} is not an insertion units code (0-24)"));
+        }
+        if self.document().block_records.get(&name).map(|r| r.units) == Some(units) {
+            return Ok(handle);
+        }
+        self.push_undo("Modify block");
+        if let Some(record) = self.document_mut().block_records.get_mut(&name) {
+            record.units = units;
+        }
+        self.finish_block_change();
+        Ok(handle)
+    }
+
+    /// `TableOperation::DrawingPropertiesSet`: what DWGPROPS OK does with the
+    /// listed values, the custom list replaced whole when given.
+    fn drawing_properties_set(
+        &mut self,
+        operation: ocs_plugin_api::host::TableOperation,
+    ) -> Result<Handle, String> {
+        use ocs_plugin_api::host::TableOperation;
+        let TableOperation::DrawingPropertiesSet {
+            title,
+            subject,
+            author,
+            keywords,
+            comments,
+            revision_number,
+            hyperlink_base,
+            custom,
+        } = operation
+        else {
+            return Err("unsupported table operation".to_owned());
+        };
+        let document = self.document();
+        let mut info = document.summary_info.clone();
+        if info.hyperlink_base.is_empty() {
+            // As DWGPROPS shows it: the summary, else the header.
+            info.hyperlink_base = document.header.hyperlink_base.clone();
+        }
+        let shown = info.clone();
+        for (field, value) in [
+            (&mut info.title, title),
+            (&mut info.subject, subject),
+            (&mut info.author, author),
+            (&mut info.keywords, keywords),
+            (&mut info.comments, comments),
+            (&mut info.revision_number, revision_number),
+            (&mut info.hyperlink_base, hyperlink_base),
+        ] {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        if let Some(list) = custom {
+            crate::app::drawing_properties::check_custom_names(&list)?;
+            info.custom_properties = list
+                .into_iter()
+                .map(|(name, value)| (name.trim().to_owned(), value))
+                .collect();
+        }
+        if info == shown {
+            return Ok(Handle::NULL);
+        }
+        self.push_undo("Drawing properties");
+        let tab = &mut self.app.tabs[self.tab];
+        let document = &mut tab.scene.session.document;
+        document.header.hyperlink_base = info.hyperlink_base.clone();
+        document.summary_info = info;
+        tab.dirty = true;
+        // Fields showing Title, Author or a custom property read it again.
+        tab.scene.update_summary_field_hosts();
+        self.publish_document_view();
+        Ok(Handle::NULL)
+    }
+
     /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for
     /// every matching layer in every target viewport, under one undo step.
     /// Everything is checked before anything is written.
@@ -756,24 +839,6 @@ impl<'a> HostSession<'a> {
     ) -> Result<Handle, String> {
         use document::entities::EntityType as E;
         use ocs_plugin_api::host::TableOperation;
-        let editable_block = |doc: &Document, name: &str| -> Result<(String, Handle), String> {
-            let record = doc
-                .block_records
-                .get(name)
-                .ok_or_else(|| format!("block {name:?} does not exist"))?;
-            if record.is_layout()
-                || record.is_anonymous()
-                || record.flags.is_xref
-                || record.flags.is_xref_overlay
-                || record.name.contains('|')
-            {
-                return Err(format!(
-                    "block {:?} is a layout, anonymous or externally referenced block",
-                    record.name
-                ));
-            }
-            Ok((record.name.clone(), record.handle))
-        };
         match operation {
             TableOperation::BlockCreate {
                 name,
@@ -1459,4 +1524,25 @@ fn apply_dim_style_json(
 fn resolve_linetype(doc: &mut document::Document, name: &str) -> Option<String> {
     crate::io::linetypes::ensure_catalog_linetype(doc, name);
     doc.line_types.get(name).map(|lt| lt.name.clone())
+}
+
+/// The block `name` (any case) a plugin may change: its stored name and
+/// handle, or why not (missing, a layout, anonymous, external).
+fn editable_block(doc: &Document, name: &str) -> Result<(String, Handle), String> {
+    let record = doc
+        .block_records
+        .get(name)
+        .ok_or_else(|| format!("block {name:?} does not exist"))?;
+    if record.is_layout()
+        || record.is_anonymous()
+        || record.flags.is_xref
+        || record.flags.is_xref_overlay
+        || record.name.contains('|')
+    {
+        return Err(format!(
+            "block {:?} is a layout, anonymous or externally referenced block",
+            record.name
+        ));
+    }
+    Ok((record.name.clone(), record.handle))
 }

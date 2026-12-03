@@ -241,7 +241,11 @@
 /// `DialogDef::validate_on_submit` (optional callback validation before closing
 /// on OK). A v36 host cannot decode the new wire variants, so a plugin that
 /// sends them declares v37.
-pub const API_VERSION: u32 = 37;
+/// v38 appends `TableOperation::BlockUnitsSet` (a block's insertion units)
+/// and `TableOperation::DrawingPropertiesSet` (standard drawing properties and
+/// the whole custom property list in one step). A v37 host cannot decode
+/// them, so a plugin that sends them declares v38.
+pub const API_VERSION: u32 = 38;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

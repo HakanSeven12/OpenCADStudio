@@ -342,6 +342,26 @@ pub enum TableOperation {
         except: Vec<Handle>,
         color: document::types::Color,
     },
+    /// Set the insertion units of a block definition (API v38), the INSUNITS
+    /// code an insert of it is scaled from (0 unitless .. 24, as the block
+    /// properties offer them). One undo step; the result is the block's handle.
+    BlockUnitsSet { name: String, units: i16 },
+    /// Set what DWGPROPS edits, in one undo step (API v38). Each `Some`
+    /// standard property is replaced; `custom`, when given, replaces the
+    /// whole custom property list (names non-empty and distinct), so a plugin
+    /// removes, renames or reorders properties with it. Setting the hyperlink
+    /// base sets the drawing's HYPERLINKBASE too, as DWGPROPS does. Nothing is
+    /// recorded when every value is already there; the result is a null handle.
+    DrawingPropertiesSet {
+        title: Option<String>,
+        subject: Option<String>,
+        author: Option<String>,
+        keywords: Option<String>,
+        comments: Option<String>,
+        revision_number: Option<String>,
+        hyperlink_base: Option<String>,
+        custom: Option<Vec<(String, String)>>,
+    },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

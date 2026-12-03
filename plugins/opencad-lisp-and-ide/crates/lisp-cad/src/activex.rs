@@ -801,6 +801,21 @@ pub fn vlax_put_property(
             prop_upper
         )));
     }
+    if handle == VLA_SUMMARY {
+        if !summary_writable(br, prop_upper) {
+            return Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not writable on IAcadSummaryInfo",
+                prop_upper
+            )));
+        }
+        let value = match val {
+            Value::Str(s) => s.clone(),
+            other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        };
+        br.set_drawing_properties(&[(prop_upper.to_string(), value)], None)
+            .map_err(LispError::Cad)?;
+        return Ok(Value::Nil);
+    }
 
     if let Some(item) = lookup_table_item(handle) {
         if activex_items::has_property(&item.kind, prop_upper, true) {
@@ -1019,6 +1034,11 @@ pub fn vlax_put_property(
 
 /// Methods of the `SummaryInfo` object: the custom drawing properties. A key matches trimmed and
 /// ignoring case, as the host compares names.
+/// The standard drawing properties DWGPROPS edits (not `LASTSAVEDBY`).
+fn summary_writable(br: &dyn CadBridge, prop_upper: &str) -> bool {
+    prop_upper != "LASTSAVEDBY" && br.drawing_property(prop_upper).is_some()
+}
+
 fn invoke_summary_method(
     br: &mut dyn CadBridge,
     method_upper: &str,
@@ -1085,10 +1105,30 @@ fn invoke_summary_method(
             count(3, "3 (index key value)")?;
             let i = at(&extra[0])?;
             let (key, value) = (text(&extra[1])?, text(&extra[2])?);
-            if find(&key) != Some(i) {
-                return Err(LispError::Cad("Renaming a custom property is not supported".into()));
+            if find(&key) == Some(i) {
+                br.set_custom_property(&props[i].0, &value).map_err(LispError::Cad)?;
+                return Ok(Value::Nil);
             }
-            br.set_custom_property(&props[i].0, &value).map_err(LispError::Cad)?;
+            // A new name renames the property in its place.
+            if key.trim().is_empty() || find(&key).is_some() {
+                return Err(LispError::Cad(format!("Cannot rename custom property to '{}'", key)));
+            }
+            let mut list = props.clone();
+            list[i] = (key, value);
+            br.set_drawing_properties(&[], Some(list)).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "REMOVECUSTOMBYKEY" | "REMOVECUSTOMBYINDEX" => {
+            count(1, "1 (key or index)")?;
+            let i = if method_upper == "REMOVECUSTOMBYKEY" {
+                let key = text(&extra[0])?;
+                find(&key).ok_or_else(|| missing(&key))?
+            } else {
+                at(&extra[0])?
+            };
+            let mut list = props.clone();
+            list.remove(i);
+            br.set_drawing_properties(&[], Some(list)).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
         "ADDCUSTOMINFO" => {
@@ -1968,7 +2008,11 @@ pub fn vlax_property_available_p(
         }
         VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
         VLA_SUMMARY => {
-            !check_writable && (prop_upper == "OBJECTNAME" || br.drawing_property(prop_upper).is_some())
+            if check_writable {
+                summary_writable(br, prop_upper)
+            } else {
+                prop_upper == "OBJECTNAME" || br.drawing_property(prop_upper).is_some()
+            }
         }
         _ => {
             if let Some(item) = lookup_table_item(handle) {
@@ -2070,6 +2114,8 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "SETCUSTOMBYKEY"
                 | "SETCUSTOMBYINDEX"
                 | "ADDCUSTOMINFO"
+                | "REMOVECUSTOMBYKEY"
+                | "REMOVECUSTOMBYINDEX"
         ),
         VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN"),
         VLA_MODELSPACE | VLA_PAPERSPACE => matches!(

@@ -1607,18 +1607,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         // Ensure the glyph atlas exists / is current even when the base text
         // pass didn't run this frame (e.g. the dragged text is the only text).
-        if let Ok(atlas) = crate::text::sdf_atlas::text_atlas().lock() {
-            let revision = atlas.revision();
-            if self.text_atlas_gpu.is_none() || self.text_atlas_revision != revision {
-                self.text_atlas_gpu = Some(text_gpu::TextAtlasGpu::upload(
-                    device,
-                    queue,
-                    &atlas,
-                    &self.text_atlas_bgl,
-                ));
-                self.text_atlas_revision = revision;
-            }
-        }
+        self.sync_text_atlas(device, queue);
         self.text_preview_gpu = text_gpu::upload_vertices(device, queue, verts);
     }
 
@@ -2572,18 +2561,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_point_clouds.set_view(queue, light, clip);
     }
 
-    /// Upload the frame's SDF text-quad vertices, and (re)build the GPU glyph
-    /// atlas from the shared CPU atlas when it grew (new glyphs baked by the
-    /// text collector). `verts` empty (flag off) leaves nothing to draw.
-    pub fn upload_text(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        verts: &[text_gpu::TextVertex],
-        wires: &[WireModel],
-        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
-    ) {
-        let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
+    /// (Re)build the GPU glyph atlas from the shared CPU atlas when it changed
+    /// since the last upload (new glyphs baked by the text collector).
+    pub fn sync_text_atlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if let Ok(atlas) = crate::text::sdf_atlas::text_atlas().lock() {
             let revision = atlas.revision();
             if self.text_atlas_gpu.is_none() || self.text_atlas_revision != revision {
@@ -2596,6 +2576,21 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 self.text_atlas_revision = revision;
             }
         }
+    }
+
+    /// Upload the frame's SDF text-quad vertices, and (re)build the GPU glyph
+    /// atlas from the shared CPU atlas when it grew (new glyphs baked by the
+    /// text collector). `verts` empty (flag off) leaves nothing to draw.
+    pub fn upload_text(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        verts: &[text_gpu::TextVertex],
+        wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    ) {
+        let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
+        self.sync_text_atlas(device, queue);
         let atlas_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
         self.text_gpu = text_gpu::upload_vertices(device, queue, verts);
         let plain_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);

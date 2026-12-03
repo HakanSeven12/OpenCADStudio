@@ -1356,10 +1356,18 @@ impl Ribbon {
         // Each form reports where it is, for docking a floating panel
         // between two.
         let row_id = row_panel_id(module_id, g.title);
+        // A panel of one large button never folds into a title button: its
+        // peek would hold only that button, one more click before the tool.
+        let single = matches!(
+            g.tools.as_slice(),
+            [RibbonItem::LargeDropdown { .. } | RibbonItem::LargeTool(_)]
+        );
         Panel::deferred(g.title, move |level| {
             let element = match level {
                 collapse::Level::Full => group(false),
                 collapse::Level::Compact => group(true),
+                collapse::Level::Collapsed if single => group(false),
+                collapse::Level::Tight if single => group(true),
                 collapse::Level::Collapsed => button(false),
                 collapse::Level::Tight => button(true),
             };

@@ -12,6 +12,7 @@ pub mod dcl;
 pub mod diesel;
 pub mod dxf;
 pub mod mock;
+pub mod reactors;
 pub mod registry;
 pub mod ui_builtins;
 pub mod ui_types;

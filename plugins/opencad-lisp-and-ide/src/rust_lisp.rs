@@ -416,6 +416,27 @@ fn emit_interactive_output(msg: &str) {
     }
 }
 
+/// Runs `eval` between the lisp reactor events: `:vlr-lispWillStart` with `(code)`
+/// first, then `:vlr-lispEnded`, or `:vlr-lispCancelled` when the code failed.
+/// A failing callback is reported as output and does not stop the code.
+fn with_lisp_reactors(
+    code: &str,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    eval: impl FnOnce(&mut std::rc::Rc<std::cell::RefCell<Env>>) -> Result<Value, LispError>,
+) -> Result<Value, LispError> {
+    use lisp_cad::reactors;
+    let started = Value::from_slice(&[Value::Str(code.into())]);
+    for e in reactors::fire_editor(env, ":VLR-LISPWILLSTART", started) {
+        emit_interactive_output(&e);
+    }
+    let res = eval(env);
+    let end = if res.is_ok() { ":VLR-LISPENDED" } else { ":VLR-LISPCANCELLED" };
+    for e in reactors::fire_editor(env, end, Value::Nil) {
+        emit_interactive_output(&e);
+    }
+    res
+}
+
 fn begin_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
     if let Ok(mut br) = bridge.lock() {
         br.defer_host_dirty = true;
@@ -667,12 +688,14 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                     let (active_tab, task) = match task {
                         LispTask::CloseTab { tab_id } => {
                             tab_envs.remove(&tab_id);
+                            lisp_cad::reactors::drop_scope(tab_id);
                             continue;
                         }
                         LispTask::WithTab { tab_id, task } => (tab_id, *task),
                         other => (0, other),
                     };
                     crate::context::set_thread_tab_id(Some(active_tab));
+                    lisp_cad::reactors::set_scope(active_tab);
                     let mut env = tab_envs
                         .entry(active_tab)
                         .or_insert_with(|| {
@@ -689,7 +712,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
                             begin_host_dirty_batch(&global_bridge);
-                            let eval_res = eval_str(&code, &mut env);
+                            let eval_res = with_lisp_reactors(&code, &mut env, |env| eval_str(&code, env));
                             finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             crate::context::set_worker_tx(None);
@@ -764,7 +787,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx.clone()));
                             begin_host_dirty_batch(&global_bridge);
-                            let eval_res = lisp_core::eval_str_unspanned(&lisp_call, &mut env);
+                            let eval_res = with_lisp_reactors(&lisp_call, &mut env, |env| {
+                                lisp_core::eval_str_unspanned(&lisp_call, env)
+                            });
                             finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             crate::context::set_worker_tx(None);
@@ -7795,6 +7820,31 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lisp_reactors_run_around_code() {
+        let bridge = std::sync::Arc::new(std::sync::Mutex::new(OpenCadRustBridge::new()));
+        let mut env = lisp_cad::create_cad_env(bridge);
+        eval_str(
+            r#"(progn
+                (setq seen nil)
+                (defun note (r args) (setq seen (cons (cons (vlr-current-reaction-name) args) seen)))
+                (defun boom (r args) (/ 1 0))
+                (vlr-lisp-reactor nil '((:vlr-lispWillStart . note) (:vlr-lispEnded . note) (:vlr-lispCancelled . note)))
+                (vlr-lisp-reactor nil '((:vlr-lispWillStart . boom))))"#,
+            &mut env,
+        )
+        .unwrap();
+        let ok = with_lisp_reactors("(setq x 1)", &mut env, |env| eval_str("(setq x 1)", env));
+        assert_eq!(ok.unwrap(), Value::Int(1));
+        let failed = with_lisp_reactors("(/ 1 0)", &mut env, |env| eval_str("(/ 1 0)", env));
+        assert!(failed.is_err());
+        // The failing callback is reported but the code and the other callbacks still run.
+        assert_eq!(
+            eval_str("(reverse seen)", &mut env).unwrap().to_string(),
+            r#"((:VLR-LISPWILLSTART "(setq x 1)") (:VLR-LISPENDED) (:VLR-LISPWILLSTART "(/ 1 0)") (:VLR-LISPCANCELLED))"#
+        );
+    }
 
     #[test]
     fn test_decode_lsp_bytes_utf8_and_cp1252() {

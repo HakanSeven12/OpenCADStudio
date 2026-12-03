@@ -416,6 +416,28 @@ fn emit_interactive_output(msg: &str) {
     }
 }
 
+fn begin_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
+    if let Ok(mut br) = bridge.lock() {
+        br.defer_host_dirty = true;
+        br.host_geometry_dirty = false;
+    }
+}
+
+fn finish_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
+    let should_flush = if let Ok(mut br) = bridge.lock() {
+        br.defer_host_dirty = false;
+        std::mem::take(&mut br.host_geometry_dirty)
+    } else {
+        false
+    };
+    if should_flush {
+        let _ = crate::context::with_host(|h| {
+            h.set_dirty();
+            h.bump_geometry();
+        });
+    }
+}
+
 fn close_leaked_undo_marks(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
     let should_end_now = {
         let mut br = bridge.lock().unwrap();
@@ -666,7 +688,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
+                            begin_host_dirty_batch(&global_bridge);
                             let eval_res = eval_str(&code, &mut env);
+                            finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             crate::context::set_worker_tx(None);
                             lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
@@ -689,7 +713,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
+                            begin_host_dirty_batch(&global_bridge);
                             let eval_res = lisp_core::eval_str_unspanned(&code, &mut env);
+                            finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             crate::context::set_worker_tx(None);
                             lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
@@ -711,6 +737,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
+                            begin_host_dirty_batch(&global_bridge);
                             let res = match read_lsp_text(&path) {
                                 Ok(content) => {
                                     let eval_res = eval_str(&content, &mut env)
@@ -725,6 +752,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 }
                                 Err(e) => Err(e.to_string()),
                             };
+                            finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             global_bridge.lock().unwrap().reset_stream();
                             crate::context::set_worker_tx(None);
@@ -735,7 +763,9 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx.clone()));
+                            begin_host_dirty_batch(&global_bridge);
                             let eval_res = lisp_core::eval_str_unspanned(&lisp_call, &mut env);
+                            finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
                             crate::context::set_worker_tx(None);
                             lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
@@ -943,7 +973,13 @@ pub struct OpenCadRustBridge {
     pub sysvars: HashMap<String, DxfValue>,
     pub deferred_setvars: Vec<(String, DxfValue)>,
     pub deferred_entmods: Vec<(Handle, EntityType, Option<Vec<(String, Vec<(i16, DxfValue)>)>>)>,
+    pub deferred_entmods_index: HashMap<Handle, usize>,
     pub deferred_entdels: Vec<Handle>,
+    pub deferred_entdels_set: std::collections::HashSet<Handle>,
+    /// True while a managed worker evaluation is running so `set_dirty` / `bump_geometry`
+    /// IPC calls can be coalesced into one flush at task end instead of firing per entity.
+    pub defer_host_dirty: bool,
+    pub host_geometry_dirty: bool,
     pub registered_apps: std::collections::HashSet<String>,
     pub active_host_command: Option<String>,
     pub init_dia_flag: bool,
@@ -1940,6 +1976,8 @@ fn park_deferred_edits(
         dels: std::mem::take(&mut br.deferred_entdels),
         end_undo_group: std::mem::take(&mut br.deferred_end_undo_group),
     };
+    br.deferred_entmods_index.clear();
+    br.deferred_entdels_set.clear();
     let ticket = edits.ticket;
     DEFERRED_EDITS.lock().unwrap().push(edits);
     Some(ticket)
@@ -1991,7 +2029,11 @@ impl OpenCadRustBridge {
             sysvars: default_sysvars(),
             deferred_setvars: Vec::new(),
             deferred_entmods: Vec::new(),
+            deferred_entmods_index: HashMap::new(),
             deferred_entdels: Vec::new(),
+            deferred_entdels_set: std::collections::HashSet::new(),
+            defer_host_dirty: false,
+            host_geometry_dirty: false,
             registered_apps: std::collections::HashSet::new(),
             active_host_command: None,
             init_dia_flag: false,
@@ -3087,6 +3129,17 @@ impl OpenCadRustBridge {
 }
 
 impl OpenCadRustBridge {
+    /// Flush any coalesced `set_dirty` / `bump_geometry` call immediately (e.g. before
+    /// `redraw`, `grread`, host commands, or transitioning into an interactive prompt).
+    fn flush_host_dirty_now(&mut self) {
+        if std::mem::take(&mut self.host_geometry_dirty) {
+            let _ = with_host(|h| {
+                h.set_dirty();
+                h.bump_geometry();
+            });
+        }
+    }
+
     /// Put a made entity into the drawing (or the interactive command's pending list).
     fn commit_entity(
         &mut self,
@@ -3097,6 +3150,8 @@ impl OpenCadRustBridge {
             let handle = bridge.add_pending_entity(entity);
             Ok(handle)
         } else {
+            let defer = self.defer_host_dirty;
+            let mut touched = false;
             match with_host(|h| {
                 let layer = entity.common().layer.clone();
                 if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
@@ -3114,11 +3169,20 @@ impl OpenCadRustBridge {
                         }
                     }
                 }
-                h.set_dirty();
-                h.bump_geometry();
+                if defer {
+                    touched = true;
+                } else {
+                    h.set_dirty();
+                    h.bump_geometry();
+                }
                 handle.value()
             }) {
-                Ok(h) => Ok(h),
+                Ok(h) => {
+                    if touched {
+                        self.host_geometry_dirty = true;
+                    }
+                    Ok(h)
+                }
                 Err(_) => {
                     static OFFLINE_HANDLE_SEQ: std::sync::atomic::AtomicU64 =
                         std::sync::atomic::AtomicU64::new(1000);
@@ -3287,6 +3351,7 @@ const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
 
 impl CadBridge for OpenCadRustBridge {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
+        self.flush_host_dirty_now();
         let tokens: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();
         self.execute_command_args(&tokens)
     }
@@ -3548,17 +3613,10 @@ impl CadBridge for OpenCadRustBridge {
 
         if let Some(active) = active_interactive() {
             let mut is_pending = false;
-            let mut target_ent = if let Ok(list) = active.coordinator.pending_entities.lock() {
-                list.iter()
-                    .find(|e| e.common().handle == handle)
-                    .cloned()
-                    .map(|e| {
-                        is_pending = true;
-                        e
-                    })
-            } else {
-                None
-            };
+            let mut target_ent = active.coordinator.find_pending_entity(handle).map(|e| {
+                is_pending = true;
+                e
+            });
             if target_ent.is_none() {
                 if let Ok(guard) = active.doc_snapshot.lock() {
                     if let Some(ref doc) = *guard {
@@ -3569,11 +3627,7 @@ impl CadBridge for OpenCadRustBridge {
             if let Some(mut ent) = target_ent {
                 apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 if is_pending {
-                    if let Ok(mut list) = active.coordinator.pending_entities.lock() {
-                        if let Some(slot) = list.iter_mut().find(|e| e.common().handle == handle) {
-                            *slot = ent.clone();
-                        }
-                    }
+                    active.coordinator.update_pending_entity(handle, ent.clone());
                 }
                 if let Ok(mut guard) = active.doc_snapshot.lock() {
                     if let Some(ref mut doc) = *guard {
@@ -3588,17 +3642,23 @@ impl CadBridge for OpenCadRustBridge {
                         Some(attr) => (Handle::new(handle_val), attr),
                         None => (handle, ent),
                     };
-                    if let Some(existing) = self.deferred_entmods.iter_mut().find(|(h, _, _)| *h == qh) {
-                        *existing = (qh, qent, xdata_apps);
+                    if let Some(&idx) = self.deferred_entmods_index.get(&qh) {
+                        if let Some(slot) = self.deferred_entmods.get_mut(idx) {
+                            *slot = (qh, qent, xdata_apps);
+                        }
                     } else {
+                        let idx = self.deferred_entmods.len();
                         self.deferred_entmods.push((qh, qent, xdata_apps));
+                        self.deferred_entmods_index.insert(qh, idx);
                     }
                 }
             }
             return Ok(());
         }
 
-        with_host(|h| {
+        let defer = self.defer_host_dirty;
+        let mut touched = false;
+        let res = with_host(|h| {
             if let Some(apps) = &xdata_apps {
                 for (app_name, records) in apps {
                     if records.is_empty() {
@@ -3614,19 +3674,31 @@ impl CadBridge for OpenCadRustBridge {
             if let Some(mut ent) = existing {
                 apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 h.update_entity(ent);
-                h.set_dirty();
-                h.bump_geometry();
+                if defer {
+                    touched = true;
+                } else {
+                    h.set_dirty();
+                    h.bump_geometry();
+                }
             }
             // The host stores an attribute edit through the attribute itself (its own handle, owned by
             // the INSERT): an INSERT whose nested copy changed is not enough, so send the attribute too.
             if let Some(attr) = attrib_for_host(h.document().get_entity(handle), attrib_idx, handle, handle_val, elist) {
                 if h.update_entity(attr) {
-                    h.set_dirty();
-                    h.bump_geometry();
+                    if defer {
+                        touched = true;
+                    } else {
+                        h.set_dirty();
+                        h.bump_geometry();
+                    }
                 }
             }
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+        if touched {
+            self.host_geometry_dirty = true;
+        }
+        res
     }
 
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
@@ -3661,7 +3733,14 @@ impl CadBridge for OpenCadRustBridge {
         if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
             return Ok(done);
         }
-        let default_layer = self.current_layer();
+        let has_explicit_layer = elist
+            .iter()
+            .any(|(c, v)| *c == 8 && matches!(v, DxfValue::Str(s) if !s.trim().is_empty()));
+        let default_layer = if has_explicit_layer {
+            String::new()
+        } else {
+            self.current_layer()
+        };
         let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
             if let DxfValue::XData(apps) = val {
@@ -3695,28 +3774,43 @@ impl CadBridge for OpenCadRustBridge {
 
         let h = Handle::new(handle);
         if let Some(active) = active_interactive() {
-            let mut removed_pending = false;
-            if let Ok(mut list) = active.coordinator.pending_entities.lock() {
-                let before = list.len();
-                list.retain(|e| e.common().handle != h);
-                removed_pending = list.len() != before;
-            }
+            let removed_pending = active.coordinator.remove_pending_entity(h);
             if let Ok(mut guard) = active.doc_snapshot.lock() {
                 if let Some(ref mut doc) = *guard {
                     doc.remove_entity(h);
                 }
             }
-            self.deferred_entmods.retain(|(mh, _, _)| *mh != h);
-            if !removed_pending && !self.deferred_entdels.contains(&h) {
+            if let Some(pos) = self.deferred_entmods_index.remove(&h) {
+                if pos + 1 == self.deferred_entmods.len() {
+                    self.deferred_entmods.pop();
+                } else {
+                    self.deferred_entmods.remove(pos);
+                    for (i, (mh, _, _)) in self.deferred_entmods.iter().enumerate().skip(pos) {
+                        self.deferred_entmods_index.insert(*mh, i);
+                    }
+                }
+            }
+            if !removed_pending && self.deferred_entdels_set.insert(h) {
                 self.deferred_entdels.push(h);
             }
             return Ok(());
         }
-        with_host(|host| {
+        let defer = self.defer_host_dirty;
+        let mut touched = false;
+        let res = with_host(|host| {
             host.remove_entity(h);
-            host.set_dirty();
-            host.bump_geometry();
-        }).map_err(|e| e.to_string())
+            if defer {
+                touched = true;
+            } else {
+                host.set_dirty();
+                host.bump_geometry();
+            }
+        })
+        .map_err(|e| e.to_string());
+        if touched {
+            self.host_geometry_dirty = true;
+        }
+        res
     }
 
     fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
@@ -3800,6 +3894,9 @@ impl CadBridge for OpenCadRustBridge {
             && !is_last
             && !is_implied
             && !is_all;
+        if is_interactive {
+            self.flush_host_dirty_now();
+        }
 
         let xdata_apps: Vec<String> = if let Some(filt) = filter {
             filt.iter()
@@ -4059,6 +4156,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_point(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<[f64; 3]>, String> {
+        self.flush_host_dirty_now();
         self.init_get_state = None;
         flush_lisp_output();
         let bridge = if let Some(b) = active_interactive() {
@@ -4088,6 +4186,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_dist(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<f64>, String> {
+        self.flush_host_dirty_now();
         self.init_get_state = None;
         flush_lisp_output();
         let bridge = if let Some(b) = active_interactive() {
@@ -4151,6 +4250,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_string(&mut self, has_spaces: bool, prompt: &str) -> Result<Option<String>, String> {
+        self.flush_host_dirty_now();
         self.init_get_state = None;
         let Some(text) = prompt_command_line_text(prompt, "Enter string:", true)? else {
             return Ok(None);
@@ -4159,6 +4259,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_int(&mut self, prompt: &str) -> Result<Option<i64>, String> {
+        self.flush_host_dirty_now();
         let (bits, _) = self.init_get_state.take().unwrap_or((0, String::new()));
         loop {
             let Some(text) = prompt_command_line_text(prompt, "Enter integer:", false)? else {
@@ -4172,6 +4273,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_real(&mut self, prompt: &str) -> Result<Option<f64>, String> {
+        self.flush_host_dirty_now();
         let (bits, _) = self.init_get_state.take().unwrap_or((0, String::new()));
         loop {
             let Some(text) = prompt_command_line_text(prompt, "Enter number:", false)? else {
@@ -4185,6 +4287,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn get_kword(&mut self, prompt: &str) -> Result<Option<String>, String> {
+        self.flush_host_dirty_now();
         let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
         let kws = parse_initget_keywords(&keywords);
         let listing = kws.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join("/");
@@ -4409,6 +4512,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn show_dialog(&mut self, dialog_json: &str) -> Result<String, String> {
+        self.flush_host_dirty_now();
         let def: ocs_plugin_api::dialog::DialogDef = serde_json::from_str(dialog_json)
             .map_err(|e| format!("Invalid dialog definition JSON: {e}"))?;
 
@@ -4536,6 +4640,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_sel(&mut self, prompt: Option<&str>) -> Result<Option<(u64, [f64; 3])>, String> {
+        self.flush_host_dirty_now();
         flush_lisp_output();
         let p_str = prompt.filter(|s| !s.is_empty()).unwrap_or("Select object: ");
         let bridge = if let Some(b) = active_interactive() {
@@ -4721,9 +4826,16 @@ impl CadBridge for OpenCadRustBridge {
                 bridge.clear_gr_vectors();
             }
         }
-        let _ = crate::context::with_host(|h| {
-            h.bump_geometry();
-        });
+        if std::mem::take(&mut self.host_geometry_dirty) {
+            let _ = crate::context::with_host(|h| {
+                h.set_dirty();
+                h.bump_geometry();
+            });
+        } else {
+            let _ = crate::context::with_host(|h| {
+                h.bump_geometry();
+            });
+        }
         Ok(())
     }
 
@@ -4736,6 +4848,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn gr_read(&mut self, track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<lisp_cad::GrReadEvent>, String> {
+        self.flush_host_dirty_now();
         if let Some(bridge) = active_interactive() {
             let event = bridge.gr_read(track);
             bridge.check_cancelled()?;

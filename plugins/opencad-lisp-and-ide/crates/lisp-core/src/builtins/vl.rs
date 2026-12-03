@@ -506,68 +506,85 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("VL-REMOVE", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let item = &args[0];
-        if let Some(list) = args[1].to_vec() {
-            let filtered: Vec<Value> = list.into_iter().filter(|x| x != item).collect();
-            Ok(Value::from_slice(&filtered))
-        } else if args[1].is_nil() {
-            Ok(Value::Nil)
-        } else {
-            Err(LispError::TypeError { expected: "list", actual: args[1].to_string() })
+        if args[1].is_nil() {
+            return Ok(Value::Nil);
         }
+        let item = &args[0];
+        let mut filtered = Vec::new();
+        let mut curr = &args[1];
+        while let Value::Cons(c) = curr {
+            if &c.car != item {
+                filtered.push(c.car.clone());
+            }
+            curr = &c.cdr;
+        }
+        if !curr.is_nil() {
+            return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+        }
+        Ok(Value::from_slice(&filtered))
     });
 
     env.def_subr("VL-REMOVE-IF", |args, env_rc| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let pred = &args[0];
-        if let Some(list) = args[1].to_vec() {
-            let mut filtered = Vec::new();
-            for item in list {
-                let res = crate::eval::apply(pred, &[item.clone()], env_rc)?;
-                if !res.is_truthy() {
-                    filtered.push(item);
-                }
-            }
-            Ok(Value::from_slice(&filtered))
-        } else if args[1].is_nil() {
-            Ok(Value::Nil)
-        } else {
-            Err(LispError::TypeError { expected: "list", actual: args[1].to_string() })
+        if args[1].is_nil() {
+            return Ok(Value::Nil);
         }
+        if !matches!(args[1], Value::Cons(_)) {
+            return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+        }
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        let mut filtered = Vec::new();
+        let mut curr = &args[1];
+        while let Value::Cons(c) = curr {
+            let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
+            if !res.is_truthy() {
+                filtered.push(c.car.clone());
+            }
+            curr = &c.cdr;
+        }
+        if !curr.is_nil() {
+            return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+        }
+        Ok(Value::from_slice(&filtered))
     });
 
     env.def_subr("VL-REMOVE-IF-NOT", |args, env_rc| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let pred = &args[0];
-        if let Some(list) = args[1].to_vec() {
-            let mut filtered = Vec::new();
-            for item in list {
-                let res = crate::eval::apply(pred, &[item.clone()], env_rc)?;
-                if res.is_truthy() {
-                    filtered.push(item);
-                }
-            }
-            Ok(Value::from_slice(&filtered))
-        } else if args[1].is_nil() {
-            Ok(Value::Nil)
-        } else {
-            Err(LispError::TypeError { expected: "list", actual: args[1].to_string() })
+        if args[1].is_nil() {
+            return Ok(Value::Nil);
         }
+        if !matches!(args[1], Value::Cons(_)) {
+            return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+        }
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        let mut filtered = Vec::new();
+        let mut curr = &args[1];
+        while let Value::Cons(c) = curr {
+            let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
+            if res.is_truthy() {
+                filtered.push(c.car.clone());
+            }
+            curr = &c.cdr;
+        }
+        if !curr.is_nil() {
+            return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+        }
+        Ok(Value::from_slice(&filtered))
     });
 
     env.def_subr("VL-POSITION", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
         let item = &args[0];
-        if let Some(list) = args[1].to_vec() {
-            for (idx, el) in list.iter().enumerate() {
-                if el == item {
-                    return Ok(Value::Int(idx as i64));
-                }
+        let mut idx: i64 = 0;
+        let mut curr = &args[1];
+        while let Value::Cons(c) = curr {
+            if &c.car == item {
+                return Ok(Value::Int(idx));
             }
-            Ok(Value::Nil)
-        } else {
-            Ok(Value::Nil)
+            idx += 1;
+            curr = &c.cdr;
         }
+        Ok(Value::Nil)
     });
 
     env.def_subr("VL-SORT", |args, env_rc| {
@@ -578,15 +595,18 @@ pub fn register(env: &mut Env) {
                 return Err(LispError::TypeError { expected: "list", actual: args[0].to_string() });
             },
         };
-        let comparator = &args[1];
+        if list.len() <= 1 {
+            return Ok(Value::from_slice(&list));
+        }
+        let comparator = crate::eval::resolve_callable(&args[1], env_rc)?;
 
-        // Custom sort using the comparator lambda or subr
+        // Custom sort using the resolved comparator lambda or subr
         let mut sort_error: Option<LispError> = None;
         list.sort_by(|a, b| {
             if sort_error.is_some() {
                 return std::cmp::Ordering::Equal;
             }
-            match crate::eval::apply(comparator, &[a.clone(), b.clone()], env_rc) {
+            match crate::eval::apply(&comparator, &[a.clone(), b.clone()], env_rc) {
                 Ok(res) => {
                     if res.is_truthy() {
                         std::cmp::Ordering::Less
@@ -616,31 +636,32 @@ pub fn register(env: &mut Env) {
                 return Err(LispError::TypeError { expected: "list", actual: args[0].to_string() });
             },
         };
-        let comparator = &args[1];
-
         let mut indices: Vec<usize> = (0..list.len()).collect();
-        let mut sort_error: Option<LispError> = None;
-        indices.sort_by(|&i, &j| {
-            if sort_error.is_some() {
-                return std::cmp::Ordering::Equal;
-            }
-            match crate::eval::apply(comparator, &[list[i].clone(), list[j].clone()], env_rc) {
-                Ok(res) => {
-                    if res.is_truthy() {
-                        std::cmp::Ordering::Less
-                    } else {
-                        std::cmp::Ordering::Greater
+        if indices.len() > 1 {
+            let comparator = crate::eval::resolve_callable(&args[1], env_rc)?;
+            let mut sort_error: Option<LispError> = None;
+            indices.sort_by(|&i, &j| {
+                if sort_error.is_some() {
+                    return std::cmp::Ordering::Equal;
+                }
+                match crate::eval::apply(&comparator, &[list[i].clone(), list[j].clone()], env_rc) {
+                    Ok(res) => {
+                        if res.is_truthy() {
+                            std::cmp::Ordering::Less
+                        } else {
+                            std::cmp::Ordering::Greater
+                        }
+                    }
+                    Err(e) => {
+                        sort_error = Some(e);
+                        std::cmp::Ordering::Equal
                     }
                 }
-                Err(e) => {
-                    sort_error = Some(e);
-                    std::cmp::Ordering::Equal
-                }
-            }
-        });
+            });
 
-        if let Some(err) = sort_error {
-            return Err(err);
+            if let Some(err) = sort_error {
+                return Err(err);
+            }
         }
 
         let result_vals: Vec<Value> = indices.into_iter().map(|idx| Value::Int(idx as i64)).collect();
@@ -669,87 +690,152 @@ pub fn register(env: &mut Env) {
     env.def_subr("VL-LIST-LENGTH", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         if args[0].is_nil() {
-            Ok(Value::Int(0))
-        } else if let Some(items) = args[0].to_vec() {
-            Ok(Value::Int(items.len() as i64))
-        } else if matches!(args[0], Value::Cons(_)) {
+            return Ok(Value::Int(0));
+        }
+        if !matches!(args[0], Value::Cons(_)) {
+            return Err(LispError::TypeError { expected: "list", actual: args[0].to_string() });
+        }
+        let mut len: i64 = 0;
+        let mut curr = &args[0];
+        while let Value::Cons(c) = curr {
+            len += 1;
+            curr = &c.cdr;
+        }
+        if curr.is_nil() {
+            Ok(Value::Int(len))
+        } else {
             // Standard Visual LISP: dotted / improper list returns nil (not an error)
             Ok(Value::Nil)
-        } else {
-            Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
     });
 
     env.def_subr("VL-MEMBER-IF", |args, env_rc| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2 (predicate list)", actual: args.len() }); }
-        let pred = &args[0];
-        let mut curr = args[1].clone();
-        while !curr.is_nil() {
-            let car = curr.car();
-            let res = crate::eval::apply(pred, &[car], env_rc)?;
+        let mut curr = &args[1];
+        if curr.is_nil() {
+            return Ok(Value::Nil);
+        }
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        while let Value::Cons(c) = curr {
+            let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
             if res.is_truthy() {
-                return Ok(curr);
+                return Ok(curr.clone());
             }
-            curr = curr.cdr();
+            curr = &c.cdr;
         }
         Ok(Value::Nil)
     });
 
     env.def_subr("VL-MEMBER-IF-NOT", |args, env_rc| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2 (predicate list)", actual: args.len() }); }
-        let pred = &args[0];
-        let mut curr = args[1].clone();
-        while !curr.is_nil() {
-            let car = curr.car();
-            let res = crate::eval::apply(pred, &[car], env_rc)?;
+        let mut curr = &args[1];
+        if curr.is_nil() {
+            return Ok(Value::Nil);
+        }
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        while let Value::Cons(c) = curr {
+            let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
             if !res.is_truthy() {
-                return Ok(curr);
+                return Ok(curr.clone());
             }
-            curr = curr.cdr();
+            curr = &c.cdr;
         }
         Ok(Value::Nil)
     });
 
     env.def_subr("VL-EVERY", |args, env_rc| {
         if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
-        let pred = &args[0];
-        let mut lists = Vec::new();
-        for arg in &args[1..] {
-            match arg.to_vec() {
-                Some(items) => lists.push(items),
-                None => return Ok(Value::Nil),
+        if args.len() == 2 {
+            let mut curr = &args[1];
+            if curr.is_nil() {
+                return Ok(Value::T);
+            }
+            if !matches!(curr, Value::Cons(_)) {
+                return Ok(Value::Nil);
+            }
+            let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+            while let Value::Cons(c) = curr {
+                let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
+                if !res.is_truthy() {
+                    return Ok(Value::Nil);
+                }
+                curr = &c.cdr;
+            }
+            return Ok(if curr.is_nil() { Value::T } else { Value::Nil });
+        }
+
+        let mut cursors: Vec<&Value> = args[1..].iter().collect();
+        for c in &cursors {
+            if !c.is_nil() && !matches!(c, Value::Cons(_)) {
+                return Ok(Value::Nil);
             }
         }
-        let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
-        for i in 0..min_len {
-            let call_args: Vec<Value> = lists.iter().map(|l| l[i].clone()).collect();
-            let res = crate::eval::apply(pred, &call_args, env_rc)?;
+        if cursors.iter().any(|c| c.is_nil()) {
+            return Ok(Value::T);
+        }
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        let mut call_args = Vec::with_capacity(cursors.len());
+        loop {
+            call_args.clear();
+            for cursor in &mut cursors {
+                match *cursor {
+                    Value::Cons(c) => {
+                        call_args.push(c.car.clone());
+                        *cursor = &c.cdr;
+                    }
+                    Value::Nil => return Ok(Value::T),
+                    _ => return Ok(Value::Nil),
+                }
+            }
+            let res = crate::eval::apply(&pred, &call_args, env_rc)?;
             if !res.is_truthy() {
                 return Ok(Value::Nil);
             }
         }
-        Ok(Value::T)
     });
 
     env.def_subr("VL-SOME", |args, env_rc| {
         if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
-        let pred = &args[0];
-        let mut lists = Vec::new();
-        for arg in &args[1..] {
-            match arg.to_vec() {
-                Some(items) => lists.push(items),
-                None => return Ok(Value::Nil),
+        if args.len() == 2 {
+            let mut curr = &args[1];
+            if !matches!(curr, Value::Cons(_)) {
+                return Ok(Value::Nil);
+            }
+            let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+            while let Value::Cons(c) = curr {
+                let res = crate::eval::apply(&pred, std::slice::from_ref(&c.car), env_rc)?;
+                if res.is_truthy() {
+                    return Ok(res);
+                }
+                curr = &c.cdr;
+            }
+            return Ok(Value::Nil);
+        }
+
+        let mut cursors: Vec<&Value> = args[1..].iter().collect();
+        for c in &cursors {
+            if !matches!(c, Value::Cons(_)) {
+                return Ok(Value::Nil);
             }
         }
-        let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
-        for i in 0..min_len {
-            let call_args: Vec<Value> = lists.iter().map(|l| l[i].clone()).collect();
-            let res = crate::eval::apply(pred, &call_args, env_rc)?;
+        let pred = crate::eval::resolve_callable(&args[0], env_rc)?;
+        let mut call_args = Vec::with_capacity(cursors.len());
+        loop {
+            call_args.clear();
+            for cursor in &mut cursors {
+                match *cursor {
+                    Value::Cons(c) => {
+                        call_args.push(c.car.clone());
+                        *cursor = &c.cdr;
+                    }
+                    _ => return Ok(Value::Nil),
+                }
+            }
+            let res = crate::eval::apply(&pred, &call_args, env_rc)?;
             if res.is_truthy() {
                 return Ok(res);
             }
         }
-        Ok(Value::Nil)
     });
 
     // ── Extended LISP File & Path Utilities ──────────────────────────────────

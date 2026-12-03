@@ -139,7 +139,7 @@ pub fn register(env: &mut Env) {
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Sym(a), Value::Sym(b)) => a == b,
             (Value::Cons(a), Value::Cons(b)) => std::rc::Rc::ptr_eq(a, b),
-            (Value::Subr { name: a, .. }, Value::Subr { name: b, .. }) => a == b,
+            (Value::Subr(a), Value::Subr(b)) => a.name == b.name,
             (Value::USubr(a), Value::USubr(b)) => std::sync::Arc::ptr_eq(a, b),
             (Value::Ename(a), Value::Ename(b)) => a == b,
             (Value::PickSet(a), Value::PickSet(b)) => a == b,
@@ -253,9 +253,7 @@ fn equal_with_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {
         (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= fuzz,
         (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= fuzz,
         (Value::Cons(x), Value::Cons(y)) => {
-            let x_c = x.borrow();
-            let y_c = y.borrow();
-            equal_with_fuzz(&x_c.car, &y_c.car, fuzz) && equal_with_fuzz(&x_c.cdr, &y_c.cdr, fuzz)
+            equal_with_fuzz(&x.car, &y.car, fuzz) && equal_with_fuzz(&x.cdr, &y.cdr, fuzz)
         }
         (other_a, other_b) => other_a == other_b,
     }
@@ -279,15 +277,13 @@ fn values_eq_op(a: &Value, b: &Value) -> bool {
         (Value::VlaObject(x), Value::VlaObject(y)) => x == y,
         (Value::File(x), Value::File(y)) => x == y,
         (Value::CatchError(x), Value::CatchError(y)) => x == y,
-        (Value::Subr { name: x, .. }, Value::Subr { name: y, .. }) => x == y,
+        (Value::Subr(x), Value::Subr(y)) => x.name == y.name,
         (Value::USubr(x), Value::USubr(y)) => std::sync::Arc::ptr_eq(x, y),
         (Value::Cons(x), Value::Cons(y)) => {
             if std::rc::Rc::ptr_eq(x, y) {
                 return true;
             }
-            let x_c = x.borrow();
-            let y_c = y.borrow();
-            values_eq_op(&x_c.car, &y_c.car) && values_eq_op(&x_c.cdr, &y_c.cdr)
+            values_eq_op(&x.car, &y.car) && values_eq_op(&x.cdr, &y.cdr)
         }
         _ => false,
     }

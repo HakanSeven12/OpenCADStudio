@@ -92,12 +92,12 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
     for item in items {
         match item {
             // Point list format: (10 x y [z])
-            Value::Cons(c_rc) => {
-                let car = c_rc.borrow().car.clone();
-                let cdr = c_rc.borrow().cdr.clone();
+            Value::Cons(c) => {
+                let car = &c.car;
+                let cdr = &c.cdr;
 
                 let code = match car {
-                    Value::Int(n) => n as i16,
+                    Value::Int(n) => *n as i16,
                     other => {
                         return Err(LispError::TypeError {
                             expected: "integer DXF group code",
@@ -120,13 +120,12 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                                 };
                                 let mut app_records = Vec::new();
                                 for elem in &app_elements[1..] {
-                                    if let Value::Cons(elem_rc) = elem {
-                                        let elem_car = elem_rc.borrow().car.clone();
-                                        let elem_cdr = elem_rc.borrow().cdr.clone();
-                                        let elem_code = match elem_car {
+                                    if let Value::Cons(elem_c) = elem {
+                                        let elem_code = match elem_c.car {
                                             Value::Int(n) => n as i16,
                                             _ => continue,
                                         };
+                                        let elem_cdr = &elem_c.cdr;
                                         if let Some(pt_coords) = elem_cdr.to_vec() {
                                             if pt_coords.len() >= 2 {
                                                 let x = match pt_coords.first() {
@@ -149,9 +148,9 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                                             }
                                         }
                                         let sub_val = match elem_cdr {
-                                            Value::Str(s) => DxfValue::Str(s),
-                                            Value::Int(n) => DxfValue::Int(n),
-                                            Value::Real(r) => DxfValue::Real(r),
+                                            Value::Str(s) => DxfValue::Str(s.clone()),
+                                            Value::Int(n) => DxfValue::Int(*n),
+                                            Value::Real(r) => DxfValue::Real(*r),
                                             other => DxfValue::Str(other.to_string()),
                                         };
                                         app_records.push((elem_code, sub_val));
@@ -166,34 +165,55 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                 }
 
                 // Check if cdr is a proper list (point) or a scalar (dotted pair)
-                if let Some(coords) = cdr.to_vec() {
-                    if coords.len() >= 2 {
-                        let x = match coords.first() {
-                            Some(Value::Real(r)) => *r,
-                            Some(Value::Int(n)) => *n as f64,
+                if let Value::Cons(p0) = cdr {
+                    if let Value::Cons(p1) = &p0.cdr {
+                        let as_f64 = |v: &Value| match v {
+                            Value::Real(r) => *r,
+                            Value::Int(n) => *n as f64,
                             _ => 0.0,
                         };
-                        let y = match coords.get(1) {
-                            Some(Value::Real(r)) => *r,
-                            Some(Value::Int(n)) => *n as f64,
-                            _ => 0.0,
+                        let (is_proper_pt, z) = match &p1.cdr {
+                            Value::Nil => (true, 0.0),
+                            Value::Cons(p2) if p2.cdr.is_nil() => (true, as_f64(&p2.car)),
+                            _ => (false, 0.0),
                         };
-                        let z = match coords.get(2) {
-                            Some(Value::Real(r)) => *r,
-                            Some(Value::Int(n)) => *n as f64,
-                            _ => 0.0,
-                        };
-                        records.push((code, DxfValue::Point([x, y, z])));
-                        continue;
+                        if is_proper_pt {
+                            records.push((
+                                code,
+                                DxfValue::Point([as_f64(&p0.car), as_f64(&p1.car), z]),
+                            ));
+                            continue;
+                        }
+                    }
+                    if let Some(coords) = cdr.to_vec() {
+                        if coords.len() >= 2 {
+                            let x = match coords.first() {
+                                Some(Value::Real(r)) => *r,
+                                Some(Value::Int(n)) => *n as f64,
+                                _ => 0.0,
+                            };
+                            let y = match coords.get(1) {
+                                Some(Value::Real(r)) => *r,
+                                Some(Value::Int(n)) => *n as f64,
+                                _ => 0.0,
+                            };
+                            let z = match coords.get(2) {
+                                Some(Value::Real(r)) => *r,
+                                Some(Value::Int(n)) => *n as f64,
+                                _ => 0.0,
+                            };
+                            records.push((code, DxfValue::Point([x, y, z])));
+                            continue;
+                        }
                     }
                 }
 
                 // Scalar dotted pair: (code . value)
                 let dxf_val = match cdr {
-                    Value::Str(s) => DxfValue::Str(s),
-                    Value::Int(n) => DxfValue::Int(n),
-                    Value::Real(r) => DxfValue::Real(r),
-                    Value::Ename(h) => DxfValue::Handle(h),
+                    Value::Str(s) => DxfValue::Str(s.clone()),
+                    Value::Int(n) => DxfValue::Int(*n),
+                    Value::Real(r) => DxfValue::Real(*r),
+                    Value::Ename(h) => DxfValue::Handle(*h),
                     other => DxfValue::Str(other.to_string()),
                 };
 

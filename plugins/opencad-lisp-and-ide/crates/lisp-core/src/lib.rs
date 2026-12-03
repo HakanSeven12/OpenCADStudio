@@ -90,7 +90,7 @@ fn eval_all(exprs: Vec<Value>, env: &mut Rc<RefCell<Env>>) -> Result<Value, Lisp
         match eval(&expr, env) {
             Ok(val) => last_val = val,
             Err(e) => {
-                handle_error(&e, env, |env| env.get(&Symbol::new("*ERROR*")), 0);
+                handle_error(&e, env, |env| env.get(&ast::SYM_ERROR), 0);
                 if matches!(e, LispError::UserExit) {
                     error::clear_unwind_state();
                 } else {

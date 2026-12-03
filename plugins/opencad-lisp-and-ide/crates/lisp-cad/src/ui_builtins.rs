@@ -12,22 +12,20 @@ use crate::ui_types::{
 /// Look up a key case-insensitively in an association list.
 /// Handles both dotted pairs `(k . v)` and standard 2-element lists `(k v)`.
 pub fn lookup_alist(key: &str, alist: &Value) -> Option<Value> {
-    let mut curr = alist.clone();
-    while let Value::Cons(c_rc) = curr {
-        let pair = c_rc.borrow().car.clone();
-        if let Value::Cons(p_rc) = &pair {
-            let p_borrow = p_rc.borrow();
-            let k_matches = match &p_borrow.car {
+    let mut curr = alist;
+    while let Value::Cons(c) = curr {
+        if let Value::Cons(p) = &c.car {
+            let k_matches = match &p.car {
                 Value::Str(s) => s.eq_ignore_ascii_case(key),
                 Value::Sym(s) => s.as_str().eq_ignore_ascii_case(key),
                 _ => false,
             };
 
             if k_matches {
-                return Some(p_borrow.cdr.clone());
+                return Some(p.cdr.clone());
             }
         }
-        curr = c_rc.borrow().cdr.clone();
+        curr = &c.cdr;
     }
     None
 }
@@ -38,8 +36,8 @@ fn extract_str(val: &Value) -> Option<String> {
         Value::Str(s) => Some(s.clone()),
         Value::Sym(s) => Some(s.as_str().to_string()),
         Value::Cons(c) => {
-            if c.borrow().cdr.is_nil() {
-                extract_str(&c.borrow().car)
+            if c.cdr.is_nil() {
+                extract_str(&c.car)
             } else {
                 None
             }
@@ -54,8 +52,8 @@ fn extract_num(val: &Value) -> Option<f64> {
         Value::Real(r) => Some(*r),
         Value::Int(i) => Some(*i as f64),
         Value::Cons(c) => {
-            if c.borrow().cdr.is_nil() {
-                extract_num(&c.borrow().car)
+            if c.cdr.is_nil() {
+                extract_num(&c.car)
             } else {
                 None
             }
@@ -100,7 +98,7 @@ fn parse_text_style(val: &Value) -> TextStyle {
 /// Extract a boolean from either a dotted-pair value `(k . nil)` or a 2-element list `(k nil)`.
 fn extract_bool(val: &Value) -> bool {
     match val {
-        Value::Cons(c) if c.borrow().cdr.is_nil() => c.borrow().car.is_truthy(),
+        Value::Cons(c) if c.cdr.is_nil() => c.car.is_truthy(),
         other => other.is_truthy(),
     }
 }
@@ -1123,8 +1121,7 @@ pub fn lisp_to_dialog_value(val: &Value) -> DialogValue {
                 let mut map = HashMap::new();
                 let mut is_alist = true;
                 for item in items {
-                    if let Value::Cons(p_rc) = item {
-                        let p = p_rc.borrow();
+                    if let Value::Cons(p) = item {
                         if let Some(k) = extract_str(&p.car) {
                             map.insert(k, lisp_to_dialog_value(&p.cdr));
                         } else {
@@ -1169,8 +1166,7 @@ fn is_control_property_alist(val: &Value) -> bool {
         return false;
     }
     items.iter().all(|item| {
-        if let Value::Cons(p_rc) = item {
-            let p = p_rc.borrow();
+        if let Value::Cons(p) = item {
             // Symbol keys only (`'((enabled . nil))`): string-keyed pairs such
             // as `(("Value" "12"))` are table rows, not property updates.
             matches!(&p.car, Value::Sym(k) if is_control_property_key(k.as_str()))
@@ -1303,9 +1299,9 @@ pub fn insert_lisp_control_updates(
         } else if let Some(v) = lookup_alist("value", val) {
             let unwrapped = match &v {
                 Value::Cons(c)
-                    if c.borrow().cdr.is_nil() && !matches!(c.borrow().car, Value::Cons(_)) =>
+                    if c.cdr.is_nil() && !matches!(c.car, Value::Cons(_)) =>
                 {
-                    c.borrow().car.clone()
+                    c.car.clone()
                 }
                 _ => v,
             };
@@ -1347,7 +1343,7 @@ pub fn lisp_to_action_response(val: &Value) -> Result<crate::ui_types::DialogAct
             "NONE" => Ok(DialogActionResponse::None),
             _ => Ok(DialogActionResponse::None),
         },
-        Value::Cons(c_rc) => {
+        Value::Cons(pair) => {
             // Returning an `(oc-dialog ...)` directly replaces the open modal dialog in place.
             if let Some(t_val) = lookup_alist("type", val) {
                 if extract_str(&t_val).is_some_and(|s| s.eq_ignore_ascii_case("DIALOG")) {
@@ -1356,14 +1352,11 @@ pub fn lisp_to_action_response(val: &Value) -> Result<crate::ui_types::DialogAct
                 }
             }
             // Also support explicit `(cons 'replace (oc-dialog ...))`.
-            {
-                let pair = c_rc.borrow();
-                if extract_str(&pair.car).is_some_and(|s| s.eq_ignore_ascii_case("replace")) {
-                    if let Some(t_val) = lookup_alist("type", &pair.cdr) {
-                        if extract_str(&t_val).is_some_and(|s| s.eq_ignore_ascii_case("DIALOG")) {
-                            let def = lisp_to_dialog_def(&pair.cdr).map_err(|e| e.to_string())?;
-                            return Ok(DialogActionResponse::ReplaceDialog(Box::new(def)));
-                        }
+            if extract_str(&pair.car).is_some_and(|s| s.eq_ignore_ascii_case("replace")) {
+                if let Some(t_val) = lookup_alist("type", &pair.cdr) {
+                    if extract_str(&t_val).is_some_and(|s| s.eq_ignore_ascii_case("DIALOG")) {
+                        let def = lisp_to_dialog_def(&pair.cdr).map_err(|e| e.to_string())?;
+                        return Ok(DialogActionResponse::ReplaceDialog(Box::new(def)));
                     }
                 }
             }
@@ -1371,8 +1364,7 @@ pub fn lisp_to_action_response(val: &Value) -> Result<crate::ui_types::DialogAct
             if let Some(items) = val.to_vec() {
                 let mut updates = HashMap::new();
                 for item in items {
-                    if let Value::Cons(p_rc) = item {
-                        let p = p_rc.borrow();
+                    if let Value::Cons(p) = item {
                         if let Some(k) = extract_str(&p.car) {
                             insert_lisp_control_updates(&k, &p.cdr, &mut updates);
                         }
@@ -2854,8 +2846,7 @@ pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
         let mut map: HashMap<String, DialogValue> = HashMap::new();
         for item in pairs {
-            if let Value::Cons(p_rc) = item {
-                let p = p_rc.borrow();
+            if let Value::Cons(p) = item {
                 if let Some(k) = extract_str(&p.car) {
                     insert_lisp_control_updates(&k, &p.cdr, &mut map);
                 }

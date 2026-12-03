@@ -67,13 +67,12 @@ impl Parser {
             Token::Real(r) => Ok(Value::Real(r)),
             Token::Str(s) => Ok(Value::Str(s)),
             Token::Sym(s) => {
-                let upper = s.to_ascii_uppercase();
-                if upper == "NIL" {
+                if s.eq_ignore_ascii_case("NIL") {
                     Ok(Value::Nil)
-                } else if upper == "T" {
+                } else if s.eq_ignore_ascii_case("T") {
                     Ok(Value::T)
                 } else {
-                    Ok(Value::Sym(Symbol(upper)))
+                    Ok(Value::Sym(Symbol::new(&s)))
                 }
             }
         }

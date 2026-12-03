@@ -141,26 +141,47 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("APPEND", |args, _| {
-        let mut flat = Vec::new();
-        for arg in args {
-            if let Some(items) = arg.to_vec() {
-                flat.extend(items);
-            } else if arg.is_nil() {
-                // skip nil
-            } else {
+        // Validate all arguments are proper lists (or nil) and find the last non-nil list
+        // so its cons cells can be shared directly as the tail without copying.
+        let mut last_non_nil: Option<usize> = None;
+        for (i, arg) in args.iter().enumerate() {
+            if arg.is_nil() {
+                continue;
+            }
+            if !is_proper_list(arg) {
                 return Err(LispError::TypeError { expected: "list", actual: arg.to_string() });
             }
+            last_non_nil = Some(i);
         }
-        Ok(Value::from_slice(&flat))
+        let Some(tail_idx) = last_non_nil else {
+            return Ok(Value::Nil);
+        };
+        let mut prefix = Vec::new();
+        for arg in &args[..tail_idx] {
+            if !arg.is_nil() {
+                append_list_items(arg, &mut prefix);
+            }
+        }
+        let mut acc = args[tail_idx].clone();
+        for item in prefix.into_iter().rev() {
+            acc = Value::cons(item, acc);
+        }
+        Ok(acc)
     });
 
     env.def_subr("REVERSE", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        if let Some(mut items) = args[0].to_vec() {
-            items.reverse();
-            Ok(Value::from_slice(&items))
-        } else if args[0].is_nil() {
-            Ok(Value::Nil)
+        if args[0].is_nil() {
+            return Ok(Value::Nil);
+        }
+        let mut acc = Value::Nil;
+        let mut curr = &args[0];
+        while let Value::Cons(c) = curr {
+            acc = Value::cons(c.car.clone(), acc);
+            curr = &c.cdr;
+        }
+        if curr.is_nil() {
+            Ok(acc)
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -168,10 +189,17 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("LENGTH", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        if let Some(items) = args[0].to_vec() {
-            Ok(Value::Int(items.len() as i64))
-        } else if args[0].is_nil() {
-            Ok(Value::Int(0))
+        if args[0].is_nil() {
+            return Ok(Value::Int(0));
+        }
+        let mut len: i64 = 0;
+        let mut curr = &args[0];
+        while let Value::Cons(c) = curr {
+            len += 1;
+            curr = &c.cdr;
+        }
+        if curr.is_nil() {
+            Ok(Value::Int(len))
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -184,35 +212,42 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "integer index", actual: other.to_string() }),
         };
         if idx < 0 { return Ok(Value::Nil); }
-        if let Some(items) = args[1].to_vec() {
-            Ok(items.get(idx as usize).cloned().unwrap_or(Value::Nil))
-        } else {
-            Ok(Value::Nil)
+        let mut remaining = idx as usize;
+        let mut curr = &args[1];
+        while let Value::Cons(c) = curr {
+            if remaining == 0 {
+                return Ok(c.car.clone());
+            }
+            remaining -= 1;
+            curr = &c.cdr;
         }
+        Ok(Value::Nil)
     });
 
     env.def_subr("LAST", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        if let Some(items) = args[0].to_vec() {
-            Ok(items.last().cloned().unwrap_or(Value::Nil))
-        } else {
-            Ok(Value::Nil)
+        let mut curr = &args[0];
+        while let Value::Cons(c) = curr {
+            if c.cdr.is_nil() {
+                return Ok(c.car.clone());
+            }
+            curr = &c.cdr;
         }
+        Ok(Value::Nil)
     });
 
     env.def_subr("ASSOC", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
         let key = &args[0];
-        let mut curr = args[1].clone();
+        let mut curr = &args[1];
 
-        while let Value::Cons(c_rc) = curr {
-            let pair = c_rc.borrow().car.clone();
-            if let Value::Cons(p_rc) = &pair {
-                if &p_rc.borrow().car == key {
-                    return Ok(pair);
+        while let Value::Cons(c) = curr {
+            if let Value::Cons(p) = &c.car {
+                if &p.car == key {
+                    return Ok(c.car.clone());
                 }
             }
-            curr = c_rc.borrow().cdr.clone();
+            curr = &c.cdr;
         }
 
         Ok(Value::Nil)
@@ -221,15 +256,14 @@ pub fn register(env: &mut Env) {
     env.def_subr("MEMBER", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
         let item = &args[0];
-        let mut curr = args[1].clone();
+        let mut curr = &args[1];
 
-        while let Value::Cons(c_rc) = curr.clone() {
-            if &c_rc.borrow().car == item {
-                return Ok(curr);
+        while let Value::Cons(c) = curr {
+            if &c.car == item {
+                return Ok(curr.clone());
             }
-            curr = c_rc.borrow().cdr.clone();
+            curr = &c.cdr;
         }
-
         Ok(Value::Nil)
     });
 
@@ -256,28 +290,83 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("MAPCAR", |args, env_rc| {
         if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
-        let func = &args[0];
-        let mut lists = Vec::new();
-
         for arg in &args[1..] {
-            match arg.to_vec() {
-                Some(items) => lists.push(items),
-                None => if arg.is_nil() { lists.push(Vec::new()) } else {
-                    return Err(LispError::TypeError { expected: "list", actual: arg.to_string() });
-                },
+            if !arg.is_nil() && !matches!(arg, Value::Cons(_)) {
+                return Err(LispError::TypeError { expected: "list", actual: arg.to_string() });
             }
         }
+        // Single-list fast path: walk cons cells directly by reference with zero per-item Vec allocations.
+        if args.len() == 2 {
+            let mut curr = &args[1];
+            if curr.is_nil() {
+                return Ok(Value::Nil);
+            }
+            let func = crate::eval::resolve_callable(&args[0], env_rc)?;
+            let mut results = Vec::new();
+            while let Value::Cons(c) = curr {
+                results.push(crate::eval::apply(&func, std::slice::from_ref(&c.car), env_rc)?);
+                curr = &c.cdr;
+            }
+            if !curr.is_nil() {
+                return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
+            }
+            return Ok(Value::from_slice(&results));
+        }
 
-        let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
+        // Multi-list path: advance borrowed cursors in lockstep with a single reused argument buffer.
+        let mut cursors: Vec<&Value> = args[1..].iter().collect();
+        if cursors.iter().any(|c| c.is_nil()) {
+            return Ok(Value::Nil);
+        }
+        let func = crate::eval::resolve_callable(&args[0], env_rc)?;
+        let mut call_args = Vec::with_capacity(cursors.len());
         let mut results = Vec::new();
 
-        for i in 0..min_len {
-            let call_args: Vec<Value> = lists.iter().map(|l| l[i].clone()).collect();
-            results.push(crate::eval::apply(func, &call_args, env_rc)?);
+        loop {
+            call_args.clear();
+            let mut exhausted = false;
+            for (idx, cursor) in cursors.iter_mut().enumerate() {
+                match *cursor {
+                    Value::Nil => {
+                        exhausted = true;
+                        break;
+                    }
+                    Value::Cons(c) => {
+                        call_args.push(c.car.clone());
+                        *cursor = &c.cdr;
+                    }
+                    _ => {
+                        return Err(LispError::TypeError {
+                            expected: "list",
+                            actual: args[idx + 1].to_string(),
+                        });
+                    }
+                }
+            }
+            if exhausted {
+                break;
+            }
+            results.push(crate::eval::apply(&func, &call_args, env_rc)?);
         }
 
         Ok(Value::from_slice(&results))
     });
+}
+
+fn is_proper_list(val: &Value) -> bool {
+    let mut curr = val;
+    while let Value::Cons(c) = curr {
+        curr = &c.cdr;
+    }
+    curr.is_nil()
+}
+
+fn append_list_items(val: &Value, out: &mut Vec<Value>) {
+    let mut curr = val;
+    while let Value::Cons(c) = curr {
+        out.push(c.car.clone());
+        curr = &c.cdr;
+    }
 }
 
 fn subst(new_item: &Value, old_item: &Value, tree: &Value) -> Value {
@@ -285,13 +374,10 @@ fn subst(new_item: &Value, old_item: &Value, tree: &Value) -> Value {
         return new_item.clone();
     }
     match tree {
-        Value::Cons(c_rc) => {
-            let (car, cdr) = {
-                let c = c_rc.borrow();
-                (c.car.clone(), c.cdr.clone())
-            };
-            Value::cons(subst(new_item, old_item, &car), subst(new_item, old_item, &cdr))
-        }
+        Value::Cons(c) => Value::cons(
+            subst(new_item, old_item, &c.car),
+            subst(new_item, old_item, &c.cdr),
+        ),
         _ => tree.clone(),
     }
 }

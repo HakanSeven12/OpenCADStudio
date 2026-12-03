@@ -496,6 +496,9 @@ impl OpenCADStudio {
             self.command_line
                 .push_output("The constraint already exists on the selected objects.");
             self.tabs[i].active_cmd = None;
+            // The dimension that followed the cursor goes with the command;
+            // nothing redraws the preview once no command is active.
+            self.tabs[i].scene.clear_preview_wire();
             self.tabs[i].snap_result = None;
             return Some(Task::none());
         }
@@ -645,6 +648,7 @@ impl OpenCADStudio {
         self.complete_created_dimension(i, dimension, scope);
         self.tabs[i].dirty = true;
         self.tabs[i].active_cmd = None;
+        self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_properties();
         if let Some(pd) = pending {
@@ -700,6 +704,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_output("The constraint already exists on the selected objects.");
             self.tabs[i].active_cmd = None;
+            self.tabs[i].scene.clear_preview_wire();
             self.tabs[i].snap_result = None;
             return Some(Task::none());
         }
@@ -824,6 +829,7 @@ impl OpenCADStudio {
         self.complete_created_dimension(i, dimension, scope);
         self.tabs[i].dirty = true;
         self.tabs[i].active_cmd = None;
+        self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_properties();
         if let Some(pd) = pending {
@@ -882,6 +888,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_output("The constraint already exists on the selected objects.");
             self.tabs[i].active_cmd = None;
+            self.tabs[i].scene.clear_preview_wire();
             self.tabs[i].snap_result = None;
             return Some(Task::none());
         }
@@ -1047,6 +1054,7 @@ impl OpenCADStudio {
         self.complete_created_dimension(i, dimension, scope);
         self.tabs[i].dirty = true;
         self.tabs[i].active_cmd = None;
+        self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_properties();
         if let Some(pd) = pending {

@@ -1383,6 +1383,99 @@ mod tests {
         }
     }
 
+    /// The dimension that followed the cursor goes when the constraint is
+    /// made, and when the same constraint is refused as already there:
+    /// otherwise it stays on screen beside the real one.
+    #[test]
+    fn a_placed_dimensional_constraint_leaves_no_preview() {
+        use crate::command::StepInput;
+        use crate::scene::parametric_constraints::ParametricRef;
+        use document::entities::{Circle, Line};
+        use document::EntityType;
+        for command in [
+            "DCLINEAR",
+            "DCHORIZONTAL",
+            "DCALIGNED",
+            "DCANGULAR",
+            "DCRADIUS",
+            "DCDIAMETER",
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            let scene = &mut app.tabs[i].scene;
+            scene.set_render_pixel_scale(1000.0, 800.0);
+            let circle = scene.add_entity(EntityType::Circle(Circle::from_coords(
+                300.0, 0.0, 0.0, 20.0,
+            )));
+            let line = scene.add_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, 100.0, 50.0, 0.0,
+            )));
+            let across = scene.add_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, -50.0, 100.0, 0.0,
+            )));
+            let acquire = |app: &mut OpenCADStudio, handle, marker, point| {
+                let active = app.tabs[i].active_cmd.as_mut().unwrap();
+                active
+                    .constraint_pick_mut()
+                    .unwrap()
+                    .accept_constraint_point(ParametricRef::point(handle, marker), point);
+            };
+            // The second time the same constraint is refused.
+            for outcome in ["made", "refused"] {
+                let _ = app.run_command_line(command);
+                let at = match command {
+                    "DCANGULAR" => {
+                        let _ = app.feed_command(StepInput::Enter);
+                        acquire(&mut app, line, 0, DVec3::ZERO);
+                        acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                        acquire(&mut app, across, 1, DVec3::new(-50.0, 100.0, 0.0));
+                        DVec3::new(20.0, 60.0, 0.0)
+                    }
+                    "DCRADIUS" | "DCDIAMETER" => {
+                        let entity = app.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .get_entity(circle)
+                            .cloned();
+                        let active = app.tabs[i].active_cmd.as_mut().unwrap();
+                        active
+                            .pick_injection_mut()
+                            .unwrap()
+                            .inject_picked_entity(entity.unwrap());
+                        active.on_entity_pick(circle, DVec3::new(320.0, 0.0, 0.0));
+                        DVec3::new(330.0, 10.0, 0.0)
+                    }
+                    _ => {
+                        acquire(&mut app, line, 0, DVec3::ZERO);
+                        acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                        DVec3::new(140.0, 25.0, 0.0)
+                    }
+                };
+                let _ = app.feed_command(StepInput::Point(at));
+                app.tabs[i].last_cursor_world = at;
+                app.refresh_active_cmd_preview(i);
+                let previews = &app.tabs[i].scene.previews;
+                assert!(!previews.preview_wires.is_empty(), "{command} {outcome}");
+
+                let _ = app.feed_command(StepInput::Enter);
+                assert!(app.tabs[i].active_cmd.is_none(), "{command} {outcome}");
+                let previews = &app.tabs[i].scene.previews;
+                assert!(previews.preview_wires.is_empty(), "{command} {outcome}");
+                assert!(previews.preview_text.is_empty(), "{command} {outcome}");
+                let made = app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .entities()
+                    .filter(|entity| matches!(entity, EntityType::Dimension(_)))
+                    .count();
+                assert_eq!(made, 1, "{command} {outcome}");
+            }
+        }
+    }
+
     #[test]
     fn from_keeps_the_hosts_styled_dimension_preview() {
         use crate::command::StepInput;

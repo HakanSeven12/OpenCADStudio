@@ -195,6 +195,8 @@ mod tolerance_dialog;
 pub(crate) mod tool_windows;
 #[cfg(test)]
 mod undo_sweep_tests;
+#[cfg(test)]
+mod command_name_table_tests;
 mod update;
 #[cfg(test)]
 mod table_content_tests;

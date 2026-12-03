@@ -6248,7 +6248,11 @@ mod tests {
         assert_eq!(app.active_modal, Some(ModalKind::BlockDefinition));
         for value in [
             "name=ROBOT_BA_5",
-            "mode=delete",
+            "base_on_screen=1",
+            "base_x=2.5",
+            "base_y=7.125",
+            "base_z=0.5",
+            "mode=convert",
             "annotative=1",
             "scale_uniformly=1",
             "allow_exploding=0",
@@ -6273,6 +6277,26 @@ mod tests {
             .cloned();
         let record = record.expect("the definition was created through the bridge");
         assert_eq!(record.units, 4, "the unit was applied");
+        // The definition's own base point stays ZERO by contract; the picked
+        // base becomes the position of the convert-mode reference.
+        let placed_base = app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| match entity {
+                document::EntityType::Insert(ins) if ins.block_name == "ROBOT_BA_5" => {
+                    Some(ins.insert_point)
+                }
+                _ => None,
+            })
+            .expect("convert mode placed a reference of the new definition");
+        assert!(
+            (placed_base.x - 2.5).abs() < 1e-9
+                && (placed_base.y - 7.125).abs() < 1e-9
+                && (placed_base.z - 0.5).abs() < 1e-9,
+            "the typed base point was applied: {placed_base:?}"
+        );
         assert_eq!(record.explodable, false, "allow_exploding=0 was applied");
         assert_eq!(record.scale_uniformly, true, "scale_uniformly was applied");
         assert!(

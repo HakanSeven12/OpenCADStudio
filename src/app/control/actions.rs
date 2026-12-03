@@ -2524,8 +2524,8 @@ impl OpenCADStudio {
                 }
             }
             // The open Block Definition dialog: `name=…`, `open_in_editor=0|1`,
-            // `base_on_screen=0|1`, `objects_on_screen=0|1`, `create_empty`,
-            // `select_objects`.
+            // `base_on_screen=0|1`, `base_x=…`, `base_y=…`, `base_z=…`,
+            // `objects_on_screen=0|1`, `create_empty`, `select_objects`.
             "block_def_dialog" => {
                 if self.block_dialogs.block_definition.is_none() {
                     return Err(failure(
@@ -2540,6 +2540,20 @@ impl OpenCADStudio {
                     "name" => Message::BlockDef(BlockDefMsg::NameSelect(v.to_string())),
                     "open_in_editor" => Message::BlockDef(BlockDefMsg::OpenInEditor(on)),
                     "base_on_screen" => Message::BlockDef(BlockDefMsg::BaseOnScreen(on)),
+                    // A typed base point takes precedence over an on-screen
+                    // pick: clear the pick flag so the stored values are used.
+                    "base_x" => {
+                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
+                        Message::BlockDef(BlockDefMsg::BaseX(v.to_string()))
+                    }
+                    "base_y" => {
+                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
+                        Message::BlockDef(BlockDefMsg::BaseY(v.to_string()))
+                    }
+                    "base_z" => {
+                        let _ = self.update(Message::BlockDef(BlockDefMsg::BaseOnScreen(false)));
+                        Message::BlockDef(BlockDefMsg::BaseZ(v.to_string()))
+                    }
                     "objects_on_screen" => Message::BlockDef(BlockDefMsg::ObjectsOnScreen(on)),
                     "create_empty" => Message::BlockDef(BlockDefMsg::CreateEmpty),
                     "select_objects" => Message::BlockDef(BlockDefMsg::SelectObjects),

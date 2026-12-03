@@ -100,8 +100,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_render` gained `document_id`; `ocs_capture`/`ocs_render` gained `include_spatial`, `fit_layer`, and `visible_layers`; `entities_delete` and `query` gained `layer_prefix` (`layers` on `query`).
 /// The action list gained the actions it handled but did not list: `layout_switch`,
 /// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
+/// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "fcfe542e4730ebdc6c9e3b39b90d813387e20aa442c61b9c4ab482cc7fb1cf56";
+const TOOL_SCHEMA_DIGEST: &str = "2ef9fdb2c51556488e924c1934be675212f942c1fe6a8178ee69afb3981638c5";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -3443,9 +3444,33 @@ fn call_tool(
             });
             let bytes = read_private_capture(&path).map_err(CallError::from)?;
             drop(_capture_guard);
+            let saved_output_path = if let Some(out) = arguments
+                .get("output_path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let out_path = PathBuf::from(out);
+                if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        CallError::Tool(format!(
+                            "Failed to create parent directory for output_path '{out}': {e}"
+                        ))
+                    })?;
+                }
+                std::fs::write(&out_path, &bytes).map_err(|e| {
+                    CallError::Tool(format!("Failed to write output_path '{out}': {e}"))
+                })?;
+                Some(out.to_string())
+            } else {
+                None
+            };
             let mut meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
             if let Some(obj) = meta.as_object_mut() {
                 obj.remove("path");
+                if let Some(out) = saved_output_path {
+                    obj.insert("output_path".into(), Value::String(out));
+                }
                 if let Some(request_id) = arguments["request_id"].as_str() {
                     obj.insert("request_id".into(), Value::String(request_id.into()));
                 }
@@ -3701,6 +3726,7 @@ pub(crate) fn capture_input_schema() -> Value {
             "highlight_handles":{"type":"array","items":{"type":"string"},"description":"Hex handles of entities to select/highlight before capturing."},
             "annotate":{"type":"boolean","default":false,"description":"Overlay Set-of-Marks numbered tags on visible entities for visual grounding."},
             "include_spatial":{"type":"boolean","default":true,"description":"Include _spatial grounding metadata, annotations, and visible_entities in the capture result (set false to reduce response size when only inspecting the rendered image)."},
+            "output_path":{"type":"string","minLength":1,"description":"Optional local file path where a copy of the rendered PNG is written directly."},
             "fit_layer":{"type":"string","minLength":1,"description":"Fit the off-screen capture camera to the bounds of entities on this layer (case-insensitive) in the target layout."},
             "visible_layers":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Transiently isolate only matching layers (exact names or wildcard globs like 'PARC_*', case-insensitive) for this off-screen capture without mutating live layer visibility or undo history."},
             "layout":{"type":"string","minLength":1,"description":"Capture a specific layout ('Model' or any paper-space layout name) headlessly off-screen without switching the active GUI tab, moving the live camera, or mutating selection. Defaults aspect_fit to true unless aspect_fit: false is explicitly passed."},

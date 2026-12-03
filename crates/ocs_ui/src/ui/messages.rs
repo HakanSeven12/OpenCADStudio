@@ -468,8 +468,12 @@ pub enum FilterMsg {
     Apply,
     /// Load a saved filter from the drawing.
     Saved(String),
-    /// Save over the loaded saved filter.
+    /// Save under the name typed, or over the loaded saved filter.
     Save,
+    /// Save a copy under a new name (the typed one, or the loaded name + 2).
+    SaveCopy,
+    /// The start state: nothing loaded, a name to be typed.
+    NewFilter,
     /// Start (`Some("")`), type (`Some(name)`) or drop (`None`) a new name.
     SaveAs(Option<String>),
     SaveAsCommit,
@@ -505,9 +509,9 @@ pub enum FilterMsg {
     ObjectsOnLayers,
     /// Tick or untick a picked object's property.
     SampleToggle(usize),
-    /// The ticked properties become rows.
-    SampleAdd,
-    SampleCancel,
+    /// Done with the picked object's properties: the list closes, the rows
+    /// ticked stay.
+    SampleDone,
 }
 
 /// A change to one row.

@@ -1,6 +1,7 @@
 pub mod activex;
 mod activex_table;
 pub mod bridge;
+mod activex_items;
 pub mod cad_builtins;
 pub mod curve;
 pub mod dcl;

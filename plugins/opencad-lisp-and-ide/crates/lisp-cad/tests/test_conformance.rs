@@ -738,9 +738,9 @@ fn test_issue_16_and_19_missing_builtins_and_activex() {
         Value::T
     );
     eval_str("(vla-put-closed pl :vlax-true)", &mut env).unwrap();
-    assert_eq!(eval_str("(vla-get-closed pl)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(= (vla-get-closed pl) :vlax-true)", &mut env).unwrap(), Value::T);
     eval_str("(vla-put-closed pl :vlax-false)", &mut env).unwrap();
-    assert_eq!(eval_str("(vla-get-closed pl)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(= (vla-get-closed pl) :vlax-false)", &mut env).unwrap(), Value::T);
     assert_eq!(
         eval_str("(vlax-safearray->list (vlax-safearray-fill (vlax-make-safearray vlax-vbDouble '(0 . 3)) '(0 0 10 0)))", &mut env).unwrap(),
         Value::from_slice(&[Value::Int(0), Value::Int(0), Value::Int(10), Value::Int(0)])

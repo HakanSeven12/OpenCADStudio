@@ -92,6 +92,20 @@ impl<'a> HostSession<'a> {
                         }
                         model::pyramid_solid(center, radius, height, sides as usize)
                     }
+                    SolidPrimitive::Cone {
+                        center,
+                        base_radius,
+                        top_radius,
+                        height,
+                    } => {
+                        finite3("cone center", center)?;
+                        positive("cone base radius", base_radius)?;
+                        positive("cone height", height)?;
+                        if !top_radius.is_finite() || top_radius < 0.0 {
+                            return Err("cone top radius must be finite and not negative".into());
+                        }
+                        model::cone_frustum_solid(center, base_radius, base_radius, top_radius, height)
+                    }
                 }
                 .ok_or("the geometry kernel refused these dimensions")?;
                 let sat = crate::scene::convert::acis_export::solid_to_sat(&body)
@@ -220,6 +234,64 @@ impl<'a> HostSession<'a> {
                     EntityType::Surface(Box::new(surface))
                 };
                 self.commit_profile_result(result, source, delete_source, "Extrude profile")
+            }
+            SolidOperation::Sweep {
+                profile,
+                path,
+                layer,
+                delete_profile,
+            } => {
+                use crate::scene::model::sweep_model;
+                if profile == path {
+                    return Err("the profile and the path must be different entities".into());
+                }
+                if layer.as_ref().is_some_and(|name| name.trim().is_empty()) {
+                    return Err("layer name is empty".into());
+                }
+                let entity = |handle: Handle, which: &str| {
+                    self.document()
+                        .get_entity(handle)
+                        .cloned()
+                        .ok_or_else(|| format!("the {which} entity {handle:?} does not exist"))
+                };
+                let (profile_entity, path_entity) = (entity(profile, "profile")?, entity(path, "path")?);
+                if delete_profile && self.app.tabs[self.tab].scene.is_layer_locked(profile) {
+                    return Err(format!("entity {profile:?} is on a locked layer"));
+                }
+                // The SWEEP command's own record and rebuild, with its default options.
+                let options = sweep_model::sweep_selection_options(
+                    std::slice::from_ref(&profile_entity),
+                    sweep_model::SweepOptions::default(),
+                )
+                .ok_or("the profile cannot be swept")?;
+                let record = sweep_model::sweep_record(&profile_entity, &path_entity, options)
+                    .ok_or("the profile cannot be swept along this path")?;
+                let (_, _, closed) = ocs_solid::sweep_profile_geometry(
+                    record.sweep_entity.as_ref().ok_or("the profile cannot be swept")?,
+                    record.sweep_entity_transform,
+                )
+                .map_err(|_| "the profile is not a planar curve the kernel can sweep")?;
+                let body = ocs_solid::rebuild_sweep_with_mode(&record, !closed)
+                    .map_err(|error| format!("the geometry kernel refused this sweep: {error}"))?;
+                let sat = crate::scene::convert::acis_export::solid_to_sat(&body)
+                    .ok_or("the sweep could not be exported losslessly")?;
+                let layer = layer.unwrap_or_else(|| profile_entity.common().layer.clone());
+                let result = if closed {
+                    let mut solid = document::entities::Solid3D::new();
+                    solid.wires = model::edge_wires(&body);
+                    solid.set_sat_document(&sat);
+                    solid.common.layer = layer;
+                    EntityType::Solid3D(solid)
+                } else {
+                    let mut surface =
+                        document::entities::Surface::new(document::entities::SurfaceKind::Generic);
+                    surface.wires = model::edge_wires(&body);
+                    surface.acis_data =
+                        document::entities::AcisData::from_sat(&sat.to_sat_string());
+                    surface.common.layer = layer;
+                    EntityType::Surface(Box::new(surface))
+                };
+                self.commit_profile_result(result, profile, delete_profile, "Sweep profile")
             }
             SolidOperation::EmbedPicture {
                 path,

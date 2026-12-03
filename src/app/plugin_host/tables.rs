@@ -226,7 +226,8 @@ impl<'a> HostSession<'a> {
             other @ (TableOperation::LinetypeCreate { .. }
             | TableOperation::LinetypeModify { .. }
             | TableOperation::LinetypeRename { .. }
-            | TableOperation::LinetypeDelete { .. }) => self.linetype_operation(other),
+            | TableOperation::LinetypeDelete { .. }
+            | TableOperation::LinetypeLoad { .. }) => self.linetype_operation(other),
             other @ (TableOperation::LayoutCreate { .. }
             | TableOperation::LayoutRename { .. }
             | TableOperation::LayoutDelete { .. }
@@ -338,6 +339,30 @@ impl<'a> HostSession<'a> {
                 let handle = service::apply_delete(self.document_mut(), &linetype);
                 self.finish_linetype_change(&[linetype.name]);
                 Ok(handle)
+            }
+            TableOperation::LinetypeLoad { definition } => {
+                let names: Vec<String> = crate::io::linetypes::source_entries(&definition)
+                    .into_iter()
+                    .map(|(name, _, _)| name)
+                    .collect();
+                let first = names.first().cloned().ok_or("the definition holds no linetype")?;
+                if let Some(taken) =
+                    names.iter().find(|name| self.document().line_types.get(name).is_some())
+                {
+                    return Err(format!("linetype {taken:?} already exists"));
+                }
+                self.push_undo("Load linetype");
+                crate::io::linetypes::populate_document_from_source(
+                    self.document_mut(),
+                    &definition,
+                    None,
+                );
+                self.finish_linetype_change(&names);
+                self.document()
+                    .line_types
+                    .get(&first)
+                    .map(|linetype| linetype.handle)
+                    .ok_or_else(|| "the linetype could not be added".to_owned())
             }
             _ => Err("unsupported table operation".to_owned()),
         }

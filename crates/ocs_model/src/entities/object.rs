@@ -108,8 +108,14 @@ pub enum PropValue {
     HatchPatternChoice(String),
     /// Block attribute value keyed by its (dynamic, runtime) tag — rendered as
     /// an editable text_input. Unlike the other rows the routing key is the
-    /// tag carried here, not the row's `&'static str` field.
-    AttrText { tag: String, value: String },
+    /// tag carried here, not the row's `&'static str` field. Tags need not be
+    /// unique within one insert, so `nth` counts the earlier attributes with
+    /// the same tag (0 for a unique tag).
+    AttrText {
+        tag: String,
+        nth: usize,
+        value: String,
+    },
     /// One plugin class parameter row (API v14): the declared name is the
     /// routing key (the AttrText precedent) and routes the commit to the
     /// class-parameter record path. `editable` decides between the text

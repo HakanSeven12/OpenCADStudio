@@ -551,14 +551,14 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            PropMsg::AttrInput { tag, value } => {
+            PropMsg::AttrInput { tag, nth, value } => {
                 self.tabs[self.active_tab]
                     .properties
                     .edit_buf
-                    .insert(crate::ui::properties::attr_edit_key(&tag), value);
+                    .insert(crate::ui::properties::attr_edit_key(&tag, nth), value);
                 Task::none()
             }
-            PropMsg::AttrCommit(tag) => self.on_prop_attr_commit(tag),
+            PropMsg::AttrCommit(tag, nth) => self.on_prop_attr_commit(tag, nth),
             PropMsg::PluginParamInput { name, value } => {
                 self.tabs[self.active_tab]
                     .properties
@@ -1005,7 +1005,7 @@ impl OpenCADStudio {
         }
         match key {
             FieldKey::Geom(field) => self.on_prop_geom_commit(field),
-            FieldKey::Attr(tag) => self.on_prop_attr_commit(tag),
+            FieldKey::Attr(tag, nth) => self.on_prop_attr_commit(tag, nth),
             FieldKey::BlockParameter(key) => self.commit_block_parameter_property(key, None),
             FieldKey::PluginParam(name) => self.on_prop_plugin_param_commit(name),
             FieldKey::Param(index, field) => self.on_prop_param_commit(index, field),

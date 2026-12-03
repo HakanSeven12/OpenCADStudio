@@ -2602,14 +2602,14 @@ impl OpenCADStudio {
     }
 
     /// Commit an edited block-attribute value from the Properties panel.
-    /// Writes the new value into the matching attribute (by tag) of every
+    /// Writes the new value into the `nth` attribute with `tag` of every
     /// selected INSERT, then re-tessellates so the attribute text repaints.
     /// The value is stored verbatim (attribute values are free-form text, so
     /// it is not run through the expression evaluator like numeric fields).
-    pub(in crate::app) fn on_prop_attr_commit(&mut self, tag: String) -> Task<Message> {
+    pub(in crate::app) fn on_prop_attr_commit(&mut self, tag: String, nth: usize) -> Task<Message> {
         let i = self.active_tab;
         self.tabs[i].properties.active_field = None;
-        let key = crate::ui::properties::attr_edit_key(&tag);
+        let key = crate::ui::properties::attr_edit_key(&tag, nth);
         let handles = self.property_target_handles(i);
         if handles.is_empty() {
             return Task::none();
@@ -2622,7 +2622,7 @@ impl OpenCADStudio {
             if let Some(document::EntityType::Insert(ins)) =
                 self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
-                if let Some(attr) = ins.attributes.iter_mut().find(|a| a.tag == tag) {
+                if let Some(attr) = ins.attributes.iter_mut().filter(|a| a.tag == tag).nth(nth) {
                     attr.set_value(val.clone());
                 }
             }

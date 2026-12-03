@@ -1166,6 +1166,14 @@ mod block_objects;
 #[path = "dynamic_blocks.rs"]
 mod dynamic_blocks;
 
+/// SPLINE groups (entget / entmake / entmod).
+#[path = "spline.rs"]
+mod spline;
+
+/// WIPEOUT groups (entget / entmake / entmod).
+#[path = "wipeout.rs"]
+mod wipeout;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -3075,6 +3083,8 @@ fn apply_elist_to_entity(
             }
         }
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
+        EntityType::Spline(s) => spline::apply(s, elist),
+        EntityType::Wipeout(w) => wipeout::apply(w, elist),
         _ => {}
     }
 }
@@ -6201,6 +6211,20 @@ fn dxf_to_entity(
             common.color = col;
         }
         Ok(EntityType::Dimension(Box::new(dim)))
+    } else if etype.eq_ignore_ascii_case("SPLINE") {
+        let mut spline = spline::from_elist(elist)?;
+        spline.common.layer = layer;
+        if let Some(col) = ent_color {
+            spline.common.color = col;
+        }
+        Ok(EntityType::Spline(spline))
+    } else if etype.eq_ignore_ascii_case("WIPEOUT") {
+        let mut wipeout = wipeout::from_elist(elist)?;
+        wipeout.common.layer = layer;
+        if let Some(col) = ent_color {
+            wipeout.common.color = col;
+        }
+        Ok(EntityType::Wipeout(wipeout))
     } else {
         Err(format!("Unsupported entmake entity type: {}", etype))
     }
@@ -6657,6 +6681,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         }
         EntityType::BlockEnd(_) => {
             list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
+        }
+        EntityType::Spline(e) => {
+            list.insert(0, (0, DxfValue::Str("SPLINE".into())));
+            spline::push_groups(e, &mut list);
+        }
+        EntityType::Wipeout(e) => {
+            list.insert(0, (0, DxfValue::Str("WIPEOUT".into())));
+            wipeout::push_groups(e, &mut list);
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));

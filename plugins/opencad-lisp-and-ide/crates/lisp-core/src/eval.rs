@@ -497,23 +497,19 @@ fn eval_progn(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Res
 
 #[inline(never)]
 fn eval_and(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
-    if cdr.is_nil() {
-        return Ok(Value::T);
-    }
-    let mut last = Value::T;
+    // Like the reference, the result is T or nil, never the last value.
     let mut curr = cdr;
     while let Value::Cons(c) = curr {
         let res = eval_with_depth(&c.car, env, call_depth)?;
         if !res.is_truthy() {
             return Ok(Value::Nil);
         }
-        last = res;
         curr = &c.cdr;
     }
     if !curr.is_nil() {
         return Err(LispError::Syntax("Invalid and syntax".into()));
     }
-    Ok(last)
+    Ok(Value::T)
 }
 
 #[inline(never)]
@@ -522,7 +518,7 @@ fn eval_or(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result
     while let Value::Cons(c) = curr {
         let res = eval_with_depth(&c.car, env, call_depth)?;
         if res.is_truthy() {
-            return Ok(res);
+            return Ok(Value::T);
         }
         curr = &c.cdr;
     }
@@ -1374,6 +1370,13 @@ fn eval_quasiquote(
     }
 }
 
+/// Special forms the reference also accepts as functions (`apply`, `mapcar`, `vl-some`, ...).
+/// `SETQ`, `COND`, `FOREACH` and `DEFUN` are left out: there they fail the same way.
+const APPLICABLE_SPECIAL_FORMS: [Symbol; 11] = [
+    SYM_AND, SYM_OR, SYM_EVAL, SYM_SET, SYM_BOUNDP, SYM_IF, SYM_WHILE, SYM_REPEAT, SYM_PROGN,
+    SYM_TRACE, SYM_UNTRACE,
+];
+
 /// Applies a function to evaluated arguments.
 pub fn apply(func: &Value, args: &[Value], env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
     apply_with_depth(func, args, env, 0)
@@ -1499,6 +1502,16 @@ pub fn apply_with_depth(
             }
             if let Some(vla_res) = try_apply_dynamic_vla(sym.as_str(), args, env, call_depth)? {
                 return Ok(vla_res);
+            }
+            // `(mapcar 'set ...)`, `(apply 'and ...)`, `(vl-some 'eval ...)`: a special form
+            // handed over as a function runs as a call with every argument quoted.
+            if APPLICABLE_SPECIAL_FORMS.contains(sym) {
+                let quoted_args = args.iter().rev().fold(Value::Nil, |tail, arg| {
+                    let quoted =
+                        Value::cons(Value::Sym(SYM_QUOTE), Value::cons(arg.clone(), Value::Nil));
+                    Value::cons(quoted, tail)
+                });
+                return eval_with_depth(&Value::cons(Value::Sym(*sym), quoted_args), env, call_depth);
             }
             Err(LispError::UnboundSymbol(sym.to_string()))
         }

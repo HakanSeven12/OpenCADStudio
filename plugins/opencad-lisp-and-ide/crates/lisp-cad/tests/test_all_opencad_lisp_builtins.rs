@@ -103,10 +103,10 @@ fn test_all_opencad_lisp_builtins_suite() {
         eval_str("(progn 1 2 3 42)", env).map(|v| v == Value::Int(42)).map_err(|e| format!("{:?}", e))
     });
     check(&mut results, "Core", "and", "Short-circuit boolean AND", |env| {
-        eval_str("(and 1 2 '(a) \"ok\")", env).map(|v| v == Value::Str("ok".into())).map_err(|e| format!("{:?}", e))
+        eval_str("(and 1 2 '(a) \"ok\")", env).map(|v| v == Value::T).map_err(|e| format!("{:?}", e))
     });
     check(&mut results, "Core", "or", "Short-circuit boolean OR", |env| {
-        eval_str("(or nil nil 99 nil)", env).map(|v| v == Value::Int(99)).map_err(|e| format!("{:?}", e))
+        eval_str("(or nil nil 99 nil)", env).map(|v| v == Value::T).map_err(|e| format!("{:?}", e))
     });
     check(&mut results, "Core", "null", "Null predicate", |env| {
         eval_str("(and (null nil) (null '()) (not (null 0)) (not (null \"\")))", env)

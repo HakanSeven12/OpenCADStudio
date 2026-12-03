@@ -35,9 +35,9 @@ fn test_conformance_special_forms() {
     // progn
     assert_eq!(eval_str("(progn (setq a 1) (setq b 2) (+ a b))", &mut env).unwrap(), Value::Int(3));
     // and / or
-    assert_eq!(eval_str("(and 1 2 3)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(and 1 2 3)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(and 1 nil 3)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str("(or nil nil 42 nil)", &mut env).unwrap(), Value::Int(42));
+    assert_eq!(eval_str("(or nil nil 42 nil)", &mut env).unwrap(), Value::T);
 }
 
 #[test]

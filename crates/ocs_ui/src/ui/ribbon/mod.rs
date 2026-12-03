@@ -3067,6 +3067,14 @@ fn render_group<'a>(
         compact,
     };
 
+    // A compact panel whose small tools carry their names.
+    let labeled_column = compact
+        && group.tools.iter().any(|item| {
+            matches!(
+                item,
+                RibbonItem::LabeledTool(_) | RibbonItem::LabeledDropdown { .. }
+            )
+        });
     let mut tools = group.tools.iter().peekable();
     while let Some(item) = tools.next() {
         // Dimensions: the small tools after the style / layer lists are their
@@ -3111,6 +3119,30 @@ fn render_group<'a>(
         if is_large {
             flush_small_col(&mut small_buf, &mut items_row);
             items_row.push(render_large(item, &ctx));
+        } else if let (
+            true,
+            RibbonItem::LargeDropdown {
+                id,
+                label,
+                icon,
+                items,
+                default,
+            },
+        ) = (labeled_column, item)
+        {
+            // Beside labeled tools an icon-only face would stretch over their
+            // width and say nothing: it names its action like them.
+            let labeled = RibbonItem::LabeledDropdown {
+                id: *id,
+                label: *label,
+                icon: *icon,
+                items: items.clone(),
+                default: *default,
+            };
+            small_buf.push(render_small(&labeled, active_tool, open_dd, last_cmd, state));
+            if small_buf.len() == 3 {
+                flush_small_col(&mut small_buf, &mut items_row);
+            }
         } else {
             small_buf.push(render_small(item, active_tool, open_dd, last_cmd, state));
             if small_buf.len() == 3 {

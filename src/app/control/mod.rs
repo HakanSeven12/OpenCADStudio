@@ -747,6 +747,10 @@ impl OpenCADStudio {
                 self.pending.pending_startup_modals
                     .retain(|kind| kind != &super::ModalKind::DonationPrompt);
             }
+            if !self.dialog_open(super::ModalKind::AssocPrompt) {
+                self.pending.pending_startup_modals
+                    .retain(|kind| kind != &super::ModalKind::AssocPrompt);
+            }
         }
         let op = req["op"].as_str().unwrap_or("");
         let query = matches!(

@@ -7,7 +7,9 @@ impl OpenCADStudio {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.prefs.default_assoc_prompted {
+        if !self.prefs.default_assoc_prompted
+            && !(self.control.enabled && self.control.automation_seen)
+        {
             self.pending.pending_startup_modals
                 .push_back(ModalKind::AssocPrompt);
         }

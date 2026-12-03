@@ -1040,7 +1040,10 @@ impl OpenCADStudio {
                 // a network/download mutation from a read-only launch.
                 // A running script, or a user who turned the window off, gets
                 // them on the command line instead of a dialog.
-                if !missing.is_empty() && (self.scripts.script_running || !self.prefs.check_missing_fonts) {
+                let automated = self.control.enabled && self.control.automation_seen;
+                if !missing.is_empty()
+                    && (self.scripts.script_running || !self.prefs.check_missing_fonts || automated)
+                {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
                 } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only {

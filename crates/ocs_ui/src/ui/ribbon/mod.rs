@@ -51,6 +51,7 @@ pub mod text_editor;
 mod wheel;
 use crate::t;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
+use crate::ui::user_commands::UserCommand;
 use crate::ui::wrap_bar::{CenterSpan, PosReport, WrapBar, WrapFlow};
 pub use app_menu::{works_without_drawing, APP_MENU_ID};
 pub use collapse::CollapseMode;
@@ -787,6 +788,39 @@ impl Ribbon {
         self.refresh_user_tab();
     }
 
+    /// The commands the user made.
+    pub fn user_commands(&self) -> &[UserCommand] {
+        &self.layout.user_commands
+    }
+
+    /// Change the user's commands and everything that shows them.
+    pub fn set_user_commands(&mut self, commands: Vec<UserCommand>) {
+        self.layout.user_commands = commands;
+        self.refresh_user_tab();
+    }
+
+    /// The user's command `from` is now `to`, or gone: the panels and the
+    /// Quick Access Toolbar follow.
+    pub fn follow_user_command(&mut self, from: &str, to: Option<&str>) {
+        let follow = |held: &mut String| {
+            if !held.trim().eq_ignore_ascii_case(from) {
+                return true;
+            }
+            if let Some(to) = to {
+                *held = to.to_string();
+            }
+            to.is_some()
+        };
+        for panel in &mut self.layout.custom_panels {
+            panel.commands.retain_mut(follow);
+        }
+        self.layout.qat.retain_mut(|item| match item {
+            QatItem::Command(held) => follow(held),
+            _ => true,
+        });
+        self.refresh_user_tab();
+    }
+
     /// Whether a panel of the user's has `command`.
     pub fn my_tools_has(&self, command: &str) -> bool {
         let command = command.trim();
@@ -822,6 +856,8 @@ impl Ribbon {
 
     /// The My Tools tab, rebuilt from the user's panels; gone without any.
     fn refresh_user_tab(&mut self) {
+        crate::ui::user_commands::publish(&self.layout.user_commands);
+        self.forget_qat_looks();
         let active_id = self.modules.get(self.active).map(|module| module.id());
         self.modules.retain(|module| module.id() != USER_TAB_ID);
         let panels: Vec<_> = self
@@ -3031,6 +3067,14 @@ fn render_group<'a>(
         compact,
     };
 
+    // A compact panel whose small tools carry their names.
+    let labeled_column = compact
+        && group.tools.iter().any(|item| {
+            matches!(
+                item,
+                RibbonItem::LabeledTool(_) | RibbonItem::LabeledDropdown { .. }
+            )
+        });
     let mut tools = group.tools.iter().peekable();
     while let Some(item) = tools.next() {
         // Dimensions: the small tools after the style / layer lists are their
@@ -3075,6 +3119,30 @@ fn render_group<'a>(
         if is_large {
             flush_small_col(&mut small_buf, &mut items_row);
             items_row.push(render_large(item, &ctx));
+        } else if let (
+            true,
+            RibbonItem::LargeDropdown {
+                id,
+                label,
+                icon,
+                items,
+                default,
+            },
+        ) = (labeled_column, item)
+        {
+            // Beside labeled tools an icon-only face would stretch over their
+            // width and say nothing: it names its action like them.
+            let labeled = RibbonItem::LabeledDropdown {
+                id: *id,
+                label: *label,
+                icon: *icon,
+                items: items.clone(),
+                default: *default,
+            };
+            small_buf.push(render_small(&labeled, active_tool, open_dd, last_cmd, state));
+            if small_buf.len() == 3 {
+                flush_small_col(&mut small_buf, &mut items_row);
+            }
         } else {
             small_buf.push(render_small(item, active_tool, open_dd, last_cmd, state));
             if small_buf.len() == 3 {
@@ -3872,10 +3940,10 @@ impl UserModule {
                             .next()
                             .unwrap_or("")
                             .to_ascii_uppercase();
-                        let (label, icon) = known
-                            .get(&command.to_ascii_uppercase())
-                            .or_else(|| known.get(&verb))
-                            .copied()
+                        let (label, icon) = crate::ui::user_commands::face(command)
+                            .map(|(label, icon)| (leak(&label), IconKind::Svg(icon)))
+                            .or_else(|| known.get(&command.to_ascii_uppercase()).copied())
+                            .or_else(|| known.get(&verb).copied())
                             .unwrap_or_else(|| {
                                 (leak(command), IconKind::Svg(crate::ui::icons::LIST))
                             });

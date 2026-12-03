@@ -1383,76 +1383,107 @@ mod tests {
         }
     }
 
+    const DIMENSIONAL_CONSTRAINTS: [&str; 6] = [
+        "DCLINEAR",
+        "DCHORIZONTAL",
+        "DCALIGNED",
+        "DCANGULAR",
+        "DCRADIUS",
+        "DCDIAMETER",
+    ];
+
+    /// A drawing with a circle and two lines from the origin for the
+    /// dimensional constraint tests: (app, tab, [circle, line, across]).
+    fn constraint_drawing() -> (OpenCADStudio, usize, [document::Handle; 3]) {
+        use document::entities::{Circle, Line};
+        use document::EntityType;
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        scene.set_render_pixel_scale(1000.0, 800.0);
+        let circle = scene.add_entity(EntityType::Circle(Circle::from_coords(
+            300.0, 0.0, 0.0, 20.0,
+        )));
+        let line = scene.add_entity(EntityType::Line(Line::from_coords(
+            0.0, 0.0, 0.0, 100.0, 50.0, 0.0,
+        )));
+        let across = scene.add_entity(EntityType::Line(Line::from_coords(
+            0.0, 0.0, 0.0, -50.0, 100.0, 0.0,
+        )));
+        (app, i, [circle, line, across])
+    }
+
+    /// Starts `command` and gives it its points or object, up to the
+    /// dimension line location; returns a location for it.
+    fn constraint_up_to_location(
+        app: &mut OpenCADStudio,
+        i: usize,
+        command: &str,
+        [circle, line, across]: [document::Handle; 3],
+    ) -> DVec3 {
+        use crate::command::StepInput;
+        use crate::scene::parametric_constraints::ParametricRef;
+        let acquire = |app: &mut OpenCADStudio, handle, marker, point| {
+            let active = app.tabs[i].active_cmd.as_mut().unwrap();
+            active
+                .constraint_pick_mut()
+                .unwrap()
+                .accept_constraint_point(ParametricRef::point(handle, marker), point);
+        };
+        let _ = app.run_command_line(command);
+        match command {
+            "DCANGULAR" => {
+                let _ = app.feed_command(StepInput::Enter);
+                acquire(app, line, 0, DVec3::ZERO);
+                acquire(app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                acquire(app, across, 1, DVec3::new(-50.0, 100.0, 0.0));
+                DVec3::new(20.0, 60.0, 0.0)
+            }
+            "DCRADIUS" | "DCDIAMETER" => {
+                let entity = app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity(circle)
+                    .cloned();
+                let active = app.tabs[i].active_cmd.as_mut().unwrap();
+                active
+                    .pick_injection_mut()
+                    .unwrap()
+                    .inject_picked_entity(entity.unwrap());
+                active.on_entity_pick(circle, DVec3::new(320.0, 0.0, 0.0));
+                DVec3::new(330.0, 10.0, 0.0)
+            }
+            _ => {
+                acquire(app, line, 0, DVec3::ZERO);
+                acquire(app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                DVec3::new(140.0, 25.0, 0.0)
+            }
+        }
+    }
+
+    fn dimensions_in(app: &OpenCADStudio, i: usize) -> usize {
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Dimension(_)))
+            .count()
+    }
+
     /// The dimension that followed the cursor goes when the constraint is
     /// made, and when the same constraint is refused as already there:
     /// otherwise it stays on screen beside the real one.
     #[test]
     fn a_placed_dimensional_constraint_leaves_no_preview() {
         use crate::command::StepInput;
-        use crate::scene::parametric_constraints::ParametricRef;
-        use document::entities::{Circle, Line};
-        use document::EntityType;
-        for command in [
-            "DCLINEAR",
-            "DCHORIZONTAL",
-            "DCALIGNED",
-            "DCANGULAR",
-            "DCRADIUS",
-            "DCDIAMETER",
-        ] {
-            let mut app = OpenCADStudio::new_for_test();
-            let _ = app.automation_op(r#"{"op":"new"}"#);
-            let i = app.active_tab;
-            let scene = &mut app.tabs[i].scene;
-            scene.set_render_pixel_scale(1000.0, 800.0);
-            let circle = scene.add_entity(EntityType::Circle(Circle::from_coords(
-                300.0, 0.0, 0.0, 20.0,
-            )));
-            let line = scene.add_entity(EntityType::Line(Line::from_coords(
-                0.0, 0.0, 0.0, 100.0, 50.0, 0.0,
-            )));
-            let across = scene.add_entity(EntityType::Line(Line::from_coords(
-                0.0, 0.0, 0.0, -50.0, 100.0, 0.0,
-            )));
-            let acquire = |app: &mut OpenCADStudio, handle, marker, point| {
-                let active = app.tabs[i].active_cmd.as_mut().unwrap();
-                active
-                    .constraint_pick_mut()
-                    .unwrap()
-                    .accept_constraint_point(ParametricRef::point(handle, marker), point);
-            };
+        for command in DIMENSIONAL_CONSTRAINTS {
+            let (mut app, i, objects) = constraint_drawing();
             // The second time the same constraint is refused.
             for outcome in ["made", "refused"] {
-                let _ = app.run_command_line(command);
-                let at = match command {
-                    "DCANGULAR" => {
-                        let _ = app.feed_command(StepInput::Enter);
-                        acquire(&mut app, line, 0, DVec3::ZERO);
-                        acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
-                        acquire(&mut app, across, 1, DVec3::new(-50.0, 100.0, 0.0));
-                        DVec3::new(20.0, 60.0, 0.0)
-                    }
-                    "DCRADIUS" | "DCDIAMETER" => {
-                        let entity = app.tabs[i]
-                            .scene
-                            .session
-                            .document
-                            .get_entity(circle)
-                            .cloned();
-                        let active = app.tabs[i].active_cmd.as_mut().unwrap();
-                        active
-                            .pick_injection_mut()
-                            .unwrap()
-                            .inject_picked_entity(entity.unwrap());
-                        active.on_entity_pick(circle, DVec3::new(320.0, 0.0, 0.0));
-                        DVec3::new(330.0, 10.0, 0.0)
-                    }
-                    _ => {
-                        acquire(&mut app, line, 0, DVec3::ZERO);
-                        acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
-                        DVec3::new(140.0, 25.0, 0.0)
-                    }
-                };
+                let at = constraint_up_to_location(&mut app, i, command, objects);
                 let _ = app.feed_command(StepInput::Point(at));
                 app.tabs[i].last_cursor_world = at;
                 app.refresh_active_cmd_preview(i);
@@ -1464,15 +1495,30 @@ mod tests {
                 let previews = &app.tabs[i].scene.previews;
                 assert!(previews.preview_wires.is_empty(), "{command} {outcome}");
                 assert!(previews.preview_text.is_empty(), "{command} {outcome}");
-                let made = app.tabs[i]
-                    .scene
-                    .session
-                    .document
-                    .entities()
-                    .filter(|entity| matches!(entity, EntityType::Dimension(_)))
-                    .count();
-                assert_eq!(made, 1, "{command} {outcome}");
+                assert_eq!(dimensions_in(&app, i), 1, "{command} {outcome}");
             }
+        }
+    }
+
+    /// Once the dimension is placed, its value is asked like a normal
+    /// dimension's text: no distance and angle boxes from the placing click
+    /// (typed digits go to the value), and a click takes the value shown.
+    #[test]
+    fn a_placed_dimensional_constraint_asks_only_its_value() {
+        use crate::command::StepInput;
+        for command in DIMENSIONAL_CONSTRAINTS {
+            let (mut app, i, objects) = constraint_drawing();
+            app.prefs.dyn_input = true;
+            let at = constraint_up_to_location(&mut app, i, command, objects);
+            let _ = app.feed_command(StepInput::Point(at));
+            app.point_input.last_point = Some(at);
+            app.sync_dyn_fields();
+            assert!(app.tabs[i].dyn_fields.is_empty(), "{command}");
+            assert!(app.tabs[i].active_cmd.is_some(), "{command}");
+
+            let _ = app.feed_command(StepInput::Point(at + DVec3::new(40.0, -30.0, 0.0)));
+            assert!(app.tabs[i].active_cmd.is_none(), "{command}");
+            assert_eq!(dimensions_in(&app, i), 1, "{command}");
         }
     }
 

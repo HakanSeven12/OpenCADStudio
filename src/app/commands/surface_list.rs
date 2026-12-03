@@ -48,7 +48,7 @@ impl OpenCADStudio {
     /// After a command result: a command at its surface list prompt opens
     /// the window, with the surface it shows picked.
     pub(in crate::app) fn open_surface_list_if_asked(&mut self) {
-        if self.active_modal.is_some() || self.scripts.script_running {
+        if self.active_modal.is_some() || self.script_answers() {
             return;
         }
         let i = self.active_tab;

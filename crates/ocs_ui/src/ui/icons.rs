@@ -616,6 +616,9 @@ pub fn logo<'a, M: 'a>(letters: bool, width: f32, height: f32) -> Element<'a, M>
 
 /// Render a multi-colour tool icon using semantic colours from the active theme.
 pub fn semantic<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
+    if let Some(own) = super::user_commands::element(bytes, size, 1.0) {
+        return own;
+    }
     Element::new(SemanticIcon {
         bytes: art_for(bytes, size),
         size,
@@ -626,6 +629,9 @@ pub fn semantic<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
 
 /// [`semantic`] faded like disabled menu text.
 pub fn semantic_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
+    if let Some(own) = super::user_commands::element(bytes, size, 0.42) {
+        return own;
+    }
     Element::new(SemanticIcon {
         bytes: art_for(bytes, size),
         size,
@@ -637,6 +643,9 @@ pub fn semantic_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<
 /// A tool icon in its semantic colours, `size` × `size`, drawn as its file
 /// is: the whole canvas fits the box and the lines keep their own width.
 pub fn tool<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
+    if let Some(own) = super::user_commands::element(bytes, size, 1.0) {
+        return own;
+    }
     Element::new(SemanticIcon {
         bytes: art_for(bytes, size),
         size,
@@ -647,6 +656,9 @@ pub fn tool<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
 
 /// [`tool`] faded like disabled menu text.
 pub fn tool_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
+    if let Some(own) = super::user_commands::element(bytes, size, 0.42) {
+        return own;
+    }
     Element::new(SemanticIcon {
         bytes: art_for(bytes, size),
         size,

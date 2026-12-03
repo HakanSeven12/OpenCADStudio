@@ -1015,7 +1015,7 @@ impl OpenCADStudio {
         // recovery dialog; the report is already written and the repairs
         // were on the command line.
         let recovery_report = recovery_report.filter(|_| {
-            !self.scripts.script_running && !crate::app::control::controlled_open_pending(self)
+            !self.script_answers() && !crate::app::control::controlled_open_pending(self)
         });
         let pending_open_task = if let Some(report) = recovery_report {
             self.file_jobs.recovery_report = Some(report);
@@ -1042,7 +1042,7 @@ impl OpenCADStudio {
                 // them on the command line instead of a dialog.
                 let automated = self.control.enabled && self.control.automation_seen;
                 if !missing.is_empty()
-                    && (self.scripts.script_running || !self.prefs.check_missing_fonts || automated)
+                    && (self.script_answers() || !self.prefs.check_missing_fonts || automated)
                 {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);

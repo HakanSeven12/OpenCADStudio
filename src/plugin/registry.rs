@@ -123,6 +123,22 @@ pub(crate) fn advertises(app: &OpenCADStudio, line: &str) -> bool {
     }
 }
 
+/// The name of the loaded plugin that advertises the command `verb`.
+pub(crate) fn advertiser(app: &OpenCADStudio, verb: &str) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let disabled = app.disabled_plugin_ids();
+        crate::plugin::external::with_manager(|manager| {
+            manager.command_advertiser(verb, |id| disabled.contains(id))
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (app, verb);
+        None
+    }
+}
+
 // Commands the tests treat as advertised by a plugin, without loading one.
 #[cfg(test)]
 thread_local! {

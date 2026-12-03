@@ -85,7 +85,7 @@ impl OpenCADStudio {
             || self.anno_scale.anno_scale_asked
             || self.active_modal.is_some()
             // A running script has nobody to answer it.
-            || self.scripts.script_running
+            || self.script_answers()
         {
             return;
         }

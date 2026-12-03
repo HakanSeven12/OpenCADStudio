@@ -281,6 +281,12 @@ impl Ribbon {
                 icon: FaceIcon::Chrome(icon),
             };
         }
+        if let Some((label, icon)) = crate::ui::user_commands::face(cmd) {
+            return Face {
+                label,
+                icon: FaceIcon::Tool(IconKind::Svg(icon)),
+            };
+        }
         // Commands with no ribbon button take a fitting icon of their own.
         if cmd.eq_ignore_ascii_case("PUBLISH") {
             return Face {

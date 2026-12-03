@@ -1280,7 +1280,7 @@ impl OpenCADStudio {
                     ..Default::default()
                 };
                 self.active_modal = Some(super::super::ModalKind::Aliases);
-                Task::none()
+                iced::widget::operation::focus(iced::widget::Id::new(crate::ui::window::alias_editor::SEARCH_ID))
             }
             AliasEffect::PickImport => Task::perform(
                 async {

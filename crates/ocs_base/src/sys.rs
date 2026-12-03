@@ -125,6 +125,20 @@ fn drawing_hyperlinks_only_open_web_pages() {
     }
 }
 
+/// Whether links and files are handed to the system. Not in tests (also the
+/// application's, through `test-isolation`): they start every command, and
+/// those that open a web page would open it in the developer's browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub const OPENS_EXTERNALLY: bool = !cfg!(any(test, feature = "test-isolation"));
+
+/// Hand a URL or a file to the application the system has for it.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_detached(target: impl AsRef<std::ffi::OsStr>) {
+    if OPENS_EXTERNALLY {
+        let _ = open::that_detached(target);
+    }
+}
+
 /// Open a URL in the user's browser.
 ///
 /// Wayland requires an xdg-activation token from the source window before it
@@ -144,7 +158,7 @@ pub fn open_url<Message: Send + 'static>(
         })
         .discard(),
         None => {
-            let _ = open::that_detached(&url);
+            open_detached(&url);
             iced::Task::none()
         }
     }
@@ -163,7 +177,7 @@ pub fn open_local_path<Message: Send + 'static>(
         })
         .discard(),
         None => {
-            let _ = open::that_detached(&path);
+            open_detached(&path);
             iced::Task::none()
         }
     }
@@ -195,8 +209,11 @@ fn linux_activation_token(window: &dyn iced::window::Window) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn open_url_linux(url: &str, activation_token: Option<String>) {
+    if !OPENS_EXTERNALLY {
+        return;
+    }
     let Some(token) = activation_token else {
-        let _ = open::that_detached(url);
+        open_detached(url);
         return;
     };
 
@@ -211,7 +228,7 @@ fn open_url_linux(url: &str, activation_token: Option<String>) {
             let _ = child.wait();
         });
     } else {
-        let _ = open::that_detached(url);
+        open_detached(url);
     }
 }
 
@@ -220,7 +237,7 @@ pub fn open_url<Message>(url: &str, _parent: Option<iced::window::Id>) -> iced::
     let Some(url) = web_hyperlink(url) else {
         return iced::Task::none();
     };
-    let _ = open::that_detached(&url);
+    open_detached(&url);
     iced::Task::none()
 }
 
@@ -230,7 +247,7 @@ pub fn open_local_path<Message>(
     path: &std::path::Path,
     _parent: Option<iced::window::Id>,
 ) -> iced::Task<Message> {
-    let _ = open::that_detached(path);
+    open_detached(path);
     iced::Task::none()
 }
 

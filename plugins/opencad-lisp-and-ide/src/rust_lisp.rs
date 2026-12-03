@@ -1018,8 +1018,9 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             .unwrap_or(Value::Nil))
     });
 
-    // Host-aware FINDFILE searching current working directory and OpenCAD scripts directory
-    env.def_subr("FINDFILE", |args, _| {
+    // Host-aware FINDFILE: the name as given, then the drawing's folder, the
+    // Support folder and the scripts folder.
+    env.def_subr("FINDFILE", |args, env| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
         }
@@ -1030,16 +1031,25 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
         let direct = Path::new(&filename);
         let found = if direct.exists() {
             Some(direct.to_path_buf())
+        } else if direct.is_absolute() {
+            None
         } else {
-            let candidate = scripts_dir().join(&filename);
-            if candidate.exists() {
-                Some(candidate)
-            } else {
-                None
-            }
+            let getvar = env.borrow().get(&lisp_core::ast::Symbol::new("GETVAR"));
+            let drawing_dir = getvar
+                .and_then(|f| lisp_core::eval::apply(&f, &[Value::Str("DWGPREFIX".into())], env).ok())
+                .and_then(|v| match v {
+                    Value::Str(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+                    _ => None,
+                });
+            drawing_dir
+                .into_iter()
+                .chain(search_folders())
+                .map(|dir| dir.join(&filename))
+                .find(|candidate| candidate.exists())
         };
         if let Some(p) = found {
-            if let Ok(abs) = std::fs::canonicalize(&p) {
+            // A full path, without the `\\?\` prefix `canonicalize` adds on Windows.
+            if let Ok(abs) = std::path::absolute(&p) {
                 return Ok(Value::Str(abs.to_string_lossy().into_owned()));
             }
             Ok(Value::Str(p.to_string_lossy().into_owned()))
@@ -7422,6 +7432,12 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
 }
 
 /// Returns the directory for user scripts, checking OCS_SCRIPTS_DIR, settings.json, or default.
+/// Folders `findfile` and `load_dialog` look in after the drawing's folder:
+/// the Support folder routines write their own files to, then the scripts folder.
+fn search_folders() -> [PathBuf; 2] {
+    [crate::paths::ocs_config_dir().join("Support"), scripts_dir()]
+}
+
 pub fn scripts_dir() -> PathBuf {
     if let Ok(p) = std::env::var("OCS_SCRIPTS_DIR") {
         let trimmed = p.trim();

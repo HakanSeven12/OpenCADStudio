@@ -300,7 +300,8 @@ pub fn register(env: &mut Env) {
 
         let path = Path::new(filename);
         if path.exists() {
-            if let Ok(abs) = std::fs::canonicalize(path) {
+            // A full path, without the `\\?\` prefix `canonicalize` adds on Windows.
+            if let Ok(abs) = std::path::absolute(path) {
                 return Ok(Value::Str(abs.to_string_lossy().into_owned()));
             }
             Ok(Value::Str(filename.clone()))

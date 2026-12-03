@@ -606,15 +606,15 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
     .spacing(8)]
     .spacing(4);
     for (k, r) in selection.rows.iter().enumerate() {
-        // A long name is cut, as the reference's column cuts it.
-        let name = match r.cloud.chars().count() {
-            0 => String::new(),
-            n if n > 11 => format!("<{}…", r.cloud.chars().take(11).collect::<String>()),
-            _ => format!("<{}>", r.cloud),
+        // The whole name, wrapped within its column so it never runs into
+        // the point count.
+        let name = match r.cloud.is_empty() {
+            true => String::new(),
+            false => format!("<{}>", r.cloud),
         };
         let line = row![
             small(t!(r.area.label()).into_owned()).width(95),
-            small(name).width(Fill),
+            small(name).width(Fill).wrapping(iced::widget::text::Wrapping::WordOrGlyph),
             small(r.kept.len().to_string()).width(80),
             small(format!("{}%", r.percentage())).width(115),
         ]

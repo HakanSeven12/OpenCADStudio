@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use lisp_core::{Env, LispError, Symbol, Value};
 
+use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
 
@@ -169,6 +170,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "LEADER" => "AcDbLeader".to_string(),
         "RAY" => "AcDbRay".to_string(),
         "XLINE" => "AcDbXline".to_string(),
+        activex_table::DXF_NAME => "AcDbTable".to_string(),
         "" => "AcDbEntity".to_string(),
         other => {
             let mut chars = other.chars();
@@ -184,11 +186,11 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
     }
 }
 
-fn pt_to_lisp(pt: [f64; 3]) -> Value {
+pub(crate) fn pt_to_lisp(pt: [f64; 3]) -> Value {
     Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])])
 }
 
-fn val_to_f64(val: &Value) -> Result<f64, LispError> {
+pub(crate) fn val_to_f64(val: &Value) -> Result<f64, LispError> {
     match val {
         Value::Real(r) => Ok(*r),
         Value::Int(n) => Ok(*n as f64),
@@ -199,7 +201,7 @@ fn val_to_f64(val: &Value) -> Result<f64, LispError> {
     }
 }
 
-fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
+pub(crate) fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
     let items = val.to_vec().ok_or_else(|| LispError::TypeError {
         expected: "3D point list",
         actual: val.to_string(),
@@ -526,6 +528,11 @@ fn get_entity_property(
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_table::DXF_NAME {
+        if let Some(done) = activex_table::get_property(br, handle, prop_upper) {
+            return done;
+        }
+    }
 
     match prop_upper {
         "OBJECTNAME" | "ENTITYNAME" => Ok(Value::Str(obj_name)),
@@ -715,6 +722,11 @@ pub fn vlax_put_property(
     let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_table::DXF_NAME {
+        if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
+            return done;
+        }
+    }
 
     match prop_upper {
         "LAYER" => {
@@ -990,6 +1002,7 @@ fn invoke_space_method(
                 .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(h))
         }
+        "ADDTABLE" => activex_table::add_table(br, extra),
         "ADDCIRCLE" => {
             if extra.len() != 2 {
                 return Err(LispError::WrongArgCount {
@@ -1167,6 +1180,11 @@ fn invoke_entity_method(
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = dxf_type_to_object_name(&etype);
+    if etype == activex_table::DXF_NAME {
+        if let Some(done) = activex_table::invoke(br, handle, method_upper, extra) {
+            return done;
+        }
+    }
 
     match method_upper {
         "DELETE" | "ERASE" => {
@@ -1677,6 +1695,7 @@ pub fn vlax_property_available_p(
                     "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
                 ),
                 "DIMENSION" => prop_upper == "TEXTSTRING",
+                activex_table::DXF_NAME => activex_table::has_property(prop_upper, true),
                 _ => false,
             };
             let type_ro = match etype.as_str() {
@@ -1690,6 +1709,7 @@ pub fn vlax_property_available_p(
                 "POINT" => prop_upper == "COORDINATES",
                 "INSERT" => prop_upper == "NAME",
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
+                activex_table::DXF_NAME => activex_table::has_property(prop_upper, false),
                 _ => false,
             };
             if check_writable {
@@ -1715,6 +1735,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDMTEXT"
                 | "ADDPOINT"
                 | "ADDLIGHTWEIGHTPOLYLINE"
+                | "ADDTABLE"
                 | "INSERTBLOCK"
         ),
         VLA_LAYERS => matches!(method_upper, "ITEM" | "ADD"),
@@ -1723,8 +1744,13 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             if is_synthetic_vla_handle(handle) {
                 return false;
             }
-            if br.ent_get(handle, None).is_err() {
+            let Ok(records) = br.ent_get(handle, None) else {
                 return false;
+            };
+            if dxf_str(&records, 0) == Some(activex_table::DXF_NAME) {
+                if let Some(known) = activex_table::has_method(method_upper) {
+                    return known;
+                }
             }
             matches!(
                 method_upper,

@@ -8,6 +8,7 @@ pub mod dispatcher;
 pub mod ribbon;
 pub mod ide;
 pub mod rust_lisp;
+mod table_ops;
 pub mod appload;
 
 use ocs_plugin_api::export_plugin;

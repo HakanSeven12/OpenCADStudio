@@ -180,12 +180,6 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
 // and 950 625 (asked); TIN surfaces take the same count untested.
 const LARGE_SURFACE: usize = 926_000;
 
-/// The surfaces drawn with less detail, by record.
-fn reduced() -> &'static std::sync::Mutex<std::collections::HashSet<Vec<String>>> {
-    static REDUCED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Vec<String>>>> = std::sync::OnceLock::new();
-    REDUCED.get_or_init(Default::default)
-}
-
 fn surface_size(data: &ArchEntityData) -> usize {
     match grid_surface(data) {
         Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum(),
@@ -210,19 +204,25 @@ pub fn large_surfaces(doc: &document::Document) -> Vec<String> {
     large(doc).into_iter().map(|(_, d)| d.surface_name().unwrap_or_default()).collect()
 }
 
-/// Draws the drawing's large surfaces with less detail; their handles.
-pub fn reduce_large_surfaces(doc: &document::Document) -> Vec<Handle> {
-    let surfaces = large(doc);
-    if let Ok(mut set) = reduced().lock() {
-        set.extend(surfaces.iter().map(|(_, d)| d.decode().strings));
+/// Sets the less detail choice of the drawing's large surfaces, kept in
+/// their records (measured: the choice is saved with the drawing); their
+/// handles.
+pub fn set_large_surfaces_less_detail(doc: &mut document::Document, on: bool) -> Vec<Handle> {
+    let handles: Vec<Handle> = large(doc).into_iter().map(|(h, _)| h).collect();
+    for h in &handles {
+        if let Some(EntityType::Extended(x)) = doc.get_entity_mut(*h) {
+            if let ExtendedEntityData::Arch(d) = &mut x.data {
+                d.set_surface_less_detail(on);
+            }
+        }
     }
-    surfaces.into_iter().map(|(h, _)| h).collect()
+    handles
 }
 
 /// Whether the surface is drawn with less detail; such a surface is rebuilt
 /// from its record rather than drawn from the display cache it was saved with.
 pub fn is_reduced(data: &ArchEntityData) -> bool {
-    reduced().lock().is_ok_and(|s| !s.is_empty() && s.contains(&data.decode().strings))
+    data.surface_less_detail() == Some(true)
 }
 
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.

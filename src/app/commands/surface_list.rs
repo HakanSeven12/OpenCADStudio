@@ -36,12 +36,10 @@ impl OpenCADStudio {
                 let Some(state) = self.surface_detail.take() else { return Task::none() };
                 self.surface_detail_dont_ask = state.dont_ask;
                 self.close_active_modal();
-                if matches!(message, M::Reduce) {
-                    let i = self.active_tab;
-                    let changed = crate::entities::civil::reduce_large_surfaces(&self.tabs[i].scene.session.document);
-                    let changed: Vec<_> = changed.into_iter().map(|h| (h, crate::scene::ChangeKind::Modified)).collect();
-                    self.tabs[i].scene.bump_entities(&changed);
-                }
+                let i = self.active_tab;
+                let changed = crate::entities::civil::set_large_surfaces_less_detail(&mut self.tabs[i].scene.session.document, matches!(message, M::Reduce));
+                let changed: Vec<_> = changed.into_iter().map(|h| (h, crate::scene::ChangeKind::Modified)).collect();
+                self.tabs[i].scene.bump_entities(&changed);
             }
         }
         Task::none()

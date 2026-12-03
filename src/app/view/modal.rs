@@ -2209,6 +2209,7 @@ impl OpenCADStudio {
         sized_flow(ex, 480, 520, |flow| {
             crate::ui::window::alias_editor::view_window(
                 &self.alias_editor.alias_editor_rows,
+                &self.alias_editor.alias_filter,
                 &self.alias_editor.alias_import_report,
                 self.alias_editor.alias_pending_add,
                 self.alias_editor.alias_reset_confirm,

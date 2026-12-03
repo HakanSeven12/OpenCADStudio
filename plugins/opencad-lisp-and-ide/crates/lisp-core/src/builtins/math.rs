@@ -235,7 +235,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("SQRT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         let f = to_float(&args[0])?;
-        if f < 0.0 { return Err(LispError::Eval("Cannot take sqrt of negative number".to_string())); }
+        if f < 0.0 { return Err(LispError::Eval(format!("function undefined for argument: {}", args[0]))); }
         Ok(Value::Real(f.sqrt()))
     });
 
@@ -312,7 +312,7 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         let n = to_float(&args[0])?;
         if n <= 0.0 {
-            return Err(LispError::Eval("log: argument must be positive".into()));
+            return Err(LispError::Eval(format!("function undefined for argument: {}", args[0])));
         }
         Ok(Value::Real(n.ln()))
     });
@@ -434,7 +434,10 @@ pub fn register(env: &mut Env) {
                 }
                 Ok(Value::Int(a.abs()))
             }
-            _ => Err(LispError::TypeError { expected: "two integers", actual: format!("{}, {}", args[0], args[1]) }),
+            _ => {
+                let bad = if matches!(args[0], Value::Int(_)) { &args[1] } else { &args[0] };
+                Err(LispError::TypeError { expected: "integer", actual: bad.to_string() })
+            }
         }
     });
 

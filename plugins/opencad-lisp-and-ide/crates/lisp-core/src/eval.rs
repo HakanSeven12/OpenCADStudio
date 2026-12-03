@@ -1490,7 +1490,7 @@ pub fn apply_with_depth(
                 return apply_with_depth(&lambda_fn, args, env, call_depth);
             }
             Err(LispError::Eval(format!(
-                "Cannot invoke non-function value: {}",
+                "bad function: {}",
                 func
             )))
         }
@@ -1517,7 +1517,7 @@ pub fn apply_with_depth(
         }
 
         other => Err(LispError::Eval(format!(
-            "Cannot invoke non-function value: {}",
+            "bad function: {}",
             other
         ))),
     }

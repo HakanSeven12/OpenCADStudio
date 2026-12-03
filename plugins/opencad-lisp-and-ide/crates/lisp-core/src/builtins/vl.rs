@@ -1158,7 +1158,7 @@ pub fn register(env: &mut Env) {
             Ok(val) => Ok(val),
             Err(e) => {
                 crate::error::clear_unwind_state();
-                Ok(Value::CatchError(e.to_string()))
+                Ok(Value::CatchError(e.reference_message()))
             }
         }
     });

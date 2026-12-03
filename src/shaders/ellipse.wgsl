@@ -66,6 +66,8 @@ struct VertexOut {
     @location(8) @interpolate(flat) start_param: f32,
     @location(9) @interpolate(flat) end_param:   f32,
     @location(10) clip_xyw:      vec3<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(11) raw_depth: vec2<f32>,
 }
 
 // The selection pass widens highlighted lines by `highlight_widen` pixels;
@@ -89,6 +91,7 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
 }
 
 @vertex fn vs_main(@builtin(vertex_index) vid: u32, in: InstanceIn) -> VertexOut {
+    var raw_depth = vec2<f32>(0.0, 1.0);
     let u_arr = array<f32, 6>(-1.0,  1.0,  1.0, -1.0,  1.0, -1.0);
     let v_arr = array<f32, 6>(-1.0, -1.0,  1.0, -1.0,  1.0,  1.0);
     let u_val = u_arr[vid];
@@ -121,10 +124,12 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
     let world_pos_rel = center_rel + (u_val * ext_u) * u_axis + (v_val * ext_v) * v_axis;
 
     var clip_pos = u.view_rot * vec4<f32>(world_pos_rel, 1.0);
+    raw_depth = clip_pos.zw;
     clip_pos = apply_draw_order(clip_pos, draw_depth);
 
     var out: VertexOut;
     out.clip_pos = clip_pos;
+    out.raw_depth = raw_depth;
     // Divided per fragment: WebGL2 has no noperspective interpolation (#3543).
     out.clip_xyw = vec3<f32>(clip_pos.xy, clip_pos.w);
     out.local_pos = vec2<f32>(u_val * ext_u, v_val * ext_v);
@@ -244,6 +249,9 @@ fn physical_per_logical(ndc: vec2<f32>) -> f32 {
 }
 
 @fragment fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let ab = in.semi_axes;
     let px_scale = physical_per_logical(in.clip_xyw.xy / in.clip_xyw.z);
     let res = closest_point_ellipse(in.local_pos, ab);

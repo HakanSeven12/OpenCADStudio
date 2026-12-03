@@ -98,6 +98,8 @@ struct VIn  {
 struct VOut {
     @invariant @builtin(position) clip: vec4<f32>,
     @location(0)       xz:   vec2<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(1) raw_depth: vec2<f32>,
 }
 
 @vertex fn vs_main(v: VIn) -> VOut {
@@ -109,6 +111,7 @@ struct VOut {
     // Draw-order bias (see draw_order.wgsl): the mask erases what draws BELOW its
     // entity and loses to what draws above — including its own frame wire,
     // which rides a +half-rank override.
+    o.raw_depth = o.clip.zw;
     o.clip = apply_draw_order(o.clip, h.draw_depth + v.draw_depth);
     o.xz   = vec2<f32>(v.pos.x, v.pos.y);
     return o;
@@ -258,6 +261,9 @@ fn check_family(
     // Taken here, in uniform control flow — see check_family.
     let ddx_xz = dpdx(v.xz);
     let ddy_xz = dpdy(v.xz);
+    if behind_meshes(v.clip, v.raw_depth) {
+        discard;
+    }
 
     // 1. Boundary test.
     if !in_polygon(v.xz) { discard; }

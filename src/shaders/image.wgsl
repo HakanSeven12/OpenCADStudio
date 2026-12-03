@@ -46,6 +46,8 @@ struct VertIn {
 struct VertOut {
     @invariant @builtin(position) clip_pos: vec4<f32>,
     @location(0)       uv:       vec2<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(1) raw_depth: vec2<f32>,
 };
 
 @vertex
@@ -54,6 +56,7 @@ fn vs_main(in: VertIn) -> VertOut {
     let rel = (in.pos - u.eye_high + in.translation)
         + (in.pos_low + in.translation_low - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    out.raw_depth = out.clip_pos.zw;
     out.clip_pos = apply_draw_order(out.clip_pos, img_params.draw_depth + in.draw_depth);
     out.uv = in.uv;
     return out;
@@ -62,6 +65,9 @@ fn vs_main(in: VertIn) -> VertOut {
 // ── Fragment stage ────────────────────────────────────────────────────────────
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let col = textureSample(img_texture, img_sampler, in.uv);
     let alpha = select(1.0, col.a, img_params.use_alpha > 0.5);
     // A fully transparent pixel leaves no depth behind, so what lies under

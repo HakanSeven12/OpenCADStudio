@@ -364,7 +364,7 @@ pub fn create_pipelines(
         bind_group_layouts: &[frame_bgl, atlas_bgl].map(Some),
         immediate_size: 0,
     });
-    let create = |label, depth_write_enabled, depth_compare| {
+    let create = |label, depth_write_enabled, depth_compare: Option<_>| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -382,7 +382,9 @@ pub fn create_pipelines(
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: Default::default(),
+                compilation_options: super::draw_order_options(
+                    depth_compare.unwrap_or(wgpu::CompareFunction::LessEqual),
+                ),
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -408,7 +410,7 @@ pub fn create_pipelines(
         label: Some("block_text.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("block_text.wgsl").into()),
     });
-    let create_block = |label, depth_write_enabled, depth_compare| {
+    let create_block = |label, depth_write_enabled, depth_compare: Option<_>| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -426,7 +428,9 @@ pub fn create_pipelines(
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: Default::default(),
+                compilation_options: super::draw_order_options(
+                    depth_compare.unwrap_or(wgpu::CompareFunction::LessEqual),
+                ),
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,

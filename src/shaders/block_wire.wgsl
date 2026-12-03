@@ -96,6 +96,8 @@ struct VertexOut {
     @location(9) @interpolate(flat) cap_ends: vec3<f32>,
     // Dot half-width and signed across distance, both in world units.
     @location(10) dot: vec2<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(11) raw_depth: vec2<f32>,
 }
 
 // The selection pass widens highlighted lines by `highlight_widen` pixels;
@@ -200,6 +202,7 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut {
+    var raw_depth = vec2<f32>(0.0, 1.0);
     let corner = vertex_index % 6u;
     let which_end_arr = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     let side_arr = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
@@ -260,6 +263,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
         let pos_rel = mix(rel_a, rel_b, which_end);
         let world_pos = pos_rel + perp_world * (eff_hw * side) + world_dir * along;
         var clip_pos = u.view_rot * vec4<f32>(world_pos, 1.0);
+        raw_depth = clip_pos.zw;
         clip_pos = apply_draw_order(clip_pos, in.depth.x);
 
         final_clip = clip_pos;
@@ -299,6 +303,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
             + direction * qhw * extension;
         let ndc_offset = offset_px / (u.viewport_size * 0.5);
         var clip_pos_out = clip_position + vec4<f32>(ndc_offset * clip_position.w, 0.0, 0.0);
+        raw_depth = clip_pos_out.zw;
         clip_pos_out = apply_draw_order(clip_pos_out, in.depth.x);
 
         final_clip = clip_pos_out;
@@ -330,6 +335,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
 
     var out: VertexOut;
     out.clip_pos = final_clip;
+    out.raw_depth = raw_depth;
     out.color = wire_const.color;
     out.distance = out_dist;
     out.cap = out_cap;
@@ -451,6 +457,9 @@ fn visible_fragment(in: VertexOut, cov: f32) -> bool {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let cov = edge_coverage(in.cap, in.cap_ends, cap_pixel(in.cap));
     if !visible_fragment(in, cov) {
         discard;
@@ -461,6 +470,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_black(in: VertexOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     let cov = edge_coverage(in.cap, in.cap_ends, cap_pixel(in.cap));
     if !visible_fragment(in, cov) {
         discard;

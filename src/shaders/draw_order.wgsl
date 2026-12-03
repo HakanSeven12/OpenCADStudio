@@ -24,3 +24,25 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     let scale = min(0.02 * max(clip.w, 0.0), room / (1.0 + abs(order)));
     return vec4<f32>(clip.xy, clip.z - order * scale, clip.w);
 }
+
+// Draw order only sorts 2D among itself. The depth of the filled 3D meshes in
+// front, written before any 2D by a pass of its own (`Pipeline::render`), still
+// hides a fragment whose real depth (`raw`, the clip z and w before
+// `apply_draw_order`) is behind them, however far its order moved it forward.
+// A fragment on a mesh's face is not behind it: that pass leaves the faces a
+// few pixels' slope further back. Overlays drawn over everything (selection,
+// previews) turn this off.
+@group(0) @binding(7) var mesh_depth: texture_depth_2d;
+override hidden_by_meshes: bool = true;
+
+fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
+    if !hidden_by_meshes || raw.y <= 0.0 {
+        return false;
+    }
+    let size = vec2<i32>(textureDimensions(mesh_depth));
+    let pixel = vec2<i32>(floor(frag.xy));
+    if any(pixel < vec2<i32>(0)) || any(pixel >= size) {
+        return false;
+    }
+    return raw.x / raw.y > textureLoad(mesh_depth, pixel, 0);
+}

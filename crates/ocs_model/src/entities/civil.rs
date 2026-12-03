@@ -187,11 +187,14 @@ fn surface_size(data: &ArchEntityData) -> usize {
     }
 }
 
+/// The large surfaces the question asks about: those not already drawn
+/// with less detail (measured: a drawing whose large surface was saved with
+/// less detail opens without the question).
 fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && surface_size(d) >= LARGE_SURFACE => Some((e.common().handle, d)),
+                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && surface_size(d) >= LARGE_SURFACE => Some((e.common().handle, d)),
                 _ => None,
             },
             _ => None,
@@ -199,7 +202,7 @@ fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
         .collect()
 }
 
-/// The names of the drawing's large surfaces.
+/// The names of the drawing's large surfaces the question asks about.
 pub fn large_surfaces(doc: &document::Document) -> Vec<String> {
     large(doc).into_iter().map(|(_, d)| d.surface_name().unwrap_or_default()).collect()
 }

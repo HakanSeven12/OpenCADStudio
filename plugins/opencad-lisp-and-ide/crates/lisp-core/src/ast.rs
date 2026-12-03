@@ -541,6 +541,8 @@ pub fn escape_string(s: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\u{1b}' => out.push_str("\\e"),
+            // Other control characters print as three octal digits.
+            c if (c as u32) < 32 || c == '\u{7f}' => out.push_str(&format!("\\{:03o}", c as u32)),
             c => out.push(c),
         }
     }

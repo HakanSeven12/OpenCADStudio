@@ -12,6 +12,7 @@ use crate::activex_dynamic;
 use crate::activex_mtext;
 use crate::activex_hatch;
 use crate::activex_polyline;
+use crate::activex_mleader;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
@@ -179,6 +180,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "POLYLINE" => "AcDb2dPolyline".to_string(),
         "TEXT" => "AcDbText".to_string(),
         "MTEXT" => "AcDbMText".to_string(),
+        "MULTILEADER" => "AcDbMLeader".to_string(),
         "INSERT" => "AcDbBlockReference".to_string(),
         "ATTRIB" => "AcDbAttribute".to_string(),
         "ATTDEF" => "AcDbAttributeDefinition".to_string(),
@@ -660,6 +662,11 @@ fn get_entity_property(
             return done;
         }
     }
+    if etype == activex_mleader::DXF_NAME {
+        if let Some(done) = activex_mleader::get_property(br, &records, prop_upper) {
+            return done;
+        }
+    }
     if etype == activex_polyline::DXF_NAME {
         if let Some(done) = activex_polyline::get_property(&records, prop_upper) {
             return done;
@@ -674,6 +681,8 @@ fn get_entity_property(
     match prop_upper {
         "OBJECTNAME" | "ENTITYNAME" => Ok(Value::Str(obj_name)),
         "HANDLE" => Ok(Value::Str(format!("{:X}", handle))),
+        // The id the methods that take one (`SetBlockAttributeValue`) expect.
+        "OBJECTID" | "OBJECTID32" => Ok(Value::Int(handle as i64)),
         "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
         "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
         "LAYER" => Ok(Value::Str(dxf_str(&records, 8).unwrap_or("0").to_string())),
@@ -926,6 +935,11 @@ pub fn vlax_put_property(
     }
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
+            return done;
+        }
+    }
+    if etype == activex_mleader::DXF_NAME {
+        if let Some(done) = activex_mleader::put_property(br, &records, prop_upper, val) {
             return done;
         }
     }
@@ -1592,6 +1606,11 @@ fn invoke_entity_method(
             return done;
         }
     }
+    if etype == activex_mleader::DXF_NAME {
+        if let Some(done) = activex_mleader::invoke(br, &records, method_upper, extra) {
+            return done;
+        }
+    }
     if etype == activex_polyline::DXF_NAME {
         if let Some(done) = activex_polyline::invoke(br, &records, method_upper, extra, env_rc) {
             return done;
@@ -2201,7 +2220,7 @@ pub fn vlax_property_available_p(
             }
             let common_ro = matches!(
                 prop_upper,
-                "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION"
+                "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION" | "OBJECTID" | "OBJECTID32"
             );
             let common_rw = matches!(prop_upper, "LAYER" | "COLOR" | "LINETYPE");
             let type_rw = match etype.as_str() {
@@ -2209,6 +2228,7 @@ pub fn vlax_property_available_p(
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
+                "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(
                     prop_upper,
                     "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT" | "STYLENAME" | "ATTACHMENTPOINT" | "WIDTH"
@@ -2316,6 +2336,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 return true;
             }
             if dxf_str(&records, 0) == Some(activex_polyline::DXF_NAME) && activex_polyline::has_method(method_upper) {
+                return true;
+            }
+            if dxf_str(&records, 0) == Some(activex_mleader::DXF_NAME) && activex_mleader::has_method(method_upper) {
                 return true;
             }
             if dxf_str(&records, 0) == Some(activex_table::DXF_NAME) {

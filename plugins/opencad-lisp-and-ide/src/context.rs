@@ -431,6 +431,17 @@ impl HostApi for DebugHost {
                     Err("Failed to modify layer".to_string())
                 }
             }
+            ocs_plugin_api::host::TableOperation::CustomPropertiesSet { properties } => {
+                let list = &mut self.ensure_doc().summary_info.custom_properties;
+                for (name, value) in properties {
+                    let key = name.trim().to_lowercase();
+                    match list.iter_mut().find(|(n, _)| n.trim().to_lowercase() == key) {
+                        Some(entry) => entry.1 = value,
+                        None => list.push((name.trim().to_owned(), value)),
+                    }
+                }
+                Ok(ocs_plugin_api::host::Handle::NULL)
+            }
             _ => Ok(ocs_plugin_api::host::Handle::new(1)),
         }
     }

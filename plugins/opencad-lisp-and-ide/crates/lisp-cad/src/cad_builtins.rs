@@ -1513,6 +1513,15 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("FREEZE", "VLA-GET-FREEZE", "VLA-PUT-FREEZE"),
         ("LOCK", "VLA-GET-LOCK", "VLA-PUT-LOCK"),
         ("LAYERON", "VLA-GET-LAYERON", "VLA-PUT-LAYERON"),
+        ("SUMMARYINFO", "VLA-GET-SUMMARYINFO", "VLA-PUT-SUMMARYINFO"),
+        ("TITLE", "VLA-GET-TITLE", "VLA-PUT-TITLE"),
+        ("SUBJECT", "VLA-GET-SUBJECT", "VLA-PUT-SUBJECT"),
+        ("AUTHOR", "VLA-GET-AUTHOR", "VLA-PUT-AUTHOR"),
+        ("KEYWORDS", "VLA-GET-KEYWORDS", "VLA-PUT-KEYWORDS"),
+        ("COMMENTS", "VLA-GET-COMMENTS", "VLA-PUT-COMMENTS"),
+        ("LASTSAVEDBY", "VLA-GET-LASTSAVEDBY", "VLA-PUT-LASTSAVEDBY"),
+        ("REVISIONNUMBER", "VLA-GET-REVISIONNUMBER", "VLA-PUT-REVISIONNUMBER"),
+        ("HYPERLINKBASE", "VLA-GET-HYPERLINKBASE", "VLA-PUT-HYPERLINKBASE"),
     ] {
         let b_get = bridge.clone();
         env.def_subr(get_name, move |args, _| {
@@ -1580,6 +1589,13 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("ADDPOINT", "VLA-ADDPOINT"),
         ("ADDLIGHTWEIGHTPOLYLINE", "VLA-ADDLIGHTWEIGHTPOLYLINE"),
         ("INSERTBLOCK", "VLA-INSERTBLOCK"),
+        ("NUMCUSTOMINFO", "VLA-NUMCUSTOMINFO"),
+        ("GETCUSTOMBYKEY", "VLA-GETCUSTOMBYKEY"),
+        ("GETCUSTOMBYINDEX", "VLA-GETCUSTOMBYINDEX"),
+        ("SETCUSTOMBYKEY", "VLA-SETCUSTOMBYKEY"),
+        ("SETCUSTOMBYINDEX", "VLA-SETCUSTOMBYINDEX"),
+        ("ADDCUSTOMINFO", "VLA-ADDCUSTOMINFO"),
+        ("REMOVECUSTOMBYKEY", "VLA-REMOVECUSTOMBYKEY"),
     ] {
         let b_meth = bridge.clone();
         env.def_subr(fn_name, move |args, env_rc| {

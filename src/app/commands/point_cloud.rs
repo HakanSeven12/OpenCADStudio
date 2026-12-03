@@ -113,6 +113,26 @@ fn ensure_definition(
     (handle, min, max)
 }
 
+/// The name a new cloud of file `stem` takes: the stem, or with a number
+/// when a cloud of the drawing has it already. Measured: the same scan
+/// attached again is named "<stem> (1)".
+fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
+    let taken: std::collections::HashSet<String> = document
+        .entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Extended(x) => match &x.data {
+                document::entities::ExtendedEntityData::PointCloudEx(data) => Some(data.name.to_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    std::iter::once(stem.to_string())
+        .chain((1..).map(|n| format!("{stem} ({n})")))
+        .find(|name| !taken.contains(&name.to_lowercase()))
+        .unwrap_or_default()
+}
+
 impl OpenCADStudio {
     /// The end of POINTCLOUDATTACH: the file is read off the UI thread,
     /// and [`Self::finish_point_cloud_attach`] places the cloud when the
@@ -331,11 +351,12 @@ impl OpenCADStudio {
             crate::scene::model::point_cloud::register_source(&stored, placement.path.clone());
         }
         let relative_later = options.relative && options.stored.is_none() && host.is_none();
-        let name = placement
+        let stem = placement
             .path
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let name = unique_cloud_name(&self.tabs[i].scene.session.document, &stem);
         let pending = self.begin_undo(i, label, 1, false);
         let document = &mut self.tabs[i].scene.session.document;
         // POINTCLOUDLOCK 1 attaches clouds locked.

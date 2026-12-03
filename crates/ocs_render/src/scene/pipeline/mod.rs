@@ -3552,11 +3552,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         } else {
                             pass.set_pipeline(&self.block_face3d_pipeline);
                         }
-                        for c in &fill.block_chunks_3d {
-                            pass.set_vertex_buffer(0, c.vertex_buffer.slice(..));
-                            pass.set_vertex_buffer(1, c.instance_buffer.slice(..));
-                            pass.draw(0..c.vertex_count, 0..c.instance_count);
-                        }
+                        draw_block_face3d_chunks(&mut pass, &fill.block_chunks_3d);
                     }
                     if !fill.chunks_2d.is_empty() {
                         pass.set_pipeline(&self.face3d_pipeline);
@@ -3567,11 +3563,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     }
                     if !fill.block_chunks_2d.is_empty() {
                         pass.set_pipeline(&self.block_face3d_pipeline);
-                        for c in &fill.block_chunks_2d {
-                            pass.set_vertex_buffer(0, c.vertex_buffer.slice(..));
-                            pass.set_vertex_buffer(1, c.instance_buffer.slice(..));
-                            pass.draw(0..c.vertex_count, 0..c.instance_count);
-                        }
+                        draw_block_face3d_chunks(&mut pass, &fill.block_chunks_2d);
                     }
                 }
             }
@@ -5382,6 +5374,23 @@ mod highlight_classification_tests;
 /// edit (`OCS_ANALYTIC_PATCH=0` turns it off).
 pub fn analytic_patch_enabled() -> bool {
     analytic_slots::enabled()
+}
+
+/// Draw block fills that share their buffers, binding a vertex buffer only
+/// when it changes.
+fn draw_block_face3d_chunks(
+    pass: &mut wgpu::RenderPass<'_>,
+    chunks: &[face3d_gpu::BlockFace3DChunk],
+) {
+    let mut bound: Option<&wgpu::Buffer> = None;
+    for c in chunks {
+        if bound != Some(&c.vertex_buffer) {
+            pass.set_vertex_buffer(0, c.vertex_buffer.slice(..));
+            bound = Some(&c.vertex_buffer);
+        }
+        pass.set_vertex_buffer(1, c.instance_slice());
+        pass.draw(c.vertices(), 0..c.instance_count);
+    }
 }
 
 #[cfg(test)]

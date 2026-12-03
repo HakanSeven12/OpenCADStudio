@@ -1426,4 +1426,22 @@ fn block_fills_share_their_gpu_buffers() {
     assert!(chunks
         .iter()
         .all(|chunk| chunk.vertex_count == 3 && chunk.instance_count == 2));
+    // No two blocks draw the same vertices or the same places.
+    let instance_size = std::mem::size_of::<face3d_gpu::Face3DInstance>() as u64;
+    let index = |buffer: &wgpu::Buffer| buffers.iter().position(|b| *b == buffer).unwrap();
+    let mut vertices = std::collections::HashSet::new();
+    let mut places = std::collections::HashSet::new();
+    for chunk in chunks {
+        for vertex in chunk.vertices() {
+            assert!(vertices.insert((index(&chunk.vertex_buffer), vertex)));
+        }
+        assert_eq!(chunk.instance_offset % instance_size, 0);
+        for place in 0..u64::from(chunk.instance_count) {
+            let byte = chunk.instance_offset + place * instance_size;
+            assert!(places.insert((index(&chunk.instance_buffer), byte)));
+            assert!(byte + instance_size <= chunk.instance_buffer.size());
+        }
+        let vertex_size = std::mem::size_of::<face3d_gpu::Face3DVertex>() as u64;
+        assert!(u64::from(chunk.vertices().end) * vertex_size <= chunk.vertex_buffer.size());
+    }
 }

@@ -163,11 +163,33 @@ impl Face3DInstance {
     }
 }
 
+/// One block's fill triangles drawn at its places. The buffers are shared
+/// by many blocks: the triangles are `first_vertex..first_vertex +
+/// vertex_count` of `vertex_buffer`, and the places start
+/// `instance_offset` bytes into `instance_buffer`.
 pub struct BlockFace3DChunk {
     pub vertex_buffer: wgpu::Buffer,
     pub instance_buffer: wgpu::Buffer,
+    pub first_vertex: u32,
     pub vertex_count: u32,
+    pub instance_offset: wgpu::BufferAddress,
     pub instance_count: u32,
+}
+
+impl BlockFace3DChunk {
+    /// The vertices this chunk draws from its vertex buffer.
+    pub fn vertices(&self) -> std::ops::Range<u32> {
+        self.first_vertex..self.first_vertex + self.vertex_count
+    }
+
+    /// The part of the instance buffer holding this chunk's places, bound
+    /// from its start so the draw takes instances `0..instance_count`.
+    pub fn instance_slice(&self) -> wgpu::BufferSlice<'_> {
+        let len = self.instance_count as wgpu::BufferAddress
+            * std::mem::size_of::<Face3DInstance>() as wgpu::BufferAddress;
+        self.instance_buffer
+            .slice(self.instance_offset..self.instance_offset + len)
+    }
 }
 
 pub struct Face3DGpu {
@@ -361,8 +383,16 @@ fn upload_block_chunks(
         groups[slot].1.push(wire);
     }
 
-    let mut chunks_3d = Vec::new();
-    let mut chunks_2d = Vec::new();
+    // Every block's triangles and places go into a few shared buffers, each
+    // under the device's limit: one buffer pair per block cost two
+    // allocations and uploads per block, and a drawing with thousands of
+    // dimensions (each with its own `*D` block) rebuilt them all after an
+    // edit (#3231).
+    let max_vertices = super::gpu_budget::max_elements_grouped::<Face3DVertex>(device, 3);
+    let max_instances = super::gpu_budget::max_elements::<Face3DInstance>(device);
+    let mut vertex_pages = Pages::new(max_vertices);
+    let mut instance_pages = Pages::new(max_instances);
+    let mut planned: Vec<PlannedChunk> = Vec::new();
     for (is_3d, group) in groups {
         let Some(&source) = group.first() else {
             continue;
@@ -390,9 +420,6 @@ fn upload_block_chunks(
         if vertices.is_empty() {
             continue;
         }
-        // Triangle lists: chunks must stay a multiple of 3.
-        let max_vertices = super::gpu_budget::max_elements_grouped::<Face3DVertex>(device, 3);
-        let max_instances = super::gpu_budget::max_elements::<Face3DInstance>(device);
         let instances: Vec<Face3DInstance> = group
             .iter()
             .filter_map(|wire| {
@@ -425,45 +452,105 @@ fn upload_block_chunks(
                 })
             })
             .collect();
-        let instance_buffers: Vec<(wgpu::Buffer, u32)> = instances
+        let instance_runs: Vec<(usize, std::ops::Range<u32>)> = instances
             .chunks(max_instances)
-            .map(|chunk| {
-                (
-                    super::gpu_upload::upload_buffer(
-                        device,
-                        queue,
-                        "face3d.block.instances",
-                        chunk,
-                        wgpu::BufferUsages::VERTEX,
-                    ),
-                    chunk.len() as u32,
-                )
-            })
+            .map(|chunk| instance_pages.push(chunk))
             .collect();
         for vertex_chunk in vertices.chunks(max_vertices) {
-            let vertex_buffer = super::gpu_upload::upload_buffer(
-                device,
-                queue,
-                "face3d.block.vertices",
-                vertex_chunk,
-                wgpu::BufferUsages::VERTEX,
-            );
-            for (instance_buffer, instance_count) in &instance_buffers {
-                let chunk = BlockFace3DChunk {
-                    vertex_buffer: vertex_buffer.clone(),
-                    instance_buffer: instance_buffer.clone(),
-                    vertex_count: vertex_chunk.len() as u32,
-                    instance_count: *instance_count,
-                };
-                if is_3d {
-                    chunks_3d.push(chunk);
-                } else {
-                    chunks_2d.push(chunk);
-                }
+            let (vertex_page, vertices) = vertex_pages.push(vertex_chunk);
+            for (instance_page, instances) in &instance_runs {
+                planned.push(PlannedChunk {
+                    is_3d,
+                    vertex_page,
+                    vertices: vertices.clone(),
+                    instance_page: *instance_page,
+                    instances: instances.clone(),
+                });
             }
         }
     }
+    if planned.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let vertex_buffers = vertex_pages.upload(device, queue, "face3d.block.vertices");
+    let instance_buffers = instance_pages.upload(device, queue, "face3d.block.instances");
+    let instance_size = std::mem::size_of::<Face3DInstance>() as wgpu::BufferAddress;
+    let mut chunks_3d = Vec::new();
+    let mut chunks_2d = Vec::new();
+    for plan in planned {
+        let chunk = BlockFace3DChunk {
+            vertex_buffer: vertex_buffers[plan.vertex_page].clone(),
+            instance_buffer: instance_buffers[plan.instance_page].clone(),
+            first_vertex: plan.vertices.start,
+            vertex_count: plan.vertices.end - plan.vertices.start,
+            instance_offset: plan.instances.start as wgpu::BufferAddress * instance_size,
+            instance_count: plan.instances.end - plan.instances.start,
+        };
+        if plan.is_3d {
+            chunks_3d.push(chunk);
+        } else {
+            chunks_2d.push(chunk);
+        }
+    }
     (chunks_3d, chunks_2d)
+}
+
+/// A block fill placed in the shared pages, before they are uploaded.
+struct PlannedChunk {
+    is_3d: bool,
+    vertex_page: usize,
+    vertices: std::ops::Range<u32>,
+    instance_page: usize,
+    instances: std::ops::Range<u32>,
+}
+
+/// Items gathered into pages of at most `max` each, one GPU buffer a page.
+/// A run pushed at once stays whole on one page.
+struct Pages<T> {
+    pages: Vec<Vec<T>>,
+    max: usize,
+}
+
+impl<T: bytemuck::Pod> Pages<T> {
+    fn new(max: usize) -> Self {
+        Self {
+            pages: vec![Vec::new()],
+            max: max.max(1),
+        }
+    }
+
+    /// Append `run` (at most `max` items) to the last page, or to a new
+    /// one when it does not fit: its page and its range there.
+    fn push(&mut self, run: &[T]) -> (usize, std::ops::Range<u32>) {
+        debug_assert!(run.len() <= self.max);
+        if self
+            .pages
+            .last()
+            .is_some_and(|page| page.len() + run.len() > self.max)
+        {
+            self.pages.push(Vec::new());
+        }
+        let index = self.pages.len() - 1;
+        let page = &mut self.pages[index];
+        let start = page.len() as u32;
+        page.extend_from_slice(run);
+        (index, start..page.len() as u32)
+    }
+
+    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, label: &str) -> Vec<wgpu::Buffer> {
+        self.pages
+            .iter()
+            .map(|page| {
+                super::gpu_upload::upload_buffer(
+                    device,
+                    queue,
+                    label,
+                    page,
+                    wgpu::BufferUsages::VERTEX,
+                )
+            })
+            .collect()
+    }
 }
 
 /// Upload `verts` as one or more VERTEX buffers, each under 90% of the

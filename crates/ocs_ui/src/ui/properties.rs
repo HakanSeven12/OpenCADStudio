@@ -434,7 +434,7 @@ pub enum FieldKey {
     Geom(&'static str),
     BlockParameter(crate::scene::model::object::BlockParameterKey),
     /// A block attribute value field, keyed by its tag.
-    Attr(String),
+    Attr(String, usize),
     /// A plugin class parameter value field (API v14), keyed by the
     /// declared parameter name.
     PluginParam(String),
@@ -461,7 +461,7 @@ impl FieldKey {
                 key.batch_generation,
                 key.editor_session
             )),
-            FieldKey::Attr(tag) => prop_attr_field_id(tag),
+            FieldKey::Attr(tag, nth) => prop_attr_field_id(tag, *nth),
             FieldKey::PluginParam(name) => prop_plugin_param_field_id(name),
             FieldKey::Param(index, field) => prop_param_field_id(*index, *field),
         }
@@ -482,9 +482,10 @@ pub fn prop_param_field_id(
 }
 
 /// Edit-buffer / active-field key for a block attribute value, keyed by its
-/// tag. Kept in one place so the live-input handler and the row renderer agree.
-pub fn attr_edit_key(tag: &str) -> FieldKey {
-    FieldKey::Attr(tag.to_string())
+/// tag and its index among the attributes with that tag. Kept in one place so
+/// the live-input handler and the row renderer agree.
+pub fn attr_edit_key(tag: &str, nth: usize) -> FieldKey {
+    FieldKey::Attr(tag.to_string(), nth)
 }
 
 /// Edit-buffer / active-field key for a plugin class parameter value field,
@@ -506,9 +507,10 @@ pub fn prop_geom_field_id(field: &str) -> iced::widget::Id {
     iced::widget::Id::from(format!("props-geom-field-{field}"))
 }
 
-/// Text-input widget id for a block attribute value field, keyed by the tag.
-pub fn prop_attr_field_id(tag: &str) -> iced::widget::Id {
-    iced::widget::Id::from(format!("props-attr-field-{tag}"))
+/// Text-input widget id for a block attribute value field, keyed by the tag
+/// and its index among the attributes with that tag.
+pub fn prop_attr_field_id(tag: &str, nth: usize) -> iced::widget::Id {
+    iced::widget::Id::from(format!("props-attr-field-{tag}#{nth}"))
 }
 
 /// Keeps the active-row highlight keyed to real keyboard focus: returns true
@@ -550,7 +552,7 @@ fn prop_field_keys(prop: &crate::scene::model::object::Property) -> Vec<FieldKey
         PropValue::EditText(_) | PropValue::PlainText(_) | PropValue::EditChoice { .. } => {
             vec![FieldKey::Geom(prop.field)]
         }
-        PropValue::AttrText { tag, .. } => vec![FieldKey::Attr(tag.clone())],
+        PropValue::AttrText { tag, nth, .. } => vec![FieldKey::Attr(tag.clone(), *nth)],
         PropValue::PluginParam {
             name,
             editable: true,
@@ -1192,7 +1194,7 @@ impl PropertiesPanel {
                 render_ro_with_tooltip_row(label, value, tooltip)
             }
             PropValue::HatchPatternChoice(current) => self.render_hatch_pattern_row(label, current),
-            PropValue::AttrText { tag, value } => self.render_attr_row(tag, value),
+            PropValue::AttrText { tag, nth, value } => self.render_attr_row(tag, *nth, value),
             PropValue::PluginParam {
                 name,
                 value,
@@ -1816,8 +1818,13 @@ impl PropertiesPanel {
         prop_row_with_active(name, ti.into(), active)
     }
 
-    fn render_attr_row<'a>(&'a self, tag: &'a str, entity_val: &'a str) -> Element<'a, Message> {
-        let key = attr_edit_key(tag);
+    fn render_attr_row<'a>(
+        &'a self,
+        tag: &'a str,
+        nth: usize,
+        entity_val: &'a str,
+    ) -> Element<'a, Message> {
+        let key = attr_edit_key(tag, nth);
         let display = self
             .edit_buf
             .get(&key)
@@ -1827,12 +1834,13 @@ impl PropertiesPanel {
         let active = self.active_field.as_ref() == Some(&key);
         let tag_for_input = tag.to_string();
         let ti = text_input("", display)
-            .id(prop_attr_field_id(tag))
+            .id(prop_attr_field_id(tag, nth))
             .on_input(move |v| Message::Prop(PropMsg::AttrInput {
                 tag: tag_for_input.clone(),
+                nth,
                 value: v,
             }))
-            .on_submit(Message::Prop(PropMsg::AttrCommit(tag.to_string())))
+            .on_submit(Message::Prop(PropMsg::AttrCommit(tag.to_string(), nth)))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -2687,13 +2695,14 @@ pub enum PropMsg {
     /// Toggle an editable-dropdown row's option list open/closed, by field.
     EditChoiceToggle(&'static str),
     /// User is typing in a block-attribute value field (live buffer update),
-    /// keyed by the attribute tag.
+    /// keyed by the attribute tag and its index among same-tag attributes.
     AttrInput {
         tag: String,
+        nth: usize,
         value: String,
     },
     /// User committed a block-attribute value edit (Enter pressed).
-    AttrCommit(String),
+    AttrCommit(String, usize),
     /// User is typing in a plugin class parameter value field (API v14,
     /// live buffer update), keyed by the declared parameter name.
     PluginParamInput {
@@ -3141,14 +3150,26 @@ mod tests {
             },
             crate::scene::model::object::PropSection {
                 title: "Attributes".into(),
-                props: vec![Property {
-                    label: "TITLE".into(),
-                    field: "0",
-                    value: PropValue::AttrText {
-                        tag: "TITLE".into(),
-                        value: "hello".into(),
+                props: vec![
+                    Property {
+                        label: "TITLE".into(),
+                        field: "0",
+                        value: PropValue::AttrText {
+                            tag: "TITLE".into(),
+                            nth: 0,
+                            value: "hello".into(),
+                        },
                     },
-                }],
+                    Property {
+                        label: "TITLE".into(),
+                        field: "0",
+                        value: PropValue::AttrText {
+                            tag: "TITLE".into(),
+                            nth: 1,
+                            value: "again".into(),
+                        },
+                    },
+                ],
             },
             crate::scene::model::object::PropSection {
                 title: "Reference".into(),
@@ -3187,7 +3208,7 @@ mod tests {
         // Focus moves to a non-property widget / nothing → cleared.
         assert!(!active_key_focused(
             Some(&FieldKey::Geom("pos_x")),
-            Some(&prop_attr_field_id("TITLE"))
+            Some(&prop_attr_field_id("TITLE", 0))
         ));
         assert!(!active_key_focused(Some(&FieldKey::Geom("pos_x")), None));
 
@@ -3210,9 +3231,13 @@ mod tests {
         assert!(active_key_focused(map.get(&geom_id), Some(&geom_id)));
 
         // A focused attribute edit field maps back to its tag key.
-        let attr_id = prop_attr_field_id("TITLE");
-        assert_eq!(map.get(&attr_id), Some(&attr_edit_key("TITLE")));
-        assert!(active_key_focused(map.get(&attr_id), Some(&attr_id)));
+        // Two attributes sharing a tag get distinct ids and keys.
+        for nth in [0, 1] {
+            let attr_id = prop_attr_field_id("TITLE", nth);
+            assert_eq!(map.get(&attr_id), Some(&attr_edit_key("TITLE", nth)));
+            assert!(active_key_focused(map.get(&attr_id), Some(&attr_id)));
+        }
+        assert_ne!(prop_attr_field_id("TITLE", 0), prop_attr_field_id("TITLE", 1));
 
         // The caret-dropdown (EditChoice) is editable and maps to its field key.
         let name_id = prop_geom_field_id("name");

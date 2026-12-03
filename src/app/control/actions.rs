@@ -90,9 +90,11 @@ pub(crate) fn property_json(p: &crate::scene::model::object::Property) -> Value 
                 .map(|v| v.0.value())
                 .collect::<Vec<_>>()),
         ),
-        PropValue::AttrText { tag, value } => {
-            ("attribute", json!({"tag":tag,"value":value}), Value::Null)
-        }
+        PropValue::AttrText { tag, nth, value } => (
+            "attribute",
+            json!({"tag":tag,"index":nth,"value":value}),
+            Value::Null,
+        ),
         PropValue::BlockNumber { value, .. } => ("number", json!(value), Value::Null),
         PropValue::BlockChoice {
             selected, options, ..
@@ -192,6 +194,9 @@ pub(super) const NAMES: &[&str] = &[
     "pc_section",
     "ribbon_tab",
     "ribbon_dropdown",
+    // `value=<tab>/<button>`: click a ribbon button by the anchor or target
+    // `keytips` with `all` lists, whether it has a key tip code or not.
+    "ribbon_press",
     "plugin_install",
     "plugin_search",
     "keytips",
@@ -1912,7 +1917,20 @@ impl OpenCADStudio {
             .sections
             .iter()
             .flat_map(|s| &s.props)
-            .find(|p| row_id(p) == field)
+            .find(|p| {
+                if row_id(p) != field {
+                    return false;
+                }
+                // Attribute rows share one id; pick by `value.tag` and
+                // `value.index` (default 0) when the request names them.
+                match (&p.value, req["value"].get("tag").and_then(Value::as_str)) {
+                    (crate::scene::model::object::PropValue::AttrText { tag, nth, .. }, Some(want)) => {
+                        tag == want
+                            && *nth as u64 == req["value"].get("index").and_then(Value::as_u64).unwrap_or(0)
+                    }
+                    _ => true,
+                }
+            })
             .cloned()
             .ok_or_else(|| {
                 failure(
@@ -1982,12 +2000,19 @@ impl OpenCADStudio {
                     Task::none()
                 }
             }
-            PropValue::AttrText { tag, .. } => {
+            PropValue::AttrText { tag, nth, .. } => {
+                // An attribute row's protocol value is `{tag, index, value}`;
+                // a bare string still writes the row as before.
+                let value = match raw.get("value") {
+                    Some(v) => v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()),
+                    None => value,
+                };
                 let input = self.update(Message::Prop(PropMsg::AttrInput {
                     tag: tag.clone(),
+                    nth,
                     value,
                 }));
-                let commit = self.update(Message::Prop(PropMsg::AttrCommit(tag)));
+                let commit = self.update(Message::Prop(PropMsg::AttrCommit(tag, nth)));
                 Task::batch([input, commit])
             }
             PropValue::ColorChoice(_)
@@ -3291,6 +3316,15 @@ impl OpenCADStudio {
                 })
             }
             "ribbon_dropdown" => Message::Panels(PanelsMsg::ToggleRibbonDropdown(string(req, "value")?.into())),
+            "ribbon_press" => {
+                let spec = string(req, "value")?;
+                let (tab, button) = spec
+                    .split_once('/')
+                    .ok_or_else(|| failure("invalid_value", "Use <tab>/<button>"))?;
+                self.ribbon
+                    .press_message(tab, button)
+                    .ok_or_else(|| failure("no_button", "No such button on that ribbon tab"))?
+            }
             // The Password Protected PDF window, one field per call:
             // "password=<text>", "show=0|1", "remember=0|1", "ok", "cancel" or
             // "help".

@@ -14,6 +14,7 @@ impl OpenCADStudio {
         // the view settles; `is_settling` keeps ticks coming until then.
         if !self.tabs[i].scene.navigating_lod() {
             self.tabs[i].scene.refresh_dynamic_dimension_scales(false);
+            self.tabs[i].scene.refresh_reduced_surfaces();
         }
         // Underlays are rasterised again for the zoom once it settles, on a
         // worker; the old rasters stay on screen until it ends.

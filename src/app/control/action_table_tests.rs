@@ -382,6 +382,10 @@ const ROWS: &[Row] = &[
     row("ribbon_tab", "{}", Code("invalid_request")),
     row("ribbon_dropdown", r#"{"value":"x"}"#, Completed),
     row("ribbon_dropdown", "{}", Code("invalid_request")),
+    row("ribbon_press", r#"{"value":"draw/SHAPES"}"#, Completed),
+    row("ribbon_press", r#"{"value":"draw/NOSUCH"}"#, Code("no_button")),
+    row("ribbon_press", r#"{"value":"draw"}"#, Code("invalid_value")),
+    row("ribbon_press", "{}", Code("invalid_request")),
     row("keytips", r#"{"value":"show"}"#, Completed),
     row("keytips", r#"{"value":"type:"}"#, Code("invalid_value")),
     row(

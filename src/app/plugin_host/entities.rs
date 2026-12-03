@@ -627,7 +627,8 @@ impl<'a> HostSession<'a> {
     /// Attach `record` to entity `handle`, replacing any existing record for the
     /// same application. Registers the application in the APPID table when
     /// missing so the file stays valid for other CAD apps. Returns `false` when
-    /// the entity does not exist.
+    /// the entity does not exist, is on a locked layer, or the record is larger
+    /// than a DWG keeps for one application.
     pub fn write_record(&mut self, handle: Handle, record: ExtendedDataRecord) -> bool {
         if !self.write_record_quiet(handle, record) {
             return false;
@@ -646,7 +647,9 @@ impl<'a> HostSession<'a> {
         handle: Handle,
         record: ExtendedDataRecord,
     ) -> bool {
-        if self.app.tabs[self.tab].scene.is_layer_locked(handle) {
+        if self.app.tabs[self.tab].scene.is_layer_locked(handle)
+            || dwg_eed_size_bound(&record) > i16::MAX as usize
+        {
             return false;
         }
         let app = record.application_name.clone();
@@ -738,4 +741,24 @@ impl<'a> HostSession<'a> {
             let _ = doc.app_ids.add(app);
         }
     }
+}
+
+/// An upper bound of the bytes `record` takes as one application's DWG EED
+/// block (R2007+ UTF-16 strings, the widest form). The DWG writer drops a
+/// block above `i16::MAX` bytes on save, so a bigger record is refused.
+fn dwg_eed_size_bound(record: &ocs_plugin_api::host::ExtendedDataRecord) -> usize {
+    use ocs_plugin_api::host::XDataValue as V;
+    record
+        .values
+        .iter()
+        .map(|value| match value {
+            V::String(text) => 4 + 2 * text.encode_utf16().count(),
+            V::ControlString(_) => 2,
+            V::LayerName(_) | V::Handle(_) | V::Real(_) | V::Distance(_) | V::ScaleFactor(_) => 9,
+            V::BinaryData(data) => data.len() + 2 * data.len().div_ceil(255),
+            V::Point3D(_) | V::Position3D(_) | V::Displacement3D(_) | V::Direction3D(_) => 25,
+            V::Integer16(_) => 3,
+            V::Integer32(_) => 5,
+        })
+        .sum()
 }

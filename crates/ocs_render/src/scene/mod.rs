@@ -2705,6 +2705,10 @@ pub struct RasterRefresh {
     /// Shared copies of OLE frames handed to raster workers, each with the
     /// `geometry_epoch` it was taken at (`shared_ole`).
     ole_shares: std::cell::RefCell<HashMap<Handle, (u64, Arc<document::entities::Ole2Frame>)>>,
+    /// The view scale the surfaces drawn with less detail were last checked
+    /// at, and the contour step each was drawn with then.
+    surface_view_scale: Option<u32>,
+    surface_steps: HashMap<Handle, u64>,
 }
 
 impl RasterRefresh {
@@ -2716,6 +2720,8 @@ impl RasterRefresh {
             fresh_images: HashSet::default(),
             raster_sources: std::cell::RefCell::new(None),
             ole_shares: std::cell::RefCell::new(HashMap::default()),
+            surface_view_scale: None,
+            surface_steps: HashMap::default(),
         }
     }
 }
@@ -3968,13 +3974,33 @@ impl Scene {
         }
     }
 
-    /// World units per screen pixel at the current viewport size. Returns
-    /// `None` until the first render captures real bounds.
-    ///
-    /// Also returns `None` in paper space: `last_world_per_pixel` tracks the
-    /// model camera, so a cached value applied to mm-sheet entity AABBs would
-    /// be a stale model-world wpp and cull every paper-space annotation.
-    /// Paper-space callers use their own scale instead.
+    /// Draws again the surfaces drawn with less detail whose contours the
+    /// model view's new scale changes (see `civil::less_detail_step`).
+    pub fn refresh_reduced_surfaces(&mut self) {
+        // The scale a frame drew at: a camera change is seen before the
+        // frame that measures the view's new scale.
+        let Some(wpp) = self.world_per_pixel() else { return };
+        if self.raster_refresh.surface_view_scale == Some(wpp.to_bits()) {
+            return;
+        }
+        self.raster_refresh.surface_view_scale = Some(wpp.to_bits());
+        let wpp = f64::from(wpp);
+        crate::entities::civil::set_view_scale(wpp);
+        let steps = &mut self.raster_refresh.surface_steps;
+        let changed: Vec<(Handle, ChangeKind)> = crate::entities::civil::reduced_surfaces(&self.session.document)
+            .into_iter()
+            .filter_map(|(handle, data)| {
+                let step = crate::entities::civil::less_detail_step(data, wpp).to_bits();
+                // A surface not seen yet was drawn at the scale of whatever
+                // view came before: draw it again.
+                (steps.insert(handle, step) != Some(step)).then_some((handle, ChangeKind::Modified))
+            })
+            .collect();
+        if !changed.is_empty() {
+            self.bump_entities_restyled(&changed);
+        }
+    }
+
     /// Rasterise the underlays again when the view's scale has moved to
     /// another quarter-octave step and stayed there briefly (not on every
     /// frame of a zoom), and likewise the OLE pictures of the current layout
@@ -4137,6 +4163,13 @@ impl Scene {
         self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
     }
 
+    /// World units per screen pixel at the current viewport size. Returns
+    /// `None` until the first render captures real bounds.
+    ///
+    /// Also returns `None` in paper space: `last_world_per_pixel` tracks the
+    /// model camera, so a cached value applied to mm-sheet entity AABBs would
+    /// be a stale model-world wpp and cull every paper-space annotation.
+    /// Paper-space callers use their own scale instead.
     pub fn world_per_pixel(&self) -> Option<f32> {
         if self.session.current_layout != "Model" {
             return None;

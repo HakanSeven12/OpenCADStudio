@@ -5390,3 +5390,83 @@ fn plugin_opens_or_switches_to_a_drawing_by_path() {
     let mut host = HostSession::new(&mut app, tab);
     assert!(host.table_operation(Op::DrawingOpen { path: missing, layout: None }).is_err());
 }
+
+/// API v40: a cone, a closed profile swept into a solid, `.lin` text with a
+/// text element loaded as a complex linetype, and XDATA a DWG would drop.
+#[test]
+fn api_v40_cone_sweep_linetype_load_and_xdata_limit() {
+    use document::types::Vector3;
+    use ocs_plugin_api::host::{SolidOperation, SolidPrimitive, TableOperation};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+
+    let cone = |top_radius: f64| SolidOperation::Create {
+        primitive: SolidPrimitive::Cone {
+            center: [0.0; 3],
+            base_radius: 0.3,
+            top_radius,
+            height: 8.0,
+        },
+        layer: None,
+    };
+    for top in [0.0, 0.1] {
+        let handle = host.solid_operation(cone(top)).unwrap();
+        assert!(matches!(host.document().get_entity(handle), Some(EntityType::Solid3D(_))));
+    }
+    assert!(host.solid_operation(cone(-1.0)).is_err());
+
+    let profile = host.add_entity(EntityType::Circle(document::entities::Circle::from_center_radius(
+        Vector3::new(0.0, 0.0, 0.0),
+        0.5,
+    )));
+    let path = host.add_entity(EntityType::Line(Line::from_points(
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 10.0),
+    )));
+    let sweep = |delete_profile| SolidOperation::Sweep {
+        profile,
+        path,
+        layer: Some("CABLE".into()),
+        delete_profile,
+    };
+    let onto_itself = SolidOperation::Sweep {
+        profile,
+        path: profile,
+        layer: None,
+        delete_profile: false,
+    };
+    assert!(host.solid_operation(onto_itself).is_err());
+    let swept = host.solid_operation(sweep(true)).unwrap();
+    let Some(EntityType::Solid3D(solid)) = host.document().get_entity(swept) else {
+        panic!("the closed profile sweeps to a solid");
+    };
+    assert_eq!(solid.common.layer, "CABLE");
+    assert!(host.document().get_entity(profile).is_none(), "the profile is erased");
+    assert!(host.document().get_entity(path).is_some(), "the path stays");
+
+    let gas = "*GAS,Gas ----GAS----\nA,0.5,-0.2,[\"GAS\",Standard,S=0.1,X=-0.1,Y=-0.05],-0.25\n";
+    let load = || TableOperation::LinetypeLoad { definition: gas.into() };
+    let handle = host.linetype_operation(load()).unwrap();
+    let stored = host.document().line_types.get("GAS").unwrap();
+    assert_eq!(stored.handle, handle);
+    assert!(stored.is_complex(), "the text element is kept");
+    assert!(host.linetype_operation(load()).is_err(), "the name is taken now");
+    assert!(host
+        .linetype_operation(TableOperation::LinetypeLoad { definition: "; nothing\n".into() })
+        .is_err());
+
+    let target = host.add_entity(EntityType::Point(Point::new()));
+    let record = |chars: usize| {
+        let mut record = ExtendedDataRecord::new("ROUTE");
+        record.add_value(XDataValue::String("x".repeat(chars)));
+        record
+    };
+    assert!(host.write_record(target, record(16_000)));
+    assert!(!host.write_record(target, record(17_000)), "a DWG drops the block");
+    assert_eq!(
+        host.read_record(target, "ROUTE").unwrap().values,
+        record(16_000).values,
+        "the refused record leaves the stored one"
+    );
+}

@@ -1583,9 +1583,9 @@ fn invoke_entity_method(
             for (code, val) in &mut moved {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
-                        pt[0] += dx;
-                        pt[1] += dy;
-                        pt[2] += dz;
+                        *pt = map_point_group(&etype, *code, *pt, |p| {
+                            [p[0] + dx, p[1] + dy, p[2] + dz]
+                        });
                     }
                 } else if *code == 38 && etype == "LWPOLYLINE" {
                     if let DxfValue::Real(elev) = val {
@@ -1610,10 +1610,11 @@ fn invoke_entity_method(
             for (code, val) in &mut rotated {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
-                        let rx = pt[0] - base[0];
-                        let ry = pt[1] - base[1];
-                        pt[0] = base[0] + rx * c - ry * s;
-                        pt[1] = base[1] + rx * s + ry * c;
+                        *pt = map_point_group(&etype, *code, *pt, |p| {
+                            let rx = p[0] - base[0];
+                            let ry = p[1] - base[1];
+                            [base[0] + rx * c - ry * s, base[1] + rx * s + ry * c, p[2]]
+                        });
                     }
                 } else if *code == 50 || (*code == 51 && etype == "ARC") {
                     if let DxfValue::Real(a) = val {
@@ -1637,9 +1638,9 @@ fn invoke_entity_method(
             for (code, val) in &mut scaled {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
-                        pt[0] = base[0] + (pt[0] - base[0]) * sf;
-                        pt[1] = base[1] + (pt[1] - base[1]) * sf;
-                        pt[2] = base[2] + (pt[2] - base[2]) * sf;
+                        *pt = map_point_group(&etype, *code, *pt, |p| {
+                            std::array::from_fn(|i| base[i] + (p[i] - base[i]) * sf)
+                        });
                     }
                 } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
@@ -1688,7 +1689,7 @@ fn invoke_entity_method(
             for (code, val) in &mut mirrored {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
-                        *pt = reflect_pt(*pt);
+                        *pt = map_point_group(&etype, *code, *pt, reflect_pt);
                     }
                 } else if *code == 42 && etype == "LWPOLYLINE" {
                     if let DxfValue::Real(b) = val {
@@ -1749,7 +1750,7 @@ fn invoke_entity_method(
             for (code, val) in &mut transformed {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
-                        *pt = xform_pt(*pt);
+                        *pt = map_point_group(&etype, *code, *pt, xform_pt);
                     }
                 } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
                     if let DxfValue::Real(r) = val {
@@ -1902,6 +1903,55 @@ fn expand_arc_bbox(
     }
 }
 
+/// Maps one of the point groups 10 to 15 of an object. The end tangents of a
+/// spline and the sides of a wipeout are directions: they turn and scale with
+/// the object but do not move. The size and boundary of a wipeout are given in
+/// its own coordinates and stay.
+fn map_point_group(
+    etype: &str,
+    code: i16,
+    pt: [f64; 3],
+    map: impl Fn([f64; 3]) -> [f64; 3],
+) -> [f64; 3] {
+    match (etype, code) {
+        ("WIPEOUT", 13 | 14) => pt,
+        ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) => {
+            let (origin, end) = (map([0.0; 3]), map(pt));
+            std::array::from_fn(|i| end[i] - origin[i])
+        }
+        _ => map(pt),
+    }
+}
+
+/// The corners of the area a wipeout covers.
+fn wipeout_outline(records: &[(i16, DxfValue)]) -> Vec<[f64; 3]> {
+    let corner = dxf_pt(records, 10).unwrap_or([0.0; 3]);
+    let u = dxf_pt(records, 11).unwrap_or([0.0; 3]);
+    let v = dxf_pt(records, 12).unwrap_or([0.0; 3]);
+    let size = dxf_pt(records, 13).unwrap_or([1.0, 1.0, 0.0]);
+    let clipped = dxf_f64(records, 280).unwrap_or(0.0) != 0.0
+        && dxf_f64(records, 71).unwrap_or(0.0) == 2.0
+        && dxf_f64(records, 290).unwrap_or(0.0) == 0.0;
+    let mut ring: Vec<[f64; 2]> = Vec::new();
+    if clipped {
+        ring.extend(records.iter().filter_map(|(c, v)| match v {
+            DxfValue::Point(p) if *c == 14 => Some([p[0] + size[0] * 0.5, size[1] * 0.5 - p[1]]),
+            _ => None,
+        }));
+    }
+    if ring.is_empty() {
+        ring = vec![
+            [0.0, 0.0],
+            [size[0], 0.0],
+            [size[0], size[1]],
+            [0.0, size[1]],
+        ];
+    }
+    ring.iter()
+        .map(|[x, y]| std::array::from_fn(|i| corner[i] + u[i] * x + v[i] * y))
+        .collect()
+}
+
 pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) {
     let etype = dxf_str(records, 0).unwrap_or("").to_ascii_uppercase();
     let mut min = [f64::INFINITY; 3];
@@ -1963,6 +2013,19 @@ pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) 
                             }
                         }
                     }
+                }
+            }
+        }
+        "WIPEOUT" => {
+            for p in wipeout_outline(records) {
+                expand_bbox(&mut min, &mut max, p);
+            }
+        }
+        // The curve lies inside its control points; the tangents (12, 13) are no points.
+        "SPLINE" => {
+            for (c, v) in records {
+                if let (10 | 11, DxfValue::Point(pt)) = (*c, v) {
+                    expand_bbox(&mut min, &mut max, *pt);
                 }
             }
         }

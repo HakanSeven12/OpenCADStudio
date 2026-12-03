@@ -62,6 +62,16 @@ pub enum TableQuery {
     KindTextHeight(i64),
 }
 
+/// Layer settings beyond colour and state; `None` = not stated, or leave as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerProps {
+    pub plottable: Option<bool>,
+    pub description: Option<String>,
+    pub linetype: Option<String>,
+    /// Hundredths of a millimetre, -3 = default.
+    pub lineweight: Option<i16>,
+}
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -286,6 +296,27 @@ pub trait CadBridge: Send + Sync {
         _off: Option<bool>,
     ) -> Result<(), String> {
         Ok(())
+    }
+
+    fn layer_props(&self, _name: &str) -> Option<LayerProps> {
+        None
+    }
+
+    fn set_layer_props(&mut self, _name: &str, _props: LayerProps) -> Result<(), String> {
+        Err("these layer properties are not available in this host".into())
+    }
+
+    fn rename_layer(&mut self, _from: &str, _to: &str) -> Result<(), String> {
+        Err("layers cannot be renamed in this host".into())
+    }
+
+    fn rename_layout(&mut self, _from: &str, _to: &str) -> Result<(), String> {
+        Err("layouts cannot be renamed in this host".into())
+    }
+
+    /// Put the paper-space layouts in this order; `names` lists each of them once.
+    fn set_layout_order(&mut self, _names: &[String]) -> Result<(), String> {
+        Err("layout tabs cannot be reordered in this host".into())
     }
 
     // Transient graphics & low-level input (redraw / grdraw / grvecs / grread)

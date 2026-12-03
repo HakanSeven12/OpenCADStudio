@@ -5071,6 +5071,46 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn layer_props(&self, name: &str) -> Option<lisp_cad::bridge::LayerProps> {
+        with_host(|h| {
+            h.document().layers.get(name).map(|layer| lisp_cad::bridge::LayerProps {
+                plottable: Some(layer.is_plottable),
+                description: Some(layer.description.clone()),
+                linetype: Some(layer.line_type.clone()),
+                lineweight: Some(layer.line_weight.value()),
+            })
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn set_layer_props(&mut self, name: &str, props: lisp_cad::bridge::LayerProps) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::LayerModify {
+            config: LayerConfig {
+                name: name.to_string(),
+                plottable: props.plottable,
+                description: props.description,
+                linetype: props.linetype,
+                lineweight: props
+                    .lineweight
+                    .map(ocs_plugin_api::host::codec::types::LineWeight::from_value),
+                ..Default::default()
+            },
+        })
+    }
+
+    fn rename_layer(&mut self, from: &str, to: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::LayerRename { from: from.into(), to: to.into() })
+    }
+
+    fn rename_layout(&mut self, from: &str, to: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::LayoutRename { from: from.into(), to: to.into() })
+    }
+
+    fn set_layout_order(&mut self, names: &[String]) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::LayoutSetTabOrder { names: names.to_vec() })
+    }
+
     fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
         if ename.is_none() {
             if let Some(bridge) = active_interactive() {
@@ -5534,6 +5574,13 @@ fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
     with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
         .map_err(|e| e.to_string())?
         .map(|h| h.value())
+}
+
+/// One symbol table operation in the host, its refusal as the error text.
+fn table_op(operation: ocs_plugin_api::host::TableOperation) -> Result<(), String> {
+    with_host(|h| h.table_operation(operation))
+        .map_err(|e| e.to_string())?
+        .map(|_| ())
 }
 
 fn layer_to_dxf(layer: &ocs_plugin_api::host::codec::tables::Layer) -> Vec<(i16, DxfValue)> {

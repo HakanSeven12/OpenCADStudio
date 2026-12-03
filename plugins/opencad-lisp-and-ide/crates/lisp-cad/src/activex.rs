@@ -10,6 +10,7 @@ use crate::activex_dim;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
+use crate::activex_items::{self, vlax_bool, VLA_LINETYPES};
 
 pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
 pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
@@ -68,7 +69,8 @@ pub fn is_vla_write_enabled(br: &dyn CadBridge, handle: u64) -> bool {
     }
     if is_synthetic_vla_handle(handle) {
         return matches!(handle, VLA_DOC | VLA_MODELSPACE | VLA_PAPERSPACE | VLA_LAYERS)
-            || lookup_table_item(handle).is_some_and(|it| it.kind == TableItemKind::Layer);
+            || lookup_table_item(handle)
+                .is_some_and(|it| matches!(it.kind, TableItemKind::Layer | TableItemKind::Layout));
     }
     let Ok(recs) = br.ent_get(handle, None) else {
         return false;
@@ -98,6 +100,7 @@ pub enum TableItemKind {
     Layer,
     Block,
     Layout,
+    Linetype,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -136,6 +139,17 @@ pub fn intern_table_item(kind: TableItemKind, name: &str) -> u64 {
         },
     );
     id
+}
+
+/// Keep the objects a script already holds valid when their layer or layout is renamed.
+pub(crate) fn rename_table_item(kind: &TableItemKind, from: &str, to: &str) {
+    let mut reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(id) = reg.by_key.remove(&(kind.clone(), from.to_ascii_uppercase())) {
+        reg.by_key.insert((kind.clone(), to.to_ascii_uppercase()), id);
+        if let Some(item) = reg.by_id.get_mut(&id) {
+            item.name = to.to_string();
+        }
+    }
 }
 
 pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
@@ -226,7 +240,7 @@ pub(crate) fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
     Ok([x, y, z])
 }
 
-fn val_to_bool(val: &Value) -> bool {
+pub(crate) fn val_to_bool(val: &Value) -> bool {
     match val {
         Value::Nil => false,
         Value::Int(0) => false,
@@ -327,7 +341,7 @@ fn collect_entity_handles(br: &dyn CadBridge) -> Vec<u64> {
     handles
 }
 
-fn collect_table_names(br: &mut dyn CadBridge, table: &str) -> Vec<String> {
+pub(crate) fn collect_table_names(br: &mut dyn CadBridge, table: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut first = true;
     while let Some(rec) = br.tbl_next(table, first) {
@@ -343,7 +357,7 @@ fn collect_table_names(br: &mut dyn CadBridge, table: &str) -> Vec<String> {
 }
 
 /// Every layout, `Model` first.
-fn all_layout_names(br: &dyn CadBridge) -> Vec<String> {
+pub(crate) fn all_layout_names(br: &dyn CadBridge) -> Vec<String> {
     let mut names = vec!["Model".to_string()];
     names.extend(br.layout_names());
     names
@@ -358,6 +372,10 @@ pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<
         VLA_LAYERS => Ok(collect_table_names(br, "LAYER")
             .into_iter()
             .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layer, &n)))
+            .collect()),
+        VLA_LINETYPES => Ok(activex_items::linetype_names(br)
+            .into_iter()
+            .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Linetype, &n)))
             .collect()),
         VLA_BLOCKS => Ok(collect_table_names(br, "BLOCK")
             .into_iter()
@@ -381,6 +399,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_MODELSPACE => "IAcadModelSpace".to_string(),
         VLA_PAPERSPACE => "IAcadPaperSpace".to_string(),
         VLA_LAYERS => "IAcadLayers".to_string(),
+        VLA_LINETYPES => "IAcadLineTypes".to_string(),
         VLA_BLOCKS => "IAcadBlocks".to_string(),
         VLA_LAYOUTS => "IAcadLayouts".to_string(),
         VLA_UTILITY => "IAcadUtility".to_string(),
@@ -391,6 +410,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
                     TableItemKind::Layer => "IAcadLayer".to_string(),
                     TableItemKind::Block => "IAcadBlock".to_string(),
                     TableItemKind::Layout => "IAcadLayout".to_string(),
+                    TableItemKind::Linetype => "IAcadLineType".to_string(),
                 }
             } else if let Ok(recs) = br.ent_get(handle, None) {
                 dxf_type_to_object_name(dxf_str(&recs, 0).unwrap_or(""))
@@ -421,6 +441,7 @@ pub fn vlax_get_property(
             "MODELSPACE" => Ok(Value::VlaObject(VLA_MODELSPACE)),
             "PAPERSPACE" => Ok(Value::VlaObject(VLA_PAPERSPACE)),
             "LAYERS" => Ok(Value::VlaObject(VLA_LAYERS)),
+            "LINETYPES" => Ok(Value::VlaObject(VLA_LINETYPES)),
             "BLOCKS" => Ok(Value::VlaObject(VLA_BLOCKS)),
             "LAYOUTS" => Ok(Value::VlaObject(VLA_LAYOUTS)),
             "UTILITY" => Ok(Value::VlaObject(VLA_UTILITY)),
@@ -466,6 +487,15 @@ pub fn vlax_get_property(
             "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadLayers",
+                prop_upper
+            ))),
+        },
+        VLA_LINETYPES => match prop_upper {
+            "COUNT" => Ok(Value::Int(activex_items::linetype_names(br).len() as i64)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadLineTypes".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadLineTypes",
                 prop_upper
             ))),
         },
@@ -518,6 +548,9 @@ fn get_table_item_property(
     item: &TableItemRef,
     prop_upper: &str,
 ) -> Result<Value, LispError> {
+    if activex_items::has_property(&item.kind, prop_upper, false) {
+        return activex_items::get_property(br, item, prop_upper);
+    }
     match item.kind {
         TableItemKind::Layer => {
             let rec = br.tbl_search("LAYER", &item.name).unwrap_or_default();
@@ -532,15 +565,15 @@ fn get_table_item_property(
                 }
                 "LAYERON" => {
                     let c = dxf_i64(&rec, 62).unwrap_or(7);
-                    Ok(if c >= 0 { Value::T } else { Value::Nil })
+                    Ok(vlax_bool(c >= 0))
                 }
                 "FREEZE" => {
                     let flags = dxf_i64(&rec, 70).unwrap_or(0);
-                    Ok(if (flags & 1) != 0 { Value::T } else { Value::Nil })
+                    Ok(vlax_bool((flags & 1) != 0))
                 }
                 "LOCK" => {
                     let flags = dxf_i64(&rec, 70).unwrap_or(0);
-                    Ok(if (flags & 4) != 0 { Value::T } else { Value::Nil })
+                    Ok(vlax_bool((flags & 4) != 0))
                 }
                 "LINETYPE" => Ok(Value::Str(
                     dxf_str(&rec, 6).unwrap_or("Continuous").to_string(),
@@ -570,6 +603,10 @@ fn get_table_item_property(
                 prop_upper
             ))),
         },
+        TableItemKind::Linetype => Err(LispError::Cad(format!(
+            "ActiveX property '{}' is not supported on IAcadLineType",
+            prop_upper
+        ))),
     }
 }
 
@@ -677,7 +714,7 @@ fn get_entity_property(
         }
         "CLOSED" if matches!(etype.as_str(), "LWPOLYLINE" | "POLYLINE" | "CIRCLE") => {
             let info = curve::extract_curve_info(&records);
-            Ok(if info.is_closed { Value::T } else { Value::Nil })
+            Ok(vlax_bool(info.is_closed))
         }
         "ELEVATION" if etype == "LWPOLYLINE" => {
             Ok(Value::Real(dxf_f64(&records, 38).unwrap_or(0.0)))
@@ -757,6 +794,9 @@ pub fn vlax_put_property(
     }
 
     if let Some(item) = lookup_table_item(handle) {
+        if activex_items::has_property(&item.kind, prop_upper, true) {
+            return activex_items::put_property(br, &item, prop_upper, val);
+        }
         if item.kind == TableItemKind::Layer {
             match prop_upper {
                 "COLOR" => {
@@ -1121,6 +1161,13 @@ pub fn vlax_invoke_method(
             }
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadLayers",
+                method_upper
+            ))),
+        },
+        VLA_LINETYPES => match method_upper {
+            "ITEM" => activex_items::linetype_item(br, extra),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadLineTypes",
                 method_upper
             ))),
         },
@@ -1879,6 +1926,7 @@ pub fn vlax_property_available_p(
                     "MODELSPACE"
                         | "PAPERSPACE"
                         | "LAYERS"
+                        | "LINETYPES"
                         | "BLOCKS"
                         | "LAYOUTS"
                         | "UTILITY" | "SUMMARYINFO"
@@ -1893,7 +1941,7 @@ pub fn vlax_property_available_p(
         VLA_MODELSPACE | VLA_PAPERSPACE => {
             !check_writable && matches!(prop_upper, "COUNT" | "NAME" | "OBJECTNAME" | "DOCUMENT")
         }
-        VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => {
+        VLA_LAYERS | VLA_LINETYPES | VLA_BLOCKS | VLA_LAYOUTS => {
             !check_writable && matches!(prop_upper, "COUNT" | "OBJECTNAME" | "DOCUMENT")
         }
         VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
@@ -1902,7 +1950,11 @@ pub fn vlax_property_available_p(
         }
         _ => {
             if let Some(item) = lookup_table_item(handle) {
+                if activex_items::has_property(&item.kind, prop_upper, check_writable) {
+                    return true;
+                }
                 return match item.kind {
+                    TableItemKind::Linetype => false,
                     TableItemKind::Layer => {
                         if check_writable {
                             matches!(prop_upper, "COLOR" | "FREEZE" | "LOCK" | "LAYERON")
@@ -2011,7 +2063,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "INSERTBLOCK"
         ),
         VLA_LAYERS => matches!(method_upper, "ITEM" | "ADD"),
-        VLA_BLOCKS | VLA_LAYOUTS => method_upper == "ITEM",
+        VLA_LINETYPES | VLA_BLOCKS | VLA_LAYOUTS => method_upper == "ITEM",
         _ => {
             if is_synthetic_vla_handle(handle) {
                 return false;

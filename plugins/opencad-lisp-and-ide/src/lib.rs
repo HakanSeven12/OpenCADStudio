@@ -244,6 +244,7 @@ mod tests {
             if let Some(frz) = config.frozen { if frz { layer.freeze(); } else { layer.thaw(); } }
             if let Some(lck) = config.locked { layer.flags.locked = lck; }
             if let Some(plt) = config.plottable { layer.is_plottable = plt; }
+            if let Some(text) = config.description { layer.description = text; }
             if let Some(tr) = config.transparency { layer.transparency = tr; }
             let _ = self.doc.layers.add(layer);
             Some(handle)
@@ -259,6 +260,7 @@ mod tests {
             if let Some(frz) = config.frozen { if frz { layer.freeze(); } else { layer.thaw(); } }
             if let Some(lck) = config.locked { layer.flags.locked = lck; }
             if let Some(plt) = config.plottable { layer.is_plottable = plt; }
+            if let Some(text) = config.description { layer.description = text; }
             if let Some(tr) = config.transparency { layer.transparency = tr; }
             true
         }
@@ -321,6 +323,24 @@ mod tests {
                 ocs_plugin_api::host::TableOperation::LayoutSetCurrent { name } => {
                     self.sysvars.insert("CTAB".to_string(), ocs_plugin_api::host::HostSettingValue::Text(name));
                     Ok(Handle::new(1))
+                }
+                ocs_plugin_api::host::TableOperation::LayoutRename { from, to } => {
+                    let layout = self.doc.objects.values_mut().find_map(|o| match o {
+                        ocs_plugin_api::host::document::objects::ObjectType::Layout(l) if l.name == from => Some(l),
+                        _ => None,
+                    });
+                    layout.ok_or("Layout not found")?.name = to;
+                    Ok(Handle::NULL)
+                }
+                ocs_plugin_api::host::TableOperation::LayoutSetTabOrder { names } => {
+                    for o in self.doc.objects.values_mut() {
+                        if let ocs_plugin_api::host::document::objects::ObjectType::Layout(l) = o {
+                            if let Some(i) = names.iter().position(|n| *n == l.name) {
+                                l.tab_order = i as i16 + 1;
+                            }
+                        }
+                    }
+                    Ok(Handle::NULL)
                 }
                 ocs_plugin_api::host::TableOperation::LayerViewportColor { layers, layout, except, color, .. } => {
                     if layers.starts_with("Nothing") {
@@ -521,6 +541,74 @@ mod tests {
         host.errors.clear();
         assert!(plugin.dispatch(&mut host, r#"(ocs-vplayer-color "Frame" 300)"#));
         assert!(!host.errors.is_empty(), "colour 300 is refused");
+    }
+
+    #[test]
+    fn layer_and_layout_properties_through_activex() {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        // A second paper layout behind the one every new drawing has.
+        let (mut second, first_name) = host
+            .doc
+            .objects
+            .values()
+            .find_map(|o| match o {
+                ObjectType::Layout(l) if l.name != "Model" => Some((l.clone(), l.name.clone())),
+                _ => None,
+            })
+            .expect("a paper layout");
+        second.name = "ItemsB".into();
+        second.tab_order += 1;
+        second.handle = host.doc.allocate_handle();
+        host.doc.objects.insert(second.handle, ObjectType::Layout(second));
+
+        let run = |host: &mut MockHost, code: &str| {
+            host.errors.clear();
+            host.outputs.clear();
+            plugin.dispatch(host, code);
+            (host.outputs.last().cloned().unwrap_or_default(), host.errors.join(" "))
+        };
+        let ok = |host: &mut MockHost, code: &str, want: &str| {
+            let (out, errors) = run(host, code);
+            assert!(errors.is_empty(), "{code}: {errors}");
+            assert_eq!(out, want, "{code}");
+        };
+        ok(&mut host, r#"(progn
+              (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+              (setq doc (vla-get-Document (vlax-ename->vla-object (entlast)))
+                    lay (vla-Add (vla-get-Layers doc) "ItemsLay"))
+              (vla-get-Name lay))"#, "\"ItemsLay\"");
+
+        // Layer: the defaults, then written values.
+        ok(&mut host, "(list (= (vla-get-Plottable lay) :vlax-true) (= (vla-get-Freeze lay) :vlax-false)
+              (= (vla-get-LayerOn lay) :vlax-true) (vla-get-Description lay))", "(T T T \"\")");
+        ok(&mut host, r#"(progn (vla-put-Plottable lay :vlax-false) (vla-put-Description lay "cable trays")
+              (vla-put-Lineweight lay 35) (vla-put-Name lay "ItemsTray")
+              (list (= (vla-get-Plottable lay) :vlax-false) (vla-get-Description lay)
+                    (vla-get-Lineweight lay) (vla-get-Name lay)))"#, "(T \"cable trays\" 35 \"ItemsTray\")");
+        let layer = host.doc.layers.get("ItemsTray").expect("renamed layer");
+        assert!(!layer.is_plottable && layer.description == "cable trays");
+        assert!(host.doc.layers.get("ItemsLay").is_none());
+        assert!(!run(&mut host, "(vla-put-Lineweight lay 4000)").1.is_empty());
+
+        // Layouts: Model is 0, the paper tabs follow from 1.
+        ok(&mut host, r#"(progn (setq tabs (vla-get-Layouts doc) b (vla-Item tabs "ItemsB"))
+              (list (vla-get-TabOrder (vla-Item tabs "Model")) (vla-get-TabOrder b)
+                    (= (vla-get-ModelType b) :vlax-false)))"#, "(0 2 T)");
+        ok(&mut host, r#"(progn (vla-put-TabOrder b 1) (vla-put-Name b "ItemsC")
+              (list (vla-get-TabOrder b) (vla-get-Name b) (car (layoutlist))))"#,
+            "(1 \"ItemsC\" \"ItemsC\")");
+        ok(&mut host, &format!("(vla-get-TabOrder (vla-Item tabs \"{first_name}\"))"), "2");
+        assert!(run(&mut host, "(vla-put-TabOrder b 3)").1.contains("from 1 to 2"));
+        assert!(run(&mut host, "(vla-put-TabOrder (vla-Item tabs \"Model\") 1)").1.contains("Model"));
+
+        // Linetypes: the collection finds what the drawing has.
+        ok(&mut host, r#"(progn (setq lts (vla-get-Linetypes doc) n 0)
+              (vlax-for lt lts (if (= (strcase (vla-get-Name lt)) "CONTINUOUS") (setq n (1+ n))))
+              (list n (= (type (vla-get-Description (vla-Item lts "Continuous"))) 'STR)))"#, "(1 T)");
+        assert!(!run(&mut host, "(vla-Item lts \"NoSuchLinetype\")").1.is_empty());
     }
 
     #[test]

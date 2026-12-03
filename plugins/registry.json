@@ -47,6 +47,6 @@
   {
     "repo": "jespinolao/steerline",
     "name": "Steerline",
-    "description": "Vehicle swept paths: drive a bus, truck or machine over the plan with clicks and draw the area it sweeps, from about 70 vehicles with sourced dimensions (AASHTO, REDEVU, DG-2018 and manufacturers' data), trailers, articulated and rear-steered machines, simulation at speed, speed profile and 3D. English and Spanish."
+    "description": "Vehicle swept paths: drive a bus, truck or machine over the plan with clicks and draw the area it sweeps, from a library of vehicles with sourced dimensions (design vehicles of road standards from the Americas, Europe and Asia, and manufacturers' data), trailers, articulated and rear-steered machines, simulation at speed, speed profile and 3D. English, Spanish, French, German, Italian, simplified Chinese, Japanese and Korean."
   }
 ]

@@ -1438,6 +1438,30 @@ impl LayerPanel {
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
+        let mut vp_headers: Vec<Element<'_, Message>> = self
+            .vp_cols
+            .iter()
+            .filter(|vp| active_vp.is_none_or(|h| h == vp.handle))
+            .map(|vp| {
+                with_column_menu(
+                    text(vp.label.as_str())
+                        .size(ui_text::UI)
+                        .line_height(ui_line())
+                        .font(kit::SEMIBOLD)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .width(Length::Fixed(vp_group_width(active_vp.is_some())))
+                        .into(),
+                    None,
+                )
+            })
+            .collect();
+        // In an active viewport its overrides are what the palette is opened
+        // for, so they sit right after the name (#4055).
+        if active_vp.is_some() {
+            for cell in vp_headers.drain(..) {
+                header_row = header_row.push(cell);
+            }
+        }
         for (n, col) in columns.iter().enumerate() {
             // Its neighbours as the header shows them, which the menu moves
             // it past.
@@ -1453,21 +1477,8 @@ impl LayerPanel {
             ));
         }
 
-        for vp in self
-            .vp_cols
-            .iter()
-            .filter(|vp| active_vp.is_none_or(|h| h == vp.handle))
-        {
-            header_row = header_row.push(with_column_menu(
-                text(vp.label.as_str())
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .font(kit::SEMIBOLD)
-                    .wrapping(iced::widget::text::Wrapping::None)
-                    .width(Length::Fixed(vp_group_width(active_vp.is_some())))
-                    .into(),
-                None,
-            ));
+        for cell in vp_headers {
+            header_row = header_row.push(cell);
         }
         // Over the rows' eye buttons, after the same filler the rows have.
         header_row = header_row
@@ -2390,14 +2401,8 @@ fn layer_row<'a>(
         (LayerSortCol::Description, desc_cell.into()),
         (LayerSortCol::Objects, objects_cell),
     ];
-    for col in columns {
-        if let Some(at) = cells.iter().position(|(c, _)| c == col) {
-            let (_, cell) = cells.swap_remove(at);
-            row_content = row_content.push(cell);
-        }
-    }
-
     // Per-viewport freeze columns
+    let mut vp_groups: Vec<Element<'a, Message>> = Vec::new();
     for (vp_idx, vp_col) in vp_cols.iter().enumerate() {
         if active_vp.is_some_and(|h| h != vp_col.handle) {
             continue;
@@ -2469,6 +2474,22 @@ fn layer_row<'a>(
                         .width(Length::Fixed(VP_TRANSPARENCY_W)),
                 );
         }
+        vp_groups.push(group.into());
+    }
+    // In an active viewport its overrides come right after the name, as the
+    // header has them (#4055).
+    if active_vp.is_some() {
+        for group in vp_groups.drain(..) {
+            row_content = row_content.push(group);
+        }
+    }
+    for col in columns {
+        if let Some(at) = cells.iter().position(|(c, _)| c == col) {
+            let (_, cell) = cells.swap_remove(at);
+            row_content = row_content.push(cell);
+        }
+    }
+    for group in vp_groups {
         row_content = row_content.push(group);
     }
 

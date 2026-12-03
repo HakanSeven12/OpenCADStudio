@@ -531,6 +531,20 @@ impl OpenCADStudio {
             return Task::none();
         };
         let mut types_changed = None;
+        if matches!(
+            msg,
+            FilterMsg::GroupMode(..)
+                | FilterMsg::GroupRemove(_)
+                | FilterMsg::AddCondition(_)
+                | FilterMsg::AddGroup
+                | FilterMsg::Edit(..)
+        ) {
+            // A row edited by hand while the picked object's list is open:
+            // the ticked rows stay and the list closes, so the next tick
+            // (which rebuilds from `sample_base`) cannot undo the edit.
+            state.sample = None;
+            state.sample_base = None;
+        }
         match msg {
             FilterMsg::Root(mode) => {
                 state.filter.root = mode;

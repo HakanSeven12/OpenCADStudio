@@ -66,9 +66,27 @@ pub fn view<'a>(state: &'a SurfaceList, sizing: crate::ui::modal::ModalSizing) -
     .spacing(10)
     .align_y(iced::Center);
     let mut list = column![].spacing(2);
-    for (k, name) in state.names.iter().enumerate() {
+    // Measured: the cloud list has a Description column; a point cloud has
+    // no description, so every row shows the column's placeholder.
+    if clouds {
         list = list.push(
-            button(text(name.as_str()).size(12))
+            row![text(t!("Name")).size(11).style(muted_style).width(Fill), text(t!("Description")).size(11).style(muted_style).width(140)]
+                .spacing(8)
+                .padding([0, 10]),
+        );
+    }
+    for (k, name) in state.names.iter().enumerate() {
+        let label: Element<'a, Message> = match clouds {
+            true => row![
+                text(name.as_str()).size(12).width(Fill).wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                text(format!("<{}>", t!("Description"))).size(12).width(140),
+            ]
+            .spacing(8)
+            .into(),
+            false => text(name.as_str()).size(12).into(),
+        };
+        list = list.push(
+            button(label)
                 .on_press(msg(SurfaceListMsg::Pick(k)))
                 .style(button_style(k == state.picked))
                 .padding([5, 10])

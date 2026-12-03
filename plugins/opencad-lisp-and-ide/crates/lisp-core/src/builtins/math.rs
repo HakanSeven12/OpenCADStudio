@@ -14,7 +14,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         sum_real += *n as f64;
                     } else {
-                        sum_int += n;
+                        sum_int = sum_int.wrapping_add(*n);
                     }
                 }
                 Value::Real(r) => {
@@ -29,16 +29,16 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        if is_real { Ok(Value::Real(sum_real)) } else { Ok(Value::Int(sum_int)) }
+        if is_real { Ok(Value::Real(sum_real)) } else { Ok(Value::Int(wrap32(sum_int))) }
     });
 
     env.def_subr("-", |args, _| {
         if args.is_empty() {
-            return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 });
+            return Ok(Value::Int(0));
         }
         if args.len() == 1 {
             return match &args[0] {
-                Value::Int(n) => Ok(Value::Int(-n)),
+                Value::Int(n) => Ok(Value::Int(wrap32(n.wrapping_neg()))),
                 Value::Real(r) => Ok(Value::Real(-r)),
                 other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
             };
@@ -61,7 +61,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         acc_real -= *n as f64;
                     } else {
-                        acc_int -= n;
+                        acc_int = acc_int.wrapping_sub(*n);
                     }
                 }
                 Value::Real(r) => {
@@ -80,6 +80,9 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("*", |args, _| {
+        if args.is_empty() {
+            return Ok(Value::Int(0));
+        }
         let mut is_real = false;
         let mut prod_int = 1i64;
         let mut prod_real = 1.0f64;
@@ -90,7 +93,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         prod_real *= *n as f64;
                     } else {
-                        prod_int *= n;
+                        prod_int = prod_int.wrapping_mul(*n);
                     }
                 }
                 Value::Real(r) => {
@@ -105,7 +108,7 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        if is_real { Ok(Value::Real(prod_real)) } else { Ok(Value::Int(prod_int)) }
+        if is_real { Ok(Value::Real(prod_real)) } else { Ok(Value::Int(wrap32(prod_int))) }
     });
 
     env.def_subr("/", |args, _| {
@@ -114,10 +117,7 @@ pub fn register(env: &mut Env) {
         }
         if args.len() == 1 {
             return match &args[0] {
-                Value::Int(0) => Err(LispError::DivisionByZero),
-                Value::Real(r) if *r == 0.0 => Err(LispError::DivisionByZero),
-                Value::Int(n) => Ok(Value::Int(1 / n)),
-                Value::Real(r) => Ok(Value::Real(1.0 / r)),
+                n @ (Value::Int(_) | Value::Real(_)) => Ok(n.clone()),
                 other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
             };
         }
@@ -141,7 +141,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         acc_real /= *n as f64;
                     } else {
-                        acc_int /= n;
+                        acc_int = acc_int.wrapping_div(*n);
                     }
                 }
                 Value::Real(r) => {
@@ -162,7 +162,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("1+", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Int(n) => Ok(Value::Int(n + 1)),
+            Value::Int(n) => Ok(Value::Int(wrap32(n.wrapping_add(1)))),
             Value::Real(r) => Ok(Value::Real(r + 1.0)),
             other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         }
@@ -171,7 +171,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("1-", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Int(n) => Ok(Value::Int(n - 1)),
+            Value::Int(n) => Ok(Value::Int(wrap32(n.wrapping_sub(1)))),
             Value::Real(r) => Ok(Value::Real(r - 1.0)),
             other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         }
@@ -180,14 +180,14 @@ pub fn register(env: &mut Env) {
     env.def_subr("ABS", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Int(n) => Ok(Value::Int(n.abs())),
+            Value::Int(n) => Ok(Value::Int(wrap32(n.wrapping_abs()))),
             Value::Real(r) => Ok(Value::Real(r.abs())),
             other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         }
     });
 
     env.def_subr("MAX", |args, _| {
-        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
+        if args.is_empty() { return Ok(Value::Int(0)); }
         let mut max_val = f64::NEG_INFINITY;
         let mut is_real = false;
 
@@ -202,7 +202,7 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("MIN", |args, _| {
-        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
+        if args.is_empty() { return Ok(Value::Int(0)); }
         let mut min_val = f64::INFINITY;
         let mut is_real = false;
 
@@ -221,7 +221,7 @@ pub fn register(env: &mut Env) {
         match (&args[0], &args[1]) {
             (Value::Int(a), Value::Int(b)) => {
                 if *b == 0 { return Err(LispError::DivisionByZero); }
-                Ok(Value::Int(a % b))
+                Ok(Value::Int(a.wrapping_rem(*b)))
             }
             (a, b) => {
                 let af = to_float(a)?;
@@ -241,13 +241,33 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("EXPT", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
+        let zero_power = || LispError::Eval("function undefined for 0 in negative power".into());
         match (&args[0], &args[1]) {
-            (Value::Int(base), Value::Int(exp)) if *exp >= 0 && *exp <= u32::MAX as i64 => {
-                Ok(Value::Int(base.pow(*exp as u32)))
+            (Value::Int(base), Value::Int(exp)) => {
+                if *base == 0 && *exp <= 0 {
+                    return Err(zero_power());
+                }
+                if *exp < 0 {
+                    // 1 / base^n in integers.
+                    return Ok(Value::Int(match base {
+                        1 => 1,
+                        -1 => if exp % 2 == 0 { 1 } else { -1 },
+                        _ => 0,
+                    }));
+                }
+                Ok(Value::Int(wrap32(base.wrapping_pow(*exp.min(&(u32::MAX as i64)) as u32))))
             }
             (base, exp) => {
                 let bf = to_float(base)?;
                 let ef = to_float(exp)?;
+                if bf == 0.0 && ef < 0.0 {
+                    return Err(zero_power());
+                }
+                if bf < 0.0 && ef.fract() != 0.0 {
+                    return Err(LispError::Eval(
+                        "x**y is undefined when x is real < 0, and y is not a whole number".into(),
+                    ));
+                }
                 Ok(Value::Real(bf.powf(ef)))
             }
         }
@@ -280,7 +300,10 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Int(n) => Ok(Value::Int(*n)),
-            Value::Real(r) => Ok(Value::Int(*r as i64)),
+            Value::Real(r) => {
+                let t = r.trunc();
+                if t.abs() <= i32::MAX as f64 { Ok(Value::Int(t as i64)) } else { Ok(Value::Real(t)) }
+            }
             other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         }
     });
@@ -302,7 +325,7 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("LOGAND", |args, _| {
         if args.is_empty() {
-            return Ok(Value::Int(-1));
+            return Ok(Value::Int(0));
         }
         let mut res = match &args[0] {
             Value::Int(n) => *n,
@@ -336,22 +359,20 @@ pub fn register(env: &mut Env) {
         }
     });
 
+    // A logical shift of the 32-bit value; the count wraps at 32. Both
+    // arguments are optional: (lsh) is 0 and (lsh n) is n.
     env.def_subr("LSH", |args, _| {
-        if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        let val = match &args[0] {
-            Value::Int(n) => *n,
-            other => return Err(LispError::TypeError { expected: "integer", actual: other.to_string() }),
+        if args.len() > 2 { return Err(LispError::WrongArgCount { expected: "0 to 2", actual: args.len() }); }
+        let int_arg = |i: usize, what: &'static str| match args.get(i) {
+            None => Ok(0),
+            Some(Value::Int(n)) => Ok(*n),
+            Some(other) => Err(LispError::TypeError { expected: what, actual: other.to_string() }),
         };
-        let shift = match &args[1] {
-            Value::Int(n) => *n,
-            other => return Err(LispError::TypeError { expected: "integer shift count", actual: other.to_string() }),
-        };
-        let res = if shift >= 0 {
-            val << (shift.min(63) as u32)
-        } else {
-            val >> ((-shift).min(63) as u32)
-        };
-        Ok(Value::Int(res))
+        let bits = int_arg(0, "integer")? as i32 as u32;
+        let shift = int_arg(1, "integer shift count")?;
+        let count = (shift.unsigned_abs() % 32) as u32;
+        let res = if shift >= 0 { bits << count } else { bits >> count };
+        Ok(Value::Int(res as i32 as i64))
     });
 
     env.def_subr("BOOLE", |args, _| {
@@ -401,6 +422,11 @@ pub fn register(env: &mut Env) {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
         match (&args[0], &args[1]) {
             (Value::Int(mut a), Value::Int(mut b)) => {
+                for n in [a, b] {
+                    if n < 0 || (a == 0 && b == 0) {
+                        return Err(LispError::Eval(format!("improper argument: {n}")));
+                    }
+                }
                 while b != 0 {
                     let t = b;
                     b = a % b;
@@ -487,6 +513,11 @@ pub fn register(env: &mut Env) {
 
     // Pi constant
     env.set_local(crate::ast::Symbol::new("PI"), Value::Real(std::f64::consts::PI));
+}
+
+/// Integers are 32-bit: arithmetic wraps around like the reference.
+fn wrap32(n: i64) -> i64 {
+    n as i32 as i64
 }
 
 fn to_float(val: &Value) -> Result<f64, LispError> {

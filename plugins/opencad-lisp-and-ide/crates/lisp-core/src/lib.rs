@@ -181,6 +181,54 @@ mod tests {
     }
 
     #[test]
+    fn integers_are_32_bit() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        // Values checked against the reference.
+        for (code, want) in [
+            ("(+ 2147483647 1)", "-2147483648"),
+            ("(* 65536 65536)", "0"),
+            ("(* 100000 100000)", "1410065408"),
+            ("(1+ 2147483647)", "-2147483648"),
+            ("(expt 2 31)", "-2147483648"),
+            ("(expt 10 10)", "1410065408"),
+            ("(type 2147483647)", "INT"),
+            ("(type 2147483648)", "REAL"),
+            ("(type -2147483648)", "REAL"),
+            ("(type (fix 3e9))", "REAL"),
+            ("(fix 2147483647.9)", "2147483647"),
+            ("(expt 2 -1)", "0"),
+            ("(expt 1 -1)", "1"),
+            ("(expt -1 -3)", "-1"),
+            ("(expt 2.0 -1)", "0.5"),
+            ("(lsh 1 31)", "-2147483648"),
+            ("(lsh 1 32)", "1"),
+            ("(lsh 1 33)", "2"),
+            ("(lsh -1 -1)", "2147483647"),
+            ("(lsh -8 -1)", "2147483644"),
+            ("(lsh 1 -32)", "1"),
+            ("(lsh 5)", "5"),
+            ("(lsh)", "0"),
+            ("(logand)", "0"),
+            ("(max)", "0"),
+            ("(min)", "0"),
+            ("(*)", "0"),
+            ("(-)", "0"),
+            ("(/ 5)", "5"),
+            ("(/ -7 2)", "-3"),
+            ("(rem -7 2)", "-1"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        for code in ["(expt 0 0)", "(expt 0 -1)", "(expt 0.0 -1)", "(expt -8 (/ 1.0 3))", "(gcd 0 0)", "(gcd 12 -18)"] {
+            assert!(eval(code).starts_with("ERR"), "{code}");
+        }
+    }
+
+    #[test]
     fn function_quotes_a_lambda_or_a_name() {
         let mut env = create_default_env();
         let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();

@@ -372,6 +372,11 @@ impl OpenCADStudio {
         msg: crate::ui::window::ribbon_customize::Msg,
     ) -> Task<Message> {
         use crate::ui::window::ribbon_customize::Msg as M;
+        let msg = match msg {
+            M::Own(msg) => return self.on_user_command_edit(msg),
+            M::Review(msg) => return self.on_import_review(msg),
+            msg => msg,
+        };
         let Some(state) = self.menus.ribbon_customize.as_mut() else {
             return Task::none();
         };
@@ -469,9 +474,13 @@ impl OpenCADStudio {
                     }
                 }
             }
+            M::Own(_) | M::Review(_) => return Task::none(),
             M::Shortcuts => return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::Open)),
             M::Export => {
-                let text = crate::ui::window::ribbon_customize::panels_to_string(&panels);
+                let text = crate::ui::window::ribbon_customize::panels_to_string(
+                    &panels,
+                    self.ribbon.user_commands(),
+                );
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = text;
@@ -530,7 +539,18 @@ impl OpenCADStudio {
                 match result
                     .and_then(|text| crate::ui::window::ribbon_customize::panels_from_str(&text))
                 {
-                    Ok(imported) => {
+                    Ok(file) if !file.commands.is_empty() => {
+                        // What the commands type is shown before they are
+                        // taken.
+                        state.review =
+                            Some(crate::ui::window::user_command_import::Review::new(
+                                file,
+                                self.ribbon.user_commands(),
+                            ));
+                        return Task::none();
+                    }
+                    Ok(file) => {
+                        let imported = file.panels;
                         state.selected = (!imported.is_empty()).then_some(0);
                         state.draft.clear();
                         let count = imported.len();

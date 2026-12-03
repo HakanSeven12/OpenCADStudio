@@ -22,6 +22,7 @@ ocs_render = { path = "../ocs_render" }
 ocs_session = { path = "../ocs_session" }
 ocs_commands = { path = "../ocs_commands" }
 serde_json = "1"
+sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 base64 = "0.23"
 semver = "1"

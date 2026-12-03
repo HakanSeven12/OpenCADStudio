@@ -598,12 +598,19 @@ impl OpenCADStudio {
                     &self.command_line.dynamic_commands,
                     &self.command_aliases,
                 );
+                let commands = self.ribbon.user_commands();
+                let taken: Vec<_> = commands
+                    .iter()
+                    .map(|command| self.taken_name_note(&command.name))
+                    .collect();
                 let width = crate::ui::window::ribbon_customize::DIALOG_WIDTH;
                 sized_flow_min(ex, width, 440, |flow| {
                     crate::ui::window::ribbon_customize::view_window(
                         state,
                         &suggestions,
                         panels,
+                        commands,
+                        &taken,
                         flow,
                     )
                 })

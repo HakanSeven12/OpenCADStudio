@@ -810,7 +810,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_tabledit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    app.table_edit_ui.table_edit_command_line = cmd == "-TABLEDIT" || app.scripts.script_running;
+    app.table_edit_ui.table_edit_command_line = cmd == "-TABLEDIT" || app.script_answers();
     use crate::modules::annotate::table_cmd::TableditCommand;
     let cmd = TableditCommand::new();
     app.command_line.push_info(&cmd.prompt());

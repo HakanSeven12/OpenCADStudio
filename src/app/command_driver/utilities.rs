@@ -1434,8 +1434,18 @@ impl OpenCADStudio {
     /// Whether a script may run this command line: the one denylist every
     /// script route (plugin `run_command`, `execute_command`, plugin scripts)
     /// checks. The alias is resolved first, as the dispatcher does, so a
-    /// user alias (`Q` for `QUIT`) cannot walk past it.
+    /// user alias (`Q` for `QUIT`) cannot walk past it, and so are the lines
+    /// of a command the user made.
     pub(in crate::app) fn check_script_command_allowed(&self, line: &str) -> Result<(), String> {
+        self.check_script_line_allowed(line, &mut Vec::new())
+    }
+
+    /// `within`: the user's commands whose lines are being checked.
+    fn check_script_line_allowed(
+        &self,
+        line: &str,
+        within: &mut Vec<String>,
+    ) -> Result<(), String> {
         fn normalize_script_verb(token: &str) -> String {
             let stripped = token.trim_start_matches(['\'', '_', '.']);
             let base = stripped.split(':').next().unwrap_or(stripped);
@@ -1506,6 +1516,21 @@ impl OpenCADStudio {
                 );
             }
         }
+        if !within.contains(&raw_verb) {
+            if let Some(rows) = self.user_command_rows(&raw_verb) {
+                within.push(raw_verb);
+                for row in rows {
+                    // Any word of a row may start the next command.
+                    let mut rest = row.as_str();
+                    while !rest.is_empty() {
+                        self.check_script_line_allowed(rest, within)?;
+                        rest = rest
+                            .split_once(char::is_whitespace)
+                            .map_or("", |(_, rest)| rest.trim_start());
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1529,6 +1554,18 @@ impl OpenCADStudio {
         chain: bool,
         script_restricted: bool,
     ) -> Task<Message> {
+        // A script or a user command row starts a command as typed; the
+        // command line uppercases the verb on Enter, so do the same here.
+        // An answer to a running command keeps its case.
+        let upper;
+        let starts = self.tabs[self.active_tab].active_cmd.is_none() && self.text_inline.is_none();
+        let cmd = match upper_verb(cmd).filter(|_| starts) {
+            Some(line) => {
+                upper = line;
+                upper.as_str()
+            }
+            None => cmd,
+        };
         if script_restricted {
             if !self.prefs.script_commands {
                 let err = "running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1".to_owned();
@@ -1859,6 +1896,7 @@ impl OpenCADStudio {
                 // batch line is a complete unit, and leaving that repeat armed
                 // would make the *next* line get eaten as the next text position,
                 // so end the command here, exactly as Esc does in the GUI.
+                self.scripts.escape_keeps_rows = self.scripts.script_running;
                 tasks.push(Task::done(Message::CommandLine(CommandLineMsg::Escape)));
             }
             // On a failed commit the tokens stay unconsumed (assigned below), so
@@ -2772,6 +2810,7 @@ impl OpenCADStudio {
             let committed = self.text_inline_commit();
             let task = self.post_editor_closed(committed);
             return if committed {
+                self.scripts.escape_keeps_rows = self.scripts.script_running;
                 Task::batch([task, Task::done(Message::CommandLine(CommandLineMsg::Escape))])
             } else {
                 task
@@ -2793,6 +2832,7 @@ impl OpenCADStudio {
         // A bare LINETYPE keeps its prompts in a script, as a window has no
         // answers to read from the following lines.
         if self.tabs[i].active_cmd.is_none()
+            && (self.scripts.user_runs.is_empty() || self.script_answers())
             && (trimmed.eq_ignore_ascii_case("LINETYPE") || trimmed.eq_ignore_ascii_case("LT"))
         {
             return self.dispatch_command("LINETYPE PROMPT");
@@ -2825,6 +2865,24 @@ impl OpenCADStudio {
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
     }
+}
+
+/// `line` with its first word in uppercase, as the command line sends it, or
+/// `None` when nothing changes. Arguments keep their case (names, paths,
+/// text), and a LISP expression or variable is left alone.
+fn upper_verb(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    if line.starts_with(['(', '!']) {
+        return None;
+    }
+    let (verb, rest) = match line.split_once(char::is_whitespace) {
+        Some((verb, _)) => (verb, &line[verb.len()..]),
+        None => (line, ""),
+    };
+    if !verb.chars().any(char::is_lowercase) {
+        return None;
+    }
+    Some(format!("{}{rest}", verb.to_uppercase()))
 }
 
 /// The words of a command line, a `"double quoted"` run (a layer or style
@@ -3006,5 +3064,19 @@ mod quoted_word_tests {
             app.tabs[0].active_cmd.is_none(),
             "_.ZOOM _E should finish ZOOM EXTENTS rather than staying in ZOOM WINDOW"
         );
+    }
+}
+
+#[cfg(test)]
+mod upper_verb_tests {
+    use super::upper_verb;
+
+    #[test]
+    fn only_the_first_word_is_uppercased() {
+        assert_eq!(upper_verb("-layer New Ab").as_deref(), Some("-LAYER New Ab"));
+        assert_eq!(upper_verb("zoom").as_deref(), Some("ZOOM"));
+        assert_eq!(upper_verb("ZOOM e"), None);
+        assert_eq!(upper_verb("(setq a 1)"), None);
+        assert_eq!(upper_verb("!a"), None);
     }
 }

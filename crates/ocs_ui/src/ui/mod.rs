@@ -33,6 +33,8 @@ pub mod statusbar;
 pub mod style;
 pub mod text_util;
 pub mod title_bar;
+pub mod user_commands;
+pub mod user_icons;
 pub mod wide_menu;
 pub mod window;
 pub mod wrap_bar;

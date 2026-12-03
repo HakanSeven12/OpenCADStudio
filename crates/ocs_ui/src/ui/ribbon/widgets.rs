@@ -724,9 +724,14 @@ pub(super) fn tool_tip_text(label: &str, id: &str) -> String {
     let id = id.split(';').next().unwrap_or(id);
     // A command with an option (`ZOOM WINDOW`) or a ribbon token (`ARC_3P`)
     // falls back to its command's summary.
-    let summary = crate::command::command_summary(id)
-        .or_else(|| crate::command::command_summary(id.split_whitespace().next()?))
-        .or_else(|| crate::command::command_summary(id.split('_').next()?));
+    let summary = if crate::ui::user_commands::exists(id) {
+        crate::ui::user_commands::tooltip(id)
+    } else {
+        crate::command::command_summary(id)
+            .or_else(|| crate::command::command_summary(id.split_whitespace().next()?))
+            .or_else(|| crate::command::command_summary(id.split('_').next()?))
+            .map(|summary| summary.to_string())
+    };
     match summary {
         Some(description) => {
             // Broken at word ends so a long summary stays a narrow tip.

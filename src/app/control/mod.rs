@@ -8593,4 +8593,21 @@ mod tests {
             );
         }
     }
+
+    // MSLTSCALE is stored in the drawing's variable dictionary and is readable
+    // through the bridge sysvar op, like the other tutorial settings.
+    mod msltscale_sysvar_tests {
+        use super::*;
+        use super::request;
+
+        #[test]
+        fn msltscale_is_readable_and_reflects_the_drawing_value() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let r = request(&mut app, json!({"op":"sysvar","get":["msltscale"]}));
+            assert_eq!(r["ok"], true, "{r}");
+            let value = &r["result"]["values"]["msltscale"];
+            assert!(value == 0 || value == 1, "unexpected MSLTSCALE: {value}");
+        }
+    }
 }

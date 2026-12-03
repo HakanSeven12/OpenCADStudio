@@ -1422,6 +1422,66 @@ pub fn fallback_glyph(ch: char) -> Option<Arc<Glyph>> {
     built
 }
 
+/// Factor from [`fallback_glyph`]'s size to the size `ch` takes in TrueType
+/// `family` text. The fallback sizes an ideograph for a stroke font, one text
+/// height tall like a big font; a TrueType face lacking it puts it on its own
+/// em box instead, as the shaper lays it out (`build_shaped`), so it stands
+/// taller than the Latin capitals (#4077). Everything else keeps the
+/// cap-height match.
+pub fn ttf_fallback_factor(family: &str, ch: char) -> f32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    if is_full_width(ch) {
+        if let Some((upem, cap)) = cached_primary_metrics(family) {
+            if cap > 0.0 {
+                return upem / cap;
+            }
+        }
+    }
+    let _ = (family, ch);
+    1.0
+}
+
+type TtfFallbackCache = HashMap<(String, char), Option<Arc<Glyph>>>;
+
+fn ttf_fallback_cache() -> &'static Mutex<TtfFallbackCache> {
+    static CACHE: OnceLock<Mutex<TtfFallbackCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// [`fallback_glyph`] for a character TrueType `family` lacks, sized as
+/// [`ttf_fallback_factor`] says. Cached per `(family, ch)`.
+pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
+    let k = ttf_fallback_factor(family, ch);
+    if k == 1.0 {
+        return fallback_glyph(ch);
+    }
+    let key = (family.to_string(), ch);
+    if let Some(hit) = ttf_fallback_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+    {
+        return hit.clone();
+    }
+    let built = fallback_glyph(ch).map(|g| {
+        let scale = |p: &[f32; 2]| [p[0] * k, p[1] * k];
+        Arc::new(Glyph {
+            strokes: g
+                .strokes
+                .iter()
+                .map(|s| s.iter().map(scale).collect())
+                .collect(),
+            advance: g.advance * k,
+            fill_tris: g.fill_tris.iter().map(scale).collect(),
+        })
+    });
+    ttf_fallback_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, built.clone());
+    built
+}
+
 /// Drop the cached fallback glyphs so the next lookup re-resolves. The web
 /// build calls this when a per-script font finishes loading: glyphs that
 /// resolved to `None` while the font was still in flight then get a real
@@ -1456,6 +1516,10 @@ fn cached_primary_metrics(family: &str) -> Option<(f32, f32)> {
 
 pub fn clear_fallback_cache() {
     fallback_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    ttf_fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();

@@ -182,7 +182,7 @@ impl Face {
                 None => ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned),
             },
             Face::Ttf { family, .. } => ttf_glyph::glyph(family, ch)
-                .or_else(|| ttf_glyph::fallback_glyph(ch))
+                .or_else(|| ttf_glyph::ttf_fallback_glyph(family, ch))
                 .map(GlyphRef::Owned),
             Face::Shx {
                 path, code_page, ..
@@ -227,7 +227,10 @@ impl Face {
             },
             Face::Ttf { family, .. } => match ttf_glyph::glyph(family, ch) {
                 Some(_) => ttf_glyph::glyph_source(family, ch),
-                None => ttf_glyph::fallback_source(ch),
+                None => ttf_glyph::fallback_source(ch).map(|mut source| {
+                    source.k *= ttf_glyph::ttf_fallback_factor(family, ch);
+                    source
+                }),
             },
             Face::Shx {
                 path, code_page, ..

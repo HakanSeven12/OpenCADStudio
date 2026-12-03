@@ -146,7 +146,8 @@ pub fn draw_text(
         // Recorded per-char advances: place each char's glyph independently.
         let mut pen_x = 0.0_f32;
         for (i, ch) in text.chars().enumerate() {
-            let g = ttf_glyph::glyph(&family, ch).or_else(|| ttf_glyph::fallback_glyph(ch));
+            let g = ttf_glyph::glyph(&family, ch)
+                .or_else(|| ttf_glyph::ttf_fallback_glyph(&family, ch));
             if let Some(g) = g {
                 for v in &g.fill_tris {
                     tris.push([pen_x + v[0] * s, -v[1] * s]);
@@ -166,7 +167,8 @@ pub fn draw_text(
         // No shaping available (e.g. web build): naive per-char advances.
         let mut pen_x = 0.0_f32;
         for ch in text.chars() {
-            let g = ttf_glyph::glyph(&family, ch).or_else(|| ttf_glyph::fallback_glyph(ch));
+            let g = ttf_glyph::glyph(&family, ch)
+                .or_else(|| ttf_glyph::ttf_fallback_glyph(&family, ch));
             if let Some(g) = g {
                 for v in &g.fill_tris {
                     tris.push([pen_x + v[0] * s, -v[1] * s]);

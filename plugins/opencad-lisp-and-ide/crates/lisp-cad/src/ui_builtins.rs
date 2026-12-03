@@ -1384,7 +1384,6 @@ fn pair(key: &str, val: Value) -> Value {
     Value::cons(Value::Sym(Symbol::new(key)), val)
 }
 
-/// Register all OpenCAD GUI functions into the Lisp environment.
 /// Show a dialog. The bridge is free while the callback runs: it may draw, or
 /// open another dialog.
 pub(crate) fn run_dialog(
@@ -1399,6 +1398,7 @@ pub(crate) fn run_dialog(
     }
 }
 
+/// Register all OpenCAD GUI functions into the Lisp environment.
 pub fn register_ui_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     // ── 1. Traditional MSGBOX ───────────────────────────────────────────────
     let b = bridge.clone();

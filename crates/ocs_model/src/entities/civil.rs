@@ -174,30 +174,26 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
         .collect()
 }
 
-/// Surfaces of this many nodes (a grid's) or vertices (a TIN's) or more ask
-/// whether to draw them with less detail as their drawing opens.
-// ponytail: measured on grids only, between 902 500 nodes (no question)
-// and 950 625 (asked); TIN surfaces take the same count untested.
-const LARGE_SURFACE: usize = 926_000;
-
-/// The surfaces drawn with less detail, by record.
-fn reduced() -> &'static std::sync::Mutex<std::collections::HashSet<Vec<String>>> {
-    static REDUCED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Vec<String>>>> = std::sync::OnceLock::new();
-    REDUCED.get_or_init(Default::default)
-}
-
-fn surface_size(data: &ArchEntityData) -> usize {
+/// Whether a surface is large enough for the question. Measured on
+/// reference samples: a grid of 270 400 nodes is not asked about and one of
+/// 273 529 is; a TIN of 255 025 vertices is not and one of 257 049 is.
+// ponytail: the limits are picked inside the measured ranges; the
+// application's own measure is not known (grids and TINs differ).
+fn is_large(data: &ArchEntityData) -> bool {
     match grid_surface(data) {
-        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum(),
-        None => data.tin_surface().map_or(0, |t| t.vertices.len()),
+        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum::<usize>() >= 272_000,
+        None => data.tin_surface().is_some_and(|t| t.vertices.len() >= 256_000),
     }
 }
 
+/// The large surfaces the question asks about: those not already drawn
+/// with less detail (measured: a drawing whose large surface was saved with
+/// less detail opens without the question).
 fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && surface_size(d) >= LARGE_SURFACE => Some((e.common().handle, d)),
+                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && is_large(d) => Some((e.common().handle, d)),
                 _ => None,
             },
             _ => None,
@@ -205,24 +201,30 @@ fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
         .collect()
 }
 
-/// The names of the drawing's large surfaces.
+/// The names of the drawing's large surfaces the question asks about.
 pub fn large_surfaces(doc: &document::Document) -> Vec<String> {
     large(doc).into_iter().map(|(_, d)| d.surface_name().unwrap_or_default()).collect()
 }
 
-/// Draws the drawing's large surfaces with less detail; their handles.
-pub fn reduce_large_surfaces(doc: &document::Document) -> Vec<Handle> {
-    let surfaces = large(doc);
-    if let Ok(mut set) = reduced().lock() {
-        set.extend(surfaces.iter().map(|(_, d)| d.decode().strings));
+/// Sets the less detail choice of the drawing's large surfaces, kept in
+/// their records (measured: the choice is saved with the drawing); their
+/// handles.
+pub fn set_large_surfaces_less_detail(doc: &mut document::Document, on: bool) -> Vec<Handle> {
+    let handles: Vec<Handle> = large(doc).into_iter().map(|(h, _)| h).collect();
+    for h in &handles {
+        if let Some(EntityType::Extended(x)) = doc.get_entity_mut(*h) {
+            if let ExtendedEntityData::Arch(d) = &mut x.data {
+                d.set_surface_less_detail(on);
+            }
+        }
     }
-    surfaces.into_iter().map(|(h, _)| h).collect()
+    handles
 }
 
 /// Whether the surface is drawn with less detail; such a surface is rebuilt
 /// from its record rather than drawn from the display cache it was saved with.
 pub fn is_reduced(data: &ArchEntityData) -> bool {
-    reduced().lock().is_ok_and(|s| !s.is_empty() && s.contains(&data.decode().strings))
+    data.surface_less_detail() == Some(true)
 }
 
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.

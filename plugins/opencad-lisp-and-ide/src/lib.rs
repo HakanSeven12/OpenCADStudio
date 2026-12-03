@@ -8,6 +8,7 @@ pub mod dispatcher;
 pub mod ribbon;
 pub mod ide;
 pub mod rust_lisp;
+mod reactor_events;
 mod table_ops;
 pub mod appload;
 
@@ -57,6 +58,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::SelectionChangedV4 { tab_id, handles } => {
                 context::set_active_tab_id(tab_id);
+                reactor_events::selection_changed(tab_id);
                 let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
                 interactive::update_selection(u64s.clone());
                 ide::server::ide_selection_changed(u64s);
@@ -66,10 +68,18 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
+                reactor_events::tab_closed(tab_id);
                 rust_lisp::clean_tab_state(tab_id);
             }
+            HostNotification::CommandStateChanged { tab_id, command } => {
+                context::set_active_tab_id(tab_id);
+                reactor_events::command_state_changed(tab_id, command);
+            }
+            HostNotification::SelectionChangedDigest { tab_id, .. } => {
+                context::set_active_tab_id(tab_id);
+                reactor_events::selection_changed(tab_id);
+            }
             HostNotification::DocumentChangedV4 { tab_id, .. }
-            | HostNotification::CommandStateChanged { tab_id, .. }
             | HostNotification::DrawingChanged { tab_id, .. }
             | HostNotification::DocumentChangedRegions { tab_id, .. }
             | HostNotification::DocumentChangedDelta { tab_id, .. } => {

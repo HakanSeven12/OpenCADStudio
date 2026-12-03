@@ -9,6 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lisp_core::{Env, LispError, Symbol, Value};
 
@@ -89,6 +90,14 @@ struct Reactor {
     reactions: Vec<(String, Value)>,
     owners: Vec<Value>,
     added: bool,
+}
+
+/// Set once any reactor was made: until then the host need not send events at all.
+static IN_USE: AtomicBool = AtomicBool::new(false);
+
+/// Whether any reactor was made in this process. Cheap; any thread.
+pub fn in_use() -> bool {
+    IN_USE.load(Ordering::Relaxed)
 }
 
 thread_local! {
@@ -311,6 +320,7 @@ fn make(
     let reactions = reactions(callbacks)?;
     let id = REACTOR_PREFIX | NEXT.with(|n| n.replace(n.get() + 1));
     let scope = SCOPE.with(Cell::get);
+    IN_USE.store(true, Ordering::Relaxed);
     REACTORS.with(|r| {
         r.borrow_mut().insert(
             id,

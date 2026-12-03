@@ -302,6 +302,11 @@ enum LispTask {
     CloseTab {
         tab_id: u64,
     },
+    /// A reactor event from a host notification; `args` become the callback's list.
+    FireReactors {
+        event: &'static str,
+        args: Vec<String>,
+    },
     WithTab {
         tab_id: u64,
         task: Box<LispTask>,
@@ -435,6 +440,18 @@ fn with_lisp_reactors(
         emit_interactive_output(&e);
     }
     res
+}
+
+/// Runs the callbacks of the reactors waiting for `event`, with `args` as a list of strings.
+fn fire_reactor_event(env: &mut std::rc::Rc<std::cell::RefCell<Env>>, event: &str, args: &[String]) -> Vec<String> {
+    let args: Vec<Value> = args.iter().map(|a| Value::Str(a.clone())).collect();
+    lisp_cad::reactors::fire_editor(env, event, Value::from_slice(&args))
+}
+
+/// Queues a reactor event for `tab_id` on the LISP worker.
+pub(crate) fn queue_reactor_event(tab_id: u64, event: &'static str, args: Vec<String>) {
+    let task = LispTask::FireReactors { event, args };
+    let _ = get_task_tx().send(LispTask::WithTab { tab_id, task: Box::new(task) });
 }
 
 fn begin_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
@@ -780,6 +797,18 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             crate::context::set_worker_tx(None);
                             let _ = resp.send(res);
+                        }
+                        LispTask::FireReactors { event, args } => {
+                            // No caller waits: host calls go through the plugin's request sender.
+                            crate::context::set_worker_tx(None);
+                            global_bridge.lock().unwrap().reset_stream();
+                            begin_host_dirty_batch(&global_bridge);
+                            for e in fire_reactor_event(&mut env, event, &args) {
+                                emit_interactive_output(&e);
+                            }
+                            finish_host_dirty_batch(&global_bridge);
+                            close_leaked_undo_marks(&global_bridge);
+                            flush_lisp_output();
                         }
                         LispTask::ExecuteCommand { lisp_call, worker_tx, done } => {
                             DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -7820,6 +7849,30 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_events_reach_command_reactors() {
+        let bridge = std::sync::Arc::new(std::sync::Mutex::new(OpenCadRustBridge::new()));
+        let mut env = lisp_cad::create_cad_env(bridge);
+        eval_str(
+            r#"(progn
+                (setq seen nil)
+                (defun note (r args) (setq seen (cons (cons (vlr-current-reaction-name) args) seen)))
+                (vlr-command-reactor nil '((:vlr-commandWillStart . note) (:vlr-commandEnded . note)))
+                (vlr-miscellaneous-reactor nil '((:vlr-pickfirstModified . note))))"#,
+            &mut env,
+        )
+        .unwrap();
+        assert!(lisp_cad::reactors::in_use());
+        for (event, args) in crate::reactor_events::command_events(Some("LINE"), Some("MOVE")) {
+            assert!(fire_reactor_event(&mut env, event, &[args]).is_empty());
+        }
+        assert!(fire_reactor_event(&mut env, ":VLR-PICKFIRSTMODIFIED", &[]).is_empty());
+        assert_eq!(
+            eval_str("(reverse seen)", &mut env).unwrap().to_string(),
+            r#"((:VLR-COMMANDENDED "LINE") (:VLR-COMMANDWILLSTART "MOVE") (:VLR-PICKFIRSTMODIFIED))"#
+        );
+    }
 
     #[test]
     fn lisp_reactors_run_around_code() {

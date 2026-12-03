@@ -1049,6 +1049,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Not" => Some(("ui", "filter-not")),
         "Reads:" => Some(("ui", "filter-reads")),
         "Live result" => Some(("ui", "filter-live-result")),
+        "(new filter)" => Some(("ui", "filter-new")),
+        "Highlights the matching objects in the drawing" => Some(("ui", "filter-show-tip")),
         "of {}" => Some(("ui", "live-of")),
         "of {} layers" => Some(("ui", "live-of-layers")),
         "of {} in current space" => Some(("ui", "live-of-current-space")),

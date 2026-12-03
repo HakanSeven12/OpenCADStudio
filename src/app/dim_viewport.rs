@@ -201,6 +201,10 @@ impl OpenCADStudio {
         if matches!(measure_space, DimensionMeasureSpace::ConflictingViewports) {
             return Some(Vec::new());
         }
+        let dynamic = !self.constraint_ui.constraint_form_annotational
+            && command
+                .dimension_input()
+                .is_some_and(|c| c.previews_a_constraint());
         let mut entities = Vec::with_capacity(previews.len());
         for DimensionPreview {
             mut entity,
@@ -212,6 +216,9 @@ impl OpenCADStudio {
                     &scene.session.document,
                     &mut entity,
                 );
+            }
+            if dynamic {
+                scene.size_as_dynamic_dimension(&mut entity);
             }
             entity.common_mut().owner_handle = scene.current_layout_block_handle_pub();
             if let DimensionMeasureSpace::Viewport(frame) = measure_space {

@@ -1,9 +1,10 @@
 use document::{EntityType, Handle};
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick};
+use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick, DimensionPreview};
+use crate::entities::dimension::build::{aligned, angular, linear, radial};
 use crate::scene::parametric_constraints::{
-    measured_expression, resolve_point, ConstraintKind, ParametricRef,
+    dynamic_dimension_text, measured_expression, resolve_point, ConstraintKind, ParametricRef,
 };
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
@@ -174,6 +175,10 @@ pub struct DimConstraintCommand {
     default_name: String,
     /// Angular precision (DIMADEC) for `Dimension text = 27`.
     angle_decimals: usize,
+    /// CONSTRAINTNAMEFORMAT, for the dimension shown while it is placed.
+    name_format: u8,
+    /// DCFORM Annotational: the value is shown at dimension precision.
+    annotational: bool,
 }
 
 impl DimConstraintCommand {
@@ -195,6 +200,55 @@ impl DimConstraintCommand {
             picked_entity: None,
             default_name,
             angle_decimals: 0,
+            name_format: 2,
+            annotational: false,
+        }
+    }
+
+    /// How the dimension that is being placed reads.
+    pub fn with_text_format(mut self, name_format: u8, annotational: bool) -> Self {
+        self.name_format = name_format;
+        self.annotational = annotational;
+        self
+    }
+
+    /// The text of a constraint that keeps the `measured` value.
+    fn preview_text(&self, measured: f64) -> Option<String> {
+        let angular = self.axis == DimConstraintAxis::Angular;
+        Some(dynamic_dimension_text(
+            &self.default_name,
+            measured,
+            self.name_format,
+            false,
+            Some(&measured_expression(measured)),
+            self.annotational,
+            angular.then_some(self.angle_decimals),
+        ))
+    }
+
+    /// The angle and sector `location` picks, or `None` beside every sector.
+    fn angular_frame(data: &AngularData, location: DVec3) -> Option<(f64, u8)> {
+        match data {
+            AngularData::Lines { first, second } => Self::angle_frame(
+                first.ends[0].1,
+                first.ends[1].1,
+                second.ends[0].1,
+                second.ends[1].1,
+                location,
+            ),
+            AngularData::Points {
+                vertex,
+                first,
+                second,
+            } => Self::ray_frame(vertex.1, first.1, second.1, location),
+        }
+    }
+
+    fn radial_measured(&self, target: &RadialTarget) -> f64 {
+        if self.axis == DimConstraintAxis::Diameter {
+            target.radius * 2.0
+        } else {
+            target.radius
         }
     }
 
@@ -970,11 +1024,7 @@ impl CadCommand for DimConstraintCommand {
                         self.noun()
                     ));
                 };
-                let measured = if self.axis == DimConstraintAxis::Diameter {
-                    target.radius * 2.0
-                } else {
-                    target.radius
-                };
+                let measured = self.radial_measured(&target);
                 self.step = Step::RadialLocation { target };
                 // The measured size is reported before the location, as the
                 // reference prints it, with trailing zeros suppressed.
@@ -1016,21 +1066,7 @@ impl CadCommand for DimConstraintCommand {
             | Step::AngularFirst
             | Step::AngularSecond { .. } => Self::report(Self::NO_OBJECT),
             Step::AngularLocation { data } => {
-                let frame = match data {
-                    AngularData::Lines { first, second } => Self::angle_frame(
-                        first.ends[0].1,
-                        first.ends[1].1,
-                        second.ends[0].1,
-                        second.ends[1].1,
-                        point,
-                    ),
-                    AngularData::Points {
-                        vertex,
-                        first,
-                        second,
-                    } => Self::ray_frame(vertex.1, first.1, second.1, point),
-                };
-                let Some((measured, sector)) = frame else {
+                let Some((measured, sector)) = Self::angular_frame(&data, point) else {
                     return Self::report(Self::NO_POINT);
                 };
                 self.step = Step::AngularValue {
@@ -1068,11 +1104,7 @@ impl CadCommand for DimConstraintCommand {
             }
             Step::RadialObject => Self::report(Self::NO_OBJECT),
             Step::RadialLocation { target } => {
-                let measured = if self.axis == DimConstraintAxis::Diameter {
-                    target.radius * 2.0
-                } else {
-                    target.radius
-                };
+                let measured = self.radial_measured(&target);
                 self.step = Step::RadialValue {
                     target,
                     location: point,
@@ -1137,6 +1169,101 @@ impl CadCommand for DimConstraintCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for DimConstraintCommand {
+    fn previews_a_constraint(&self) -> bool {
+        true
+    }
+
+    /// The dimension follows the cursor, then stays where it was placed
+    /// while its value is asked.
+    fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
+        let entity = match self.step {
+            Step::Location {
+                first_point,
+                second_point,
+                direction,
+                ..
+            } => {
+                let (kind, axis) = self.decide(first_point, second_point, cursor, direction);
+                self.distance_entity(kind, first_point, second_point, axis, cursor)
+            }
+            Step::Value {
+                first_point,
+                second_point,
+                location,
+                axis,
+                kind,
+                ..
+            } => self.distance_entity(kind, first_point, second_point, axis, location),
+            Step::AngularLocation { data } => self.angular_entity(&data, cursor),
+            Step::AngularValue { data, location, .. } => self.angular_entity(&data, location),
+            Step::RadialLocation { target } => self.radial_entity(&target, cursor),
+            Step::RadialValue {
+                target, location, ..
+            } => self.radial_entity(&target, location),
+            _ => return None,
+        };
+        Some(entity.map(DimensionPreview::current_style).into_iter().collect())
+    }
+}
+
+/// The dimensions a constraint is shown with before it is made.
+impl DimConstraintCommand {
+    fn distance_entity(
+        &self,
+        kind: ConstraintKind,
+        first: DVec3,
+        second: DVec3,
+        axis: DVec3,
+        location: DVec3,
+    ) -> Option<EntityType> {
+        let measured = Self::measured(kind, first, second, axis);
+        if measured <= 1.0e-12 {
+            return None;
+        }
+        let text = self.preview_text(measured);
+        Some(if kind == ConstraintKind::Distance {
+            aligned::aligned_dimension_entity(first, second, location, text)
+        } else {
+            linear::linear_dimension_entity(first, second, location, axis, text)
+        })
+    }
+
+    fn angular_entity(&self, data: &AngularData, location: DVec3) -> Option<EntityType> {
+        let (measured, _) = Self::angular_frame(data, location)?;
+        let text = self.preview_text(measured);
+        match data {
+            AngularData::Lines { first, second } => angular::angular_two_line_entity(
+                first.ends[0].1,
+                first.ends[1].1,
+                second.ends[0].1,
+                second.ends[1].1,
+                location,
+                text,
+            ),
+            AngularData::Points {
+                vertex,
+                first,
+                second,
+            } => angular::angular_three_point_entity(vertex.1, first.1, second.1, location, text),
+        }
+    }
+
+    fn radial_entity(&self, target: &RadialTarget, location: DVec3) -> Option<EntityType> {
+        let text = self.preview_text(self.radial_measured(target));
+        let entity = if self.axis == DimConstraintAxis::Diameter {
+            radial::diameter_constraint_entity
+        } else {
+            radial::radius_constraint_entity
+        };
+        entity(target.center, target.radius, location, text)
     }
 }
 

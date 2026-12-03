@@ -1173,6 +1173,7 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
         "TEXTSTYLE" => Some(DxfValue::Str(h.current_text_style_name.clone())),
         "DIMSTYLE" => Some(DxfValue::Str(h.current_dimstyle_name.clone())),
         "CMLSTYLE" => Some(DxfValue::Str(h.multiline_style.clone())),
+        "CTABLESTYLE" => Some(DxfValue::Str(h.current_table_style_name.clone())),
         "LTSCALE" => Some(DxfValue::Real(h.linetype_scale)),
         "CELTSCALE" => Some(DxfValue::Real(h.current_entity_linetype_scale)),
         "PDSIZE" => Some(DxfValue::Real(h.point_display_size)),
@@ -1234,6 +1235,11 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
 }
 
 pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue) -> Option<DxfValue> {
+    if key == "CTABLESTYLE" {
+        let name = crate::table_ops::style_named(doc, dxf_to_str(val).trim())?.name.clone();
+        doc.header.current_table_style_name = name.clone();
+        return Some(DxfValue::Str(name));
+    }
     let h = &mut doc.header;
     match key {
         "CLAYER" => {
@@ -1534,7 +1540,7 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     let mut m = HashMap::new();
     let default_doc = CadDocument::new();
     for key in [
-        "CLAYER", "CELTYPE", "TEXTSTYLE", "CMLSTYLE", "LTSCALE", "CELTSCALE",
+        "CLAYER", "CELTYPE", "TEXTSTYLE", "CMLSTYLE", "CTABLESTYLE", "LTSCALE", "CELTSCALE",
         "PDSIZE", "TEXTSIZE", "PDMODE", "ORTHOMODE", "FILLMODE", "MIRRTEXT",
         "ATTREQ", "ATTDIA", "DIMASSOC", "ANGBASE", "ANGDIR", "REGENMODE",
         "BLIPMODE", "SPLFRAME", "PLINEGEN", "PSLTSCALE", "DISPSILH", "WORLDVIEW",
@@ -1894,6 +1900,13 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             });
             host.document_mut().header.current_dimstyle_name = style_name.clone();
             Ok(DxfValue::Str(style_name))
+        }
+        "CTABLESTYLE" => {
+            let set = write_header_var(host.document_mut(), key, val)
+                .ok_or_else(|| format!("Table style '{}' not found", dxf_to_str(val)))?;
+            // The host also shows the current style in its ribbon.
+            let _ = host.execute_command(&format!("SETVAR CTABLESTYLE {}\n", dxf_to_str(&set)));
+            Ok(set)
         }
         _ => {
             let mut final_val = val.clone();
@@ -2705,6 +2718,13 @@ fn apply_elist_to_entity(
     }
 
     match ent {
+        EntityType::Table(table) => {
+            for (code, val) in elist {
+                if let (10, DxfValue::Point(pt)) = (*code, val) {
+                    table.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
+                }
+            }
+        }
         EntityType::Line(line) => {
             for (code, val) in elist {
                 match *code {
@@ -3192,6 +3212,19 @@ impl OpenCadRustBridge {
         }
     }
 
+    fn find_table(&self, handle: u64) -> Result<ocs_plugin_api::host::codec::entities::table::Table, String> {
+        let as_table = |ent: &EntityType| match ent {
+            EntityType::Table(table) => Some((**table).clone()),
+            _ => None,
+        };
+        let found = match active_interactive() {
+            Some(active) => active.query_entity(handle, as_table).flatten(),
+            None => with_host(|host| host.document().get_entity(Handle::new(handle)).and_then(as_table))
+                .map_err(|e| e.to_string())?,
+        };
+        found.ok_or_else(|| format!("{handle:X} is not a table"))
+    }
+
     fn pending_stand_in_handle(&mut self) -> u64 {
         let h = PENDING_MAKE_PREFIX | self.next_pending_seq;
         self.next_pending_seq += 1;
@@ -3420,6 +3453,72 @@ impl CadBridge for OpenCadRustBridge {
             .or_default()
             .insert(name.to_uppercase(), name.to_string());
         Ok(())
+    }
+
+    fn table_make(
+        &mut self,
+        point: [f64; 3],
+        rows: usize,
+        cols: usize,
+        row_height: f64,
+        col_width: f64,
+    ) -> Result<u64, String> {
+        let mut table = with_document(|doc| crate::table_ops::make(doc, point, rows, cols, row_height, col_width))?;
+        table.common.layer = self.current_layer();
+        if let Some(color) = self.current_color {
+            table.common.color = color;
+        }
+        self.place_made_entity(EntityType::Table(Box::new(table)))
+    }
+
+    fn table_edit(&mut self, handle: u64, edit: &lisp_cad::bridge::TableEdit) -> Result<(), String> {
+        let mut table = self.find_table(handle)?;
+        with_document(|doc| crate::table_ops::edit(doc, &mut table, edit))??;
+        let (h, ent) = (Handle::new(handle), EntityType::Table(Box::new(table)));
+        if let Some(active) = active_interactive() {
+            let pending = active.coordinator.update_pending_entity(h, ent.clone());
+            if let Ok(mut guard) = active.doc_snapshot.lock() {
+                if let Some(slot) = guard.as_mut().and_then(|doc| doc.get_entity_mut(h)) {
+                    *slot = ent.clone();
+                }
+            }
+            if !pending {
+                match self.deferred_entmods_index.get(&h).copied() {
+                    Some(idx) => {
+                        if let Some(slot) = self.deferred_entmods.get_mut(idx) {
+                            slot.1 = ent;
+                        }
+                    }
+                    None => {
+                        self.deferred_entmods_index.insert(h, self.deferred_entmods.len());
+                        self.deferred_entmods.push((h, ent, None));
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let defer = self.defer_host_dirty;
+        let updated = with_host(|host| {
+            let updated = host.update_entity(ent);
+            if updated && !defer {
+                host.set_dirty();
+                host.bump_geometry();
+            }
+            updated
+        })
+        .map_err(|e| e.to_string())?;
+        if !updated {
+            return Err(format!("The table {handle:X} could not be changed"));
+        }
+        if defer {
+            self.host_geometry_dirty = true;
+        }
+        Ok(())
+    }
+
+    fn table_get(&self, handle: u64, query: lisp_cad::bridge::TableQuery) -> Result<DxfValue, String> {
+        let table = self.find_table(handle)?;
+        with_document(|doc| crate::table_ops::get(doc, &table, query))?
     }
 
     fn vp_layer_color(
@@ -4431,6 +4530,13 @@ impl CadBridge for OpenCadRustBridge {
             },
             _ => val.clone(),
         };
+
+        if key == "CTABLESTYLE" {
+            let name = dxf_to_str(&coerced_val);
+            if !with_document(|doc| crate::table_ops::style_named(doc, name.trim()).is_some())? {
+                return Err(format!("Table style '{name}' not found"));
+            }
+        }
 
         // 1. If in an interactive session, update the snapshot and queue host sync for when the interactive command finishes
         if let Some(active) = active_interactive() {
@@ -5875,6 +5981,18 @@ fn insert_child_owner(handle: u64) -> Option<(Handle, Option<usize>, bool)> {
 }
 
 /// Convert an `EntityType` back to DXF records
+/// Read the drawing: the snapshot while a command waits for picks, else the host's.
+fn with_document<R: Send>(f: impl FnOnce(&CadDocument) -> R + Send) -> Result<R, String> {
+    if let Some(active) = active_interactive() {
+        if let Ok(guard) = active.doc_snapshot.lock() {
+            if let Some(doc) = guard.as_ref() {
+                return Ok(f(doc));
+            }
+        }
+    }
+    with_host(|host| f(host.document())).map_err(|e| e.to_string())
+}
+
 fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
     list.push((5, DxfValue::Handle(ent.common().handle.value())));
@@ -6057,6 +6175,12 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             if sq.common.owner_handle.value() != 0 {
                 list.push((330, DxfValue::Handle(sq.common.owner_handle.value())));
             }
+        }
+        EntityType::Table(t) => {
+            list.insert(0, (0, DxfValue::Str("ACAD_TABLE".into())));
+            list.push((10, DxfValue::Point([t.insertion_point.x, t.insertion_point.y, t.insertion_point.z])));
+            list.push((91, DxfValue::Int(t.rows.len() as i64)));
+            list.push((92, DxfValue::Int(t.columns.len() as i64)));
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));
@@ -9358,6 +9482,93 @@ NEGF=empty"))
             _ => "Other",
         }
     }
+    /// A table made and filled the way parts-list routines do it.
+    #[test]
+    fn test_vla_table_made_and_filled() {
+        use ocs_plugin_api::host::codec::entities::table::CellStylePropertyFlags as Prop;
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (vl-load-com)
+          (setq ln (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object ln))))
+          (setq tb (vla-AddTable ms (vlax-3d-point 10 20 0) 4 3 6.0 13.0))
+          (vla-put-RegenerateTableSuppressed tb :vlax-true)
+          (vla-put-VertCellMargin tb 0.5)
+          (vla-put-HorzCellMargin tb 0.25)
+          (vla-SetRowHeight tb 0 8)
+          (vla-SetColumnWidth tb 2 20.0)
+          (vla-SetTextHeight tb 1 2.0)
+          (vla-SetCellTextStyle tb 2 1 "standard")
+          (vla-SetCellTextHeight tb 2 1 3.0)
+          (vla-SetCellAlignment tb 2 1 5)
+          (vla-MergeCells tb 2 3 0 0)
+          (vla-SetText tb 0 0 "Title")
+          (vla-SetText tb 2 1 "x")
+          (vla-put-RegenerateTableSuppressed tb :vlax-false)
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (show "NAME" (vla-get-ObjectName tb))
+          (show "SIZE" (list (vla-get-Rows tb) (vla-get-Columns tb) (vla-get-Width tb) (vla-get-Height tb)))
+          (show "MARGIN" (list (vla-get-VertCellMargin tb) (vla-get-HorzCellMargin tb)))
+          (show "TEXT" (list (vla-GetText tb 0 0) (vla-GetText tb 2 1) (vla-GetText tb 3 2)))
+          (show "ROW" (list (vla-GetRowHeight tb 0) (vla-GetRowHeight tb 1) (vla-GetColumnWidth tb 2)))
+          (show "KIND" (list (vla-GetTextHeight tb 1) (vla-GetTextStyle tb 1)))
+          (show "STYLE" (vla-get-StyleName tb))
+          (show "SEL" (sslength (ssget "_X" '((0 . "ACAD_TABLE")))))
+          (show "CAN" (list (vlax-method-applicable-p tb 'SetText) (vlax-method-applicable-p tb 'Rotate)
+                            (vlax-property-available-p tb 'Width) (vlax-property-available-p tb 'Width T)))
+          (defun bad (f a) (vl-catch-all-error-p (vl-catch-all-apply f a)))
+          (show "BAD" (list (bad 'vla-SetText (list tb 4 0 "x")) (bad 'vla-SetCellTextStyle (list tb 0 0 "none"))
+                            (bad 'vla-MergeCells (list tb 0 0 0 3)) (bad 'vla-AddTable (list ms '(0 0 0) 0 1 1 1))))
+          (show "CTS" (list (getvar "CTABLESTYLE") (bad 'setvar '("CTABLESTYLE" "none")) (getvar "CTABLESTYLE")
+                            (progn (setvar "CTABLESTYLE" "standard") (getvar "CTABLESTYLE"))))
+          (vla-Move tb '(0 0 0) '(5 0 0))
+          (show "AT" (vlax-get tb 'InsertionPoint))
+        "#;
+        eval_lisp_expr(code, &mut host);
+        let out = host.captured_output.lock().unwrap().join("");
+        for want in [
+            "NAME=\"AcDbTable\"",
+            "SIZE=(4 3 46.0 26.0)",
+            "MARGIN=(0.5 0.25)",
+            "TEXT=(\"Title\" \"x\" \"\")",
+            "ROW=(8.0 6.0 20.0)",
+            "KIND=(2.0 \"Standard\")",
+            "STYLE=\"Standard\"",
+            "SEL=1",
+            "CAN=(T nil T nil)",
+            "BAD=(T T T T)",
+            "CTS=(\"Standard\" T \"Standard\" \"Standard\")",
+            "AT=(15.0 20.0 0.0)",
+        ] {
+            assert!(out.contains(want), "missing {want} in:\n{out}");
+        }
+
+        let table = host
+            .document()
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Table(t) => Some(t),
+                _ => None,
+            })
+            .expect("a table");
+        let merged: Vec<_> = table
+            .canonical_merged_ranges()
+            .iter()
+            .map(|r| (r.top_row, r.left_col, r.bottom_row, r.right_col))
+            .collect();
+        assert!(merged.contains(&(0, 0, 0, 2)), "the title row spans the table: {merged:?}");
+        assert!(merged.contains(&(2, 0, 3, 0)), "rows 2-3 of column 0: {merged:?}");
+        let style = table.cell(2, 1).and_then(|c| c.style.as_ref()).expect("a cell style");
+        assert!(style.property_flags.contains(Prop::TEXT_STYLE | Prop::TEXT_HEIGHT | Prop::ALIGNMENT));
+        assert_eq!((style.text_height, style.alignment, style.text_style_name.as_str()), (3.0, 5, "Standard"));
+        let heights: Vec<bool> = table
+            .rows
+            .iter()
+            .map(|r| r.style.as_ref().is_some_and(|s| s.text_height == 2.0 && s.sets(Prop::TEXT_HEIGHT)))
+            .collect();
+        assert_eq!(heights, [false, false, true, true], "data rows only");
+    }
+
     #[test]
     fn test_insert_attributes_entget_entnext_seqend_entmod() {
         use ocs_plugin_api::host::codec::entities::AttributeEntity;

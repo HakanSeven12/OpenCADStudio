@@ -82,6 +82,19 @@ fn sample_type_of(filter: &Filter) -> Vec<String> {
     types
 }
 
+/// A condition that says nothing yet.
+fn blank(c: &Condition) -> bool {
+    c.property.is_none() && c.type_filter.is_none() && !c.negate
+}
+
+/// Whether the filter has no condition that says anything yet.
+fn is_blank(filter: &Filter) -> bool {
+    filter.items.iter().all(|item| match item {
+        Item::Condition(c) => blank(c),
+        Item::Group(g) => g.conditions.iter().all(blank),
+    })
+}
+
 /// Rows from a picked object go into `filter` (#2611): into an empty filter
 /// as its rows; beside rows of the same type (or none) as more rows; next
 /// to rows of another type as a group of their own, the rows already there
@@ -92,12 +105,7 @@ pub fn add_sample(filter: &mut Filter, rows: Vec<Condition>) -> bool {
     if rows.is_empty() {
         return true;
     }
-    let blank = |c: &Condition| c.property.is_none() && c.type_filter.is_none() && !c.negate;
-    let empty = filter.items.iter().all(|item| match item {
-        Item::Condition(c) => blank(c),
-        Item::Group(g) => g.conditions.iter().all(blank),
-    });
-    if empty {
+    if is_blank(filter) {
         filter.root = Match::All;
         filter.items = rows.into_iter().map(Item::Condition).collect();
         return true;
@@ -338,6 +346,7 @@ impl OpenCADStudio {
             }
             FilterMsg::FromLayer(name) => {
                 self.filter_sample_layer(&name);
+                self.filter_apply_sample();
                 return Task::none();
             }
             FilterMsg::ObjectsOnLayers => {
@@ -351,49 +360,34 @@ impl OpenCADStudio {
                 return Task::none();
             }
             FilterMsg::SampleToggle(index) => {
-                if let Some(row) = self
-                    .dialogs.filter_dialog
+                let Some(state) = self.dialogs.filter_dialog.as_mut() else {
+                    return Task::none();
+                };
+                let Some(row) = state
+                    .sample
                     .as_mut()
-                    .and_then(|state| state.sample.as_mut())
                     .and_then(|sample| sample.rows.get_mut(index))
-                {
-                    row.1 = !row.1;
+                else {
+                    return Task::none();
+                };
+                row.1 = !row.1;
+                if !self.filter_apply_sample() {
+                    if let Some(row) = self
+                        .dialogs.filter_dialog
+                        .as_mut()
+                        .and_then(|state| state.sample.as_mut())
+                        .and_then(|sample| sample.rows.get_mut(index))
+                    {
+                        row.1 = !row.1;
+                    }
                 }
                 return Task::none();
             }
-            FilterMsg::SampleCancel => {
+            FilterMsg::SampleDone => {
                 if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     state.sample = None;
+                    state.sample_base = None;
                 }
-                return Task::none();
-            }
-            FilterMsg::SampleAdd => {
-                let types_now = if let Some(state) = self.dialogs.filter_dialog.as_mut() {
-                    if let Some(sample) = state.sample.take() {
-                        let ticked: Vec<Condition> = sample
-                            .rows
-                            .iter()
-                            .filter(|(_, ticked)| *ticked)
-                            .map(|(condition, _)| Condition::from(condition))
-                            .collect();
-                        if !add_sample(&mut state.filter, ticked) {
-                            self.command_line.push_error(
-                                crate::t!(
-                                    "An object of another type cannot join a filter that needs all of its groups. Set the filter to \"any of these\" first."
-                                )
-                                .as_ref(),
-                            );
-                        }
-                    }
-                    Some(sample_type_of(&state.filter))
-                } else {
-                    None
-                };
-                for t in types_now.into_iter().flatten() {
-                    self.filter_load_properties(Some(t));
-                }
-                self.filter_refresh_scope();
-                self.filter_refresh_live();
                 return Task::none();
             }
             FilterMsg::Open(seed) => {
@@ -437,7 +431,10 @@ impl OpenCADStudio {
                     super::saved_filters::find_saved_filter(&self.tabs[i].scene.session.document, &name)
                 {
                     if let Some(state) = self.dialogs.filter_dialog.as_mut() {
+                        state.saved_snapshot = Some(filter.clone());
                         state.filter = filter;
+                        state.sample = None;
+                        state.sample_base = None;
                         state.saved_name = Some(saved);
                         state.save_as = None;
                     }
@@ -446,11 +443,45 @@ impl OpenCADStudio {
                 self.filter_refresh_live();
                 return Task::none();
             }
+            FilterMsg::NewFilter => {
+                if let Some(state) = self.dialogs.filter_dialog.as_mut() {
+                    state.saved_name = None;
+                    state.saved_snapshot = None;
+                    state.save_as = None;
+                }
+                return Task::none();
+            }
+            FilterMsg::SaveCopy => {
+                let Some(state) = self.dialogs.filter_dialog.as_ref() else {
+                    return Task::none();
+                };
+                let typed = state
+                    .save_as
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned);
+                let name = match (typed, state.saved_name.as_ref()) {
+                    (Some(typed), loaded) if loaded != Some(&typed) => typed,
+                    (_, Some(loaded)) => (2..)
+                        .map(|n| format!("{loaded} {n}"))
+                        .find(|name| !state.saved.contains(name))
+                        .unwrap_or_default(),
+                    _ => return Task::none(),
+                };
+                self.filter_save(name);
+                return Task::none();
+            }
             FilterMsg::Save => {
-                let target = self
-                    .dialogs.filter_dialog
-                    .as_ref()
-                    .and_then(|state| state.saved_name.clone());
+                let target = self.dialogs.filter_dialog.as_ref().and_then(|state| {
+                    state
+                        .save_as
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| state.saved_name.clone())
+                });
                 match target {
                     Some(name) => self.filter_save(name),
                     None => {
@@ -490,6 +521,7 @@ impl OpenCADStudio {
                 if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     state.saved = saved;
                     state.saved_name = None;
+                    state.saved_snapshot = None;
                 }
                 return Task::none();
             }
@@ -499,8 +531,30 @@ impl OpenCADStudio {
             return Task::none();
         };
         let mut types_changed = None;
+        if matches!(
+            msg,
+            FilterMsg::GroupMode(..)
+                | FilterMsg::GroupRemove(_)
+                | FilterMsg::AddCondition(_)
+                | FilterMsg::AddGroup
+                | FilterMsg::Edit(..)
+        ) {
+            // A row edited by hand while the picked object's list is open:
+            // the ticked rows stay and the list closes, so the next tick
+            // (which rebuilds from `sample_base`) cannot undo the edit.
+            state.sample = None;
+            state.sample_base = None;
+        }
         match msg {
-            FilterMsg::Root(mode) => state.filter.root = mode,
+            FilterMsg::Root(mode) => {
+                state.filter.root = mode;
+                if let Some(base) = state.sample_base.as_mut() {
+                    // The ticked rows may be able to join the filter now.
+                    base.root = mode;
+                    self.filter_apply_sample();
+                    return Task::none();
+                }
+            }
             FilterMsg::GroupMode(g, mode) => {
                 if let Some(Item::Group(group)) = state.filter.items.get_mut(g) {
                     group.mode = mode;
@@ -606,6 +660,8 @@ impl OpenCADStudio {
             | FilterMsg::Apply
             | FilterMsg::Saved(_)
             | FilterMsg::Save
+            | FilterMsg::SaveCopy
+            | FilterMsg::NewFilter
             | FilterMsg::SaveAsCommit
             | FilterMsg::DeleteSaved
             | FilterMsg::SaveLayerFilter
@@ -617,8 +673,7 @@ impl OpenCADStudio {
             | FilterMsg::Import
             | FilterMsg::ObjectsOnLayers
             | FilterMsg::SampleToggle(_)
-            | FilterMsg::SampleAdd
-            | FilterMsg::SampleCancel => {}
+            | FilterMsg::SampleDone => {}
             // Files only on the desktop.
             #[cfg(not(target_arch = "wasm32"))]
             FilterMsg::ExportTo(_) | FilterMsg::ImportFrom(_) | FilterMsg::ImportRead(..) => {}
@@ -798,10 +853,54 @@ impl OpenCADStudio {
         self.restore_pre_cmd_tangent();
         if let Some(handle) = handle {
             state.sample = Some(self.sample_from_entity(i, handle));
+            state.sample_base = Some(state.filter.clone());
         }
         self.dialogs.filter_dialog = Some(state);
+        if handle.is_some() {
+            self.filter_apply_sample();
+        }
         self.filter_refresh_scope();
         self.filter_refresh_live();
+    }
+
+    /// The filter is the one from before the sample with the ticked rows
+    /// added (ticking adds, unticking removes, live). False, leaving
+    /// the filter as it was, when the rows cannot join it.
+    fn filter_apply_sample(&mut self) -> bool {
+        let Some(state) = self.dialogs.filter_dialog.as_mut() else {
+            return false;
+        };
+        let (Some(sample), Some(base)) = (state.sample.as_ref(), state.sample_base.as_ref()) else {
+            return false;
+        };
+        let ticked: Vec<Condition> = sample
+            .rows
+            .iter()
+            .filter(|(_, ticked)| *ticked)
+            .map(|(condition, _)| Condition::from(condition))
+            .collect();
+        let mut filter = base.clone();
+        if !add_sample(&mut filter, ticked) {
+            self.command_line.push_error(
+                crate::t!(
+                    "An object of another type cannot join a filter that needs all of its groups. Set the filter to \"any of these\" first."
+                )
+                .as_ref(),
+            );
+            return false;
+        }
+        // Over an empty filter the rows start as "all of"; a mode set since then stays.
+        if is_blank(base) && state.filter != *base {
+            filter.root = state.filter.root;
+        }
+        state.filter = filter;
+        let types_now = sample_type_of(&state.filter);
+        for t in types_now {
+            self.filter_load_properties(Some(t));
+        }
+        self.filter_refresh_scope();
+        self.filter_refresh_live();
+        true
     }
 
     fn filter_open(&mut self, seed: Option<FilterSeed>) {
@@ -836,6 +935,7 @@ impl OpenCADStudio {
             properties: Vec::new(),
             saved: self.saved_filter_names(i),
             saved_name: None,
+            saved_snapshot: None,
             save_as: None,
             layer_filter: None,
             layer_filter_from: None,
@@ -843,6 +943,7 @@ impl OpenCADStudio {
             layer_filter_parent: None,
             layer_filter_parents: Vec::new(),
             sample: None,
+            sample_base: None,
             layer_reasons: Vec::new(),
             all_layers: Vec::new(),
         });
@@ -1045,6 +1146,7 @@ impl OpenCADStudio {
                 type_name: layer.name.clone(),
                 rows,
             });
+            state.sample_base = Some(state.filter.clone());
         }
     }
 
@@ -1337,6 +1439,7 @@ impl OpenCADStudio {
         if let Some(state) = self.dialogs.filter_dialog.as_mut() {
             state.saved = saved;
             state.saved_name = Some(name);
+            state.saved_snapshot = Some(filter);
             state.save_as = None;
         }
     }
@@ -1688,7 +1791,10 @@ mod tests {
         assert_eq!(sample.type_name, "Line");
         let ticked = sample.rows.iter().filter(|(_, t)| *t).count();
         assert_eq!(ticked, 1 + crate::app::SAMPLE_TICKED_FIELDS.len());
-        filter(&mut app, FilterMsg::SampleAdd);
+        // The ticked rows are in the filter at once.
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
+        assert_eq!(state.filter.items.len(), ticked);
+        filter(&mut app, FilterMsg::SampleDone);
         let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.sample.is_none());
         assert_eq!(state.filter.root, Match::All);
@@ -1696,7 +1802,7 @@ mod tests {
         assert_eq!(state.live_count, 1, "the line on FAL-KULSO");
         // The circle: its own group, the filter now any of the two.
         pick(&mut app, handles[1]);
-        filter(&mut app, FilterMsg::SampleAdd);
+        filter(&mut app, FilterMsg::SampleDone);
         let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert_eq!(state.filter.root, Match::Any);
         assert_eq!(state.filter.items.len(), 2);
@@ -1713,6 +1819,159 @@ mod tests {
         let state = app.dialogs.filter_dialog.as_ref().unwrap();
         assert!(state.sample.is_none());
         assert_eq!(state.live_count, 2);
+    }
+
+    /// Ticking a picked property adds its condition at once, unticking
+    /// takes it out; there is no "Add ticked conditions" step.
+    #[test]
+    fn ticking_a_picked_property_adds_and_removes_its_condition_live() {
+        let (mut app, handles) = app_with_objects();
+        let i = app.active_tab;
+        filter(&mut app, FilterMsg::Open(None));
+        filter(&mut app, FilterMsg::PickObject);
+        let result = app.tabs[i]
+            .active_cmd
+            .as_mut()
+            .expect("picking")
+            .on_entity_pick(handles[0], glam::DVec3::ZERO);
+        let _ = app.apply_cmd_result(result);
+        let count = |app: &OpenCADStudio| {
+            app.dialogs.filter_dialog.as_ref().unwrap().filter.items.len()
+        };
+        let ticked_rows = |app: &OpenCADStudio| {
+            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+            sample.rows.iter().filter(|(_, t)| *t).count()
+        };
+        assert_eq!(count(&app), ticked_rows(&app));
+        let before = count(&app);
+        let index = {
+            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+            sample.rows.iter().position(|(_, t)| !*t).expect("an unticked row")
+        };
+        filter(&mut app, FilterMsg::SampleToggle(index));
+        assert_eq!(count(&app), before + 1, "ticking adds the row");
+        filter(&mut app, FilterMsg::SampleToggle(index));
+        assert_eq!(count(&app), before, "unticking removes it");
+    }
+
+    /// The tick list adds to the filter as it is now: a match mode set or a
+    /// saved filter loaded while it is open is not undone by the next tick.
+    #[test]
+    fn a_tick_keeps_the_match_mode_and_the_loaded_filter() {
+        let (mut app, handles) = app_with_objects();
+        let i = app.active_tab;
+        filter(&mut app, FilterMsg::Open(None));
+        let pick = |app: &mut OpenCADStudio, handle| {
+            filter(app, FilterMsg::PickObject);
+            let result = app.tabs[i]
+                .active_cmd
+                .as_mut()
+                .expect("picking")
+                .on_entity_pick(handle, glam::DVec3::ZERO);
+            let _ = app.apply_cmd_result(result);
+        };
+        let state = |app: &OpenCADStudio| app.dialogs.filter_dialog.as_ref().unwrap().filter.clone();
+        pick(&mut app, handles[0]);
+        filter(&mut app, FilterMsg::Root(Match::Any));
+        filter(&mut app, FilterMsg::SampleToggle(1));
+        assert_eq!(state(&app).root, Match::Any, "over an empty filter");
+        filter(&mut app, FilterMsg::SampleDone);
+
+        // Another type cannot join "all of" with groups; it can after "any of".
+        filter(&mut app, FilterMsg::AddGroup);
+        filter(&mut app, FilterMsg::Root(Match::All));
+        let groups = state(&app).items.len();
+        pick(&mut app, handles[1]);
+        assert_eq!(state(&app).items.len(), groups);
+        filter(&mut app, FilterMsg::Root(Match::Any));
+        assert_eq!(state(&app).root, Match::Any);
+        assert_eq!(state(&app).items.len(), groups + 1, "the ticked rows join");
+        filter(&mut app, FilterMsg::SaveAs(Some("two".into())));
+        filter(&mut app, FilterMsg::Save);
+        filter(&mut app, FilterMsg::SampleDone);
+
+        // Loading a saved filter closes the list.
+        filter(&mut app, FilterMsg::AddCondition(None));
+        pick(&mut app, handles[0]);
+        filter(&mut app, FilterMsg::Saved("two".into()));
+        let loaded = state(&app);
+        assert!(app.dialogs.filter_dialog.as_ref().unwrap().sample.is_none());
+        filter(&mut app, FilterMsg::SampleToggle(1));
+        assert!(state(&app) == loaded);
+    }
+
+    /// The dialog keeps its size while conditions and groups are
+    /// added and while the Live result changes (NOT -> "No match").
+    #[test]
+    fn the_dialog_keeps_its_size_as_the_filter_changes() {
+        let (mut app, _handles) = app_with_objects();
+        filter(&mut app, FilterMsg::Open(None));
+        // From the top of the Live result panel to the footer buttons: the
+        // dialog's height, whatever the screen position it is centred at.
+        let height = |app: &OpenCADStudio| {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(1600.0, 900.0),
+                // FILTER floats in a tool window of its own: its content is
+                // what that window shows.
+                app.filter_tool_content(app.dialogs.filter_dialog.as_ref().unwrap(), iced::Vector::ZERO),
+            );
+            let top = ui.find("Live result").expect("the Live result panel").bounds();
+            let foot = ui.find("Cancel").expect("the footer").bounds();
+            foot.y - top.y
+        };
+        let first = height(&app);
+        for _ in 0..4 {
+            filter(&mut app, FilterMsg::AddCondition(None));
+        }
+        filter(&mut app, FilterMsg::AddGroup);
+        let many = height(&app);
+        assert!(
+            (many - first).abs() < 0.5,
+            "adding rows moved the footer: {first} -> {many}"
+        );
+        filter(
+            &mut app,
+            FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Not(true)),
+        );
+        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 0);
+        let none = height(&app);
+        assert!(
+            (none - first).abs() < 0.5,
+            "NOT (no match) moved the footer: {first} -> {none}"
+        );
+    }
+
+    /// Narrowing the floating FILTER window must not clip the Search in
+    /// buttons (Current space / Selection / Window); they wrap to a second row.
+    #[test]
+    fn the_search_in_buttons_stay_inside_a_narrow_window() {
+        let (mut app, _handles) = app_with_objects();
+        filter(&mut app, FilterMsg::Open(None));
+        let _one = crate::headless_ui_lock();
+        let labels = ["Selection", "Window…"];
+        let sizes = |width: f32| {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(width, 900.0),
+                app.filter_tool_content(app.dialogs.filter_dialog.as_ref().unwrap(), iced::Vector::ZERO),
+            );
+            labels.map(|label| {
+                ui.find(label).unwrap_or_else(|_| panic!("{label} is shown")).bounds()
+            })
+        };
+        let wide = sizes(1600.0);
+        let width = 420.0_f32;
+        for (label, (b, w)) in labels.iter().zip(sizes(width).iter().zip(wide.iter())) {
+            assert!(
+                b.x + b.width <= width + 0.5,
+                "{label} is clipped by the narrow window: {b:?} in {width} px"
+            );
+            assert!(
+                (b.width - w.width).abs() < 0.5 && (b.height - w.height).abs() < 0.5,
+                "{label} is squeezed by the narrow window: {b:?} instead of {w:?}"
+            );
+        }
     }
 
     #[test]
@@ -1798,7 +2057,19 @@ mod tests {
             .filter_map(|(c, _)| c.property.as_ref().map(|p| p.field.as_str()))
             .collect();
         assert_eq!(ticked, ["name", "color"]);
-        filter(&mut app, FilterMsg::SampleCancel);
+        // The ticked rows are in the filter at once; untick them again so the
+        // plot condition below stands alone.
+        let on: Vec<usize> = sample
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, t))| *t)
+            .map(|(n, _)| n)
+            .collect();
+        for n in on {
+            filter(&mut app, FilterMsg::SampleToggle(n));
+        }
+        filter(&mut app, FilterMsg::SampleDone);
         // Plot = Yes: each layer found says so.
         filter(
             &mut app,
@@ -2017,6 +2288,42 @@ mod tests {
         assert!(app.saved_filter_names(i).is_empty());
     }
 
+    /// A typed new name plus Save creates a filter, editing a
+    /// loaded one marks it and Save overwrites, Save as copy duplicates, and
+    /// "(new filter)" is the start state.
+    #[test]
+    fn the_saved_name_is_edited_in_place() {
+        let (mut app, _) = app_with_objects();
+        let i = app.active_tab;
+        filter(&mut app, FilterMsg::Open(None));
+        filter(
+            &mut app,
+            FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Type(Some("Circle".into()))),
+        );
+        // A new name typed, then Save: a filter is created.
+        filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
+        filter(&mut app, FilterMsg::Save);
+        assert_eq!(app.saved_filter_names(i), ["Circles"]);
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
+        assert_eq!(state.saved_name.as_deref(), Some("Circles"));
+        assert_eq!(state.saved_snapshot.as_ref(), Some(&state.filter), "clean after Save");
+        // An edit marks it ("name *"); Save overwrites without a new entry.
+        filter(&mut app, FilterMsg::AddCondition(None));
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
+        assert_ne!(state.saved_snapshot.as_ref(), Some(&state.filter), "edited");
+        filter(&mut app, FilterMsg::Save);
+        assert_eq!(app.saved_filter_names(i), ["Circles"]);
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
+        assert_eq!(state.saved_snapshot.as_ref(), Some(&state.filter));
+        // Save as copy duplicates under a new name.
+        filter(&mut app, FilterMsg::SaveCopy);
+        assert_eq!(app.saved_filter_names(i).len(), 2);
+        // The start state forgets the name.
+        filter(&mut app, FilterMsg::NewFilter);
+        let state = app.dialogs.filter_dialog.as_ref().unwrap();
+        assert!(state.saved_name.is_none() && state.saved_snapshot.is_none());
+    }
+
     /// #2611: 'FILTER inside ERASE's "Select objects:" works for ERASE, hands
     /// it what it finds, and Cancel leaves ERASE as it was.
     #[test]
@@ -2165,6 +2472,10 @@ mod view {
 
     /// The NOT toggle's width, shared with the column header.
     const NOT_W: f32 = 48.0;
+    /// The conditions list and the Live result panel keep these heights in
+    /// the measuring copy, so the dialog does not resize as the filter changes.
+    const ROWS_H: f32 = 280.0;
+    const LIVE_H: f32 = 380.0;
 
     /// NOT: on, an accent border and text; off, a quiet button (mockup).
     fn not_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -2423,16 +2734,42 @@ mod view {
         let mut saved_row = row![text(t!("Saved")).size(12)]
             .spacing(6)
             .align_y(iced::Alignment::Center);
+        // The first entry is the start state; the name beside it is
+        // typed in place: a new name makes a filter, a loaded one
+        // edited shows "name *".
+        let new_label = t!("(new filter)").into_owned();
+        let mut entries = vec![new_label.clone()];
+        entries.extend(state.saved.iter().cloned());
         saved_row = saved_row.push(
             crate::ui::dropdown_list::pick_list(
-                state.saved_name.clone(),
-                state.saved.clone(),
+                Some(state.saved_name.clone().unwrap_or_else(|| new_label.clone())),
+                entries,
                 |name: &String| name.clone(),
             )
-            .on_select(|name| msg(FilterMsg::Saved(name)))
+            .on_select(move |name| {
+                if name == new_label {
+                    msg(FilterMsg::NewFilter)
+                } else {
+                    msg(FilterMsg::Saved(name))
+                }
+            })
             .text_size(12)
             .width(Length::Fixed(200.0)),
         );
+        let typed = state
+            .save_as
+            .clone()
+            .unwrap_or_else(|| state.saved_name.clone().unwrap_or_default());
+        saved_row = saved_row.push(
+            text_input(&t!("Name"), &typed)
+                .on_input(|v| msg(FilterMsg::SaveAs(Some(v))))
+                .on_submit(msg(FilterMsg::Save))
+                .size(12)
+                .width(Length::Fixed(150.0)),
+        );
+        if state.saved_snapshot.as_ref().is_some_and(|s| *s != state.filter) {
+            saved_row = saved_row.push(text("*").size(12));
+        }
         saved_row = saved_row
             .push(icon_button(
                 crate::ui::icons::SAVE,
@@ -2442,7 +2779,7 @@ mod view {
             .push(icon_button(
                 crate::ui::icons::COPY,
                 t!("Save As"),
-                Some(msg(FilterMsg::SaveAs(Some(String::new())))),
+                Some(msg(FilterMsg::SaveCopy)),
             ))
             .push(icon_button(
                 crate::ui::icons::TRASH,
@@ -2468,28 +2805,18 @@ mod view {
                     (!state.saved.is_empty()).then_some(msg(FilterMsg::Export)),
                 ));
         }
-        if let Some(typed) = &state.save_as {
-            saved_row = saved_row
-                .push(
-                    text_input(&t!("Name"), typed)
-                        .on_input(|v| msg(FilterMsg::SaveAs(Some(v))))
-                        .on_submit(msg(FilterMsg::SaveAsCommit))
-                        .size(12)
-                        .width(Length::Fixed(180.0)),
-                )
-                .push(dialog_button(t!("OK"), msg(FilterMsg::SaveAsCommit), true))
-                .push(dialog_button(
-                    t!("Cancel"),
-                    msg(FilterMsg::SaveAs(None)),
-                    false,
-                ));
-        }
         // Where they are kept, said quietly (#2611: no popup); Search in on
         // the same bar, as in the mockup.
-        let saved_row = saved_row
-            .push(muted(t!("Saved in this drawing")))
-            .push(Space::new().width(Fill))
-            .push(scope_row);
+        // In a narrow window Search in wraps to a second row instead of
+        // being squeezed out of sight.
+        let saved_row: Element<'a, Message> = row![
+            saved_row.push(muted(t!("Saved in this drawing"))),
+            scope_row
+        ]
+        .spacing(16)
+        .wrap()
+        .vertical_spacing(4)
+        .into();
 
         // ── Rows ──────────────────────────────────────────────────────────
         let layers_mode = state.layer_filter.is_some();
@@ -2669,11 +2996,7 @@ mod view {
                     } else {
                         Length::Fixed(240.0)
                     }),
-                    row![
-                        dialog_button(t!("Add ticked conditions"), msg(FilterMsg::SampleAdd), true),
-                        dialog_button(t!("Cancel"), msg(FilterMsg::SampleCancel), false),
-                    ]
-                    .spacing(6),
+                    row![dialog_button(t!("Done"), msg(FilterMsg::SampleDone), true)].spacing(6),
                 ]
                 .spacing(8)
                 .width(Fill)
@@ -2686,7 +3009,10 @@ mod view {
                 if sizing.height == Length::Fill {
                     list.height(Fill).into()
                 } else {
-                    list.height(Length::Shrink).into()
+                    // A fixed height in the measuring copy: the
+                    // dialog keeps its size while conditions come and go;
+                    // the rows scroll inside it.
+                    list.height(Length::Fixed(ROWS_H)).into()
                 }
             }
         };
@@ -2712,10 +3038,14 @@ mod view {
         let mut live = column![
             row![
                 text(t!("Live result")).size(12).width(Fill),
-                crate::ui::live_result::show_toggle(
-                    state.show,
-                    t!("Show").into_owned(),
-                    msg(FilterMsg::Show(!state.show)),
+                crate::ui::kit::tooltip(
+                    crate::ui::live_result::show_toggle(
+                        state.show,
+                        t!("Show").into_owned(),
+                        msg(FilterMsg::Show(!state.show)),
+                    ),
+                    t!("Highlights the matching objects in the drawing").into_owned(),
+                    crate::ui::kit::TipPosition::Bottom,
                 ),
             ]
             .align_y(iced::Alignment::Center),
@@ -2742,7 +3072,7 @@ mod view {
         })
         .spacing(6)
         .width(Length::Fixed(240.0))
-        .height(if sizing.height == Length::Fill {
+        .height(if sizing.height == Length::Fill && layers_mode {
             Length::Fill
         } else {
             Length::Shrink
@@ -2782,7 +3112,7 @@ mod view {
             live = live.push(lane_scrollable(names).height(if sizing.height == Length::Fill {
                 Length::Fill
             } else {
-                Length::Fixed(260.0)
+                Length::Fixed(190.0)
             }));
             live = live.push(
                 text(t!(
@@ -2815,12 +3145,22 @@ mod view {
                 }),
             );
         }
+        // Fixed height in the measuring copy: the Live result
+        // changing ("No match", more types) never resizes the dialog; a long
+        // list scrolls inside the panel.
+        let live: Element<'_, Message> = if layers_mode {
+            live.into()
+        } else {
+            // The bar takes its own lane: floating, it covered the counts and
+            // the Show button.
+            lane_scrollable(live).height(Fill).into()
+        };
         let live = container(live)
             .padding(10)
             .height(if sizing.height == Length::Fill {
                 Fill
             } else {
-                Length::Shrink
+                Length::Fixed(LIVE_H)
             })
             .style(panel_style);
 

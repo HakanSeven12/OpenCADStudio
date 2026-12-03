@@ -177,6 +177,52 @@ mod layer_and_style_commands {
     }
 
     #[test]
+    fn vplayer_takes_quoted_names_lists_and_wildcards() {
+        use document::objects::KnownXRecordKind as Kind;
+
+        let mut app = new_app();
+        let i = app.active_tab;
+        let red = document::types::Color::Index(1);
+        let names = ["ZONE A", "ZONE B", "PIPES", "WALLS"];
+        let layers = names.map(|name| add_layer(&mut app, name, red));
+        let viewport = add_viewport(&mut app, "Sheet4");
+        let frozen = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(viewport) {
+            Some(document::EntityType::Viewport(vp)) => layers.map(|layer| vp.frozen_layers.contains(&layer)),
+            other => panic!("expected a viewport, got {other:?}"),
+        };
+        let run = |app: &mut OpenCADStudio, line: &str| {
+            use crate::command::{result::DocumentEdit, CadCommand, CmdResult};
+            let step = crate::modules::layout::vplayer::VplayerCommand::new(viewport).on_text_input(line);
+            match step {
+                Some(CmdResult::Edit(DocumentEdit::VpLayerUpdate { vp_handle, freeze, thaw })) => {
+                    app.handle_vp_layer_update(vp_handle, freeze, thaw)
+                }
+                Some(CmdResult::Edit(DocumentEdit::VpLayerOverride { vp_handle, layer, channel, value })) => {
+                    app.handle_vp_layer_override(vp_handle, &layer, channel, &value)
+                }
+                _ => panic!("{line}: no edit"),
+            }
+        };
+
+        run(&mut app, r#"F "zone a" PIPES"#);
+        assert_eq!(frozen(&app), [true, false, true, false]);
+        run(&mut app, "T *");
+        assert_eq!(frozen(&app), [false; 4]);
+        run(&mut app, "F zone*,walls");
+        assert_eq!(frozen(&app), [true, true, false, true]);
+
+        run(&mut app, r#"COLOR "ZONE ?" 8"#);
+        let coloured = layers.map(|layer| {
+            let document = &app.tabs[i].scene.session.document;
+            document.layer_viewport_overrides(layer, Kind::LayerViewportColorOverride).len()
+        });
+        assert_eq!(coloured, [1, 1, 0, 0]);
+
+        run(&mut app, "F NOSUCH");
+        assert!(out_text(&app).contains("no layer named \"NOSUCH\""), "{}", out_text(&app));
+    }
+
+    #[test]
     fn dimstyle_variables_dumps_the_variable_table() {
         let mut app = new_app();
         let _ = app.run_command_line(r#"-DIMSTYLE ["VARIABLES", "ISO-25"]"#);

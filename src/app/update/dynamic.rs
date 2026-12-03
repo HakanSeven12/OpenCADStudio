@@ -1276,6 +1276,113 @@ mod tests {
         assert_eq!(scene.previews.preview_wires[0].color, [0.67, 0.79, 0.84, 0.38]);
     }
 
+    /// What follows the cursor is the dimension the constraint
+    /// gets, and it stays while the value is asked.
+    #[test]
+    fn a_dimensional_constraint_is_shown_while_it_is_placed() {
+        use crate::command::StepInput;
+        use crate::scene::parametric_constraints::ParametricRef;
+        use document::entities::{Circle, Line};
+        use document::EntityType;
+        let shown = |entity: &EntityType| {
+            let EntityType::Dimension(dimension) = entity else {
+                panic!("{entity:?}")
+            };
+            let base = dimension.base();
+            (
+                base.text.clone(),
+                // Rounded: the constraint solver works the point out again.
+                [base.definition_point.x, base.definition_point.y].map(|c| format!("{c:.6}")),
+                crate::entities::dim_override::pairs(&base.common.extended_data)
+                    .into_iter()
+                    .map(|pair| format!("{pair:?}"))
+                    .collect::<std::collections::BTreeSet<_>>(),
+            )
+        };
+        for (command, text) in [
+            ("DCLINEAR", "d1=50"),
+            ("DCHORIZONTAL", "d1=100"),
+            ("DCALIGNED", "d1=111.8034"),
+            ("DCANGULAR", "ang1=90"),
+            ("DCRADIUS", "rad1=20"),
+            ("DCDIAMETER", "dia1=40"),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            let scene = &mut app.tabs[i].scene;
+            scene.set_render_pixel_scale(1000.0, 800.0);
+            let circle = scene.add_entity(EntityType::Circle(Circle::from_coords(
+                300.0, 0.0, 0.0, 20.0,
+            )));
+            let line = scene.add_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, 100.0, 50.0, 0.0,
+            )));
+            let across = scene.add_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, -50.0, 100.0, 0.0,
+            )));
+            let _ = app.run_command_line(command);
+            let mut at = DVec3::new(140.0, 25.0, 0.0);
+            let acquire = |app: &mut OpenCADStudio, handle, marker, point| {
+                let active = app.tabs[i].active_cmd.as_mut().unwrap();
+                active
+                    .constraint_pick_mut()
+                    .unwrap()
+                    .accept_constraint_point(ParametricRef::point(handle, marker), point);
+            };
+            match command {
+                "DCANGULAR" => {
+                    at = DVec3::new(20.0, 60.0, 0.0);
+                    let _ = app.feed_command(StepInput::Enter);
+                    acquire(&mut app, line, 0, DVec3::ZERO);
+                    acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                    acquire(&mut app, across, 1, DVec3::new(-50.0, 100.0, 0.0));
+                }
+                "DCRADIUS" | "DCDIAMETER" => {
+                    at = DVec3::new(330.0, 10.0, 0.0);
+                    let entity = app.tabs[i]
+                        .scene
+                        .session
+                        .document
+                        .get_entity(circle)
+                        .cloned();
+                    let active = app.tabs[i].active_cmd.as_mut().unwrap();
+                    active
+                        .pick_injection_mut()
+                        .unwrap()
+                        .inject_picked_entity(entity.unwrap());
+                    active.on_entity_pick(circle, DVec3::new(320.0, 0.0, 0.0));
+                }
+                _ => {
+                    acquire(&mut app, line, 0, DVec3::ZERO);
+                    acquire(&mut app, line, 1, DVec3::new(100.0, 50.0, 0.0));
+                }
+            }
+            let preview = app
+                .dimension_preview_entities(i, at)
+                .unwrap_or_else(|| panic!("{command} shows nothing"));
+            let preview = shown(&preview[0]);
+            assert_eq!(preview.0, text, "{command}");
+            assert!(!app.dimension_preview_wires(i, at).unwrap().is_empty());
+
+            let _ = app.feed_command(StepInput::Point(at));
+            let elsewhere = at + DVec3::new(9.0, 9.0, 0.0);
+            let waiting = app.dimension_preview_entities(i, elsewhere).unwrap();
+            assert_eq!(shown(&waiting[0]), preview, "{command}");
+
+            let _ = app.feed_command(StepInput::Enter);
+            assert!(app.tabs[i].active_cmd.is_none(), "{command}");
+            let made: Vec<_> = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter(|entity| matches!(entity, EntityType::Dimension(_)))
+                .collect();
+            assert_eq!(shown(made[0]), preview, "{command}");
+        }
+    }
+
     #[test]
     fn from_keeps_the_hosts_styled_dimension_preview() {
         use crate::command::StepInput;

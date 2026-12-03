@@ -1637,6 +1637,7 @@ fn invoke_entity_method(
                     }
                 }
             }
+            crate::activex_attdef::scale_width(&mut scaled, &etype, sf.abs());
             br.ent_mod(&scaled).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
@@ -1783,6 +1784,7 @@ fn invoke_entity_method(
                     set_dxf_code(&mut transformed, 51, DxfValue::Real(new_ea));
                 }
             }
+            crate::activex_attdef::scale_width(&mut transformed, &etype, scale_x);
             br.ent_mod(&transformed).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
@@ -1938,6 +1940,7 @@ fn wipeout_outline(records: &[(i16, DxfValue)]) -> Vec<[f64; 3]> {
 }
 
 pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) {
+    let records = crate::activex_attdef::own_groups(records);
     let etype = dxf_str(records, 0).unwrap_or("").to_ascii_uppercase();
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];

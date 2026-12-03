@@ -1332,6 +1332,12 @@ pub(crate) struct AppWindows {
     /// OS window Id for the floating Layer Properties Manager (None when closed).
     /// OS window Id of the primary application window.
     main_window: Option<window::Id>,
+    /// Desktop: the window an external file drag is currently hovering over.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) file_drop_hover_window: Option<window::Id>,
+    /// Desktop: whether the active Wayland compositor supports `xdg-toplevel-drag-v1`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) wayland_toplevel_drag: bool,
 }
 
 
@@ -2658,6 +2664,10 @@ pub(crate) struct DockInteraction {
     /// main window into a window of its own mid-drag; Esc puts it back.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) dock_tear_undo: Option<Box<crate::ui::dock::DockState>>,
+    /// Desktop: pointer position where a pallet window's title bar was pressed
+    /// on Wayland, used to enforce the drag threshold before starting a drag.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) wayland_drag_origin: Option<(window::Id, iced::Point)>,
     /// Pointer position over a floating title bar (bar-local), and where
     /// its open menu was asked for.
     pub(crate) dock_float_pointer: iced::Point,
@@ -3156,6 +3166,10 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 pointer_feed: None,
                 main_window: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                file_drop_hover_window: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                wayland_toplevel_drag: false,
             },
             start_feeds: StartFeeds {
                 patrons: Vec::new(),
@@ -3756,6 +3770,8 @@ impl OpenCADStudio {
                 dock_workspace_origin: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 dock_tear_undo: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                wayland_drag_origin: None,
                 dock_float_pointer: iced::Point::ORIGIN,
                 dock_float_menu_at: iced::Point::ORIGIN,
                 dock_drag: None,

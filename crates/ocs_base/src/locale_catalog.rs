@@ -1745,6 +1745,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No object found" => Some(("selection-report", "no-object")),
         "Open in its own window" => Some(("tool-windows", "detach")),
         "Command History" => Some(("tool-windows", "command-history")),
+        "Drop file to open or insert" => Some(("tool-windows", "drop-file-hint")),
         "*Invalid selection*" => Some(("selection-report", "invalid-selection")),
         "Expects a point or Window/Last/Crossing/BOX/ALL/Fence/WPolygon/CPolygon/Group/Named/Add/Remove/Multiple/Previous/Undo/AUto/SIngle/SUbobject/Object" => Some(("selection-report", "selection-methods")),
         "All selections have been undone." => Some(("selection-report", "selections-undone")),

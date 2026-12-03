@@ -2553,6 +2553,36 @@ pub enum WindowMsg {
     Opened(window::Id, f32, f32),
     /// The user clicked the title-bar ✕ (fires before the window closes).
     CloseRequested(window::Id),
+    /// Whether the Wayland compositor advertised `xdg-toplevel-drag-v1`.
+    #[cfg(not(target_arch = "wasm32"))]
+    WaylandToplevelDragSupported(bool),
+    /// A platform drag-and-drop session entered `window`.
+    #[cfg(not(target_arch = "wasm32"))]
+    DragEntered {
+        window: window::Id,
+        mime_types: Vec<String>,
+        position: iced::Point,
+    },
+    /// A platform drag-and-drop session moved within `window`.
+    #[cfg(not(target_arch = "wasm32"))]
+    DragMoved {
+        window: window::Id,
+        position: iced::Point,
+    },
+    /// A platform drag-and-drop session left `window`.
+    #[cfg(not(target_arch = "wasm32"))]
+    DragLeft(window::Id),
+    /// A platform drag-and-drop payload was dropped onto `window`.
+    #[cfg(not(target_arch = "wasm32"))]
+    DragDropped {
+        window: window::Id,
+        mime: String,
+        data: Vec<u8>,
+        position: iced::Point,
+    },
+    /// A drag session started via `iced::window::start_drag` finished.
+    #[cfg(not(target_arch = "wasm32"))]
+    DragFinished(window::DragOutcome),
 }
 
 /// Picking a dynamic block's visibility state or lookup entry: the messages it sends the application.
@@ -2627,6 +2657,12 @@ pub enum SelectionEditMsg {
 /// A drawing opened, dropped, made from a template or cleared: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum DocumentFileMsg {
+    /// A file is being dragged over the window (desktop).
+    #[cfg(not(target_arch = "wasm32"))]
+    FileHovered(iced::window::Id),
+    /// A dragged file left the window without being dropped (desktop).
+    #[cfg(not(target_arch = "wasm32"))]
+    FilesHoveredLeft(iced::window::Id),
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(std::path::PathBuf),
     FileOpened(u64, crate::loader::OpenDrawingResult),

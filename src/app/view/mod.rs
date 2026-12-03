@@ -693,7 +693,48 @@ pub(crate) fn window_event_with_context(
             crate::ui::icons::set_scale_factor(scale_factor);
             None
         }
-        iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::DocumentFile(DocumentFileMsg::FileDropped(path))),
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::FileHovered(_)) => {
+            Some(Message::DocumentFile(DocumentFileMsg::FileHovered(win_id)))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Message::DocumentFile(
+            DocumentFileMsg::FilesHoveredLeft(win_id),
+        )),
+        iced::Event::Window(window::Event::FileDropped(path)) => {
+            Some(Message::DocumentFile(DocumentFileMsg::FileDropped(path)))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::DragEntered {
+            mime_types,
+            position,
+        }) => Some(Message::Window(WindowMsg::DragEntered {
+            window: win_id,
+            mime_types,
+            position,
+        })),
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::DragMoved(position)) => {
+            Some(Message::Window(WindowMsg::DragMoved {
+                window: win_id,
+                position,
+            }))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::DragLeft) => {
+            Some(Message::Window(WindowMsg::DragLeft(win_id)))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Window(window::Event::DragDropped {
+            mime,
+            data,
+            position,
+        }) => Some(Message::Window(WindowMsg::DragDropped {
+            window: win_id,
+            mime,
+            data,
+            position,
+        })),
         iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
             crate::ui::ribbon::keytip_key_released(&key).or_else(|| {
                 matches!(key, keyboard::Key::Character(_)).then_some(Message::CommandLine(CommandLineMsg::HeldOverrideRelease))
@@ -4720,6 +4761,14 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             base
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let top = if self.windows.file_drop_hover_window.is_some()
+            && self.windows.file_drop_hover_window == self.windows.main_window
+        {
+            iced::widget::stack![top, file_drop_overlay()].into()
+        } else {
+            top
+        };
         self.with_window_frame(top, covered)
     }
 
@@ -5454,6 +5503,47 @@ impl OpenCADStudio {
         });
         layer.unwrap_or_else(|| Space::new().width(0).height(0).into())
     }
+}
+
+/// Translucent border and hint banner shown while an external file is dragged over a window.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_drop_overlay<'a>() -> Element<'a, Message> {
+    let badge = container(text(t!("Drop file to open or insert")).size(16))
+        .padding([12, 22])
+        .style(|theme: &Theme| {
+            let p = theme.palette();
+            container::Style {
+                background: Some(Background::Color(Color {
+                    a: 0.94,
+                    ..p.background.weak.color
+                })),
+                text_color: Some(p.background.weak.text),
+                border: iced::Border {
+                    color: p.primary.strong.color,
+                    width: 2.0,
+                    radius: 8.0.into(),
+                },
+                ..Default::default()
+            }
+        });
+    container(badge)
+        .width(Fill)
+        .height(Fill)
+        .center_x(Fill)
+        .center_y(Fill)
+        .style(|theme: &Theme| {
+            let accent = theme.palette().primary.strong.color;
+            container::Style {
+                background: Some(Background::Color(Color { a: 0.14, ..accent })),
+                border: iced::Border {
+                    color: accent,
+                    width: 3.0,
+                    radius: 0.0.into(),
+                },
+                ..Default::default()
+            }
+        })
+        .into()
 }
 
 /// Where the drawing-tab bar's ☰ button reports its bounds, so its menu

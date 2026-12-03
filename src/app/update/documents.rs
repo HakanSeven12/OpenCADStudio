@@ -415,7 +415,23 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_document_file(&mut self, msg: DocumentFileMsg) -> Task<Message> {
         match msg {
+            #[cfg(not(target_arch = "wasm32"))]
+            DocumentFileMsg::FileHovered(win_id) => {
+                self.windows.file_drop_hover_window = Some(win_id);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            DocumentFileMsg::FilesHoveredLeft(win_id) => {
+                if self.windows.file_drop_hover_window == Some(win_id) {
+                    self.windows.file_drop_hover_window = None;
+                }
+                Task::none()
+            }
             DocumentFileMsg::FileDropped(path) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.windows.file_drop_hover_window = None;
+                }
                 crate::servers::allow_chosen(&path);
                 // Desktop drag & drop (#344): accept the formats the Open
                 // dialog accepts — a drop has no picker filter, so anything

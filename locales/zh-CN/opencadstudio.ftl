@@ -9750,6 +9750,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = 在单独的窗口中打开
     .command-history = 命令历史
+    .drop-file-hint = 拖放文件以打开或插入
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — 保存警告

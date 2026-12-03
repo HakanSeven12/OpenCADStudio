@@ -1636,10 +1636,10 @@ pub(crate) fn float_os_windows(
     app_focused: bool,
     focused: Option<iced::window::Id>,
 ) -> Task<Message> {
-    // Owned by the main window there (`own_window`): Windows keeps them
-    // above it, and a level change would raise them over other apps and
-    // over a file dialog they opened (#3443).
-    if cfg!(target_os = "windows") {
+    // Owned by the main window there (`own_window`): Windows and Wayland
+    // (`xdg_toplevel.set_parent`) keep them above it, and a level change would
+    // raise them over other apps and over a file dialog they opened (#3443).
+    if cfg!(target_os = "windows") || crate::sys::winit_uses_wayland() {
         return Task::none();
     }
     let level = if app_focused {
@@ -1802,8 +1802,12 @@ fn close_button_only(_id: iced::window::Id) -> Task<Message> {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
-fn own_window(_id: iced::window::Id, _owner: Option<iced::window::Id>) -> Task<Message> {
-    Task::none()
+fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Message> {
+    if crate::sys::winit_uses_wayland() {
+        iced::window::set_parent(id, owner)
+    } else {
+        Task::none()
+    }
 }
 
 /// macOS: hide the close, minimize and zoom buttons of pallet window `id`.
@@ -1908,8 +1912,8 @@ fn open_window(
         decorations: !(own_title_bar && pallet_window_frameless()),
         exit_on_close_request: false,
         // Opened from the app, which has the focus: above the main window.
-        // Windows: an owned window instead (`own_window`).
-        level: if cfg!(target_os = "windows") {
+        // Windows and Wayland: an owned/parented window instead (`own_window`).
+        level: if cfg!(target_os = "windows") || crate::sys::winit_uses_wayland() {
             iced::window::Level::Normal
         } else {
             iced::window::Level::AlwaysOnTop

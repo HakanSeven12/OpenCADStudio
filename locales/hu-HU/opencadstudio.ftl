@@ -9766,6 +9766,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = Megnyitás külön ablakban
     .command-history = Parancselőzmények
+    .drop-file-hint = Húzza ide a fájlt a megnyitáshoz vagy beszúráshoz
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — figyelmeztetés mentéskor

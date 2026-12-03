@@ -9787,6 +9787,7 @@ block-flip-frame-feedback =
 tool-windows =
     .detach = Öz oynasida oçiş
     .command-history = Buyruqlar tarixi
+    .drop-file-hint = Ochish yoki joylashtirish uchun faylni tashlang
 
 ifccad-ui =
     .alpha-title = IFCCAD alfa — saqlaş ogohlantirişi

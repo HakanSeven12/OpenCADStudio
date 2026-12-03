@@ -7,7 +7,7 @@ Open CAD Studio runs as a desktop program (Windows, Linux, macOS) and as a web a
 | Installing | Installer or portable package | Nothing to install |
 | Opening drawings | File dialog, drag and drop, double-click in the file manager, recent files | The browser's file picker or drag and drop |
 | Saving | Saves to the file on disk; backups and autosave next to it | Saves as a download |
-| Windows | Every dialog is a window of its own; a palette becomes one when dragged out of the main window (on native Wayland: Open in its own window in a floating palette's menu) | One page; dialogs and palettes float inside it |
+| Windows | Every dialog is a window of its own; a palette becomes one when dragged out of the main window (on native Wayland compositors without `xdg-toplevel-drag-v1`: Open in its own window in a floating palette's menu) | One page; dialogs and palettes float inside it |
 | Fonts | Stroke fonts, your system's TrueType fonts and font folders | Stroke fonts plus web fonts loaded on demand; a drawing's desktop font names are mapped to similar web fonts |
 | 3D modelling | Yes | Yes, the same |
 | Hatches, images, PDF and point-cloud underlays | Yes | Yes |

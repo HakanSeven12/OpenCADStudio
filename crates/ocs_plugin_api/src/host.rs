@@ -362,6 +362,11 @@ pub enum TableOperation {
         hyperlink_base: Option<String>,
         custom: Option<Vec<(String, String)>>,
     },
+    /// Open the drawing at `path` in a tab, or switch to the tab already
+    /// showing it, then make `layout` current when given (API v39). Returns
+    /// once the drawing is the active one; the session then acts on it, and
+    /// `tab_id` names it. The result is the layout's handle, else null.
+    DrawingOpen { path: String, layout: Option<String> },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

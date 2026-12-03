@@ -313,6 +313,10 @@ mod tests {
                 hyperlink_base: None,
                 custom: Some(vec![("Job".into(), "42".into())]),
             },
+            TableOperation::DrawingOpen {
+                path: "C:/Sheets/A-101.dwg".into(),
+                layout: Some("A-101".into()),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

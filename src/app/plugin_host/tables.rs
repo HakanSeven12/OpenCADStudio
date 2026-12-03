@@ -240,6 +240,9 @@ impl<'a> HostSession<'a> {
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }
+            TableOperation::DrawingOpen { path, layout } => {
+                self.drawing_open(path.trim(), layout.as_deref())
+            }
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -718,6 +721,42 @@ impl<'a> HostSession<'a> {
         tab.scene.update_summary_field_hosts();
         self.publish_document_view();
         Ok(Handle::NULL)
+    }
+
+    /// `TableOperation::DrawingOpen`: what opening a sheet from the sheet set
+    /// manager does — the tab already showing the drawing, else the drawing
+    /// opened — driven to the end so the drawing is active on return.
+    fn drawing_open(&mut self, path: &str, layout: Option<&str>) -> Result<Handle, String> {
+        use crate::app::Message;
+        use crate::ui::messages::{FileOpenMsg, TabMsg};
+        let path = std::path::PathBuf::from(path);
+        let tab = match self.app.tab_showing(&path) {
+            Some(k) => k,
+            None => {
+                if !path.is_file() {
+                    return Err(format!("drawing {:?} does not exist", path.display().to_string()));
+                }
+                let task = self.app.update(Message::FileOpen(FileOpenMsg::OpenRecent(path.clone())));
+                self.app.drive_headless_task(task)?;
+                self.app
+                    .tab_showing(&path)
+                    .ok_or_else(|| format!("drawing {:?} did not open", path.display().to_string()))?
+            }
+        };
+        if self.app.active_tab != tab {
+            let task = self.app.update(Message::Tab(TabMsg::Switch(tab)));
+            self.app.drive_headless_task(task)?;
+        }
+        self.tab = tab;
+        match layout {
+            Some(name) => self.table_operation(ocs_plugin_api::host::TableOperation::LayoutSetCurrent {
+                name: name.to_owned(),
+            }),
+            None => {
+                self.publish_document_view();
+                Ok(Handle::NULL)
+            }
+        }
     }
 
     /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for

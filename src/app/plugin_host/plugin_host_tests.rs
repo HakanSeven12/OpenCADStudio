@@ -5354,3 +5354,39 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
 mod plugin_panels;
 
 mod language_restart;
+
+/// A plugin opens a drawing by path into a tab, goes back to it when it is
+/// already open, and makes a layout current on the way (#4106).
+#[test]
+fn plugin_opens_or_switches_to_a_drawing_by_path() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("sheet.dwg");
+    crate::io::save(&app.tabs[0].scene.session.document, &path).expect("write the drawing");
+    let open = |app: &mut OpenCADStudio, layout: Option<&str>| {
+        let active = app.active_tab;
+        let mut host = HostSession::new(app, active);
+        let result = host.table_operation(Op::DrawingOpen {
+            path: path.display().to_string(),
+            layout: layout.map(str::to_owned),
+        });
+        (result, host.tab_index())
+    };
+    let (result, tab) = open(&mut app, None);
+    assert_eq!(result, Ok(Handle::NULL));
+    assert_eq!(app.active_tab, tab);
+    assert_eq!(app.tab_showing(&path), Some(tab));
+    let tabs = app.tabs.len();
+
+    // Already open: the same tab, no second copy.
+    let (result, again) = open(&mut app, Some("Layout1"));
+    assert!(result.as_ref().is_ok_and(|h| *h != Handle::NULL), "{result:?}");
+    assert_eq!((again, app.active_tab, app.tabs.len()), (tab, tab, tabs));
+    assert_eq!(app.tabs[tab].scene.session.current_layout, "Layout1");
+
+    let missing = dir.path().join("missing.dwg").display().to_string();
+    let mut host = HostSession::new(&mut app, tab);
+    assert!(host.table_operation(Op::DrawingOpen { path: missing, layout: None }).is_err());
+}

@@ -245,7 +245,10 @@
 /// and `TableOperation::DrawingPropertiesSet` (standard drawing properties and
 /// the whole custom property list in one step). A v37 host cannot decode
 /// them, so a plugin that sends them declares v38.
-pub const API_VERSION: u32 = 38;
+/// v39 appends `TableOperation::DrawingOpen` (open or switch to a drawing by
+/// path, then a layout). A v38 host cannot decode it, so a plugin that sends
+/// it declares v39.
+pub const API_VERSION: u32 = 39;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -114,6 +114,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "toggle_layers",
     "toggle_grid",
     "toggle_snap",
+    "drafting_settings",
     "toggle_ortho",
     "grip_menu_pick",
     "mtext_insert",

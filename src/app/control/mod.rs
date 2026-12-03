@@ -8538,4 +8538,21 @@ mod tests {
             }
         }
     }
+
+    // The drafting settings window can be opened directly from the control
+    // protocol, as the other modal dialogs can.
+    mod drafting_settings_action_tests {
+        use super::*;
+        use super::request;
+
+        #[test]
+        fn drafting_settings_action_opens_the_modal() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            let opened = request(&mut app, json!({"op":"action","name":"drafting_settings"}));
+            assert_eq!(opened["ok"], true, "{opened}");
+            let state = request(&mut app, json!({"op":"state"}));
+            assert_eq!(state["modal"], "DraftingSettings", "{state}");
+        }
+    }
 }

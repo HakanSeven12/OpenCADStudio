@@ -6049,6 +6049,7 @@ impl OpenCADStudio {
             "toggle_layers" => Message::Panels(PanelsMsg::ToggleLayers),
             "toggle_grid" => Message::StatusBar(StatusBarMsg::ToggleGrid),
             "toggle_snap" => Message::StatusBar(StatusBarMsg::ToggleSnapEnabled),
+            "drafting_settings" => Message::StatusBar(StatusBarMsg::ToggleSnapPopup),
             "toggle_ortho" => Message::StatusBar(StatusBarMsg::ToggleOrtho),
             // Choose an entry of the open multi-functional grip menu by its
             // position (0 = first), as a click on it does.

@@ -374,6 +374,12 @@ fn eval_filter_slice(
         let op = current_op.clone();
         current_op = "=".to_string();
 
+        // The reference ignores subclass markers in a filter: every entity passes them.
+        if *code == 100 {
+            idx += 1;
+            continue;
+        }
+
         let matched = elist
             .iter()
             .any(|(c, v)| *c == *code && compare_dxf_values(v, &op, val));
@@ -421,6 +427,12 @@ fn eval_filter_block(
 
         let op = current_op.clone();
         current_op = "=".to_string();
+
+        // The reference ignores subclass markers in a filter: every entity passes them.
+        if *code == 100 {
+            idx += 1;
+            continue;
+        }
 
         let matched = elist
             .iter()

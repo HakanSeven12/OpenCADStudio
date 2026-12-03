@@ -446,6 +446,7 @@ fn combine_results(results: &[bool], mode: &str) -> bool {
 }
 
 pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
+    let elist = crate::activex_attdef::own_groups(elist);
     let mut points: Vec<[f64; 3]> = Vec::new();
     let mut p10 = None;
     let mut rad = None;

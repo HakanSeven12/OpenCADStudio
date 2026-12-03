@@ -397,6 +397,9 @@ impl super::Scene {
                 let _ = self.session.named_parameters.set(&name, &source);
             }
         }
+        // One update for all of them: each update's bump runs this refresh
+        // again, so updating one by one nested a bump per dimension (#4135).
+        let mut changed_dimensions = Vec::new();
         for (handle, text, points, angle_points, radial) in updates {
             let Some(document::EntityType::Dimension(mut dimension)) =
                 self.session.document.get_entity(handle).cloned()
@@ -427,8 +430,11 @@ impl super::Scene {
                 changed = true;
             }
             if changed {
-                self.update_entity(document::EntityType::Dimension(dimension));
+                changed_dimensions.push(document::EntityType::Dimension(dimension));
             }
+        }
+        if !changed_dimensions.is_empty() {
+            self.update_entities(changed_dimensions);
         }
     }
 

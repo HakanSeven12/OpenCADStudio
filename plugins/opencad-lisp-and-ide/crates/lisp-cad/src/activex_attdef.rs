@@ -11,6 +11,136 @@ use crate::bridge::{CadBridge, DxfValue};
 
 type Records = Vec<(i16, DxfValue)>;
 
+/// The groups of the entity itself, without the MTEXT that follows 101 in an attribute of
+/// several lines.
+pub(crate) fn own_groups(records: &[(i16, DxfValue)]) -> &[(i16, DxfValue)] {
+    &records[..long_text(records).unwrap_or(records.len())]
+}
+
+/// Where the MTEXT of an attribute of several lines starts.
+fn long_text(records: &[(i16, DxfValue)]) -> Option<usize> {
+    records.iter().position(|(code, _)| *code == 101)
+}
+
+/// The width of the lines grows with the definition; the first 41 is the width factor and stays.
+pub(crate) fn scale_width(records: &mut [(i16, DxfValue)], etype: &str, factor: f64) {
+    if let (Some(at), "ATTDEF") = (long_text(records), etype) {
+        for (code, val) in &mut records[at..] {
+            if let (41, DxfValue::Real(width)) = (*code, val) {
+                *width *= factor;
+            }
+        }
+    }
+}
+
+/// The properties of several lines, on a definition and on an attribute.
+fn is_long_property(prop: &str) -> bool {
+    matches!(
+        prop,
+        "MTEXTATTRIBUTE" | "MTEXTBOUNDARYWIDTH" | "MTEXTATTRIBUTECONTENT"
+    )
+}
+
+/// The properties read from the MTEXT. `None`: the attribute's own groups have it.
+fn get_long(records: &[(i16, DxfValue)], prop: &str) -> Option<Value> {
+    let text = long_text(records).map(|at| &records[at..]);
+    let content = text.unwrap_or(records);
+    Some(match prop {
+        "MTEXTATTRIBUTE" => Value::Sym(Symbol::new(if text.is_some() {
+            ":VLAX-TRUE"
+        } else {
+            ":VLAX-FALSE"
+        })),
+        "MTEXTBOUNDARYWIDTH" => Value::Real(text.and_then(|t| dxf_f64(t, 41)).unwrap_or(0.0)),
+        "MTEXTATTRIBUTECONTENT" => Value::Str(dxf_str(content, 1).unwrap_or("").to_string()),
+        "TEXTSTRING" => Value::Str(dxf_str(text?, 1).unwrap_or("").to_string()),
+        "INSERTIONPOINT" => pt_to_lisp(dxf_pt(text?, 10).unwrap_or([0.0; 3])),
+        _ => return None,
+    })
+}
+
+/// Changes a property of the MTEXT. `None`: the attribute's own groups have it.
+fn put_long(
+    records: &mut Records,
+    etype: &str,
+    prop: &str,
+    val: &Value,
+) -> Option<Result<(), LispError>> {
+    let at = long_text(records);
+    let shared = at.is_some() && matches!(prop, "TEXTSTRING" | "INSERTIONPOINT");
+    (shared || is_long_property(prop)).then(|| set_long(records, etype, at, prop, val))
+}
+
+fn set_long(
+    records: &mut Records,
+    etype: &str,
+    at: Option<usize>,
+    prop: &str,
+    val: &Value,
+) -> Result<(), LispError> {
+    if prop == "MTEXTATTRIBUTE" {
+        match (at, val_to_bool(val)) {
+            (None, true) => {
+                let text = dxf_str(records, 1).unwrap_or("").to_string();
+                records.extend([
+                    (71, DxfValue::Int(if etype == "ATTDEF" { 4 } else { 2 })),
+                    (101, DxfValue::Str("Embedded Object".into())),
+                    (10, DxfValue::Point(dxf_pt(records, 10).unwrap_or([0.0; 3]))),
+                    (41, DxfValue::Real(0.0)),
+                    (1, DxfValue::Str(text)),
+                ]);
+            }
+            (Some(at), false) => {
+                let text = dxf_str(&records[at..], 1).unwrap_or("").replace("\\P", " ");
+                records.truncate(at);
+                if let Some((_, flag)) = records.iter_mut().rev().find(|(code, _)| *code == 71) {
+                    *flag = DxfValue::Int(0);
+                }
+                set_dxf_code(records, 1, DxfValue::Str(text));
+            }
+            _ => {}
+        }
+        return Ok(());
+    }
+    let Some(at) = at else {
+        return Err(LispError::Cad(
+            "The attribute has one line; set MTextAttribute first".into(),
+        ));
+    };
+    let (code, new) = match prop {
+        "MTEXTBOUNDARYWIDTH" => {
+            let width = val_to_f64(val)?;
+            if !(width.is_finite() && width >= 0.0) {
+                return Err(LispError::TypeError {
+                    expected: "number not below 0",
+                    actual: val.to_string(),
+                });
+            }
+            (41, DxfValue::Real(width))
+        }
+        "INSERTIONPOINT" => {
+            let to = val_to_point(val)?;
+            let from = dxf_pt(&records[at..], 10).unwrap_or([0.0; 3]);
+            for (code, val) in &mut records[..at] {
+                if let (10 | 11, DxfValue::Point(p)) = (*code, val) {
+                    *p = std::array::from_fn(|i| p[i] + to[i] - from[i]);
+                }
+            }
+            (10, DxfValue::Point(to))
+        }
+        _ => {
+            let text = string(val)?;
+            set_dxf_code(records, 1, DxfValue::Str(text.clone()));
+            (1, DxfValue::Str(text))
+        }
+    };
+    match records[at..].iter_mut().find(|(c, _)| *c == code) {
+        Some(record) => record.1 = new,
+        None => records.push((code, new)),
+    }
+    Ok(())
+}
+
 /// The bit of group 70 behind a yes/no property.
 fn flag(prop: &str) -> Option<i64> {
     Some(match prop {
@@ -25,6 +155,7 @@ fn flag(prop: &str) -> Option<i64> {
 /// Whether the property is one of these, for `vlax-property-available-p`.
 pub(crate) fn has_property(etype: &str, prop: &str, writable: bool) -> bool {
     match etype {
+        "ATTRIB" | "ATTDEF" if is_long_property(prop) => true,
         "ATTRIB" => {
             matches!(prop, "LOCKPOSITION" | "INVISIBLE") || (prop == "CONSTANT" && !writable)
         }
@@ -66,6 +197,11 @@ pub(crate) fn get_property(records: &[(i16, DxfValue)], etype: &str, prop: &str)
     if etype == "ATTDEF" && matches!(prop, "OBJECTNAME" | "ENTITYNAME") {
         return Some(Value::Str("AcDbAttributeDefinition".into()));
     }
+    if matches!(etype, "ATTRIB" | "ATTDEF") {
+        if let Some(value) = get_long(records, prop) {
+            return Some(value);
+        }
+    }
     if !has_property(etype, prop, false) {
         return None;
     }
@@ -101,6 +237,11 @@ pub(crate) fn put_property(
     prop: &str,
     val: &Value,
 ) -> Option<Result<(), LispError>> {
+    if matches!(etype, "ATTRIB" | "ATTDEF") {
+        if let Some(done) = put_long(records, etype, prop, val) {
+            return Some(done);
+        }
+    }
     has_property(etype, prop, true).then(|| set(br, records, prop, val))
 }
 

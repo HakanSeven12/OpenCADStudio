@@ -1158,14 +1158,6 @@ fn dxf_to_i64(val: &DxfValue) -> Option<i64> {
 #[path = "mtext_mask.rs"]
 mod mtext_mask;
 
-/// Block definitions: their record, members, and making them.
-#[path = "block_objects.rs"]
-mod block_objects;
-
-/// Dynamic blocks: their objects and the values of an insert.
-#[path = "dynamic_blocks.rs"]
-mod dynamic_blocks;
-
 /// SPLINE groups (entget / entmake / entmod).
 #[path = "spline.rs"]
 mod spline;
@@ -1173,6 +1165,18 @@ mod spline;
 /// WIPEOUT groups (entget / entmake / entmod).
 #[path = "wipeout.rs"]
 mod wipeout;
+
+/// Attributes of several lines (entget / entmake / entmod).
+#[path = "mtext_attribute.rs"]
+mod mtext_attribute;
+
+/// Block definitions: their record, members, and making them.
+#[path = "block_objects.rs"]
+mod block_objects;
+
+/// Dynamic blocks: their objects and the values of an insert.
+#[path = "dynamic_blocks.rs"]
+mod dynamic_blocks;
 
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
@@ -2609,6 +2613,8 @@ fn apply_elist_to_attdef(
     a: &mut ocs_plugin_api::host::codec::entities::AttributeDefinition,
     elist: &[(i16, DxfValue)],
 ) {
+    let parts = mtext_attribute::split(&mut *a, elist);
+    let elist = parts.own.as_slice();
     use ocs_plugin_api::host::codec::entities::{
         AttributeFlags, HorizontalAlignment, VerticalAlignment,
     };
@@ -2661,6 +2667,7 @@ fn apply_elist_to_attdef(
     if let Some(point) = alignment {
         a.alignment_point = point;
     }
+    mtext_attribute::finish(a, &parts);
 }
 
 /// The ATTDEF an entmake list describes. The host refuses a bad one without a message.
@@ -2710,6 +2717,8 @@ fn apply_elist_to_attrib(
     a: &mut ocs_plugin_api::host::codec::entities::AttributeEntity,
     elist: &[(i16, DxfValue)],
 ) {
+    let parts = mtext_attribute::split(&mut *a, elist);
+    let elist = parts.own.as_slice();
     use ocs_plugin_api::host::codec::entities::{HorizontalAlignment, VerticalAlignment};
     let was_justified = a.horizontal_alignment != HorizontalAlignment::Left
         || a.vertical_alignment != VerticalAlignment::Baseline;
@@ -2761,6 +2770,7 @@ fn apply_elist_to_attrib(
     if let Some(point) = alignment {
         a.alignment_point = point;
     }
+    mtext_attribute::finish(a, &parts);
 }
 
 /// The ATTRIB an entmod edits, as the host stores it: the INSERT's `idx`-th attribute with
@@ -6261,7 +6271,10 @@ fn fill_attrib_dxf(
     list.insert(0, (0, DxfValue::Str("ATTRIB".into())));
     list.push((10, DxfValue::Point([a.insertion_point.x, a.insertion_point.y, a.insertion_point.z])));
     list.push((40, DxfValue::Real(a.height)));
-    list.push((1, DxfValue::Str(a.value.clone())));
+    list.push((
+        1,
+        mtext_attribute::own_value(&a.value, &a.single_line_value, &a.embedded_mtext),
+    ));
     list.push((2, DxfValue::Str(a.tag.clone())));
     list.push((50, DxfValue::Real(a.rotation.rem_euclid(tau))));
     list.push((7, DxfValue::Str(a.text_style.clone())));
@@ -6275,6 +6288,13 @@ fn fill_attrib_dxf(
     if let Some(o) = owner {
         list.push((330, DxfValue::Handle(o)));
     }
+    mtext_attribute::push_groups(
+        list,
+        &a.embedded_mtext,
+        ocs_plugin_api::host::codec::entities::MTextFlag::MultiLine,
+        a.horizontal_alignment,
+        a.alignment_point,
+    );
 }
 
 /// Which child of an INSERT's attribute chain a handle names.
@@ -6542,7 +6562,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                     ]),
                 ),
                 (40, DxfValue::Real(a.height)),
-                (1, DxfValue::Str(a.default_value.clone())),
+                (
+                    1,
+                    mtext_attribute::own_value(
+                        &a.default_value,
+                        &a.single_line_value,
+                        &a.embedded_mtext,
+                    ),
+                ),
                 (
                     50,
                     DxfValue::Real(a.rotation.rem_euclid(std::f64::consts::TAU)),
@@ -6568,6 +6595,13 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                 (74, DxfValue::Int(a.vertical_alignment.to_value() as i64)),
                 (280, DxfValue::Int(a.lock_position as i64)),
             ]);
+            mtext_attribute::push_groups(
+                &mut list,
+                &a.embedded_mtext,
+                ocs_plugin_api::host::codec::entities::MTextFlag::ConstantMultiLine,
+                a.horizontal_alignment,
+                a.alignment_point,
+            );
         }
         EntityType::Insert(ins) => {
             let tau = std::f64::consts::TAU;
@@ -6679,9 +6713,6 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((91, DxfValue::Int(t.rows.len() as i64)));
             list.push((92, DxfValue::Int(t.columns.len() as i64)));
         }
-        EntityType::BlockEnd(_) => {
-            list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
-        }
         EntityType::Spline(e) => {
             list.insert(0, (0, DxfValue::Str("SPLINE".into())));
             spline::push_groups(e, &mut list);
@@ -6689,6 +6720,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Wipeout(e) => {
             list.insert(0, (0, DxfValue::Str("WIPEOUT".into())));
             wipeout::push_groups(e, &mut list);
+        }
+        EntityType::BlockEnd(_) => {
+            list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));

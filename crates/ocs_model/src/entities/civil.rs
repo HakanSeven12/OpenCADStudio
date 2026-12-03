@@ -174,16 +174,15 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
         .collect()
 }
 
-/// Surfaces of this many nodes (a grid's) or vertices (a TIN's) or more ask
-/// whether to draw them with less detail as their drawing opens.
-// ponytail: measured on grids only, between 902 500 nodes (no question)
-// and 950 625 (asked); TIN surfaces take the same count untested.
-const LARGE_SURFACE: usize = 926_000;
-
-fn surface_size(data: &ArchEntityData) -> usize {
+/// Whether a surface is large enough for the question. Measured on
+/// reference samples: a grid of 270 400 nodes is not asked about and one of
+/// 273 529 is; a TIN of 255 025 vertices is not and one of 257 049 is.
+// ponytail: the limits are picked inside the measured ranges; the
+// application's own measure is not known (grids and TINs differ).
+fn is_large(data: &ArchEntityData) -> bool {
     match grid_surface(data) {
-        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum(),
-        None => data.tin_surface().map_or(0, |t| t.vertices.len()),
+        Some(g) => g.columns.iter().map(|c| c.nodes.len()).sum::<usize>() >= 272_000,
+        None => data.tin_surface().is_some_and(|t| t.vertices.len() >= 256_000),
     }
 }
 
@@ -194,7 +193,7 @@ fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && surface_size(d) >= LARGE_SURFACE => Some((e.common().handle, d)),
+                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && is_large(d) => Some((e.common().handle, d)),
                 _ => None,
             },
             _ => None,

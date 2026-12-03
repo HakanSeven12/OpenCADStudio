@@ -9,8 +9,8 @@ use crate::ui::window::surface_list::{SurfaceList, SurfaceListMsg};
 
 impl OpenCADStudio {
     /// A drawing that opens with a large surface asks whether to draw its
-    /// large surfaces with less detail (measured: 902 500 grid nodes do not
-    /// ask, 950 625 do).
+    /// large surfaces with less detail (measured: from about 272 000 grid
+    /// nodes or 256 000 TIN vertices).
     pub(in crate::app) fn ask_surface_detail(&mut self) {
         if self.surface_detail_dont_ask || self.active_modal.is_some() || self.scripts.script_running {
             return;

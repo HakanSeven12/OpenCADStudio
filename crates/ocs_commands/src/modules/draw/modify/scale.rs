@@ -123,7 +123,7 @@ impl CadCommand for ScaleCommand {
             )
             .into_owned(),
             Step::Factor { .. } => {
-                let f = format!("{:.4}", self.default_factor);
+                let f = crate::entities::prompt_values::decimal(self.default_factor);
                 t!(
                     "SCALE  Specify scale factor or [Copy/Reference]  <%{f}>:",
                     f = f
@@ -135,7 +135,7 @@ impl CadCommand for ScaleCommand {
             }
             Step::RefSecond { .. } => t!("SCALE  Specify second reference point:").into_owned(),
             Step::RefNew { ref_dist, .. } => {
-                let d = format!("{:.3}", ref_dist);
+                let d = crate::entities::prompt_values::length(*ref_dist);
                 t!(
                     "SCALE  Specify new length from base or type a length  [ref=%{d}]:",
                     d = d

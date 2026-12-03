@@ -24,4 +24,5 @@ ribbon: Draw tab › Modify panel
 ## Notes
 - If objects are already selected when you start, the command goes straight to the side step with a preview that follows the cursor. Click a through point, or type a distance; a negative distance places the copy on the other side.
 - The Erase, Layer and Through choices are kept for the next OFFSET in the session.
+- The distance in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.
 - `OFFSETGAPTYPE` sets how outward polyline offsets close corner gaps: 0 extends the segments, 1 fills with an arc, 2 with a chamfer line.

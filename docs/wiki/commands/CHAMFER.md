@@ -25,5 +25,6 @@ ribbon: Draw tab › Modify panel
 - No trim works only with two separate lines, and needs at least one distance above 0.
 - If the distances are longer than the lines allow, you see "Distance is too large."
 - The Trim setting is shared with [`FILLET`](FILLET-Command).
+- The distances in the prompts use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).
 - If an edge of a 3D solid is selected when you start the command, `CHAMFER` chamfers the solid edge instead, as [`CHAMFEREDGE`](CHAMFEREDGE-Command) does.
 - On the ribbon, `CHAMFER` is in the Fillet drop-down.

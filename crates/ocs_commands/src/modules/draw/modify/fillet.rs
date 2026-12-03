@@ -2173,16 +2173,18 @@ impl CadCommand for FilletCommand {
     fn prompt(&self) -> String {
         match &self.step {
             FilletStep::First => crate::tf!(
-                "FILLET  Select first object or [Polyline/Radius]  [R={:.4}]:",
-                self.radius
+                "FILLET  Select first object or [Polyline/Radius]  [R={}]:",
+                crate::entities::prompt_values::length(self.radius)
             )
             .into_owned(),
-            FilletStep::Polyline => {
-                crate::tf!("FILLET  Select 2D polyline  [R={:.4}]:", self.radius).into_owned()
-            }
+            FilletStep::Polyline => crate::tf!(
+                "FILLET  Select 2D polyline  [R={}]:",
+                crate::entities::prompt_values::length(self.radius)
+            )
+            .into_owned(),
             FilletStep::WaitingForRadius => crate::tf!(
-                "FILLET  Specify fillet radius or first point <{:.4}>:",
-                self.radius
+                "FILLET  Specify fillet radius or first point <{}>:",
+                crate::entities::prompt_values::length(self.radius)
             )
             .into_owned(),
 
@@ -2196,8 +2198,8 @@ impl CadCommand for FilletCommand {
             }
             .into_owned(),
             FilletStep::Second { .. } => crate::tf!(
-                "FILLET  Select second object (Line/Arc/LwPolyline)  [R={:.4}]:",
-                self.radius
+                "FILLET  Select second object (Line/Arc/LwPolyline)  [R={}]:",
+                crate::entities::prompt_values::length(self.radius)
             )
             .into_owned(),
         }
@@ -2948,8 +2950,8 @@ impl CadCommand for ChamferCommand {
     fn prompt(&self) -> String {
         match &self.step {
             ChamferStep::First => {
-                let d1 = format!("{:.4}", self.dist1);
-                let d2 = format!("{:.4}", self.dist2);
+                let d1 = crate::entities::prompt_values::length(self.dist1);
+                let d2 = crate::entities::prompt_values::length(self.dist2);
                 t!(
                     "CHAMFER  Select first line  [D1=%{d1} D2=%{d2}]:",
                     d1 = d1,
@@ -2958,16 +2960,16 @@ impl CadCommand for ChamferCommand {
                 .into_owned()
             }
             ChamferStep::WaitingForDist1 => {
-                let d1 = format!("{:.4}", self.dist1);
+                let d1 = crate::entities::prompt_values::length(self.dist1);
                 t!("CHAMFER  Enter first chamfer distance <%{d1}>:", d1 = d1).into_owned()
             }
             ChamferStep::WaitingForDist2 => {
-                let d2 = format!("{:.4}", self.dist2);
+                let d2 = crate::entities::prompt_values::length(self.dist2);
                 t!("CHAMFER  Enter second chamfer distance <%{d2}>:", d2 = d2).into_owned()
             }
             ChamferStep::Second { .. } => {
-                let d1 = format!("{:.4}", self.dist1);
-                let d2 = format!("{:.4}", self.dist2);
+                let d1 = crate::entities::prompt_values::length(self.dist1);
+                let d2 = crate::entities::prompt_values::length(self.dist2);
                 t!(
                     "CHAMFER  Select second line  [D1=%{d1} D2=%{d2}]:",
                     d1 = d1,
@@ -2976,8 +2978,8 @@ impl CadCommand for ChamferCommand {
                 .into_owned()
             }
             ChamferStep::SecondPoly { .. } => {
-                let d1 = format!("{:.4}", self.dist1);
-                let d2 = format!("{:.4}", self.dist2);
+                let d1 = crate::entities::prompt_values::length(self.dist1);
+                let d2 = crate::entities::prompt_values::length(self.dist2);
                 t!(
                     "CHAMFER  Select the adjacent polyline segment  [D1=%{d1} D2=%{d2}]:",
                     d1 = d1,
@@ -2986,8 +2988,8 @@ impl CadCommand for ChamferCommand {
                 .into_owned()
             }
             ChamferStep::Polyline => {
-                let d1 = format!("{:.4}", self.dist1);
-                let d2 = format!("{:.4}", self.dist2);
+                let d1 = crate::entities::prompt_values::length(self.dist1);
+                let d2 = crate::entities::prompt_values::length(self.dist2);
                 t!(
                     "CHAMFER  Select 2D polyline  [D1=%{d1} D2=%{d2}]:",
                     d1 = d1,

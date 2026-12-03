@@ -17,6 +17,8 @@ pub struct MockCadBridge {
     pub ldata: HashMap<(String, String), String>,
     pub mock_dialog_response: Option<String>,
     pub mock_dialog_actions: Vec<String>,
+    /// What the callback answered to each of `mock_dialog_actions`.
+    pub dialog_answers: std::sync::Arc<std::sync::Mutex<Vec<Result<String, String>>>>,
     pub shown_dialogs: Vec<String>,
     pub registered_panels: Vec<String>,
     pub updated_panels: Vec<(String, String)>,
@@ -574,6 +576,33 @@ impl CadBridge for MockCadBridge {
             let _ = callback(act);
         }
         Ok(self.mock_dialog_response.clone().unwrap_or_else(|| "\"Cancelled\"".to_string()))
+    }
+
+    fn begin_dialog(&mut self, dialog_json: &str) -> Result<Option<crate::bridge::DialogLoop>, String> {
+        self.shown_dialogs.push(dialog_json.to_string());
+        // A dialog opened by an action has its own events: none, unless the test sets them.
+        let actions = std::mem::take(&mut self.mock_dialog_actions);
+        let response = self.mock_dialog_response.clone().unwrap_or_else(|| "\"Cancelled\"".to_string());
+        let answers = self.dialog_answers.clone();
+        Ok(Some(Box::new(move |callback| {
+            for act in &actions {
+                let answer = callback(act);
+                let ended = match answer.as_deref() {
+                    Ok("\"Submit\"") => Some("{\"Submitted\":{}}"),
+                    Ok("\"Close\"") => Some("\"Cancelled\""),
+                    _ => None,
+                };
+                answers.lock().unwrap().push(answer);
+                if let Some(ended) = ended {
+                    return Ok(ended.to_string());
+                }
+            }
+            Ok(response)
+        })))
+    }
+
+    fn dialog_count(&self) -> u64 {
+        self.shown_dialogs.len() as u64
     }
 
     fn register_panel(&mut self, panel_json: &str) -> Result<bool, String> {

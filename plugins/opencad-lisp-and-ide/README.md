@@ -36,7 +36,8 @@ Built with Rust and [Iced](https://github.com/iced-rs/iced), this plugin enables
   - Cross-platform emulated registry (`(vl-registry-read)`, `(vl-registry-write)`, `(vl-registry-delete)`, `(vl-registry-descendents)`) persisted to portable JSON without touching the OS registry, plus file/string utilities (`(getfiled)`, `(vl-mkdir)`, `(vl-file-directory-p)`, `(vl-filename-mktemp)`, `(vl-string-position)`, `(vl-string-elt)`, `(vl-string-mismatch)`, `(snvalid)`, `(acad_strlsort)`, `(vl-list*)`, `(vl-list-length)`).
 - **Dynamic GUI Panels & Dialogs**:
   - Custom sidebar panels via `(oc-panel-register ...)` and `(oc-panel-get ...)`.
-  - DCL and native dialog prompts (`(oc-dialog ...)`).
+  - Native dialog prompts (`(oc-dialog ...)`).
+  - DCL files without a translation step: `(load_dialog)`, `(new_dialog)`, `(action_tile)`, `(start_dialog)`, lists and images. Slide pictures and setting the focus are not supported.
 - **Dual Mode Execution**:
   - Run embedded inside OpenCAD Studio via the ribbon button or typing `OCIDE`.
   - Run standalone (`cargo run --bin opencad_lisp_ide --features ide-gui`) to edit and inspect OpenCAD LISP routines independently.
@@ -50,7 +51,7 @@ Built with Rust and [Iced](https://github.com/iced-rs/iced), this plugin enables
 
 This plugin bundles the native Rust LISP engine directly under `crates/`:
 - **`crates/lisp-core/`**: Lexer, parser, evaluator, core LISP builtins, and `vl-*` string/list/file extensions.
-- **`crates/lisp-cad/`**: `CadBridge` trait, DXF/ActiveX/curve/dictionary/emulated-registry builtins, `oc-*` UI controls, and the pure-Rust DCL translator (`dcl/`).
+- **`crates/lisp-cad/`**: `CadBridge` trait, DXF/ActiveX/curve/dictionary/emulated-registry builtins, `oc-*` UI controls, and the pure-Rust DCL parser, dialog functions and translator (`dcl/`).
 - **`src/rust_lisp.rs`**: Implements the `CadBridge` trait against OpenCAD Studio's V4 host IPC.
 - **`src/ide/`**: Contains the full Iced-based OCIDE interface, LSP/RPC server, and debugging coordinator.
 - **`src/lib.rs`**: Exposes the OpenCAD Studio V4 C-ABI plugin entry points (`on_load`, `dispatch`, `on_notification`).

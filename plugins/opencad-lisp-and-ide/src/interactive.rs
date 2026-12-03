@@ -1223,6 +1223,8 @@ pub struct LispInteractiveBridge {
     has_started: Mutex<bool>,
     base_handle: u64,
     next_offset: AtomicU64,
+    /// The dialog event whose handler runs now: the host waits for the answer.
+    dialog_reply: Mutex<Option<Sender<ocs_plugin_api::dialog::DialogActionResponse>>>,
     pub doc_snapshot: Arc<Mutex<Option<CadDocument>>>,
 }
 
@@ -1252,6 +1254,7 @@ impl LispInteractiveBridge {
             has_started: Mutex::new(false),
             base_handle,
             next_offset: AtomicU64::new(0),
+            dialog_reply: Mutex::new(None),
             doc_snapshot: snapshot_arc,
         });
         (bridge, Box::new(CoordinatorProxy(coordinator)))
@@ -1281,6 +1284,7 @@ impl LispInteractiveBridge {
             has_started: Mutex::new(false),
             base_handle,
             next_offset: AtomicU64::new(0),
+            dialog_reply: Mutex::new(None),
             doc_snapshot: snapshot_arc,
         });
         (bridge, Box::new(CoordinatorProxy(coordinator)))
@@ -1408,6 +1412,10 @@ impl LispInteractiveBridge {
         if self.coordinator.cancelled.load(Ordering::SeqCst) {
             return Ok(InteractiveResponse::Cancelled);
         }
+        // The host cannot ask for input while it waits for a dialog event's answer.
+        if self.dialog_reply().is_some() {
+            return Ok(InteractiveResponse::Cancelled);
+        }
         rx.recv()
     }
 
@@ -1504,35 +1512,73 @@ impl LispInteractiveBridge {
         res
     }
 
+    fn dialog_reply(&self) -> std::sync::MutexGuard<'_, Option<Sender<ocs_plugin_api::dialog::DialogActionResponse>>> {
+        self.dialog_reply.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn show_dialog_interactive<F>(
         &self,
-        dialog: ocs_plugin_api::dialog::DialogDef,
+        mut dialog: ocs_plugin_api::dialog::DialogDef,
         mut action_handler: F,
     ) -> ocs_plugin_api::dialog::DialogResponse
     where
         F: FnMut(ocs_plugin_api::dialog::DialogEvent) -> ocs_plugin_api::dialog::DialogActionResponse,
     {
-        self.coordinator.set_modal_dialog(Some(dialog));
-        self.check_advance_step();
+        use ocs_plugin_api::dialog::{DialogActionResponse, DialogResponse};
+        DIALOGS_SHOWN.fetch_add(1, Ordering::SeqCst);
+        // Opened by another dialog's handler: this dialog takes that one's place in
+        // the host, as the answer to the event.
+        let outer = self.dialog_reply().take();
+        if let Some(reply) = outer {
+            let _ = reply.send(DialogActionResponse::ReplaceDialog(Box::new(dialog.clone())));
+        } else {
+            self.coordinator.set_modal_dialog(Some(dialog.clone()));
+            self.check_advance_step();
+        }
 
         let debug_active = self.switch_focus_to_cad_for_input();
-        let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = loop {
-            match self.receive(&rx) {
+            let received = {
+                let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
+                self.receive(&rx)
+            };
+            match received {
                 Ok(InteractiveResponse::DialogAction { event, resp_tx }) => {
+                    let values = event.current_values.clone();
+                    *self.dialog_reply() = Some(resp_tx);
                     let resp = action_handler(event);
-                    let _ = resp_tx.send(resp);
+                    let reply = self.dialog_reply().take();
+                    match &resp {
+                        DialogActionResponse::UpdateValues(new) => set_dialog_defaults(&mut dialog, new),
+                        DialogActionResponse::ReplaceDialog(new) => dialog = (**new).clone(),
+                        _ => {}
+                    }
+                    if let Some(reply) = reply {
+                        let _ = reply.send(resp);
+                        continue;
+                    }
+                    // The handler showed a dialog of its own, and the host has closed
+                    // it: this one is no longer on screen.
+                    match resp {
+                        DialogActionResponse::Submit => break DialogResponse::Submitted(values),
+                        DialogActionResponse::Close => break DialogResponse::Cancelled,
+                        DialogActionResponse::ReplaceDialog(_) => {}
+                        DialogActionResponse::UpdateValues(new) => {
+                            set_dialog_defaults(&mut dialog, &values);
+                            set_dialog_defaults(&mut dialog, &new);
+                        }
+                        DialogActionResponse::None => set_dialog_defaults(&mut dialog, &values),
+                    }
+                    self.coordinator.set_modal_dialog(Some(dialog.clone()));
+                    self.check_advance_step();
                 }
                 Ok(InteractiveResponse::Dialog(resp)) => break resp,
-                Ok(InteractiveResponse::Cancelled) | Err(_) => {
-                    break ocs_plugin_api::dialog::DialogResponse::Cancelled;
-                }
+                Ok(InteractiveResponse::Cancelled) | Err(_) => break DialogResponse::Cancelled,
                 Ok(_) => {
                     // Ignore stray non-dialog inputs while a modal dialog is active.
                 }
             }
         };
-        drop(rx);
         self.restore_focus_to_ide_after_input(debug_active);
         res
     }
@@ -1624,6 +1670,75 @@ impl LispInteractiveBridge {
         drop(rx);
         self.restore_focus_to_ide_after_input(debug_active);
         res
+    }
+}
+
+static DIALOGS_SHOWN: AtomicU64 = AtomicU64::new(0);
+
+/// How many dialogs scripts have shown.
+pub fn dialogs_shown() -> u64 {
+    DIALOGS_SHOWN.load(Ordering::SeqCst)
+}
+
+/// Write `values` into the dialog's definition, for when it is opened again.
+fn set_dialog_defaults(
+    dialog: &mut ocs_plugin_api::dialog::DialogDef,
+    values: &std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
+) {
+    for row in &mut dialog.rows {
+        set_control_defaults(&mut row.controls, values);
+    }
+}
+
+fn set_control_defaults(
+    controls: &mut [ocs_plugin_api::dialog::DialogControl],
+    values: &std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
+) {
+    use ocs_plugin_api::dialog::{DialogControl as C, DialogValue as V};
+    for control in controls {
+        match control {
+            C::Row { controls, .. } | C::Column { controls, .. } => {
+                set_control_defaults(controls, values);
+                continue;
+            }
+            C::Fields { id, controls, .. } => {
+                set_control_defaults(controls, values);
+                if let Some(V::Fields(inner)) = values.get(id) {
+                    set_control_defaults(controls, inner);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let Some(value) = control.id().and_then(|id| values.get(id)) else { continue };
+        match (control, value) {
+            (C::Text { default, .. } | C::Password { default, .. }, V::Text(v)) => default.clone_from(v),
+            (C::Label { text, .. }, V::Text(v)) => text.clone_from(v),
+            (C::Number { default, .. } | C::Slider { default, .. }, V::Number(v)) => *default = *v,
+            (C::Checkbox { default, .. }, V::Bool(v)) => *default = *v,
+            (C::Color { default, .. }, V::Color(v)) => *default = *v,
+            (C::FilePicker { default_path, .. } | C::FolderPicker { default_path, .. }, V::FilePath(v)) => {
+                default_path.clone_from(v)
+            }
+            (C::Table { rows, .. }, V::Table(v)) => rows.clone_from(v),
+            (C::Choice { default_index, .. } | C::RadioGroup { default_index, .. }, V::Choice { index, .. }) => {
+                *default_index = *index
+            }
+            (
+                C::Choice { options, default_index, .. } | C::RadioGroup { options, default_index, .. },
+                V::ChoiceOptions { options: new, selected_index },
+            ) => {
+                options.clone_from(new);
+                *default_index = *selected_index;
+            }
+            (C::ListBox { default_selected, .. }, V::Choice { index, .. }) => *default_selected = vec![*index],
+            (C::ListBox { default_selected, .. }, V::MultiChoice { indices, .. }) => default_selected.clone_from(indices),
+            (C::ListBox { options, default_selected, .. }, V::ChoiceOptions { options: new, selected_index }) => {
+                options.clone_from(new);
+                *default_selected = vec![*selected_index];
+            }
+            _ => {}
+        }
     }
 }
 

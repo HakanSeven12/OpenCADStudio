@@ -1,11 +1,12 @@
 //! One-time DCL (Dialog Control Language) → OpenCAD LISP (`oc-dialog` / `oc-panel-register`)
-//! translator.
+//! translator, and the DCL dialog functions at run time ([`runtime`]).
 
 pub mod codegen;
 pub mod lexer;
 pub mod lower;
 pub mod lsp_hints;
 pub mod parser;
+pub mod runtime;
 pub mod stdlib;
 
 use std::path::{Path, PathBuf};

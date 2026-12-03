@@ -3467,6 +3467,47 @@ impl OpenCadRustBridge {
 /// Handle space for entities that exist only inside an unfinished BLOCK or INSERT sequence.
 const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
 
+/// Show a dialog and hand its events to `callback` until it closes.
+fn run_dialog_loop(
+    def: ocs_plugin_api::dialog::DialogDef,
+    callback: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let bridge = if let Some(b) = crate::context::active_interactive() {
+        b
+    } else {
+        crate::context::ensure_interactive_dialog(&def.title, def.clone())?
+    };
+
+    let response = bridge.show_dialog_interactive(def, |event| {
+        let evt_json = match serde_json::to_string(&event) {
+            Ok(s) => s,
+            Err(_) => return ocs_plugin_api::dialog::DialogActionResponse::None,
+        };
+        match callback(&evt_json) {
+            Ok(resp_json) => {
+                serde_json::from_str(&resp_json).unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
+            }
+            Err(err) => {
+                eprintln!("[opencad_lisp] Dialog callback error: {err}");
+                *LAST_LISP_ERROR
+                    .get_or_init(|| Mutex::new(None))
+                    .lock()
+                    .unwrap() = Some(err.clone());
+                crate::ide::server::broadcast_to_ide(
+                    &crate::ide::protocol::PluginToIde::ConsoleOutput {
+                        text: format!("; error: {err}\n"),
+                        is_error: true,
+                    },
+                );
+                ocs_plugin_api::dialog::DialogActionResponse::None
+            }
+        }
+    });
+
+    serde_json::to_string(&response)
+        .map_err(|e| format!("Failed to serialize dialog response: {e}"))
+}
+
 impl CadBridge for OpenCadRustBridge {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
         self.flush_host_dirty_now();
@@ -4756,43 +4797,19 @@ impl CadBridge for OpenCadRustBridge {
         dialog_json: &str,
         callback: &mut dyn FnMut(&str) -> Result<String, String>,
     ) -> Result<String, String> {
-        let def: ocs_plugin_api::dialog::DialogDef = serde_json::from_str(dialog_json)
-            .map_err(|e| format!("Invalid dialog definition JSON: {e}"))?;
+        self.flush_host_dirty_now();
+        let def = serde_json::from_str(dialog_json).map_err(|e| format!("Invalid dialog definition JSON: {e}"))?;
+        run_dialog_loop(def, callback)
+    }
 
-        let bridge = if let Some(b) = crate::context::active_interactive() {
-            b
-        } else {
-            crate::context::ensure_interactive_dialog(&def.title, def.clone())?
-        };
+    fn begin_dialog(&mut self, dialog_json: &str) -> Result<Option<lisp_cad::bridge::DialogLoop>, String> {
+        self.flush_host_dirty_now();
+        let def = serde_json::from_str(dialog_json).map_err(|e| format!("Invalid dialog definition JSON: {e}"))?;
+        Ok(Some(Box::new(move |callback| run_dialog_loop(def, callback))))
+    }
 
-        let response = bridge.show_dialog_interactive(def, |event| {
-            let evt_json = match serde_json::to_string(&event) {
-                Ok(s) => s,
-                Err(_) => return ocs_plugin_api::dialog::DialogActionResponse::None,
-            };
-            match callback(&evt_json) {
-                Ok(resp_json) => {
-                    serde_json::from_str(&resp_json).unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
-                }
-                Err(err) => {
-                    eprintln!("[opencad_lisp] Dialog callback error: {err}");
-                    *LAST_LISP_ERROR
-                        .get_or_init(|| Mutex::new(None))
-                        .lock()
-                        .unwrap() = Some(err.clone());
-                    crate::ide::server::broadcast_to_ide(
-                        &crate::ide::protocol::PluginToIde::ConsoleOutput {
-                            text: format!("; error: {err}\n"),
-                            is_error: true,
-                        },
-                    );
-                    ocs_plugin_api::dialog::DialogActionResponse::None
-                }
-            }
-        });
-
-        serde_json::to_string(&response)
-            .map_err(|e| format!("Failed to serialize dialog response: {e}"))
+    fn dialog_count(&self) -> u64 {
+        crate::interactive::dialogs_shown()
     }
 
     fn register_panel(&mut self, panel_json: &str) -> Result<bool, String> {
@@ -9176,6 +9193,97 @@ mod tests {
         // Conclude with submit
         let step = cmd.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Submitted(current_vals));
         assert!(matches!(step, ocs_plugin_api::host::CommandStep::Done));
+    }
+
+    /// A dialog from a DCL file through the real dialog loop: an action opens a
+    /// second dialog, and the script hides the dialog to ask for a point.
+    #[test]
+    fn dcl_dialog_opens_another_and_asks_for_a_point() {
+        use ocs_plugin_api::dialog::{DialogActionResponse, DialogControl, DialogEvent, DialogResponse, DialogValue};
+        let tab_id: u64 = 9011;
+        clean_tab_state(tab_id);
+        let dir = std::env::temp_dir().join(format!("dcl_worker_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("w.dcl"),
+            "main : dialog { label = \"Main\"; : edit_box { key = \"n\"; } : button { key = \"ask\"; label = \"Ask\"; }\
+             : button { key = \"pick\"; label = \"Pick\"; } ok_cancel; }\
+             ask : dialog { label = \"Sure?\"; ok_cancel; }",
+        )
+        .unwrap();
+        let file = dir.join("w.dcl").to_string_lossy().replace('\\', "/");
+        let code = format!(
+            r#"(defun c:dcl_worker_test (/ id st)
+              (setq id (load_dialog "{file}") st 2)
+              (while (= st 2)
+                (new_dialog "main" id)
+                (if _dcl_pt (set_tile "n" (rtos (car _dcl_pt) 2 0)))
+                (action_tile "ask" "(new_dialog \"ask\" id) (setq _dcl_sure (start_dialog)) (set_tile \"n\" (strcat (get_tile \"n\") \"!\"))")
+                (action_tile "pick" "(done_dialog 2)")
+                (action_tile "accept" "(setq _dcl_n (get_tile \"n\")) (done_dialog 1)")
+                (setq st (start_dialog))
+                (if (= st 2) (setq _dcl_pt (getpoint "\nPoint: "))))
+              (unload_dialog id)
+              (princ))"#
+        );
+        let eval = |code: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (worker_tx, _) = std::sync::mpsc::channel();
+            let _ = get_task_tx().send(LispTask::Eval { code: code.to_string(), resp: tx, worker_tx });
+            rx.recv().unwrap()
+        };
+        assert!(eval(&code).is_ok());
+
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand {
+            lisp_call: "(c:dcl_worker_test)".to_string(),
+            worker_tx,
+            done: done_tx,
+        });
+        let mut host = crate::context::DebugHost::new(None);
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Finished(r) => panic!("finished with {r:?}"),
+                _ => panic!("unexpected message"),
+            }
+        };
+        let values = |n: &str| HashMap::from([("n".to_string(), DialogValue::Text(n.to_string()))]);
+        let event = |id: &str, action: &str, n: &str| DialogEvent {
+            control_id: id.into(),
+            action: action.into(),
+            value: None,
+            current_values: values(n),
+        };
+        let first_text = |def: &ocs_plugin_api::dialog::DialogDef| match &def.rows[0].controls[0] {
+            DialogControl::Text { default, .. } => default.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(cmd.modal_dialog().unwrap().title, "Main");
+
+        // The second dialog takes the first one's place, and the first comes back with its values.
+        let DialogActionResponse::ReplaceDialog(ask) = cmd.on_dialog_action(event("ask", "click", "5")) else { panic!() };
+        assert_eq!(ask.title, "Sure?");
+        assert!(matches!(cmd.on_dialog_action(event("accept", "submit", "")), DialogActionResponse::Submit));
+        let step = cmd.on_dialog_response(DialogResponse::Submitted(HashMap::new()));
+        assert!(matches!(step, ocs_plugin_api::host::CommandStep::NeedPoint));
+        let main = cmd.modal_dialog().expect("the first dialog again");
+        assert_eq!((main.title.as_str(), first_text(&main).as_str()), ("Main", "5!"));
+
+        // Hidden for a point, then shown once more.
+        assert!(matches!(cmd.on_dialog_action(event("pick", "click", "5!")), DialogActionResponse::Submit));
+        cmd.on_dialog_response(DialogResponse::Submitted(values("5!")));
+        assert!(cmd.modal_dialog().is_none(), "the point is asked for without a dialog");
+        cmd.on_point([42.0, 0.0, 0.0]);
+        let main = cmd.modal_dialog().expect("the dialog after the point");
+        assert_eq!(first_text(&main), "42");
+        assert!(matches!(cmd.on_dialog_action(event("accept", "submit", "43")), DialogActionResponse::Submit));
+        let step = cmd.on_dialog_response(DialogResponse::Submitted(values("43")));
+        assert!(matches!(step, ocs_plugin_api::host::CommandStep::Done));
+        assert!(eval("(list _dcl_sure _dcl_n)").unwrap().unwrap().contains("(1 \"43\")"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

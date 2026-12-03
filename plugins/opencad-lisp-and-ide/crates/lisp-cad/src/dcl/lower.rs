@@ -142,11 +142,11 @@ pub struct TranslatedDialog {
 }
 
 #[derive(Debug, Clone)]
-struct ResolvedTile {
-    kind: String,
-    attrs: HashMap<String, DclValue>,
-    children: Vec<DclTile>,
-    line: usize,
+pub(super) struct ResolvedTile {
+    pub(super) kind: String,
+    pub(super) attrs: HashMap<String, DclValue>,
+    pub(super) children: Vec<DclTile>,
+    pub(super) line: usize,
 }
 
 /// Strip DCL `&` mnemonic markers (`"&Width:"` -> `"Width:"`, `"A && B"` -> `"A & B"`).
@@ -297,7 +297,7 @@ pub fn lower_dcl(
     Ok((dialogs, diagnostics))
 }
 
-fn resolve_tile(
+pub(super) fn resolve_tile(
     tile: &DclTile,
     prototypes: &HashMap<String, DclTile>,
     visiting: &mut HashSet<String>,
@@ -358,7 +358,7 @@ fn resolve_tile(
     })
 }
 
-fn is_primitive_tile(kind: &str) -> bool {
+pub(super) fn is_primitive_tile(kind: &str) -> bool {
     matches!(
         kind,
         "dialog"
@@ -404,7 +404,7 @@ struct LowerCtx<'a> {
 
 /// Most tiles one dialog may expand to: prototypes that each use the previous
 /// one twice would otherwise grow exponentially.
-const MAX_DCL_TILES: usize = 10_000;
+pub(super) const MAX_DCL_TILES: usize = 10_000;
 
 impl<'a> LowerCtx<'a> {
     fn next_id(&mut self, prefix: &str) -> String {

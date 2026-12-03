@@ -5176,6 +5176,16 @@ impl CadBridge for OpenCadRustBridge {
         }
     }
 
+    fn aci_rgb(&self, index: u8) -> Option<[u8; 3]> {
+        let (r, g, b) = ocs_plugin_api::host::codec::types::Color::from_index(i16::from(index)).rgb()?;
+        Some([r, g, b])
+    }
+
+    fn nearest_aci(&self, rgb: [u8; 3]) -> Option<u8> {
+        let index = ocs_plugin_api::host::codec::types::Color::from_rgb(rgb[0], rgb[1], rgb[2]).approximate_index();
+        u8::try_from(index).ok()
+    }
+
     fn show_dialog(&mut self, dialog_json: &str) -> Result<String, String> {
         self.flush_host_dirty_now();
         let def: ocs_plugin_api::dialog::DialogDef = serde_json::from_str(dialog_json)
@@ -10506,6 +10516,21 @@ NEGF=empty"))
         ] {
             assert!(out.contains(want), "missing {want} in:
 {out}");
+        }
+    }
+
+    /// The colour dialogs turn colour numbers and RGB values into each other with the drawing's table.
+    #[test]
+    fn colour_numbers_and_rgb_agree() {
+        let bridge = OpenCadRustBridge::new();
+        assert_eq!(bridge.aci_rgb(1), Some([255, 0, 0]));
+        assert_eq!(bridge.aci_rgb(5), Some([0, 0, 255]));
+        assert_eq!(bridge.nearest_aci([255, 0, 0]), Some(1));
+        assert_eq!(bridge.nearest_aci([0, 0, 250]), Some(5));
+        for index in 1..=255u8 {
+            let rgb = bridge.aci_rgb(index).expect("every number has an RGB");
+            let back = bridge.nearest_aci(rgb).expect("every RGB has a number");
+            assert_eq!(bridge.aci_rgb(back), Some(rgb), "{index} -> {rgb:?} -> {back}");
         }
     }
 

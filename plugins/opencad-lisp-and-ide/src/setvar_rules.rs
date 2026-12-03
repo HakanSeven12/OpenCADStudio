@@ -125,12 +125,12 @@ G=" (try "USERI1" 2.0)))
         let out = host.captured_output.lock().unwrap().join("|");
         assert!(ok, "{out}");
         for want in [
-            "A=Evaluation error: variable setting rejected: \"OSMODE\" 32768",
+            "A=variable setting rejected: \"OSMODE\" 32768",
             "B=3",
-            "C=Evaluation error: variable setting rejected: \"CLAYER\" \"nolayer\"",
+            "C=variable setting rejected: \"CLAYER\" \"nolayer\"",
             "D=\"0\"",
-            "E=Evaluation error: variable setting rejected: \"CECOLOR\" 1",
-            "F=Evaluation error: variable setting rejected: \"LIMMAX\" (1 2 3)",
+            "E=variable setting rejected: \"CECOLOR\" 1",
+            "F=variable setting rejected: \"LIMMAX\" (1 2 3)",
             "G=2.0",
         ] {
             assert!(out.contains(want), "missing {want}: {out}");

@@ -2246,14 +2246,13 @@ fn tessellate_wires(
                             (position[1] - y as f64) as f32,
                             (position[2] - z as f64) as f32,
                         ];
-                        // A PDMODE=0 point is a single dot. Size its marker to
-                        // ~1 px so it reads as a dot rather than a large
-                        // world-space "+" in small drawings — otherwise the
-                        // dimension def-points on the Defpoints layer litter
-                        // the view with crosses. The tessellation cache keys on
+                        // A PDMODE=0 point is a single dot. Its two strokes are
+                        // a twentieth of a pixel long, so the shader draws one
+                        // round dot of the stroke's width rather than a "+"
+                        // (#139, #4108). The tessellation cache keys on
                         // world-per-pixel, so this re-sizes on zoom and stays a
-                        // constant on-screen size. (#139)
-                        let s = world_per_pixel.map(|w| (w * 0.75).max(1e-6)).unwrap_or(0.1);
+                        // constant on-screen size.
+                        let s = world_per_pixel.map(|w| (w * 0.05).max(1e-7)).unwrap_or(0.005);
                         let snap_pts = te.snap_pts;
                         let key_vertices: Vec<[f64; 3]> = te.key_vertices.into_iter().collect();
                         return vec![WireModel {

@@ -73,6 +73,10 @@ fn point_render(pt: &Point, pdmode: i16, s: f64) -> RenderEntity {
 /// Build a unit-sized glyph for a relative (≤ 0) PDSIZE. The wire shader scales
 /// its planar displacement from the point origin using the live viewport size,
 /// so zooming and resizing do not require retessellation.
+///
+/// A relative size of N % draws the glyph as an absolute PDSIZE of half of
+/// N % of the viewport height: a circle or square spans N / 2 % of it and a
+/// cross N % (#4108).
 pub fn relative_render(
     entity: &EntityType,
     document: &document::Document,
@@ -86,15 +90,19 @@ pub fn relative_render(
     if pdsize > 0.0 || pdmode == 0 {
         return None;
     }
-    Some(point_render(pt, pdmode, 0.5))
+    Some(point_render(pt, pdmode, RELATIVE_HALF_SIZE))
 }
 
-/// Full glyph size in world units for a relative PDSIZE at the current
-/// viewport height. Used when the style dialog converts a relative value to an
-/// absolute one.
+/// Glyph half-size of a relative PDSIZE, in units of N % of the viewport
+/// height: the absolute PDSIZE it matches is half of N %.
+const RELATIVE_HALF_SIZE: f64 = 0.25;
+
+/// The absolute PDSIZE in world units that draws like a relative PDSIZE at
+/// the current viewport height. Used when the style dialog converts a
+/// relative value to an absolute one.
 pub fn relative_world_size(pdsize: f64, wpp: f32, viewport_height_px: f32) -> f64 {
     let pct = if pdsize == 0.0 { 5.0 } else { -pdsize };
-    (pct / 100.0) * viewport_height_px.max(1.0) as f64 * wpp as f64
+    2.0 * RELATIVE_HALF_SIZE * (pct / 100.0) * viewport_height_px.max(1.0) as f64 * wpp as f64
 }
 
 /// Percentage and plane normal encoded into the point wire for live GPU
@@ -165,9 +173,10 @@ fn point_glyph(pt: &Point, pdmode: i16, s_half: f64) -> Vec<[f64; 3]> {
     let line = |start, end| Curve::Line(Line { start, end });
     match shape {
         0 => {
-            let d = s * 0.05;
+            // A dot: the wire shader draws a stroke this short as one round
+            // dot of its own width, at any size and zoom (#4108).
+            let d = s * 1.0e-4;
             curves.push(line([-d, 0.0], [d, 0.0]));
-            curves.push(line([0.0, -d], [0.0, d]));
         }
         1 => {}
         2 => {

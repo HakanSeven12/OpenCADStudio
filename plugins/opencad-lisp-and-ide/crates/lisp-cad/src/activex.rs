@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use lisp_core::{Env, LispError, Symbol, Value};
 
+use crate::activex_dim;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
@@ -234,7 +235,7 @@ fn val_to_bool(val: &Value) -> bool {
     }
 }
 
-fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
+pub(crate) fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
         if let DxfValue::Str(s) = v {
             Some(s.as_str())
@@ -244,7 +245,7 @@ fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
     })
 }
 
-fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
+pub(crate) fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
         DxfValue::Real(r) => Some(*r),
         DxfValue::Int(n) => Some(*n as f64),
@@ -252,7 +253,7 @@ fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
     })
 }
 
-fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
+pub(crate) fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
         DxfValue::Int(n) => Some(*n),
         DxfValue::Real(r) => Some(*r as i64),
@@ -260,7 +261,7 @@ fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
     })
 }
 
-fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
+pub(crate) fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
     records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
         if let DxfValue::Point(pt) = v {
             Some(*pt)
@@ -585,6 +586,11 @@ fn get_entity_property(
             return done;
         }
     }
+    if etype == activex_dim::DXF_NAME {
+        if let Some(value) = activex_dim::get_property(&records, prop_upper) {
+            return Ok(value);
+        }
+    }
 
     match prop_upper {
         "OBJECTNAME" | "ENTITYNAME" => Ok(Value::Str(obj_name)),
@@ -803,6 +809,13 @@ pub fn vlax_put_property(
     if etype == activex_table::DXF_NAME {
         if let Some(done) = activex_table::put_property(br, handle, prop_upper, val) {
             return done;
+        }
+    }
+    if etype == activex_dim::DXF_NAME {
+        if let Some(changed) = activex_dim::put_property(br, &records, prop_upper, val) {
+            let (code, value) = changed?;
+            set_dxf_code(&mut records, code, value);
+            return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);
         }
     }
 
@@ -1226,6 +1239,8 @@ fn invoke_space_method(
             Ok(Value::VlaObject(h))
         }
         "ADDTABLE" => activex_table::add_table(br, extra),
+        "ADDDIMALIGNED" => activex_dim::add_dimension(br, extra, false),
+        "ADDDIMROTATED" => activex_dim::add_dimension(br, extra, true),
         "ADDCIRCLE" => {
             if extra.len() != 2 {
                 return Err(LispError::WrongArgCount {
@@ -1939,7 +1954,7 @@ pub fn vlax_property_available_p(
                     prop_upper,
                     "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
                 ),
-                "DIMENSION" => prop_upper == "TEXTSTRING",
+                activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, true),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, true),
                 _ => false,
             };
@@ -1954,6 +1969,7 @@ pub fn vlax_property_available_p(
                 "POINT" => prop_upper == "COORDINATES",
                 "INSERT" => matches!(prop_upper, "NAME" | "EFFECTIVENAME" | "HASATTRIBUTES"),
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
+                activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, false),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, false),
                 _ => false,
             };
@@ -1990,6 +2006,8 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "ADDPOINT"
                 | "ADDLIGHTWEIGHTPOLYLINE"
                 | "ADDTABLE"
+                | "ADDDIMALIGNED"
+                | "ADDDIMROTATED"
                 | "INSERTBLOCK"
         ),
         VLA_LAYERS => matches!(method_upper, "ITEM" | "ADD"),

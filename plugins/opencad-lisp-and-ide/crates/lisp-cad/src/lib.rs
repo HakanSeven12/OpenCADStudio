@@ -1,4 +1,5 @@
 pub mod activex;
+mod activex_dim;
 mod activex_table;
 pub mod bridge;
 pub mod cad_builtins;

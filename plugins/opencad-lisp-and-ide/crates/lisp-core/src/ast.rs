@@ -483,20 +483,61 @@ impl fmt::Debug for Value {
     }
 }
 
+/// A real as the reference prints it: six significant digits, like C's
+/// `%g`, but always with a decimal point ("1.0", "1.0e+10", "1.23457e+06").
+pub fn format_real(r: f64) -> String {
+    if r.is_nan() {
+        return "NaN".into();
+    }
+    if r.is_infinite() {
+        return if r > 0.0 { "inf.0".into() } else { "-inf.0".into() };
+    }
+    if r == 0.0 {
+        return "0.0".into();
+    }
+    let sci = format!("{:.5e}", r);
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let keep_point = |t: &str| {
+        if !t.contains('.') {
+            return format!("{t}.0");
+        }
+        let t = t.trim_end_matches('0');
+        if t.ends_with('.') { format!("{t}0") } else { t.to_string() }
+    };
+    if !(-4..6).contains(&exp) {
+        let sign = if exp < 0 { '-' } else { '+' };
+        format!("{}e{}{:02}", keep_point(mantissa), sign, exp.abs())
+    } else {
+        keep_point(&format!("{:.*}", (5 - exp) as usize, r))
+    }
+}
+
+/// A string as prin1 writes it: quotes, backslashes and control characters escaped.
+pub fn escape_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{1b}' => out.push_str("\\e"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Nil => write!(f, "nil"),
             Value::T => write!(f, "T"),
             Value::Int(n) => write!(f, "{}", n),
-            Value::Real(r) => {
-                if r.fract() == 0.0 && !r.is_infinite() && !r.is_nan() {
-                    write!(f, "{:.1}", r)
-                } else {
-                    write!(f, "{}", r)
-                }
-            }
-            Value::Str(s) => write!(f, "\"{}\"", s.replace('\\', "\\\\").replace('\"', "\\\"")),
+            Value::Real(r) => f.write_str(&format_real(*r)),
+            Value::Str(s) => write!(f, "\"{}\"", escape_string(s)),
             Value::Sym(s) => write!(f, "{}", s),
             Value::Cons(cons_rc) => {
                 write!(f, "(")?;

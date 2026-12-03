@@ -801,6 +801,43 @@ mod tests {
         assert_eq!(history.command_run, None, "and the run has ended");
     }
 
+    /// A history with one run of one entry, ended; and the run.
+    fn after_a_run() -> (HistoryState, u64) {
+        let mut history = HistoryState::default();
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        let run = history.command_run.unwrap();
+        history.end_command_run();
+        (history, run)
+    }
+
+    #[test]
+    fn the_next_entry_joins_the_run_that_ended() {
+        let (mut history, run) = after_a_run();
+        history.push_undo(line_entry());
+        history.join_run(run);
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 2);
+    }
+
+    #[test]
+    fn an_entry_after_another_does_not_join_the_run() {
+        let (mut history, run) = after_a_run();
+        history.push_undo(line_entry());
+        history.push_undo(line_entry());
+        history.join_run(run);
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 1);
+    }
+
+    #[test]
+    fn an_entry_of_another_run_does_not_join_the_run() {
+        let (mut history, run) = after_a_run();
+        history.begin_command_run();
+        history.push_undo(line_entry());
+        history.end_command_run();
+        history.join_run(run);
+        assert_eq!(history.undo_stack.entries_in_steps(1, None), 1);
+    }
+
     #[test]
     fn entries_outside_a_run_are_one_step_each_also_side_by_side() {
         let mut history = HistoryState::default();

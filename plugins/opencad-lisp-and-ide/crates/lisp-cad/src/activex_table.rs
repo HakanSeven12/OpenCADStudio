@@ -1,7 +1,10 @@
 //! The TABLE object behind the `vla-` functions: argument checks here, the
 //! table itself in the host ([`CadBridge::table_edit`], [`CadBridge::table_get`]).
 
-use lisp_core::{LispError, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex::{pt_to_lisp, val_to_f64, val_to_point};
 use crate::bridge::{CadBridge, DxfValue, TableEdit, TableQuery};
@@ -11,7 +14,8 @@ pub(crate) const DXF_NAME: &str = "ACAD_TABLE";
 /// Methods that need the table's geometry, which its `entget` list does not hold.
 const UNSUPPORTED: [&str; 6] = ["COPY", "ROTATE", "SCALEENTITY", "MIRROR", "TRANSFORMBY", "GETBOUNDINGBOX"];
 
-const METHODS: [&str; 16] = [
+const METHODS: [&str; 17] = [
+    "HITTEST",
     "SETTEXT",
     "GETTEXT",
     "SETROWHEIGHT",
@@ -113,13 +117,48 @@ pub(crate) fn invoke(
     handle: u64,
     method: &str,
     args: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
 ) -> Option<Result<Value, LispError>> {
     if UNSUPPORTED.contains(&method) {
         return Some(Err(LispError::Cad(format!(
             "ActiveX method '{method}' is not supported on AcDbTable"
         ))));
     }
+    if method == "HITTEST" {
+        return Some(hit_test(br, handle, args, env_rc));
+    }
     METHODS.contains(&method).then(|| table_method(br, handle, method, args))
+}
+
+/// `(vla-HitTest table point view-direction 'row 'column)`: whether a cell lies under
+/// `point`, and if so its row and column in the two variables. The point is seen along
+/// the table's normal, so the view direction is checked but not used: a plan view of a
+/// table in its own plane is the case the routines need.
+fn hit_test(
+    br: &dyn CadBridge,
+    handle: u64,
+    args: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
+) -> Result<Value, LispError> {
+    count(args, 4, "4 (point view-direction 'row 'column)")?;
+    let point = val_to_point(&args[0])?;
+    val_to_point(&args[1])?;
+    let row_sym = out_symbol(&args[2], "output variable symbol for the row")?;
+    let col_sym = out_symbol(&args[3], "output variable symbol for the column")?;
+    let hit = br.table_hit_test(handle, point).map_err(LispError::Cad)?;
+    if let Some((row, col)) = hit {
+        Env::setq(env_rc, row_sym, Value::Int(row as i64));
+        Env::setq(env_rc, col_sym, Value::Int(col as i64));
+    }
+    Ok(Value::Sym(Symbol::new(if hit.is_some() { ":VLAX-TRUE" } else { ":VLAX-FALSE" })))
+}
+
+fn out_symbol(val: &Value, what: &'static str) -> Result<Symbol, LispError> {
+    match val {
+        Value::Sym(s) => Ok(s.clone()),
+        Value::Str(s) => Ok(Symbol::new(s)),
+        other => Err(LispError::TypeError { expected: what, actual: other.to_string() }),
+    }
 }
 
 fn table_method(br: &mut dyn CadBridge, handle: u64, method: &str, args: &[Value]) -> Result<Value, LispError> {

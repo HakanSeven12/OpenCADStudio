@@ -3883,6 +3883,11 @@ impl CadBridge for OpenCadRustBridge {
         with_document(|doc| crate::table_ops::get(doc, &table, query))?
     }
 
+    fn table_hit_test(&self, handle: u64, point: [f64; 3]) -> Result<Option<(usize, usize)>, String> {
+        let table = self.find_table(handle)?;
+        Ok(crate::table_ops::hit_test(&table, Vector3::new(point[0], point[1], point[2])))
+    }
+
     fn vp_layer_color(
         &mut self,
         layers: &str,
@@ -10462,6 +10467,48 @@ NEGF=empty"))
             _ => "Other",
         }
     }
+    /// A picked point turned into a cell, then the cell filled: numbering routines do this.
+    #[test]
+    fn table_cell_found_under_a_point() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (vl-load-com)
+          (setq ln (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object ln))))
+          (setq tb (vla-AddTable ms (vlax-3d-point 10 20 0) 4 3 6.0 13.0))
+          (vla-SetRowHeight tb 0 8)
+          (vla-MergeCells tb 2 3 0 0)
+          (setq up (vlax-3d-point '(0 0 1)))
+          (defun hit (x y / row col)
+            (list (vla-HitTest tb (vlax-3d-point x y 0) up 'row 'col) row col))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (show "TITLE" (hit 15 18))
+          (show "MID" (hit 30 10))
+          (show "MERGED" (hit 12 -3))
+          (show "OUT" (list (hit 60 0) (hit 5 10) (hit 15 21)))
+          (setq row nil col nil)
+          (if (= (vla-HitTest tb (vlax-3d-point 40 2 0) up 'row 'col) :vlax-true)
+            (vla-SetText tb row col "N1"))
+          (show "SET" (list row col (vla-GetText tb 2 2)))
+          (show "CAN" (vlax-method-applicable-p tb 'HitTest))
+          (show "BAD" (vl-catch-all-error-p (vl-catch-all-apply 'vla-HitTest (list tb '(1 1 0) up 'row))))
+        "#;
+        eval_lisp_expr(code, &mut host);
+        let out = host.captured_output.lock().unwrap().join("");
+        for want in [
+            "TITLE=(:VLAX-TRUE 0 0)",
+            "MID=(:VLAX-TRUE 1 1)",
+            "MERGED=(:VLAX-TRUE 2 0)",
+            "OUT=((:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil))",
+            "SET=(2 2 \"N1\")",
+            "CAN=T",
+            "BAD=T",
+        ] {
+            assert!(out.contains(want), "missing {want} in:
+{out}");
+        }
+    }
+
     /// A table made and filled the way parts-list routines do it.
     #[test]
     fn test_vla_table_made_and_filled() {

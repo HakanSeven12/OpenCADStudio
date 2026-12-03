@@ -2982,6 +2982,15 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "vla-HitTest",
+        signature: "(vla-HitTest table point view-direction 'row 'column) -> :vlax-true or :vlax-false",
+        description: "Whether a cell of the table lies under point; if so its row and column go into the two variables. A merged cell gives its top-left cell.",
+        snippet: "(vla-HitTest tbl (vlax-3d-point pt) (vlax-3d-point '(0 0 1)) 'row 'col)
+",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vla-SetText",
         signature: "(vla-SetText table row column text) -> nil",
         description: "Writes the text of a table cell. (vla-GetText table row column) reads it.",

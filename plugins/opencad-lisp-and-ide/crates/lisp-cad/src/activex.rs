@@ -1588,7 +1588,7 @@ fn invoke_entity_method(
         }
     }
     if etype == activex_table::DXF_NAME {
-        if let Some(done) = activex_table::invoke(br, handle, method_upper, extra) {
+        if let Some(done) = activex_table::invoke(br, handle, method_upper, extra, env_rc) {
             return done;
         }
     }

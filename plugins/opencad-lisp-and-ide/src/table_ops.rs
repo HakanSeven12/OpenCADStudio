@@ -287,3 +287,43 @@ pub fn get(doc: &Document, table: &Table, query: TableQuery) -> Result<DxfValue,
         }),
     })
 }
+
+/// The cell under `point`, seen along the table's normal: rows run down from the
+/// insertion point, columns along the horizontal direction. A merged cell answers
+/// with its top-left cell.
+pub(crate) fn hit_test(table: &Table, point: Vector3) -> Option<(usize, usize)> {
+    let normal = unit(table.normal).unwrap_or(Vector3::new(0.0, 0.0, 1.0));
+    let across = unit(table.horizontal_direction).unwrap_or(Vector3::new(1.0, 0.0, 0.0));
+    let up = normal.cross(&across);
+    let offset = point - table.insertion_point;
+    let x = offset.dot(&across);
+    let y = -offset.dot(&up);
+    let col = slot(table.columns.iter().map(|c| c.width), x)?;
+    let row = slot(table.rows.iter().map(|r| r.height), y)?;
+    let anchor = table
+        .canonical_merged_ranges()
+        .into_iter()
+        .find(|r| (r.top_row..=r.bottom_row).contains(&row) && (r.left_col..=r.right_col).contains(&col))
+        .map_or((row, col), |r| (r.top_row, r.left_col));
+    Some(anchor)
+}
+
+fn unit(v: Vector3) -> Option<Vector3> {
+    let length = v.dot(&v).sqrt();
+    (length > 1e-12).then(|| Vector3::new(v.x / length, v.y / length, v.z / length))
+}
+
+/// Index of the span that holds `at`, the spans laid end to end from 0.
+fn slot(sizes: impl Iterator<Item = f64>, at: f64) -> Option<usize> {
+    if at < 0.0 {
+        return None;
+    }
+    let mut end = 0.0;
+    for (i, size) in sizes.enumerate() {
+        end += size;
+        if at <= end {
+            return Some(i);
+        }
+    }
+    None
+}

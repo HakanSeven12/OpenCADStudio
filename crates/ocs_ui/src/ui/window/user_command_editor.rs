@@ -62,8 +62,17 @@ pub enum Msg {
     Test,
 }
 
+/// The box with the lines of the picked command.
+pub const SEQUENCE_ID: &str = "user-command-sequence";
+
 fn msg(m: Msg) -> Message {
     Message::RibbonCustomize(WindowMsg::Own(m))
+}
+
+/// As high as the buttons under the list, so that the boxes on both sides
+/// end at the same height.
+fn beside_toolbar<'a>() -> Element<'a, Message> {
+    Space::new().height(Length::Fixed(km::TOOL_H)).into()
 }
 
 fn label<'a>(name: String) -> Element<'a, Message> {
@@ -71,8 +80,9 @@ fn label<'a>(name: String) -> Element<'a, Message> {
 }
 
 fn error_line<'a>(error: Option<String>) -> Element<'a, Message> {
-    // The line is there without an error too, so nothing moves when one
-    // comes.
+    // Without an error it takes no room, but stays in the widget tree: the
+    // field being typed in keeps the keyboard when one comes.
+    let height = if error.is_some() { 16.0 } else { 0.0 };
     container(
         text(error.unwrap_or_default())
             .size(11)
@@ -81,7 +91,7 @@ fn error_line<'a>(error: Option<String>) -> Element<'a, Message> {
                 color: Some(theme.palette().danger.base.color),
             }),
     )
-    .height(Length::Fixed(16.0))
+    .height(Length::Fixed(height))
     .clip(true)
     .into()
 }
@@ -246,22 +256,24 @@ E")
         Space::new().into()
     };
     column![
-        row![
-            column![
-                label(crate::tr!("user-commands", "name")),
-                field(&state.name, "", Msg::Name)
+        column![
+            row![
+                column![
+                    label(crate::tr!("user-commands", "name")),
+                    field(&state.name, "", Msg::Name)
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+                column![
+                    label(crate::tr!("user-commands", "label")),
+                    field(&command.label, &command.name, Msg::Label)
+                ]
+                .spacing(4)
+                .width(Length::Fill),
             ]
-            .spacing(4)
-            .width(Length::Fill),
-            column![
-                label(crate::tr!("user-commands", "label")),
-                field(&command.label, &command.name, Msg::Label)
-            ]
-            .spacing(4)
-            .width(Length::Fill),
-        ]
-        .spacing(8),
-        error_line(state.name_error.clone().or(taken)),
+            .spacing(8),
+            error_line(state.name_error.clone().or(taken)),
+        ],
         column![
             label(crate::tr!("user-commands", "tooltip")),
             field(&command.tooltip, "", Msg::Tooltip),
@@ -279,7 +291,8 @@ E")
         text(crate::tr!("user-commands", "sequence-help"))
             .size(11)
             .style(muted_style),
-        sequence,
+        container(sequence).id(SEQUENCE_ID),
+        beside_toolbar(),
     ]
     .spacing(6)
     .width(Length::Fill)
@@ -293,6 +306,7 @@ pub(super) fn nothing_picked<'a>(height: Length) -> Element<'a, Message> {
             .height(Length::Fixed(km::TOOL_H))
             .align_y(iced::Center),
         well(empty_note(crate::tr!("user-commands", "pick")), height),
+        beside_toolbar(),
     ]
     .spacing(6)
     .width(Length::Fill)

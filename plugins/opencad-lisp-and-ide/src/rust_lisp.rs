@@ -7431,13 +7431,13 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
     }
 }
 
-/// Returns the directory for user scripts, checking OCS_SCRIPTS_DIR, settings.json, or default.
 /// Folders `findfile` and `load_dialog` look in after the drawing's folder:
 /// the Support folder routines write their own files to, then the scripts folder.
 fn search_folders() -> [PathBuf; 2] {
     [crate::paths::ocs_config_dir().join("Support"), scripts_dir()]
 }
 
+/// Returns the directory for user scripts, checking OCS_SCRIPTS_DIR, settings.json, or default.
 pub fn scripts_dir() -> PathBuf {
     if let Ok(p) = std::env::var("OCS_SCRIPTS_DIR") {
         let trimmed = p.trim();

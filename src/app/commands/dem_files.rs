@@ -89,8 +89,10 @@ pub(super) fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, Strin
     }
     let centre = |center: Option<f64>, corner: Option<f64>| center.or(corner.map(|c| c + size / 2.0));
     let (Some(x), Some(y)) = (centre(get("xllcenter"), get("xllcorner")), centre(get("yllcenter"), get("yllcorner"))) else { return Err("missing the lower left corner".into()) };
-    let nodata = get("nodata_value");
-    let values: Vec<f64> = words.map(|v| v.parse::<f64>().map_err(|_| format!("bad value {v}"))).collect::<Result<_, _>>()?;
+    let nodata = get("nodata_value").map(|v| f64::from(v as f32));
+    // Measured: the elevations are kept as single precision numbers
+    // (114.56 is stored as 114.55999755859375).
+    let values: Vec<f64> = words.map(|v| v.parse::<f32>().map(f64::from).map_err(|_| format!("bad value {v}"))).collect::<Result<_, _>>()?;
     if cols.checked_mul(rows).is_none_or(|n| values.len() < n) {
         return Err(format!("{} values for {cols} x {rows} cells", values.len()));
     }

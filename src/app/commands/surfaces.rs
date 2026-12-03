@@ -1040,12 +1040,12 @@ impl OpenCADStudio {
         let doc = &mut self.tabs[i].scene.session.document;
         match c3d::add_dem_grid_surface(doc, &props, path, file_time, &grid) {
             Ok(h) => {
-                // A grid kept beside the drawing is drawn and saved from here.
-                // ponytail: the nodes the command's elevation limits leave out
-                // stay in it (the record drops them); filter here if they matter.
+                // A grid kept beside the drawing is drawn and saved from here,
+                // without the nodes the command's elevation limits leave out.
+                let kept = c3d::dem_grid(doc, &grid);
                 if let Some(document::EntityType::Extended(x)) = doc.get_entity(h) {
                     if let document::entities::ExtendedEntityData::Arch(data) = &x.data {
-                        crate::entities::civil::register_file_grid(data, grid);
+                        crate::entities::civil::register_file_grid(data, kept);
                     }
                 }
                 self.tabs[i].dirty = true;

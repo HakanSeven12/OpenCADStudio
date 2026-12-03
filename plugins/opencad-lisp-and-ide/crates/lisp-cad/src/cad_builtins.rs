@@ -1304,14 +1304,18 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(Value::from_slice(&list_pairs))
     });
 
-    // VLAX aliases
+    // VLAX aliases. `vlax-get` gives booleans as -1 / 0, not :vlax-true / :vlax-false,
+    // so routines can flip them with `~`.
     env.def_subr("VLAX-GET", move |args, env_rc| {
         let func_opt = env_rc.borrow().get(&lisp_core::Symbol::new("VLAX-GET-PROPERTY"));
-        if let Some(f) = func_opt {
-            lisp_core::apply(&f, args, env_rc)
-        } else {
-            Ok(Value::Nil)
-        }
+        let Some(f) = func_opt else {
+            return Ok(Value::Nil);
+        };
+        Ok(match lisp_core::apply(&f, args, env_rc)? {
+            Value::Sym(s) if s.as_str() == ":VLAX-TRUE" => Value::Int(-1),
+            Value::Sym(s) if s.as_str() == ":VLAX-FALSE" => Value::Int(0),
+            other => other,
+        })
     });
 
     env.def_subr("VLAX-PUT", move |args, env_rc| {

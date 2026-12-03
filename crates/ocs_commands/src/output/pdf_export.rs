@@ -68,6 +68,18 @@ pub fn export_pdf(page: &PdfPageInput, path: &Path) -> Result<(), String> {
     export_pdf_pages(std::slice::from_ref(page), path, None)
 }
 
+/// Export one page with an explicit document title (the PDF `/Title`), for
+/// output whose file name says nothing, such as the temporary print file.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn export_pdf_with_title(
+    page: &PdfPageInput,
+    path: &Path,
+    title: Option<&str>,
+) -> Result<(), String> {
+    let bytes = render_pdf_bytes_impl(std::slice::from_ref(page), None, false, title)?;
+    persist_pdf(path, &bytes)
+}
+
 /// Export one page as a plot file, including its explicitly opted-in GeoPDF
 /// frame when present.
 pub fn export_plot_pdf(page: &PdfPageInput, path: &Path) -> Result<(), String> {
@@ -101,7 +113,10 @@ fn export_pdf_pages_impl(
     if pages.is_empty() {
         return Err("No pages were selected.".into());
     }
-    let bytes = render_pdf_bytes_impl(pages, plot_style, include_geopdf)?;
+    // The file name is the document title viewers show: "OS 123 - Door.pdf"
+    // reads "OS 123 - Door", not a fixed product string.
+    let title = path.file_stem().map(|stem| stem.to_string_lossy());
+    let bytes = render_pdf_bytes_impl(pages, plot_style, include_geopdf, title.as_deref())?;
     persist_pdf(path, &bytes)
 }
 
@@ -500,7 +515,7 @@ pub fn render_pdf_bytes(
     pages: &[PdfPageInput],
     plot_style: Option<&PlotStyleTable>,
 ) -> Result<Vec<u8>, String> {
-    render_pdf_bytes_impl(pages, plot_style, false)
+    render_pdf_bytes_impl(pages, plot_style, false, None)
 }
 
 /// Render plot-file bytes, honoring each page's explicit GeoPDF opt-in.
@@ -509,21 +524,90 @@ pub fn render_plot_pdf_bytes(
     pages: &[PdfPageInput],
     plot_style: Option<&PlotStyleTable>,
 ) -> Result<Vec<u8>, String> {
-    render_pdf_bytes_impl(pages, plot_style, true)
+    render_pdf_bytes_impl(pages, plot_style, true, None)
 }
 
 fn render_pdf_bytes_impl(
     pages: &[PdfPageInput],
     plot_style: Option<&PlotStyleTable>,
     include_geopdf: bool,
+    title: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
+    set_document_info(&mut lo, title, std::time::SystemTime::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
     } else {
         Vec::new()
     };
     crate::output::geopdf_export::save_document(&mut lo, &precise)
+}
+
+/// Write the document information dictionary: `/Title` (when given) and
+/// the creation and modification dates, which printpdf otherwise leaves at
+/// 1970-01-01 under the fixed title "Open CAD Studio Export".
+pub(crate) fn set_document_info(
+    doc: &mut lopdf::Document,
+    title: Option<&str>,
+    now: std::time::SystemTime,
+) {
+    use lopdf::{Dictionary, Object, StringFormat};
+    let date = Object::String(pdf_date(now).into_bytes(), StringFormat::Literal);
+    let info_id = match doc.trailer.get(b"Info").and_then(Object::as_reference) {
+        Ok(id) if doc.get_dictionary(id).is_ok() => id,
+        _ => {
+            let id = doc.add_object(Dictionary::new());
+            doc.trailer.set("Info", Object::Reference(id));
+            id
+        }
+    };
+    let Ok(info) = doc.get_dictionary_mut(info_id) else {
+        return;
+    };
+    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+        info.set("Title", pdf_text_string(title));
+    }
+    info.set("CreationDate", date.clone());
+    info.set("ModDate", date);
+}
+
+/// A PDF text string: PDFDocEncoding for ASCII, otherwise UTF-16BE with the
+/// byte-order mark, so a title such as "Drzwi wejściowe" keeps its letters.
+fn pdf_text_string(text: &str) -> lopdf::Object {
+    use lopdf::{Object, StringFormat};
+    if text.is_ascii() {
+        return Object::String(text.as_bytes().to_vec(), StringFormat::Literal);
+    }
+    let mut bytes = vec![0xFE, 0xFF];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_be_bytes());
+    }
+    Object::String(bytes, StringFormat::Hexadecimal)
+}
+
+/// `D:YYYYMMDDHHmmSSZ` in UTC (PDF 32000-1 §7.9.4).
+fn pdf_date(time: std::time::SystemTime) -> String {
+    let secs = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "D:{year:04}{month:02}{day:02}{:02}{:02}{:02}Z",
+        rem / 3_600,
+        rem % 3_600 / 60,
+        rem % 60
+    )
 }
 
 /// How the faces embedded-font text is drawn with go into the file.
@@ -5327,5 +5411,43 @@ mod tests {
             stream.contains("0.9 0.95 0.94 rg"),
             "light TrueColor WireFill/Text should preserve its RGB color: {stream}"
         );
+    }
+}
+
+#[cfg(test)]
+mod document_info_tests {
+    use super::{pdf_date, set_document_info};
+
+    fn at(secs: u64) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn pdf_date_is_utc_calendar_time() {
+        assert_eq!(pdf_date(at(1_796_300_000)), "D:20261203121320Z");
+        assert_eq!(pdf_date(at(951_782_400)), "D:20000229000000Z");
+        assert_eq!(pdf_date(std::time::UNIX_EPOCH), "D:19700101000000Z");
+    }
+
+    #[test]
+    fn info_gets_title_and_dates() {
+        let mut doc = lopdf::Document::with_version("1.7");
+        set_document_info(&mut doc, Some("OS 12 - Drzwi wejściowe"), at(1_796_300_000));
+        let id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = doc.get_dictionary(id).unwrap();
+        let title = info.get(b"Title").unwrap().as_str().unwrap();
+        assert_eq!(&title[..2], &[0xFE, 0xFF]);
+        let units: Vec<u16> = title[2..]
+            .chunks(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "OS 12 - Drzwi wejściowe");
+        assert_eq!(
+            info.get(b"CreationDate").unwrap().as_str().unwrap(),
+            b"D:20261203121320Z"
+        );
+        // Without a title the existing one stays; only the dates are written.
+        set_document_info(&mut doc, None, at(1_796_300_000));
+        assert!(doc.get_dictionary(id).unwrap().get(b"Title").is_ok());
     }
 }

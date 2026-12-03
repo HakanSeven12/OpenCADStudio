@@ -319,6 +319,7 @@ options =
     .theme-section = Motiv
     .theme-label = Anwendungsdesign:
     .theme-help = Das Ändern einer Grundfarbe aktiviert das benutzerdefinierte Design. Alle Komponentenfarben werden aus diesen sechs Farben erzeugt.
+    .exact-icon-colors = Designfarben in Symbolen unverändert verwenden, ohne Kontrastanpassung
     .color-background = Hintergrund
     .color-text = Text
     .color-primary = Primär

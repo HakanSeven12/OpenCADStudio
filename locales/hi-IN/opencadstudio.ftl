@@ -319,6 +319,7 @@ options =
     .theme-section = थीम
     .theme-label = अनुप्रयोग थीम:
     .theme-help = किसी मूल रंग को बदलने पर कस्टम थीम सक्रिय हो जाती है। थीम इन छह रंगों से सभी घटक शेड बनाती है।
+    .exact-icon-colors = आइकनों में थीम के रंग जैसे हैं वैसे ही, कंट्रास्ट समायोजन के बिना
     .color-background = पृष्ठभूमि
     .color-text = पाठ
     .color-primary = प्राथमिक

@@ -319,6 +319,7 @@ options =
     .theme-section = Motyw
     .theme-label = Motyw aplikacji:
     .theme-help = Zmiana koloru bazowego przełącza na motyw niestandardowy. Motyw tworzy odcienie wszystkich elementów z tych sześciu kolorów.
+    .exact-icon-colors = Używaj kolorów motywu w ikonach bez zmian, bez korekty kontrastu
     .color-background = Tło
     .color-text = Tekst
     .color-primary = Główny

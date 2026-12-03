@@ -319,6 +319,7 @@ options =
     .theme-section = テーマ
     .theme-label = アプリケーションのテーマ:
     .theme-help = 基本色を変更するとカスタムテーマに切り替わります。すべての部品の色調は、この6色から生成されます。
+    .exact-icon-colors = アイコンにテーマの色をそのまま使用する(コントラスト調整なし)
     .color-background = 背景
     .color-text = テキスト
     .color-primary = プライマリ

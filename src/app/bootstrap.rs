@@ -46,7 +46,10 @@ pub fn run() -> iced::Result {
             concat!("Open CAD Studio ", env!("OCS_APP_VERSION")).to_string()
         }
     })
-    .theme(|state: &OpenCADStudio, _| state.theme.active_theme.clone())
+    .theme(|state: &OpenCADStudio, _| {
+        crate::ui::style::readable::set_exact_icon_accents(state.theme.ui_theme.exact_icon_colors);
+        state.theme.active_theme.clone()
+    })
     .font(iced_aw::ICED_AW_FONT_BYTES)
     .run()
     .inspect(|()| {
@@ -111,7 +114,10 @@ pub fn run_web() -> iced::Result {
     .title(|_state: &OpenCADStudio| {
         concat!("Open CAD Studio ", env!("OCS_APP_VERSION")).to_string()
     })
-    .theme(|state: &OpenCADStudio| state.theme.active_theme.clone())
+    .theme(|state: &OpenCADStudio| {
+        crate::ui::style::readable::set_exact_icon_accents(state.theme.ui_theme.exact_icon_colors);
+        state.theme.active_theme.clone()
+    })
     .backend(iced::Backend::Hardware(iced::backend::Api::OpenGL))
     // No MSAA for canvas geometry: WebGL resolves the multisampled target with
     // the last draw's scissor still on, so only that rectangle came through.

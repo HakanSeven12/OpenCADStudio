@@ -319,6 +319,7 @@ options =
     .theme-section = Thema
     .theme-label = Toepassingsthema:
     .theme-help = Als u een basiskleur wijzigt, wordt het aangepaste thema geactiveerd. Het thema maakt alle componenttinten op basis van deze zes kleuren.
+    .exact-icon-colors = Themakleuren in pictogrammen ongewijzigd gebruiken, zonder contrastaanpassing
     .color-background = Achtergrond
     .color-text = Tekst
     .color-primary = Primair

@@ -471,6 +471,9 @@ pub enum DockSide {
 pub struct UiThemeConfig {
     pub name: String,
     pub palette: UiThemePalette,
+    /// Icons use the theme's accent colours as they are, without darkening
+    /// or lightening them for contrast on the ribbon.
+    pub exact_icon_colors: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -597,6 +600,7 @@ impl Default for UiThemeConfig {
         Self {
             name: theme.to_string(),
             palette: UiThemePalette::from_iced(theme.seed()),
+            exact_icon_colors: false,
         }
     }
 }

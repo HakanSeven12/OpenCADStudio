@@ -319,6 +319,7 @@ options =
     .theme-section = Mavzu
     .theme-label = Dastur mavzusi:
     .theme-help = Asosiy rangni özgartiriş «Maxsus» rejimiga ötkazadi. Mavzu barça komponent tuslarini şu olti rangdan hosil qiladi.
+    .exact-icon-colors = Belgilarda mavzu ranglarini kontrastga moslamasdan oʻzicha ishlatish
     .color-background = Fon
     .color-text = Matn
     .color-primary = Asosiy

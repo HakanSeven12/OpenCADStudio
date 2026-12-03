@@ -319,6 +319,7 @@ options =
     .theme-section = Tema
     .theme-label = Tema do aplicativo:
     .theme-help = Alterar uma cor base muda para o tema Personalizado. O tema gera todos os tons dos componentes a partir dessas seis cores.
+    .exact-icon-colors = Usar as cores do tema nos ícones como estão, sem ajuste de contraste
     .color-background = Fundo
     .color-text = Texto
     .color-primary = Principal

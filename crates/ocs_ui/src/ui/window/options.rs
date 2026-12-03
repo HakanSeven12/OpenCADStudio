@@ -809,6 +809,15 @@ pub fn view_window<'a>(
             .width(sizing.width),
         Space::new().height(12),
         color_controls,
+        Space::new().height(8),
+        row![
+            iced::widget::checkbox(ui_theme.exact_icon_colors)
+                .on_toggle(|on| Message::Options(OptionsMsg::ExactIconColorsChanged(on)))
+                .size(15),
+            text(crate::tr!("options", "exact-icon-colors")).size(12),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
         Space::new().height(16),
         // A list, not a slider: the dialog rescales under the cursor as the
         // value changes, which would drag a slider along with it.
@@ -2514,6 +2523,8 @@ pub enum OptionsMsg {
     ThemeChanged(String),
     /// Edit one of Custom theme's six base colours as #RRGGBB.
     ThemeColorChanged(usize, String),
+    /// Draw icons in the theme's colours as they are, not adjusted for contrast.
+    ExactIconColorsChanged(bool),
     /// Options window: commit the changes made so far.
     Apply,
     /// Options window: every preference back to its default, uncommitted.

@@ -321,6 +321,7 @@ options =
     .theme-section = Motiv
     .theme-label = Motiv aplikace:
     .theme-help = Změnou základní barvy přejdete na vlastní motiv. Odstíny všech součástí motivu se vytvářejí z těchto šesti barev.
+    .exact-icon-colors = Barvy motivu v ikonách beze změny, bez úpravy kontrastu
     .color-background = Pozadí
     .color-text = Text
     .color-primary = Primární

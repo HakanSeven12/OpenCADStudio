@@ -319,6 +319,7 @@ options =
     .theme-section = 테마
     .theme-label = 애플리케이션 테마:
     .theme-help = 기본 색상을 변경하면 사용자 지정 테마로 전환됩니다. 모든 구성 요소의 색조는 이 여섯 가지 색상으로 생성됩니다.
+    .exact-icon-colors = 아이콘에 테마 색상을 대비 조정 없이 그대로 사용
     .color-background = 배경
     .color-text = 텍스트
     .color-primary = 기본

@@ -246,6 +246,8 @@ struct SemanticCacheKey {
     pixels: u32,
     /// The most px a line may be (see [`ribbon_weight`]).
     cap: u32,
+    /// Accents as the theme has them ([`crate::ui::style::readable::exact_icon_accents`]).
+    exact: bool,
 }
 
 thread_local! {
@@ -755,6 +757,7 @@ fn semantic_handle(bytes: &'static [u8], theme: &Theme, pixels: u32) -> svg::Han
         palette: palette_key(theme),
         pixels,
         cap: ribbon_weight(),
+        exact: crate::ui::style::readable::exact_icon_accents(),
     };
 
     SEMANTIC_CACHE.with(|cache| {

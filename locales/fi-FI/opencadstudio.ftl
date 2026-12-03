@@ -319,6 +319,7 @@ options =
     .theme-section = Teema
     .theme-label = Sovelluksen teema:
     .theme-help = Perusvärin muuttaminen vaihtaa mukautettuun teemaan. Teema muodostaa kaikkien osien sävyt näistä kuudesta väristä.
+    .exact-icon-colors = Käytä teeman värejä kuvakkeissa sellaisenaan, ilman kontrastisäätöä
     .color-background = Tausta
     .color-text = Teksti
     .color-primary = Ensisijainen

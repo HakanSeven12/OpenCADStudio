@@ -11,6 +11,19 @@ use iced::{Color, Theme};
 use super::chrome;
 use super::common::{wcag_contrast, wcag_luminance};
 
+static EXACT_ICON_ACCENTS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Draw icon accents in the theme's colours as they are ([`icon_accent`]
+/// leaves them alone), the user's choice in Options.
+pub fn set_exact_icon_accents(on: bool) {
+    EXACT_ICON_ACCENTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn exact_icon_accents() -> bool {
+    EXACT_ICON_ACCENTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A background with a WCAG relative luminance above this is light.
 pub const LIGHT_BACKGROUND_LUMINANCE: f32 = 0.5;
 /// The least contrast secondary text (labels, panel titles, tab labels)
@@ -256,6 +269,9 @@ pub fn muted_style(theme: &Theme) -> iced::widget::text::Style {
 /// it does (see [`accent_in_hue`]). The theme's accent is left as it is for
 /// buttons, selections and fills.
 pub fn icon_accent(accent: Color, theme: &Theme) -> Color {
+    if exact_icon_accents() {
+        return accent;
+    }
     let text = theme.palette().background.base.text;
     accent_in_hue(accent, chrome::panel(theme), text, ICON_ACCENT_MIN_CONTRAST)
 }

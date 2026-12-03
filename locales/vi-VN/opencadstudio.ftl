@@ -319,6 +319,7 @@ options =
     .theme-section = Chủ đề
     .theme-label = Chủ đề ứng dụng:
     .theme-help = Thay đổi màu cơ bản sẽ chuyển sang Tùy chỉnh. Chủ đề tạo ra mọi sắc thái thành phần từ sáu màu này.
+    .exact-icon-colors = Dùng màu của chủ đề trong biểu tượng như nguyên bản, không chỉnh độ tương phản
     .color-background = Nền
     .color-text = Văn bản
     .color-primary = Chính

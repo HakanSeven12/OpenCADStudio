@@ -313,6 +313,7 @@ options =
     .theme-section = Téma
     .theme-label = Alkalmazás témája:
     .theme-help = Egy alapszín módosítása Egyéni témára vált. A téma minden összetevő árnyalatát ebből a hat színből hozza létre.
+    .exact-icon-colors = A téma színei az ikonokban változatlanul, kontrasztkorrekció nélkül
     .color-background = Háttér
     .color-text = Szöveg
     .color-primary = Elsődleges

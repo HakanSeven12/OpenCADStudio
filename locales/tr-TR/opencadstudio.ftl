@@ -319,6 +319,7 @@ options =
     .theme-section = Tema
     .theme-label = Uygulama teması:
     .theme-help = Temel renklerden birini değiştirmek Özel temaya geçer. Tema, tüm bileşen tonlarını bu altı renkten üretir.
+    .exact-icon-colors = Simgelerde tema renklerini kontrast için ayarlamadan olduğu gibi kullan
     .color-background = Arka plan
     .color-text = Metin
     .color-primary = Ana renk

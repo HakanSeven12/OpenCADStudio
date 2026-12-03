@@ -319,6 +319,7 @@ options =
     .theme-section = Tema
     .theme-label = Tema de la aplicación:
     .theme-help = Al cambiar un color base se activa el tema Personalizado. El tema genera todos los tonos de los componentes a partir de estos seis colores.
+    .exact-icon-colors = Usar los colores del tema en los iconos tal cual, sin ajustarlos al contraste
     .color-background = Fondo
     .color-text = Texto
     .color-primary = Principal

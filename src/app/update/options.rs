@@ -85,6 +85,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            OptionsMsg::ExactIconColorsChanged(on) => {
+                self.theme.ui_theme.exact_icon_colors = on;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::GraphicsBackendChanged(choice) => {
                 self.gpu.graphics_prefs.backend = choice;

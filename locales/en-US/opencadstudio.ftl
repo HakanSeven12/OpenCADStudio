@@ -319,6 +319,7 @@ options =
     .theme-section = Theme
     .theme-label = Application theme:
     .theme-help = Changing a base colour switches to Custom. The theme generates every component shade from these six colours.
+    .exact-icon-colors = Use the theme's colours in icons as they are, without adjusting them for contrast
     .color-background = Background
     .color-text = Text
     .color-primary = Primary

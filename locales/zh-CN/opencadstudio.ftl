@@ -313,6 +313,7 @@ options =
     .theme-section = 主题
     .theme-label = 应用程序主题：
     .theme-help = 更改基础颜色会切换到自定义主题。主题将从这六种颜色生成所有组件色调。
+    .exact-icon-colors = 图标按原样使用主题颜色,不做对比度调整
     .color-background = 背景
     .color-text = 文字
     .color-primary = 主要

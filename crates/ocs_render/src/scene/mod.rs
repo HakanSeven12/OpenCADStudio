@@ -9,6 +9,8 @@ pub use crate::perf::OpenTimings;
 //   view    — camera, transforms, viewport, render pipeline driver
 //   cache   — block-definition and property caches
 pub mod analysis;
+pub mod view_spec;
+pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
 pub mod assoc_array;
 pub mod assoc_array_grips;
@@ -1475,7 +1477,7 @@ impl SheetPrewarmJob {
             for &viewport in viewports.iter() {
                 let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
                 let frozen = scene.viewport_hidden_handles(viewport);
-                let _ = scene.hatch_models_for_viewport(viewport, &frozen, true);
+                let _ = scene.hatch_models_for_viewport(viewport, &frozen, false);
                 let _ = scene.wipeout_models_for_viewport(viewport, &frozen);
                 let _ = scene.meshes_for_viewport(viewport, &frozen);
             }
@@ -4073,17 +4075,13 @@ pub struct RenderCaches {
     /// tint is drawn through the small live overlay so selecting one hatch
     /// does not rebuild and re-upload every resident hatch.
     hatch_cache: RefCell<HashMap<(Handle, String), (u64, u64, Arc<Vec<HatchModel>>)>>,
-    /// Small selected-hatch tint overlay, keyed independently from the
-    /// resident hatch set. The rendered preview cache retains the source Arcs
-    /// so pointer identity is ABA-safe when command/grip previews change.
+    /// The selected fills for the halo mask, keyed independently from the
+    /// resident hatch set.
     selected_hatch_overlay_cache: RefCell<Option<(u64, u64, Arc<Vec<HatchModel>>)>>,
-    combined_preview_hatch_cache: RefCell<
-        Option<(
-            Arc<Vec<HatchModel>>,
-            Arc<Vec<HatchModel>>,
-            Arc<Vec<HatchModel>>,
-        )>,
-    >,
+    /// `(selection_generation, geometry_epoch, selected count, fill count)` →
+    /// (selected fill signature, any table selected). Every view build asks;
+    /// a select-all would walk the whole selection each frame.
+    selection_summary: std::cell::Cell<Option<((u64, u64, usize, usize), (u64, bool))>>,
     /// Cached wipeout fill models, keyed by target block and geometry_epoch. Same
     /// reasoning as `hatch_cache`.
     wipeout_cache: RefCell<HashMap<(Handle, String), (u64, Arc<Vec<HatchModel>>)>>,
@@ -4353,7 +4351,7 @@ impl RenderCaches {
             block_solid_snaps_cache: RefCell::new(None),
             hatch_cache: RefCell::new(HashMap::default()),
             selected_hatch_overlay_cache: RefCell::new(None),
-            combined_preview_hatch_cache: RefCell::new(None),
+            selection_summary: std::cell::Cell::new(None),
             wipeout_cache: RefCell::new(HashMap::default()),
             image_cache: RefCell::new(HashMap::default()),
             mesh_cache: RefCell::new(HashMap::default()),
@@ -4939,11 +4937,7 @@ impl Scene {
         // none, every viewport scale shares one cache instead of rebuilding
         // all definitions per scale (~120 ms each new MVIEW scale).
         let annotation_scale_handle = annotation_scale_handle.filter(|_| self.blocks_hold_annotative());
-        let bg = if self.session.current_layout == "Model" {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
+        let bg = self.current_bg();
         // Everything but the scale: caches of one family differ only in their
         // annotative members.
         let mut key = 0u64;
@@ -5303,15 +5297,9 @@ impl Scene {
             &self.session.document,
             &self.session.document.header.current_annotation_scale,
         );
-        let key = self.resident_wire_key(
-            block,
-            self.view_state.bg_color,
-            None,
-            scale,
-            self.annotation_all_visible(),
-            None,
-            None,
-        );
+        // The loader built the Model view's set, against the model background.
+        let spec = self.view_spec(block, None, scale, None, None).with_bg(self.view_state.bg_color);
+        let key = self.resident_wire_key(&spec);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
         self.tessellation.resident_wire_sets.borrow_mut().insert(
@@ -5325,13 +5313,7 @@ impl Scene {
                 layout: prepared.resident_layout,
                 block,
                 unfiltered: true,
-                family: self.resident_wire_family(
-                    block,
-                    self.view_state.bg_color,
-                    self.annotation_all_visible(),
-                    None,
-                    None,
-                ),
+                family: self.resident_wire_family(&spec),
             },
         );
         // Adopt the loader thread's tessellation memo so the first edit patches
@@ -6192,7 +6174,7 @@ impl Scene {
             };
             curve.curve = segment_curve;
             let mut wire = WireModel::solid_f64(
-                format!("constraint-segment:{}:{segment}", reference.entity.value()),
+                format!("{}constraint-segment:{}:{segment}", WireModel::HALO_PREFIX, reference.entity.value()),
                 curve.tessellate(8.0),
                 WireModel::HOVER,
                 false,
@@ -6942,7 +6924,7 @@ impl Scene {
             &self.session.document,
             &self.session.document.header.current_annotation_scale,
         );
-        self.resident_wires_for(block, None, scale, None, None)
+        self.resident_wires_for(&self.view_spec(block, None, scale, None, None))
     }
 }
 
@@ -6984,7 +6966,7 @@ impl Scene {
         }
         let layout_block = self.current_layout_block_handle();
         let scale = self.session.paper_annotation_scale_handle();
-        let base = self.resident_wires_for(layout_block, None, scale, None, None);
+        let base = self.resident_wires_for(&self.view_spec(layout_block, None, scale, None, None));
         let mut wires = (*base).clone();
         // The overall "sheet" viewport now IS the paper view itself, so its own
         // border rectangle must not be drawn as an entity on the sheet.
@@ -7604,11 +7586,7 @@ impl Scene {
         }
         if !rebuilt_direct.is_empty() {
             let all_visible = self.annotation_all_visible();
-            let bg = if self.session.current_layout == "Model" {
-                self.view_state.bg_color
-            } else {
-                self.view_state.paper_bg_color
-            };
+            let bg = self.current_bg();
             let depths = self.draw_depth_map();
             for handle in rebuilt_direct {
                 if !self.hatch_fill_shown(handle, target_block, None, scale, all_visible) {
@@ -7730,14 +7708,8 @@ impl Scene {
             }
         }
         let build_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let (models, hosts) = self.synced_hatch_models_hosted(
-            target_block,
-            None,
-            scale,
-            self.annotation_all_visible(),
-            None,
-            tint_selected,
-        );
+        let (models, hosts) =
+            self.synced_hatch_models_hosted(&self.view_spec(target_block, None, scale, None, None), tint_selected);
         let arc = Arc::new(models);
         self.memos.hatch_hosts
             .borrow_mut()
@@ -7769,18 +7741,42 @@ impl Scene {
     }
 
     fn selected_hatch_sig(&self) -> u64 {
+        self.selection_summary().0
+    }
+
+    /// Whether a table is among the selected entities.
+    pub(super) fn table_selected(&self) -> bool {
+        self.selection_summary().1
+    }
+
+    fn selection_summary(&self) -> (u64, bool) {
+        let set = &self.session.selection_set;
+        let key = (
+            set.selection_generation,
+            self.epochs.geometry_epoch,
+            set.selected.len(),
+            self.models.hatches.len(),
+        );
+        if let Some((cached, summary)) = self.caches.selection_summary.get() {
+            if cached == key {
+                return summary;
+            }
+        }
         let mut sig = 0u64;
         let mut count = 0u64;
-        for &h in &self.session.selection_set.selected {
-            if !self.models.hatches.contains_key(&h)
-                && !matches!(self.session.document.get_entity(h), Some(EntityType::Insert(_)))
-            {
+        let mut table = false;
+        for &h in &set.selected {
+            let entity = self.session.document.get_entity(h);
+            table |= matches!(entity, Some(EntityType::Table(_)));
+            if !self.models.hatches.contains_key(&h) && !matches!(entity, Some(EntityType::Insert(_))) {
                 continue;
             }
             count += 1;
             sig ^= h.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
         }
-        sig ^ count
+        let summary = (sig ^ count, table);
+        self.caches.selection_summary.set(Some((key, summary)));
+        summary
     }
 
     /// Whether a wipeout-model set cached at `cached_epoch` is still current.
@@ -9449,14 +9445,8 @@ impl Scene {
             }
             return arc;
         }
-        let arc = Arc::new(self.synced_hatch_models(
-            target_block,
-            Some(frozen),
-            scale,
-            all_visible,
-            Some(viewport),
-            tint_selected,
-        ));
+        let spec = ViewSpec { all_visible, ..self.view_spec(target_block, None, scale, Some(frozen), Some(viewport)) };
+        let arc = Arc::new(self.synced_hatch_models(&spec, tint_selected));
         self.caches.frozen_hatch_cache
             .borrow_mut()
             .insert(key, (self.epochs.geometry_epoch, sel, Arc::clone(&arc)));
@@ -12623,30 +12613,31 @@ impl Scene {
         self.highlights.picked_face_key
     }
 
-    /// Outline the faces a solid edit has picked so far, in the selection
-    /// colour, until the picks change (`key`) or the command ends (`None`).
+    /// Ring the faces a solid edit has picked so far with the selection halo,
+    /// until the picks change (`key`) or the command ends (`None`).
     pub fn set_picked_faces(&mut self, key: u64, faces: Option<(Handle, &[u32])>) {
+        self.set_picked_parts(key, faces, false);
+    }
+
+    /// [`Self::set_picked_faces`] for picks of faces, or of edges (`edges`).
+    pub fn set_picked_parts(&mut self, key: u64, parts: Option<(Handle, &[u32])>, edges: bool) {
         self.highlights.picked_face_key = key;
-        self.highlights.picked_face_wires = faces
-            .and_then(|(handle, faces)| {
+        self.highlights.picked_face_wires = parts
+            .and_then(|(handle, parts)| {
                 self.restore_solid_models(&[handle]);
                 let body = self.models.solid_models.get(&handle)?;
+                let name = format!("picked-face:{}", handle.value());
                 Some(
-                    faces
+                    parts
                         .iter()
-                        .flat_map(|&face| {
-                            crate::scene::model::solid_model::face_outline(body, face)
+                        .flat_map(|&part| {
+                            if edges {
+                                ocs_solid::model::edge_points(body, part, 48).into_iter().collect()
+                            } else {
+                                crate::scene::model::solid_model::face_outline(body, part)
+                            }
                         })
-                        .map(|points| {
-                            let mut wire = WireModel::solid_f64(
-                                format!("picked-face:{}", handle.value()),
-                                points,
-                                WireModel::SELECTED,
-                                false,
-                            );
-                            wire.set_fixed_screen_width(2.0);
-                            wire
-                        })
+                        .map(|points| WireModel::halo(&name, points, WireModel::SELECTED))
                         .collect(),
                 )
             })
@@ -12679,7 +12670,7 @@ impl Scene {
                         .into_iter()
                         .map(|points| {
                             let mut wire = WireModel::solid_f64(
-                                format!("ducs-face:{}", handle.value()),
+                                format!("{}ducs-face:{}", WireModel::HALO_PREFIX, handle.value()),
                                 points,
                                 WireModel::HOVER,
                                 false,
@@ -13386,18 +13377,8 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.session.visibility.reference_only.handles();
-        let bg = if self.session.current_layout == "Model" {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
-        let anno = if let Some(a) = anno_scale_override {
-            a
-        } else if self.session.current_layout == "Model" {
-            self.display_settings.annotation_scale
-        } else {
-            1.0
-        };
+        let bg = self.current_bg();
+        let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
         // or the PSLTSCALE factor; only there do complex linetypes ignore the
         // annotation scale.

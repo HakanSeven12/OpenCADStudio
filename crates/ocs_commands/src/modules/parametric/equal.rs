@@ -245,6 +245,9 @@ impl crate::command::EntityPickOptions for EqualConstraintCommand {
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        Some(crate::scene::sub_select::PartPick::Segment)
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration {

@@ -646,8 +646,8 @@ fn a_second_resident_set_still_patches_after_the_first_one_does() {
     // Two resident keys over the same wires: a frozen set naming a layer
     // nothing is on still keys a set of its own (an empty one keys as `None`).
     let unfrozen: HashSet<Handle> = [Handle::new(0xDEAD)].into_iter().collect();
-    drop(scene.resident_wires_for(block, None, None, None, None));
-    drop(scene.resident_wires_for(block, None, None, Some(&unfrozen), None));
+    drop(scene.resident_wires_for(&scene.view_spec(block, None, None, None, None)));
+    drop(scene.resident_wires_for(&scene.view_spec(block, None, None, Some(&unfrozen), None)));
     assert_eq!(
         scene.tessellation.resident_wire_sets.borrow().len(),
         2,
@@ -657,8 +657,8 @@ fn a_second_resident_set_still_patches_after_the_first_one_does() {
     let hits = scene.tessellation.resident_patch_hits.get();
     scene.add_entity(line(1.0));
     // The first set patches forward, and must not cost the second its base.
-    drop(scene.resident_wires_for(block, None, None, None, None));
-    drop(scene.resident_wires_for(block, None, None, Some(&unfrozen), None));
+    drop(scene.resident_wires_for(&scene.view_spec(block, None, None, None, None)));
+    drop(scene.resident_wires_for(&scene.view_spec(block, None, None, Some(&unfrozen), None)));
 
     assert_eq!(
         scene.tessellation.resident_patch_hits.get(),

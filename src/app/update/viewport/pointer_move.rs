@@ -2553,11 +2553,17 @@ impl OpenCADStudio {
                     })?
                 });
                 let preview_in_command = (self.theme.model_space.selection_preview & 2) != 0;
-                let highlights_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-                    command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover())
-                        && command.name() != "MATCHPROP"
-                        && preview_in_command
-                });
+                // A part pick hovers the part (below), never the whole object.
+                let part = self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .and_then(|command| command.entity_pick_options().and_then(|c| c.entity_pick_part()));
+                let highlights_hover = part.is_none()
+                    && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                        command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover())
+                            && command.name() != "MATCHPROP"
+                            && preview_in_command
+                    });
                 if highlights_hover {
                     self.tabs[i].scene.set_hover_highlight(hovered);
                 } else {
@@ -2580,6 +2586,16 @@ impl OpenCADStudio {
                         }
                     }
                 }
+                // A command that picks on a solid's surface (an edge, a face)
+                // hovers the same point a click would pick, not the plane's.
+                let hover_point = hovered
+                    .filter(|_| {
+                        self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                            command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
+                        })
+                    })
+                    .and_then(|handle| self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot, eye))
+                    .unwrap_or(effective_wcs);
                 let shift = self.keys.shift_down;
                 let mut p = self.tabs[i]
                     .active_cmd
@@ -2588,7 +2604,7 @@ impl OpenCADStudio {
                         // Live shift state drives TRIM/EXTEND's
                         // shift-swap preview (#336).
                         if let Some(c) = c.modifier_keys_mut() { c.set_shift(shift) }
-                        c.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(hover_handle, effective_wcs))
+                        c.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(hover_handle, hover_point))
                     })
                     .unwrap_or_default();
                 // on_hover_entity returns WCS wires; shift to the
@@ -2608,6 +2624,17 @@ impl OpenCADStudio {
                         p.extend(
                             cmd.entity_pick_options().map_or(vec![], |c| c.entity_pick_acquire_previews(&self.tabs[i].scene, hover_handle)),
                         );
+                    }
+                    if let Some(part) = part.filter(|_| preview_in_command) {
+                        let mut halo = self.tabs[i].scene.part_hover_halo(hover_handle, hover_point, part);
+                        for wire in &mut halo {
+                            for pt in wire.points.iter_mut() {
+                                pt[0] -= wo_f.x as f32;
+                                pt[1] -= wo_f.y as f32;
+                                pt[2] -= wo_f.z as f32;
+                            }
+                        }
+                        p.extend(halo);
                     }
                 }
                 p

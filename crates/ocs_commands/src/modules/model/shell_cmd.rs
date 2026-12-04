@@ -217,6 +217,10 @@ impl crate::command::EntityPickOptions for ShellCommand {
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        matches!(self.step, ShellStep::RemoveFaces | ShellStep::AddFaces)
+            .then_some(crate::scene::sub_select::PartPick::Face)
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration {

@@ -349,10 +349,13 @@ pub struct Pipeline {
     /// Single-sample texture that receives the MSAA resolve result.
     resolve_view: wgpu::TextureView,
     /// The final wire/text highlight pass can be composited over the cached 2D drawing.
-    wire_highlight_target: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    wire_highlight_target: Option<HaloTargets>,
     wire_highlight_dirty: bool,
     /// Pipeline + resources for blitting the resolve texture to the surface target.
     blit_pipeline: wgpu::RenderPipeline,
+    /// Composites the highlight overlay as a halo around the objects.
+    glow_pipeline: wgpu::RenderPipeline,
+    halo_rows_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
     blit_bind_group: wgpu::BindGroup,
@@ -447,6 +450,13 @@ pub struct Pipeline {
     pub(in crate::scene) gpu_preview_block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) gpu_preview_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_preview_ellipses: Vec<EllipseGpu>,
+    /// Halo wires a command or tool points with (`WireModel::is_halo`), in
+    /// their own colours, drawn only into the halo mask.
+    gpu_halo_wires: Vec<WireGpu>,
+    gpu_halo_circles: Vec<CircleGpu>,
+    gpu_halo_ellipses: Vec<EllipseGpu>,
+    /// The halo wires last uploaded.
+    cached_halo_source: Option<std::sync::Arc<Vec<WireModel>>>,
     /// The wires only this view shows on top of the shared base arena (the
     /// objects the annotation scale reaches): drawn in the main wire pass,
     /// in draw order, from these small lists.
@@ -515,6 +525,8 @@ pub struct Pipeline {
     /// same Arc even when an unrelated entity advances `geometry_epoch`.
     pub cached_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_preview_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
+    /// The selected fills last uploaded into the halo mask.
+    pub cached_selection_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_wipeout_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_image_source: Option<std::sync::Arc<Vec<ImageModel>>>,
     pub cached_point_cloud_source:
@@ -2498,56 +2510,35 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         edge_wires: &[WireModel],
         selected_edge_wires: &[WireModel],
     ) {
-        let edge_handles: rustc_hash::FxHashSet<document::Handle> = edge_wires
+        // A solid picked by one edge or face highlights that part alone (its
+        // wire carries the bare handle); any other fills the halo mask with
+        // its faces, so the halo rings its outline only.
+        let part_picked: rustc_hash::FxHashSet<document::Handle> = edge_wires
             .iter()
             .chain(selected_edge_wires)
-            .filter_map(|wire| wire.name.strip_prefix("mesh-edge:"))
-            .filter_map(|value| value.parse::<u64>().ok())
+            .filter_map(|wire| wire.name.parse::<u64>().ok())
             .map(document::Handle::new)
             .collect();
         self.mesh_highlight_draws = Self::mesh_highlight_draws(
             &self.mesh_ranges_by_handle,
             selected,
             hovered,
-            &edge_handles,
+            &part_picked,
         );
     }
 
-    pub(in crate::scene) fn has_hovered_mesh(
-        &self,
-        meshes: &std::sync::Arc<Vec<MeshLodSet>>,
-        hovered: &rustc_hash::FxHashSet<document::Handle>,
-    ) -> bool {
-        if hovered.is_empty() {
-            return false;
-        }
-        if self
-            .cached_mesh_source
-            .as_ref()
-            .is_some_and(|source| std::sync::Arc::ptr_eq(source, meshes))
-        {
-            return hovered
-                .iter()
-                .any(|handle| self.mesh_ranges_by_handle.contains_key(handle));
-        }
-        meshes
-            .iter()
-            .filter_map(MeshLodSet::entity_handle)
-            .any(|handle| hovered.contains(&handle))
-    }
-
     /// The highlight draws for the picked and the hovered solids: the resident
-    /// ranges of each, leaving out the ones highlighted by their edges.
+    /// ranges of each, leaving out `parts` (solids picked by one part).
     fn mesh_highlight_draws(
         ranges_by_handle: &rustc_hash::FxHashMap<document::Handle, Vec<MeshResidentRange>>,
         selected: &rustc_hash::FxHashSet<document::Handle>,
         hovered: &rustc_hash::FxHashSet<document::Handle>,
-        edge_handles: &rustc_hash::FxHashSet<document::Handle>,
+        parts: &rustc_hash::FxHashSet<document::Handle>,
     ) -> Vec<MeshHighlightDraw> {
         let mut out = Vec::new();
         for handle in selected
             .iter()
-            .filter(|handle| !edge_handles.contains(handle))
+            .filter(|handle| !parts.contains(handle))
         {
             if let Some(ranges) = ranges_by_handle.get(handle) {
                 out.extend(ranges.iter().copied().map(|range| MeshHighlightDraw {
@@ -2558,7 +2549,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         for handle in hovered
             .iter()
-            .filter(|handle| !selected.contains(handle) && !edge_handles.contains(handle))
+            .filter(|handle| !selected.contains(handle) && !parts.contains(handle))
         {
             if let Some(ranges) = ranges_by_handle.get(handle) {
                 out.extend(ranges.iter().copied().map(|range| MeshHighlightDraw {
@@ -2800,6 +2791,68 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    /// The halo wires into the mask, in their own colours, when they changed.
+    /// `true` when the mask has to be drawn again.
+    pub(in crate::scene) fn prepare_halo_wires(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &std::sync::Arc<Vec<WireModel>>,
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    ) -> bool {
+        let unchanged = self.cached_halo_source.as_ref().is_some_and(|source| {
+            std::sync::Arc::ptr_eq(source, wires) || (source.is_empty() && wires.is_empty())
+        });
+        if unchanged {
+            return false;
+        }
+        self.cached_halo_source = Some(std::sync::Arc::clone(wires));
+        if wires.is_empty() {
+            self.gpu_halo_wires.clear();
+            self.gpu_halo_circles.clear();
+            self.gpu_halo_ellipses.clear();
+            return true;
+        }
+        let partitioned = wire_arena::partition_wires(wires, depth_map);
+        let mut lines = partitioned.regular;
+        lines.extend(partitioned.mesh);
+        self.gpu_halo_wires = if lines.is_empty() {
+            vec![]
+        } else {
+            WireGpu::from_run_refs(device, queue, &lines, depth_map, false, self.wire_const_bgl.as_ref())
+        };
+        self.gpu_halo_circles = if partitioned.circle_instances.is_empty() {
+            vec![]
+        } else {
+            vec![CircleGpu::from_instances(device, queue, "halo.circles", &partitioned.circle_instances)]
+        };
+        self.gpu_halo_ellipses = if partitioned.ellipse_instances.is_empty() {
+            vec![]
+        } else {
+            vec![EllipseGpu::from_instances(device, queue, "halo.ellipses", &partitioned.ellipse_instances)]
+        };
+        true
+    }
+
+    /// The selected fills into the halo mask, when they changed. `true` when
+    /// the mask has to be drawn again.
+    pub(in crate::scene) fn prepare_selection_hatches(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        hatches: &std::sync::Arc<Vec<HatchModel>>,
+    ) -> bool {
+        let unchanged = self.cached_selection_hatch_source.as_ref().is_some_and(|source| {
+            std::sync::Arc::ptr_eq(source, hatches) || (source.is_empty() && hatches.is_empty())
+        });
+        if unchanged {
+            return false;
+        }
+        self.hatch_gpu.upload_selection(device, queue, hatches);
+        self.cached_selection_hatch_source = Some(std::sync::Arc::clone(hatches));
+        true
+    }
+
     pub fn upload_wipeouts(
         &mut self,
         device: &wgpu::Device,
@@ -3005,6 +3058,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         ));
         let mut selection = uniforms;
         selection.transparency_enable = 1.0;
+        // The selection pass draws the halo mask (see `halo_mask` in the
+        // line shaders): widen encoded negative, dashes drawn solid.
+        selection.highlight_widen = -(uniforms.highlight_widen.max(0.0) + 1.0);
         uniforms.highlight_widen = 0.0;
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         queue.write_buffer(
@@ -3111,6 +3167,78 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         );
     }
 
+    /// The faces of the selected and hovered solids into the halo mask: the
+    /// halo rings their outline on screen and leaves their edges and faces
+    /// as the frame drew them.
+    fn draw_mesh_highlights<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
+        // Selection / hover highlight reuses index ranges already
+        // resident in the chunk buffers; hover never uploads geometry.
+        for kind in [MeshHighlightKind::Selected, MeshHighlightKind::Hover] {
+            if !self
+                .mesh_highlight_draws
+                .iter()
+                .any(|draw| draw.kind == kind)
+            {
+                continue;
+            }
+            for draw in self
+                .mesh_highlight_draws
+                .iter()
+                .filter(|draw| draw.kind == kind)
+            {
+                let chunk = if draw.range.dynamic {
+                    self.gpu_mesh_dynamic.get(draw.range.chunk)
+                } else {
+                    self.gpu_mesh_batch.get(draw.range.chunk)
+                };
+                let Some(chunk) = chunk else {
+                    continue;
+                };
+                if draw.range.index_count == 0 {
+                    continue;
+                }
+                pass.set_pipeline(match (kind, chunk.compact_vertices) {
+                    (MeshHighlightKind::Selected, false) => {
+                        &self.mesh_selected_pipeline
+                    }
+                    (MeshHighlightKind::Selected, true) => {
+                        &self.mesh_plain_selected_pipeline
+                    }
+                    (MeshHighlightKind::Hover, false) => &self.mesh_hover_pipeline,
+                    (MeshHighlightKind::Hover, true) => &self.mesh_plain_hover_pipeline,
+                });
+                pass.set_bind_group(
+                    1,
+                    chunk
+                        .material_bind_group
+                        .as_ref()
+                        .unwrap_or(&self.mesh_default_material_bind_group),
+                    &[],
+                );
+                pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, chunk.instance_buffer.slice(..));
+                if draw.range.transparent {
+                    pass.set_index_buffer(
+                        chunk.transp_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                } else {
+                    pass.set_index_buffer(
+                        chunk.index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                }
+                pass.draw_indexed(
+                    draw.range.index_start
+                        ..draw.range.index_start + draw.range.index_count,
+                    0,
+                    draw.range.instance_start
+                        ..draw.range.instance_start + draw.range.instance_count,
+                );
+            }
+        }
+    }
+
     fn has_wire_highlights(&self) -> bool {
         !self.gpu_selected_wires.is_empty()
             || !self.gpu_selected_block_wires.is_empty()
@@ -3118,6 +3246,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             || !self.gpu_selected_ellipses.is_empty()
             || !self.text_highlight_gpu.is_empty()
             || !self.block_text_highlight_gpu.is_empty()
+            || self.hatch_gpu.has_selection()
+            || !self.mesh_highlight_draws.is_empty()
+            || !self.gpu_halo_wires.is_empty()
+            || !self.gpu_halo_circles.is_empty()
+            || !self.gpu_halo_ellipses.is_empty()
     }
 
     fn render_wire_highlights(
@@ -3168,7 +3301,42 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             multiview_mask: None,
         });
         pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+        // Selected fills first: the halo rings their outline, the lines on
+        // top keep theirs.
+        if self.hatch_gpu.has_selection() {
+            self.hatch_gpu.draw_selection(&mut pass, &self.selection_uniform_bind_group, stencil_ref);
+        }
         pass.set_bind_group(0, &self.selection_uniform_bind_group, &[]);
+        self.draw_mesh_highlights(&mut pass);
+        // What a command points at, in its own halo colour.
+        if !self.gpu_halo_wires.is_empty() {
+            pass.set_pipeline(&self.wire_xray_pipeline);
+            for wire in &self.gpu_halo_wires {
+                if wire.instance_count > 0 {
+                    if let Some(bg) = &wire.const_bind_group {
+                        pass.set_bind_group(1, bg.as_ref(), &[]);
+                    }
+                    pass.set_vertex_buffer(0, wire.instance_buffer.slice(..));
+                    pass.draw(0..6, wire.first_instance..wire.first_instance + wire.instance_count);
+                }
+            }
+        }
+        if !self.gpu_halo_circles.is_empty() {
+            pass.set_pipeline(&self.circle_xray_pipeline);
+            pass.set_bind_group(0, &self.selection_uniform_bind_group, &[]);
+            for circles in &self.gpu_halo_circles {
+                pass.set_vertex_buffer(0, circles.instance_buffer.slice(..));
+                pass.draw(0..6, 0..circles.instance_count);
+            }
+        }
+        if !self.gpu_halo_ellipses.is_empty() {
+            pass.set_pipeline(&self.ellipse_xray_pipeline);
+            pass.set_bind_group(0, &self.selection_uniform_bind_group, &[]);
+            for ellipses in &self.gpu_halo_ellipses {
+                pass.set_vertex_buffer(0, ellipses.instance_buffer.slice(..));
+                pass.draw(0..6, 0..ellipses.instance_count);
+            }
+        }
         pass.set_stencil_reference(stencil_ref);
         if !self.gpu_selected_wires.is_empty() {
             pass.set_pipeline(if occluded {
@@ -3803,77 +3971,6 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                             pass.draw_indexed(0..c.transp_index_count, 0, 0..c.instance_count);
                         }
                     }
-                    // Selection / hover highlight reuses index ranges already
-                    // resident in the chunk buffers; hover never uploads geometry.
-                    for kind in [MeshHighlightKind::Selected, MeshHighlightKind::Hover] {
-                        // Hidden-line views keep the depth-only faces colourless;
-                        // visible selected edges are tinted in the pass below.
-                        if hidden_line {
-                            continue;
-                        }
-                        if !self
-                            .mesh_highlight_draws
-                            .iter()
-                            .any(|draw| draw.kind == kind)
-                        {
-                            continue;
-                        }
-                        for draw in self
-                            .mesh_highlight_draws
-                            .iter()
-                            .filter(|draw| draw.kind == kind)
-                        {
-                            let chunk = if draw.range.dynamic {
-                                self.gpu_mesh_dynamic.get(draw.range.chunk)
-                            } else {
-                                self.gpu_mesh_batch.get(draw.range.chunk)
-                            };
-                            let Some(chunk) = chunk else {
-                                continue;
-                            };
-                            if draw.range.index_count == 0 {
-                                continue;
-                            }
-                            pass.set_pipeline(match (kind, chunk.compact_vertices) {
-                                (MeshHighlightKind::Selected, false) => {
-                                    &self.mesh_selected_pipeline
-                                }
-                                (MeshHighlightKind::Selected, true) => {
-                                    &self.mesh_plain_selected_pipeline
-                                }
-                                (MeshHighlightKind::Hover, false) => &self.mesh_hover_pipeline,
-                                (MeshHighlightKind::Hover, true) => &self.mesh_plain_hover_pipeline,
-                            });
-                            pass.set_bind_group(
-                                1,
-                                chunk
-                                    .material_bind_group
-                                    .as_ref()
-                                    .unwrap_or(&self.mesh_default_material_bind_group),
-                                &[],
-                            );
-                            pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
-                            pass.set_vertex_buffer(1, chunk.instance_buffer.slice(..));
-                            if draw.range.transparent {
-                                pass.set_index_buffer(
-                                    chunk.transp_index_buffer.slice(..),
-                                    wgpu::IndexFormat::Uint32,
-                                );
-                            } else {
-                                pass.set_index_buffer(
-                                    chunk.index_buffer.slice(..),
-                                    wgpu::IndexFormat::Uint32,
-                                );
-                            }
-                            pass.draw_indexed(
-                                draw.range.index_start
-                                    ..draw.range.index_start + draw.range.index_count,
-                                0,
-                                draw.range.instance_start
-                                    ..draw.range.instance_start + draw.range.instance_count,
-                            );
-                        }
-                    }
                     // *WithEdges variants: overlay edge segments on top of the shaded
                     // fill in black (mesh_edge_black_pipeline). The LessEqual depth
                     // test keeps the edges visible over the fragments the fill wrote.
@@ -4414,8 +4511,35 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .filter(|_| self.has_wire_highlights());
         // After the base resolve, the MSAA color target is available as scratch.
         // Keep the existing depth/stencil and resolve the highlight separately.
-        if let Some((view, _)) = wire_highlight.filter(|_| self.wire_highlight_dirty) {
-            self.render_wire_highlights(encoder, raster, stencil_ref, false, Some(view));
+        if let Some(targets) = wire_highlight.filter(|_| self.wire_highlight_dirty) {
+            self.render_wire_highlights(
+                encoder,
+                raster,
+                stencil_ref,
+                hidden_line || !mesh_wireframe,
+                Some(&targets.mask),
+            );
+            // Per row, the nearest highlighted pixel: the composite finds
+            // the true distance from these in one more short pass.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("halo_rows.render_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.rows,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.halo_rows_pipeline);
+            pass.set_bind_group(0, &targets.mask_input, &[]);
+            pass.draw(0..6, 0..1);
         }
 
         // ── Blit resolve texture → surface target at surface_dest position ──
@@ -4457,8 +4581,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             );
             pass.set_bind_group(0, &self.blit_bind_group, &[]);
             pass.draw(0..6, 0..1);
-            if let Some((_, blit)) = wire_highlight {
-                pass.set_bind_group(0, blit, &[]);
+            if let Some(targets) = wire_highlight {
+                pass.set_pipeline(&self.glow_pipeline);
+                pass.set_bind_group(0, &targets.rows_input, &[]);
                 pass.draw(0..6, 0..1);
             }
         }
@@ -4544,6 +4669,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_solid_visibility = (u64::MAX, [u32::MAX; 3], u64::MAX);
         self.cached_hatch_source = None;
         self.cached_preview_hatch_source = None;
+        self.cached_selection_hatch_source = None;
         self.cached_wipeout_source = None;
         self.cached_image_source = None;
         self.cached_point_cloud_source = None;
@@ -4632,6 +4758,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_preview_block_wires.clear();
         self.gpu_preview_circles.clear();
         self.gpu_preview_ellipses.clear();
+        self.gpu_halo_wires.clear();
+        self.gpu_halo_circles.clear();
+        self.gpu_halo_ellipses.clear();
+        self.cached_halo_source = None;
         self.hatch_gpu.clear();
         self.hatch_translucent_gpu.clear();
         self.gpu_wipeouts.clear();
@@ -4719,10 +4849,16 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         if !separate {
             self.wire_highlight_target = None;
         } else if self.wire_highlight_target.is_none() && self.has_wire_highlights() {
-            let view = create_resolve_texture(device, self.alloc_size, self.surface_format)
+            let mask = create_resolve_texture(device, self.alloc_size, self.surface_format)
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            let blit = self.resolve_blit_bind_group(device, &view);
-            self.wire_highlight_target = Some((view, blit));
+            let rows = create_resolve_texture(device, self.alloc_size, HALO_ROWS_FORMAT)
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            self.wire_highlight_target = Some(HaloTargets {
+                mask_input: self.resolve_blit_bind_group(device, &mask),
+                rows_input: self.resolve_blit_bind_group(device, &rows),
+                mask,
+                rows,
+            });
             self.wire_highlight_dirty = true;
         }
     }
@@ -5060,10 +5196,9 @@ impl Pipeline {
         bytes.render_targets = counter.texture(self.depth_view.texture())
             + counter.texture(self.msaa_view.texture())
             + counter.texture(self.resolve_view.texture())
-            + self
-                .wire_highlight_target
-                .as_ref()
-                .map_or(0, |(view, _)| counter.texture(view.texture()));
+            + self.wire_highlight_target.as_ref().map_or(0, |targets| {
+                counter.texture(targets.mask.texture()) + counter.texture(targets.rows.texture())
+            });
         bytes.text_atlas = self
             .text_atlas_gpu
             .as_ref()
@@ -5415,6 +5550,19 @@ fn create_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     })
+}
+
+/// Row-distance buffer of the hover / selection halo.
+const HALO_ROWS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// The highlight overlay (`mask`, the highlighted objects in their
+/// highlight colour) and the per-row nearest-highlight buffer the halo
+/// composite reads (`rows`), each with the bind group that samples it.
+struct HaloTargets {
+    mask: wgpu::TextureView,
+    rows: wgpu::TextureView,
+    mask_input: wgpu::BindGroup,
+    rows_input: wgpu::BindGroup,
 }
 
 fn create_resolve_texture(

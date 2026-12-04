@@ -659,6 +659,10 @@ impl crate::command::EntityPickOptions for DimCommand {
         self.inner()
             .is_none_or(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover()))
     }
+    /// A polyline's segment is what a pick dimensions: the hover rings it.
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        Some(crate::scene::sub_select::PartPick::Segment)
+    }
 }
 
 impl crate::command::TextEditing for DimCommand {

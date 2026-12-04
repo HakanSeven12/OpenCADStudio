@@ -186,43 +186,21 @@ impl Scene {
             .any(|set| Arc::ptr_eq(&set.wires, wires))
     }
 
-    pub fn resident_wires_for(
-        &self,
-        block: Handle,
-        anno_scale_override: Option<f32>,
-        annotation_scale_handle: Option<Handle>,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
-    ) -> Arc<Vec<WireModel>> {
+    pub fn resident_wires_for(&self, spec: &ViewSpec) -> Arc<Vec<WireModel>> {
+        let spec = &self.wire_view_spec(spec);
+        let ViewSpec {
+            block,
+            bg,
+            anno_override: anno_scale_override,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen: frozen_layers,
+            style_viewport,
+        } = *spec;
         if self.constraint_shading_active() && self.block_edit.block_edit_block == Some(block) {
             let _ = self.block_constraint_report(block);
         }
-        // Normalize an inert anno override and scale away so distinct
-        // viewport scales (and the model view) share one resident set when
-        // annotation can't change the wires: every new viewport scale built
-        // the whole model again and uploaded another GPU copy (~150 ms).
-        let affects = self.annotation_affects_wires();
-        let anno_scale_override = if affects { anno_scale_override } else { None };
-        let annotation_scale_handle = if affects { annotation_scale_handle } else { None };
-        // An empty frozen set filters nothing: the same set as none.
-        let frozen_layers = frozen_layers.filter(|frozen| !frozen.is_empty());
-        // Ambient bg is part of the key: the same block tessellated against
-        // the model vs paper background adapts wire colors differently.
-        let bg = if self.session.current_layout == "Model" {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
-        let all_visible = self.annotation_all_visible();
-        let key = self.resident_wire_key(
-            block,
-            bg,
-            anno_scale_override,
-            annotation_scale_handle,
-            all_visible,
-            frozen_layers,
-            style_viewport,
-        );
+        let key = self.resident_wire_key(spec);
         {
             let sets = self.tessellation.resident_wire_sets.borrow();
             if let Some(set) = sets.get(&key) {
@@ -259,26 +237,8 @@ impl Scene {
             && resident_patch_enabled()
         {
             let t_patch = crate::perf::enabled().then(iced::time::Instant::now);
-            let derived = self.seed_from_family(
-                key,
-                block,
-                bg,
-                annotation_scale_handle,
-                all_visible,
-                frozen_layers,
-                style_viewport,
-            );
-            let patched = self.try_resident_patch(
-                key,
-                block,
-                bg,
-                anno_scale_override,
-                annotation_scale_handle,
-                all_visible,
-                frozen_layers,
-                style_viewport,
-                derived,
-            );
+            let derived = self.seed_from_family(key, spec);
+            let patched = self.try_resident_patch(key, spec, derived);
             if let Some(t) = t_patch {
                 crate::perf_record!(
                     "[perf] resident-patch-attempt {:.1}ms hit={}",
@@ -433,7 +393,7 @@ impl Scene {
                 layout,
                 block,
                 unfiltered,
-                family: self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport),
+                family: self.resident_wire_family(spec),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);
@@ -583,11 +543,7 @@ impl Scene {
         if !crate::catalog::linetypes::defines_complex_lt(&self.session.document) {
             return 0;
         }
-        let anno = anno_scale_override.unwrap_or(if self.session.current_layout == "Model" {
-            self.display_settings.annotation_scale
-        } else {
-            1.0
-        });
+        let anno = self.effective_anno(anno_scale_override);
         let ratio = crate::scene::convert::tess::complex_linetype_anno(
             &self.session.document,
             anno,
@@ -596,26 +552,8 @@ impl Scene {
         (ratio.to_bits() as u64 | 1 << 40).wrapping_mul(0xD6E8_FEB8_6659_FD93)
     }
 
-    pub fn resident_wire_key(
-        &self,
-        block: Handle,
-        bg: [f32; 4],
-        anno_scale_override: Option<f32>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
-    ) -> u64 {
-        self.resident_wire_key_of(
-            block,
-            bg,
-            anno_scale_override,
-            annotation_scale_handle,
-            all_visible,
-            frozen_layers,
-            style_viewport,
-            false,
-        )
+    pub fn resident_wire_key(&self, spec: &ViewSpec) -> u64 {
+        self.resident_wire_key_of(spec, false)
     }
 
     /// The model without the objects the annotation scale reaches (annotative
@@ -684,7 +622,7 @@ impl Scene {
         }
         let previous = self.tessellation.base_exclude.replace(Some(Arc::clone(&reached)));
         let complex = self.tessellation.viewport_complex_lt.replace(None);
-        let wires = self.resident_wires_for(self.model_space_block_handle(), None, None, None, style_viewport);
+        let wires = self.resident_wires_for(&self.view_spec(self.model_space_block_handle(), None, None, None, style_viewport));
         let gen = self.tessellation.last_model_wire_gen.get();
         self.tessellation.viewport_complex_lt.set(complex);
         *self.tessellation.base_exclude.borrow_mut() = previous;
@@ -695,35 +633,23 @@ impl Scene {
     /// annotation scale reaches: annotative objects, complex linetypes and the
     /// references holding them. A set of a new scale is derived from one of
     /// its family by re-tessellating just those.
-    pub(super) fn resident_wire_family(
-        &self,
-        block: Handle,
-        bg: [f32; 4],
-        all_visible: bool,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
-    ) -> u64 {
-        self.resident_wire_key_of(block, bg, None, None, all_visible, frozen_layers, style_viewport, true)
+    pub(super) fn resident_wire_family(&self, spec: &ViewSpec) -> u64 {
+        self.resident_wire_key_of(&ViewSpec { anno_override: None, annotation_scale: None, ..*spec }, true)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn resident_wire_key_of(
-        &self,
-        block: Handle,
-        bg: [f32; 4],
-        anno_scale_override: Option<f32>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
-        family: bool,
-    ) -> u64 {
-        // The same normalization `resident_wires_for` builds with, so a set
-        // installed from elsewhere (the loader's) is found under its key.
-        let affects = self.annotation_affects_wires();
-        let anno_scale_override = if affects { anno_scale_override } else { None };
-        let annotation_scale_handle = if affects { annotation_scale_handle } else { None };
-        let frozen_layers = frozen_layers.filter(|frozen| !frozen.is_empty());
+    /// Normalized as [`Scene::resident_wires_for`] builds, so a set installed
+    /// from elsewhere (the loader's) is found under its key.
+    fn resident_wire_key_of(&self, spec: &ViewSpec, family: bool) -> u64 {
+        let spec = &self.wire_view_spec(spec);
+        let ViewSpec {
+            block,
+            bg,
+            anno_override: anno_scale_override,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen: frozen_layers,
+            style_viewport,
+        } = *spec;
         let extra = if family { 0x0FA3_11E5 } else { self.complex_lt_ratio_key(anno_scale_override) }
             ^ if self.constraint_shading_active() {
                 0xC057_A705_0000_0001
@@ -999,17 +925,16 @@ impl Scene {
     /// scale reaches, for the patch to re-tessellate. Building it whole took
     /// ~180 ms per new scale on a 500k-object sheet set, and its GPU copy
     /// another ~220 ms that the patch's diff now spares.
-    #[allow(clippy::too_many_arguments)]
-    fn seed_from_family(
-        &self,
-        key: u64,
-        block: Handle,
-        bg: [f32; 4],
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
-    ) -> Option<Vec<(Handle, ChangeKind)>> {
+    fn seed_from_family(&self, key: u64, spec: &ViewSpec) -> Option<Vec<(Handle, ChangeKind)>> {
+        let ViewSpec {
+            block,
+            bg: _,
+            anno_override: _,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen: frozen_layers,
+            style_viewport,
+        } = *spec;
         let base = self.tessellation.base_exclude.borrow().is_some();
         let existing = self
             .tessellation
@@ -1022,7 +947,7 @@ impl Scene {
         }
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let index = self.caches.dependency_index_cache.borrow().clone()?;
-        let family = self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport);
+        let family = self.resident_wire_family(spec);
         // A base of another lock set: an older one is brought up to date by
         // the patch replaying the journal since, on top of the re-gated faded
         // objects, so a lock toggle doesn't rebuild the whole base.
@@ -1125,15 +1050,18 @@ impl Scene {
     pub fn try_resident_patch(
         &self,
         key: u64,
-        block: Handle,
-        bg: [f32; 4],
-        anno_scale_override: Option<f32>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        frozen_layers: Option<&HashSet<Handle>>,
-        style_viewport: Option<Handle>,
+        spec: &ViewSpec,
         derived: Option<Vec<(Handle, ChangeKind)>>,
     ) -> Option<Arc<Vec<WireModel>>> {
+        let ViewSpec {
+            block,
+            bg,
+            anno_override: anno_scale_override,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen: frozen_layers,
+            style_viewport,
+        } = *spec;
         let perf = crate::perf::enabled();
         // Each early exit here costs a full wire assembly, so say which one.
         let declined = |reason: &str| -> Option<Arc<Vec<WireModel>>> {
@@ -1279,13 +1207,7 @@ impl Scene {
         // context (anno derivation, empty selection, no cull / no LOD). Faded
         // copy goes into the assembly; the raw copy refreshes the memo, matching
         // wires_for_block_culled (memo stores pre-fade wires).
-        let anno = if let Some(a) = anno_scale_override {
-            a
-        } else if self.session.current_layout == "Model" {
-            self.display_settings.annotation_scale
-        } else {
-            1.0
-        };
+        let anno = self.effective_anno(anno_scale_override);
         let tess_started = t_patch.elapsed();
         let block_cache = std::cell::OnceCell::new();
         let block_cache_time = std::cell::Cell::new(std::time::Duration::ZERO);
@@ -2040,7 +1962,7 @@ impl Scene {
                 layout: Some(layout),
                 block,
                 unfiltered,
-                family: self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport),
+                family: self.resident_wire_family(spec),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);

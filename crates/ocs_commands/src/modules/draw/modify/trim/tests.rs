@@ -754,9 +754,9 @@ fn trim_selected_edge_glow_is_persistent_and_subtle() {
     command.on_hover_entity(Handle::NULL, DVec3::ZERO);
     let after_empty_hover = command.persistent_preview_wires();
 
-    assert_eq!(initial.len(), 3);
+    assert_eq!(initial.len(), 1);
     assert_eq!(after_empty_hover.len(), initial.len());
-    assert!(after_empty_hover.iter().all(|wire| wire.color[3] <= 0.34));
+    assert!(after_empty_hover.iter().all(WireModel::is_halo));
 }
 
 #[test]
@@ -777,7 +777,7 @@ fn selected_legacy_polyline_boundary_has_visible_glow() {
         CmdResult::NeedPoint
     ));
     let preview = command.persistent_preview_wires();
-    assert_eq!(preview.len(), 3);
+    assert_eq!(preview.len(), 1);
     assert!(preview.iter().all(|wire| wire.points.len() >= 2));
 }
 
@@ -797,7 +797,7 @@ fn trim_can_select_a_polyline2d_as_cutting_edge() {
     command.mode = TrimMode::SelectEdges;
 
     command.on_entity_pick(Handle::new(2), DVec3::new(2.0, 0.0, 0.0));
-    assert_eq!(command.persistent_preview_wires().len(), 3);
+    assert_eq!(command.persistent_preview_wires().len(), 1);
     assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
     let result = command.on_entity_pick(Handle::new(1), DVec3::new(3.0, 0.0, 0.0));
     let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities)) = result else {
@@ -1293,7 +1293,7 @@ fn trim_uses_projected_fallback_for_imported_lwpolyline_with_tilted_ocs() {
     command.quick = false;
     command.mode = TrimMode::SelectEdges;
     command.on_entity_pick(Handle::new(2), DVec3::ZERO);
-    assert_eq!(command.persistent_preview_wires().len(), 3);
+    assert_eq!(command.persistent_preview_wires().len(), 1);
     assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
 
     let result = command.on_entity_pick(Handle::new(1), DVec3::ZERO);
@@ -3023,7 +3023,8 @@ fn trim_preview_marks_only_the_removed_part() {
     ];
     let marked = trim_removed_only(wires);
     assert_eq!(marked.len(), 1);
-    assert_eq!(marked[0].name, "trim_rm_0");
+    assert_eq!(&*marked[0].name, "halo:trim_rm_0");
+    assert_eq!(marked[0].color, WireModel::REMOVE);
 }
 
 /// TRIM and EXTEND move a linear dimension's extension line on the picked

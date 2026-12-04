@@ -976,10 +976,12 @@ impl OpenCADStudio {
         let ucs_face_pick = command.is_some_and(|command| {
             command.name() == "UCS" && command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
         });
+        // Not while the command picks an object or a part of one: the face
+        // it would align to is a drawing command's first point's.
         let dynamic = self.prefs.dynamic_ucs
             && self.drafting_settings.dynamic_ucs_restore.is_none()
             && self.point_input.last_point.is_none()
-            && command.is_some_and(|command| dynamic_ucs_applies(command.name()));
+            && command.is_some_and(|command| dynamic_ucs_applies(command.name()) && !command.needs_entity_pick());
         let wanted = self.tabs[i].editing_model_space() && (ucs_face_pick || dynamic);
         let at = wanted.then(|| {
             let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;

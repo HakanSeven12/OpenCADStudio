@@ -440,10 +440,9 @@ impl HatchTrim {
     pub(super) fn preview_wires(&self) -> Vec<WireModel> {
         let plane = hatch_plane(&self.kept);
         let mut wires = Vec::new();
-        for (kind, hatch, color) in [
-            ("rm", &self.removed, super::TRIM_REMOVE_GRAY),
-            ("keep", &self.kept, WireModel::CYAN),
-        ] {
+        // The region the pick removes, ringed by the removal halo; the kept
+        // region keeps its look.
+        for (kind, hatch, color) in [("rm", &self.removed, super::TRIM_REMOVE_GRAY)] {
             for (index, path) in hatch.paths.iter().enumerate() {
                 let Some(mut ring) = hatch_path_ring(path) else {
                     continue;

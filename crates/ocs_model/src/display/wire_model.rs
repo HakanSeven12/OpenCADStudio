@@ -1120,6 +1120,33 @@ impl WireModel {
     pub const SELECTED: [f32; 4] = [0.15, 0.55, 1.00, 1.0];
     /// Rollover (hover) highlight — orange, distinct from the blue selection.
     pub const HOVER: [f32; 4] = [0.95, 0.55, 0.10, 1.0];
+    /// What a command is about to remove (TRIM, EXTEND, EXTRIM): a red halo.
+    pub const REMOVE: [f32; 4] = [1.00, 0.18, 0.15, 1.0];
+
+    /// The name prefix of a halo wire: drawn only into the hover / selection
+    /// halo mask, in its own colour, never as a line of its own. A command
+    /// marks the object or part it points at with one, and the halo rings it
+    /// while the object keeps its own look.
+    pub const HALO_PREFIX: &'static str = "halo:";
+
+    /// `points` as a halo around existing geometry, in `color` (`HOVER`,
+    /// `SELECTED` or `REMOVE`).
+    pub fn halo(name: &str, points: Vec<[f64; 3]>, color: [f32; 4]) -> Self {
+        Self::solid_f64(format!("{}{name}", Self::HALO_PREFIX), points, color, false)
+    }
+
+    /// This wire as a halo (see [`Self::halo`]), in `color`.
+    pub fn into_halo(mut self, color: [f32; 4]) -> Self {
+        if !self.is_halo() {
+            self.name = format!("{}{}", Self::HALO_PREFIX, &*self.name).into();
+        }
+        self.color = color;
+        self
+    }
+
+    pub fn is_halo(&self) -> bool {
+        self.name.starts_with(Self::HALO_PREFIX)
+    }
 
     /// Clone the style fields while assigning `name`, avoiding a throwaway
     /// heap clone of `self.name` on prototype leaf instantiation. The geometry

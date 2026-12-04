@@ -757,7 +757,6 @@ impl Scene {
                 Some(&frozen),
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
-                false,
             ) {
                 if let Some(wipeout) =
                     project_plot_fill(wipeout, &project_3d, xmin, ymin, xmax, ymax)

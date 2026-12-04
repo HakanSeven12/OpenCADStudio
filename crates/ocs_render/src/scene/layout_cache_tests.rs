@@ -172,13 +172,13 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
             &s.session.document,
             &s.session.document.header.current_annotation_scale,
         );
-        let source = s.resident_wires_for(
+        let source = s.resident_wires_for(&s.view_spec(
             s.model_space_block_handle(),
             Some(s.display_settings.annotation_scale),
             scale,
             None,
             None,
-        );
+        ));
         let generation = s.tessellation.last_model_wire_gen.get();
         let bounds = s.model_space_extents().unwrap();
         assert_eq!(bounds.0, glam::Vec3::new(1_000_000.0, 2_000_000.0, 30.0));

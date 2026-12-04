@@ -323,13 +323,21 @@ impl super::OpenCADStudio {
         if key == tab.scene.picked_faces_key() {
             return;
         }
-        let faces = picks.and_then(|(handle, picks)| {
+        let edges = tab
+            .active_cmd
+            .as_ref()
+            .is_some_and(|command| command.host_display().is_some_and(|c| c.picks_edges()));
+        let parts = picks.and_then(|(handle, picks)| {
             tab.scene.restore_solid_models(&[handle]);
             let body = tab.scene.models.solid_models.get(&handle)?;
-            Some((handle, picked_faces(body, picks).unwrap_or_default()))
+            let parts = if edges { picked_edges(body, picks) } else { picked_faces(body, picks) };
+            Some((handle, parts.unwrap_or_default()))
         });
-        tab.scene
-            .set_picked_faces(key, faces.as_ref().map(|(handle, faces)| (*handle, &faces[..])));
+        tab.scene.set_picked_parts(
+            key,
+            parts.as_ref().map(|(handle, parts)| (*handle, &parts[..])),
+            edges,
+        );
     }
 
     pub(super) fn solid_edit(&mut self, request: SolidEditRequest) -> Task<Message> {

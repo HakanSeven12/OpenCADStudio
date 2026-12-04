@@ -75,10 +75,10 @@ fn trim_hatch_rectangle_removes_clicked_half_without_an_external_outline() {
             .paths
             .iter()
             .all(|path| path.boundary_handles.is_empty()));
-        assert!(result
-            .preview_wires()
-            .iter()
-            .any(|wire| wire.name.starts_with("trim_hatch_keep")));
+        // The removed region is marked; the kept one keeps its look.
+        let preview = result.preview_wires();
+        assert!(preview.iter().any(|wire| wire.name.starts_with("trim_hatch_rm")));
+        assert!(!preview.iter().any(|wire| wire.name.starts_with("trim_hatch_keep")));
     }
 }
 

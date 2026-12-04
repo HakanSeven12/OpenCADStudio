@@ -815,6 +815,15 @@ impl<'a> PromptAnswers<'a> {
 /// A typed option matches its full keyword or label, or the label's
 /// capitalised letters (`LA` in `LAyers`, `ST` in `textSTyles`) followed by
 /// more of the same word.
+/// The halo a command rings `entity` with (a first pick, a source, a
+/// candidate) in `color`: `WireModel::SELECTED`, `HOVER` or `REMOVE`. `None`
+/// for an object without a curve to ring.
+pub fn entity_halo(entity: &EntityType, color: [f32; 4]) -> Option<WireModel> {
+    let curve = crate::entities::curve::entity_curve(entity)?;
+    let points = curve.tessellate(8.0);
+    (points.len() >= 2).then(|| WireModel::halo(&entity.common().handle.value().to_string(), points, color))
+}
+
 pub fn keyword_matches(label: &str, keyword: &str, typed: &str) -> bool {
     let typed = typed.trim().to_uppercase();
     if typed.is_empty() {
@@ -2906,6 +2915,10 @@ pub trait HostDisplay {
     fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
         None
     }
+    /// The picks of `picked_faces` take edges, not faces.
+    fn picks_edges(&self) -> bool {
+        false
+    }
     /// The step a QuickCalc pick is on (1-based), for the pallet's banner.
     fn quick_calc_step(&self) -> Option<u8> {
         None
@@ -3201,6 +3214,12 @@ pub trait EntityPickOptions {
     /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
     fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
         vec![]
+    }
+    /// The part of an object this pick takes (a solid face or edge, a
+    /// polyline segment): the hover rings that part alone, never the whole
+    /// object. `None` for a pick of whole objects.
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        None
     }
 }
 

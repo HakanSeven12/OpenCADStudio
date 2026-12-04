@@ -247,15 +247,22 @@ impl crate::command::HoverEntity for BlendCommand {
         else {
             return Vec::new();
         };
-        let Some(spline) = self.blend_for(first_handle, first, handle, click) else {
-            return Vec::new();
-        };
-        vec![WireModel::solid_f64(
-            "blend_preview".into(),
-            sample_bezier(&spline.control_points, 64),
-            WireModel::CYAN,
-            false,
-        )]
+        // The first pick keeps the selection halo until the second one.
+        let mut wires: Vec<WireModel> = self
+            .entity_index
+            .get(&self.all_entities, first_handle)
+            .and_then(|entity| crate::command::entity_halo(entity, WireModel::SELECTED))
+            .into_iter()
+            .collect();
+        if let Some(spline) = self.blend_for(first_handle, first, handle, click) {
+            wires.push(WireModel::solid_f64(
+                "blend_preview".into(),
+                sample_bezier(&spline.control_points, 64),
+                WireModel::CYAN,
+                false,
+            ));
+        }
+        wires
     }
 }
 

@@ -503,15 +503,11 @@ impl crate::command::HoverEntity for FaceEdgeCommand {
                     );
                 }
             }
-            return vec![WireModel::solid_f64(
-                "face3d_edges".to_string(),
-                points,
-                WireModel::CYAN,
-                false,
-            )];
+            return vec![WireModel::halo("face3d_edges", points, WireModel::HOVER)];
         }
+        // The edge under the cursor alone, in the hover halo.
         Self::nearest_edge(face, KernelVec3::from(picked.to_array()))
-            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge")])
+            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge").into_halo(WireModel::HOVER)])
             .unwrap_or_default()
     }
 }
@@ -523,8 +519,9 @@ impl crate::command::EntityPickOptions for FaceEdgeCommand {
     fn entity_pick_uses_surface_point(&self) -> bool {
         true
     }
+    /// The edge under the cursor shows (`on_hover_entity`), not the face.
     fn entity_pick_highlights_hover(&self) -> bool {
-        true
+        false
     }
 }
 

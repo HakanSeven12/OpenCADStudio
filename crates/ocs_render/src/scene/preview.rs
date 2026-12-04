@@ -84,17 +84,24 @@ impl Scene {
         )
     }
 
-    /// Selected Model-space hatches use a small overlay instead of baking the
-    /// selection colour into the resident hatch list. This keeps selection
-    /// changes from regenerating and uploading every hatch in a large drawing.
+    /// The selected fills, drawn only into the hover / selection halo mask:
+    /// the fills themselves keep their colour, and a selection change never
+    /// regenerates or uploads the resident hatch list of a large drawing.
     pub(super) fn selected_hatch_overlay_models(&self) -> std::sync::Arc<Vec<HatchModel>> {
-        if self.session.current_layout != "Model" || !self.session.document.header.fill_mode {
+        if !self.session.document.header.fill_mode {
             return std::sync::Arc::new(Vec::new());
         }
         let selection_sig = self.selected_hatch_sig();
         if selection_sig == 0 {
             return std::sync::Arc::new(Vec::new());
         }
+        // The same selection draws other fills on another layout.
+        let selection_sig = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = rustc_hash::FxHasher::default();
+            (selection_sig, self.session.current_layout.as_str()).hash(&mut hasher);
+            hasher.finish()
+        };
         if let Some((epoch, sig, models)) = self.caches.selected_hatch_overlay_cache.borrow().as_ref() {
             if *epoch == self.epochs.geometry_epoch && *sig == selection_sig {
                 return std::sync::Arc::clone(models);
@@ -146,6 +153,19 @@ impl Scene {
             })
             .collect();
         models.extend(self.selected_insert_hatch_models(&selected_inserts));
+        // Selected masks: their area into the halo mask, in the highlight
+        // colour (the masks themselves stay the background).
+        let selected = &self.session.selection_set.selected;
+        models.extend(
+            self.wipeout_models_arc()
+                .iter()
+                .filter(|model| model.entity.is_some_and(|handle| selected.contains(&handle)))
+                .map(|model| {
+                    let mut model = model.clone();
+                    model.color = [0.15, 0.55, 1.00, 1.0];
+                    model
+                }),
+        );
         let models = std::sync::Arc::new(models);
         let elapsed_ms = crate::perf::elapsed_ms(started);
         if elapsed_ms >= 1.0 {
@@ -162,34 +182,6 @@ impl Scene {
             std::sync::Arc::clone(&models),
         ));
         models
-    }
-
-    /// Merge command/grip previews with the selected-hatch tint overlay and
-    /// reuse the result until either source changes.
-    pub(super) fn render_preview_hatches(&self) -> std::sync::Arc<Vec<HatchModel>> {
-        let selected = self.selected_hatch_overlay_models();
-        if selected.is_empty() {
-            return std::sync::Arc::clone(&self.previews.preview_hatches);
-        }
-        if let Some((preview, overlay, combined)) =
-            self.caches.combined_preview_hatch_cache.borrow().as_ref()
-        {
-            if std::sync::Arc::ptr_eq(preview, &self.previews.preview_hatches)
-                && std::sync::Arc::ptr_eq(overlay, &selected)
-            {
-                return std::sync::Arc::clone(combined);
-            }
-        }
-        let mut models = Vec::with_capacity(self.previews.preview_hatches.len() + selected.len());
-        models.extend(self.previews.preview_hatches.iter().cloned());
-        models.extend(selected.iter().cloned());
-        let combined = std::sync::Arc::new(models);
-        *self.caches.combined_preview_hatch_cache.borrow_mut() = Some((
-            std::sync::Arc::clone(&self.previews.preview_hatches),
-            selected,
-            std::sync::Arc::clone(&combined),
-        ));
-        combined
     }
 
     pub fn set_area_preview_regions(&mut self, regions: &[AreaPreviewRegion]) {
@@ -561,11 +553,12 @@ impl Scene {
         Some(wire)
     }
 
-    /// Fill-only geometry has no resident wire for the normal rollover xray.
-    /// Supply an orange boundary overlay while an entity-pick command previews
-    /// a top-level hatch or an Insert whose visible children contain hatches.
+    /// Fill-only geometry has no resident wire for the normal rollover halo.
+    /// Supply its boundary as a hover halo while an entity-pick command
+    /// previews a top-level hatch or an Insert whose visible children contain
+    /// hatches.
     pub fn fill_hover_preview_wires(&self, handle: Handle) -> Vec<WireModel> {
-        let mut wires: Vec<WireModel> = match self.session.document.get_entity(handle) {
+        let wires: Vec<WireModel> = match self.session.document.get_entity(handle) {
             Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
             Some(EntityType::Insert(_)) => self
                 .insert_hatches_for_click()
@@ -576,11 +569,7 @@ impl Scene {
                 .collect(),
             _ => Vec::new(),
         };
-        for wire in &mut wires {
-            wire.color = WireModel::HOVER;
-            wire.line_weight_px = wire.line_weight_px.max(2.0);
-        }
-        wires
+        wires.into_iter().map(|wire| wire.into_halo(WireModel::HOVER)).collect()
     }
 
     /// Highlight a MATCHPROP source while the command gathers its first target.
@@ -592,62 +581,24 @@ impl Scene {
         // Hatch fills and nested insert fills have no resident outline wire,
         // so include their transient boundary geometry as well.
         wires.extend(self.fill_hover_preview_wires(handle));
-        // A hatch also glows over its fill, so its outline only needs the
-        // faint layers; the full-strength ones would make it the loudest part.
-        let layers = if self.models.hatches.contains_key(&handle) {
-            [(8.0, 0.05), (5.0, 0.10), (2.5, 0.22)]
-        } else {
-            [(10.0, 0.11), (6.0, 0.22), (2.5, 0.48)]
-        };
-        Self::matchprop_glow_with_layers(&wires, layers)
+        Self::halo_copies(&wires, WireModel::SELECTED)
     }
 
-    /// The MATCHPROP source's own fill in the highlight blue, so a picked
-    /// hatch glows as a whole and not only along its outline. Pattern lines
-    /// get a wide faint halo under a thin lighter stroke; solid and gradient
-    /// fills become one light wash.
-    pub fn matchprop_source_highlight_hatches(&self, handle: Handle) -> Vec<HatchModel> {
-        let Some(model) = self.models.hatches.get(&handle) else {
-            return Vec::new();
-        };
-        let mut line = model.clone();
-        match &model.pattern {
-            HatchPattern::Pattern(_) => {
-                let mut halo = model.clone();
-                halo.color = [0.22, 0.60, 1.0, 0.16];
-                halo.line_weight_px = model.line_weight_px.max(4.0);
-                line.color = [0.22, 0.60, 1.0, 0.45];
-                line.line_weight_px = model.line_weight_px.max(1.5);
-                vec![halo, line]
-            }
-            _ => {
-                line.pattern = HatchPattern::Solid;
-                line.color = [0.22, 0.60, 1.0, 0.30];
-                vec![line]
-            }
-        }
-    }
-
-    /// Add a faint aura behind the property preview, leaving its matched style
-    /// easy to read. The original wires should be appended after these layers.
+    /// The hover halo around a MATCHPROP target's property preview.
     pub fn matchprop_target_glow_wires(&self, wires: &[WireModel]) -> Vec<WireModel> {
-        Self::matchprop_glow_with_layers(wires, [(8.0, 0.035), (5.0, 0.065), (2.5, 0.11)])
+        Self::halo_copies(wires, WireModel::HOVER)
     }
 
-    fn matchprop_glow_with_layers(wires: &[WireModel], layers: [(f32, f32); 3]) -> Vec<WireModel> {
-        let mut glow = Vec::with_capacity(wires.len() * 3);
-        for wire in wires {
-            // Layer translucent, widened copies over the resident entity. Its
-            // original color remains visible through the blue hover aura.
-            for (width, alpha) in layers {
-                let mut layer = wire.clone();
-                layer.color = [0.22, 0.60, 1.0, alpha];
-                layer.line_weight_px = layer.line_weight_px.max(width);
-                layer.selected = false;
-                glow.push(layer);
-            }
-        }
-        glow
+    /// Halo copies of `wires` in `color`: the objects keep their own look.
+    fn halo_copies(wires: &[WireModel], color: [f32; 4]) -> Vec<WireModel> {
+        wires
+            .iter()
+            .map(|wire| {
+                let mut halo = wire.clone().into_halo(color);
+                halo.selected = false;
+                halo
+            })
+            .collect()
     }
 
     /// The fill an edited copy of hatch `handle` would draw, standing in for
@@ -965,6 +916,9 @@ impl Scene {
     pub(super) fn table_indicator_overlay(&self, pixel: f64) -> (Vec<WireModel>, Vec<HatchModel>) {
         let mut wires = Vec::new();
         let mut hatches = Vec::new();
+        if !self.table_selected() {
+            return (wires, hatches);
+        }
         let picked = self.session.table_cells_handle();
         for &handle in &self.session.selection_set.selected_order {
             let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {

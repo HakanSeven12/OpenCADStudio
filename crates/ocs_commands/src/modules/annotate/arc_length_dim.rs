@@ -550,6 +550,10 @@ impl crate::command::EntityPickOptions for ArcLengthDimensionCommand {
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }
+    /// A polyline's segment is what a pick dimensions: the hover rings it.
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        Some(crate::scene::sub_select::PartPick::Segment)
+    }
 }
 
 inventory::submit!(crate::command::CommandStart {

@@ -63,6 +63,39 @@ fn segment_points(curve: &PlanarCurve, index: usize) -> Vec<[f64; 3]> {
     crate::entities::curve::curve_points(&part)
 }
 
+/// The segment of `curve` nearest `point`.
+fn nearest_segment(curve: &PlanarCurve, point: DVec3) -> Option<usize> {
+    (0..vertex_count(curve))
+        .filter_map(|index| {
+            let distance = segment_points(curve, index)
+                .windows(2)
+                .map(|pair| {
+                    let a = DVec3::from_array(pair[0]).truncate();
+                    let b = DVec3::from_array(pair[1]).truncate();
+                    let p = point.truncate();
+                    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-300))
+                        .clamp(0.0, 1.0);
+                    p.distance(a + (b - a) * t)
+                })
+                .fold(f64::INFINITY, f64::min);
+            distance.is_finite().then_some((index, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index)
+}
+
+/// What part of an object a command picks; its hover rings that part alone
+/// ([`Scene::part_hover_halo`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartPick {
+    /// A face of a solid.
+    Face,
+    /// An edge of a solid.
+    Edge,
+    /// A segment of a polyline.
+    Segment,
+}
+
 /// Whether segments `a`-`b` and `c`-`d` cross or touch.
 fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
@@ -74,6 +107,53 @@ fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
 }
 
 impl Scene {
+    /// The `part` of `handle` nearest `point` (a surface point for a solid),
+    /// as a hover halo: what a part-picking command is about to take.
+    pub fn part_hover_halo(&mut self, handle: Handle, point: DVec3, part: PartPick) -> Vec<crate::scene::WireModel> {
+        use crate::scene::WireModel;
+        let name = handle.value().to_string();
+        if part == PartPick::Segment {
+            // An object without segments (a line, an arc, a circle) is the
+            // part itself.
+            let Some((curve, _)) = self.session.document.get_entity(handle).and_then(plain_polyline) else {
+                return self
+                    .session
+                    .document
+                    .get_entity(handle)
+                    .and_then(crate::entities::curve::entity_curve)
+                    .map(|curve| curve.tessellate(8.0))
+                    .filter(|points| points.len() >= 2)
+                    .map(|points| vec![WireModel::halo(&name, points, WireModel::HOVER)])
+                    .unwrap_or_default();
+            };
+            return nearest_segment(&curve, point)
+                .map(|index| segment_points(&curve, index))
+                .filter(|points| points.len() >= 2)
+                .map(|points| vec![WireModel::halo(&name, points, WireModel::HOVER)])
+                .unwrap_or_default();
+        }
+        self.restore_solid_models(&[handle]);
+        let Some(body) = self.models.solid_models.get(&handle) else {
+            return Vec::new();
+        };
+        let p = point.to_array();
+        let outlines = if part == PartPick::Edge {
+            ocs_solid::model::nearest_edge(body, p)
+                .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
+                .into_iter()
+                .collect()
+        } else {
+            ocs_solid::model::face_at_point(body, p, f64::INFINITY)
+                .map(|face| crate::scene::model::solid_model::face_outline(body, face))
+                .unwrap_or_default()
+        };
+        outlines
+            .into_iter()
+            .filter(|points| points.len() >= 2)
+            .map(|points| WireModel::halo(&name, points, WireModel::HOVER))
+            .collect()
+    }
+
     /// Ctrl+click: toggle the segment of polyline `handle` nearest `point`
     /// and keep the polyline selected while any of its segments is. `false`
     /// when `handle` is not a polyline.
@@ -81,23 +161,8 @@ impl Scene {
         let Some((curve, _)) = self.session.document.get_entity(handle).and_then(plain_polyline) else {
             return false;
         };
-        let nearest = (0..vertex_count(&curve))
-            .filter_map(|index| {
-                let distance = segment_points(&curve, index)
-                    .windows(2)
-                    .map(|pair| {
-                        let a = DVec3::from_array(pair[0]).truncate();
-                        let b = DVec3::from_array(pair[1]).truncate();
-                        let p = point.truncate();
-                        let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-300))
-                            .clamp(0.0, 1.0);
-                        p.distance(a + (b - a) * t)
-                    })
-                    .fold(f64::INFINITY, f64::min);
-                distance.is_finite().then_some((index, distance))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        let Some((index, _)) = nearest else {
+        let nearest = nearest_segment(&curve, point);
+        let Some(index) = nearest else {
             return false;
         };
         if !self.session.selection_set.selected.contains(&handle) {

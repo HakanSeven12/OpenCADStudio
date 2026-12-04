@@ -2000,24 +2000,8 @@ impl Scene {
         (backdrop, m)
     }
 
-    pub(super) fn synced_hatch_models(
-        &self,
-        target_block: Handle,
-        frozen: Option<&rustc_hash::FxHashSet<Handle>>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        viewport: Option<Handle>,
-        tint_selected: bool,
-    ) -> Vec<HatchModel> {
-        self.synced_hatch_models_hosted(
-            target_block,
-            frozen,
-            annotation_scale_handle,
-            all_visible,
-            viewport,
-            tint_selected,
-        )
-        .0
+    pub(super) fn synced_hatch_models(&self, spec: &ViewSpec, tint_selected: bool) -> Vec<HatchModel> {
+        self.synced_hatch_models_hosted(spec, tint_selected).0
     }
 
     /// `synced_hatch_models` plus, for every model, the top-level reference
@@ -2025,13 +2009,18 @@ impl Scene {
     /// index.
     pub(super) fn synced_hatch_models_hosted(
         &self,
-        target_block: Handle,
-        frozen: Option<&rustc_hash::FxHashSet<Handle>>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        viewport: Option<Handle>,
+        spec: &ViewSpec,
         tint_selected: bool,
     ) -> (Vec<HatchModel>, Vec<Handle>) {
+        let ViewSpec {
+            block: target_block,
+            bg: hatch_bg,
+            anno_override: _,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen,
+            style_viewport: viewport,
+        } = *spec;
         // synced_hatch_models is cached on geometry_epoch and the GPU
         // upload is keyed on geometry_epoch only (see render.rs — hatch
         // buffers are "static"). Don't view-cull here; the per-frame
@@ -2042,11 +2031,6 @@ impl Scene {
         // Every content viewport supplies the block it renders. Do not depend
         // on camera/frustum culling to separate paper and model coordinates:
         // overlapping coordinates otherwise make foreign fills visible.
-        let hatch_bg = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let depth_map = self.draw_depth_map();
         let constraint_display = (self.constraint_shading_active()
@@ -2105,15 +2089,7 @@ impl Scene {
         // Background for adapting block-child hatch colours at the leaf (#221).
         // Instanced/owned hatch leaves are produced by the shared scene graph.
         for (host, model) in self
-            .instanced_fills_for_scale(
-                target_block,
-                hatch_bg,
-                tint_selected,
-                frozen,
-                annotation_scale_handle,
-                all_visible,
-                viewport,
-            )
+            .instanced_fills_for_scale(spec, tint_selected)
             .iter()
         {
             hosts.push(*host);
@@ -2138,14 +2114,18 @@ impl Scene {
     #[allow(clippy::too_many_arguments)]
     fn instanced_fills_for_scale(
         &self,
-        target_block: Handle,
-        hatch_bg: [f32; 4],
+        spec: &ViewSpec,
         tint_selected: bool,
-        frozen: Option<&rustc_hash::FxHashSet<Handle>>,
-        annotation_scale_handle: Option<Handle>,
-        all_visible: bool,
-        viewport: Option<Handle>,
     ) -> std::sync::Arc<Vec<(Handle, HatchModel)>> {
+        let ViewSpec {
+            block: target_block,
+            bg: hatch_bg,
+            anno_override: _,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen,
+            style_viewport: viewport,
+        } = *spec;
         use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
         (
@@ -2261,11 +2241,7 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> Vec<(Handle, HatchModel)> {
-        let hatch_bg = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
+        let hatch_bg = self.current_bg();
         self.instanced_hatch_models_hosted_for_document(
             &self.session.document,
             target_block,
@@ -2366,26 +2342,8 @@ impl Scene {
         if targets.is_empty() {
             return Vec::new();
         }
-        let hatch_bg = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
-        let frozen: rustc_hash::FxHashSet<Handle> = self
-            .interaction_viewport_frozen_layers()
-            .into_iter()
-            .flatten()
-            .copied()
-            .collect();
-        let fills = self.instanced_fills_for_scale(
-            self.interaction_block_handle(),
-            hatch_bg,
-            false,
-            (!frozen.is_empty()).then_some(&frozen),
-            self.displayed_annotation_scale_handle(),
-            self.annotation_all_visible(),
-            self.session.active_viewport,
-        );
+        let frozen = self.interaction_frozen_set();
+        let fills = self.instanced_fills_for_scale(&self.interaction_view_spec(&frozen), false);
         fills
             .iter()
             .filter(|(host, _)| targets.contains(host))
@@ -2411,25 +2369,16 @@ impl Scene {
         if targets.is_empty() {
             return Vec::new();
         }
-        let hatch_bg = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
-        let frozen: rustc_hash::FxHashSet<Handle> = self
-            .interaction_viewport_frozen_layers()
-            .into_iter()
-            .flatten()
-            .copied()
-            .collect();
+        let frozen = self.interaction_frozen_set();
+        let spec = self.interaction_view_spec(&frozen);
         self.instanced_hatch_models_filtered(
-            self.interaction_block_handle(),
-            hatch_bg,
+            spec.block,
+            spec.bg,
             true,
-            (!frozen.is_empty()).then_some(&frozen),
-            self.displayed_annotation_scale_handle(),
-            self.annotation_all_visible(),
-            self.session.active_viewport,
+            spec.frozen,
+            spec.annotation_scale,
+            spec.all_visible,
+            spec.style_viewport,
             Some(&targets),
             true,
             false,
@@ -2742,18 +2691,13 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
-        let bg_color = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
+        let bg_color = self.current_bg();
         self.wipeout_models_for_block_graph(
             target_block,
             frozen,
             annotation_scale_handle,
             all_visible,
             bg_color,
-            false,
             false,
             viewport,
         )
@@ -2766,7 +2710,6 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
         bg_color: [f32; 4],
-        tint_insert_selection: bool,
         plot_only: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
@@ -2872,16 +2815,9 @@ impl Scene {
                     };
                     fill_plane.1 = local;
                 }
-                let selection_handle = if tint_insert_selection && context.is_instanced() {
-                    context.root_handle
-                } else {
-                    source.common.handle
-                };
-                let color = if self.session.selection_set.selected.contains(&selection_handle) {
-                    [0.15, 0.55, 1.00, 0.35]
-                } else {
-                    bg_color
-                };
+                // A selected mask keeps its look; the halo shows the
+                // selection (`selected_hatch_overlay_models`).
+                let color = bg_color;
                 let render_instance = if context.is_instanced() {
                     let matrix = &context.transform.matrix.m;
                     let linear = [
@@ -2917,7 +2853,13 @@ impl Scene {
                 let fill_plane_boundary = Some(Arc::new(fill_plane.1));
                 let fill_plane = Some(fill_plane.0);
                 models.push(HatchModel {
-                    entity: None,
+                    // The object a pick or selection names: the reference
+                    // drawing it, for a mask inside a block.
+                    entity: Some(if context.is_instanced() {
+                        context.root_handle
+                    } else {
+                        source.common.handle
+                    }),
                     effective_layer: Some(std::sync::Arc::from(
                         context.effective_layer(&source.common.layer),
                     )),

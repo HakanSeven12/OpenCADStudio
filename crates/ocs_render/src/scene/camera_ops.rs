@@ -2046,7 +2046,7 @@ impl Scene {
         let (wire_bounds, infinite_base) = if block == self.model_space_block_handle() {
             self.model_wire_bounds(block, scale, allow_build)?
         } else {
-            let wires = self.resident_wires_for(block, None, scale, None, None);
+            let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
             extents.add_wires(&self.session.document, None, &wires, &mut StubBounds::new());
             extents.total()
@@ -2161,14 +2161,7 @@ impl Scene {
                 // affect extents. Reuse the same stable resident cache as rendering.
                 self.hatch_models_arc_for_view(false)
             } else {
-                std::sync::Arc::new(self.synced_hatch_models(
-                    block,
-                    None,
-                    scale,
-                    self.annotation_all_visible(),
-                    None,
-                    false,
-                ))
+                std::sync::Arc::new(self.synced_hatch_models(&self.view_spec(block, None, scale, None, None), false))
             };
             for hatch in hatches.iter() {
                 for &[x, y] in hatch.boundary.iter() {
@@ -2228,7 +2221,7 @@ impl Scene {
                 return Some(cached.total());
             }
         }
-        let built = allow_build.then(|| self.resident_wires_for(block, None, scale, None, None));
+        let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
         let sets = self.tessellation.resident_wire_sets.borrow();
         let set = match &built {
             Some(wires) => sets.values().find(|set| Arc::ptr_eq(&set.wires, wires)),

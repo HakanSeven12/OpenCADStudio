@@ -583,9 +583,8 @@ impl CadCommand for ExtrimCommand {
                 .len()
                 .is_multiple_of(2)
         };
-        // Removed (pick side) → red, surviving → blue; the boundary → yellow.
+        // What the pick side loses; the surviving side keeps its look.
         let mut removed: Vec<[f32; 3]> = Vec::new();
-        let mut kept: Vec<[f32; 3]> = Vec::new();
         for (h, e) in &self.all {
             if *h == bh {
                 continue;
@@ -595,7 +594,6 @@ impl CadCommand for ExtrimCommand {
                 continue;
             }
             collect_runs(&pts, &side, &mut removed);
-            collect_runs(&pts, &|p| !side(p), &mut kept);
         }
         let mut boundary_pts: Vec<[f32; 3]> = Vec::new();
         if let Some((_, be)) = self.all.iter().find(|(h, _)| *h == bh) {
@@ -605,17 +603,14 @@ impl CadCommand for ExtrimCommand {
                 .collect();
         }
 
-        const YELLOW: [f32; 4] = [1.0, 0.90, 0.15, 1.0];
-        const REMOVE_RED: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
+        // The boundary in the selection halo, the side the pick removes in
+        // the removal halo; the kept side keeps its look.
         let mut out = Vec::new();
         if boundary_pts.len() >= 2 {
-            out.push(preview_wire(boundary_pts, YELLOW, "extrim_boundary"));
-        }
-        if kept.len() >= 2 {
-            out.push(preview_wire(kept, WireModel::SELECTED, "extrim_keep"));
+            out.push(preview_wire(boundary_pts, WireModel::SELECTED, "extrim_boundary").into_halo(WireModel::SELECTED));
         }
         if removed.len() >= 2 {
-            out.push(preview_wire(removed, REMOVE_RED, "extrim_remove"));
+            out.push(preview_wire(removed, WireModel::REMOVE, "extrim_remove").into_halo(WireModel::REMOVE));
         }
         out
     }

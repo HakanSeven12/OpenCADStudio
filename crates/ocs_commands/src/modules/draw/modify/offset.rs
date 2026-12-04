@@ -1142,12 +1142,9 @@ impl crate::command::HoverEntity for OffsetCommand {
         if let Some(entity) = self.entity_index.get(&self.all_entities, handle) {
             let pts = entity_wire_pts(entity);
             if !pts.is_empty() {
-                return vec![WireModel::solid(
-                    "offset_hover".into(),
-                    pts,
-                    WireModel::CYAN,
-                    false,
-                )];
+                return vec![
+                    WireModel::solid("offset_hover".into(), pts, WireModel::HOVER, false).into_halo(WireModel::HOVER),
+                ];
             }
         }
         vec![]

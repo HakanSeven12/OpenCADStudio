@@ -175,6 +175,9 @@ pub struct ViewportData {
     /// the main `wires` buffer so a drag re-uploads only this small set each
     /// frame, never the resident base buffer. Drawn on top in the wire pass.
     pub(in crate::scene) preview_wires: Arc<Vec<WireModel>>,
+    /// The halo wires of the preview set (`WireModel::is_halo`), drawn only
+    /// into the halo mask.
+    pub(in crate::scene) halo_wires: Arc<Vec<WireModel>>,
     /// Non-current scale representations of selected or hovered annotative
     /// entities. Uploaded with the xray highlight instead of the resident set.
     pub(in crate::scene) annotation_context_wires: Arc<Vec<WireModel>>,
@@ -182,6 +185,8 @@ pub struct ViewportData {
     /// One/few live hatch models for grip editing. Uploaded through a separate
     /// tiny GPU batch so the resident hatch buffer remains untouched.
     pub(in crate::scene) preview_hatches: Arc<Vec<HatchModel>>,
+    /// The selected fills, drawn only into the hover / selection halo mask.
+    pub(in crate::scene) selection_hatches: Arc<Vec<HatchModel>>,
     /// 3DFACE entity wires — separated so they are uploaded to the dedicated
     /// face3d pipeline (fill + batched edges) instead of N individual WireGpu.
     pub(in crate::scene) face3d_wires: Arc<Vec<WireModel>>,
@@ -1003,9 +1008,8 @@ impl Primitive {
             } else {
                 inner.preview_overlay_direct = false;
             }
-            // Mesh tint is drawn with the mesh passes even in 2D wireframe.
-            let hover_changes_base = !vp.separate_wire_highlights
-                || inner.has_hovered_mesh(&vp.meshes, &vp.hover_handles);
+            // Solids highlight in the halo mask too: a hover leaves the frame.
+            let hover_changes_base = !vp.separate_wire_highlights;
             let sig = render_signature(
                 vp,
                 &placement,
@@ -1034,6 +1038,21 @@ impl Primitive {
             inner.skip_background = vp.skip_background;
             inner.occluded_edges = vp.occluded_edges;
             if skip {
+                // The solids the halo mask rings: the frame is kept, so a
+                // selection or hover change reaches them here.
+                let hl_key = (Arc::as_ptr(&vp.meshes) as usize as u64, vp.selection_generation);
+                if hl_key != inner.cached_highlight_key
+                    || inner.cached_mesh_hover_generation != Some(vp.hover_generation)
+                {
+                    inner.update_mesh_highlight(
+                        &vp.selected_handles,
+                        &vp.hover_handles,
+                        &vp.annotation_context_wires,
+                        &vp.selected_annotation_context_wires,
+                    );
+                    inner.cached_highlight_key = hl_key;
+                    inner.cached_mesh_hover_generation = Some(vp.hover_generation);
+                }
                 if !hover_changes_base
                     && inner.cached_hover_generation != Some(vp.hover_generation)
                 {
@@ -1050,12 +1069,19 @@ impl Primitive {
                             })
                         });
                         self.prepare_wire_highlights(inner, device, queue, vp, &wires, &depths, lent, arena_content);
+                        inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
+                        inner.prepare_halo_wires(device, queue, &vp.halo_wires, &depths);
                         inner.prepare_wire_highlight_overlay(device, true, true);
                     } else {
                         inner.prepare_wire_highlight_overlay(device, false, false);
                     }
                 } else {
-                    inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, false);
+                    let hatches = inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
+                    let halo = vp
+                        .draw_depths
+                        .upgrade()
+                        .is_some_and(|depths| inner.prepare_halo_wires(device, queue, &vp.halo_wires, &depths));
+                    inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, hatches || halo);
                 }
                 if vp.show_viewcube {
                     inner.viewcube.upload(
@@ -1905,6 +1931,8 @@ retained_contributors={}",
             });
             let (selected_annotation_changed, annotation_context_changed) =
                 self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
+            inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
+            inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
             inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
@@ -4445,11 +4473,7 @@ impl Scene {
         e: &EntityType,
     ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
         let (color, pl, pat, lw, aci) = render_style_for(&self.session.document, e);
-        let bg = if self.session.current_layout == "Model" {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
+        let bg = self.current_bg();
         // Objects on a locked layer are dimmed toward the background so they
         // read as "not editable" (they stay visible and snappable).
         let adapted = adapt_to_bg(color, bg);
@@ -5426,11 +5450,7 @@ impl Scene {
         } else {
             rustc_hash::FxHashSet::default()
         };
-        let bg = if self.session.current_layout == "Model" {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
+        let bg = self.current_bg();
         let all_visible = self.annotation_all_visible();
         // The outline of a solid is built for the size its edges show at, so
         // in a drawing that has solids the wires follow the steps of this
@@ -5858,6 +5878,8 @@ impl Scene {
                 bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
                 bg_sheet.preview_wires = Arc::new(Vec::new());
                 bg_sheet.preview_hatches = Arc::new(Vec::new());
+                bg_sheet.selection_hatches = Arc::new(Vec::new());
+                bg_sheet.halo_wires = Arc::new(Vec::new());
                 bg_sheet.preview_text_verts = Arc::new(Vec::new());
                 bg_sheet.wipeout_hatches = Arc::new(Vec::new());
                 bg_sheet.images = Arc::new(Vec::new());
@@ -6383,8 +6405,22 @@ impl Scene {
             v.extend(indicator_wires);
             Arc::new(v)
         };
+        // What a command points at goes to the halo mask, the rest is drawn.
+        let halo_wires = if preview_wires.iter().any(WireModel::is_halo) {
+            let (halo, drawn): (Vec<WireModel>, Vec<WireModel>) =
+                preview_wires.iter().cloned().partition(WireModel::is_halo);
+            preview_wires = Arc::new(drawn);
+            Arc::new(halo)
+        } else {
+            Arc::new(Vec::new())
+        };
+        let selection_hatches = if show_live_overlay {
+            self.selected_hatch_overlay_models()
+        } else {
+            Arc::new(Vec::new())
+        };
         let preview_hatches = if show_live_overlay {
-            let hatches = self.render_preview_hatches();
+            let hatches = Arc::clone(&self.previews.preview_hatches);
             if indicator_hatches.is_empty() {
                 hatches
             } else {
@@ -6544,7 +6580,8 @@ impl Scene {
         // the scissor only clips their already-correct Model Space set.
         let (hatches, wipeout_hatches, paper_images) = if inst.paper_sheet {
             let (hatches, wipeouts, mut images) =
-                self.paper_sheet_render_models_for_view(show_interaction);
+                // Selection shows as a halo (`selection_hatches`), never in the fills.
+                self.paper_sheet_render_models_for_view(false);
             let mut wipeouts = wipeouts;
             if let Some(split) = &sheet_split {
                 let over = |e: &Option<Handle>| e.is_some_and(|h| split.is_over(h.value()));
@@ -6554,7 +6591,7 @@ impl Scene {
             }
             (hatches, wipeouts, Some(images))
         } else {
-            let hatches = self.hatch_models_for_viewport(inst.handle, &vp_frozen, show_interaction);
+            let hatches = self.hatch_models_for_viewport(inst.handle, &vp_frozen, false);
             vp_mark("hatch-models");
             let wipeouts = self.wipeout_models_for_viewport(inst.handle, &vp_frozen);
             vp_mark("wipeout-models");
@@ -6759,6 +6796,8 @@ impl Scene {
             annotation_context_wires,
             selected_annotation_context_wires,
             preview_hatches,
+            selection_hatches,
+            halo_wires,
             face3d_wires,
             text_verts,
             preview_text_verts,
@@ -6845,10 +6884,10 @@ impl Scene {
                 .highlights.hover_generation
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
-            // Hover and selection outlines go in an overlay pass over the
-            // cached frame wherever the frame has no depth-tested fills; in a
-            // layout every hover used to rasterise every viewport again.
-            separate_wire_highlights: wireframe_2d && !flags.mesh_fill && !flags.hidden_line,
+            // Hover and selection are a halo composited from an overlay over
+            // the cached frame: the objects keep their own look, and a hover
+            // no longer rasterises the viewport again.
+            separate_wire_highlights: true,
             selected_sig: interaction_sig,
             screen_rect,
         })

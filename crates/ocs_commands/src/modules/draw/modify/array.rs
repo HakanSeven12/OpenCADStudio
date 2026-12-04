@@ -1188,9 +1188,10 @@ impl crate::command::HoverEntity for ArrayPathCommand {
                     pts.iter()
                         .map(|p| [p.x as f32, p.y as f32, p.z as f32])
                         .collect(),
-                    WireModel::CYAN,
+                    WireModel::HOVER,
                     false,
-                )];
+                )
+                .into_halo(WireModel::HOVER)];
             }
         }
         vec![]

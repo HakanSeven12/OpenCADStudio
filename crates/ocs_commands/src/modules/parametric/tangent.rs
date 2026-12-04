@@ -186,6 +186,9 @@ impl crate::command::EntityPickOptions for TangentConstraintCommand {
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        Some(crate::scene::sub_select::PartPick::Segment)
+    }
 }
 
 #[cfg(test)]

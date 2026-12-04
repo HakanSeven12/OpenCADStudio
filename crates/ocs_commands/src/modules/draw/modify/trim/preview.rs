@@ -60,12 +60,20 @@ pub const TRIM_REMOVE_GRAY: [f32; 4] = [0.40, 0.40, 0.40, 0.88];
 
 /// A TRIM preview marks only what the pick removes (#3504): the parts of
 /// the removed object (`trim_rm`) that no kept piece (`trim_keep_*`) covers,
-/// each drawn faded; the kept pieces keep their own look. Other wires pass
-/// through unchanged.
+/// each ringed by the red removal halo; the kept pieces keep their own look.
+/// Any other wire marking a removal (`TRIM_REMOVE_GRAY`) becomes that halo
+/// too; the rest pass through unchanged.
 pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
+    let removal_halo = |w: WireModel| {
+        if w.color == TRIM_REMOVE_GRAY {
+            w.into_halo(WireModel::REMOVE)
+        } else {
+            w
+        }
+    };
     let is_keep = |w: &WireModel| w.name.starts_with("trim_keep_");
     let Some(removed) = wires.iter().find(|w| w.name == "trim_rm") else {
-        return wires;
+        return wires.into_iter().map(removal_halo).collect();
     };
     let keeps: Vec<&[[f32; 3]]> = wires
         .iter()
@@ -77,9 +85,10 @@ pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
         .iter()
         .filter(|w| w.name != "trim_rm" && !is_keep(w))
         .cloned()
+        .map(removal_halo)
         .collect();
     out.extend(runs.into_iter().enumerate().map(|(i, run)| {
-        WireModel::solid(format!("trim_rm_{i}"), run, TRIM_REMOVE_GRAY, false)
+        WireModel::solid(format!("trim_rm_{i}"), run, WireModel::REMOVE, false).into_halo(WireModel::REMOVE)
     }));
     out
 }
@@ -196,30 +205,15 @@ pub fn entity_pts(e: &EntityType) -> Vec<[f32; 3]> {
 
 // ══════════════════════════════════════════════════════════════════════════
 
+/// The halo of a cutting / boundary edge: the selection halo on a picked
+/// one, the hover halo on the candidate under the cursor.
 pub fn trim_edge_glow(entity: &EntityType, candidate: bool) -> Vec<WireModel> {
     let points = entity_pts(entity);
     if points.len() < 2 {
         return Vec::new();
     }
-    let layers: [(f32, f32); 3] = if candidate {
-        [(8.0, 0.035), (5.0, 0.065), (2.5, 0.11)]
-    } else {
-        [(8.0, 0.075), (5.0, 0.15), (2.5, 0.34)]
-    };
-    layers
-        .into_iter()
-        .enumerate()
-        .map(|(index, (width, alpha))| {
-            let mut wire = WireModel::solid(
-                format!("trim_edge_glow_{index}"),
-                points.clone(),
-                [0.22, 0.60, 1.0, alpha],
-                false,
-            );
-            wire.line_weight_px = wire.line_weight_px.max(width);
-            wire
-        })
-        .collect()
+    let color = if candidate { WireModel::HOVER } else { WireModel::SELECTED };
+    vec![WireModel::solid("trim_edge".into(), points, color, false).into_halo(color)]
 }
 
 /// Trim/extend one entity at EVERY fence crossing: the pick is re-applied to

@@ -176,7 +176,7 @@ struct VertexOut {
 // The selection pass widens highlighted lines by `highlight_widen` pixels;
 // every other pass uploads zero.
 fn resolve_hw(taper: f32, world_hw: f32, px_hw: f32) -> f32 {
-    return resolve_hw_base(taper, world_hw, px_hw) + u.highlight_widen * 0.5;
+    return resolve_hw_base(taper, world_hw, px_hw) + highlight_widen_px() * 0.5;
 }
 
 fn resolve_hw_base(taper: f32, world_hw: f32, px_hw: f32) -> f32 {
@@ -445,7 +445,35 @@ fn pulled_to_front(clip: vec4<f32>) -> vec4<f32> {
 }
 
 // Returns true if arc-length `dist` falls inside a dash or on a dot.
+
+// The selection pass draws the halo mask: `highlight_widen` comes negative
+// there, -(widen + 1), and the mask draws dashed lines solid so the halo
+// runs on under their gaps. Every other pass uploads zero.
+fn halo_mask() -> bool {
+    return u.highlight_widen < 0.0;
+}
+
+fn highlight_widen_px() -> f32 {
+    return select(u.highlight_widen, -u.highlight_widen - 1.0, halo_mask());
+}
+
+// The halo mask's colour factor for the last fragment `in_dash` saw: a gap
+// of a dashed line comes at half its highlight colour, so the halo pass tells
+// it from a dash and paints over it (the base frame shows the background
+// there) in the same colour.
+var<private> halo_gap: f32 = 1.0;
+const HALO_GAP_ALPHA: f32 = 0.5;
+
 fn in_dash(dist: f32, pat_len: f32, p0: vec4<f32>, p1: vec4<f32>, align_end: f32, align_total: f32, dot: vec2<f32>) -> bool {
+    let inside = in_dash_pattern(dist, pat_len, p0, p1, align_end, align_total, dot);
+    if halo_mask() {
+        halo_gap = select(HALO_GAP_ALPHA, 1.0, inside);
+        return true;
+    }
+    return inside;
+}
+
+fn in_dash_pattern(dist: f32, pat_len: f32, p0: vec4<f32>, p1: vec4<f32>, align_end: f32, align_total: f32, dot: vec2<f32>) -> bool {
     let elems = array<f32, 8>(p0.x, p0.y, p0.z, p0.w, p1.x, p1.y, p1.z, p1.w);
     // Real element count = (index of last non-zero) + 1. Trailing 0.0 slots
     // are padding; a 0.0 within this range is a real dot.
@@ -554,7 +582,7 @@ fn cap_pixel(cap: vec2<f32>) -> f32 {
     }
     // Transparency display off → force the line opaque.
     let alpha = select(1.0, in.color.a, u.transparency_enable > 0.5) * cov;
-    return vec4<f32>(in.color.rgb, alpha);
+    return vec4<f32>(in.color.rgb * halo_gap, alpha);
 }
 
 // Black variant: used for 3D mesh outline edges in filled render modes so the

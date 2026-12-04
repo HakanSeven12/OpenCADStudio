@@ -532,8 +532,11 @@ impl CadCommand for SolidEditCommand {
 
 impl crate::command::HostDisplay for SolidEditCommand {
     fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
-        let target = self.target.filter(|_| !self.edges() && !self.picks.is_empty())?;
+        let target = self.target.filter(|_| !self.picks.is_empty())?;
         Some((target, &self.picks))
+    }
+    fn picks_edges(&self) -> bool {
+        self.edges()
     }
 }
 
@@ -546,6 +549,11 @@ impl crate::command::EntityPickOptions for SolidEditCommand {
     }
     fn entity_pick_highlights_hover(&self) -> bool {
         true
+    }
+    fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
+        use crate::scene::sub_select::PartPick;
+        matches!(self.step, Step::AddPicks | Step::RemovePicks)
+            .then(|| if self.edges() { PartPick::Edge } else { PartPick::Face })
     }
 }
 

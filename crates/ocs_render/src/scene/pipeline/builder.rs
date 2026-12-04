@@ -2035,6 +2035,76 @@ impl Pipeline {
             cache: None,
         });
 
+        // Nearest highlighted pixel per row, read by the halo composite.
+        let halo_rows_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+            label: Some("halo_rows.pipeline"),
+            layout: Some(&blit_layout),
+            vertex: wgpu::VertexState {
+                module: &blit_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_shader,
+                entry_point: Some("fs_halo_rows"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: super::HALO_ROWS_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // The hover / selection halo, composited from the highlight overlay.
+        let glow_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+            label: Some("glow.pipeline"),
+            layout: Some(&blit_layout),
+            vertex: wgpu::VertexState {
+                module: &blit_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_shader,
+                entry_point: Some("fs_glow"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    // Premultiplied-alpha blend: the geometry passes already
+                    // wrote into a transparent MSAA target with standard
+                    // `SrcAlpha / 1-SrcAlpha` blending, so AA-edge fragments
+                    // sit as `(rgb * a, a)` in the resolve texture. Treating
+                    // that as straight alpha during the surface blit would
+                    // multiply by alpha a second time and darken thin lines
+                    // / curves. `PREMULTIPLIED_ALPHA_BLENDING` uses `One` as
+                    // the source colour factor and leaves the dst weighted
+                    // by `1-SrcAlpha`, which is the correct compositing
+                    // operator for already-premultiplied content.
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("blit.sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
@@ -2162,6 +2232,8 @@ impl Pipeline {
             wire_highlight_target: None,
             wire_highlight_dirty: false,
             blit_pipeline,
+            glow_pipeline,
+            halo_rows_pipeline,
             blit_bind_group_layout: blit_bgl,
             blit_sampler,
             blit_bind_group,
@@ -2204,6 +2276,10 @@ impl Pipeline {
             gpu_preview_block_wires: vec![],
             gpu_preview_circles: vec![],
             gpu_preview_ellipses: vec![],
+            gpu_halo_wires: vec![],
+            gpu_halo_circles: vec![],
+            gpu_halo_ellipses: vec![],
+            cached_halo_source: None,
             gpu_overlay_wires: vec![],
             gpu_overlay_block_wires: vec![],
             gpu_overlay_circles: vec![],
@@ -2234,6 +2310,7 @@ impl Pipeline {
             viewcube,
             cached_hatch_source: None,
             cached_preview_hatch_source: None,
+            cached_selection_hatch_source: None,
             cached_wipeout_source: None,
             cached_image_source: None,
             cached_point_cloud_source: None,

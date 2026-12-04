@@ -190,6 +190,19 @@ impl SolidEdgeCommand {
         )
     }
 
+    /// The edges picked so far (and a loop being confirmed), in the
+    /// selection halo.
+    fn picked_edge_halos(&self) -> Vec<WireModel> {
+        let Some((_, body)) = self.active_body() else {
+            return Vec::new();
+        };
+        self.preview_edges()
+            .into_iter()
+            .filter_map(|edge| ocs_solid::model::edge_points(body, edge, 48))
+            .map(|points| WireModel::halo("edge-picked", points, WireModel::SELECTED))
+            .collect()
+    }
+
     fn preview_for_values(&self, value: f64, other_value: f64) -> Option<(Handle, Vec<WireModel>)> {
         if !self.preview_active() {
             return None;
@@ -234,14 +247,7 @@ impl SolidEdgeCommand {
         crate::scene::model::solid_model::face_outline(body, face)
             .into_iter()
             .map(|points| {
-                let mut wire = WireModel::solid_f64(
-                    format!("{}-CHAMFER-BASE", handle.value()),
-                    points,
-                    WireModel::HOVER,
-                    false,
-                );
-                wire.set_fixed_screen_width(2.0);
-                wire
+                WireModel::halo(&format!("{}-CHAMFER-BASE", handle.value()), points, WireModel::HOVER)
             })
             .collect()
     }
@@ -745,7 +751,16 @@ impl CadCommand for SolidEdgeCommand {
         }
         let mut wires = self.preview_wires.clone();
         wires.extend(self.base_face_wires());
+        wires.extend(self.picked_edge_halos());
         wires
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
     }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
@@ -782,8 +797,28 @@ impl crate::command::EntityPickOptions for SolidEdgeCommand {
     fn entity_pick_uses_surface_point(&self) -> bool {
         true
     }
+    /// While edges are picked the edge under the cursor shows
+    /// (`on_hover_entity`), not the whole solid.
     fn entity_pick_highlights_hover(&self) -> bool {
-        true
+        !matches!(self.step, EdgeStep::Selecting | EdgeStep::PickingLoop)
+    }
+}
+
+impl crate::command::HoverEntity for SolidEdgeCommand {
+    fn on_hover_entity(&mut self, handle: Handle, point: DVec3) -> Vec<WireModel> {
+        let mut wires = self.picked_edge_halos();
+        wires.extend(self.base_face_wires());
+        if !matches!(self.step, EdgeStep::Selecting | EdgeStep::PickingLoop) || !self.pick_allowed(handle) {
+            return wires;
+        }
+        if let Some(body) = self.body(handle) {
+            if let Some(points) = crate::scene::model::solid_model::nearest_edge(body, point.to_array())
+                .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
+            {
+                wires.push(WireModel::halo("edge-hover", points, WireModel::HOVER));
+            }
+        }
+        wires
     }
 }
 

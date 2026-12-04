@@ -141,7 +141,7 @@ struct VertexOut {
 // The selection pass widens highlighted lines by `highlight_widen` pixels;
 // every other pass uploads zero.
 fn resolve_hw(taper_ratio: f32, world_hw: f32, px_hw: f32) -> f32 {
-    return resolve_hw_base(taper_ratio, world_hw, px_hw) + u.highlight_widen * 0.5;
+    return resolve_hw_base(taper_ratio, world_hw, px_hw) + highlight_widen_px() * 0.5;
 }
 
 fn resolve_hw_base(taper_ratio: f32, world_hw: f32, px_hw: f32) -> f32 {
@@ -413,7 +413,43 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
     return out;
 }
 
+
+// The selection pass draws the halo mask: `highlight_widen` comes negative
+// there, -(widen + 1), and the mask draws dashed lines solid so the halo
+// runs on under their gaps. Every other pass uploads zero.
+fn halo_mask() -> bool {
+    return u.highlight_widen < 0.0;
+}
+
+fn highlight_widen_px() -> f32 {
+    return select(u.highlight_widen, -u.highlight_widen - 1.0, halo_mask());
+}
+
+// The halo mask's colour factor for the last fragment `in_dash` saw: a gap
+// of a dashed line comes at half its highlight colour, so the halo pass tells
+// it from a dash and paints over it (the base frame shows the background
+// there) in the same colour.
+var<private> halo_gap: f32 = 1.0;
+const HALO_GAP_ALPHA: f32 = 0.5;
+
 fn in_dash(
+    distance: f32,
+    pattern_length: f32,
+    pat0: vec4<f32>,
+    pat1: vec4<f32>,
+    align_end: f32,
+    align_total: f32,
+    dot: vec2<f32>,
+) -> bool {
+    let inside = in_dash_pattern(distance, pattern_length, pat0, pat1, align_end, align_total, dot);
+    if halo_mask() {
+        halo_gap = select(HALO_GAP_ALPHA, 1.0, inside);
+        return true;
+    }
+    return inside;
+}
+
+fn in_dash_pattern(
     distance: f32,
     pattern_length: f32,
     pat0: vec4<f32>,
@@ -523,7 +559,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let alpha = select(1.0, in.color.a, u.transparency_enable > 0.5) * cov;
-    return vec4<f32>(in.color.rgb, alpha);
+    return vec4<f32>(in.color.rgb * halo_gap, alpha);
 }
 
 @fragment

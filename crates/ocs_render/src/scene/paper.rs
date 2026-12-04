@@ -588,11 +588,7 @@ impl Scene {
         // `layout_block` — never sees them. Walk the layout's visible block
         // instances and materialize their fills at world position, so export
         // carries the block's colours instead of bare outlines.
-        let hatch_bg = if self.session.current_layout != "Model" {
-            self.view_state.paper_bg_color
-        } else {
-            self.view_state.bg_color
-        };
+        let hatch_bg = self.current_bg();
         let instanced = self.instanced_hatch_models(
             layout_block,
             hatch_bg,
@@ -747,7 +743,6 @@ impl Scene {
         frozen: Option<&rustc_hash::FxHashSet<Handle>>,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
-        highlight_selection: bool,
     ) -> Vec<HatchModel> {
         self.wipeout_models_for_block_graph(
             block,
@@ -755,7 +750,6 @@ impl Scene {
             annotation_scale_handle,
             all_visible,
             self.view_state.paper_bg_color,
-            highlight_selection,
             true,
             None,
         )
@@ -774,7 +768,6 @@ impl Scene {
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             self.view_state.paper_bg_color,
-            true,
             false,
             None,
         ))
@@ -787,7 +780,6 @@ impl Scene {
             None,
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
-            false,
         ))
     }
 
@@ -1090,13 +1082,13 @@ impl Scene {
         let scale_handle = self.viewport_scale_handle(vp_handle);
         self.tessellation.viewport_complex_lt
             .set(self.viewport_complex_lt_factor(vp_handle, false));
-        let wires = self.resident_wires_for(
+        let wires = self.resident_wires_for(&self.view_spec(
             self.model_space_block_handle(),
             Some(self.viewport_annotation_multiplier(vp_handle)),
             scale_handle,
-            Some(&HSet::default()),
+            None,
             Some(vp_handle),
-        );
+        ));
         self.tessellation.viewport_complex_lt.set(None);
         let gen = self.tessellation.last_model_wire_gen.get();
         let sig = Self::frozen_layers_sig(&frozen);

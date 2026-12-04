@@ -677,18 +677,14 @@ fn fs_edge_occluded(in: OccludedEdgeOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb, 1.0);
 }
 
+// The halo mask of a selected / hovered solid: its faces in the highlight
+// colour, opaque, so the halo pass rings the outline and leaves the faces.
 @fragment
 fn fs_highlight_selected(in: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(
-        mix(surface.face_color.rgb, vec3<f32>(0.15, 0.55, 1.0), 0.60),
-        0.90,
-    );
+    return vec4<f32>(0.15, 0.55, 1.0, 1.0);
 }
 
 @fragment
 fn fs_highlight_hover(in: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(
-        mix(surface.face_color.rgb, vec3<f32>(0.95, 0.55, 0.10), 0.35),
-        0.82,
-    );
+    return vec4<f32>(0.95, 0.55, 0.10, 1.0);
 }

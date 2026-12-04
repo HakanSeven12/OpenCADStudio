@@ -652,6 +652,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
         let mut br = b.lock().unwrap();
+        // An entity that is not in the set gives nil.
+        if !br.ss_memb(ename, ss) {
+            return Ok(Value::Nil);
+        }
         br.ss_del(ename, ss).map_err(LispError::Cad)?;
         Ok(args[1].clone())
     });
@@ -671,7 +675,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
         let br = b.lock().unwrap();
-        if br.ss_memb(ename, ss) { Ok(Value::T) } else { Ok(Value::Nil) }
+        // A member gives back its entity name.
+        if br.ss_memb(ename, ss) { Ok(args[0].clone()) } else { Ok(Value::Nil) }
     });
 
     let b = bridge.clone();

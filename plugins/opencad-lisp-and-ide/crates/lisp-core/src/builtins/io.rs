@@ -112,10 +112,7 @@ pub fn register(env: &mut Env) {
             if let Value::File(fd) = args[1] {
                 with_file_table(|table| {
                     if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                        let text = match val {
-                            Value::Str(s) => format!("\"{}\"", s),
-                            other => other.to_string(),
-                        };
+                        let text = val.to_string();
                         let _ = file.write_all(text.as_bytes());
                         let _ = file.flush();
                         Ok(val.clone())
@@ -127,10 +124,7 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        match val {
-            Value::Str(s) => crate::write_output(&format!("\"{}\"", s)),
-            other => crate::write_output(&other.to_string()),
-        }
+        crate::write_output(&val.to_string());
         Ok(val.clone())
     });
 
@@ -143,10 +137,19 @@ pub fn register(env: &mut Env) {
             return Err(LispError::WrongArgCount { expected: "0, 1, or 2", actual: args.len() });
         }
         let val = &args[0];
-        let text = match val {
-            Value::Str(s) => format!("\n\"{}\" ", s),
-            other => format!("\n{} ", other),
-        };
+        let text = format!("\n{} ", val);
+        if let Some(Value::File(fd)) = args.get(1) {
+            let fd = *fd;
+            return with_file_table(|table| {
+                if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
+                    let _ = file.write_all(text.as_bytes());
+                    let _ = file.flush();
+                    Ok(val.clone())
+                } else {
+                    Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
+                }
+            });
+        }
         crate::write_output(&text);
         Ok(val.clone())
     });

@@ -612,16 +612,7 @@ impl OpenCADStudio {
                             value: None,
                             current_values: current_values.clone(),
                         };
-                        if let Some(cmd) = self
-                            .tabs
-                            .get_mut(tab_idx)
-                            .and_then(|t| t.active_cmd.as_mut())
-                        {
-                            let resp = cmd.dialog_command_mut().map_or(
-                        ocs_plugin_api::dialog::DialogActionResponse::None,
-                        |c| c.on_dialog_action(event),
-                    );
-                            let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
+                        if let Some((resp, updates)) = self.run_dialog_action(tab_idx, event) {
                             (
                                 Some(resp),
                                 updates,

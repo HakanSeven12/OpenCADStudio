@@ -1883,6 +1883,10 @@ pub enum CmdResult {
     Preview(WireModel),
     /// Cancel: discard any preview and end the command.
     Cancel,
+    /// A plugin command's step needs the drawing: the host runs
+    /// `PluginCommand::run_step` with itself behind the plugin and applies
+    /// what that returns. Used for out-of-process plugin commands.
+    PluginStep,
     /// Cleanly end the command without reporting cancellation.
     Done,
     /// Cancel because the active drawing space changed. Cleanup is identical
@@ -3681,6 +3685,22 @@ pub trait PluginCommand {
     }
     /// For out-of-process plugin commands, the interactive command ID in the runner.
     fn plugin_command_id(&self) -> Option<u64> {
+        None
+    }
+    /// Run the step stored when the command returned `CmdResult::PluginStep`,
+    /// with `host` serving the plugin's reads and table changes meanwhile.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_step(&mut self, _host: &mut dyn ocs_plugin_api::host::HostApi) -> CmdResult {
+        CmdResult::Cancel
+    }
+    /// A control event of the command's open dialog with `host` behind it.
+    /// `None` = the command has no hosted form; use `on_dialog_action`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn dialog_action_hosted(
+        &mut self,
+        _host: &mut dyn ocs_plugin_api::host::HostApi,
+        _event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> Option<ocs_plugin_api::dialog::DialogActionResponse> {
         None
     }
 }

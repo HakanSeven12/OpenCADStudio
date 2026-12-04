@@ -87,6 +87,7 @@ pub(in crate::app) use self::classes::{
     rows_from_entries, rows_from_schema,
 };
 pub(crate) use self::interactive::PluginProcessInteractiveAdapter;
+pub(crate) use self::interactive::PluginStepStandIn;
 pub(in crate::app) use self::interactive::convert_preview_wires;
 pub use self::quad::plugin_quad_panels;
 use self::validation::resolve_toggle_panel_id;

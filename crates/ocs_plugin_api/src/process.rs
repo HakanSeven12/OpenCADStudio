@@ -260,6 +260,139 @@ impl HostApi for NullHost {
     }
 }
 
+/// The host surface of one step of an interactive command or one action of
+/// its open dialog. The step may read the real drawing and change its symbol
+/// tables (a dialog button that adds, renames or copies a layout); everything
+/// else answers like [`NullHost`]: commands, selection and undo groups wait for
+/// the command's end, entities reach the drawing in the step's result, and
+/// command-line messages are held so they keep their order.
+pub(crate) struct StepHost<'h> {
+    host: &'h mut dyn HostApi,
+    null: NullHost,
+}
+
+impl HostApi for StepHost<'_> {
+    fn tab_index(&self) -> usize {
+        self.host.tab_index()
+    }
+    fn tab_id(&self) -> u64 {
+        self.host.tab_id()
+    }
+    fn document(&self) -> &Document {
+        self.host.document()
+    }
+    fn document_mut(&mut self) -> &mut Document {
+        self.null.document_mut()
+    }
+    fn document_reader(&self) -> Box<dyn crate::host::DocumentReader + '_> {
+        self.host.document_reader()
+    }
+    fn document_view(&mut self) -> Option<crate::shm::DocumentViewInfo> {
+        self.host.document_view()
+    }
+    fn document_view_v4(&mut self, tab_id: u64) -> Option<crate::shm::DocumentViewInfo> {
+        self.host.document_view_v4(tab_id)
+    }
+    fn close_document_view_v4(&mut self, tab_id: u64) {
+        self.host.close_document_view_v4(tab_id)
+    }
+    fn document_path(&self, tab_id: u64) -> Option<std::path::PathBuf> {
+        self.host.document_path(tab_id)
+    }
+    fn system_variable(&self, name: &str) -> Option<crate::host::HostSettingValue> {
+        self.host.system_variable(name)
+    }
+    fn query_entities(&mut self, query: &str) -> Result<crate::host::EntityPage, String> {
+        self.host.query_entities(query)
+    }
+    fn entities_batch(&self, handles: &[Handle]) -> Result<Vec<Option<EntityType>>, String> {
+        self.host.entities_batch(handles)
+    }
+    fn read_record(
+        &self,
+        handle: Handle,
+        app_name: &str,
+    ) -> Option<&crate::ipc::protocol::ExtendedDataRecord> {
+        self.host.read_record(handle, app_name)
+    }
+    fn read_xrecord(
+        &self,
+        dictionary_path: &[&str],
+        name: &str,
+    ) -> Result<Vec<crate::host::XRecordEntry>, String> {
+        self.host.read_xrecord(dictionary_path, name)
+    }
+    fn read_xrecords(
+        &self,
+        reads: &[crate::host::XRecordRead],
+    ) -> Result<Vec<Result<Vec<crate::host::XRecordEntry>, String>>, String> {
+        self.host.read_xrecords(reads)
+    }
+    fn list_xrecords(&self, dictionary_path: &[&str]) -> Result<Vec<String>, String> {
+        self.host.list_xrecords(dictionary_path)
+    }
+    fn list_xrecords_with_entries(
+        &self,
+        dictionary_path: &[&str],
+    ) -> Result<Vec<(String, Vec<crate::host::XRecordEntry>)>, String> {
+        self.host.list_xrecords_with_entries(dictionary_path)
+    }
+    fn xrefs(&mut self) -> Result<Vec<crate::host::XrefInfo>, String> {
+        self.host.xrefs()
+    }
+    fn table_operation(&mut self, operation: crate::host::TableOperation) -> Result<Handle, String> {
+        self.host.table_operation(operation)
+    }
+    fn add_layer(&mut self, config: crate::host::LayerConfig) -> Option<Handle> {
+        self.host.add_layer(config)
+    }
+    fn modify_layer(&mut self, config: crate::host::LayerConfig) -> bool {
+        self.host.modify_layer(config)
+    }
+    fn add_entity(&mut self, entity: EntityType) -> Handle {
+        self.null.add_entity(entity)
+    }
+    fn bump_geometry(&mut self) {}
+    fn write_record(
+        &mut self,
+        handle: Handle,
+        record: crate::ipc::protocol::ExtendedDataRecord,
+    ) -> bool {
+        self.null.write_record(handle, record)
+    }
+    fn remove_record(&mut self, handle: Handle, app_name: &str) -> bool {
+        self.null.remove_record(handle, app_name)
+    }
+    fn push_undo(&mut self, _label: &str) {}
+    fn set_dirty(&mut self) {}
+    fn push_info(&mut self, msg: &str) {
+        self.null.push_info(msg)
+    }
+    fn push_output(&mut self, msg: &str) {
+        self.null.push_output(msg)
+    }
+    fn push_error(&mut self, msg: &str) {
+        self.null.push_error(msg)
+    }
+    fn start_interactive(&mut self, _command: Box<dyn crate::host::InteractiveCommand>) {}
+    fn plugin_state_any(&self, _plugin_id: &str) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        None
+    }
+    fn plugin_state_any_mut(
+        &mut self,
+        _plugin_id: &str,
+    ) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
+        None
+    }
+    fn ensure_plugin_state_any(
+        &mut self,
+        _plugin_id: &'static str,
+        _init: &mut dyn FnMut() -> Box<dyn std::any::Any + Send + Sync>,
+    ) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
+        None
+    }
+}
+
 struct NullReader;
 impl crate::host::DocumentReader for NullReader {
     fn entity_count(&self) -> usize {
@@ -1038,6 +1171,63 @@ impl PluginProcess {
             held.drain(..excess);
         }
         result
+    }
+
+    /// Make a V4 call for one step of an interactive command, or one action
+    /// of its dialog, with `host`'s tab behind it: see [`StepHost`]. Messages
+    /// are held like [`Self::call_unhosted`]'s.
+    fn call_stepped(
+        &self,
+        v4: &V4Connection,
+        host: &mut dyn HostApi,
+        req: HostRequest,
+    ) -> Result<HostResponse, PluginError> {
+        let mut step_host = StepHost {
+            host,
+            null: NullHost::default(),
+        };
+        let result = v4.call(&mut step_host, req, &mut |_| {});
+        if !step_host.null.messages.is_empty() {
+            let mut held = self.held_messages.lock().unwrap_or_else(|e| e.into_inner());
+            held.append(&mut step_host.null.messages);
+            let excess = held.len().saturating_sub(HELD_MESSAGE_LIMIT);
+            held.drain(..excess);
+        }
+        result
+    }
+
+    /// [`Self::interactive_event`] with `host`'s tab behind the step: the
+    /// command may read the drawing and change its symbol tables meanwhile.
+    pub fn interactive_event_hosted(
+        &self,
+        host: &mut dyn HostApi,
+        command_id: u64,
+        event: InteractiveEvent,
+    ) -> Result<CommandStep, PluginError> {
+        let Some(v4) = &self.v4 else {
+            return self.interactive_event(command_id, event);
+        };
+        match self.call_stepped(v4, host, HostRequest::InteractiveEvent { command_id, event })? {
+            HostResponse::CommandStep(s) => Ok(*s),
+            other => Err(PluginError::UnexpectedResponse(Box::new(other))),
+        }
+    }
+
+    /// [`Self::dialog_action`] with `host`'s tab behind the action: a dialog
+    /// button may read the drawing and change its symbol tables.
+    pub fn dialog_action_hosted(
+        &self,
+        host: &mut dyn HostApi,
+        command_id: u64,
+        event: crate::dialog::DialogEvent,
+    ) -> Result<crate::dialog::DialogActionResponse, PluginError> {
+        let Some(v4) = &self.v4 else {
+            return self.dialog_action(command_id, event);
+        };
+        match self.call_stepped(v4, host, HostRequest::DialogAction { command_id, event })? {
+            HostResponse::DialogAction(answer) => Ok(answer),
+            other => Err(PluginError::UnexpectedResponse(Box::new(other))),
+        }
     }
 
     /// Show the command-line messages held from calls that had no host

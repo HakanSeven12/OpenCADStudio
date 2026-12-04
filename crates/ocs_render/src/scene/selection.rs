@@ -563,15 +563,17 @@ impl Scene {
     /// can't be picked anyway) are excluded. Returns the new count.
     pub fn invert_selection(&mut self) -> usize {
         let prev: rustc_hash::FxHashSet<Handle> = self.session.selection_set.selected.iter().copied().collect();
+        // Handles only: a block copy drawn as a stub names its reference, so
+        // the stubs need not be expanded into a copy of every wire.
         let all: Vec<Handle> = self
-            .entity_wires()
+            .whole_hit_test_wires()
             .iter()
             .filter_map(|w| Self::handle_from_wire_name(&w.name))
             .collect();
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
         for h in all {
-            if !prev.contains(&h) {
+            if !prev.contains(&h) && !self.session.selection_set.selected.contains(&h) {
                 self.session.selection_set.selected.insert(h);
                 self.session.selection_set.selected_order.push(h);
             }
@@ -707,53 +709,45 @@ impl Scene {
     pub fn entity_type_names_in_layout(&self) -> std::sync::Arc<Vec<String>> {
         use crate::entities::traits::entity_type_name;
         let block = self.current_layout_block_handle();
-        let mut cached_epoch = None;
-        {
-            let cache = self.caches.layout_type_names_cache.borrow();
-            if let Some((epoch, cached_block, _, names)) = cache.as_ref() {
-                if *cached_block == block {
-                    if *epoch == self.epochs.geometry_epoch {
-                        return std::sync::Arc::clone(names);
+        let epoch = self.epochs.geometry_epoch;
+        let mut cache = self.caches.layout_type_names_cache.borrow_mut();
+        if let Some(names) = cache.as_mut().filter(|names| names.block == block) {
+            if names.epoch == epoch {
+                return std::sync::Arc::clone(&names.list);
+            }
+            // Fold the changes since then in: the status bar asks after every
+            // edit, and a rescan of every object of the layout each time cost
+            // about a second on a 3.8M-object drawing.
+            if let Some(deltas) = self.replay_since(names.epoch) {
+                let mut moved = false;
+                for (handle, kind) in &deltas {
+                    if let Some(old) = names.kinds.remove(handle) {
+                        moved |= names.uncount(old);
                     }
-                    cached_epoch = Some(*epoch);
+                    if matches!(kind, ChangeKind::Removed) {
+                        continue;
+                    }
+                    if let Some(entity) = self.session.document.get_entity(*handle) {
+                        if entity.common().owner_handle == block {
+                            let kind = names.intern(entity_type_name(entity));
+                            names.kinds.insert(*handle, kind);
+                            moved |= names.count(kind);
+                        }
+                    }
                 }
+                if moved {
+                    names.publish();
+                }
+                names.epoch = epoch;
+                return std::sync::Arc::clone(&names.list);
             }
         }
 
-        // Incremental: fold the changes since the cached epoch into the set.
-        if let Some(since) = cached_epoch {
-            if let Some(deltas) = self.replay_since(since) {
-                if deltas.iter().all(|(_, kind)| *kind == ChangeKind::Added) {
-                    let mut cache = self.caches.layout_type_names_cache.borrow_mut();
-                    if let Some((epoch, _, present, names)) = cache.as_mut() {
-                        let mut added = false;
-                        for (handle, _) in &deltas {
-                            if let Some(entity) = self.session.document.get_entity(*handle) {
-                                if entity.common().owner_handle == block {
-                                    // `contains` first: the common case is a
-                                    // type already present, and that path must
-                                    // not allocate.
-                                    let name = entity_type_name(entity);
-                                    if !present.contains(name) {
-                                        present.insert(name.to_string());
-                                        added = true;
-                                    }
-                                }
-                            }
-                        }
-                        // Only rebuild the list when the set actually moved;
-                        // otherwise the existing `Arc` is still the answer.
-                        if added {
-                            *names = std::sync::Arc::new(present.iter().cloned().collect());
-                        }
-                        *epoch = self.epochs.geometry_epoch;
-                        return std::sync::Arc::clone(names);
-                    }
-                }
-            }
-        }
-
-        let mut present: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut names = LayoutTypeNames {
+            epoch,
+            block,
+            ..LayoutTypeNames::default()
+        };
         if let Some(record) = self
             .session.document
             .block_records
@@ -761,44 +755,34 @@ impl Scene {
             .find(|record| record.handle == block)
         {
             use crate::par::prelude::*;
-            // The status bar asks for this after every edit or undo that is
-            // not a pure add, so a full rescan runs on every such frame: scan
-            // the chunks in parallel (about 1 s on one thread for 3.8M objects).
-            // Tests use tiny chunks so a small drawing spans several.
+            // Scanned in parallel chunks (about 1 s on one thread for 3.8M
+            // objects). Tests use tiny chunks so a small drawing spans several.
             const CHUNK: usize = if cfg!(any(test, feature = "test-hooks")) { 2 } else { 64 * 1024 };
             let document = &self.session.document;
-            let chunk_names: Vec<std::collections::BTreeSet<&str>> = record
+            let chunk_kinds: Vec<Vec<(Handle, &str)>> = record
                 .entity_handles
                 .chunks(CHUNK)
                 .collect::<Vec<_>>()
                 .into_par_iter()
                 .map(|chunk| {
-                    let mut names = std::collections::BTreeSet::new();
-                    for &handle in chunk {
-                        if let Some(entity) = document.get_entity(handle) {
-                            names.insert(entity_type_name(entity));
-                        }
-                    }
-                    names
+                    chunk
+                        .iter()
+                        .filter_map(|&handle| {
+                            document.get_entity(handle).map(|entity| (handle, entity_type_name(entity)))
+                        })
+                        .collect()
                 })
                 .collect();
-            for names in chunk_names {
-                for name in names {
-                    if !present.contains(name) {
-                        present.insert(name.to_string());
-                    }
-                }
+            for (handle, name) in chunk_kinds.into_iter().flatten() {
+                let kind = names.intern(name);
+                names.kinds.insert(handle, kind);
+                names.count(kind);
             }
         }
-        let names: std::sync::Arc<Vec<String>> =
-            std::sync::Arc::new(present.iter().cloned().collect());
-        *self.caches.layout_type_names_cache.borrow_mut() = Some((
-            self.epochs.geometry_epoch,
-            block,
-            present,
-            std::sync::Arc::clone(&names),
-        ));
-        names
+        names.publish();
+        let list = std::sync::Arc::clone(&names.list);
+        *cache = Some(names);
+        list
     }
 
     /// True when `handle`'s entity type is allowed by the selection filter.
@@ -1559,7 +1543,13 @@ impl Scene {
         if !erased.is_empty() {
             let touched_blocks =
                 self.touched_block_definition_names(&sentinel_handles, &candidate_block_handles, &[]);
-            self.invalidate_dependency_index();
+            // Erasing drawn objects leaves the index naming handles that are
+            // gone, which no query minds; erasing from a definition changes
+            // the block graph.
+            if !touched_blocks.is_empty() {
+                self.invalidate_dependency_index();
+            }
+            self.invalidate_association_hints();
             if touched_blocks.is_empty() {
                 self.bump_entities(&erased);
             } else {
@@ -1596,7 +1586,8 @@ impl Scene {
             }
         }
         if !changes.is_empty() {
-            self.invalidate_dependency_index();
+            self.note_dependency_changes(&changes);
+            self.invalidate_association_hints();
             self.bump_entities(&changes);
         }
         restored
@@ -2175,5 +2166,58 @@ impl crate::filter::PropertySource for EntityProperties<'_> {
     }
     fn value(&self, item: &document::EntityType, property: &str) -> Option<String> {
         self.0.entity_property_value(item, property)
+    }
+}
+
+/// The object types present in a layout ([`Scene::entity_type_names_in_layout`]).
+#[derive(Default)]
+pub(crate) struct LayoutTypeNames {
+    epoch: u64,
+    block: Handle,
+    /// Each listed entity's type, as an index into `table`.
+    kinds: HashMap<Handle, u16>,
+    table: Vec<String>,
+    /// How many entities of each `table` type the layout holds.
+    counts: Vec<usize>,
+    /// The types with at least one entity, sorted: what the UI reads.
+    list: std::sync::Arc<Vec<String>>,
+}
+
+impl LayoutTypeNames {
+    fn intern(&mut self, name: &str) -> u16 {
+        match self.table.iter().position(|known| known == name) {
+            Some(index) => index as u16,
+            None => {
+                self.table.push(name.to_string());
+                self.counts.push(0);
+                (self.table.len() - 1) as u16
+            }
+        }
+    }
+
+    /// Count one more of `kind`; true when the type just appeared.
+    fn count(&mut self, kind: u16) -> bool {
+        let count = &mut self.counts[kind as usize];
+        *count += 1;
+        *count == 1
+    }
+
+    /// Count one fewer of `kind`; true when the type just went.
+    fn uncount(&mut self, kind: u16) -> bool {
+        let count = &mut self.counts[kind as usize];
+        *count = count.saturating_sub(1);
+        *count == 0
+    }
+
+    fn publish(&mut self) {
+        let mut list: Vec<String> = self
+            .table
+            .iter()
+            .zip(&self.counts)
+            .filter(|(_, &count)| count > 0)
+            .map(|(name, _)| name.clone())
+            .collect();
+        list.sort_unstable();
+        self.list = std::sync::Arc::new(list);
     }
 }

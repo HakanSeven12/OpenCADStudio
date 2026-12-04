@@ -2179,17 +2179,24 @@ impl OpenCADStudio {
         let space_objects = || -> Vec<Handle> {
             let scene = &self.tabs[i].scene;
             let space = scene.interaction_block_handle();
+            // Each object once, from the set picks read in this space (the
+            // active viewport's model wires in MSPACE, not every viewport
+            // projected onto the sheet). A block copy drawn as a stub carries
+            // its own handle, so the stubs are not expanded. Typing Last on a
+            // sheet of 13 viewports took 8 s and 2.8 GB before.
+            let mut seen: std::collections::HashSet<Handle> = std::collections::HashSet::new();
             let mut handles: Vec<Handle> = scene
-                .entity_wires()
+                .whole_hit_test_wires()
                 .iter()
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
+                .filter(|h| seen.insert(*h))
                 .collect();
             let fills: Vec<Handle> = scene
                 .models.hatches
                 .keys()
                 .copied()
                 .filter(|h| {
-                    !handles.contains(h)
+                    !seen.contains(h)
                         && scene.session.document.get_entity(*h).is_some_and(|e| {
                             let owner = e.common().owner_handle;
                             owner == space || owner.is_null()
@@ -2504,7 +2511,7 @@ impl OpenCADStudio {
             // the most recently created object, as the selection's Last.
             let handle = self.tabs[i]
                 .scene
-                .entity_wires()
+                .whole_hit_test_wires()
                 .iter()
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
                 .max_by_key(|h| h.value())

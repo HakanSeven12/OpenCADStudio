@@ -11,6 +11,7 @@ fn patch(handle: Handle, kind: ChangeKind, edit: WireIndexEdit) -> WireGpuPatch 
         new_handles_are_suffix: true,
         face_pass_changed: false,
         text_pass_changed: false,
+        rebuild_handle_index: false,
     }
 }
 

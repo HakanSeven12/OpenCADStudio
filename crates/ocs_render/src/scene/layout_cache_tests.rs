@@ -85,7 +85,7 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
                 only,
             )
             .into_iter()
-            .map(|wire| (wire.name, std::sync::Arc::unwrap_or_clone(wire.geom).points))
+            .map(|wire| (wire.name.to_string(), std::sync::Arc::unwrap_or_clone(wire.geom).points))
             .collect();
         wires.sort_by(|a, b| a.0.cmp(&b.0));
         wires
@@ -140,7 +140,11 @@ fn memoized_plain_line_matches_fresh_background() {
     s.view_state.paper_bg_color = [1.0; 4];
     s.session.document.add_layout("Review").unwrap();
     s.set_current_layout("Review".to_string());
-    let cached = build(&s);
+    // The set may be the one built under the Model background (sets are
+    // shared across backgrounds): the view resolves its colours, as
+    // `resolve_rules_for_bg` does on the CPU.
+    let mut cached = vec![build(&s)];
+    crate::scene::view::render::resolve_rules_for_bg(&mut cached, [1.0; 4]);
     s.tessellation.resident_tess_memo.borrow_mut().clear();
     let fresh = build(&s);
     assert_ne!(
@@ -148,7 +152,7 @@ fn memoized_plain_line_matches_fresh_background() {
         "fixture must depend on background"
     );
     assert_eq!(
-        cached.color, fresh.color,
+        cached[0].color, fresh.color,
         "memo hit should match fresh tessellation on a white background"
     );
 }

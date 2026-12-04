@@ -365,13 +365,13 @@ impl CadCommand for PeditCommand {
             WireModel::CYAN,
             false,
         );
-        wire.point_marker = Some(crate::scene::model::wire_model::PointMarker {
+        wire.point_marker = Some(Box::new(crate::scene::model::wire_model::PointMarker {
             origin,
             normal: DVec3::Z,
             axis_x: DVec3::X,
             axis_y: DVec3::Y,
             viewport_percent: 3.0,
-        });
+        }));
         Some(wire)
     }
 

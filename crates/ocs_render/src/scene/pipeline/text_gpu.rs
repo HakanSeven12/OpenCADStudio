@@ -43,6 +43,11 @@ pub fn text_vertex_layout<'a>() -> wgpu::VertexBufferLayout<'a> {
             shader_location: 8,
             format: wgpu::VertexFormat::Float32,
         },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, bg_rule) as u64,
+            shader_location: 9,
+            format: wgpu::VertexFormat::Float32,
+        },
     ];
     wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<TextVertex>() as u64,
@@ -181,6 +186,7 @@ pub fn push_glyph_vertices_on_plane(
                 color,
                 draw_depth,
                 pen: q.pen,
+                bg_rule: 0.0,
             }
         };
         let bl = [q.uv_min[0], q.uv_max[1]];
@@ -227,6 +233,10 @@ pub struct TextAtlasGpu {
     pub bind_group: wgpu::BindGroup,
     _texture: wgpu::Texture,
     _sampler: wgpu::Sampler,
+    /// The atlas generation the texels came from (a reset rewinds packing).
+    generation: u64,
+    /// The atlas's shelf top at the last write: rows above it are final.
+    shelf_top: std::sync::atomic::AtomicU32,
 }
 
 impl TextAtlasGpu {
@@ -244,7 +254,7 @@ impl TextAtlasGpu {
 
     /// Bind-group layout for group 1: `{ R8 atlas texture, linear sampler }`.
     pub fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("text.atlas.bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -265,6 +275,49 @@ impl TextAtlasGpu {
                 },
             ],
         })
+    }
+
+    /// Write only the rows packed since the last write: the current shelf
+    /// and below. Re-uploading the whole atlas (up to 16 MB, under the atlas
+    /// lock) for each new glyph stalled typing and text-heavy edits. `false`
+    /// when the atlas grew or reset and the texture has to be made again.
+    pub fn update(&self, queue: &wgpu::Queue, atlas: &GlyphAtlas) -> bool {
+        use std::sync::atomic::Ordering;
+        let (w, h) = (atlas.width(), atlas.height());
+        let from = self.shelf_top.load(Ordering::Relaxed);
+        if self._texture.width() != w
+            || self._texture.height() != h
+            || self.generation != crate::text::sdf_atlas::generation()
+            || atlas.shelf_top() < from
+        {
+            return false;
+        }
+        let to = atlas.packed_rows();
+        if to > from {
+            let start = (from * w) as usize;
+            let end = (to * w) as usize;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self._texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: from, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &atlas.data()[start..end],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w),
+                    rows_per_image: Some(to - from),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: to - from,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        self.shelf_top.store(atlas.shelf_top(), Ordering::Relaxed);
+        true
     }
 
     /// Upload the atlas texels (R8Unorm) and build the bind group.
@@ -332,6 +385,8 @@ impl TextAtlasGpu {
             bind_group,
             _texture: texture,
             _sampler: sampler,
+            generation: crate::text::sdf_atlas::generation(),
+            shelf_top: std::sync::atomic::AtomicU32::new(atlas.shelf_top()),
         }
     }
 }
@@ -355,17 +410,17 @@ pub fn create_pipelines(
     wgpu::RenderPipeline,
     wgpu::RenderPipeline,
 ) {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
         label: Some("text.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("text.wgsl").into()),
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
         label: Some("text.pipeline.layout"),
         bind_group_layouts: &[frame_bgl, atlas_bgl].map(Some),
         immediate_size: 0,
     });
     let create = |label, depth_write_enabled, depth_compare: Option<_>| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -406,12 +461,12 @@ pub fn create_pipelines(
             cache: None,
         })
     };
-    let block_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let block_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
         label: Some("block_text.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("block_text.wgsl").into()),
     });
     let create_block = |label, depth_write_enabled, depth_compare: Option<_>| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -532,20 +587,28 @@ pub fn upload_block_vertex_refs(
         let Some(base) = source.render_instance else {
             continue;
         };
-        let tinted;
-        let vertices = if let Some(tint) = tint {
-            tinted = source
+        let vertices: Vec<TextVertex> = if let Some(tint) = tint {
+            source
                 .text_verts
                 .iter()
                 .map(|vertex| TextVertex {
                     color: [tint[0], tint[1], tint[2], vertex.color[3]],
+                    bg_rule: 0.0,
                     ..*vertex
                 })
-                .collect::<Vec<_>>();
-            tinted.as_slice()
+                .collect()
         } else {
-            source.text_verts.as_slice()
+            source
+                .text_verts
+                .iter()
+                .enumerate()
+                .map(|(index, vertex)| {
+                    let (color, bg_rule) = super::wire_gpu::text_bg_rule_of(source, index, vertex.color);
+                    TextVertex { color, bg_rule, ..*vertex }
+                })
+                .collect()
         };
+        let vertices = vertices.as_slice();
         let instances: Vec<BlockTextInstance> = group
             .iter()
             .filter_map(|wire| {

@@ -57,7 +57,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
     // MultiPipeline; a single-slot test supplies its own.
     let mut block_geometry = wire_gpu::BlockGeometryCache::default();
     let block = |handle: u64, x: f64| WireModel {
-        name: handle.to_string(),
+        name: handle.to_string().into(),
         render_instance: Some(crate::scene::model::instance_model::RenderInstance {
             source_id: 1,
             translation: [x, 0.0, 0.0],
@@ -160,7 +160,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
         let projection = glam::camera::rh::proj::directx::orthographic(-50.0, 50.0, -50.0, 50.0, 0.1, 1000.0);
         let eye = glam::DVec3::new(0.0, 0.0, 100.0);
         let view = wire_arena::WireCullView::new(projection, eye, 800, 800);
-        assert_eq!(arena.wire_gpus_visible(projection, eye, 800, 800).len(), 1);
+        assert_eq!(arena.wire_gpus_visible(projection, eye, 800, 800, None).len(), 1);
         for (x, reuse_expected, visible) in [
             (12.0, true, true),
             (1000.0, false, false),
@@ -188,7 +188,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
             ));
             assert_eq!(reuse.is_some(), reuse_expected);
             assert_eq!(
-                arena.wire_gpus_visible(projection, eye, 800, 800).len(),
+                arena.wire_gpus_visible(projection, eye, 800, 800, None).len(),
                 usize::from(visible),
             );
         }
@@ -774,6 +774,7 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         &[],
         &depth,
         Some([0.0, 1.0, 1.0, 1.0]),
+        None,
     );
 
     assert_eq!(pipeline.gpu_selected_circles.len(), 1);
@@ -789,6 +790,7 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         &hover_handles,
         &[],
         &depth,
+        None,
         None,
     );
     assert_eq!(pipeline.gpu_selected_circles.len(), 1);
@@ -806,6 +808,7 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         &circle_hover,
         &[],
         &depth,
+        None,
         None,
     );
     assert_eq!(pipeline.gpu_selected_circles.len(), 1);
@@ -1125,6 +1128,7 @@ fn selected_ellipse_overlay() {
         &[],
         &depth,
         Some([0.0, 1.0, 1.0, 1.0]),
+        None,
     );
 
     assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
@@ -1140,6 +1144,7 @@ fn selected_ellipse_overlay() {
         &hover_handles,
         &[],
         &depth,
+        None,
         None,
     );
     assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
@@ -1157,6 +1162,7 @@ fn selected_ellipse_overlay() {
         &ellipse_hover,
         &[],
         &depth,
+        None,
         None,
     );
     assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
@@ -1301,6 +1307,7 @@ fn split_highlight_reuses_selection_when_hover_changes() {
             false,
             true,
             (hovered, 0),
+            None,
         )
     };
     upload(&mut p, 2);
@@ -1335,6 +1342,7 @@ fn split_highlight_rebuilds_when_selection_changes() {
             true,
             true,
             (0, 0),
+            None,
         );
     }
     let cache = p.selected_highlight_gpu_cache.as_ref().unwrap();
@@ -1365,6 +1373,7 @@ fn split_highlight_rebuilds_when_depth_changes() {
             true,
             false,
             (0, 0),
+            None,
         );
     }
     let cache = p.selected_highlight_gpu_cache.as_ref().unwrap();
@@ -1392,7 +1401,7 @@ fn block_fills_share_their_gpu_buffers() {
     let fill = |source_id: u64, copy: u64| {
         let x = source_id as f32;
         let mut wire = WireModel {
-            name: (source_id * 10 + copy).to_string(),
+            name: (source_id * 10 + copy).to_string().into(),
             render_instance: Some(crate::scene::model::instance_model::RenderInstance {
                 source_id,
                 translation: [0.0, copy as f64 * 5.0, 0.0],

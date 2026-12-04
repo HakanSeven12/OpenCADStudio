@@ -19,7 +19,8 @@ pub struct EllipseInstance {
     pub normal: [f32; 3],
     pub end_param: f32,
     pub color: [f32; 4],
-    /// `[half_width, pattern_length, draw_depth, padding]`
+    /// `[half_width, pattern_length, draw_depth, bg_rule]`; the rule is how
+    /// the view's background resolves `color` (`wire_gpu::bg_rule_of`).
     pub params: [f32; 4],
     pub pat0: [f32; 4],
     pub pat1: [f32; 4],
@@ -95,7 +96,8 @@ impl EllipseGpu {
             queue,
             label,
             instances,
-            wgpu::BufferUsages::VERTEX,
+            // COPY_SRC: a related viewport content copies it on the GPU.
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
         );
         Self {
             instance_buffer,
@@ -112,16 +114,16 @@ pub fn create_pipelines(
     sample_count: u32,
     content_stencil: &wgpu::StencilState,
 ) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
         label: Some("ellipse.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("ellipse.wgsl").into()),
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
         label: Some("ellipse.pipeline.layout"),
         bind_group_layouts: &[Some(frame_bgl)],
         immediate_size: 0,
     });
-    let ellipse_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let ellipse_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
         label: Some("ellipse.pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
@@ -159,7 +161,7 @@ pub fn create_pipelines(
         multiview_mask: None,
         cache: None,
     });
-    let ellipse_xray_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let ellipse_xray_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
         label: Some("ellipse_xray.pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
@@ -251,6 +253,7 @@ pub fn extract_ellipse_instance_from_geom(
         wire.pattern[7],
     ];
 
+    let (color, bg_rule) = super::wire_gpu::bg_rule_of(wire, wire.color);
     Some(EllipseInstance {
         center_high: ch,
         _pad0: 0.0,
@@ -264,8 +267,8 @@ pub fn extract_ellipse_instance_from_geom(
         start_param: start_param as f32,
         normal: [normal[0] as f32, normal[1] as f32, normal[2] as f32],
         end_param: end_param as f32,
-        color: wire.color,
-        params: [hw, wire.pattern_length, draw_depth, 0.0],
+        color,
+        params: [hw, wire.pattern_length, draw_depth, bg_rule],
         pat0,
         pat1,
     })

@@ -17,7 +17,7 @@ impl Pipeline {
         });
 
         // Bind group layout 0 — shared by wire and hatch pipelines.
-        let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let frame_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("viewer.frame_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -104,7 +104,7 @@ impl Pipeline {
                 },
             ],
         });
-        let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let shadow_frame_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow.frame_bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -233,14 +233,14 @@ impl Pipeline {
         if let Some(bgl) = &wire_const_bgl {
             wire_bgls.push(Some(bgl));
         }
-        let wire_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let wire_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("wire.pipeline_layout"),
             bind_group_layouts: &wire_bgls,
             immediate_size: 0,
         });
         let block_wire_const_bgl =
             wire_gpu::block_const_bind_group_layout(device, wire_mode.uses_storage());
-        let block_wire_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let block_wire_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("block_wire.pipeline_layout"),
             bind_group_layouts: &[Some(&frame_bgl), Some(&block_wire_const_bgl)],
             immediate_size: 0,
@@ -249,7 +249,7 @@ impl Pipeline {
         let depth_tex = create_depth_texture(device, Size::new(1, 1));
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let wire_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let wire_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("wire.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(match wire_mode {
                 wire_gpu::WirePipelineMode::IndexedStorage => {
@@ -258,7 +258,7 @@ impl Pipeline {
                 wire_gpu::WirePipelineMode::Packed => draw_order_shader!("wire.wgsl"),
             })),
         });
-        let block_wire_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let block_wire_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("block_wire.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(
                 if wire_mode.uses_storage() {
@@ -288,18 +288,18 @@ impl Pipeline {
             write_mask: 0x00,
         };
 
-        let background_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let background_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("background.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/background.wgsl"
             ))),
         });
-        let background_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let background_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("background.pipeline_layout"),
             bind_group_layouts: &[Some(&frame_bgl)],
             immediate_size: 0,
         });
-        let background_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let background_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("background.pipeline"),
             layout: Some(&background_layout),
             vertex: wgpu::VertexState {
@@ -340,7 +340,7 @@ impl Pipeline {
         });
 
         let make_wire_pipeline = |label: &'static str, selection_pull: f64| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&wire_layout),
                 vertex: wgpu::VertexState {
@@ -393,18 +393,18 @@ impl Pipeline {
         // no colour, no depth, stencil `Invert` (even-odd fill → interior marked
         // for any polygon, convex or not). The boundary is drawn as a triangle
         // fan in paper coordinates and transformed exactly like wires.
-        let clip_mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let clip_mask_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("clip_mask.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/clip_mask.wgsl"
             ))),
         });
-        let clip_mask_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let clip_mask_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("clip_mask.pipeline_layout"),
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let clip_mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let clip_mask_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("clip_mask.pipeline"),
             layout: Some(&clip_mask_layout),
             vertex: wgpu::VertexState {
@@ -469,7 +469,7 @@ impl Pipeline {
 
         // Black variant of `wire_pipeline` — same geometry/depth, black fragment
         // — for 3D mesh outline edges in filled modes (see the wire draw loop).
-        let wire_black_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let wire_black_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("wire.black.pipeline"),
             layout: Some(&wire_layout),
             vertex: wgpu::VertexState {
@@ -512,7 +512,7 @@ impl Pipeline {
         // Selection overlay variant: renders selected wires on top of everything
         // (depth_compare=Always), without writing depth. Ensures selected entities
         // are always fully visible regardless of occluding geometry.
-        let wire_xray_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let wire_xray_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("wire_xray.pipeline"),
             layout: Some(&wire_layout),
             vertex: wgpu::VertexState {
@@ -552,7 +552,7 @@ impl Pipeline {
             cache: None,
         });
         let wire_preview_overlay_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("wire_preview_overlay.pipeline"),
                 layout: Some(&wire_layout),
                 vertex: wgpu::VertexState {
@@ -595,7 +595,7 @@ impl Pipeline {
              depth_write_enabled: bool,
              depth_compare: wgpu::CompareFunction,
              selection_pull: f64| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&block_wire_layout),
                     vertex: wgpu::VertexState {
@@ -685,7 +685,7 @@ impl Pipeline {
         };
         let frag = wgpu::ShaderStages::FRAGMENT;
         let vert_frag = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-        let wipeout_bgl1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let wipeout_bgl1 = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("wipeout.bgl1"),
             entries: &[
                 hatch_entry(0, vert_frag),
@@ -694,20 +694,20 @@ impl Pipeline {
             ],
         });
 
-        let wipeout_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let wipeout_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("wipeout.pipeline_layout"),
             bind_group_layouts: &[&frame_bgl, &wipeout_bgl1].map(Some),
             immediate_size: 0,
         });
 
-        let wipeout_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let wipeout_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("wipeout.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
                 "wipeout.wgsl"
             ))),
         });
 
-        let wipeout_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let wipeout_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("wipeout.pipeline"),
             layout: Some(&wipeout_layout),
             vertex: wgpu::VertexState {
@@ -803,13 +803,13 @@ impl Pipeline {
         );
 
         // ── Mesh pipeline ──────────────────────────────────────────────────
-        let mesh_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let mesh_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("mesh.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/mesh.wgsl"
             ))),
         });
-        let mesh_material_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let mesh_material_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("mesh.material.bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -949,24 +949,24 @@ impl Pipeline {
         let (mesh_default_material_bind_group, mesh_default_material_memory) =
             mesh_gpu::create_material_bind_group(device, queue, &mesh_material_bgl, None);
 
-        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let mesh_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("mesh.pipeline_layout"),
             bind_group_layouts: &[&frame_bgl, &mesh_material_bgl].map(Some),
             immediate_size: 0,
         });
 
-        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shadow_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("shadow.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/shadow.wgsl"
             ))),
         });
-        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let shadow_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("shadow.pipeline_layout"),
             bind_group_layouts: &[&shadow_frame_bgl, &mesh_material_bgl].map(Some),
             immediate_size: 0,
         });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let shadow_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("shadow.pipeline"),
             layout: Some(&shadow_layout),
             vertex: wgpu::VertexState {
@@ -1000,7 +1000,7 @@ impl Pipeline {
             cache: None,
         });
         let shadow_plain_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("shadow.plain.pipeline"),
                 layout: Some(&shadow_layout),
                 vertex: wgpu::VertexState {
@@ -1034,7 +1034,7 @@ impl Pipeline {
                 cache: None,
             });
 
-        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mesh_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("mesh.pipeline"),
             layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
@@ -1080,7 +1080,7 @@ impl Pipeline {
             multiview_mask: None,
             cache: None,
         });
-        let mesh_plain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mesh_plain_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("mesh.plain.pipeline"),
             layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
@@ -1132,7 +1132,7 @@ impl Pipeline {
         // with this pipeline so they blend over the geometry behind them (which
         // has already written depth) instead of erasing it.
         let mesh_transparent_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("mesh.transparent.pipeline"),
                 layout: Some(&mesh_layout),
                 vertex: wgpu::VertexState {
@@ -1179,7 +1179,7 @@ impl Pipeline {
                 cache: None,
             });
         let mesh_plain_transparent_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("mesh.plain.transparent.pipeline"),
                 layout: Some(&mesh_layout),
                 vertex: wgpu::VertexState {
@@ -1233,7 +1233,7 @@ impl Pipeline {
              vertex_entry: &'static str,
              vertex_layout: wgpu::VertexBufferLayout<'static>,
              fragment_entry: &'static str| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&mesh_layout),
                     vertex: wgpu::VertexState {
@@ -1311,7 +1311,7 @@ impl Pipeline {
              fs: &'static str,
              vertex_layout: wgpu::VertexBufferLayout<'static>,
              depth_compare: wgpu::CompareFunction| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&mesh_layout),
                     vertex: wgpu::VertexState {
@@ -1376,19 +1376,19 @@ impl Pipeline {
             mesh_gpu::MeshVertex::edge_layout(),
             wgpu::CompareFunction::Greater,
         );
-        let silhouette_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let silhouette_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("mesh.silhouette.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/silhouette.wgsl"
             ))),
         });
-        let silhouette_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let silhouette_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("mesh.silhouette.layout"),
             bind_group_layouts: &[Some(&frame_bgl)],
             immediate_size: 0,
         });
         let make_silhouette_pipeline = |label: &'static str, fragment: &'static str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&silhouette_layout),
                 vertex: wgpu::VertexState {
@@ -1439,7 +1439,7 @@ impl Pipeline {
         // (we only want front-facing fragments to write depth so wires
         // on the far side of the mesh stay hidden), `write_mask` zero
         // so no fragment ever reaches the colour buffer.
-        let mesh_depth_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mesh_depth_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("mesh.depth.pipeline"),
             layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
@@ -1486,7 +1486,7 @@ impl Pipeline {
             cache: None,
         });
         let mesh_plain_depth_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("mesh.plain.depth.pipeline"),
                 layout: Some(&mesh_layout),
                 vertex: wgpu::VertexState {
@@ -1580,26 +1580,26 @@ impl Pipeline {
             make_mesh_occluder_pipeline("mesh.plain.occluder.pipeline", "vs_main_plain", true);
 
         // ── Face3D pipeline ────────────────────────────────────────────────
-        let face3d_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let face3d_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("face3d.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
                 "face3d.wgsl"
             ))),
         });
-        let block_face3d_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let block_face3d_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("block_face3d.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
                 "block_face3d.wgsl"
             ))),
         });
 
-        let face3d_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let face3d_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("face3d.pipeline_layout"),
             bind_group_layouts: &[&frame_bgl].map(Some),
             immediate_size: 0,
         });
 
-        let face3d_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let face3d_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("face3d.pipeline"),
             layout: Some(&face3d_layout),
             vertex: wgpu::VertexState {
@@ -1647,7 +1647,7 @@ impl Pipeline {
         // shader still runs but its colour output is discarded, so we
         // get a pure depth prepass for HiddenLine.
         let face3d_depth_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some("face3d.depth.pipeline"),
                 layout: Some(&face3d_layout),
                 vertex: wgpu::VertexState {
@@ -1691,7 +1691,7 @@ impl Pipeline {
                 cache: None,
             });
         let make_block_face3d_pipeline = |label: &'static str, depth_only: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&face3d_layout),
                 vertex: wgpu::VertexState {
@@ -1747,7 +1747,7 @@ impl Pipeline {
             make_block_face3d_pipeline("block_face3d.depth.pipeline", true);
 
         // ── Image pipeline ─────────────────────────────────────────────────
-        let image_bgl1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let image_bgl1 = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("image.bgl1"),
             entries: &[
                 // binding 0: texture
@@ -1783,20 +1783,20 @@ impl Pipeline {
             ],
         });
 
-        let image_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let image_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("image.pipeline_layout"),
             bind_group_layouts: &[&frame_bgl, &image_bgl1].map(Some),
             immediate_size: 0,
         });
 
-        let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let image_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("image.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
                 "image.wgsl"
             ))),
         });
 
-        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let image_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("image.pipeline"),
             layout: Some(&image_layout),
             vertex: wgpu::VertexState {
@@ -1841,19 +1841,19 @@ impl Pipeline {
 
         // ── Point cloud sprites ────────────────────────────────────────────
         let point_cloud_bgl1 = point_cloud_gpu::params_layout(device);
-        let point_cloud_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let point_cloud_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("point_cloud.pipeline_layout"),
             bind_group_layouts: &[&frame_bgl, &point_cloud_bgl1].map(Some),
             immediate_size: 0,
         });
-        let point_cloud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let point_cloud_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("point_cloud.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../src/shaders/point_cloud.wgsl"
             )))),
         });
-        let point_cloud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let point_cloud_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("point_cloud.pipeline"),
             layout: Some(&point_cloud_layout),
             vertex: wgpu::VertexState {
@@ -1940,14 +1940,14 @@ impl Pipeline {
         };
 
         // ── Blit pipeline (resolve texture → surface target) ──────────────
-        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let blit_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("blit.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/blit.wgsl"
             ))),
         });
 
-        let blit_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let blit_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("blit.bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -1990,13 +1990,13 @@ impl Pipeline {
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
 
-        let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let blit_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("blit.pipeline_layout"),
             bind_group_layouts: &[&blit_bgl].map(Some),
             immediate_size: 0,
         });
 
-        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let blit_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("blit.pipeline"),
             layout: Some(&blit_layout),
             vertex: wgpu::VertexState {
@@ -2177,7 +2177,9 @@ impl Pipeline {
             wire_arena_fallback_kind: None,
             wire_arena_fallback_handles: rustc_hash::FxHashSet::default(),
             wire_arena_id: u64::MAX,
+            wire_borrowed: false,
             wire_arena_depth_generation: u64::MAX,
+            wire_arena_adopted: false,
             dense_highlight_consts: Vec::new(),
             partition_contributors: wire_arena::ContributorSet::default(),
             analytic_slots: None,
@@ -2202,6 +2204,15 @@ impl Pipeline {
             gpu_preview_block_wires: vec![],
             gpu_preview_circles: vec![],
             gpu_preview_ellipses: vec![],
+            gpu_overlay_wires: vec![],
+            gpu_overlay_block_wires: vec![],
+            gpu_overlay_circles: vec![],
+            gpu_overlay_ellipses: vec![],
+            overlay_id: u64::MAX,
+            analytic_key: u64::MAX,
+            analytic_own: false,
+            overlay_text_gpu: Vec::new(),
+            overlay_block_text_gpu: Vec::new(),
             gpu_wipeouts: vec![],
             wipeout_skip_flags: vec![],
             gpu_images: vec![],
@@ -2229,12 +2240,14 @@ impl Pipeline {
             cached_text_source: None,
             cached_annotation_highlight_source: None,
             cached_selected_annotation_source: None,
+            cached_selected_extra: None,
             cached_mesh_source: None,
             cached_face3d_source: None,
             cached_face3d_depth_source: None,
             cached_fill_mode: false,
             cached_epoch: (u64::MAX, u64::MAX, u64::MAX),
             cached_wire_id: u64::MAX,
+            cached_arena_id: u64::MAX,
             cached_selection: (u64::MAX, u64::MAX),
             cached_hover_generation: None,
             hover_text_gpu_cache: None,
@@ -2463,3 +2476,4 @@ impl Pipeline {
         (vec![gpu], slots)
     }
 }
+

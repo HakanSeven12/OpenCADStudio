@@ -3184,7 +3184,7 @@ pub fn tessellate_table(
                 solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
-                name: name.clone(),
+                name: name.clone().into(),
                 color,
                 selected,
                 pattern_length: 0.0,

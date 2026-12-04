@@ -168,6 +168,96 @@ pub fn without_layers(
     Some(kept)
 }
 
+/// [`without_layers`] that also leaves out every wire `skip` marks, making
+/// one copy of the set where the two steps made two (a viewport freezing a
+/// layer copied the whole model twice on every edit). The copy is made in
+/// parallel chunks, in order. `None` when nothing is left out.
+pub fn without_objects_and_layers(
+    wires: &[WireModel],
+    skip: &[bool],
+    hidden: impl Fn(&str) -> bool,
+) -> Option<Vec<WireModel>> {
+    use ocs_base::par::prelude::*;
+    let own = |wire: &WireModel| {
+        wire.effective_layer
+            .as_deref()
+            .is_some_and(|layer| hidden(layer))
+    };
+    let mut checked: std::collections::HashMap<*const Vec<WireModel>, bool> =
+        std::collections::HashMap::new();
+    fn holds(
+        wire: &WireModel,
+        own: &dyn Fn(&WireModel) -> bool,
+        checked: &mut std::collections::HashMap<*const Vec<WireModel>, bool>,
+    ) -> bool {
+        let Some(stub) = wire.stub.as_ref() else {
+            return own(wire);
+        };
+        let key = Arc::as_ptr(&stub.prototype);
+        if let Some(&known) = checked.get(&key) {
+            return known;
+        }
+        let found = stub
+            .prototype
+            .iter()
+            .any(|child| holds(child, own, checked));
+        checked.insert(key, found);
+        found
+    }
+    // 0 keep, 1 leave out, 2 expand the stub and filter its copies.
+    let action: Vec<u8> = wires
+        .iter()
+        .zip(skip)
+        .map(|(wire, &skip)| {
+            if skip {
+                1
+            } else if holds(wire, &own, &mut checked) {
+                if wire.stub.is_some() { 2 } else { 1 }
+            } else {
+                0
+            }
+        })
+        .collect();
+    if action.iter().all(|&action| action == 0) {
+        return None;
+    }
+    // The stubs holding a hidden member are few: expand and filter them
+    // here, where `hidden` may keep a cache; the plain copies go in parallel.
+    let expanded: std::collections::HashMap<usize, Vec<WireModel>> = action
+        .iter()
+        .enumerate()
+        .filter(|(_, &action)| action == 2)
+        .map(|(index, _)| {
+            let mut copies = Vec::new();
+            expand_stub_into(&wires[index], &mut copies);
+            copies.retain(|copy| !own(copy));
+            (index, copies)
+        })
+        .collect();
+    const CHUNK: usize = 4096;
+    let chunks: Vec<Vec<WireModel>> = wires
+        .par_chunks(CHUNK)
+        .zip(action.par_chunks(CHUNK))
+        .enumerate()
+        .map(|(chunk, (wires, action))| {
+            let mut kept = Vec::with_capacity(wires.len());
+            for (offset, (wire, &action)) in wires.iter().zip(action).enumerate() {
+                match action {
+                    0 => kept.push(wire.clone()),
+                    2 => {
+                        if let Some(copies) = expanded.get(&(chunk * CHUNK + offset)) {
+                            kept.extend(copies.iter().cloned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            kept
+        })
+        .collect();
+    Some(chunks.concat())
+}
+
 /// Append the translated copies a stub wire stands for.
 pub fn expand_stub_into(stub_wire: &WireModel, out: &mut Vec<WireModel>) {
     expand_stub_near_into(stub_wire, None, out);
@@ -405,7 +495,7 @@ mod nested_stub_perf_tests {
     #[test]
     fn nested_stub_expands_only_local_leaves_and_combines_transforms() {
         let mut leaf = WireModel::default();
-        leaf.name = "original".to_string();
+        leaf.name = "original".to_string().into();
         leaf.aabb = [0.0, 0.0, 1.0, 1.0];
         leaf.points = vec![[0.5, 0.5, 0.0]];
         leaf.key_vertices = vec![[0.5, 0.5, 0.0]];
@@ -428,7 +518,7 @@ mod nested_stub_perf_tests {
             [2.0, -10.0, 0.0],
             1.25,
         );
-        root.name = "77".to_string();
+        root.name = "77".to_string().into();
         root.selected = true;
 
         let near = [101.0, 39.0, 104.0, 42.0];
@@ -457,7 +547,7 @@ mod nested_stub_perf_tests {
     #[test]
     fn nonstub_wire_is_untouched_by_near_query() {
         let mut wire = WireModel::default();
-        wire.name = "plain".to_string();
+        wire.name = "plain".to_string().into();
         let mut result = Vec::new();
         expand_stub_near_into(&wire, Some([100.0, 100.0, 101.0, 101.0]), &mut result);
         assert_eq!(result.len(), 1);

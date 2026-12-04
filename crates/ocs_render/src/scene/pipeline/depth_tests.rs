@@ -1026,6 +1026,7 @@ fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
                 &highlights,
                 &depths,
                 Some(WireModel::SELECTED),
+                None,
             );
             let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &edges, &depths);
             assert!(

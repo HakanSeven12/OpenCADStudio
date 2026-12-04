@@ -2711,7 +2711,7 @@ fn wire_point_world(
     view_rot: Mat4,
     eye: glam::DVec3,
 ) -> glam::DVec3 {
-    let Some(marker) = wire.point_marker else {
+    let Some(marker) = wire.point_marker.as_deref().copied() else {
         return wire.point_world(index, 0.0);
     };
     let row_y = glam::DVec3::new(
@@ -3448,6 +3448,7 @@ mod aabb_reject_tests {
             color: [1.0; 4],
             draw_depth: 0.0,
             pen: 0.0,
+            bg_rule: 0.0,
         };
         let mut block = wire(
             "479",
@@ -3966,6 +3967,7 @@ mod behind_eye_tests {
             color: [1.0; 4],
             draw_depth: 0.0,
             pen: 0.0,
+            bg_rule: 0.0,
         };
         let quad = |z: f32| -> [TextVertex; 6] {
             [
@@ -3978,7 +3980,7 @@ mod behind_eye_tests {
             ]
         };
         let make_text_wire = |name: &str, quads: Vec<[TextVertex; 6]>| WireModel {
-            name: name.to_string(),
+            name: name.to_string().into(),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 text_verts: quads.into_iter().flatten().collect(),
                 ..Default::default()

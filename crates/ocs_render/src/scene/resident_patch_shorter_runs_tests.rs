@@ -90,7 +90,7 @@ fn drawn(scene: &Scene) -> Drawn {
         .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
         .map(|wire| {
             (
-                wire.name.clone(),
+                wire.name.to_string(),
                 wire.points.len(),
                 wire.snap_pts.len(),
                 wire.tangent_geoms.len(),

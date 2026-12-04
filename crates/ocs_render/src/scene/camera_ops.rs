@@ -14,6 +14,79 @@ fn rendered_wire_bounds(
 /// array of a thousand copies measures its one prototype once.
 type StubBounds = std::collections::HashMap<usize, Option<(glam::DVec3, glam::DVec3)>>;
 
+/// Bounds of a block's resident wires, by the entity that drew them
+/// ([`Scene::visible_block_bounds`]).
+#[derive(Default)]
+pub(crate) struct WireExtents {
+    /// The geometry epoch the bounds reflect.
+    epoch: u64,
+    per_handle: HashMap<Handle, (glam::DVec3, glam::DVec3)>,
+    /// Base points of infinite lines, which bound nothing themselves.
+    infinite: HashMap<Handle, Vec<glam::DVec3>>,
+    /// Wires that name no entity (synthesized markers).
+    loose: Option<(glam::DVec3, glam::DVec3)>,
+}
+
+impl WireExtents {
+    /// Measure `wires`: all drawn by `owner` when given, else each keyed by
+    /// the entity its name carries.
+    fn add_wires(
+        &mut self,
+        document: &Document,
+        owner: Option<Handle>,
+        wires: &[WireModel],
+        stub_bounds: &mut StubBounds,
+    ) {
+        for wire in wires {
+            let named = Scene::handle_from_wire_name(&wire.name);
+            let entity = named.and_then(|handle| document.get_entity(handle));
+            // A block whose content draws no wire (3D solids only) leaves a
+            // marker carrying just its insertion snap. The content counts
+            // through its meshes; the insertion point is no geometry, and a
+            // georeferenced block's sits far from what it draws (#1829).
+            // A stub is no such marker: it carries no points of its own but
+            // stands for a copy of the block's wires (array items included).
+            if matches!(entity, Some(EntityType::Insert(_)))
+                && wire.stub.is_none()
+                && wire.points.is_empty()
+                && wire.text_verts.is_empty()
+            {
+                continue;
+            }
+            let key = owner.or(named);
+            if entity.is_some_and(|entity| matches!(entity, EntityType::XLine(_) | EntityType::Ray(_))) {
+                let points = wire
+                    .key_vertices
+                    .iter()
+                    .map(|&[x, y, z]| glam::DVec3::new(x, y, z))
+                    .filter(|point| point.is_finite());
+                self.infinite.entry(key.unwrap_or(Handle::NULL)).or_default().extend(points);
+                continue;
+            }
+            let bounds = rendered_wire_bounds_memo(std::slice::from_ref(wire), 0.0, stub_bounds);
+            match key {
+                Some(handle) => {
+                    let mut slot = self.per_handle.get(&handle).copied();
+                    fold_sane_bounds(&mut slot, bounds);
+                    if let Some(slot) = slot {
+                        self.per_handle.insert(handle, slot);
+                    }
+                }
+                None => fold_sane_bounds(&mut self.loose, bounds),
+            }
+        }
+    }
+
+    /// Bounds of everything measured, and the infinite lines' base points.
+    fn total(&self) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
+        let mut bounds = self.loose;
+        for &pair in self.per_handle.values() {
+            fold_sane_bounds(&mut bounds, Some(pair));
+        }
+        (bounds, self.infinite.values().flatten().copied().collect())
+    }
+}
+
 fn rendered_wire_bounds_memo(
     wires: &[WireModel],
     fallback_z: f64,
@@ -1848,8 +1921,39 @@ impl Scene {
     /// filters now; the ±1e6 display segments that motivated the old heuristic
     /// come from XLine / Ray, which are handled explicitly below.
     pub fn visible_block_bounds(&self, block: Handle) -> Option<(glam::DVec3, glam::DVec3)> {
+        self.visible_block_bounds_with(block, true).flatten()
+    }
+
+    /// [`Scene::visible_block_bounds`]; with `allow_build` false model space
+    /// is measured from an up-to-date resident set only, never a new
+    /// tessellation, and `None` says there is none yet.
+    pub(super) fn visible_block_bounds_with(
+        &self,
+        block: Handle,
+        allow_build: bool,
+    ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
+        self.visible_block_bounds_opts(block, allow_build, allow_build)
+    }
+
+    /// The model's extents as a save stamps them: measured from a resident
+    /// set already up to date where there is one (a sheet's viewports keep
+    /// one), so saving from a sheet does not tessellate the whole model again
+    /// (~400 ms on every autosave of a large drawing).
+    pub fn model_extents_for_save(&self) -> Option<(glam::DVec3, glam::DVec3)> {
+        let model = self.model_space_block_handle();
+        self.visible_block_bounds_opts(model, false, true)
+            .flatten()
+            .or_else(|| self.visible_block_bounds(model))
+    }
+
+    fn visible_block_bounds_opts(
+        &self,
+        block: Handle,
+        allow_build: bool,
+        measure_nonwire: bool,
+    ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
         if block.is_null() {
-            return None;
+            return Some(None);
         }
         let mut bounds: Option<(glam::DVec3, glam::DVec3)> = None;
         macro_rules! fold {
@@ -1863,7 +1967,6 @@ impl Scene {
         // viewport's own camera is derived FROM the extents
         // (`camera_for_viewport`), so reading the camera here recurses. A wire
         // with no precise position falls back to the z = 0 plane.
-        let fallback_z = 0.0;
         // Authoring graphics belong to the editor view, never INSERT geometry.
         // Include them when framing/reopening an edited definition, even if
         // the block contains parameters only.
@@ -1929,6 +2032,7 @@ impl Scene {
                 fold!(Some((point, point)));
             }
         }
+        let bounds_started = crate::perf::enabled().then(iced::time::Instant::now);
         let scale = crate::scene::annotative::scale_handle_by_name(
             &self.session.document,
             &self.session.document.header.current_annotation_scale,
@@ -1937,146 +2041,159 @@ impl Scene {
         // block actually renders from. Culled input would fit only what is
         // already on screen, so each ZOOM EXTENTS would zoom out a little and
         // reveal more, converging on the true extent after several uses (#51).
-        let wires = self.resident_wires_for(block, None, scale, None, None);
-        // Infinite display segments do not contribute to drawing extents.
-        // Keep their base points as a fallback for otherwise empty drawings.
-        let mut infinite_base: Vec<glam::DVec3> = Vec::new();
-        let mut stub_bounds = StubBounds::new();
-        for wire in wires.iter() {
-            let entity = Self::handle_from_wire_name(&wire.name)
-                .and_then(|handle| self.session.document.get_entity(handle));
-            // A block whose content draws no wire (3D solids only) leaves a
-            // marker carrying just its insertion snap. The content counts
-            // through its meshes; the insertion point is no geometry, and a
-            // georeferenced block's sits far from what it draws (#1829).
-            // A stub is no such marker: it carries no points of its own but
-            // stands for a copy of the block's wires (array items included).
-            if matches!(entity, Some(EntityType::Insert(_)))
-                && wire.stub.is_none()
-                && wire.points.is_empty()
-                && wire.text_verts.is_empty()
-            {
-                continue;
-            }
-            let is_infinite = entity
-                .is_some_and(|entity| matches!(entity, EntityType::XLine(_) | EntityType::Ray(_)));
-            if is_infinite {
-                infinite_base.extend(
-                    wire.key_vertices
-                        .iter()
-                        .map(|&[x, y, z]| glam::DVec3::new(x, y, z))
-                        .filter(|point| point.is_finite()),
-                );
-                continue;
-            }
-            fold!(rendered_wire_bounds_memo(
-                std::slice::from_ref(wire),
-                fallback_z,
-                &mut stub_bounds
-            ));
-        }
-
-        // 3D solids render as meshes, not wires: a drawing of only solids has
-        // no wire to fit.
-        for (&handle, set) in &self.models.meshes {
-            let Some(entity) = self.session.document.get_entity(handle) else {
-                continue;
-            };
-            if !self.mesh_entity_visible(handle)
-                || self.ole_hidden(entity)
-                || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
-            {
-                continue;
-            }
-            let [x0, y0, x1, y1] = set.world_aabb;
-            let [z0, z1] = set.z_aabb;
-            let lo = glam::DVec3::new(x0 as f64, y0 as f64, z0 as f64);
-            let hi = glam::DVec3::new(x1 as f64, y1 as f64, z1 as f64);
-            if lo.is_finite() && hi.is_finite() {
-                fold!(Some((lo.min(hi), lo.max(hi))));
-            }
-        }
-        // Solids inside blocks draw as one mesh instance per insert, placed
-        // where the insert puts them: that is the content the skipped insert
-        // marker stands for.
-        for set in self.instanced_block_meshes(
-            block,
-            None,
-            scale,
-            self.annotation_all_visible(),
-            None,
-            None,
-            None,
-        ) {
-            if let Some([x0, y0, z0, x1, y1, z1]) = set.instance_aabb {
-                fold!(Some((
-                    glam::DVec3::new(x0, y0, z0),
-                    glam::DVec3::new(x1, y1, z1)
-                )));
-            }
-        }
-
-        // Raster images, OLE frames and underlays draw as GPU quads; with
-        // their frames hidden they carry no wire outline at all.
-        for (&handle, image) in &self.models.images {
-            let Some(entity) = self.session.document.get_entity(handle) else {
-                continue;
-            };
-            if !self.mesh_entity_visible(handle)
-                || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
-            {
-                continue;
-            }
-            for (corner, low) in image.corners.iter().zip(image.corners_low.iter()) {
-                let point = glam::DVec3::new(
-                    corner[0] as f64 + low[0] as f64,
-                    corner[1] as f64 + low[1] as f64,
-                    corner[2] as f64 + low[2] as f64,
-                );
-                if point.is_finite() {
-                    fold!(Some((point, point)));
-                }
-            }
-        }
-
-        // HATCH tessellates to no wires at all (#131), so a drawing whose
-        // outermost geometry is a fill — or which is nothing but fills — has
-        // to pick its bounds up from the fill models themselves. The paper
-        // sheet already does this; model space did not.
-        // The renderer already holds the fill models for the block it is
-        // drawing, keyed by geometry epoch — reuse that rather than exploding
-        // every INSERT again on each ZOOM EXTENTS. Only a block that is not
-        // the one on screen (model space while a BEDIT is open) has to build
-        // its own set.
-        let hatches = if block == self.content_render_block_handle() {
-            // Selection tint is a separate live overlay, and colour does not
-            // affect extents. Reuse the same stable resident cache as rendering.
-            self.hatch_models_arc_for_view(false)
+        // Infinite display segments do not contribute to drawing extents;
+        // their base points are a fallback for otherwise empty drawings.
+        let (wire_bounds, infinite_base) = if block == self.model_space_block_handle() {
+            self.model_wire_bounds(block, scale, allow_build)?
         } else {
-            std::sync::Arc::new(self.synced_hatch_models(
-                block,
-                None,
-                scale,
-                self.annotation_all_visible(),
-                None,
-                false,
-            ))
+            let wires = self.resident_wires_for(block, None, scale, None, None);
+            let mut extents = WireExtents::default();
+            extents.add_wires(&self.session.document, None, &wires, &mut StubBounds::new());
+            extents.total()
         };
-        for hatch in hatches.iter() {
-            for &[x, y] in hatch.boundary.iter() {
-                // NaN-NaN separators between disconnected paths fall out on
-                // the finite test — they must not be treated as vertices.
-                let point = glam::DVec3::new(
-                    hatch.world_origin[0] + x as f64,
-                    hatch.world_origin[1] + y as f64,
-                    0.0,
-                );
-                if point.is_finite() {
-                    fold!(Some((point, point)));
+        fold!(wire_bounds);
+
+        let wires_ms = crate::perf::elapsed_ms(bounds_started);
+        // Meshes, rasters and fills, measured apart from the wires. For model
+        // space they are kept until a mesh, image, fill or block reference
+        // changes: walking every reference for its solids cost 65 ms on each
+        // new viewport (each fits itself to the model) and each layout open.
+        let wire_part = bounds.take();
+        let model_space = block == self.model_space_block_handle();
+        let kept = model_space.then(|| self.kept_model_nonwire_bounds()).flatten();
+        // Off the model view (on a sheet), measuring them builds every fill
+        // and walks every reference for its solids, ~140 ms, for extents that
+        // only frame grids and depth there. Those callers keep the previous
+        // extents instead; ZOOM EXTENTS and fitting (`allow_build`) measure.
+        if kept.is_none()
+            && model_space
+            && !measure_nonwire
+            && block != self.content_render_block_handle()
+            && self.caches.model_extents_cache.borrow().is_some()
+        {
+            return None;
+        }
+        if let Some(kept) = kept {
+            bounds = kept;
+        } else {
+            // 3D solids render as meshes, not wires: a drawing of only solids has
+            // no wire to fit.
+            for (&handle, set) in &self.models.meshes {
+                let Some(entity) = self.session.document.get_entity(handle) else {
+                    continue;
+                };
+                if !self.mesh_entity_visible(handle)
+                    || self.ole_hidden(entity)
+                    || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
+                {
+                    continue;
+                }
+                let [x0, y0, x1, y1] = set.world_aabb;
+                let [z0, z1] = set.z_aabb;
+                let lo = glam::DVec3::new(x0 as f64, y0 as f64, z0 as f64);
+                let hi = glam::DVec3::new(x1 as f64, y1 as f64, z1 as f64);
+                if lo.is_finite() && hi.is_finite() {
+                    fold!(Some((lo.min(hi), lo.max(hi))));
                 }
             }
-        }
+            // Solids inside blocks draw as one mesh instance per insert, placed
+            // where the insert puts them: that is the content the skipped insert
+            // marker stands for.
+            // The block on screen reads the placements from the render's own
+            // mesh list, kept across edits, instead of walking every
+            // reference for them again (60 ms on a large sheet set).
+            let placed = if block == self.content_render_block_handle() {
+                self.meshes_arc()
+            } else {
+                Arc::new(self.instanced_block_meshes(
+                    block,
+                    None,
+                    scale,
+                    self.annotation_all_visible(),
+                    None,
+                    None,
+                    None,
+                ))
+            };
+            for set in placed.iter() {
+                if let Some([x0, y0, z0, x1, y1, z1]) = set.instance_aabb {
+                    fold!(Some((
+                        glam::DVec3::new(x0, y0, z0),
+                        glam::DVec3::new(x1, y1, z1)
+                    )));
+                }
+            }
 
+            // Raster images, OLE frames and underlays draw as GPU quads; with
+            // their frames hidden they carry no wire outline at all.
+            for (&handle, image) in &self.models.images {
+                let Some(entity) = self.session.document.get_entity(handle) else {
+                    continue;
+                };
+                if !self.mesh_entity_visible(handle)
+                    || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
+                {
+                    continue;
+                }
+                for (corner, low) in image.corners.iter().zip(image.corners_low.iter()) {
+                    let point = glam::DVec3::new(
+                        corner[0] as f64 + low[0] as f64,
+                        corner[1] as f64 + low[1] as f64,
+                        corner[2] as f64 + low[2] as f64,
+                    );
+                    if point.is_finite() {
+                        fold!(Some((point, point)));
+                    }
+                }
+            }
+
+            // HATCH tessellates to no wires at all (#131), so a drawing whose
+            // outermost geometry is a fill — or which is nothing but fills — has
+            // to pick its bounds up from the fill models themselves. The paper
+            // sheet already does this; model space did not.
+            // The renderer already holds the fill models for the block it is
+            // drawing, keyed by geometry epoch — reuse that rather than exploding
+            // every INSERT again on each ZOOM EXTENTS. Only a block that is not
+            // the one on screen (model space while a BEDIT is open) has to build
+            // its own set.
+            let hatches = if block == self.content_render_block_handle() {
+                // Selection tint is a separate live overlay, and colour does not
+                // affect extents. Reuse the same stable resident cache as rendering.
+                self.hatch_models_arc_for_view(false)
+            } else {
+                std::sync::Arc::new(self.synced_hatch_models(
+                    block,
+                    None,
+                    scale,
+                    self.annotation_all_visible(),
+                    None,
+                    false,
+                ))
+            };
+            for hatch in hatches.iter() {
+                for &[x, y] in hatch.boundary.iter() {
+                    // NaN-NaN separators between disconnected paths fall out on
+                    // the finite test — they must not be treated as vertices.
+                    let point = glam::DVec3::new(
+                        hatch.world_origin[0] + x as f64,
+                        hatch.world_origin[1] + y as f64,
+                        0.0,
+                    );
+                    if point.is_finite() {
+                        fold!(Some((point, point)));
+                    }
+                }
+            }
+            if model_space {
+                *self.caches.model_nonwire_bounds.borrow_mut() =
+                    Some((self.epochs.geometry_epoch, bounds));
+            }
+        }
+        let nonwire = bounds;
+        bounds = wire_part;
+        fold!(nonwire);
+
+        let hatches_ms = crate::perf::elapsed_ms(bounds_started);
         // Drawing holds only infinite construction geometry: fall back to its
         // base points rather than reporting nothing.
         if bounds.is_none() {
@@ -2084,12 +2201,144 @@ impl Scene {
                 fold!(Some((point, point)));
             }
         }
-        bounds
+        if hatches_ms >= 5.0 {
+            crate::perf_record!(
+                "[perf] block-bounds wires={wires_ms:.1}ms total={hatches_ms:.1}ms allow_build={allow_build}"
+            );
+        }
+        Some(bounds)
+    }
+
+    /// Wire bounds of model space, kept per entity and patched from the
+    /// geometry journal: an edit refolds the entities it touched instead of
+    /// every wire of the drawing. Measured from the set ZOOM EXTENTS asks
+    /// for when `allow_build`, else from any up-to-date unfiltered set of the
+    /// block (a paper viewport's); `None` when there is no such set.
+    fn model_wire_bounds(
+        &self,
+        block: Handle,
+        scale: Option<Handle>,
+        allow_build: bool,
+    ) -> Option<(Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>)> {
+        // An edit naming more entities than this refolds the whole set.
+        const PATCH_LIMIT: usize = 16_384;
+        let epoch = self.epochs.geometry_epoch;
+        if let Some(cached) = self.caches.model_wire_extents.borrow().as_ref() {
+            if cached.epoch == epoch {
+                return Some(cached.total());
+            }
+        }
+        let built = allow_build.then(|| self.resident_wires_for(block, None, scale, None, None));
+        let sets = self.tessellation.resident_wire_sets.borrow();
+        let set = match &built {
+            Some(wires) => sets.values().find(|set| Arc::ptr_eq(&set.wires, wires)),
+            None => sets
+                .values()
+                .filter(|set| set.block == block && set.unfiltered && set.epoch == epoch)
+                .max_by_key(|set| set.used.get()),
+        };
+        let (wires, layout) = match (set, &built) {
+            (Some(set), _) => (&set.wires, set.layout.as_ref()),
+            (None, Some(wires)) => (wires, None),
+            (None, None) => return None,
+        };
+        let mut cache = self.caches.model_wire_extents.borrow_mut();
+        let mut stub_bounds = StubBounds::new();
+        let patched = match (cache.as_mut(), layout) {
+            (Some(extents), Some(layout)) => match self.replay_since(extents.epoch) {
+                Some(changes) if changes.len() <= PATCH_LIMIT => {
+                    for (handle, _) in &changes {
+                        extents.per_handle.remove(handle);
+                        extents.infinite.remove(handle);
+                        if let Some(&(start, len)) = layout.ranges.get(handle) {
+                            extents.add_wires(
+                                &self.session.document,
+                                Some(*handle),
+                                &wires[start..start + len],
+                                &mut stub_bounds,
+                            );
+                        }
+                    }
+                    extents.loose = None;
+                    extents.add_wires(
+                        &self.session.document,
+                        None,
+                        &wires[layout.marker_start.min(wires.len())..],
+                        &mut stub_bounds,
+                    );
+                    extents.epoch = epoch;
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if !patched {
+            let mut fresh = WireExtents { epoch, ..WireExtents::default() };
+            let document = &self.session.document;
+            match layout {
+                Some(layout) => {
+                    // Measured in parallel chunks, each with its own stub
+                    // memo: the first measure of a 100k-entity model (on the
+                    // first frame of a layout) took 200 ms on one thread.
+                    use crate::par::prelude::*;
+                    let runs: Vec<(Handle, (usize, usize))> =
+                        layout.ranges.iter().map(|(&handle, &range)| (handle, range)).collect();
+                    let parts: Vec<WireExtents> = runs
+                        .par_chunks(2048)
+                        .map(|chunk| {
+                            let mut part = WireExtents::default();
+                            let mut stubs = StubBounds::new();
+                            for &(handle, (start, len)) in chunk {
+                                part.add_wires(document, Some(handle), &wires[start..start + len], &mut stubs);
+                            }
+                            part
+                        })
+                        .collect();
+                    for part in parts {
+                        fresh.per_handle.extend(part.per_handle);
+                        fresh.infinite.extend(part.infinite);
+                    }
+                    fresh.add_wires(
+                        document,
+                        None,
+                        &wires[layout.marker_start.min(wires.len())..],
+                        &mut stub_bounds,
+                    );
+                }
+                None => fresh.add_wires(document, None, wires, &mut stub_bounds),
+            }
+            *cache = Some(fresh);
+        }
+        cache.as_ref().map(WireExtents::total)
+    }
+
+    /// Model space's non-wire bounds, while no mesh, raster, fill or block
+    /// reference changed since they were measured.
+    fn kept_model_nonwire_bounds(&self) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
+        let (epoch, bounds) = (*self.caches.model_nonwire_bounds.borrow())?;
+        let valid = self.category_cache_valid(
+            epoch,
+            CACHE_CATEGORY_MESH | CACHE_CATEGORY_IMAGE | CACHE_CATEGORY_HATCH | CACHE_CATEGORY_INSERT_HATCH,
+            |handle| {
+                self.models.meshes.contains_key(&handle)
+                    || self.models.images.contains_key(&handle)
+                    || self.models.hatches.contains_key(&handle)
+                    || matches!(self.session.document.get_entity(handle), Some(EntityType::Insert(_)))
+            },
+        );
+        if !valid {
+            return None;
+        }
+        if let Some((kept, _)) = self.caches.model_nonwire_bounds.borrow_mut().as_mut() {
+            *kept = self.epochs.geometry_epoch;
+        }
+        Some(bounds)
     }
 
     pub fn fit_all(&mut self) {
         if self.session.active_viewport.is_some() {
-            if let Some((mut min, mut max)) = self.model_space_extents() {
+            if let Some((mut min, mut max)) = self.model_space_extents_exact() {
                 if min == max {
                     max += glam::Vec3::splat(1.0);
                     min -= glam::Vec3::splat(1.0);

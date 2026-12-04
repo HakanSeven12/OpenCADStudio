@@ -51,6 +51,7 @@ const HEADROOM_NUM: u64 = 3;
 const HEADROOM_DEN: u64 = 2;
 const MIN_INST_CAP: u64 = 4096;
 const MIN_CONST_CAP: u64 = 1024;
+#[derive(Clone)]
 struct Slab {
     inst_off: u32,
     inst_len: u32,
@@ -589,6 +590,54 @@ fn run_aabb(wires: &[&WireModel]) -> [f32; 4] {
     }
 }
 
+impl WireArena {
+    /// A copy of this arena with buffers of its own, copied on the GPU: the
+    /// base a related content (the model at another viewport scale) patches
+    /// forward instead of packing and uploading every wire again.
+    fn duplicate(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        const_bgl: &wgpu::BindGroupLayout,
+    ) -> Option<Self> {
+        let usages = |buf: &wgpu::Buffer| buf.usage().contains(wgpu::BufferUsages::COPY_SRC);
+        if !usages(&self.inst_buf) || !usages(&self.const_buf) {
+            return None;
+        }
+        let copy_of = |buf: &wgpu::Buffer, label: &str| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: buf.size(),
+                usage: buf.usage(),
+                mapped_at_creation: false,
+            })
+        };
+        let inst_buf = copy_of(&self.inst_buf, "wire_arena.ibuf");
+        let const_buf = copy_of(&self.const_buf, "wire_arena.cbuf");
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("wire_arena.duplicate"),
+        });
+        encoder.copy_buffer_to_buffer(&self.inst_buf, 0, &inst_buf, 0, self.inst_buf.size());
+        encoder.copy_buffer_to_buffer(&self.const_buf, 0, &const_buf, 0, self.const_buf.size());
+        queue.submit([encoder.finish()]);
+        Some(Self {
+            inst_buf,
+            inst_cap: self.inst_cap,
+            inst_tail: self.inst_tail,
+            const_bind_group: make_const_bg(device, const_bgl, &const_buf),
+            const_buf,
+            const_cap: self.const_cap,
+            const_tail: self.const_tail,
+            consts_cpu: self.consts_cpu.clone(),
+            slabs: self.slabs.clone(),
+            vacant: self.vacant.clone(),
+            tombstoned: self.tombstoned,
+            mesh_edge: self.mesh_edge,
+            order_sensitive: self.order_sensitive,
+        })
+    }
+}
+
 fn make_const_bg(
     device: &wgpu::Device,
     bgl: &wgpu::BindGroupLayout,
@@ -616,7 +665,7 @@ fn alloc_const_initialized(
         "wire_arena.cbuf",
         cap * std::mem::size_of::<WireConst>() as u64,
         data,
-        wgpu::BufferUsages::STORAGE,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
     )
 }
 
@@ -798,7 +847,9 @@ impl WireArena {
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("wire_arena.ibuf"),
             size: u64::from(inst_cap) * inst_size,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            // COPY_SRC: another viewport's arena of a related content is
+            // copied from this one (`duplicate`).
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         // Copy each packed slab straight to staging, avoiding another complete
@@ -807,6 +858,36 @@ impl WireArena {
             Some(size) => Some(queue.write_buffer_with(&inst_buf, 0, size)?),
             None => None,
         };
+        // Slabs land back to back: split the staging view at each one and copy
+        // them in parallel (~70 MB on a large drawing, ~40 ms on one core).
+        if let Some(staging) = staging.as_mut() {
+            let mut view = staging.slice(..);
+            let len = view.len();
+            // The address as an integer: `WriteOnly<[u8]>` is not `Send`.
+            let base = view.as_raw_element_ptr().as_ptr() as usize;
+            let mut jobs: Vec<(usize, &[WireInstance])> = Vec::with_capacity(packed.len());
+            let mut offset = 0usize;
+            for packed_slab in &packed {
+                jobs.push((offset, &packed_slab.instances));
+                offset += packed_slab.instances.len() * inst_size as usize;
+            }
+            assert!(offset <= len);
+            jobs.into_par_iter().for_each(|(offset, src)| {
+                let bytes: &[u8] = bytemuck::cast_slice(src);
+                // SAFETY: every job writes its own range of the mapping,
+                // `offset..offset + bytes.len()`, and the ranges are back to
+                // back inside `len` (asserted above); `view` stays borrowed
+                // until all of them have finished.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        (base + offset) as *mut u8,
+                        bytes.len(),
+                    );
+                }
+            });
+            drop(view);
+        }
 
         // const slot 0 = blank tombstone target.
         let mut consts_cpu: Vec<WireConst> = Vec::with_capacity(const_count);
@@ -817,13 +898,6 @@ impl WireArena {
         for mut packed_slab in packed {
             let inst_len = packed_slab.instances.len() as u32;
             let const_len = packed_slab.consts.len() as u32;
-            if let Some(staging) = staging.as_mut() {
-                let start = (u64::from(inst_off) * inst_size) as usize;
-                let bytes = bytemuck::cast_slice(&packed_slab.instances);
-                staging
-                    .slice(start..start + bytes.len())
-                    .copy_from_slice(bytes);
-            }
             consts_cpu.append(&mut packed_slab.consts);
             slabs.insert(
                 packed_slab.handle,
@@ -923,30 +997,6 @@ impl WireArena {
                 insts.append(&mut wi);
                 csts.push(c);
             }
-            let inst_len = insts.len() as u32;
-            let const_len = csts.len() as u32;
-
-            if matches!(kind, ChangeKind::Modified) {
-                let known = self.slabs.get(&h).or_else(|| self.vacant.get(&h));
-                let shape_changed = known
-                    .is_some_and(|slab| slab.inst_len != inst_len || slab.const_len != const_len);
-                let can_resize_tail = self.slabs.get(&h).is_some_and(|slab| {
-                    can_resize_terminal_slab(
-                        slab,
-                        self.inst_tail,
-                        self.const_tail,
-                        self.inst_cap,
-                        self.const_cap,
-                        inst_len,
-                        const_len,
-                        changes.len(),
-                    )
-                });
-                if shape_changed && !can_resize_tail {
-                    return false;
-                }
-            }
-
             let content = slab_content(&insts, 0, &csts);
             prepared.insert(
                 h,
@@ -963,6 +1013,52 @@ impl WireArena {
                     order_sensitive: order_sensitive(run, depth_map),
                 },
             );
+        }
+
+        // Every run that cannot be written where it is goes to the tail: a new
+        // object, or one whose segment count changed (a reshaped polyline, a
+        // block drawn with members left out). Both are checked here, before
+        // either buffer changes, so the loop below cannot stop half way: a
+        // run is moved only where nothing resolves overlap by submission
+        // order, and only while the tail holds them all. Refusing every
+        // reshaped run rebuilt the whole arena (~150 ms on a large drawing).
+        {
+            let sensitive = self.mesh_edge
+                || self.order_sensitive
+                || prepared.values().any(|run| run.order_sensitive);
+            let (mut inst_need, mut const_need) = (0u32, 0u32);
+            for (h, run) in &prepared {
+                let (inst_len, const_len) = (run.insts.len() as u32, run.csts.len() as u32);
+                let same = |slab: &Slab| slab.inst_len == inst_len && slab.const_len == const_len;
+                let in_place = self.slabs.get(h).is_some_and(same);
+                let revived = !self.slabs.contains_key(h) && self.vacant.get(h).is_some_and(same);
+                let resized = self.slabs.get(h).is_some_and(|slab| {
+                    can_resize_terminal_slab(
+                        slab,
+                        self.inst_tail,
+                        self.const_tail,
+                        self.inst_cap,
+                        self.const_cap,
+                        inst_len,
+                        const_len,
+                        changes.len(),
+                    )
+                });
+                if in_place || revived || resized {
+                    continue;
+                }
+                let is_new = !self.slabs.contains_key(h);
+                if sensitive && !(is_new && new_handles_are_suffix) {
+                    return false;
+                }
+                inst_need = inst_need.saturating_add(inst_len);
+                const_need = const_need.saturating_add(const_len);
+            }
+            if self.inst_tail.saturating_add(inst_need) > self.inst_cap
+                || self.const_tail.saturating_add(const_need) > self.const_cap
+            {
+                return false;
+            }
         }
 
         // Const edits are mirrored on the CPU and uploaded once at the end in
@@ -1192,19 +1288,36 @@ impl WireArena {
         eye: glam::DVec3,
         clip_w: u32,
         clip_h: u32,
+        hidden: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> Vec<WireGpu> {
         let perf = crate::perf::enabled();
         let perf_started = perf.then(iced::time::Instant::now);
         if self.inst_tail == 0 {
             return vec![];
         }
-        let ranges = visible_wire_ranges(
-            self.slabs.values().map(cull_slab),
-            view_rot,
-            eye,
-            clip_w,
-            clip_h,
-        );
+        let ranges = match hidden {
+            Some(hidden) => {
+                let mut barriers: Vec<(u32, u32)> = hidden
+                    .iter()
+                    .filter_map(|handle| self.slabs.get(handle))
+                    .filter(|slab| slab.inst_len > 0)
+                    .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
+                    .collect();
+                barriers.sort_unstable();
+                visible_wire_ranges_around(
+                    self.slabs
+                        .iter()
+                        .filter(|(handle, _)| !hidden.contains(*handle))
+                        .map(|(_, slab)| cull_slab(slab)),
+                    &barriers,
+                    view_rot,
+                    eye,
+                    clip_w,
+                    clip_h,
+                )
+            }
+            None => visible_wire_ranges(self.slabs.values().map(cull_slab), view_rot, eye, clip_w, clip_h),
+        };
         if ranges.is_empty() {
             return vec![];
         }
@@ -1328,14 +1441,31 @@ pub fn visible_wire_ranges(
     clip_w: u32,
     clip_h: u32,
 ) -> Vec<(u32, u32)> {
+    visible_wire_ranges_around(slabs, &[], view_rot, eye, clip_w, clip_h)
+}
+
+/// [`visible_wire_ranges`] that never closes a gap over one of `barriers`
+/// (sorted instance ranges a view hides: its frozen layers' slabs).
+pub fn visible_wire_ranges_around(
+    slabs: impl Iterator<Item = WireCullSlab>,
+    barriers: &[(u32, u32)],
+    view_rot: glam::Mat4,
+    eye: glam::DVec3,
+    clip_w: u32,
+    clip_h: u32,
+) -> Vec<(u32, u32)> {
+    use crate::par::prelude::*;
     let view = WireCullView::new(view_rot, eye, clip_w, clip_h);
+    // One test per entity; a million-instance drawing has ~100k of them, so
+    // they are tested side by side (each viewport culls on every view change).
+    let slabs: Vec<WireCullSlab> = slabs.filter(|slab| slab.inst_len > 0).collect();
     let mut ranges: Vec<(u32, u32)> = slabs
+        .par_iter()
         .filter(|slab| {
-            slab.inst_len > 0
-                && !view.offscreen(RunBounds {
-                    aabb: slab.aabb,
-                    z: slab.z,
-                })
+            !view.offscreen(RunBounds {
+                aabb: slab.aabb,
+                z: slab.z,
+            })
         })
         .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
         .collect();
@@ -1352,14 +1482,43 @@ pub fn visible_wire_ranges(
         merged.push((start, end));
     }
 
-    // Cap CPU draw-call overhead on pathologically interleaved draw order.
-    const MAX_RANGES: usize = 64;
+    // Cap CPU draw-call overhead on pathologically interleaved draw order by
+    // closing the smallest gaps first. Merging fixed-size chunks end to end
+    // drew most of the invisible drawing back in once the visible entities
+    // were scattered through the buffer (zoomed out, or a viewport showing a
+    // corner of a big sheet).
+    const MAX_RANGES: usize = 256;
     if merged.len() > MAX_RANGES {
-        let group = merged.len().div_ceil(MAX_RANGES);
-        merged = merged
-            .chunks(group)
-            .map(|chunk| (chunk[0].0, chunk[chunk.len() - 1].1))
+        let blocked = |start: u32, end: u32| {
+            let at = barriers.partition_point(|barrier| barrier.1 <= start);
+            barriers.get(at).is_some_and(|barrier| barrier.0 < end)
+        };
+        let mut gaps: Vec<(u32, usize)> = merged
+            .windows(2)
+            .enumerate()
+            .map(|(index, pair)| {
+                let gap = pair[1].0 - pair[0].1;
+                (if blocked(pair[0].1, pair[1].0) { u32::MAX } else { gap }, index)
+            })
             .collect();
+        let close = merged.len() - MAX_RANGES;
+        gaps.select_nth_unstable(close - 1);
+        let mut joined = vec![false; merged.len()];
+        for &(gap, index) in &gaps[..close] {
+            joined[index] = gap != u32::MAX;
+        }
+        let mut capped: Vec<(u32, u32)> = Vec::with_capacity(MAX_RANGES);
+        let mut open = merged[0];
+        for (index, &range) in merged.iter().enumerate().skip(1) {
+            if joined[index - 1] {
+                open.1 = range.1;
+            } else {
+                capped.push(open);
+                open = range;
+            }
+        }
+        capped.push(open);
+        merged = capped;
     }
     merged
 }
@@ -1726,6 +1885,26 @@ pub struct DenseHighlightConst {
 }
 
 impl PersistentWireArena {
+    /// [`WireArena::duplicate`] of every buffer; `None` for the packed form.
+    pub fn duplicate(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        const_bgl: &wgpu::BindGroupLayout,
+    ) -> Option<Self> {
+        match &self.inner {
+            PersistentWireArenaKind::Indexed(arenas) => Some(Self {
+                inner: PersistentWireArenaKind::Indexed(
+                    arenas
+                        .iter()
+                        .map(|arena| arena.duplicate(device, queue, const_bgl))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+            }),
+            PersistentWireArenaKind::Packed(_) => None,
+        }
+    }
+
     pub fn build(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1979,7 +2158,7 @@ impl PersistentWireArena {
             for &(start, end) in desired.iter() {
                 let recolored: Vec<WireConst> = arena.consts_cpu[start as usize..end as usize]
                     .iter()
-                    .map(|constant| WireConst { color, ..*constant })
+                    .map(|constant| WireConst { color, bg_rule: 0.0, ..*constant })
                     .collect();
                 queue.write_buffer(
                     &entry.buffer,
@@ -2031,17 +2210,20 @@ impl PersistentWireArena {
         }
     }
 
+    /// The instance ranges that can reach the view; `hidden` objects' slabs
+    /// are left out (a viewport's frozen layers over a shared base arena).
     pub fn wire_gpus_visible(
         &self,
         view_rot: glam::Mat4,
         eye: glam::DVec3,
         clip_w: u32,
         clip_h: u32,
+        hidden: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> Vec<WireGpu> {
         match &self.inner {
             PersistentWireArenaKind::Indexed(arenas) => arenas
                 .iter()
-                .flat_map(|arena| arena.wire_gpus_visible(view_rot, eye, clip_w, clip_h))
+                .flat_map(|arena| arena.wire_gpus_visible(view_rot, eye, clip_w, clip_h, hidden))
                 .collect(),
             PersistentWireArenaKind::Packed(arena) => {
                 arena.wire_gpus_visible(view_rot, eye, clip_w, clip_h)

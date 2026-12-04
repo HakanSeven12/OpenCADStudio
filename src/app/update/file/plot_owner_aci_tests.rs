@@ -23,7 +23,7 @@ fn expanded_block_wire_keeps_its_resolved_effective_aci() {
         .expect("insert must be added");
 
     let mut wire = crate::scene::WireModel::default();
-    wire.name = insert_handle.value().to_string();
+    wire.name = insert_handle.value().to_string().into();
 
     // Pretend BlockCache resolved the layer-0 child to indexed color 5.
     // The plot preparation step must preserve it instead of replacing it
@@ -54,7 +54,7 @@ fn direct_entity_still_refreshes_aci_from_its_owner() {
         .expect("line must be added");
 
     let mut wire = crate::scene::WireModel::default();
-    wire.name = line_handle.value().to_string();
+    wire.name = line_handle.value().to_string().into();
     wire.aci = 5;
 
     plot_owner_aci(&scene, &mut wire);

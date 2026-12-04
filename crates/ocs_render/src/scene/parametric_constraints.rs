@@ -675,7 +675,9 @@ impl super::Scene {
         strip_xrefs: fn(&mut document::Document),
     ) -> document::Document {
         use crate::entities::dim_override as ov;
+        let mut stages = SaveStages::new();
         let mut document = self.session.document.clone();
+        stages.mark("clone");
         for set in &self.session.parametric_constraints {
             for handle in set.dimensions.values().copied() {
                 if self.dimension_is_annotational(handle) {
@@ -695,10 +697,14 @@ impl super::Scene {
                 }
             }
         }
+        stages.mark("dims");
         strip_xrefs(&mut document);
+        stages.mark("xrefs");
         // Centre marks and centre lines go out in their stored form.
         crate::scene::center_native::export(&mut document);
+        stages.mark("centers");
         crate::entities::field::stamp_save_dates(&mut document);
+        stages.mark("fields");
         // Each table keeps where its cell contents sit (a DXF file writes
         // them beside the table).
         let tables: Vec<_> = document
@@ -722,16 +728,20 @@ impl super::Scene {
                 **stored = table;
             }
         }
+        stages.mark("tables");
         for name in &self.layout_setup.unopened_layouts {
             crate::scene::write_layout_unopened(&mut document, name);
         }
+        stages.mark("layouts");
         // EXTMIN / EXTMAX: the model's extents as it is saved (an empty
         // model keeps the unset values).
-        if let Some((min, max)) = self.visible_block_bounds(self.model_space_block_handle()) {
+        if let Some((min, max)) = self.model_extents_for_save() {
             let header = &mut document.header;
             header.model_space_extents_min = document::types::Vector3::new(min.x, min.y, min.z);
             header.model_space_extents_max = document::types::Vector3::new(max.x, max.y, max.z);
         }
+        stages.mark("extents");
+        stages.report();
         document
     }
 
@@ -2944,5 +2954,32 @@ mod two_lines_placement_tests {
             close(placed[0], p(408.82, 282.36)) && close(placed[1], p(498.26, 327.08)),
             "{placed:?}"
         );
+    }
+}
+
+
+/// Where preparing a save's copy of the drawing spends its time (PERF only).
+struct SaveStages {
+    last: Option<iced::time::Instant>,
+    line: String,
+}
+
+impl SaveStages {
+    fn new() -> Self {
+        Self { last: crate::perf::enabled().then(iced::time::Instant::now), line: String::new() }
+    }
+
+    fn mark(&mut self, stage: &str) {
+        if let Some(last) = self.last {
+            use std::fmt::Write;
+            let _ = write!(self.line, " {stage}={:.1}", last.elapsed().as_secs_f64() * 1000.0);
+            self.last = Some(iced::time::Instant::now());
+        }
+    }
+
+    fn report(&self) {
+        if self.last.is_some() {
+            crate::perf_record!("[perf] save-copy{}", self.line);
+        }
     }
 }

@@ -8,7 +8,9 @@ use crate::ui::messages::BackgroundMsg;
 impl OpenCADStudio {
     pub(in crate::app) fn on_tick(&mut self, t: Instant) -> Task<Message> {
         let i = self.active_tab;
+        let perf_started = crate::perf::enabled().then(Instant::now);
         self.tabs[i].scene.update(t - self.lifecycle.start);
+        let update_ms = crate::perf::elapsed_ms(perf_started);
         // Dynamic dimensions keep their screen size across zoom bands. The
         // rewrite edits entities (a full geometry bump), so it waits until
         // the view settles; `is_settling` keeps ticks coming until then.
@@ -16,10 +18,17 @@ impl OpenCADStudio {
             self.tabs[i].scene.refresh_dynamic_dimension_scales(false);
             self.tabs[i].scene.refresh_reduced_surfaces();
         }
+        let dimensions_ms = crate::perf::elapsed_ms(perf_started);
         // Underlays are rasterised again for the zoom once it settles, on a
         // worker; the old rasters stay on screen until it ends.
         self.tabs[i].scene.refresh_underlay_resolution(t);
         let reseed = self.start_underlay_reseed(i);
+        let underlays_ms = crate::perf::elapsed_ms(perf_started);
+        if underlays_ms >= 10.0 {
+            crate::perf_record!(
+                "[perf] tick-detail scene={update_ms:.1}ms dimensions={dimensions_ms:.1}ms underlays={underlays_ms:.1}ms"
+            );
+        }
 
         // If the camera moved since we last synced, write it back to
         // the document and mark the file dirty.

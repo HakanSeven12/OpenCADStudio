@@ -83,7 +83,7 @@ fn a_viewport_freezing_a_layer_hides_the_block_lines_on_it() {
 }
 
 /// Two viewports that freeze GREEN and show the model at 1:1 and at 1:10,
-/// so each draws from a wire set of its own.
+/// (one wire set: nothing in the model is annotative).
 fn two_scales_freezing_green() -> (Scene, Handle, Handle) {
     let (mut scene, green) = sheet_over_a_block_with_a_line_on_green();
     scene.add_scale("1:1", 1.0, 1.0);
@@ -99,9 +99,11 @@ fn viewports_freezing_the_same_layers_keep_a_wire_set_each() {
 
     let near_wires = scene.model_wires_for_viewport_arc(near, 200.0);
     let far_wires = scene.model_wires_for_viewport_arc(far, 200.0);
+    // Nothing in the model is annotative: a scale changes no wire, so both
+    // viewports draw one set instead of tessellating the model twice.
     assert!(
-        !Arc::ptr_eq(&near_wires, &far_wires),
-        "the two scales draw from different sets"
+        Arc::ptr_eq(&near_wires, &far_wires),
+        "the two scales draw from one set"
     );
     assert_eq!(layers_seen(&scene, near), ["REF"]);
     assert_eq!(layers_seen(&scene, far), ["REF"]);

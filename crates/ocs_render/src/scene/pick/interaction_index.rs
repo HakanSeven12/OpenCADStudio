@@ -558,6 +558,10 @@ impl<T: Copy + Ord + Sync> SpatialSet<T> {
         self.xy.query(&self.entries, aabb)
     }
 
+    fn screen_ready(&self) -> bool {
+        self.xyz.get().is_some()
+    }
+
     /// See [`SpatialGrid::query_unordered`] — same set, no sort, duplicates in.
     fn query_xy_unordered(&self, aabb: [f64; 4]) -> Vec<T> {
         self.xy.query_unordered(&self.entries, aabb)
@@ -763,7 +767,7 @@ fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIn
             .max_line_half_width_px
             .max((wire.line_weight_px * 0.5).max(0.0));
     }
-    if let Some(marker) = wire.point_marker {
+    if let Some(marker) = wire.point_marker.as_deref().copied() {
         batch.max_marker_radius_fraction = batch
             .max_marker_radius_fraction
             .max(marker.viewport_percent.max(0.0) * 0.01 * std::f32::consts::SQRT_2);
@@ -1113,6 +1117,19 @@ impl InteractionIndex {
         {
             self.screen_preparing.store(false, Ordering::Relaxed);
         }
+    }
+
+    /// Whether a projected query answers without first building its broad
+    /// phases (see [`Self::prepare_screen`]).
+    pub fn screen_ready(&self) -> bool {
+        self.wires.screen_ready()
+            && self.segments.0.screen_ready()
+            && self.snap_points.screen_ready()
+            && self.key_vertices.screen_ready()
+            && self.key_segments.screen_ready()
+            && self.fill_triangles.screen_ready()
+            && self.pick_triangles.screen_ready()
+            && self.glyphs.screen_ready()
     }
 
     /// Prewarm the projected broad phases when entering a 3D view.
@@ -1912,43 +1929,56 @@ impl InteractionIndex {
         eye: DVec3,
         bounds: Rectangle,
     ) -> InteractionCandidates {
+        let perf = crate::perf::enabled();
+        let t_total = perf.then(iced::time::Instant::now);
+        let mut stages = String::new();
+        let mut timed = |name: &str, started: Option<iced::time::Instant>, found: usize| {
+            if let Some(started) = started {
+                use std::fmt::Write;
+                let _ = write!(stages, " {name}={:.1}/{found}", started.elapsed().as_secs_f64() * 1000.0);
+            }
+        };
+        let t = perf.then(iced::time::Instant::now);
         let mut wire_indices = self.wires.query_screen(screen_rect, view_rot, eye, bounds);
         wire_indices.extend_from_slice(&self.unbounded_wires);
         wire_indices.extend_from_slice(&self.screen_unbounded_wires);
         wire_indices.sort_unstable();
         wire_indices.dedup();
+        timed("wires", t, wire_indices.len());
+        let t = perf.then(iced::time::Instant::now);
+        let segments = self.segments.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("segments", t, segments.len());
+        let t = perf.then(iced::time::Instant::now);
+        let snap_points = self.snap_points.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("snaps", t, snap_points.len());
+        let t = perf.then(iced::time::Instant::now);
+        let key_vertices = self.key_vertices.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("keyv", t, key_vertices.len());
+        let t = perf.then(iced::time::Instant::now);
+        let key_segments = self.key_segments.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("keys", t, key_segments.len());
+        let t = perf.then(iced::time::Instant::now);
+        let fill_triangles = self.fill_triangles.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("fills", t, fill_triangles.len());
+        let t = perf.then(iced::time::Instant::now);
+        let pick_triangles = self.pick_triangles.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("picks", t, pick_triangles.len());
+        let t = perf.then(iced::time::Instant::now);
+        let glyphs = self.glyphs.query_screen(screen_rect, view_rot, eye, bounds);
+        timed("glyphs", t, glyphs.len());
+        if crate::perf::elapsed_ms(t_total) >= 10.0 {
+            crate::perf_record!("[perf] index-query-screen{stages}");
+        }
         InteractionCandidates {
             wires: CandidateWires::Snapshot(wires),
             wire_indices: Some(wire_indices),
-            segments: Some(
-                self.segments
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-            ),
-            snap_points: Some(
-                self.snap_points
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-            ),
-            key_vertices: Some(
-                self.key_vertices
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-            ),
-            key_segments: Some(
-                self.key_segments
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-            ),
-            fill_triangles: Some(self.fill_triangles.query_screen(
-                screen_rect,
-                view_rot,
-                eye,
-                bounds,
-            )),
-            pick_triangles: Some(self.pick_triangles.query_screen(
-                screen_rect,
-                view_rot,
-                eye,
-                bounds,
-            )),
-            glyphs: Some(self.glyphs.query_screen(screen_rect, view_rot, eye, bounds)),
+            segments: Some(segments),
+            snap_points: Some(snap_points),
+            key_vertices: Some(key_vertices),
+            key_segments: Some(key_segments),
+            fill_triangles: Some(fill_triangles),
+            pick_triangles: Some(pick_triangles),
+            glyphs: Some(glyphs),
             query_aabb: None,
             screen_rect: Some(screen_rect),
             screen_view: Some((view_rot, eye, bounds)),
@@ -2948,7 +2978,7 @@ fn misses_query(wire: &WireModel, query: [f64; 4]) -> bool {
 }
 
 fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
-    if let Some(marker) = wire.point_marker {
+    if let Some(marker) = wire.point_marker.as_deref().copied() {
         if !marker.origin.is_finite() {
             return None;
         }
@@ -3323,23 +3353,23 @@ mod area_query_tests {
         use crate::scene::model::wire_model::{PointMarker, SnapHint};
 
         let mut far = wire("5", vec![], [20.0, 20.0, 20.0, 20.0]);
-        far.point_marker = Some(PointMarker {
+        far.point_marker = Some(Box::new(PointMarker {
             origin: glam::DVec3::new(20.0, 20.0, 0.0),
             normal: glam::DVec3::Z,
             axis_x: glam::DVec3::X,
             axis_y: glam::DVec3::Y,
             viewport_percent: 5.0,
-        });
+        }));
         far.snap_pts = vec![(glam::DVec3::new(20.0, 20.0, 0.0), SnapHint::Node)];
 
         let mut near = wire("9", vec![], [20.0, 20.0, 20.0, 20.0]);
-        near.point_marker = Some(PointMarker {
+        near.point_marker = Some(Box::new(PointMarker {
             origin: glam::DVec3::ZERO,
             normal: glam::DVec3::Z,
             axis_x: glam::DVec3::X,
             axis_y: glam::DVec3::Y,
             viewport_percent: 5.0,
-        });
+        }));
         near.snap_pts = vec![(glam::DVec3::ZERO, SnapHint::Node)];
 
         let wires = Arc::new(vec![far, near]);
@@ -3636,7 +3666,7 @@ mod area_query_tests {
         let reused = InteractionCandidates::all(Arc::clone(&arc)).with_materialized(stored);
 
         let names = |c: &InteractionCandidates| {
-            let mut n: Vec<String> = c.iter().map(|w| w.name.clone()).collect();
+            let mut n: Vec<String> = c.iter().map(|w| w.name.to_string()).collect();
             n.sort();
             n
         };
@@ -3691,7 +3721,7 @@ mod area_query_tests {
                     let [x0, y0, x1, y1] = w.aabb.map(f64::from);
                     !(x1 < aperture[0] || x0 > aperture[2] || y1 < aperture[1] || y0 > aperture[3])
                 })
-                .map(|w| w.name.clone())
+                .map(|w| w.name.to_string())
                 .collect();
             names.sort();
             names
@@ -3732,7 +3762,7 @@ mod area_query_tests {
     }
 
     fn names(candidates: &InteractionCandidates) -> Vec<String> {
-        let mut names: Vec<String> = candidates.iter().map(|w| w.name.clone()).collect();
+        let mut names: Vec<String> = candidates.iter().map(|w| w.name.to_string()).collect();
         names.sort();
         names
     }
@@ -3750,7 +3780,7 @@ mod area_query_tests {
             [0.0, 0.0, 0.0],
             0.0,
         );
-        copy.name = "21".to_string();
+        copy.name = "21".to_string().into();
         let mut wires = sample();
         wires.extend(blank_slots());
         wires.push(copy);
@@ -3778,7 +3808,7 @@ mod area_query_tests {
             [200.0, 200.0, 0.0],
             0.0,
         );
-        copy.name = "30".to_string();
+        copy.name = "30".to_string().into();
         let mut wires = sample();
         wires.extend([marker("21"), copy]);
         let index = InteractionIndex::build(&wires);
@@ -3820,7 +3850,7 @@ mod area_query_tests {
             [0.0, 0.0, 0.0],
             0.0,
         );
-        stub.name = "30".to_string();
+        stub.name = "30".to_string().into();
         let far = wire(
             "40",
             vec![[300.0, 300.0, 0.0], [301.0, 301.0, 0.0]],

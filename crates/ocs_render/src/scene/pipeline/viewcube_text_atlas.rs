@@ -21,6 +21,7 @@ pub(super) struct AtlasTile {
     pub aspect: f32,
 }
 
+#[derive(Clone)]
 pub(super) struct LabelAtlas {
     pub pixels: Vec<u8>,
     pub tiles: [AtlasTile; TILE_COUNT],
@@ -39,7 +40,28 @@ pub(super) fn empty_label_atlas() -> LabelAtlas {
     }
 }
 
+/// The labels rasterised once per label set and font generation: every
+/// viewport slot builds a view cube, and loading the fonts and rasterising
+/// its labels again took ~25 ms for each new viewport on its first frame.
 pub(super) fn build_label_atlas(labels: &[String; FACE_TILE_COUNT]) -> Option<LabelAtlas> {
+    type Built = Option<(([String; FACE_TILE_COUNT], u64), Option<LabelAtlas>)>;
+    static BUILT: std::sync::Mutex<Built> = std::sync::Mutex::new(None);
+    let key = (labels.clone(), crate::scene::text::web_font::generation());
+    if let Ok(built) = BUILT.lock() {
+        if let Some((built_key, atlas)) = built.as_ref() {
+            if *built_key == key {
+                return atlas.clone();
+            }
+        }
+    }
+    let atlas = rasterize_label_atlas(labels);
+    if let Ok(mut built) = BUILT.lock() {
+        *built = Some((key, atlas.clone()));
+    }
+    atlas
+}
+
+fn rasterize_label_atlas(labels: &[String; FACE_TILE_COUNT]) -> Option<LabelAtlas> {
     let (mut font_system, family, weight) = font_system(labels)?;
     let mut swash_cache = SwashCache::new();
     let mut texts: Vec<&str> = labels.iter().map(String::as_str).collect();

@@ -13,7 +13,11 @@ pub struct TextVertex {
     pub draw_depth: f32,
     /// Pen half-width of a stroke glyph in atlas glyph units (0 = filled).
     pub pen: f32,
-} // 56 bytes, no padding holes (all f32)
+    /// How the view's background resolves `color` (see the wire one,
+    /// `wire_gpu::bg_rule_of`); 0 draws it as it is. Set where the glyphs
+    /// are gathered for upload.
+    pub bg_rule: f32,
+} // 60 bytes, no padding holes (all f32)
 
 /// Split an f64 into the double-single (high f32, low residual f32) pair the
 /// shaders reconstruct relative-to-eye.
@@ -53,6 +57,7 @@ pub fn push_glyph_vertices(
                 color,
                 draw_depth,
                 pen: q.pen,
+                bg_rule: 0.0,
             }
         };
         let bl = [q.uv_min[0], q.uv_max[1]];

@@ -1232,6 +1232,17 @@ impl OpenCADStudio {
                 self.finish_underlay_reseed(tab_id, generation, *done);
                 Task::none()
             }
+            BackgroundMsg::SheetPrewarmed(done) => {
+                let (tab_id, generation, prepared, epoch, block_epoch) = *done;
+                if let Some(tab) = self
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == tab_id && tab.document_generation == generation)
+                {
+                    tab.scene.install_prepared_sheet(prepared, epoch, block_epoch);
+                }
+                Task::none()
+            }
             BackgroundMsg::PointCloudRead(done) => {
                 self.finish_point_cloud_display_read(&done);
                 Task::none()

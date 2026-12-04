@@ -44,6 +44,44 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+// The view's background as packed by `pack_adapt_bg` in view_tone.z
+// (1 + 0xRRGGBB, 0 for none), and a colour resolved against it by its
+// background rule: 1 swaps pure white and black by the background's
+// luminance, 2 paints the background, bits 8-15 fade toward it. One GPU copy of a wire set then draws
+// right under the Model and the sheet background alike.
+fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
+    let rule = u32(rule_value);
+    if rule == 0u {
+        return color;
+    }
+    var rgb = color.rgb;
+    let packed = u32(u.view_tone.z);
+    if packed != 0u {
+        let p = packed - 1u;
+        let bg = vec3<f32>(f32((p >> 16u) & 255u), f32((p >> 8u) & 255u), f32(p & 255u)) / 255.0;
+        if (rule & 2u) != 0u {
+            return vec4<f32>(bg, 1.0);
+        }
+        if (rule & 1u) != 0u {
+            let luminance = dot(bg, vec3<f32>(0.299, 0.587, 0.114));
+            if all(rgb == vec3<f32>(1.0)) && luminance > 0.5 {
+                rgb = vec3<f32>(0.0);
+            } else if all(rgb == vec3<f32>(0.0)) && luminance <= 0.5 {
+                rgb = vec3<f32>(1.0);
+            }
+        }
+        // Bits 8-15: percent faded toward the background after adapting
+        // (locked layers, references), as `block_cache::fade` does.
+        let fade = f32(min((rule >> 8u) & 255u, 90u)) / 100.0;
+        rgb = mix(rgb, bg, fade);
+    }
+    // Bit 4: a shaded 3-D face, dimmed after adapting.
+    if (rule & 4u) != 0u {
+        rgb = rgb * 0.45;
+    }
+    return vec4<f32>(rgb, color.a);
+}
+
 // LINESMOOTHING off: a pixel is in the stroke or out of it, so a thin line
 // is one sharp pixel wide instead of shading its neighbours.
 fn line_coverage(c: f32) -> f32 {
@@ -71,7 +109,7 @@ struct WireConst {
     half_width: f32,
     pattern_length: f32,
     draw_depth: f32,
-    _reserved: f32,
+    bg_rule: f32,
     align_total: f32,
     world_half_width: f32,
     is_tapered: f32,
@@ -386,7 +424,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
     var out: VertexOut;
     out.clip_pos = pulled_to_front(final_clip);
     out.raw_depth = pulled_to_front(vec4<f32>(0.0, 0.0, raw_depth)).zw;
-    out.color = wire_const.color;
+    out.color = resolve_bg(wire_const.color, wire_const.bg_rule);
     out.distance = out_dist;
     out.cap = out_cap;
     out.cap_ends = out_cap_ends;

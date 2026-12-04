@@ -197,13 +197,15 @@ impl Scene {
         if self.constraint_shading_active() && self.block_edit.block_edit_block == Some(block) {
             let _ = self.block_constraint_report(block);
         }
-        // Normalize an inert anno override away so distinct viewport scales
-        // share one resident set when annotation can't change the wires.
-        let anno_scale_override = if self.annotation_affects_wires() {
-            anno_scale_override
-        } else {
-            None
-        };
+        // Normalize an inert anno override and scale away so distinct
+        // viewport scales (and the model view) share one resident set when
+        // annotation can't change the wires: every new viewport scale built
+        // the whole model again and uploaded another GPU copy (~150 ms).
+        let affects = self.annotation_affects_wires();
+        let anno_scale_override = if affects { anno_scale_override } else { None };
+        let annotation_scale_handle = if affects { annotation_scale_handle } else { None };
+        // An empty frozen set filters nothing: the same set as none.
+        let frozen_layers = frozen_layers.filter(|frozen| !frozen.is_empty());
         // Ambient bg is part of the key: the same block tessellated against
         // the model vs paper background adapts wire colors differently.
         let bg = if self.session.current_layout == "Model" {
@@ -220,11 +222,7 @@ impl Scene {
             all_visible,
             frozen_layers,
             style_viewport,
-        ) ^ if self.constraint_shading_active() {
-            0xC057_A705_0000_0001
-        } else {
-            0
-        };
+        );
         {
             let sets = self.tessellation.resident_wire_sets.borrow();
             if let Some(set) = sets.get(&key) {
@@ -256,8 +254,20 @@ impl Scene {
         // solid, even when the delta journal contains only the section entity.
         // Rebuild the resident set in that case so an incremental patch cannot
         // retain the source solid's uncut edge cache.
-        if self.active_live_section(block).is_none() && !self.constraint_shading_active() {
+        if self.active_live_section(block).is_none()
+            && !self.constraint_shading_active()
+            && resident_patch_enabled()
+        {
             let t_patch = crate::perf::enabled().then(iced::time::Instant::now);
+            let derived = self.seed_from_family(
+                key,
+                block,
+                bg,
+                annotation_scale_handle,
+                all_visible,
+                frozen_layers,
+                style_viewport,
+            );
             let patched = self.try_resident_patch(
                 key,
                 block,
@@ -267,6 +277,7 @@ impl Scene {
                 all_visible,
                 frozen_layers,
                 style_viewport,
+                derived,
             );
             if let Some(t) = t_patch {
                 crate::perf_record!(
@@ -404,6 +415,12 @@ impl Scene {
         }
         .max(self.tessellation.transient_prune_floor.get());
         let cur_epoch = self.epochs.geometry_epoch;
+        // A viewport without layer overrides draws the model like any
+        // other: its set measures the model's extents as well.
+        let unfiltered = frozen_layers.is_none_or(|layers| layers.is_empty())
+            && self.viewport_style_key(style_viewport) == 0
+            && self.render_space_layer_walk(block, style_viewport).is_none()
+            && self.tessellation.base_exclude.borrow().is_none();
         let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
         let evicted = sets.insert(
             key,
@@ -414,6 +431,9 @@ impl Scene {
                 used: std::cell::Cell::new(resident_touch()),
                 wires: Arc::clone(&arc),
                 layout,
+                block,
+                unfiltered,
+                family: self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);
@@ -441,7 +461,14 @@ impl Scene {
     }
 
     pub(super) fn derived_cpu_budget(&self) -> usize {
-        if Self::low_memory_viewing() { 128 << 20 } else { 512 << 20 }
+        if Self::low_memory_viewing() {
+            return 128 << 20;
+        }
+        // A twelfth of the machine, never under 512 MB. A flat 512 MB evicted
+        // the Model set of a 500k-entity drawing on every switch to a layout,
+        // so coming back re-tessellated the whole model.
+        let total = ocs_base::sysinfo::system_info().ram_total;
+        usize::try_from(total / 12).unwrap_or(usize::MAX).max(512 << 20)
     }
 
     pub(super) fn optional_interaction_cache_budget(&self) -> usize {
@@ -549,6 +576,26 @@ impl Scene {
         }
     }
 
+    /// The ratio complex linetypes are baked at, for the resident key: with
+    /// the scale override normalized away, a model tile (CANNOSCALE under
+    /// MSLTSCALE) and a viewport (1.0) could otherwise share one set.
+    fn complex_lt_ratio_key(&self, anno_scale_override: Option<f32>) -> u64 {
+        if !crate::catalog::linetypes::defines_complex_lt(&self.session.document) {
+            return 0;
+        }
+        let anno = anno_scale_override.unwrap_or(if self.session.current_layout == "Model" {
+            self.display_settings.annotation_scale
+        } else {
+            1.0
+        });
+        let ratio = crate::scene::convert::tess::complex_linetype_anno(
+            &self.session.document,
+            anno,
+            self.viewport_lt_for(anno_scale_override),
+        );
+        (ratio.to_bits() as u64 | 1 << 40).wrapping_mul(0xD6E8_FEB8_6659_FD93)
+    }
+
     pub fn resident_wire_key(
         &self,
         block: Handle,
@@ -559,10 +606,139 @@ impl Scene {
         frozen_layers: Option<&HashSet<Handle>>,
         style_viewport: Option<Handle>,
     ) -> u64 {
+        self.resident_wire_key_of(
+            block,
+            bg,
+            anno_scale_override,
+            annotation_scale_handle,
+            all_visible,
+            frozen_layers,
+            style_viewport,
+            false,
+        )
+    }
+
+    /// The model without the objects the annotation scale reaches (annotative
+    /// objects, complex linetypes, the references holding them), shared by
+    /// the Model view and every viewport of every scale, with its content
+    /// generation. Each view draws the rest from a small overlay. `None`
+    /// when there is nothing to leave out, or no dependency index to say what.
+    pub fn model_base_wires(
+        &self,
+        style_viewport: Option<Handle>,
+    ) -> Option<(Arc<Vec<WireModel>>, u64, Arc<HashSet<Handle>>)> {
+        // An edit of a reference or block member drops the index; the base
+        // needs it, else every view builds an arena of its own set.
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            let started = crate::perf::enabled().then(iced::time::Instant::now);
+            let index = Arc::new(self.rebuild_dependency_index());
+            *self.caches.dependency_index_cache.borrow_mut() = Some(index);
+            if let Some(started) = started {
+                crate::perf_record!("[perf] base-index-rebuild {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        let index = self.caches.dependency_index_cache.borrow().clone()?;
+        let (locked, xrefs, fade_sig) = self.base_fade_sources();
+        let reached = {
+            let mut cached = self.tessellation.base_reached.borrow_mut();
+            match cached.as_ref() {
+                Some((of, sig, reached)) if of.ptr_eq(&Arc::downgrade(&index)) && *sig == fade_sig => {
+                    Arc::clone(reached)
+                }
+                _ => {
+                    // Objects faded toward the background (locked layers,
+                    // references) join the overlay, so the base holds no
+                    // colour that depends on it and serves every background.
+                    let mut faded: HashSet<Handle> = HashSet::default();
+                    for name in &locked {
+                        if let Some(target) = index.layers.get(name) {
+                            faded.extend(target.render_handles.iter().copied());
+                        }
+                    }
+                    for name in &xrefs {
+                        if let Some(roots) = index.block_roots.get(name) {
+                            faded.extend(roots.iter().copied());
+                        }
+                    }
+                    let mut reached = index.annotation_wires.render_handles.clone();
+                    reached.extend(faded.iter().copied());
+                    let mut signature = index.annotation_wires.render_handles.len() as u64 ^ 0xBA5E_5E70_0000_0000;
+                    for handle in index.annotation_wires.render_handles.iter() {
+                        signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    }
+                    self.tessellation.base_family_sig.set(signature);
+                    self.tessellation.base_exclude_sig.set(signature ^ fade_sig.rotate_left(19));
+                    {
+                        let mut handles = self.tessellation.base_fade_handles.borrow_mut();
+                        let previous = std::mem::take(&mut handles.1);
+                        *handles = (previous, Arc::new(faded));
+                    }
+                    let reached = Arc::new(reached);
+                    *cached = Some((Arc::downgrade(&index), fade_sig, Arc::clone(&reached)));
+                    reached
+                }
+            }
+        };
+        if reached.is_empty() {
+            return None;
+        }
+        let previous = self.tessellation.base_exclude.replace(Some(Arc::clone(&reached)));
+        let complex = self.tessellation.viewport_complex_lt.replace(None);
+        let wires = self.resident_wires_for(self.model_space_block_handle(), None, None, None, style_viewport);
+        let gen = self.tessellation.last_model_wire_gen.get();
+        self.tessellation.viewport_complex_lt.set(complex);
+        *self.tessellation.base_exclude.borrow_mut() = previous;
+        Some((wires, gen, reached))
+    }
+
+    /// The key of every set that differs from this one only in what the
+    /// annotation scale reaches: annotative objects, complex linetypes and the
+    /// references holding them. A set of a new scale is derived from one of
+    /// its family by re-tessellating just those.
+    pub(super) fn resident_wire_family(
+        &self,
+        block: Handle,
+        bg: [f32; 4],
+        all_visible: bool,
+        frozen_layers: Option<&HashSet<Handle>>,
+        style_viewport: Option<Handle>,
+    ) -> u64 {
+        self.resident_wire_key_of(block, bg, None, None, all_visible, frozen_layers, style_viewport, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resident_wire_key_of(
+        &self,
+        block: Handle,
+        bg: [f32; 4],
+        anno_scale_override: Option<f32>,
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        frozen_layers: Option<&HashSet<Handle>>,
+        style_viewport: Option<Handle>,
+        family: bool,
+    ) -> u64 {
+        // The same normalization `resident_wires_for` builds with, so a set
+        // installed from elsewhere (the loader's) is found under its key.
+        let affects = self.annotation_affects_wires();
+        let anno_scale_override = if affects { anno_scale_override } else { None };
+        let annotation_scale_handle = if affects { annotation_scale_handle } else { None };
+        let frozen_layers = frozen_layers.filter(|frozen| !frozen.is_empty());
+        let extra = if family { 0x0FA3_11E5 } else { self.complex_lt_ratio_key(anno_scale_override) }
+            ^ if self.constraint_shading_active() {
+                0xC057_A705_0000_0001
+            } else {
+                0
+            };
         let mut key: u64 = 0xcbf2_9ce4_8422_2325;
         let mut mix =
             |value: u64| key = key.rotate_left(17) ^ value.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         mix(block.value());
+        let bg = if self.tessellation.base_exclude.borrow().is_some() {
+            self.key_bg_base(bg)
+        } else {
+            self.key_bg(bg)
+        };
         for component in bg {
             mix(component.to_bits() as u64);
         }
@@ -572,12 +748,20 @@ impl Scene {
         mix(annotation_scale_handle
             .map(|handle| handle.value())
             .unwrap_or(0));
-        mix(all_visible as u64);
+        // The base set leaves out every object the scale (and ANNOALLVISIBLE)
+        // reaches: one set for the Model view and every viewport scale.
+        match self.tessellation.base_exclude.borrow().as_ref() {
+            Some(_) if family => mix(self.tessellation.base_family_sig.get()),
+            Some(_) => mix(self.tessellation.base_exclude_sig.get()),
+            None => mix(all_visible as u64),
+        }
         mix(self.viewport_style_key(style_viewport));
-        mix(self
-            .tessellation.viewport_complex_lt
-            .get()
-            .map_or(u64::MAX, |factor| factor.to_bits() as u64));
+        if !family {
+            mix(self
+                .tessellation.viewport_complex_lt
+                .get()
+                .map_or(u64::MAX, |factor| factor.to_bits() as u64));
+        }
         // quantized_wpp removed: GPU analytical rendering for circles/arcs/
         // ellipses makes tessellation zoom-independent, so the resident set is
         // shared across all zoom levels.
@@ -605,7 +789,7 @@ impl Scene {
             }
             None => mix(u64::MAX - 2),
         }
-        key
+        key ^ extra
     }
 
     /// Quantize world units per pixel (`wpp`) into half-octave bands (~1.414x zoom ratio).
@@ -626,6 +810,9 @@ impl Scene {
     /// Model tile applies the same patch; gen-matching keeps it from applying to
     /// a viewport that rebuilt independently.
     pub fn model_wire_patch_for(&self, gen: u64) -> Option<(u64, Arc<WireGpuPatch>)> {
+        if let Some((base, patch)) = self.tessellation.frozen_wire_gpu_patch.borrow().get(&gen) {
+            return Some((*base, Arc::clone(patch)));
+        }
         let mut pending = self.tessellation.model_wire_gpu_patch.borrow_mut();
         // The caller knows only the content generation it is rendering, not
         // which viewport produced it, so the entry is found by generation.
@@ -643,6 +830,16 @@ impl Scene {
             }
             _ => None,
         }
+    }
+
+    /// The patch leading to content `gen`, without marking it delivered.
+    pub(super) fn peek_model_wire_patch(&self, gen: u64) -> Option<(u64, Arc<WireGpuPatch>)> {
+        self.tessellation
+            .model_wire_gpu_patch
+            .borrow()
+            .values()
+            .find(|(_, new, _, _)| *new == gen)
+            .map(|(base, _, patch, _)| (*base, Arc::clone(patch)))
     }
 
     /// The wires a memoized run stands for; `None` when an `InSet` run's
@@ -797,6 +994,125 @@ impl Scene {
         })
     }
 
+    /// A set not built yet whose family has a current one (the model at
+    /// another viewport scale): seed `key` with that set and return what the
+    /// scale reaches, for the patch to re-tessellate. Building it whole took
+    /// ~180 ms per new scale on a 500k-object sheet set, and its GPU copy
+    /// another ~220 ms that the patch's diff now spares.
+    #[allow(clippy::too_many_arguments)]
+    fn seed_from_family(
+        &self,
+        key: u64,
+        block: Handle,
+        bg: [f32; 4],
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        frozen_layers: Option<&HashSet<Handle>>,
+        style_viewport: Option<Handle>,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
+        let base = self.tessellation.base_exclude.borrow().is_some();
+        let existing = self
+            .tessellation
+            .resident_wire_sets
+            .borrow()
+            .get(&key)
+            .map(|set| (set.epoch == self.epochs.geometry_epoch, set.used.get()));
+        if existing.is_some_and(|(current, _)| current || !base) {
+            return None;
+        }
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let index = self.caches.dependency_index_cache.borrow().clone()?;
+        let family = self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport);
+        // A base of another lock set: an older one is brought up to date by
+        // the patch replaying the journal since, on top of the re-gated faded
+        // objects, so a lock toggle doesn't rebuild the whole base.
+        let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
+        // A stale base of this same lock set (toggled back): derive from the
+        // base used last instead, whose GPU arena the patch then moves on —
+        // patching the stale one forced a full arena of it.
+        if let Some((_, used)) = existing {
+            let fresher = sets.iter().any(|(other, set)| {
+                *other != key && set.family == family && set.block == block && set.layout.is_some() && set.used.get() > used
+            });
+            if !fresher {
+                return None;
+            }
+            sets.remove(&key);
+        }
+        let sibling = sets
+            .values()
+            .filter(|set| {
+                set.family == family
+                    && set.block == block
+                    && (base || set.epoch == self.epochs.geometry_epoch)
+                    && set.layout.is_some()
+            })
+            .max_by_key(|set| set.used.get())?;
+        let seeded = ResidentWireSet {
+            estimated_bytes: sibling.estimated_bytes,
+            epoch: sibling.epoch,
+            gen: sibling.gen,
+            used: std::cell::Cell::new(resident_touch()),
+            wires: Arc::clone(&sibling.wires),
+            layout: sibling.layout.clone(),
+            block,
+            unfiltered: sibling.unfiltered,
+            family,
+        };
+        // Only what changes in this set: a run it has, or an object it shows
+        // at this scale. Objects of another sheet, or hidden at both scales,
+        // listed as changes made every GPU upload of the copy count as touched.
+        let layer_walk = self.render_space_layer_walk(block, style_viewport);
+        let in_set = |handle: &Handle| {
+            sibling.layout.as_ref().is_some_and(|layout| layout.ranges.contains_key(handle))
+                || self.session.document.get_entity(*handle).is_some_and(|entity| {
+                    entity.common().owner_handle == block
+                        && self.resident_entity_visible_for_walk(
+                            entity,
+                            block,
+                            frozen_layers,
+                            annotation_scale_handle,
+                            all_visible,
+                            layer_walk,
+                        )
+                })
+        };
+        let mut changes: Vec<(Handle, ChangeKind)> = index
+            .annotation_wires
+            .render_handles
+            .iter()
+            .filter(|handle| in_set(handle))
+            .map(|&handle| (handle, ChangeKind::Modified))
+            .collect();
+        if base {
+            let handles = self.tessellation.base_fade_handles.borrow();
+            changes.extend(
+                handles
+                    .0
+                    .iter()
+                    .chain(handles.1.iter())
+                    .filter(|handle| in_set(handle))
+                    .map(|&handle| (handle, ChangeKind::Modified)),
+            );
+        }
+        sets.insert(key, seeded);
+        changes.extend(
+            self.caches
+                .dependency_dirty
+                .borrow()
+                .iter()
+                .map(|&handle| (handle, ChangeKind::Modified)),
+        );
+        if let Some(started) = started {
+            crate::perf_record!(
+                "[perf] resident-derive key={key:x} changes={} {:.1}ms",
+                changes.len(),
+                crate::perf::elapsed_ms(Some(started))
+            );
+        }
+        Some(changes)
+    }
+
     /// Bring the resident set for `key` up to the current epoch by replaying only
     /// the changed entities into the cached assembly. Returns the patched `Arc`,
     /// or `None` to fall back to a full rebuild — the safe default whenever the
@@ -816,6 +1132,7 @@ impl Scene {
         all_visible: bool,
         frozen_layers: Option<&HashSet<Handle>>,
         style_viewport: Option<Handle>,
+        derived: Option<Vec<(Handle, ChangeKind)>>,
     ) -> Option<Arc<Vec<WireModel>>> {
         let perf = crate::perf::enabled();
         // Each early exit here costs a full wire assembly, so say which one.
@@ -825,15 +1142,18 @@ impl Scene {
             }
             None
         };
-        if self.viewport_style_key(style_viewport) != 0 {
-            return declined("viewport-style");
-        }
+        // A viewport with layer overrides draws its own colours: its patch
+        // tessellates the changed objects in that viewport's style and keeps
+        // them out of the shared memo, which holds unstyled runs. Declining
+        // here rebuilt such a viewport's whole set on every edit.
+        let styled = self.viewport_style_key(style_viewport) != 0;
         let t_patch = iced::time::Instant::now();
         // A patch whose set will not equal the memo's runs leaves the memo
         // holding its own copies, taken while the set is still whole.
-        let shareable =
-            self.uses_resident_memo(block, frozen_layers, style_viewport) && self.resident_runs_match_memo(block);
-        if self.uses_resident_memo(block, frozen_layers, style_viewport) && !shareable {
+        let shareable = !styled
+            && self.uses_resident_memo(block, frozen_layers, style_viewport)
+            && self.resident_runs_match_memo(block);
+        if !styled && self.uses_resident_memo(block, frozen_layers, style_viewport) && !shareable {
             self.detach_memo_backing();
         }
         // Work from one compatible stale assembly. Geometry is shared by
@@ -842,9 +1162,12 @@ impl Scene {
             let sets = self.tessellation.resident_wire_sets.borrow();
             let Some(entry) = sets.get(&key) else {
                 drop(sets);
+                if perf {
+                    crate::perf_record!("[perf] resident-patch-missing key={key:x}");
+                }
                 return declined("no-entry");
             };
-            if entry.epoch == self.epochs.geometry_epoch {
+            if entry.epoch == self.epochs.geometry_epoch && derived.is_none() {
                 return None;
             }
             if entry.layout.is_none() {
@@ -865,15 +1188,56 @@ impl Scene {
             (entry.epoch, backed_here, shared_header_bytes)
         };
         let layer_walk = self.render_space_layer_walk(block, style_viewport);
-        let Some(deltas) = self.replay_since(cached_epoch) else {
+        let Some(mut deltas) = self.replay_since(cached_epoch) else {
             return declined("journal-too-old");
         };
+        // A set seeded from another scale's: the objects that scale reaches.
+        let deriving = derived.is_some();
+        if let Some(derived) = derived {
+            let seen: HashSet<Handle> = deltas.iter().map(|(handle, _)| *handle).collect();
+            deltas.extend(derived.into_iter().filter(|(handle, _)| !seen.contains(handle)));
+        }
+        // Objects added to or edited on another layout's sheet (a viewport
+        // made on a sheet, say) are not in this set. It stays as it is and
+        // keeps its content id: a new id built every GPU copy of the model
+        // again, ~100 ms per viewport for each viewport drawn.
+        let elsewhere = |owner: Handle| owner != block && !owner.is_null();
+        if !deriving
+            && !deltas.is_empty()
+            && deltas.iter().all(|(handle, kind)| {
+                *kind != ChangeKind::Removed
+                    && self
+                        .session
+                        .document
+                        .get_entity(*handle)
+                        .is_some_and(|entity| elsewhere(entity.common().owner_handle))
+            })
+        {
+            let layouts = self.session.layout_block_handles();
+            let on_sheets = deltas.iter().all(|(handle, _)| {
+                self.session
+                    .document
+                    .get_entity(*handle)
+                    .is_some_and(|entity| layouts.contains(&entity.common().owner_handle))
+            });
+            if on_sheets {
+                let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
+                let entry = sets.get_mut(&key)?;
+                entry.epoch = self.epochs.geometry_epoch;
+                self.tessellation.last_model_wire_gen.set(entry.gen);
+                if perf {
+                    crate::perf_record!("[perf] resident-patch untouched changes={}", deltas.len());
+                }
+                return Some(Arc::clone(&entry.wires));
+            }
+        }
         let visibility_only = self.visibility_changes_only_since(cached_epoch);
         let preserve_hidden = visibility_only && !Self::low_memory_viewing();
         // A background index can briefly own the old list. For a small edit
         // and a bounded list, copy the wire headers and keep their geometry
         // shared so this edit can still patch the existing GPU buffers.
-        if shared_header_bytes != 0
+        if !deriving
+            && shared_header_bytes != 0
             && (shared_header_bytes > (24 << 20) || (deltas.len() > 256 && !preserve_hidden))
         {
             return declined("shared-wire-budget");
@@ -887,7 +1251,15 @@ impl Scene {
             (
                 removed.gen,
                 removed.estimated_bytes,
-                Arc::unwrap_or_clone(removed.wires),
+                // A set seeded from another scale's is shared: copy its
+                // wire headers on all cores (geometry stays shared).
+                match Arc::try_unwrap(removed.wires) {
+                    Ok(wires) => wires,
+                    Err(shared) => {
+                        use crate::par::prelude::*;
+                        shared.par_iter().cloned().collect()
+                    }
+                },
                 removed.layout?,
             )
         };
@@ -947,8 +1319,9 @@ impl Scene {
         // survived its delta marks a visibility-only change: its wires come
         // back from the memo, provided it was built under this display context.
         let avp = self.model_style_viewport(style_viewport);
-        let memo_ok = self.tessellation.resident_tess_guard.get()
-            == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, bg, avp)
+        let memo_ok = !styled
+            && self.tessellation.resident_tess_guard.get()
+            == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, self.key_bg(bg), avp)
             && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()
             && self.tessellation.resident_tess_complex_lt.get() == self.viewport_complex_lt_guard();
         let tessellate = {
@@ -1105,6 +1478,10 @@ impl Scene {
                 })
                 .flatten();
             if let Some(mut faded) = memoized {
+                // A run kept across a background change (see
+                // `tess_memo_guard_parts`) carries the colours of the
+                // background it was built under: redo them from the raw ones.
+                crate::scene::view::render::resolve_colors_for_bg(&mut faded, bg);
                 self.apply_refedit_fade(&mut faded, bg);
                 new_runs.insert(*h, faded);
                 from_memo += 1;
@@ -1164,7 +1541,7 @@ impl Scene {
         let tessellated = memo_updates.len();
         self.tessellation.resident_patch_tessellated
             .set(self.tessellation.resident_patch_tessellated.get() + tessellated as u64);
-        {
+        if !styled {
             let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
             for (h, run) in memo_updates {
                 memo.insert(h, run);
@@ -1353,16 +1730,7 @@ impl Scene {
                     if start + old_len > layout.marker_start {
                         return declined("hide-outside-entity-runs");
                     }
-                    let blank = || {
-                        let mut wire = WireModel::solid(String::new(), Vec::new(), [0.0; 4], false);
-                        wire.aabb = [
-                            f32::INFINITY,
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                            f32::NEG_INFINITY,
-                        ];
-                        wire
-                    };
+                    let blank = blank_resident_wire;
                     // A hidden entity's memo run lives in these slots: it
                     // moves out as they are blanked, for when it is shown
                     // again.
@@ -1400,14 +1768,25 @@ impl Scene {
             }
 
             if let Some((start, vacant_len)) = layout.vacant.remove(&handle) {
-                if vacant_len != new_len || start + vacant_len > layout.marker_start {
-                    if perf {
-                        crate::perf_record!(
-                            "[perf] resident-patch-skip reason=restore-length-differs vacant={vacant_len} now={new_len} handle={}",
-                            handle.value()
-                        );
-                    }
-                    return None;
+                if start + vacant_len > layout.marker_start {
+                    return declined("restore-outside-entity-runs");
+                }
+                if vacant_len != new_len {
+                    // Shown again with a different shape: its blank slots stay
+                    // blank (already counted as tombstones) and the run goes
+                    // in at the end, as a grown run does below.
+                    let insertion = layout.marker_start;
+                    index_edits.push(WireIndexEdit {
+                        handle,
+                        start: insertion,
+                        old_len: 0,
+                        new_len,
+                        visible: true,
+                    });
+                    owned.splice(insertion..insertion, new_run);
+                    layout.marker_start += new_len;
+                    layout.ranges.insert(handle, (insertion, new_len));
+                    continue;
                 }
                 for (slot, wire) in owned[start..start + vacant_len].iter_mut().zip(new_run) {
                     *slot = wire;
@@ -1449,12 +1828,36 @@ impl Scene {
                     layout.ranges.insert(handle, (start, old_len));
                     continue;
                 }
-                // Any other shape change is relocation-free only for the
-                // terminal entity (the live-polyline case). A run that grows
-                // anywhere else takes the clean full-build fallback instead
-                // of shifting every following range.
+                // A run that grows anywhere but at the end moves to the end:
+                // its old slots are blanked (counted toward compaction) and
+                // no other run shifts. Drawing order comes from each entity's
+                // draw depth, not its place in the set. Declining here rebuilt
+                // the whole drawing whenever a layer change regrew the
+                // references to a block (1.1 s on a 500k-entity sheet).
                 if start + old_len != layout.marker_start {
-                    return declined("resized-run-not-at-the-tail");
+                    for slot in &mut owned[start..start + old_len] {
+                        *slot = blank_resident_wire();
+                    }
+                    layout.tombstoned_wires = layout.tombstoned_wires.saturating_add(old_len);
+                    index_edits.push(WireIndexEdit {
+                        handle,
+                        start,
+                        old_len,
+                        new_len: old_len,
+                        visible: false,
+                    });
+                    let insertion = layout.marker_start;
+                    index_edits.push(WireIndexEdit {
+                        handle,
+                        start: insertion,
+                        old_len: 0,
+                        new_len,
+                        visible: true,
+                    });
+                    owned.splice(insertion..insertion, new_run);
+                    layout.marker_start += new_len;
+                    layout.ranges.insert(handle, (insertion, new_len));
+                    continue;
                 }
                 index_edits.push(WireIndexEdit {
                     handle,
@@ -1552,6 +1955,7 @@ impl Scene {
                 new_handles_are_suffix,
                 face_pass_changed,
                 text_pass_changed,
+                rebuild_handle_index: false,
             };
             let mut pending = self.tessellation.model_wire_gpu_patch.borrow_mut();
             let combined = match pending.remove(&style_viewport) {
@@ -1618,6 +2022,12 @@ impl Scene {
             self.paper_viewport_handles().2.len()
         }
         .max(self.tessellation.transient_prune_floor.get());
+        // A viewport without layer overrides draws the model like any
+        // other: its set measures the model's extents as well.
+        let unfiltered = frozen_layers.is_none_or(|layers| layers.is_empty())
+            && self.viewport_style_key(style_viewport) == 0
+            && self.render_space_layer_walk(block, style_viewport).is_none()
+            && self.tessellation.base_exclude.borrow().is_none();
         let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
         sets.insert(
             key,
@@ -1628,6 +2038,9 @@ impl Scene {
                 used: std::cell::Cell::new(resident_touch()),
                 wires: Arc::clone(&arc),
                 layout: Some(layout),
+                block,
+                unfiltered,
+                family: self.resident_wire_family(block, bg, all_visible, frozen_layers, style_viewport),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);
@@ -1678,4 +2091,11 @@ impl Scene {
             contexts: TESSELLATION_CONTEXTS.with(|count| count.get()) as u64,
         }
     }
+}
+
+/// A vacated slot of a resident set: no entity, no geometry, an empty box.
+pub(super) fn blank_resident_wire() -> WireModel {
+    let mut wire = WireModel::solid(String::new(), Vec::new(), [0.0; 4], false);
+    wire.aabb = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    wire
 }

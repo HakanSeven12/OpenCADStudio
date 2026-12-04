@@ -280,7 +280,7 @@ fn layouts() -> Vec<WireModel> {
                 point[1] = row(index);
             }
         }
-        instanced.name = (index + 90).to_string();
+        instanced.name = (index + 90).to_string().into();
         instanced.render_instance = Some(RenderInstance {
             source_id: index as u64 + 90,
             translation: [0.0, 0.0, 0.0],

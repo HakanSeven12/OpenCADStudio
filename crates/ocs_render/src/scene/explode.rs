@@ -534,11 +534,10 @@ pub fn apply_explode_replacements(
     let exploded = replacements.len();
     let handles: Vec<Handle> = replacements.iter().map(|(h, _)| *h).collect();
     scene.erase_entities_exact(&handles);
-    for (_, pieces) in replacements {
-        for piece in pieces {
-            scene.add_entity(piece);
-        }
-    }
+    // One geometry bump for every piece: a bump each overflowed the change
+    // journal past 256 pieces and rebuilt every derived cache in full.
+    let pieces: Vec<EntityType> = replacements.into_iter().flat_map(|(_, pieces)| pieces).collect();
+    scene.add_entities(pieces);
     exploded
 }
 

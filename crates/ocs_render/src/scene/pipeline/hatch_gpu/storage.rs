@@ -756,6 +756,70 @@ impl StorageHatchBatch {
 
     /// Push the CPU `visibility` slice to GPU. Call when any
     /// element changes (typically per-frame from compute_hatch_lod).
+    /// The same fills for another viewport: geometry, instance, family and
+    /// dash buffers are shared; the per-view placement and visibility flags
+    /// (written by that view's LOD pass) get buffers of its own.
+    pub(super) fn share_for_view(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bgl: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let placement_buffer = crate::scene::pipeline::gpu_upload::upload_buffer(
+            device,
+            queue,
+            "hatch.placements",
+            &self.placements,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        );
+        let visibility_buffer = crate::scene::pipeline::gpu_upload::upload_buffer(
+            device,
+            queue,
+            "hatch.visibility",
+            &self.source_visibility,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hatch.bg"),
+            layout: bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.instance_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.family_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.dash_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: visibility_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        Self {
+            vertex_buffer: self.vertex_buffer.clone(),
+            index_buffer: self.index_buffer.clone(),
+            placement_buffer,
+            draws: self.draws.clone(),
+            instance_buffer: self.instance_buffer.clone(),
+            family_buffer: self.family_buffer.clone(),
+            dash_buffer: self.dash_buffer.clone(),
+            visibility_buffer,
+            bind_group,
+            instance_count: self.instance_count,
+            placements: self.placements.clone(),
+            source_visibility: self.source_visibility.clone(),
+            source_aabbs: self.source_aabbs.clone(),
+            unique_source_count: self.unique_source_count,
+            instance_aabbs: self.instance_aabbs.clone(),
+        }
+    }
+
     pub(super) fn upload_visibility(&self, queue: &wgpu::Queue) {
         queue.write_buffer(
             &self.placement_buffer,
@@ -782,7 +846,7 @@ impl StorageHatchBatch {
             },
             count: None,
         };
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("hatch.bgl"),
             entries: &[entry(0), entry(1), entry(2), entry(3)],
         })

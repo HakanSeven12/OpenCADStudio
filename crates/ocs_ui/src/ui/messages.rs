@@ -2335,6 +2335,10 @@ pub enum BackgroundMsg {
     /// rasters: the drawing it was started for, that document's generation,
     /// and the rasters.
     UnderlayRastersDrawn(u64, u64, Box<crate::scene::ReseedDone>),
+    /// The end of the worker that drew a just-opened drawing's first sheet:
+    /// the drawing, that document's generation, what it built, and the
+    /// geometry and block epochs the copy it drew from was taken at.
+    SheetPrewarmed(Box<(u64, u64, crate::scene::PreparedSheet, u64, u64)>),
     PointCloudRead(crate::scene::model::point_cloud::ReadDone),
     /// The end of the worker that read an automation `embed_image` picture:
     /// the drawing it was started for, that document's generation, and the

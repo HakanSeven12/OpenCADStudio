@@ -1408,7 +1408,7 @@ fn tessellate_entity_inner(
             solid_normal: None,
             render_instance: None,
             dash_from_start: false,
-            name: h.value().to_string(),
+            name: h.value().to_string().into(),
             color: WireModel::SELECTED,
             selected: sel,
             aci: 0,
@@ -1674,7 +1674,7 @@ fn tessellate_entity_inner(
             solid_normal: None,
             render_instance: None,
             dash_from_start: false,
-            name: h.value().to_string(),
+            name: h.value().to_string().into(),
             color: entity_color,
             selected: sel,
             aci: 0,
@@ -2063,7 +2063,7 @@ fn tessellate_entity_inner(
                 // instead of the symbols acting as separate phantom entities.
                 let host_name = h.value().to_string();
                 for w in &mut wires {
-                    w.name = host_name.clone();
+                    w.name = host_name.clone().into();
                     w.aci = aci;
                     set_wire_aabb(w, aabb);
                     // A wipeout's frame sits ABOVE its own mask: the mask
@@ -2131,7 +2131,7 @@ fn lod_stub_wire(
         solid_normal: None,
         render_instance: None,
         dash_from_start: false,
-        name,
+        name: name.into(),
         color: stored_color,
         selected,
         aci,
@@ -2228,7 +2228,7 @@ fn lod_stub_wire_3d(
         solid_normal: None,
         render_instance: None,
         dash_from_start: false,
-        name,
+        name: name.into(),
         color: stored_color,
         selected,
         aci,

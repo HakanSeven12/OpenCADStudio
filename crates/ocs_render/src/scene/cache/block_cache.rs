@@ -358,6 +358,9 @@ pub struct BlockCache {
     complex_possible: bool,
     /// The viewport whose layer overrides this cache was built with.
     viewport: Option<Handle>,
+    /// The annotation scale its annotative members were built at; the scene
+    /// derives another scale's cache from it.
+    pub scale_handle: Option<Handle>,
 }
 
 impl Default for BlockCache {
@@ -574,7 +577,7 @@ impl CachedExpansion {
                         delta,
                         0.0,
                     );
-                    stub.name = name.to_owned();
+                    stub.name = name.to_owned().into();
                     stub.selected = selected;
                     wires.push(stub);
                 }
@@ -647,6 +650,7 @@ impl BlockCache {
             cycle_warnings: std::sync::Mutex::new(HashSet::default()),
             complex_possible: false,
             viewport: None,
+            scale_handle: None,
         }
     }
 
@@ -2135,7 +2139,7 @@ fn tessellate_sub_local(
             points: geom.points,
             points_low: geom.points_low.into_dense(),
             is_point: matches!(sub, EntityType::Point(_)),
-            point_marker: wire.point_marker,
+            point_marker: wire.point_marker.as_deref().copied(),
             text_verts: geom.text_verts,
             text_by_layer: if on_l0 {
                 geom.text_by_layer
@@ -3149,7 +3153,7 @@ impl Batches {
                 }
                 WireModel {
                     bg_adapt,
-                    point_marker: b.point_marker,
+                    point_marker: b.point_marker.map(Box::new),
                     world_width: b.world_width,
                     depth_override: b.local_depth,
                     display_visible: !b.snap_only && (!b.hide_unselected || selected),
@@ -3166,7 +3170,7 @@ impl Batches {
                     element_linetype: None,
                     element_color: None,
                     dash_closure: b.dash_closure,
-                    name: name.to_string(),
+                    name: name.to_string().into(),
                     effective_layer: b.effective_layer,
                     block_member: b.plot_member,
                     color,
@@ -3203,7 +3207,7 @@ impl Batches {
         // Clipped nested-insert wires are already whole WireModels; stamp the
         // host insert's name/selected so picking maps them back correctly.
         for mut w in extra {
-            w.name = name.to_string();
+            w.name = name.to_string().into();
             w.selected = selected;
             out.push(w);
         }
@@ -4483,7 +4487,7 @@ fn emit_wire(
                 // analytical arc pipeline draws both (`circle_gpu`).
                 let wire = WireModel {
                     bg_adapt,
-                    point_marker: lw.point_marker,
+                    point_marker: lw.point_marker.map(Box::new),
                     world_width: final_world_width,
                     depth_override: local_depth,
                     display_visible: !lw.snap_only && (!lw.hide_unselected || ctx.selected),
@@ -4496,7 +4500,7 @@ fn emit_wire(
                     render_instance: None,
                     dash_from_start: false,
                     dash_closure: lw.dash_closure,
-                    name: String::new(),
+                    name: String::new().into(),
                     effective_layer: Some(Arc::clone(&effective_layer)),
                     block_member: lw.plot_member,
                     color,
@@ -4959,6 +4963,7 @@ fn emit_wire(
                 color: [rgb[0], rgb[1], rgb[2], final_color[3]],
                 draw_depth: tv.draw_depth,
                 pen: tv.pen,
+                bg_rule: 0.0,
             });
     }
     // Searchable runs follow the same insert transform: origin via the full
@@ -5178,6 +5183,7 @@ mod bg_resolution_tests {
             color,
             draw_depth: 0.0,
             pen: 0.0,
+            bg_rule: 0.0,
         }];
         e
     }

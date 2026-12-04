@@ -157,6 +157,12 @@ impl OpenCADStudio {
         // Cancel any pending rename and active viewport when switching.
         self.layout_ui.layout_rename_state = None;
         self.tabs[i].scene.session.active_viewport = None;
+        // Measure the model's extents while its fills and solids are the
+        // ones on screen, already built: on a sheet the same measure builds
+        // them again just for that (~150 ms before the sheet's first frame).
+        if going_to_paper && self.tabs[i].scene.session.current_layout == "Model" {
+            let _ = self.tabs[i].scene.model_space_extents();
+        }
         let perf_phase = Instant::now();
         self.tabs[i].scene.set_current_layout(name.clone());
         self.tabs[i].scene.session.deselect_all();

@@ -627,7 +627,18 @@ impl OpenCADStudio {
         let changed = changed.len();
         if changed > 0 {
             self.tabs[i].dirty = true;
-            self.tabs[i].scene.bump_geometry();
+            // Only what those layers reach redraws: a full bump dropped every
+            // memo and the dependency index (~1 s on a large drawing).
+            let names: Vec<String> = self.tabs[i]
+                .scene
+                .session
+                .document
+                .layers
+                .iter()
+                .filter(|layer| layer_handles.contains(&layer.handle))
+                .map(|layer| layer.name.clone())
+                .collect();
+            self.tabs[i].scene.invalidate_layer_dependencies(&names);
             let doc_layers = self.tabs[i].scene.session.document.layers.clone();
             let vp_info = self.tabs[i].scene.viewport_list();
             self.tabs[i]

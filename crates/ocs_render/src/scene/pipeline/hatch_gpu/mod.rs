@@ -96,12 +96,12 @@ impl HatchGpu {
         } else {
             TextureHatch::bind_group_layout(device)
         };
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("hatch.pipeline_layout"),
             bind_group_layouts: &[frame_bind_group_layout, &bind_group_layout].map(Some),
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some(if uses_storage {
                 "hatch.storage.shader"
             } else {
@@ -124,7 +124,7 @@ impl HatchGpu {
                 texture::TextureHatchPlacement::layout(),
             ]
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some(if uses_storage {
                 "hatch.storage.pipeline"
             } else {
@@ -236,6 +236,26 @@ impl HatchGpu {
                 *resident =
                     TextureHatch::from_models(device, queue, &renderable, &self.bind_group_layout);
             }
+        }
+    }
+
+    /// Show the resident fills `owner` uploaded (another viewport of the
+    /// same drawing). `false` when there is nothing to share this way.
+    pub fn share_resident_from(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        owner: &HatchGpu,
+    ) -> bool {
+        match (&mut self.backend, &owner.backend) {
+            (HatchBackend::Storage { resident, .. }, HatchBackend::Storage { resident: theirs, .. }) => {
+                *resident = theirs
+                    .iter()
+                    .map(|batch| batch.share_for_view(device, queue, &self.bind_group_layout))
+                    .collect();
+                true
+            }
+            _ => false,
         }
     }
 

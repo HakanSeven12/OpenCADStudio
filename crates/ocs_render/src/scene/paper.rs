@@ -1098,7 +1098,86 @@ impl Scene {
             Some(vp_handle),
         );
         self.tessellation.viewport_complex_lt.set(None);
-        self.without_viewport_frozen_members(vp_handle, wires, &frozen)
+        let gen = self.tessellation.last_model_wire_gen.get();
+        let sig = Self::frozen_layers_sig(&frozen);
+        let patch = (!frozen.is_empty())
+            .then(|| self.derive_frozen_wire_patch(gen, sig, &frozen))
+            .flatten();
+        let shown =
+            self.without_viewport_frozen_members(vp_handle, Arc::clone(&wires), &frozen, gen, patch);
+        if !Arc::ptr_eq(&shown, &wires) {
+            // Content ids key the GPU buffers, the splits and the patches,
+            // and viewports with equal ids share one arena: a viewport that
+            // leaves layers out must not be taken for one that shows them.
+            self.tessellation.last_model_wire_gen.set(frozen_content_id(gen, sig));
+        }
+        shown
+    }
+
+    /// The edit that led the viewport's source set to `gen`, made fit for its
+    /// set with `frozen` left out: a hidden object's run is empty and block
+    /// members on a frozen layer are dropped from the others. Without it a
+    /// viewport freezing a layer rebuilt its whole GPU arena on every edit.
+    fn derive_frozen_wire_patch(
+        &self,
+        gen: u64,
+        sig: u64,
+        frozen: &rustc_hash::FxHashSet<Handle>,
+    ) -> Option<(u64, Arc<WireGpuPatch>)> {
+        let derived = frozen_content_id(gen, sig);
+        if let Some((base, patch)) = self.tessellation.frozen_wire_gpu_patch.borrow().get(&derived) {
+            return Some((*base, Arc::clone(patch)));
+        }
+        let (base, patch) = self.peek_model_wire_patch(gen)?;
+        let document = &self.session.document;
+        let layer_frozen = |layer: &str| {
+            !crate::scene::view::render::is_effective_layer_zero(layer)
+                && document
+                    .layers
+                    .get(layer)
+                    .is_some_and(|record| frozen.contains(&record.handle))
+        };
+        let runs = patch
+            .runs
+            .iter()
+            .map(|(&handle, run)| {
+                let hidden = document.get_entity(handle).is_some_and(|entity| {
+                    frozen.contains(&handle) || layer_frozen(&entity.common().layer)
+                });
+                let run = if hidden {
+                    Arc::new(Vec::new())
+                } else {
+                    match crate::scene::model::instance_model::without_layers(run, layer_frozen) {
+                        Some(kept) => Arc::new(kept),
+                        None => Arc::clone(run),
+                    }
+                };
+                (handle, run)
+            })
+            .collect();
+        let derived_patch = WireGpuPatch {
+            preserve_hidden: patch.preserve_hidden,
+            changes: Arc::clone(&patch.changes),
+            runs: Arc::new(runs),
+            index_edits: Arc::new(Vec::new()),
+            new_handles_are_suffix: patch.new_handles_are_suffix,
+            face_pass_changed: patch.face_pass_changed,
+            text_pass_changed: patch.text_pass_changed,
+            rebuild_handle_index: true,
+        };
+        let derived_patch = Arc::new(derived_patch);
+        let mut pending = self.tessellation.frozen_wire_gpu_patch.borrow_mut();
+        pending.insert(derived, (frozen_content_id(base, sig), Arc::clone(&derived_patch)));
+        // Content ids only grow: keep the newest few.
+        const KEPT: usize = 16;
+        while pending.len() > KEPT {
+            let Some(&stalest) = pending.keys().min() else {
+                break;
+            };
+            pending.remove(&stalest);
+        }
+        // The caller patches against the source's base, not the derived one.
+        Some((base, derived_patch))
     }
 
     /// `wires` without what the viewport hides: the objects it hides by
@@ -1114,6 +1193,8 @@ impl Scene {
         viewport: Handle,
         wires: Arc<Vec<WireModel>>,
         frozen: &rustc_hash::FxHashSet<Handle>,
+        source_gen: u64,
+        patch: Option<(u64, Arc<WireGpuPatch>)>,
     ) -> Arc<Vec<WireModel>> {
         if frozen.is_empty() {
             self.caches.viewport_frozen_member_cache.borrow_mut().remove(&viewport);
@@ -1134,59 +1215,256 @@ impl Scene {
                 cache.insert(viewport, shared);
                 return shown;
             }
+            // The source moved on by an edit this viewport's set can follow:
+            // patch the changed objects' runs into it instead of copying the
+            // whole model again (100 ms per edit on a 100k-object sheet).
+            if let Some(patched) = Self::patch_frozen_wires(&mut cache, viewport, signature, patch.as_ref()) {
+                if let Some(entry) = cache.get_mut(&viewport) {
+                    entry.source = source.clone();
+                    entry.source_gen = source_gen;
+                }
+                return patched;
+            }
         }
+        // Each layer is looked up once: `layers.get` normalises the name into
+        // a new string, and doing that twice per wire made this filter cost
+        // 200 ms on every edit of a sheet with a frozen layer.
+        let document = &self.session.document;
+        let layer_cache: std::cell::RefCell<std::collections::HashMap<&str, bool>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+        let layer_frozen_by_record = |layer: &str| {
+            document
+                .layers
+                .get(layer)
+                .is_some_and(|record| frozen.contains(&record.handle))
+        };
         let layer_frozen = |layer: &str| {
-            !crate::scene::view::render::is_effective_layer_zero(layer)
-                && self
-                    .session.document
-                    .layers
-                    .get(layer)
-                    .is_some_and(|record| frozen.contains(&record.handle))
+            if crate::scene::view::render::is_effective_layer_zero(layer) {
+                return false;
+            }
+            if let Some(&known) = layer_cache.borrow().get(layer) {
+                return known;
+            }
+            let known = layer_frozen_by_record(layer);
+            // The key borrows the name from the document, which outlives
+            // this call; a name not held there is answered uncached.
+            if let Some(record) = document.layers.get(layer) {
+                layer_cache.borrow_mut().insert(record.name.as_str(), known);
+            }
+            known
         };
+        let filter_started = crate::perf::enabled().then(iced::time::Instant::now);
         // An object's wires carry its handle as their name.
-        let object_hidden = |wire: &WireModel| {
-            wire.name
-                .parse::<u64>()
-                .ok()
-                .and_then(|value| self.session.document.get_entity(Handle::new(value)))
-                .is_some_and(|entity| {
-                    let common = entity.common();
-                    frozen.contains(&common.handle)
-                        || self
-                            .session.document
-                            .layers
-                            .get(&common.layer)
-                            .is_some_and(|record| frozen.contains(&record.handle))
-                })
-        };
-        let shown: Option<Vec<WireModel>> = wires.iter().any(object_hidden).then(|| {
-            wires
-                .iter()
-                .filter(|wire| !object_hidden(wire))
-                .cloned()
-                .collect()
-        });
+        let hidden: Vec<bool> = wires
+            .iter()
+            .map(|wire| {
+                crate::scene::pipeline::wire_gpu::fast_parse_u64(&wire.name)
+                    .and_then(|value| document.get_entity(Handle::new(value)))
+                    .is_some_and(|entity| {
+                        let common = entity.common();
+                        frozen.contains(&common.handle) || layer_frozen_by_name(&layer_cache, document, frozen, &common.layer)
+                    })
+            })
+            .collect();
+        let flags_ms = crate::perf::elapsed_ms(filter_started);
         // `None`: nothing to leave out, the set is drawn as it is. The set
         // itself is not kept here: an edit patches it in place only while the
         // scene alone holds it (#358).
-        let kept = match shown {
-            Some(shown) => Some(Arc::new(
-                crate::scene::model::instance_model::without_layers(&shown, layer_frozen)
-                    .unwrap_or(shown),
-            )),
-            None => crate::scene::model::instance_model::without_layers(&wires, layer_frozen)
-                .map(Arc::new),
-        };
+        let kept = crate::scene::model::instance_model::without_objects_and_layers(
+            &wires,
+            &hidden,
+            &layer_frozen,
+        )
+        .map(Arc::new);
+        let copy_ms = crate::perf::elapsed_ms(filter_started);
+        if filter_started.is_some() {
+            crate::perf_record!(
+                "[perf] viewport-frozen-filter {:.1}ms flags={flags_ms:.1} copy={copy_ms:.1} wires={} kept={}",
+                crate::perf::elapsed_ms(filter_started),
+                wires.len(),
+                kept.as_ref().map_or(wires.len(), |kept| kept.len()),
+            );
+        }
         let mut cache = self.caches.viewport_frozen_member_cache.borrow_mut();
         // Keep other viewports' displayed results so their frame can finish.
         // Repeated freeze/thaw replaces this viewport's previous result.
         cache.retain(|_, entry| entry.source.strong_count() > 0);
+        let layout = kept.as_deref().and_then(|kept| frozen_wires_layout(kept));
+        if let (Some(kept), Some(layout)) = (kept.as_deref(), layout.as_ref()) {
+            self.note_frozen_layers_patch(&cache, viewport, &wires, source_gen, signature, kept, layout);
+        }
         cache.insert(viewport, ViewportFrozenWires {
             signature,
             source,
             shown: kept.clone(),
+            source_gen,
+            layout,
         });
         kept.unwrap_or(wires)
+    }
+
+    /// A viewport that freezes other layers than before shows the same model
+    /// with other objects left out: hand the GPU the objects whose runs
+    /// differ, so it patches the buffers it holds instead of building them all
+    /// again (~150 ms on a large sheet for each VPLAYER freeze).
+    #[allow(clippy::too_many_arguments)]
+    fn note_frozen_layers_patch(
+        &self,
+        cache: &HashMap<Handle, ViewportFrozenWires>,
+        viewport: Handle,
+        source: &Arc<Vec<WireModel>>,
+        source_gen: u64,
+        signature: u64,
+        kept: &[WireModel],
+        layout: &FrozenWiresLayout,
+    ) {
+        // More changed objects than this rebuild the buffers as before.
+        const LIMIT: usize = 16_384;
+        let sets = self.tessellation.resident_wire_sets.borrow();
+        let (held, before, before_ranges) = match cache.get(&viewport) {
+            Some(entry) if entry.source.ptr_eq(&Arc::downgrade(source)) && entry.signature != signature => {
+                match (entry.shown.as_ref(), entry.layout.as_ref()) {
+                    (Some(shown), Some(shown_layout)) => (
+                        frozen_content_id(source_gen, entry.signature),
+                        shown.as_slice(),
+                        &shown_layout.ranges,
+                    ),
+                    _ => return,
+                }
+            }
+            // Nothing frozen before: the viewport showed the source itself.
+            None => match sets
+                .values()
+                .find(|set| Arc::ptr_eq(&set.wires, source))
+                .and_then(|set| set.layout.as_ref())
+            {
+                Some(source_layout) => (source_gen, source.as_slice(), &source_layout.ranges),
+                None => return,
+            },
+            _ => return,
+        };
+        let same_run = |a: &[WireModel], b: &[WireModel]| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(&a.geom, &b.geom) && a.color == b.color)
+        };
+        let mut changes = Vec::new();
+        let mut runs: HashMap<Handle, Arc<Vec<WireModel>>> = HashMap::default();
+        let (mut face_pass_changed, mut text_pass_changed) = (false, false);
+        // `false` once there are more changes than `LIMIT`.
+        let mut note = |handle: Handle, kind: ChangeKind, old: &[WireModel], new: &[WireModel]| {
+            face_pass_changed |= old.iter().chain(new).any(|wire| !wire.fill_tris.is_empty());
+            text_pass_changed |= old.iter().chain(new).any(|wire| !wire.text_verts.is_empty());
+            changes.push((handle, kind));
+            runs.insert(handle, Arc::new(new.to_vec()));
+            changes.len() <= LIMIT
+        };
+        for (&handle, &(start, len)) in before_ranges {
+            let old = &before[start..start + len];
+            match layout.ranges.get(&handle) {
+                Some(&(new_start, new_len)) => {
+                    let new = &kept[new_start..new_start + new_len];
+                    if !same_run(old, new) && !note(handle, ChangeKind::Modified, old, new) {
+                        return;
+                    }
+                }
+                None => {
+                    if !note(handle, ChangeKind::Removed, old, &[]) {
+                        return;
+                    }
+                }
+            }
+        }
+        for (&handle, &(start, len)) in &layout.ranges {
+            if !before_ranges.contains_key(&handle)
+                && !note(handle, ChangeKind::Added, &[], &kept[start..start + len])
+            {
+                return;
+            }
+        }
+        // The synthesized markers at the tail have no object to patch.
+        if before.len() - before_ranges.values().map(|&(_, len)| len).sum::<usize>()
+            != kept.len() - layout.ranges.values().map(|&(_, len)| len).sum::<usize>()
+        {
+            return;
+        }
+        drop(sets);
+        let patch = WireGpuPatch {
+            preserve_hidden: false,
+            changes: Arc::new(changes),
+            runs: Arc::new(runs),
+            index_edits: Arc::new(Vec::new()),
+            new_handles_are_suffix: false,
+            face_pass_changed,
+            text_pass_changed,
+            rebuild_handle_index: true,
+        };
+        let mut pending = self.tessellation.frozen_wire_gpu_patch.borrow_mut();
+        pending.insert(frozen_content_id(source_gen, signature), (held, Arc::new(patch)));
+        const KEPT: usize = 16;
+        while pending.len() > KEPT {
+            let Some(&stalest) = pending.keys().min() else {
+                break;
+            };
+            pending.remove(&stalest);
+        }
+    }
+
+    /// `viewport`'s cached set brought forward by `patch` (the edit from the
+    /// source content it was taken from, its runs already filtered for the
+    /// viewport). `None` when it cannot be: another base, a set still held
+    /// elsewhere, or too many vacated slots.
+    fn patch_frozen_wires(
+        cache: &mut HashMap<Handle, ViewportFrozenWires>,
+        viewport: Handle,
+        signature: u64,
+        patch: Option<&(u64, Arc<WireGpuPatch>)>,
+    ) -> Option<Arc<Vec<WireModel>>> {
+        let (base, patch) = patch?;
+        {
+            let entry = cache.get(&viewport)?;
+            if entry.signature != signature || entry.source_gen != *base || entry.layout.is_none() {
+                return None;
+            }
+            // Viewports freezing the same layers share this set: let go of
+            // theirs, so it can be patched; they take the result up again.
+            let shared = entry.shown.clone()?;
+            cache.retain(|&other, entry| {
+                other == viewport
+                    || !entry.shown.as_ref().is_some_and(|shown| Arc::ptr_eq(shown, &shared))
+            });
+        }
+        let entry = cache.get_mut(&viewport)?;
+        let shown = entry.shown.take()?;
+        let mut wires = match Arc::try_unwrap(shown) {
+            Ok(wires) => wires,
+            Err(shown) => {
+                entry.shown = Some(shown);
+                return None;
+            }
+        };
+        let mut layout = entry.layout.take()?;
+        for (handle, _) in patch.changes.iter() {
+            if let Some((start, len)) = layout.ranges.remove(handle) {
+                for slot in &mut wires[start..start + len] {
+                    *slot = crate::scene::resident_wires::blank_resident_wire();
+                }
+                layout.blanks += len;
+            }
+            if let Some(run) = patch.runs.get(handle).filter(|run| !run.is_empty()) {
+                let at = layout.marker_start;
+                wires.splice(at..at, run.iter().cloned());
+                layout.marker_start += run.len();
+                layout.ranges.insert(*handle, (at, run.len()));
+            }
+        }
+        if layout.blanks > wires.len() / 2 {
+            // Compact through a full filter next time.
+            return None;
+        }
+        let shown = Arc::new(wires);
+        entry.shown = Some(Arc::clone(&shown));
+        entry.layout = Some(layout);
+        Some(shown)
     }
 
     /// PSLTSCALE's factor on linetypes in a viewport: 1 / viewport scale, which
@@ -1329,4 +1607,66 @@ pub struct SheetSplitCache {
     pub(super) hatches: SplitList<HatchModel>,
     pub(super) wipeouts: SplitList<HatchModel>,
     pub(super) images: SplitList<ImageModel>,
+}
+
+/// Whether `layer` is one of `frozen`'s layers, remembered per layer name in
+/// `cache` (the name as the layer table holds it).
+fn layer_frozen_by_name<'a>(
+    cache: &std::cell::RefCell<std::collections::HashMap<&'a str, bool>>,
+    document: &'a Document,
+    frozen: &rustc_hash::FxHashSet<Handle>,
+    layer: &str,
+) -> bool {
+    if let Some(&known) = cache.borrow().get(layer) {
+        return known;
+    }
+    let Some(record) = document.layers.get(layer) else {
+        return false;
+    };
+    let known = frozen.contains(&record.handle);
+    cache.borrow_mut().insert(record.name.as_str(), known);
+    known
+}
+
+/// The content id of a viewport set that leaves out the layers whose
+/// signature is `sig`, from the id of the set it is taken from.
+fn frozen_content_id(gen: u64, sig: u64) -> u64 {
+    gen ^ sig.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(17) ^ (1 << 62)
+}
+
+/// Where each object's run sits in a viewport's filtered set, and where its
+/// trailing synthesized markers (wires naming no object) start.
+fn frozen_wires_layout(wires: &[WireModel]) -> Option<FrozenWiresLayout> {
+    let mut layout = FrozenWiresLayout {
+        marker_start: wires.len(),
+        ..FrozenWiresLayout::default()
+    };
+    let mut index = 0;
+    while index < wires.len() {
+        let Some(value) = crate::scene::pipeline::wire_gpu::fast_parse_u64(&wires[index].name) else {
+            // Markers stay at the tail; a nameless wire before an object
+            // (a vacated slot) belongs to no run.
+            if wires[index..]
+                .iter()
+                .all(|wire| crate::scene::pipeline::wire_gpu::fast_parse_u64(&wire.name).is_none())
+            {
+                layout.marker_start = index;
+                break;
+            }
+            index += 1;
+            continue;
+        };
+        let start = index;
+        while index < wires.len()
+            && crate::scene::pipeline::wire_gpu::fast_parse_u64(&wires[index].name) == Some(value)
+        {
+            index += 1;
+        }
+        // An object whose wires are not side by side cannot be patched by
+        // its run: leave the set to the full filter.
+        if layout.ranges.insert(Handle::new(value), (start, index - start)).is_some() {
+            return None;
+        }
+    }
+    Some(layout)
 }

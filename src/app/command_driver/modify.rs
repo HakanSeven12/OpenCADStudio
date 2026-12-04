@@ -59,10 +59,14 @@ impl OpenCADStudio {
         if count > 0 {
             self.push_undo_snapshot(i, "DIVIDE");
             let layer = self.tabs[i].active_layer.clone();
-            for mut p in pts {
-                p.as_entity_mut().set_layer(layer.clone());
-                self.tabs[i].scene.add_entity(p);
-            }
+            let markers = pts
+                .into_iter()
+                .map(|mut p| {
+                    p.as_entity_mut().set_layer(layer.clone());
+                    p
+                })
+                .collect();
+            self.tabs[i].scene.add_entities(markers);
             self.tabs[i].dirty = true;
             self.command_line
                 .push_output(crate::tf!("DIVIDE: {count} marker(s) placed.").as_ref());
@@ -98,10 +102,14 @@ impl OpenCADStudio {
         if count > 0 {
             self.push_undo_snapshot(i, "MEASURE");
             let layer = self.tabs[i].active_layer.clone();
-            for mut p in pts {
-                p.as_entity_mut().set_layer(layer.clone());
-                self.tabs[i].scene.add_entity(p);
-            }
+            let markers = pts
+                .into_iter()
+                .map(|mut p| {
+                    p.as_entity_mut().set_layer(layer.clone());
+                    p
+                })
+                .collect();
+            self.tabs[i].scene.add_entities(markers);
             self.tabs[i].dirty = true;
             self.command_line
                 .push_output(crate::tf!("MEASURE: {count} marker(s) placed.").as_ref());
@@ -261,9 +269,7 @@ impl OpenCADStudio {
                 let label = self.history_label_from_active_cmd(i, "JOIN");
                 self.push_undo_snapshot(i, label);
                 self.tabs[i].scene.erase_entities(&to_remove);
-                for e in merged {
-                    self.tabs[i].scene.add_entity(e);
-                }
+                self.tabs[i].scene.add_entities(merged.into_iter().collect());
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
@@ -335,13 +341,16 @@ impl OpenCADStudio {
                 if let Some(mut first) = fragments.next() {
                     first.common_mut().handle = handle;
                     self.tabs[i].scene.update_entity(first);
-                    for mut fragment in fragments {
-                        fragment.common_mut().handle = Handle::NULL;
-                        if let Some(owner) = owner {
-                            fragment.common_mut().owner_handle = owner;
-                        }
-                        self.tabs[i].scene.add_entity(fragment);
-                    }
+                    let fragments = fragments
+                        .map(|mut fragment| {
+                            fragment.common_mut().handle = Handle::NULL;
+                            if let Some(owner) = owner {
+                                fragment.common_mut().owner_handle = owner;
+                            }
+                            fragment
+                        })
+                        .collect();
+                    self.tabs[i].scene.add_entities(fragments);
                 } else {
                     self.tabs[i].scene.erase_entities(&[handle]);
                 }
@@ -1046,10 +1055,14 @@ impl OpenCADStudio {
                     self.push_undo_snapshot(tab, "PEDIT");
                     let source = pieces.remove(0);
                     self.tabs[tab].scene.update_entity(source);
-                    for mut piece in pieces {
-                        piece.common_mut().handle = Handle::NULL;
-                        self.tabs[tab].scene.add_entity(piece);
-                    }
+                    let pieces = pieces
+                        .into_iter()
+                        .map(|mut piece| {
+                            piece.common_mut().handle = Handle::NULL;
+                            piece
+                        })
+                        .collect();
+                    self.tabs[tab].scene.add_entities(pieces);
                     let updated = self.tabs[tab].scene.session.document.get_entity(handle).cloned();
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                         if let Some(entity) = updated {

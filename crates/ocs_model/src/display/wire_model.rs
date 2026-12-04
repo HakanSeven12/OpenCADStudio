@@ -836,10 +836,163 @@ impl std::ops::DerefMut for WireGeom {
     }
 }
 
+/// A wire's name: almost always an entity handle in decimal, held inline so a
+/// wire set of 100k objects is copied without 100k string allocations. A name
+/// longer than the inline room (a synthetic one) is shared instead. Compares,
+/// hashes and reads as the `str` it holds.
+#[derive(Clone)]
+pub enum WireName {
+    Inline(u8, [u8; WIRE_NAME_INLINE]),
+    Shared(std::sync::Arc<str>),
+}
+
+const WIRE_NAME_INLINE: usize = 22;
+
+impl WireName {
+    /// Bytes held apart from the wire itself: none when inline.
+    pub fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Inline(..) => 0,
+            Self::Shared(text) => text.len(),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            // Built only from a whole `str` of at most `WIRE_NAME_INLINE` bytes.
+            Self::Inline(len, bytes) => std::str::from_utf8(&bytes[..usize::from(*len)]).unwrap_or_default(),
+            Self::Shared(text) => text,
+        }
+    }
+}
+
+impl Default for WireName {
+    fn default() -> Self {
+        Self::Inline(0, [0; WIRE_NAME_INLINE])
+    }
+}
+
+impl From<&str> for WireName {
+    fn from(text: &str) -> Self {
+        if text.len() <= WIRE_NAME_INLINE {
+            let mut bytes = [0; WIRE_NAME_INLINE];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            Self::Inline(text.len() as u8, bytes)
+        } else {
+            Self::Shared(text.into())
+        }
+    }
+}
+
+impl From<String> for WireName {
+    fn from(text: String) -> Self {
+        text.as_str().into()
+    }
+}
+
+impl From<&String> for WireName {
+    fn from(text: &String) -> Self {
+        text.as_str().into()
+    }
+}
+
+impl std::ops::Deref for WireName {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for WireName {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::borrow::Borrow<str> for WireName {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl PartialEq for WireName {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for WireName {}
+
+impl PartialEq<str> for WireName {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for WireName {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl PartialEq<String> for WireName {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl PartialEq<WireName> for str {
+    fn eq(&self, other: &WireName) -> bool {
+        self == other.as_str()
+    }
+}
+
+impl PartialEq<WireName> for &str {
+    fn eq(&self, other: &WireName) -> bool {
+        *self == other.as_str()
+    }
+}
+
+impl PartialEq<WireName> for String {
+    fn eq(&self, other: &WireName) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl std::hash::Hash for WireName {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+
+impl PartialOrd for WireName {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for WireName {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.as_str().cmp(other.as_str())
+    }
+}
+
+impl std::fmt::Display for WireName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::fmt::Debug for WireName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct WireModel {
     /// Unique identifier — the handle value as a decimal string.
-    pub name: String,
+    pub name: WireName,
     /// Fully resolved display/export layer for this occurrence. Block children
     /// keep their own nonzero layer or inherit the nearest nonzero INSERT layer;
     /// `None` retains the handle-based fallback for direct and synthetic wires.
@@ -847,7 +1000,9 @@ pub struct WireModel {
     /// Source member used to resolve named plot styles on expanded INSERT wires.
     pub block_member: Option<document::Handle>,
     /// Point-marker scaling shared by the GPU, picking, and plotting paths.
-    pub point_marker: Option<PointMarker>,
+    /// Boxed: four vectors (104 bytes) that only POINT wires carry, held
+    /// inline by every wire of the drawing.
+    pub point_marker: Option<Box<PointMarker>>,
     /// RGBA colour in [0, 1].
     pub color: [f32; 4],
     /// How `color` and `text_verts` follow the background, or `None` when this
@@ -945,7 +1100,7 @@ pub struct WireModel {
 
 impl WireModel {
     pub fn estimated_resident_bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.name.capacity() + self.geom.estimated_bytes()
+        std::mem::size_of::<Self>() + self.name.heap_bytes() + self.geom.estimated_bytes()
     }
 
     pub fn compact_resident_geometry(&mut self) {
@@ -971,10 +1126,10 @@ impl WireModel {
     /// is shared; a block placement that moves it copies it on the first write.
     pub fn clone_with_name(&self, name: &str) -> Self {
         Self {
-            name: name.to_string(),
+            name: name.to_string().into(),
             effective_layer: self.effective_layer.clone(),
             block_member: self.block_member,
-            point_marker: self.point_marker,
+            point_marker: self.point_marker.clone(),
             color: self.color,
             bg_adapt: self.bg_adapt.clone(),
             selected: self.selected,
@@ -1058,7 +1213,7 @@ impl WireModel {
     /// Create a solid wire (no dash pattern, 1px weight).
     pub fn solid(name: String, points: Vec<[f32; 3]>, color: [f32; 4], selected: bool) -> Self {
         Self {
-            name,
+            name: name.into(),
             color,
             selected,
             geom: std::sync::Arc::new(WireGeom {
@@ -1072,7 +1227,7 @@ impl WireModel {
     /// Return a clone with every point translated by `delta`.
     pub fn translated(&self, delta: glam::Vec3) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name);
+        out.name = format!("preview_{}", self.name).into();
         out.color = Self::CYAN;
         out.selected = false;
         {
@@ -1101,7 +1256,7 @@ impl WireModel {
     /// Tangent geometry is dropped; a preview is not snapped to.
     pub fn mapped(&self, map: impl Fn(glam::DVec3) -> glam::DVec3) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name);
+        out.name = format!("preview_{}", self.name).into();
         out.color = Self::CYAN;
         out.selected = false;
         {
@@ -1142,7 +1297,7 @@ impl WireModel {
         let rotation = glam::Quat::from_axis_angle(axis.normalize_or_zero(), angle_rad);
         let (s, c) = angle_rad.sin_cos();
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name);
+        out.name = format!("preview_{}", self.name).into();
         out.color = Self::CYAN;
         out.selected = false;
         for p in &mut out.points {
@@ -1190,10 +1345,10 @@ impl WireModel {
     /// Uniform preview scaling without rounding a world-space base to f32.
     pub fn scaled_precise(&self, center: glam::DVec3, factor: f64) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name);
+        out.name = format!("preview_{}", self.name).into();
         out.color = Self::CYAN;
         out.selected = false;
-        if let Some(marker) = out.point_marker {
+        if let Some(marker) = out.point_marker.as_deref().copied() {
             let normal = marker.normal.normalize_or(glam::DVec3::Z);
             let target_origin = center + (marker.origin - center) * factor;
             {
@@ -1248,7 +1403,7 @@ impl WireModel {
             .cross(working_normal.normalize_or_zero())
             .normalize_or_zero();
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name);
+        out.name = format!("preview_{}", self.name).into();
         out.color = Self::CYAN;
         out.selected = false;
         if plane_normal.length_squared() < 1e-12 {
@@ -1438,6 +1593,7 @@ impl WireModel {
             high[2] as f64 + low[2] as f64,
         );
         self.point_marker
+            .as_deref()
             .map_or(point, |marker| marker.resolve(point, view_height))
     }
 }
@@ -1658,7 +1814,7 @@ impl Default for WireModel {
         Self {
             geom: WireGeom::empty_arc(),
             point_marker: None,
-            name: String::new(),
+            name: String::new().into(),
             effective_layer: None,
             block_member: None,
             color: Self::WHITE,

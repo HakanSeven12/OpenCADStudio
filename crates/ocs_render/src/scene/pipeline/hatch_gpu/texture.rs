@@ -151,7 +151,7 @@ impl TextureHatch {
     /// Group-1 layout: uniform header (binding 0) + non-filterable float data
     /// texture (binding 1).
     pub(super) fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("hatch.texture.bgl1"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {

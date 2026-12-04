@@ -410,9 +410,7 @@ impl OpenCADStudio {
                 );
                 let delta_safe = pieces.iter().all(|piece| self.delta_add_safe(i, piece));
                 let pending = self.begin_undo(i, label, pieces.len(), delta_safe);
-                for piece in pieces {
-                    self.tabs[i].scene.add_entity(piece);
-                }
+                self.tabs[i].scene.add_entities(pieces);
                 pending
             } else {
                 let mut entity = entity;
@@ -572,9 +570,7 @@ impl OpenCADStudio {
             }
             let delta_safe = pieces.iter().all(|piece| self.delta_add_safe(i, piece));
             let pending = self.begin_undo(i, "QDIM", pieces.len(), delta_safe);
-            for piece in pieces {
-                self.tabs[i].scene.add_entity(piece);
-            }
+            self.tabs[i].scene.add_entities(pieces);
             pending
         } else {
             let delta_safe = dimensions

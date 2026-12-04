@@ -205,8 +205,11 @@ impl Scene {
         // A plan view's stored twist is the frame's twist.
         vp.twist_angle = twist;
         self.notify_viewport_changed(vp_handle);
-        self.tessellation.resident_wire_sets.borrow_mut().clear();
-        self.bump_geometry();
+        // What follows the viewport's scale is keyed on it (its wire set by
+        // annotation scale, its fills and images by scale handle, PSLTSCALE
+        // in a uniform): name the viewport alone. Dropping every resident set
+        // and every memo re-tessellated the whole model for each viewport.
+        self.bump_entities(&[(vp_handle, ChangeKind::Modified)]);
         true
     }
 

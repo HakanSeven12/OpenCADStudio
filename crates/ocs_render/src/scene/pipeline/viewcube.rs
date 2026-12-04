@@ -393,7 +393,7 @@ impl ViewCubeText {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("vc.text_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -442,18 +442,18 @@ impl ViewCubeText {
                 },
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("vc.text_layout"),
             bind_group_layouts: &[&bgl].map(Some),
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("vc.text_shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/viewcube_text.wgsl"
             ))),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("vc.text_pipe"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -1152,7 +1152,7 @@ impl ViewCubePipeline {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("vc.bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -1181,12 +1181,12 @@ impl ViewCubePipeline {
                 resource: ring_uniform_buffer.as_entire_binding(),
             }],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("vc.layout"),
             bind_group_layouts: &[&bgl].map(Some),
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("vc.shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/viewcube.wgsl"
@@ -1199,7 +1199,7 @@ impl ViewCubePipeline {
         let msaa_view = msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let resolve_tex = create_resolve_texture(device, init_size, format);
         let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("vc.pipe"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -1238,7 +1238,7 @@ impl ViewCubePipeline {
             multiview_mask: None,
             cache: None,
         });
-        let line_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let line_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("vc.line_pipe"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -1277,14 +1277,14 @@ impl ViewCubePipeline {
             multiview_mask: None,
             cache: None,
         });
-        let composite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let composite_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("vc.composite_shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
                 "../../../../../src/shaders/viewcube_composite.wgsl"
             ))),
         });
         let composite_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("vc.composite_bgl"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -1346,12 +1346,12 @@ impl ViewCubePipeline {
                 },
             ],
         });
-        let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let composite_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
             label: Some("vc.composite_layout"),
             bind_group_layouts: &[&composite_bind_group_layout].map(Some),
             immediate_size: 0,
         });
-        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let composite_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("vc.composite_pipe"),
             layout: Some(&composite_layout),
             vertex: wgpu::VertexState {

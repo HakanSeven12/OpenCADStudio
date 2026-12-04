@@ -150,9 +150,7 @@ impl OpenCADStudio {
                     .bump_entities(&[(table, crate::scene::ChangeKind::Modified)]);
             }
         }
-        for entity in additions {
-            self.tabs[i].scene.add_entity(entity);
-        }
+        self.tabs[i].scene.add_entities(additions);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;

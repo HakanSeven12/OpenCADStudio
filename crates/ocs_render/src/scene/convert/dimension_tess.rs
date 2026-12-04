@@ -552,7 +552,7 @@ pub fn tessellate_dimension_inner(
                     solid_normal: None,
                     render_instance: None,
                     dash_from_start: false,
-                    name: name.clone(),
+                    name: name.clone().into(),
                     color: ext_color,
                     selected,
                     aci: 0,
@@ -589,7 +589,7 @@ pub fn tessellate_dimension_inner(
                     solid_normal: None,
                     render_instance: None,
                     dash_from_start: false,
-                    name: name.clone(),
+                    name: name.clone().into(),
                     color: ext_color,
                     selected,
                     aci: 0,
@@ -626,7 +626,7 @@ pub fn tessellate_dimension_inner(
                 solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
-                name: name.clone(),
+                name: name.clone().into(),
                 color: ext_color,
                 selected,
                 aci: 0,
@@ -664,7 +664,7 @@ pub fn tessellate_dimension_inner(
         solid_normal: None,
         render_instance: None,
         dash_from_start: false,
-        name: name.clone(),
+        name: name.clone().into(),
         color: dim_color,
         selected,
         aci: 0,
@@ -737,7 +737,7 @@ pub fn tessellate_dimension_inner(
             solid_normal: None,
             render_instance: None,
             dash_from_start: false,
-            name: name.clone(),
+            name: name.clone().into(),
             color: if selected {
                 WireModel::SELECTED
             } else {
@@ -800,7 +800,7 @@ pub fn tessellate_dimension_inner(
                     solid_normal: None,
                     render_instance: None,
                     dash_from_start: false,
-                    name: name.clone(),
+                    name: name.clone().into(),
                     color: fill_color,
                     selected,
                     aci: 0,
@@ -859,7 +859,7 @@ pub fn tessellate_dimension_inner(
                 solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
-                name: name.clone(),
+                name: name.clone().into(),
                 color: if selected {
                     WireModel::SELECTED
                 } else {
@@ -942,7 +942,7 @@ pub fn tessellate_dimension_inner(
                 display_options,
             );
             for mut w in text_wires {
-                w.name = name.clone();
+                w.name = name.clone().into();
                 wires.push(w);
             }
         }
@@ -962,7 +962,7 @@ pub fn tessellate_dimension_inner(
                 display_options,
             );
             for mut w in tol_wires {
-                w.name = name.clone();
+                w.name = name.clone().into();
                 wires.push(w);
             }
         }

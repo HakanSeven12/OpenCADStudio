@@ -79,6 +79,10 @@ pub struct Face3DVertex {
     /// UTM-scale coordinates (zero for 3DFACE quads built from key_vertices,
     /// which don't carry a residual).
     pub position_low: [f32; 3],
+    /// How the view's background resolves `color` (`wire_gpu::bg_rule_of`):
+    /// a 2-D fill painting the canvas (a text or dimension mask) or a colour
+    /// 7 one. Shaded 3-D faces keep 0.
+    pub bg_rule: f32,
 }
 
 impl Face3DVertex {
@@ -103,6 +107,11 @@ impl Face3DVertex {
                 offset: std::mem::offset_of!(Face3DVertex, position_low) as u64,
                 shader_location: 3,
                 format: wgpu::VertexFormat::Float32x3,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(Face3DVertex, bg_rule) as u64,
+                shader_location: 7,
+                format: wgpu::VertexFormat::Float32,
             },
         ];
         wgpu::VertexBufferLayout {
@@ -239,14 +248,16 @@ impl Face3DGpu {
                 if wire.fill_tris.is_empty() {
                     continue;
                 }
-                let [r, g, b, a] = wire.color;
-                let fill_color = [r * 0.45, g * 0.45, b * 0.45, a];
+                // Dimmed in the shader (rule bit 4), after the background
+                // resolves the colour.
+                let (fill_color, bg_rule) = super::wire_gpu::bg_rule_of(wire, wire.color);
                 for (index, &position) in wire.fill_tris.iter().enumerate() {
                     verts_3d.push(Face3DVertex {
                         position,
                         color: fill_color,
                         draw_depth: 0.0,
                         position_low: wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]),
+                        bg_rule: bg_rule + 4.0,
                     });
                 }
             }
@@ -294,19 +305,21 @@ impl Face3DGpu {
                 if !keep_3d_mesh_fills {
                     continue;
                 }
-                let fill_color = [r * 0.45, g * 0.45, b * 0.45, a];
+                let (fill_color, bg_rule) = super::wire_gpu::bg_rule_of(wire, [r, g, b, a]);
                 // True 3D surface: keep real depth (no draw-order bias) so
-                // hidden-surface shading is preserved.
+                // hidden-surface shading is preserved. Dimmed in the shader
+                // (rule bit 4).
                 for (i, &position) in wire.fill_tris.iter().enumerate() {
                     verts_3d.push(Face3DVertex {
                         position,
                         color: fill_color,
                         draw_depth: 0.0,
                         position_low: wire.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]),
+                        bg_rule: bg_rule + 4.0,
                     });
                 }
             } else {
-                let fill_color = [r, g, b, a];
+                let (fill_color, bg_rule) = super::wire_gpu::bg_rule_of(wire, [r, g, b, a]);
                 // A fill whose triangles span depth is a genuine 3-D surface (an
                 // extruded polyline tube), not a flat coplanar overlay (2-D SOLID,
                 // greek text, dimension background). Keep its real depth so the
@@ -329,6 +342,7 @@ impl Face3DGpu {
                         color: fill_color,
                         draw_depth: depth,
                         position_low: wire.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]),
+                        bg_rule,
                     });
                 }
             }
@@ -400,12 +414,9 @@ fn upload_block_chunks(
         let Some(base) = source.render_instance else {
             continue;
         };
-        let [r, g, b, a] = source.color;
-        let color = if is_3d {
-            [r * 0.45, g * 0.45, b * 0.45, a]
-        } else {
-            source.color
-        };
+        let (color, bg_rule) = super::wire_gpu::bg_rule_of(source, source.color);
+        // A shaded face is dimmed in the shader (rule bit 4).
+        let bg_rule = if is_3d { bg_rule + 4.0 } else { bg_rule };
         let vertices: Vec<Face3DVertex> = source
             .fill_tris
             .iter()
@@ -415,6 +426,7 @@ fn upload_block_chunks(
                 color,
                 draw_depth: 0.0,
                 position_low: source.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]),
+                bg_rule,
             })
             .collect();
         if vertices.is_empty() {

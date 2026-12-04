@@ -32,6 +32,44 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+// The view's background as packed by `pack_adapt_bg` in view_tone.z
+// (1 + 0xRRGGBB, 0 for none), and a colour resolved against it by its
+// background rule: 1 swaps pure white and black by the background's
+// luminance, 2 paints the background, bits 8-15 fade toward it. One GPU copy of a wire set then draws
+// right under the Model and the sheet background alike.
+fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
+    let rule = u32(rule_value);
+    if rule == 0u {
+        return color;
+    }
+    var rgb = color.rgb;
+    let packed = u32(u.view_tone.z);
+    if packed != 0u {
+        let p = packed - 1u;
+        let bg = vec3<f32>(f32((p >> 16u) & 255u), f32((p >> 8u) & 255u), f32(p & 255u)) / 255.0;
+        if (rule & 2u) != 0u {
+            return vec4<f32>(bg, 1.0);
+        }
+        if (rule & 1u) != 0u {
+            let luminance = dot(bg, vec3<f32>(0.299, 0.587, 0.114));
+            if all(rgb == vec3<f32>(1.0)) && luminance > 0.5 {
+                rgb = vec3<f32>(0.0);
+            } else if all(rgb == vec3<f32>(0.0)) && luminance <= 0.5 {
+                rgb = vec3<f32>(1.0);
+            }
+        }
+        // Bits 8-15: percent faded toward the background after adapting
+        // (locked layers, references), as `block_cache::fade` does.
+        let fade = f32(min((rule >> 8u) & 255u, 90u)) / 100.0;
+        rgb = mix(rgb, bg, fade);
+    }
+    // Bit 4: a shaded 3-D face, dimmed after adapting.
+    if (rule & 4u) != 0u {
+        rgb = rgb * 0.45;
+    }
+    return vec4<f32>(rgb, color.a);
+}
+
 // LINESMOOTHING off: a pixel is in the stroke or out of it, so a thin line
 // is one sharp pixel wide instead of shading its neighbours.
 fn line_coverage(c: f32) -> f32 {
@@ -111,7 +149,7 @@ fn resolve_hw_base(px_hw: f32) -> f32 {
     let ratio = clamp(in.center_low.w, 1e-6, 1.0);
     let b = a * ratio;
 
-    let color = in.color;
+    let color = resolve_bg(in.color, in.params.w);
     let hw_px = resolve_hw(in.params.x);
     let pattern_length = in.params.y;
     let draw_depth = in.params.z;

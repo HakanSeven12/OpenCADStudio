@@ -284,6 +284,17 @@ impl GlyphAtlas {
         self.revision
     }
 
+    /// First row of the shelf being filled: packing only ever writes from
+    /// here down, so rows above it never change again (until a reset).
+    pub fn shelf_top(&self) -> u32 {
+        self.cursor_y
+    }
+
+    /// Rows holding packed tiles: everything below is still zero.
+    pub fn packed_rows(&self) -> u32 {
+        (self.cursor_y + self.shelf_h).min(self.height)
+    }
+
     /// Drop every cached glyph and re-init the texture, so glyphs re-bake on
     /// next use (e.g. after TEXTFILL toggles between fill and outline).
     pub fn reset(&mut self) {

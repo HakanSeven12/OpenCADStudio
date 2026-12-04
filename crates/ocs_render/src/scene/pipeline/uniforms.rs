@@ -115,6 +115,16 @@ pub struct Uniforms {
     pub light_web_rotation: [[f32; 4]; 4],
 }
 
+/// The background colours are adapted against (see `WireModel::bg_adapt`),
+/// for `view_tone.z`: `1 + 0xRRGGBB` as an exact f32 integer, 0 for none.
+/// Wire constants carry their background rule (`WireConst::bg_rule`) and the
+/// shaders resolve it against this, so one GPU copy of a set draws right
+/// under any background.
+pub fn pack_adapt_bg(bg: [f32; 4]) -> f32 {
+    let byte = |channel: f32| (channel.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (1 + (byte(bg[0]) << 16 | byte(bg[1]) << 8 | byte(bg[2]))) as f32
+}
+
 impl Uniforms {
     pub fn new(camera: &Camera, bounds: Rectangle, lwdisplay_enable: bool) -> Self {
         let half_h = camera.ortho_size();

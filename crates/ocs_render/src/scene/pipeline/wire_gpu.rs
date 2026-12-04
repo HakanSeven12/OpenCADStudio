@@ -44,7 +44,14 @@ fn instance_buffer<T: bytemuck::Pod>(
     label: &str,
     data: &[T],
 ) -> wgpu::Buffer {
-    super::gpu_upload::upload_buffer(device, queue, label, data, wgpu::BufferUsages::VERTEX)
+    // COPY_SRC: a related viewport content copies it on the GPU.
+    super::gpu_upload::upload_buffer(
+        device,
+        queue,
+        label,
+        data,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+    )
 }
 
 // ── Instance layout ───────────────────────────────────────────────────────
@@ -146,7 +153,9 @@ pub struct WireConst {
     pub half_width: f32,
     pub pattern_length: f32,
     pub draw_depth: f32,
-    pub _reserved: f32,
+    /// How the view's background resolves `color` (see [`bg_rule_of`]); 0
+    /// draws it as it is.
+    pub bg_rule: f32,
     pub align_total: f32,
     /// World-space half-width for a wide-polyline band. `0.0` = a normal wire
     /// (uses `half_width`, screen pixels). Non-zero = the vertex shader expands
@@ -168,7 +177,7 @@ impl WireConst {
     /// Bind-group layout for the per-wire storage buffer (group 1 of the wire /
     /// xray pipelines). Read-only storage, visible to the vertex stage.
     pub fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("wire_const.bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -528,7 +537,7 @@ pub fn block_const_bind_group_layout(
             count: None,
         });
     }
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
         label: Some("block_wire_const.bgl"),
         entries: &entries,
     })
@@ -747,7 +756,7 @@ fn finite3(p: [f32; 3]) -> bool {
 }
 
 fn marker_metadata(wire: &WireModel) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    let Some(marker) = wire.point_marker else {
+    let Some(marker) = wire.point_marker.as_deref().copied() else {
         for tg in &wire.tangent_geoms {
             match tg {
                 crate::scene::model::wire_model::TangentGeom::Arc { axis_x, axis_y, .. }
@@ -905,6 +914,7 @@ pub fn emit_wire_packed(
     color: [f32; 4],
     draw_depth: f32,
 ) -> Vec<PackedWireInstance> {
+    let (color, bg_rule) = bg_rule_of(wire, color);
     let color_u8 = pack_color(color);
     let pat0 = [
         wire.pattern[0],
@@ -969,7 +979,8 @@ pub fn emit_wire_packed(
             pat0,
             pat1,
             draw_depth,
-            _reserved: 0.0,
+            // `misc.y`: the background rule, as `WireConst::bg_rule`.
+            _reserved: bg_rule,
             align_total: run_totals.get(i).copied().unwrap_or(0.0),
             world_half_width: wire.world_width * 0.5,
             world_hw_a: tw(i),
@@ -991,6 +1002,73 @@ pub fn emit_wire_packed(
     instances
 }
 
+/// The colour to upload and its background rule: `1` swaps pure white and
+/// black by the background's luminance (`adapt_to_bg`), `2` paints the
+/// background itself. A colour the rule cannot explain from the recorded raw
+/// one (a highlight, a fade applied after resolution) goes up as it is.
+pub fn bg_rule_of(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
+    let Some(adapt) = wire.bg_adapt.as_deref() else {
+        return (color, unrecorded_rule(wire, color));
+    };
+    if color != wire.color || adapt.contrast_bg.is_some() {
+        return (color, 0.0);
+    }
+    if adapt.canvas_color {
+        return (color, 2.0);
+    }
+    if adapt.preserve_color {
+        return (color, 0.0);
+    }
+    let raw = adapt.raw_color;
+    let white = [1.0f32; 3];
+    let black = [0.0f32; 3];
+    let swapped = (raw[..3] == white && color[..3] == black) || (raw[..3] == black && color[..3] == white);
+    if (color == raw || swapped) && color[3] == raw[3] {
+        (raw, 1.0)
+    } else {
+        (color, 0.0)
+    }
+}
+
+/// The rule of a colour nothing recorded: pure white or black is what
+/// `adapt_to_bg` makes of colour 7 (authored colours are nudged off both,
+/// #1500), and swapping it again by the view's background gives what
+/// adapting the raw colour would, whichever background it was adapted to.
+/// A highlight colour (passed in place of the wire's own) goes up as it is.
+fn unrecorded_rule(wire: &WireModel, color: [f32; 4]) -> f32 {
+    let pure = color[..3] == [1.0f32; 3] || color[..3] == [0.0f32; 3];
+    if pure && (color == wire.color || wire.text_verts.iter().any(|vertex| vertex.color == color)) {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// [`bg_rule_of`] for glyph vertex `index` of `wire`, against its recorded
+/// raw glyph colour.
+pub fn text_bg_rule_of(wire: &WireModel, index: usize, color: [f32; 4]) -> ([f32; 4], f32) {
+    let Some(adapt) = wire.bg_adapt.as_deref() else {
+        return (color, unrecorded_rule(wire, color));
+    };
+    if adapt.preserve_color
+        || adapt.contrast_bg.is_some()
+        || adapt.text_raw_colors.len() != wire.text_verts.len()
+    {
+        return (color, 0.0);
+    }
+    let Some(&raw) = adapt.text_raw_colors.get(index) else {
+        return (color, 0.0);
+    };
+    let white = [1.0f32; 3];
+    let black = [0.0f32; 3];
+    let swapped = (raw[..3] == white && color[..3] == black) || (raw[..3] == black && color[..3] == white);
+    if (color == raw || swapped) && color[3] == raw[3] {
+        (raw, 1.0)
+    } else {
+        (color, 0.0)
+    }
+}
+
 /// Storage path: emit slim instances (positions + distances + `wire_id`)
 /// plus the one `WireConst` record every segment of this wire shares.
 pub fn emit_wire_native(
@@ -1009,6 +1087,7 @@ pub fn emit_wire_native(
     };
     let (marker_origin_high, marker_origin_low, marker_normal_scale) = marker_metadata(wire);
     let is_tapered = !wire.taper_widths.is_empty();
+    let (color, bg_rule) = bg_rule_of(wire, color);
     let cst = WireConst {
         color,
         pat0: [
@@ -1027,7 +1106,7 @@ pub fn emit_wire_native(
         half_width: wire.line_weight_px.max(0.0) * 0.5,
         pattern_length: wire.pattern_length,
         draw_depth,
-        _reserved: 0.0,
+        bg_rule,
         // A band has no per-segment slot: it holds one layout, for the wire.
         align_total: run_totals.first().copied().unwrap_or(0.0),
         world_half_width: wire.world_width * 0.5,

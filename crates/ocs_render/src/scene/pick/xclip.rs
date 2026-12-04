@@ -471,7 +471,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     };
 
     for w in wires.iter_mut() {
-        let keep_marker = w.point_marker.map(|marker| {
+        let keep_marker = w.point_marker.as_deref().copied().map(|marker| {
             contains(
                 &boundary,
                 [marker.origin.x, marker.origin.y],
@@ -659,7 +659,7 @@ pub fn frame_wire(
         solid_normal: None,
         render_instance: None,
         dash_from_start: false,
-        name,
+        name: name.into(),
         color,
         selected,
         aci: 0,

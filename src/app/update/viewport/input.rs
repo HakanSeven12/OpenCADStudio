@@ -677,6 +677,11 @@ impl OpenCADStudio {
             // the exact pick at the latest cursor position.
             return task;
         }
+        // The same while a tilted view's projected search is still being
+        // built: picking now would build it here (~350 ms on a large sheet).
+        if self.tabs[i].scene.projected_pick_pending(&all_wires) {
+            return Task::none();
+        }
         let hover_world = self.cursor_model_point(i, &edit_cam, p, bounds);
         let candidate_started = Instant::now();
         let hover_candidates = self.tabs[i].scene.interaction_hover_candidates_near(
@@ -1015,7 +1020,7 @@ impl OpenCADStudio {
         let document_generation = self.tabs[i].document_generation;
         let model_space = self.tabs[i].scene.interaction_base_space_for(&wires);
         #[cfg(not(target_arch = "wasm32"))]
-        let projected = self.tabs[i].scene.view_needs_projected_interaction();
+        let projected = self.tabs[i].scene.interaction_may_need_projection();
         Some(Task::perform(
             async move {
                 let started = iced::time::Instant::now();

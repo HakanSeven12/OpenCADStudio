@@ -131,7 +131,7 @@ pub fn append_insert_attribute_wires(
                 attr.layer.as_str()
             };
             for w in &mut attr_wires {
-                w.name = insert_handle.value().to_string();
+                w.name = insert_handle.value().to_string().into();
                 w.effective_layer = Some(std::sync::Arc::from(effective_layer));
                 w.aci = sub_aci;
                 w.aabb = sub_aabb;

@@ -437,6 +437,8 @@ impl Scene {
             self.caches.lighting_cache.borrow_mut().clear();
         }
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::with_capacity(entities.len());
+        let mut graph_removal = false;
+        let mut layout_blocks = None;
         for (h, before, after) in entities {
             let target = if undo { before } else { after };
             let existed = self.session.document.get_entity(*h).is_some();
@@ -455,6 +457,17 @@ impl Scene {
                 }
                 None => {
                     if existed {
+                        if !graph_removal {
+                            let owner = self
+                                .session
+                                .document
+                                .get_entity(*h)
+                                .map_or(Handle::NULL, |entity| entity.common().owner_handle);
+                            graph_removal = !owner.is_null()
+                                && !layout_blocks
+                                    .get_or_insert_with(|| self.session.layout_block_handles())
+                                    .contains(&owner);
+                        }
                         self.remember_removed_cache_categories(*h);
                         self.session.document.remove_entity_arc(*h);
                         changes.push((*h, ChangeKind::Removed));
@@ -470,8 +483,14 @@ impl Scene {
         if !self.session.visibility.reference_only.is_empty() {
             self.session.visibility.reference_only.retain_present(&self.session.document);
         }
-        if !changes.is_empty() {
+        // Replay of drawn objects keeps the index as an edit does (dropping
+        // it cost a 560 ms rebuild on the next frame of a large drawing);
+        // removing from a definition changes the block graph.
+        if graph_removal {
             self.invalidate_dependency_index();
+        } else if !changes.is_empty() {
+            self.note_dependency_changes(&changes);
+            self.invalidate_association_hints();
         }
 
         changes
@@ -562,6 +581,77 @@ impl Scene {
             .any(|e| matches!(e, EntityType::Table(_)));
         self.content_hints.has_tables.set(Some(any));
         any
+    }
+
+    /// Whether wire sets must be kept per background: some colour in them
+    /// depends on it past what the shaders resolve (`resolve_bg`) — a fade
+    /// toward it (locked layers, references, REFEDIT, COUNT). Otherwise one
+    /// set (and one GPU copy) serves the Model view and every sheet alike.
+    /// The block editor's reveal mode is left out: it fades only the objects
+    /// it reveals, while it lasts, and switching it would rebuild every block
+    /// definition.
+    pub fn sets_follow_background(&self) -> bool {
+        let document = &self.session.document;
+        let options = self.display_settings.display_options;
+        self.highlights.count_display.is_some()
+            || self.session.visibility.refedit_keep.is_some()
+            || document.layers.iter().any(|layer| layer.is_locked())
+            || (options.xref > 0
+                && document
+                    .block_records
+                    .iter()
+                    .any(|record| record.flags.is_xref || record.flags.is_xref_overlay))
+    }
+
+    /// [`Self::key_bg`] for the base set ([`Scene::model_base_wires`]), which
+    /// leaves locked layers and references to the overlays.
+    pub(crate) fn key_bg_base(&self, bg: [f32; 4]) -> [f32; 4] {
+        if self.highlights.count_display.is_some() || self.session.visibility.refedit_keep.is_some() {
+            bg
+        } else {
+            [-1.0; 4]
+        }
+    }
+
+    /// What fades toward the background: locked layers and, with XDWGFADECTL
+    /// on, references (normalised names), with their signature.
+    pub(crate) fn base_fade_sources(&self) -> (Vec<String>, Vec<String>, u64) {
+        let document = &self.session.document;
+        let mut signature = 0u64;
+        let locked: Vec<String> = document
+            .layers
+            .iter()
+            .filter(|layer| layer.is_locked())
+            .map(|layer| {
+                signature ^= layer.handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                normalize_name(&layer.name)
+            })
+            .collect();
+        let xrefs: Vec<String> = if self.display_settings.display_options.xref > 0 {
+            document
+                .block_records
+                .iter()
+                .filter(|record| record.flags.is_xref || record.flags.is_xref_overlay)
+                .map(|record| {
+                    signature ^= record.handle.value().wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+                    normalize_name(&record.name)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let signature = signature ^ (locked.len() as u64) << 32 ^ xrefs.len() as u64;
+        (locked, xrefs, signature)
+    }
+
+    /// The background a cache key mixes in: none when the sets are shared
+    /// across backgrounds (see [`Self::sets_follow_background`]).
+    pub(crate) fn key_bg(&self, bg: [f32; 4]) -> [f32; 4] {
+        if self.sets_follow_background() {
+            bg
+        } else {
+            [-1.0; 4]
+        }
     }
 
     /// Fast check for whether any Face3D entities exist in the document.
@@ -1746,6 +1836,7 @@ impl Scene {
         self.tessellation.tess_memo.borrow_mut().clear();
         self.tessellation.resident_tess_memo.borrow_mut().clear();
         *self.tessellation.resident_memo_backing.borrow_mut() = MemoBacking::default();
+        self.note_resident_memo_drop();
         self.invalidate_dependency_index();
         // Can't name the changed handles → force every journal consumer to rebuild.
         self.push_geometry_delta(epoch, Vec::new(), true);
@@ -1840,6 +1931,7 @@ impl Scene {
     pub fn mark_entity_dirty(&mut self, handle: Handle) {
         self.tessellation.tess_memo.borrow_mut().remove(&handle);
         self.tessellation.resident_tess_memo.borrow_mut().remove(&handle);
+        self.forget_parked_memo_runs([&handle]);
     }
 
     /// Invalidate the visible-wire tessellation but KEEP the cached block
@@ -1985,3 +2077,4 @@ impl Scene {
             .is_some_and(|t| t.elapsed().as_millis() < Self::NAV_SETTLE_MS + 130)
     }
 }
+

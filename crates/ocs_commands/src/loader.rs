@@ -57,8 +57,9 @@ pub async fn open_path_with_phase(
     path: PathBuf,
     progress: Arc<OpenProgressState>,
     model_bg: [f32; 4],
+    paper_bg: [f32; 4],
 ) -> Result<OpenedDrawing, OpenLoadError> {
-    open_path_with_phase_attempt(path, progress, model_bg, OpenAttempt::Strict).await
+    open_path_with_phase_attempt(path, progress, model_bg, paper_bg, OpenAttempt::Strict).await
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -66,6 +67,7 @@ pub async fn open_path_with_phase(
     _path: PathBuf,
     _progress: Arc<OpenProgressState>,
     _model_bg: [f32; 4],
+    _paper_bg: [f32; 4],
 ) -> Result<OpenedDrawing, OpenLoadError> {
     Err(OpenLoadError::from(
         "filesystem path opening is unavailable on this target",
@@ -77,6 +79,7 @@ pub async fn recover_path_with_phase(
     path: PathBuf,
     progress: Arc<OpenProgressState>,
     model_bg: [f32; 4],
+    paper_bg: [f32; 4],
     initial_error: String,
     initial_stats: Option<document::ReadStats>,
 ) -> Result<OpenedDrawing, OpenLoadError> {
@@ -84,6 +87,7 @@ pub async fn recover_path_with_phase(
         path,
         progress,
         model_bg,
+        paper_bg,
         OpenAttempt::Recovery(initial_error, initial_stats),
     )
     .await
@@ -94,6 +98,7 @@ async fn open_path_with_phase_attempt(
     path: PathBuf,
     progress: Arc<OpenProgressState>,
     model_bg: [f32; 4],
+    paper_bg: [f32; 4],
     attempt: OpenAttempt,
 ) -> Result<OpenedDrawing, OpenLoadError> {
     let name = path
@@ -235,7 +240,12 @@ async fn open_path_with_phase_attempt(
                     progress2.set(OPEN_PHASE_FINALIZING, 9600, 0, 1);
                     let t_finalize = Instant::now();
                     let (prepared_doc, prepared_geometry) =
-                        crate::scene::prepare_open_geometry(doc, &mut caches, model_bg);
+                        crate::scene::prepare_open_geometry_with_sheet(
+                            doc,
+                            &mut caches,
+                            model_bg,
+                            Some(paper_bg),
+                        );
                     caches.timings.finalize_ms = t_finalize.elapsed().as_millis() as u32;
                     doc = prepared_doc;
                     caches.prepared_geometry = Some(prepared_geometry);

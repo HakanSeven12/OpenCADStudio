@@ -32,7 +32,7 @@ impl WorldAsScreen {
 
 fn segment_wire(name: &str, from: [f64; 3], to: [f64; 3], reference_only: bool) -> WireModel {
     WireModel {
-        name: name.to_owned(),
+        name: name.to_owned().into(),
         reference_only,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: vec![

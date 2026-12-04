@@ -247,13 +247,26 @@ fn adding_an_entity_leaves_existing_draw_depths_alone() {
         );
     }
 
-    // A rebuild from scratch reassigns labels, so it has to say so.
+    // A rebuild from scratch spreads the labels again, so the depths move and
+    // it has to say so.
     scene.caches.draw_depth_cache.borrow_mut().take();
-    let _ = scene.draw_depth_map();
+    let rebuilt = scene.draw_depth_map();
+    assert_ne!(*rebuilt, *after);
     assert_ne!(
         scene.draw_depth_generation(),
         generation,
-        "a full rebuild must invalidate anything holding a baked depth",
+        "a full rebuild that moves depths must invalidate anything holding a baked one",
+    );
+
+    // Another one over the same objects hands out the same depths: nothing
+    // holding them has to rebuild.
+    let generation = scene.draw_depth_generation();
+    scene.caches.draw_depth_cache.borrow_mut().take();
+    assert_eq!(*scene.draw_depth_map(), *rebuilt);
+    assert_eq!(
+        scene.draw_depth_generation(),
+        generation,
+        "a full rebuild giving the same depths must not invalidate baked ones",
     );
 }
 
@@ -543,12 +556,16 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
         tess_memo: HashMap::default(),
         tess_memo_backing: MemoBacking::default(),
         tess_guard: 0,
+        tess_guard_parts: None,
         tess_atlas: 0,
         block_defns: Vec::new(),
         draw_depths: Some(handed_over),
         resident_layout: None,
         handle_index: None,
         insert_hatches: None,
+        tess_complex_lt: 0,
+        sheet_job: None,
+        sheet_ready: None,
     });
     assert_eq!(
         *scene.draw_depth_map(),
@@ -626,9 +643,9 @@ fn a_second_resident_set_still_patches_after_the_first_one_does() {
     let mut scene = Scene::new();
     scene.add_entity(line(0.0));
     let block = scene.model_space_block_handle();
-    // Two resident keys over the same wires, as a paper layout's content
-    // viewports have: `None` and an empty frozen-layer set hash apart.
-    let unfrozen: HashSet<Handle> = HashSet::default();
+    // Two resident keys over the same wires: a frozen set naming a layer
+    // nothing is on still keys a set of its own (an empty one keys as `None`).
+    let unfrozen: HashSet<Handle> = [Handle::new(0xDEAD)].into_iter().collect();
     drop(scene.resident_wires_for(block, None, None, None, None));
     drop(scene.resident_wires_for(block, None, None, Some(&unfrozen), None));
     assert_eq!(
@@ -728,7 +745,7 @@ fn resident_set_incremental_matches_full_rebuild() {
         let names: Vec<String> = arc
             .iter()
             .filter(|wire| Scene::handle_from_wire_name(&wire.name).is_some())
-            .map(|wire| wire.name.clone())
+            .map(|wire| wire.name.to_string())
             .collect();
         drop(arc); // release so the next patch can move the wires out
         names
@@ -1378,4 +1395,19 @@ fn broken_raster(tag: &str) -> document::entities::RasterImage {
         10.0,
         10.0,
     )
+}
+
+/// A sheet holds a handful of objects, so its seed labels lie far apart.
+/// Objects added at its end must keep fitting, not run out of range after one
+/// or two and relabel the whole drawing each time.
+#[test]
+fn a_sparse_block_takes_many_additions_at_its_end() {
+    let mut order = super::seed_draw_depth_entries(vec![(1, 1), (2, 2), (3, 3)]);
+    for handle in 4..2_000u64 {
+        let position = order.len();
+        let (label, half_label) = super::inserted_draw_depth_label(&order, position)
+            .unwrap_or_else(|| panic!("addition {handle} found no label"));
+        assert!(label > order[position - 1].label, "labels must keep rising");
+        order.push(super::DrawDepthEntry { handle, effective: handle, label, half_label });
+    }
 }

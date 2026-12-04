@@ -214,7 +214,7 @@ impl Scene {
             });
 
             for wire in model_wires.iter() {
-                let marker_view_height = wire.point_marker.map_or(view_height_eff, |marker| {
+                let marker_view_height = wire.point_marker.as_deref().map_or(view_height_eff, |marker| {
                     if !use_perspective {
                         return view_height_eff;
                     }

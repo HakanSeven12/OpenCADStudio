@@ -170,10 +170,13 @@ impl OpenCADStudio {
                 let model_bg = self
                     .theme.default_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_model_bg(&self.theme.active_theme));
+                let paper_bg = self
+                    .theme.default_paper_bg_color
+                    .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 Task::batch([
                     sdi_close,
                     Task::perform(
-                        crate::loader::open_path_with_phase(path, progress, model_bg),
+                        crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
                         move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
                     ),
                 ])
@@ -666,6 +669,9 @@ impl OpenCADStudio {
                 let model_bg = self
                     .theme.default_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_model_bg(&self.theme.active_theme));
+                let paper_bg = self
+                    .theme.default_paper_bg_color
+                    .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = opening.source_path.clone() {
                     let current_fingerprint =
@@ -685,7 +691,7 @@ impl OpenCADStudio {
                             .unwrap_or(0);
                         self.close_active_modal();
                         return Task::perform(
-                            crate::loader::open_path_with_phase(path, progress, model_bg),
+                            crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
                             move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
                         );
                     }
@@ -721,6 +727,7 @@ impl OpenCADStudio {
                             path,
                             progress,
                             model_bg,
+                            paper_bg,
                             initial_error,
                             initial_stats,
                         ),
@@ -729,7 +736,7 @@ impl OpenCADStudio {
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
-                    let _ = model_bg;
+                    let _ = (model_bg, paper_bg);
                     let Some(bytes) = recovery_bytes else {
                         self.file_jobs.opening = None;
                         return self.drain_pending_open();

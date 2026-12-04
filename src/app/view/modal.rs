@@ -1773,7 +1773,8 @@ impl OpenCADStudio {
                     })
                     .collect();
                 styles.sort_by_key(|(name, _)| name.to_lowercase());
-                let used: Vec<document::Handle> = doc
+                // A set: the lookup below runs once per object of the drawing.
+                let used: std::collections::HashSet<document::Handle> = doc
                     .entities()
                     .filter_map(|entity| match entity {
                         document::EntityType::MultiLeader(leader) => leader.style_handle,

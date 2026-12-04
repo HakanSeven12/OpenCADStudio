@@ -128,6 +128,8 @@ impl Scene {
                 .1
             })
             .collect();
+        let own_ms = crate::perf::elapsed_ms(started);
+        let own_models = models.len();
         let selected_inserts: Vec<Handle> = self
             .session.selection_set.selected
             .iter()
@@ -143,12 +145,13 @@ impl Scene {
                     && !self.layer_hidden(&common.layer)
             })
             .collect();
-        models.extend(self.preview_insert_hatch_models(&selected_inserts));
+        models.extend(self.selected_insert_hatch_models(&selected_inserts));
         let models = std::sync::Arc::new(models);
         let elapsed_ms = crate::perf::elapsed_ms(started);
         if elapsed_ms >= 1.0 {
             crate::perf_record!(
-                "[perf] hatch-selection-overlay build={elapsed_ms:.1}ms selected={} models={}",
+                "[perf] hatch-selection-overlay build={elapsed_ms:.1}ms own={own_ms:.1}ms/{own_models} inserts={} selected={} models={}",
+                selected_inserts.len(),
                 self.session.selection_set.selected.len(),
                 models.len(),
             );

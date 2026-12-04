@@ -113,8 +113,14 @@ OTHER_CRATES = {
 
 # Same-layer crates a crate may use: rendering reads a session, the base sets
 # the language of the plugin processes, and solids are built on the geometry
-# crate.
-MAY_USE = {("ocs_render", "ocs_session"), ("ocs_base", "ocs_plugin_api"), ("ocs_solid", "ocs_geom")}
+# crate. File import reuses the session's document-only owned-object copy
+# kernel so imported instance clips share clipboard ownership/remap rules.
+MAY_USE = {
+    ("ocs_render", "ocs_session"),
+    ("ocs_io", "ocs_session"),
+    ("ocs_base", "ocs_plugin_api"),
+    ("ocs_solid", "ocs_geom"),
+}
 
 # Same-layer crates a crate's tests may use, as dev-dependencies that make
 # no cycle: the renderer's tests save and reopen drawings through the file

@@ -200,7 +200,8 @@ impl ClipboardDeps {
         }
         // A layer brings its linetype: what is drawn ByLayer shows it.
         for layer in layers.iter().filter_map(|n| doc.layers.get(n)) {
-            if !is_special(&layer.line_type) && !layer.line_type.eq_ignore_ascii_case("Continuous") {
+            if !is_special(&layer.line_type) && !layer.line_type.eq_ignore_ascii_case("Continuous")
+            {
                 ltypes.insert(layer.line_type.clone());
             }
         }
@@ -286,59 +287,7 @@ impl ClipboardDeps {
                 }
             }
         }
-        // Extension-dictionary subtree per entity (XCLIP filters, annotation
-        // contexts, …) and per inline INSERT attribute.
-        let mut ext_objects = Vec::new();
-        let mut push_ext = |entity_index: usize,
-                            attribute_index: Option<usize>,
-                            src_entity_handle: document::Handle,
-                            root: document::Handle| {
-            if root.is_null() {
-                return;
-            }
-            let objects = Self::collect_ext_subtree(doc, root);
-            if objects.is_empty() {
-                return;
-            }
-            let mut annotation_scales = Vec::new();
-            for (_, object) in &objects {
-                let document::objects::ObjectType::ObjectContextData(context) = object else {
-                    continue;
-                };
-                if annotation_scales
-                    .iter()
-                    .any(|(handle, _)| *handle == context.scale)
-                {
-                    continue;
-                }
-                if let Some(document::objects::ObjectType::Scale(scale)) =
-                    doc.objects.get(&context.scale)
-                {
-                    annotation_scales.push((context.scale, scale.clone()));
-                }
-            }
-            ext_objects.push(ClipExtObjects {
-                entity_index,
-                attribute_index,
-                src_entity_handle,
-                root,
-                objects,
-                annotation_scales,
-            });
-        };
-        for (entity_index, e) in entities.iter().enumerate() {
-            let c = e.common();
-            if let Some(root) = c.xdictionary_handle {
-                push_ext(entity_index, None, c.handle, root);
-            }
-            if let EntityType::Insert(ins) = e {
-                for (attr_index, att) in ins.attributes.iter().enumerate() {
-                    if let Some(root) = att.common.xdictionary_handle {
-                        push_ext(entity_index, Some(attr_index), att.common.handle, root);
-                    }
-                }
-            }
-        }
+        let ext_objects = Self::capture_extension_objects(doc, entities);
 
         // Baked `*D` blocks for copied dimensions (top-level and inside captured
         // blocks), so a pasted dimension can be given its own transformed block
@@ -482,14 +431,75 @@ impl ClipboardDeps {
             table_fields: entities
                 .iter()
                 .filter_map(|e| match e {
-                    EntityType::Table(table) => {
-                        Some(crate::table_fields::table_fields(doc, table))
-                    }
+                    EntityType::Table(table) => Some(crate::table_fields::table_fields(doc, table)),
                     _ => None,
                 })
                 .flatten()
                 .collect(),
         }
+    }
+
+    /// Capture owned extension graphs without snapshotting symbol tables or blocks.
+    /// Shared by clipboard paste and XREF source import.
+    pub fn capture_extension_objects(
+        doc: &document::Document,
+        entities: &[document::EntityType],
+    ) -> Vec<ClipExtObjects> {
+        use document::EntityType;
+        // Extension-dictionary subtree per entity (XCLIP filters, annotation
+        // contexts, …) and per inline INSERT attribute.
+        let mut ext_objects = Vec::new();
+        let mut push_ext = |entity_index: usize,
+                            attribute_index: Option<usize>,
+                            src_entity_handle: document::Handle,
+                            root: document::Handle| {
+            if root.is_null() {
+                return;
+            }
+            let objects = Self::collect_ext_subtree(doc, root);
+            if objects.is_empty() {
+                return;
+            }
+            let mut annotation_scales = Vec::new();
+            for (_, object) in &objects {
+                let document::objects::ObjectType::ObjectContextData(context) = object else {
+                    continue;
+                };
+                if annotation_scales
+                    .iter()
+                    .any(|(handle, _)| *handle == context.scale)
+                {
+                    continue;
+                }
+                if let Some(document::objects::ObjectType::Scale(scale)) =
+                    doc.objects.get(&context.scale)
+                {
+                    annotation_scales.push((context.scale, scale.clone()));
+                }
+            }
+            ext_objects.push(ClipExtObjects {
+                entity_index,
+                attribute_index,
+                src_entity_handle,
+                root,
+                objects,
+                annotation_scales,
+            });
+        };
+        for (entity_index, e) in entities.iter().enumerate() {
+            let c = e.common();
+            if let Some(root) = c.xdictionary_handle {
+                push_ext(entity_index, None, c.handle, root);
+            }
+            if let EntityType::Insert(ins) = e {
+                for (attr_index, att) in ins.attributes.iter().enumerate() {
+                    if let Some(root) = att.common.xdictionary_handle {
+                        push_ext(entity_index, Some(attr_index), att.common.handle, root);
+                    }
+                }
+            }
+        }
+        ext_objects
     }
 
     /// Breadth-first collect of every object reachable from extension-dictionary
@@ -535,6 +545,13 @@ impl ClipboardDeps {
                 ObjectType::DictionaryWithDefault(d) => {
                     queue.extend(d.entries.iter().map(|(_, ch)| *ch));
                     queue.push(d.default_handle);
+                }
+                // Inverted XCLIP metadata lives in a dictionary owned by the
+                // filter; SpatialFilter has no direct xdictionary field.
+                ObjectType::SpatialFilter(filter) => {
+                    if let Some(root) = doc.extension_dictionary_handle(filter.handle) {
+                        queue.push(root);
+                    }
                 }
                 // Hard-owned objects (codes 360-369), e.g. the TABLECONTENT
                 // of a table's ACAD_ROUNDTRIP_2008_TABLE_ENTITY record.

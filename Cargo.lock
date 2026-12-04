@@ -3268,7 +3268,7 @@ dependencies = [
 [[package]]
 name = "ifccad"
 version = "2026.48.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6#6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=d9bc5b2da2d48d587d351cdb2575fdb71ba28610#d9bc5b2da2d48d587d351cdb2575fdb71ba28610"
 dependencies = [
  "base64 0.22.1",
  "fpmath",
@@ -4940,6 +4940,7 @@ dependencies = [
  "ocs_model",
  "ocs_plugin_api",
  "ocs_save",
+ "ocs_session",
  "ocs_solid",
  "opencaddocument",
  "resvg",
@@ -5230,10 +5231,12 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=989edce24fdcda05b7456635dc02a64d2bd48f5f#989edce24fdcda05b7456635dc02a64d2bd48f5f"
+source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=573a42c4a06ba11a6fcf3255739dbef053b5f5d8#573a42c4a06ba11a6fcf3255739dbef053b5f5d8"
 dependencies = [
  "acadrust",
  "ifccad",
+ "num-rational",
+ "num-traits",
  "rmp-serde",
  "serde",
  "serde_ignored",

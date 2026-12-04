@@ -699,6 +699,31 @@ mod tests {
     }
 
     #[test]
+    fn dimension_variables_come_from_the_drawing() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        host.doc.header.dim_zero_suppression = 0;
+        host.doc.header.dim_text_height = 4.572;
+        host.doc.header.dim_text_inside_horizontal = true;
+        let cases = [
+            ("(getvar \"DIMZIN\")", "0"),
+            ("(getvar \"DIMTXT\")", "4.572"),
+            ("(getvar \"DIMTIH\")", "1"),
+            // rtos keeps the trailing zeros when DIMZIN says so.
+            ("(rtos 1.5 2 3)", "\"1.500\""),
+            ("(progn (setvar \"DIMZIN\" 8) (rtos 1.5 2 3))", "\"1.5\""),
+            ("(progn (setvar \"DIMPOST\" \"<> mm\") (getvar \"DIMPOST\"))", "\"<> mm\""),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+        assert_eq!(host.doc.header.dim_zero_suppression, 8);
+        assert_eq!(host.doc.header.dim_post, "<> mm");
+    }
+
+    #[test]
     fn view_variables_come_from_the_host_view() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
         let mut host = MockHost::new();

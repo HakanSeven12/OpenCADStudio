@@ -1441,6 +1441,36 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
         "DRAGMODE" => Some(DxfValue::Int(h.drag_mode as i64)),
         "LUNITS" => Some(DxfValue::Int(h.linear_unit_format as i64)),
         "LUPREC" => Some(DxfValue::Int(h.linear_unit_precision as i64)),
+        "DIMSCALE" => Some(DxfValue::Real(h.dim_scale)),
+        "DIMASZ" => Some(DxfValue::Real(h.dim_arrow_size)),
+        "DIMEXO" => Some(DxfValue::Real(h.dim_ext_line_offset)),
+        "DIMDLI" => Some(DxfValue::Real(h.dim_line_increment)),
+        "DIMEXE" => Some(DxfValue::Real(h.dim_ext_line_extension)),
+        "DIMRND" => Some(DxfValue::Real(h.dim_rounding)),
+        "DIMDLE" => Some(DxfValue::Real(h.dim_line_extension)),
+        "DIMTXT" => Some(DxfValue::Real(h.dim_text_height)),
+        "DIMCEN" => Some(DxfValue::Real(h.dim_center_mark)),
+        "DIMTSZ" => Some(DxfValue::Real(h.dim_tick_size)),
+        "DIMLFAC" => Some(DxfValue::Real(h.dim_linear_scale)),
+        "DIMTVP" => Some(DxfValue::Real(h.dim_text_vertical_pos)),
+        "DIMGAP" => Some(DxfValue::Real(h.dim_line_gap)),
+        "DIMZIN" => Some(DxfValue::Int(h.dim_zero_suppression as i64)),
+        "DIMTAD" => Some(DxfValue::Int(h.dim_text_above as i64)),
+        "DIMADEC" => Some(DxfValue::Int(h.dim_angular_decimal_places as i64)),
+        "DIMDEC" => Some(DxfValue::Int(h.dim_decimal_places as i64)),
+        "DIMAUNIT" => Some(DxfValue::Int(h.dim_angular_units as i64)),
+        "DIMFRAC" => Some(DxfValue::Int(h.dim_fraction_format as i64)),
+        "DIMLUNIT" => Some(DxfValue::Int(h.dim_linear_unit_format as i64)),
+        "DIMTMOVE" => Some(DxfValue::Int(h.dim_text_movement as i64)),
+        "DIMJUST" => Some(DxfValue::Int(h.dim_horizontal_justification as i64)),
+        "DIMLWD" => Some(DxfValue::Int(h.dim_line_weight as i64)),
+        "DIMLWE" => Some(DxfValue::Int(h.dim_ext_line_weight as i64)),
+        "DIMTOL" => Some(DxfValue::Int(i64::from(h.dim_tolerance))),
+        "DIMLIM" => Some(DxfValue::Int(i64::from(h.dim_limits))),
+        "DIMTIH" => Some(DxfValue::Int(i64::from(h.dim_text_inside_horizontal))),
+        "DIMTOH" => Some(DxfValue::Int(i64::from(h.dim_text_outside_horizontal))),
+        "DIMALT" => Some(DxfValue::Int(i64::from(h.dim_alternate_units))),
+        "DIMPOST" => Some(DxfValue::Str(h.dim_post.clone())),
         "AUNITS" => Some(DxfValue::Int(h.angular_unit_format as i64)),
         "AUPREC" => Some(DxfValue::Int(h.angular_unit_precision as i64)),
         "THICKNESS" => Some(DxfValue::Real(h.thickness)),
@@ -1631,6 +1661,129 @@ pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue)
             h.linear_unit_format = x as i16;
             DxfValue::Int(x)
         }),
+        "DIMSCALE" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_scale = x;
+            DxfValue::Real(x)
+        }),
+        "DIMASZ" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_arrow_size = x;
+            DxfValue::Real(x)
+        }),
+        "DIMEXO" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_ext_line_offset = x;
+            DxfValue::Real(x)
+        }),
+        "DIMDLI" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_line_increment = x;
+            DxfValue::Real(x)
+        }),
+        "DIMEXE" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_ext_line_extension = x;
+            DxfValue::Real(x)
+        }),
+        "DIMRND" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_rounding = x;
+            DxfValue::Real(x)
+        }),
+        "DIMDLE" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_line_extension = x;
+            DxfValue::Real(x)
+        }),
+        "DIMTXT" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_text_height = x;
+            DxfValue::Real(x)
+        }),
+        "DIMCEN" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_center_mark = x;
+            DxfValue::Real(x)
+        }),
+        "DIMTSZ" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_tick_size = x;
+            DxfValue::Real(x)
+        }),
+        "DIMLFAC" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_linear_scale = x;
+            DxfValue::Real(x)
+        }),
+        "DIMTVP" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_text_vertical_pos = x;
+            DxfValue::Real(x)
+        }),
+        "DIMGAP" => dxf_to_f64(val).filter(|x| x.is_finite()).map(|x| {
+            h.dim_line_gap = x;
+            DxfValue::Real(x)
+        }),
+        "DIMZIN" => dxf_to_i64(val).map(|x| {
+            h.dim_zero_suppression = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMTAD" => dxf_to_i64(val).map(|x| {
+            h.dim_text_above = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMADEC" => dxf_to_i64(val).map(|x| {
+            h.dim_angular_decimal_places = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMDEC" => dxf_to_i64(val).map(|x| {
+            h.dim_decimal_places = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMAUNIT" => dxf_to_i64(val).map(|x| {
+            h.dim_angular_units = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMFRAC" => dxf_to_i64(val).map(|x| {
+            h.dim_fraction_format = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMLUNIT" => dxf_to_i64(val).map(|x| {
+            h.dim_linear_unit_format = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMTMOVE" => dxf_to_i64(val).map(|x| {
+            h.dim_text_movement = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMJUST" => dxf_to_i64(val).map(|x| {
+            h.dim_horizontal_justification = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMLWD" => dxf_to_i64(val).map(|x| {
+            h.dim_line_weight = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMLWE" => dxf_to_i64(val).map(|x| {
+            h.dim_ext_line_weight = x as i16;
+            DxfValue::Int(x)
+        }),
+        "DIMTOL" => dxf_to_bool(val).map(|b| {
+            h.dim_tolerance = b;
+            DxfValue::Int(i64::from(b))
+        }),
+        "DIMLIM" => dxf_to_bool(val).map(|b| {
+            h.dim_limits = b;
+            DxfValue::Int(i64::from(b))
+        }),
+        "DIMTIH" => dxf_to_bool(val).map(|b| {
+            h.dim_text_inside_horizontal = b;
+            DxfValue::Int(i64::from(b))
+        }),
+        "DIMTOH" => dxf_to_bool(val).map(|b| {
+            h.dim_text_outside_horizontal = b;
+            DxfValue::Int(i64::from(b))
+        }),
+        "DIMALT" => dxf_to_bool(val).map(|b| {
+            h.dim_alternate_units = b;
+            DxfValue::Int(i64::from(b))
+        }),
+        "DIMPOST" => match val {
+            DxfValue::Str(t) => {
+                h.dim_post = t.clone();
+                Some(DxfValue::Str(t.clone()))
+            }
+            _ => None,
+        },
         "LUPREC" => dxf_to_i64(val).map(|x| {
             let clamped = (x as i16).clamp(0, 8);
             h.linear_unit_precision = clamped;
@@ -1829,7 +1982,12 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
         "PDSIZE", "TEXTSIZE", "PDMODE", "ORTHOMODE", "FILLMODE", "MIRRTEXT",
         "ATTREQ", "ATTDIA", "DIMASSOC", "ANGBASE", "ANGDIR", "REGENMODE",
         "BLIPMODE", "SPLFRAME", "PLINEGEN", "PSLTSCALE", "DISPSILH", "WORLDVIEW",
-        "LIMCHECK", "DRAGMODE", "LUNITS", "LUPREC", "AUNITS", "AUPREC",
+        "LIMCHECK", "DRAGMODE", "LUNITS", "LUPREC",
+        "DIMSCALE", "DIMASZ", "DIMEXO", "DIMDLI", "DIMEXE", "DIMRND", "DIMDLE",
+        "DIMTXT", "DIMCEN", "DIMTSZ", "DIMLFAC", "DIMTVP", "DIMGAP", "DIMZIN",
+        "DIMTAD", "DIMADEC", "DIMDEC", "DIMAUNIT", "DIMFRAC", "DIMLUNIT", "DIMTMOVE",
+        "DIMJUST", "DIMLWD", "DIMLWE", "DIMTOL", "DIMLIM", "DIMTIH", "DIMTOH",
+        "DIMALT", "DIMPOST", "AUNITS", "AUPREC",
         "THICKNESS", "ELEVATION", "INSUNITS", "SPLINETYPE", "ISOLINES",
         "DIMASO", "DIMSHO", "QTEXTMODE", "PLIMCHECK", "VISRETAIN", "USRTIMER",
         "ATTMODE", "COORDS", "OSMODE", "PICKSTYLE", "SPLINESEGS", "SURFU",
@@ -1859,6 +2017,8 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("DONUTID".into(), DxfValue::Real(0.5));
     m.insert("DONUTOD".into(), DxfValue::Real(1.0));
     m.insert("POLYSIDES".into(), DxfValue::Int(4));
+    // Without a drawing, the values of a new one (ISO-25); a drawing answers
+    // with its own header.
     m.insert("DIMSCALE".into(), DxfValue::Real(1.0));
     m.insert("DIMTXT".into(), DxfValue::Real(2.5));
     m.insert("DIMASZ".into(), DxfValue::Real(2.5));
@@ -1866,6 +2026,7 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("DIMEXE".into(), DxfValue::Real(1.25));
     m.insert("DIMGAP".into(), DxfValue::Real(0.625));
     m.insert("DIMDEC".into(), DxfValue::Int(4));
+    m.insert("DIMZIN".into(), DxfValue::Int(8));
     m.insert("DIMSTYLE".into(), DxfValue::Str("Standard".into()));
     m.insert("LASTPOINT".into(), DxfValue::Point([0.0, 0.0, 0.0]));
     m.insert("VIEWCTR".into(), DxfValue::Point([0.0, 0.0, 0.0]));
@@ -1906,7 +2067,6 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
     m.insert("UNDOCTL".into(), DxfValue::Int(53));
     m.insert("PSTYLEMODE".into(), DxfValue::Int(1));
     m.insert("DIMANNO".into(), DxfValue::Int(0));
-    m.insert("DIMZIN".into(), DxfValue::Int(8));
     m.insert("DYNPROMPT".into(), DxfValue::Int(1));
     m.insert("TEMPPREFIX".into(), DxfValue::Str(folder_prefix(&std::env::temp_dir())));
     let local = std::env::var_os("LOCALAPPDATA")

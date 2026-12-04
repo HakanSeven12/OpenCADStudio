@@ -621,12 +621,12 @@ jobs:
           # — see src/bin/ocs_launcher.rs for why.
           cargo build --locked --release --target "$TARGET" --bin ocs_launcher
 
-      - name: Build .icns from SVG
+      - name: Build macOS app .icns
         run: |
           mkdir -p OpenCADStudio.iconset
           # Render all the sizes Apple expects in an .icns.
           for SIZE in 16 32 64 128 256 512 1024; do
-            rsvg-convert -w $SIZE -h $SIZE assets/logo.svg -o OpenCADStudio.iconset/icon_${SIZE}x${SIZE}.png
+            sips -z "$SIZE" "$SIZE" assets/macos-app-icon.png --out "OpenCADStudio.iconset/icon_${SIZE}x${SIZE}.png" >/dev/null
           done
           # @2x retina variants (half-size base name)
           for BASE in 16 32 128 256 512; do

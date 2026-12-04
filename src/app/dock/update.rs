@@ -1071,14 +1071,15 @@ impl OpenCADStudio {
         }
     }
 
-    /// Room the command line (its bar and a prompt line) takes between the drawing and a pallet
-    /// docked along the bottom: there the bar sits under the drawing
-    /// instead of over its bottom, so nothing of the drawing is covered.
+    /// Room the command bar takes between the drawing and a pallet docked
+    /// along the bottom; its one prompt line floats over the drawing's
+    /// bottom edge. Measured: with the editor docked the reference's
+    /// drawing area is as tall as this leaves (same ZOOM W, same scale).
     pub(crate) fn command_line_band(&self) -> f32 {
         if self.prefs.command_line_hidden {
             0.0
         } else {
-            crate::ui::command_line::BAR_H + crate::ui::command_line::PROMPT_ROW_H + 2.0
+            crate::ui::command_line::BAR_H + 2.0
         }
     }
 

@@ -140,6 +140,8 @@ pub struct AdjustSettingsWindow {
 }
 
 const PICK_POINT: &[u8] = include_bytes!("../../../../../assets/icons/ui/pick_point.svg");
+const CURVE_CHORD: &[u8] = include_bytes!("../../../../../assets/icons/civil/traverse/curve_chord.svg");
+const CURVE_PI: &[u8] = include_bytes!("../../../../../assets/icons/civil/traverse/curve_pi.svg");
 
 fn msg(m: AdjustMsg) -> Message {
     Message::TraverseAdjust(m)
@@ -214,16 +216,6 @@ fn summary_cells(s: &trv::Summary, metric: bool) -> [String; 6] {
         trv::area_text(s.area, a),
         fmt_len(s.perimeter, u, 3),
     ]
-}
-
-fn head_row<'a>(cells: &[(&'static str, f32)]) -> Element<'a, Message> {
-    let mut r = row![];
-    for (v, w) in cells {
-        r = r.push(container(small(t!(*v).into_owned()).style(muted_style)).width(Length::Fixed(*w)).padding([3, 6]));
-    }
-    container(r)
-        .style(|th: &Theme| container::Style { background: Some(Background::Color(crate::ui::style::chrome::surface_raised(th))), ..Default::default() })
-        .into()
 }
 
 /// The sides table's columns.
@@ -525,25 +517,83 @@ fn color_picker<'a>(state: &AdjustSettingsWindow, which: usize, current: [u8; 3]
 pub fn view_settings(state: &AdjustSettingsWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     let m = |x: AdjustSettingsMsg| Message::TraverseAdjustSettings(x);
     let s = state.settings;
-    let mut list = column![head_row(&[("Include", 70.0), ("Default", 70.0), ("Method", 140.0), ("Color", 120.0)])].spacing(2);
+    let accent = |th: &Theme| iced::widget::text::Style { color: Some(th.palette().primary.base.color) };
+    let bold = iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::default() };
+    // A row card: the method's colour as a strip at its left.
+    let line = |strip: [u8; 3], body: Element<'static, Message>| -> Element<'static, Message> {
+        let bar = container(Space::new().width(4).height(Fill)).style(move |_: &Theme| container::Style { background: Some(Background::Color(rgb(strip))), ..Default::default() });
+        container(row![bar, container(body).padding([6, 10]).width(Fill)].height(Length::Fixed(38.0)))
+            .width(Fill)
+            .style(well_style)
+            .into()
+    };
+    let mut methods = column![row![
+        text(t!("Adjustment methods").into_owned().to_uppercase()).size(10).style(accent),
+        Space::new().width(Fill),
+        small(t!("Hidden methods are not shown in the table").into_owned()).style(muted_style),
+    ]
+    .align_y(iced::Center)]
+    .spacing(6);
     for (k, method) in Method::ALL.into_iter().enumerate() {
-        let include = container(iced::widget::checkbox(s.include[k]).size(14).on_toggle(move |v| m(AdjustSettingsMsg::Include(k, v)))).width(Length::Fixed(70.0)).padding([2, 6]);
-        let default = container(iced::widget::radio("", k, (s.default == method).then_some(k), move |v| m(AdjustSettingsMsg::Default(v))).size(13)).width(Length::Fixed(70.0)).padding([2, 6]);
-        list = list.push(row![include, default, container(small(t!(method.name()).into_owned())).width(Length::Fixed(140.0)).padding([2, 6]), color_picker(state, k, s.colors[k])].align_y(iced::Center));
+        let is_default = s.default == method;
+        let default: Element<'static, Message> = if is_default {
+            chip(t!("★ Default").into_owned(), true, m(AdjustSettingsMsg::Default(k)))
+        } else {
+            chip(t!("Make default").into_owned(), false, m(AdjustSettingsMsg::Default(k)))
+        };
+        let body = row![
+            iced::widget::toggler(s.include[k]).on_toggle(move |v| m(AdjustSettingsMsg::Include(k, v))).size(16.0),
+            text(t!(method.name()).into_owned()).size(12).font(bold),
+            Space::new().width(Fill),
+            default,
+            color_picker(state, k, s.colors[k]),
+        ]
+        .spacing(10)
+        .align_y(iced::Center);
+        methods = methods.push(line(s.colors[k], body.into()));
     }
-    let angular = row![small(t!("Angular balance").into_owned()).width(Length::Fixed(140.0)), color_picker(state, 4, s.angular_color)].spacing(10).align_y(iced::Center);
-    let methods = card(t!("Adjustment methods").into_owned(), column![container(list).style(well_style).width(Fill), angular].spacing(8));
+    // The angular balance: a colour only (no switch, no default).
+    let angular = row![Space::new().width(Length::Fixed(34.0)), small(t!("Angular balance color").into_owned()), Space::new().width(Fill), color_picker(state, 4, s.angular_color)].spacing(10).align_y(iced::Center);
+    methods = methods.push(line(s.angular_color, angular.into()));
+    let methods = container(methods).padding([10, 12]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style);
+    // A curve choice: its drawing, title and note, framed in the accent
+    // while chosen.
+    let curve = |mode: CurveMode, icon: &'static [u8], title: &'static str, note: &'static str| -> Element<'static, Message> {
+        let on = s.curves == mode;
+        let body = column![
+            crate::ui::icons::semantic(icon, 48.0),
+            text(t!(title).into_owned()).size(12).font(bold),
+            small(t!(note).into_owned()).style(muted_style),
+        ]
+        .spacing(3)
+        .align_x(iced::Center)
+        .width(Fill);
+        button(body)
+            .on_press(m(AdjustSettingsMsg::Curves(mode)))
+            .padding([8, 10])
+            .width(Fill)
+            .style(move |th: &Theme, _| {
+                let p = th.palette();
+                button::Style {
+                    background: Some(Background::Color(if on { Color { a: 0.12, ..p.primary.base.color } } else { p.background.base.color })),
+                    border: Border { width: 1.0, radius: 6.0.into(), color: if on { p.primary.base.color } else { crate::ui::style::chrome::border(th) } },
+                    text_color: p.background.base.text,
+                    ..Default::default()
+                }
+            })
+            .into()
+    };
     let curves = card(
         t!("Adjust curves").into_owned(),
         column![
             row![
-                chip(t!("Across chord").into_owned(), s.curves == CurveMode::AcrossChord, m(AdjustSettingsMsg::Curves(CurveMode::AcrossChord))),
-                chip(t!("At PI").into_owned(), s.curves == CurveMode::AtPi, m(AdjustSettingsMsg::Curves(CurveMode::AtPi))),
+                curve(CurveMode::AcrossChord, CURVE_CHORD, "Across chord", "The chord is adjusted, the arc kept"),
+                curve(CurveMode::AtPi, CURVE_PI, "At PI", "The tangents meet at the PI"),
             ]
-            .spacing(6),
+            .spacing(8),
             crate::ui::kit::form::check(t!("Extend tangents to PI").into_owned(), true, None),
         ]
-        .spacing(6),
+        .spacing(8),
     );
     let footer = row![
         button(text("?").size(12)).on_press(m(AdjustSettingsMsg::Help)).style(button_style(false)).padding([5, 11]),

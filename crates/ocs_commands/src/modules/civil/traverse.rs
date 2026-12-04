@@ -1537,8 +1537,12 @@ fn report_route(info: &ReportInfo) -> String {
 }
 
 /// The rows of the sides table for the results named `names`: the side
-/// shown on the first row of each side kept.
-fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names: &[&str]) -> Vec<(String, String, [String; 7])> {
+/// shown on the first row of each side kept. Measured columns: occupied
+/// point, ending point ("E,N" with the unit), northing, easting, bearing,
+/// distance, ΔX, ΔY, ΔAngle (decimal degrees) and ΔDistance.
+fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names: &[&str], metric: bool) -> Vec<(String, String, [String; 10])> {
+    let (u, _) = units(metric);
+    let xy = |p: [f64; 2]| format!("{:.4}{u},{:.4}{u}", p[0], p[1]);
     let mut out = Vec::new();
     let mut label = String::new();
     for row in a.table(points) {
@@ -1548,17 +1552,24 @@ fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names:
         if !names.contains(&row.method.as_str()) {
             continue;
         }
-        let (dx, dy, dd) = row.deltas.map_or_else(Default::default, |(d, _, l)| (format!("{:.4}", d[0]), format!("{:.4}", d[1]), format!("{l:.3}")));
+        // A change that rounds to nothing is written unsigned (measured: "0.0000m").
+        let unsigned = |t: String| if t.starts_with('-') && !t.bytes().any(|b| (b'1'..=b'9').contains(&b)) { t[1..].to_string() } else { t };
+        let [dx, dy, da, dd] = row.deltas.map_or_else(Default::default, |(d, an, l)| {
+            [format!("{:.4}{u}", d[0]), format!("{:.4}{u}", d[1]), format!("{an:.4} (d)"), format!("{l:.3}{u}")].map(unsigned)
+        });
         out.push((
             std::mem::take(&mut label),
             row.method.clone(),
             [
+                row.occupied.map(xy).unwrap_or_default(),
+                xy(row.end),
+                format!("{:.4}{u}", row.end[1]),
+                format!("{:.4}{u}", row.end[0]),
                 row.bearing.clone().unwrap_or_default(),
-                format!("{:.4}", row.end[1]),
-                format!("{:.4}", row.end[0]),
-                row.distance.map(|d| format!("{d:.3}")).unwrap_or_default(),
+                row.distance.map(|d| format!("{d:.3}{u}")).unwrap_or_default(),
                 dx,
                 dy,
+                da,
                 dd,
             ],
         ));
@@ -1665,23 +1676,25 @@ pub fn report_html(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &
     h.push_str("</table>\n");
     let sides_table = |h: &mut String, names: &[&str]| {
         h.push_str("<table><tr>");
-        for (c, n) in [("Side", false), ("Method", false), ("Bearing", false), ("Northing", true), ("Easting", true), ("Distance", true), ("ΔX", true), ("ΔY", true), ("ΔDistance", true)] {
+        for (c, n) in [("Side", false), ("Method", false), ("Occupied Point", false), ("Ending Point", false), ("Northing", true), ("Easting", true), ("Bearing", false), ("Distance", true), ("ΔX", true), ("ΔY", true), ("ΔAngle", true), ("ΔDistance", true)] {
             h.push_str(&format!("<th{}>{}</th>", if n { " class=\"n\"" } else { "" }, esc(&tr(c))));
         }
         h.push_str("</tr>\n");
-        for (side, method, v) in report_side_rows(a, points, names) {
+        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
             let c = a.all().find(|r| r.name == method).map_or([150, 150, 150], |r| if r.name == "Input" { [150, 150, 150] } else { color(r) });
-            h.push_str(&format!("<tr><td>{}</td><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td>", esc(&side), ink(c), esc(&tr(&method)), esc(&v[0])));
-            for x in &v[1..] {
-                h.push_str(&format!("<td class=\"n\">{}</td>", esc(x)));
+            h.push_str(&format!("<tr><td>{}</td><td><span class=\"dot\" style=\"background:{}\"></span>{}</td>", esc(&side), ink(c), esc(&tr(&method))));
+            for (k, x) in v.iter().enumerate() {
+                let n = !matches!(k, 0 | 1 | 4);
+                h.push_str(&format!("<td{}>{}</td>", if n { " class=\"n\"" } else { "" }, esc(x)));
             }
             h.push_str("</tr>\n");
         }
         h.push_str("</table>\n");
     };
+    // Twelve columns: the sides table runs full width under the cards.
+    h.push_str("</div></div>\n");
     h.push_str(&format!("<h2>{}</h2>", esc(&crate::tf!("Sides — Input and {}", tr(info.applied.name())))));
     sides_table(&mut h, &["Input", info.applied.name()]);
-    h.push_str("</div></div>\n");
     let others: Vec<&Adjusted> = a.all().filter(|r| r.name != "Input" && r.method != Some(info.applied)).collect();
     if info.all && !others.is_empty() {
         let list = others.iter().map(|r| tr(&r.name)).collect::<Vec<_>>().join(", ");
@@ -1790,18 +1803,18 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
         }
         line(&mut pages, &mut y, 4.5);
     }
-    let tx = [14.0, 40.0, 70.0, 110.0, 140.0, 170.0, 200.0, 225.0, 250.0];
-    let heads = ["Side", "Method", "Bearing", "Northing", "Easting", "Distance", "ΔX", "ΔY", "ΔDistance"];
+    let tx = [10.0, 26.0, 46.0, 86.0, 126.0, 146.0, 166.0, 190.0, 210.0, 230.0, 250.0, 272.0];
+    let heads = ["Side", "Method", "Occupied Point", "Ending Point", "Northing", "Easting", "Bearing", "Distance", "ΔX", "ΔY", "ΔAngle", "ΔDistance"];
     let sides = |pages: &mut Vec<Vec<Op>>, y: &mut f32, names: &[&str]| {
         for (k, c) in heads.iter().enumerate() {
             put(pages, *y, tx[k], 7.5, true, &tr(c));
         }
         line(pages, y, 4.5);
-        for (side, method, v) in report_side_rows(a, points, names) {
+        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
             put(pages, *y, tx[0], 7.0, false, &side);
             put(pages, *y, tx[1], 7.0, false, &tr(&method));
             for (k, x) in v.iter().enumerate() {
-                put(pages, *y, tx[k + 2], 7.0, false, x);
+                put(pages, *y, tx[k + 2], 6.5, false, x);
             }
             line(pages, y, 4.0);
         }

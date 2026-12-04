@@ -121,8 +121,6 @@ const SWATCH: f32 = 12.0;
 const ICON_SLOT: f32 = km::CHECK;
 /// The input row: the drawing tab bar's and status bar's height.
 pub const BAR_H: f32 = 30.0;
-/// Height of one prompt line over the bar, with its padding.
-pub const PROMPT_ROW_H: f32 = 22.0;
 
 fn cmd_input_id() -> iced::widget::Id {
     iced::widget::Id::new(CMD_INPUT_ID)

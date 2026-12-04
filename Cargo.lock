@@ -4973,6 +4973,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "jsonschema 0.63.1",
+ "libc",
  "ocs_base",
  "ocs_commands",
  "ocs_io",

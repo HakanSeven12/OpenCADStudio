@@ -28,5 +28,9 @@ getrandom = "0.4"
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 serial_test = "4.0"
 
+[target.'cfg(unix)'.dependencies]
+# The MCP token file's owner check (`geteuid`).
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

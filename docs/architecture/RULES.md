@@ -31,7 +31,7 @@ Each workspace crate has a layer too. A crate may depend on the crates of a lowe
 | 2 | `ocs_io`, `ocs_session`, `ocs_render` |
 | 3 | `ocs_commands` |
 | 5 | `ocs_ui` |
-| 6 | `ocs_prefs`, `ocs_web_worker`, `dwg-thumbnailer-win` |
+| 6 | `ocs_prefs`, `ocs_web_worker`, `dwg-thumbnailer-win`, `ocs_mcp` |
 
 The crates [`TARGET.md`](TARGET.md) plans are in `CRATES`; the others are in `OTHER_CRATES`. The same-layer pairs allowed are:
 

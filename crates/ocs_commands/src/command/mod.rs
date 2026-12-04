@@ -3043,6 +3043,20 @@ pub fn preview_with_tangent(
     }
 }
 
+/// Outcome of solving a live tangent preview on a command step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PreviewTangentState {
+    /// This step does not solve a final tangent contact point yet; keep the
+    /// raw Tangent snap indicator under the cursor.
+    Unresolved,
+    /// Solved exact tangent contact point on the visible curve; place the
+    /// Tangent snap indicator at this point.
+    Contact(DVec3),
+    /// A tangent solve was attempted on this step, but no tangent contact
+    /// exists on the visible linework; suppress the Tangent snap indicator.
+    Rejected,
+}
+
 pub trait TangentInput: CadCommand {
     /// Called on every mouse-move with optional live tangent snap target under the cursor.
     /// Default: forwards to `on_preview_wires(pt)`.
@@ -3082,12 +3096,11 @@ pub trait TangentInput: CadCommand {
     fn tangent_to_lines(&self) -> bool {
         false
     }
-    /// Solved tangent contact point for the latest live preview (e.g. the
-    /// endpoint of a proposed tangent arc on the hovered target). When `Some`,
-    /// the viewport places the Tangent snap indicator at this exact contact
-    /// point instead of the raw cursor-on-curve projection.
-    fn preview_tangent_point(&self) -> Option<DVec3> {
-        None
+    /// Outcome of the latest live tangent preview: keep the raw indicator
+    /// (`Unresolved`), move it to the solved contact point (`Contact`), or
+    /// hide it when no tangent exists on the visible linework (`Rejected`).
+    fn preview_tangent_state(&self) -> PreviewTangentState {
+        PreviewTangentState::Unresolved
     }
 }
 

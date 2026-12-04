@@ -70,6 +70,21 @@ impl LineCommand {
                 axis_y: DVec3::Y,
                 radius,
             },
+            TangentObject::Arc {
+                center,
+                axis_x,
+                axis_y,
+                radius,
+                start_angle,
+                end_angle,
+            } => DeferredCurve::Arc {
+                center,
+                axis_x,
+                axis_y,
+                radius,
+                start: start_angle,
+                end: end_angle,
+            },
             TangentObject::Ellipse {
                 center,
                 major_axis,
@@ -82,6 +97,21 @@ impl LineCommand {
                 minor_axis_ratio,
                 start: 0.0,
                 end: 0.0,
+            },
+            TangentObject::EllipseArc {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                start_param,
+                end_param,
+            } => DeferredCurve::Ellipse {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                start: start_param,
+                end: end_param,
             },
             TangentObject::Line { .. } => return None,
         };
@@ -410,7 +440,8 @@ struct Curve3D {
 impl Curve3D {
     fn from_tangent_object(obj: TangentObject) -> Option<Self> {
         match obj {
-            TangentObject::Circle { center, radius } => {
+            TangentObject::Circle { center, radius }
+            | TangentObject::Arc { center, radius, .. } => {
                 if radius < 1e-9 {
                     return None;
                 }
@@ -425,6 +456,13 @@ impl Curve3D {
                 major_axis,
                 normal,
                 minor_axis_ratio,
+            }
+            | TangentObject::EllipseArc {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                ..
             } => {
                 let a = major_axis.length();
                 if a < 1e-9 {

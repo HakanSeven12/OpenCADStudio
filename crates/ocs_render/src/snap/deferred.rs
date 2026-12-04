@@ -70,22 +70,51 @@ pub fn tangent_object_from_curve(
 ) -> Option<super::TangentObject> {
     match *curve {
         DeferredCurve::Line { p1, p2 } => Some(super::TangentObject::Line { p1, p2 }),
-        DeferredCurve::Circle { center, radius, .. }
-        | DeferredCurve::Arc { center, radius, .. } => {
+        DeferredCurve::Circle { center, radius, .. } => {
             Some(super::TangentObject::Circle { center, radius })
         }
+        DeferredCurve::Arc {
+            center,
+            axis_x,
+            axis_y,
+            radius,
+            start,
+            end,
+        } => Some(super::TangentObject::Arc {
+            center,
+            axis_x,
+            axis_y,
+            radius,
+            start_angle: start,
+            end_angle: end,
+        }),
         DeferredCurve::Ellipse {
             center,
             major_axis,
             normal,
             minor_axis_ratio,
-            ..
-        } => Some(super::TangentObject::Ellipse {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-        }),
+            start,
+            end,
+        } => {
+            let span = (end - start).abs();
+            if span < 1e-9 || span >= TAU - 1e-9 {
+                Some(super::TangentObject::Ellipse {
+                    center,
+                    major_axis,
+                    normal,
+                    minor_axis_ratio,
+                })
+            } else {
+                Some(super::TangentObject::EllipseArc {
+                    center,
+                    major_axis,
+                    normal,
+                    minor_axis_ratio,
+                    start_param: start,
+                    end_param: end,
+                })
+            }
+        }
     }
 }
 

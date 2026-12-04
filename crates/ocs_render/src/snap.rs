@@ -50,17 +50,109 @@ impl DimensionAssociationSource {
 /// Geometric representation of a tangent-snap target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TangentObject {
-    /// Infinite line through two world-space XZ-plane points.
+    /// Finite line segment through two world-space endpoints.
     Line { p1: DVec3, p2: DVec3 },
     /// Circle in the world XY plane.
     Circle { center: DVec3, radius: f64 },
-    /// Planar ellipse in world space.
+    /// Bounded circular arc in its plane; angles sweep CCW from `start_angle`
+    /// to `end_angle` measured from `axis_x` toward `axis_y`.
+    Arc {
+        center: DVec3,
+        axis_x: DVec3,
+        axis_y: DVec3,
+        radius: f64,
+        start_angle: f64,
+        end_angle: f64,
+    },
+    /// Full planar ellipse in world space.
     Ellipse {
         center: DVec3,
         major_axis: DVec3,
         normal: DVec3,
         minor_axis_ratio: f64,
     },
+    /// Bounded planar elliptical arc in world space; parameters sweep CCW from
+    /// `start_param` to `end_param`.
+    EllipseArc {
+        center: DVec3,
+        major_axis: DVec3,
+        normal: DVec3,
+        minor_axis_ratio: f64,
+        start_param: f64,
+        end_param: f64,
+    },
+}
+
+impl TangentObject {
+    /// Whether `world_pt` (already on the underlying infinite/closed curve)
+    /// lies within the visible finite span of this entity.
+    pub fn contains_point(&self, world_pt: DVec3) -> bool {
+        match *self {
+            TangentObject::Line { p1, p2 } => {
+                let d = p2 - p1;
+                let len_sq = d.length_squared();
+                if len_sq < 1e-18 {
+                    return false;
+                }
+                let len = len_sq.sqrt();
+                let tol = 1e-4 / len.max(1.0);
+                let t = (world_pt - p1).dot(d) / len_sq;
+                t >= -tol && t <= 1.0 + tol
+            }
+            TangentObject::Circle { .. } | TangentObject::Ellipse { .. } => true,
+            TangentObject::Arc {
+                center,
+                axis_x,
+                axis_y,
+                start_angle,
+                end_angle,
+                ..
+            } => {
+                let u = axis_x.normalize_or_zero();
+                let v = axis_y.normalize_or_zero();
+                if u.length_squared() < 0.5 || v.length_squared() < 0.5 {
+                    return true;
+                }
+                let d = world_pt - center;
+                let angle = d.dot(v).atan2(d.dot(u));
+                is_angle_on_ccw_arc(angle, start_angle, end_angle, 1e-4)
+            }
+            TangentObject::EllipseArc {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                start_param,
+                end_param,
+            } => {
+                let a = major_axis.length();
+                let b = a * minor_axis_ratio;
+                if a < 1e-9 || b < 1e-9 {
+                    return false;
+                }
+                let u = major_axis / a;
+                let n = normal.normalize_or_zero();
+                let v = n.cross(u).normalize_or_zero();
+                if v.length_squared() < 0.5 {
+                    return true;
+                }
+                let d = world_pt - center;
+                let t = (d.dot(v) / b).atan2(d.dot(u) / a);
+                is_angle_on_ccw_arc(t, start_param, end_param, 1e-4)
+            }
+        }
+    }
+}
+
+fn is_angle_on_ccw_arc(angle: f64, start: f64, end: f64, tol: f64) -> bool {
+    use std::f64::consts::TAU;
+    let span = end - start;
+    if span.abs() < 1e-9 || span.abs() >= TAU - 1e-9 {
+        return true;
+    }
+    let sweep = span.rem_euclid(TAU);
+    let along = (angle - start).rem_euclid(TAU);
+    along <= sweep + tol || along >= TAU - tol
 }
 
 pub const DEFAULT_OSNAP_RADIUS_PX: f32 = 25.0;
@@ -3571,9 +3663,20 @@ impl Snapper {
                                 ),
                                 radius: *radius as f64,
                             },
-                            TangentGeom::Arc { center, radius, .. } => TangentObject::Circle {
+                            TangentGeom::Arc {
+                                center,
+                                axis_x,
+                                axis_y,
+                                radius,
+                                start_angle,
+                                end_angle,
+                            } => TangentObject::Arc {
                                 center: glam::DVec3::from_array(*center),
+                                axis_x: glam::DVec3::from_array(*axis_x),
+                                axis_y: glam::DVec3::from_array(*axis_y),
                                 radius: *radius,
+                                start_angle: *start_angle,
+                                end_angle: *end_angle,
                             },
                             TangentGeom::PlanarCircle { center, radius, .. } => {
                                 TangentObject::Circle {
@@ -3586,13 +3689,28 @@ impl Snapper {
                                 major_axis,
                                 normal,
                                 minor_axis_ratio,
-                                ..
-                            } => TangentObject::Ellipse {
-                                center: glam::DVec3::from_array(*center),
-                                major_axis: glam::DVec3::from_array(*major_axis),
-                                normal: glam::DVec3::from_array(*normal),
-                                minor_axis_ratio: *minor_axis_ratio,
-                            },
+                                start_param,
+                                end_param,
+                            } => {
+                                let span = (*end_param - *start_param).abs();
+                                if span < 1e-9 || span >= std::f64::consts::TAU - 1e-9 {
+                                    TangentObject::Ellipse {
+                                        center: glam::DVec3::from_array(*center),
+                                        major_axis: glam::DVec3::from_array(*major_axis),
+                                        normal: glam::DVec3::from_array(*normal),
+                                        minor_axis_ratio: *minor_axis_ratio,
+                                    }
+                                } else {
+                                    TangentObject::EllipseArc {
+                                        center: glam::DVec3::from_array(*center),
+                                        major_axis: glam::DVec3::from_array(*major_axis),
+                                        normal: glam::DVec3::from_array(*normal),
+                                        minor_axis_ratio: *minor_axis_ratio,
+                                        start_param: *start_param,
+                                        end_param: *end_param,
+                                    }
+                                }
+                            }
                         };
                         best = Some(SnapResult {
                             world: world_pt,

@@ -9,7 +9,9 @@ use document::{Arc as CadArc, EntityType};
 use ocs_geom::geom2d::{self, Curve as KernelCurve};
 
 use super::apollonius::{self, Circle2D};
-use crate::command::{CadCommand, CmdResult, TangentObject, WorkingPlane};
+use crate::command::{
+    CadCommand, CmdResult, PreviewTangentState, TangentObject, WorkingPlane,
+};
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use glam::{DVec2, DVec3};
@@ -389,6 +391,46 @@ fn fluid_anchor_point(pick: ArcPick, cursor: DVec3, plane: WorkingPlane) -> DVec
                     hit
                 }
             }
+            TangentObject::Arc {
+                center,
+                axis_x,
+                axis_y,
+                radius,
+                start_angle,
+                end_angle,
+            } => {
+                let loc_center = plane.to_local(center);
+                let loc_pt = plane.to_local(cursor);
+                let d = (DVec2::new(loc_pt.x, loc_pt.y) - DVec2::new(loc_center.x, loc_center.y))
+                    .length();
+                if d > 1e-6 {
+                    let dir = (DVec2::new(loc_pt.x, loc_pt.y)
+                        - DVec2::new(loc_center.x, loc_center.y))
+                    .normalize();
+                    let cand = plane.to_world(DVec3::new(
+                        loc_center.x + dir.x * radius,
+                        loc_center.y + dir.y * radius,
+                        loc_center.z,
+                    ));
+                    if target.contains_point(cand) {
+                        cand
+                    } else {
+                        let u = axis_x.normalize_or_zero();
+                        let v = axis_y.normalize_or_zero();
+                        let p_start =
+                            center + u * (radius * start_angle.cos()) + v * (radius * start_angle.sin());
+                        let p_end =
+                            center + u * (radius * end_angle.cos()) + v * (radius * end_angle.sin());
+                        if p_start.distance_squared(cursor) <= p_end.distance_squared(cursor) {
+                            p_start
+                        } else {
+                            p_end
+                        }
+                    }
+                } else {
+                    hit
+                }
+            }
             TangentObject::Ellipse {
                 center,
                 major_axis,
@@ -397,6 +439,28 @@ fn fluid_anchor_point(pick: ArcPick, cursor: DVec3, plane: WorkingPlane) -> DVec
             } => {
                 let ell = EllipseGeom::new(center, major_axis, normal, minor_axis_ratio);
                 ell.project_point(cursor)
+            }
+            TangentObject::EllipseArc {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                start_param,
+                end_param,
+            } => {
+                let ell = EllipseGeom::new(center, major_axis, normal, minor_axis_ratio);
+                let cand = ell.project_point(cursor);
+                if target.contains_point(cand) {
+                    cand
+                } else {
+                    let p_start = ell.point_at(start_param);
+                    let p_end = ell.point_at(end_param);
+                    if p_start.distance_squared(cursor) <= p_end.distance_squared(cursor) {
+                        p_start
+                    } else {
+                        p_end
+                    }
+                }
             }
             _ => hit,
         },
@@ -546,6 +610,13 @@ fn target_to_ellipse2d(target: TangentObject, plane: WorkingPlane) -> Option<Ell
             major_axis,
             normal,
             minor_axis_ratio,
+        }
+        | TangentObject::EllipseArc {
+            center,
+            major_axis,
+            normal,
+            minor_axis_ratio,
+            ..
         } => {
             let loc_center = plane.to_local(center);
             let loc_major = plane.vector_to_local(major_axis);
@@ -563,7 +634,8 @@ fn target_to_ellipse2d(target: TangentObject, plane: WorkingPlane) -> Option<Ell
 
 fn target_to_circle2d_pure(target: TangentObject, plane: WorkingPlane) -> Option<Circle2D> {
     match target {
-        TangentObject::Circle { center, radius } => {
+        TangentObject::Circle { center, radius }
+        | TangentObject::Arc { center, radius, .. } => {
             let loc = plane.to_local(center);
             Some(Circle2D {
                 center: DVec2::new(loc.x, loc.y),
@@ -572,6 +644,18 @@ fn target_to_circle2d_pure(target: TangentObject, plane: WorkingPlane) -> Option
         }
         _ => None,
     }
+}
+
+fn point_on_segment_2d(pt: DVec2, p1: DVec2, p2: DVec2) -> bool {
+    let d = p2 - p1;
+    let len_sq = d.length_squared();
+    if len_sq < 1e-18 {
+        return false;
+    }
+    let len = len_sq.sqrt();
+    let tol = 1e-4 / len.max(1.0);
+    let t = (pt - p1).dot(d) / len_sq;
+    t >= -tol && t <= 1.0 + tol
 }
 
 fn target_to_line2d(target: TangentObject, plane: WorkingPlane) -> Option<(DVec2, DVec2)> {
@@ -642,6 +726,9 @@ pub fn solve_line_ppc(
             continue;
         }
         let t_pt = center - n_line * ((center - l_p1).dot(n_line));
+        if !point_on_segment_2d(t_pt, l_p1, l_p2) {
+            continue;
+        }
         // Ensure t_pt, p1, p2 are non-collinear
         let cross = (p2.x - p1.x) * (t_pt.y - p1.y) - (p2.y - p1.y) * (t_pt.x - p1.x);
         let norm_cross = cross.abs() / (d_len * (t_pt - p1).length().max(1.0));
@@ -748,6 +835,9 @@ pub fn solve_line_line_ccp(
 
     candidates
         .into_iter()
+        .filter(|(t1, t2, _)| {
+            point_on_segment_2d(*t1, l1_p1, l1_p2) && point_on_segment_2d(*t2, l2_p1, l2_p2)
+        })
         .min_by(|(t1_a, t2_a, r_a), (t1_b, t2_b, r_b)| {
             let dist_a = (*t1_a - hint1).length_squared()
                 + (*t2_a - hint2).length_squared()
@@ -768,6 +858,18 @@ pub fn solve_circle_line_ccp(
     p: DVec2,
     hint_c: DVec2,
     hint_l: DVec2,
+) -> Option<(DVec2, DVec2)> {
+    solve_circle_line_ccp_bounded(c1, l_p1, l_p2, p, hint_c, hint_l, |_| true)
+}
+
+fn solve_circle_line_ccp_bounded(
+    c1: Circle2D,
+    l_p1: DVec2,
+    l_p2: DVec2,
+    p: DVec2,
+    hint_c: DVec2,
+    hint_l: DVec2,
+    accept_c: impl Fn(DVec2) -> bool,
 ) -> Option<(DVec2, DVec2)> {
     let line_vec = l_p2 - l_p1;
     let line_len = line_vec.length();
@@ -841,6 +943,7 @@ pub fn solve_circle_line_ccp(
 
     candidates
         .into_iter()
+        .filter(|(pt_c, pt_l, _)| accept_c(*pt_c) && point_on_segment_2d(*pt_l, l_p1, l_p2))
         .min_by(|(c_a, l_a, r_a), (c_b, l_b, r_b)| {
             let dist_a = (*c_a - hint_c).length_squared()
                 + (*l_a - hint_l).length_squared()
@@ -861,6 +964,18 @@ pub fn solve_ellipse_line_ccp(
     p: DVec2,
     hint_e: DVec2,
     hint_l: DVec2,
+) -> Option<(DVec2, DVec2)> {
+    solve_ellipse_line_ccp_bounded(ell, l_p1, l_p2, p, hint_e, hint_l, |_| true)
+}
+
+fn solve_ellipse_line_ccp_bounded(
+    ell: &Ellipse2D,
+    l_p1: DVec2,
+    l_p2: DVec2,
+    p: DVec2,
+    hint_e: DVec2,
+    hint_l: DVec2,
+    accept_e: impl Fn(DVec2) -> bool,
 ) -> Option<(DVec2, DVec2)> {
     let line_vec = l_p2 - l_p1;
     let line_len = line_vec.length();
@@ -934,6 +1049,7 @@ pub fn solve_ellipse_line_ccp(
 
     candidates
         .into_iter()
+        .filter(|(pt_e, pt_l, _)| accept_e(*pt_e) && point_on_segment_2d(*pt_l, l_p1, l_p2))
         .min_by(|(e_a, l_a, r_a), (e_b, l_b, r_b)| {
             let dist_a = (*e_a - hint_e).length_squared()
                 + (*l_a - hint_l).length_squared()
@@ -950,6 +1066,16 @@ pub fn solve_ellipse_line_ccp(
 /// Scans the full perimeter t ∈ [0, 2π) to find all valid tangent circles passing through p1 and p2,
 /// and selects the one closest to `hint`.
 pub fn solve_ellipse_ppc(ell: &Ellipse2D, p1: DVec2, p2: DVec2, hint: DVec2) -> Option<DVec2> {
+    solve_ellipse_ppc_bounded(ell, p1, p2, hint, |_| true)
+}
+
+fn solve_ellipse_ppc_bounded(
+    ell: &Ellipse2D,
+    p1: DVec2,
+    p2: DVec2,
+    hint: DVec2,
+    accept_pt: impl Fn(DVec2) -> bool,
+) -> Option<DVec2> {
     if (p2 - p1).length_squared() < 1e-18 {
         return None;
     }
@@ -1050,6 +1176,7 @@ pub fn solve_ellipse_ppc(ell: &Ellipse2D, p1: DVec2, p2: DVec2, hint: DVec2) -> 
 
     candidates
         .into_iter()
+        .filter(|(pt, _, _)| accept_pt(*pt))
         .min_by(|(pt_a, r_a, _), (pt_b, r_b, _)| {
             let dist_a = (*pt_a - hint).length_squared() + if *r_a > 50000.0 { 1e8 } else { 0.0 };
             let dist_b = (*pt_b - hint).length_squared() + if *r_b > 50000.0 { 1e8 } else { 0.0 };
@@ -1065,6 +1192,18 @@ pub fn solve_ellipse_circle_ccp(
     p: DVec2,
     hint_ell: DVec2,
     hint_c2: DVec2,
+) -> Option<(DVec2, DVec2)> {
+    solve_ellipse_circle_ccp_bounded(ell, c2, p, hint_ell, hint_c2, |_| true, |_| true)
+}
+
+fn solve_ellipse_circle_ccp_bounded(
+    ell: &Ellipse2D,
+    c2: Circle2D,
+    p: DVec2,
+    hint_ell: DVec2,
+    hint_c2: DVec2,
+    accept_ell: impl Fn(DVec2) -> bool,
+    accept_c2: impl Fn(DVec2) -> bool,
 ) -> Option<(DVec2, DVec2)> {
     let n_steps = 144;
     let dt = std::f64::consts::TAU / (n_steps as f64);
@@ -1164,6 +1303,7 @@ pub fn solve_ellipse_circle_ccp(
 
     candidates
         .into_iter()
+        .filter(|(pt1, pt2, _)| accept_ell(*pt1) && accept_c2(*pt2))
         .min_by(|(pt1_a, pt2_a, r_a), (pt1_b, pt2_b, r_b)| {
             let dist_a = (*pt1_a - hint_ell).length_squared()
                 + (*pt2_a - hint_c2).length_squared()
@@ -1183,6 +1323,18 @@ pub fn solve_ellipse_ellipse_ccp(
     p: DVec2,
     hint1: DVec2,
     hint2: DVec2,
+) -> Option<(DVec2, DVec2)> {
+    solve_ellipse_ellipse_ccp_bounded(ell1, ell2, p, hint1, hint2, |_| true, |_| true)
+}
+
+fn solve_ellipse_ellipse_ccp_bounded(
+    ell1: &Ellipse2D,
+    ell2: &Ellipse2D,
+    p: DVec2,
+    hint1: DVec2,
+    hint2: DVec2,
+    accept_1: impl Fn(DVec2) -> bool,
+    accept_2: impl Fn(DVec2) -> bool,
 ) -> Option<(DVec2, DVec2)> {
     let n_steps = 144;
     let dt = std::f64::consts::TAU / (n_steps as f64);
@@ -1263,6 +1415,7 @@ pub fn solve_ellipse_ellipse_ccp(
 
     candidates
         .into_iter()
+        .filter(|(pt1, pt2, _)| accept_1(*pt1) && accept_2(*pt2))
         .min_by(|(pt1_a, pt2_a, r_a), (pt1_b, pt2_b, r_b)| {
             let dist_a = (*pt1_a - hint1).length_squared()
                 + (*pt2_a - hint2).length_squared()
@@ -1295,6 +1448,9 @@ fn solve_tangent_ccp(
     let c1 = target_to_circle2d_pure(t1, plane);
     let c2 = target_to_circle2d_pure(t2, plane);
 
+    let on_t1 = |q: DVec2| t1.contains_point(plane.to_world(DVec3::new(q.x, q.y, z)));
+    let on_t2 = |q: DVec2| t2.contains_point(plane.to_world(DVec3::new(q.x, q.y, z)));
+
     // Line + Line
     if let (Some((l1_a, l1_b)), Some((l2_a, l2_b))) = (l1, l2) {
         let (w1, w2) = solve_line_line_ccp(l1_a, l1_b, l2_a, l2_b, p, hint1, hint2)?;
@@ -1306,14 +1462,14 @@ fn solve_tangent_ccp(
 
     // Line + Circle / Circle + Line
     if let (Some((l1_a, l1_b)), Some(c2)) = (l1, c2) {
-        let (w2, w1) = solve_circle_line_ccp(c2, l1_a, l1_b, p, hint2, hint1)?;
+        let (w2, w1) = solve_circle_line_ccp_bounded(c2, l1_a, l1_b, p, hint2, hint1, &on_t2)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
         ));
     }
     if let (Some(c1), Some((l2_a, l2_b))) = (c1, l2) {
-        let (w1, w2) = solve_circle_line_ccp(c1, l2_a, l2_b, p, hint1, hint2)?;
+        let (w1, w2) = solve_circle_line_ccp_bounded(c1, l2_a, l2_b, p, hint1, hint2, &on_t1)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
@@ -1322,14 +1478,14 @@ fn solve_tangent_ccp(
 
     // Line + Ellipse / Ellipse + Line
     if let (Some((l1_a, l1_b)), Some(ell2)) = (l1, ell2) {
-        let (w2, w1) = solve_ellipse_line_ccp(&ell2, l1_a, l1_b, p, hint2, hint1)?;
+        let (w2, w1) = solve_ellipse_line_ccp_bounded(&ell2, l1_a, l1_b, p, hint2, hint1, &on_t2)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
         ));
     }
     if let (Some(ell1), Some((l2_a, l2_b))) = (ell1, l2) {
-        let (w1, w2) = solve_ellipse_line_ccp(&ell1, l2_a, l2_b, p, hint1, hint2)?;
+        let (w1, w2) = solve_ellipse_line_ccp_bounded(&ell1, l2_a, l2_b, p, hint1, hint2, &on_t1)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
@@ -1338,7 +1494,8 @@ fn solve_tangent_ccp(
 
     // Ellipse + Circle / Circle + Ellipse
     if let (Some(ell1), Some(c2)) = (ell1, c2) {
-        let (w1, w2) = solve_ellipse_circle_ccp(&ell1, c2, p, hint1, hint2)?;
+        let (w1, w2) =
+            solve_ellipse_circle_ccp_bounded(&ell1, c2, p, hint1, hint2, &on_t1, &on_t2)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
@@ -1346,7 +1503,8 @@ fn solve_tangent_ccp(
     }
 
     if let (Some(c1), Some(ell2)) = (c1, ell2) {
-        let (w2, w1) = solve_ellipse_circle_ccp(&ell2, c1, p, hint2, hint1)?;
+        let (w2, w1) =
+            solve_ellipse_circle_ccp_bounded(&ell2, c1, p, hint2, hint1, &on_t2, &on_t1)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
@@ -1355,7 +1513,8 @@ fn solve_tangent_ccp(
 
     // Ellipse + Ellipse
     if let (Some(ell1), Some(ell2)) = (ell1, ell2) {
-        let (w1, w2) = solve_ellipse_ellipse_ccp(&ell1, &ell2, p, hint1, hint2)?;
+        let (w1, w2) =
+            solve_ellipse_ellipse_ccp_bounded(&ell1, &ell2, p, hint1, hint2, &on_t1, &on_t2)?;
         return Some((
             plane.to_world(DVec3::new(w1.x, w1.y, z)),
             plane.to_world(DVec3::new(w2.x, w2.y, z)),
@@ -1364,7 +1523,12 @@ fn solve_tangent_ccp(
 
     // Circle + Circle
     if let (Some(c1), Some(c2)) = (c1, c2) {
-        let sols = apollonius::solve_ccp(c1, c2, p);
+        let sols: Vec<_> = apollonius::solve_ccp(c1, c2, p)
+            .into_iter()
+            .filter(|sol| {
+                on_t1(sol.tangent1) && on_t2(sol.tangent2.unwrap_or(sol.tangent1))
+            })
+            .collect();
         if let Some(best) = apollonius::best_ccp(&sols, hint1, hint2) {
             let w1 = plane.to_world(DVec3::new(best.tangent1.x, best.tangent1.y, z));
             let tan2 = best.tangent2.unwrap_or(best.tangent1);
@@ -1387,6 +1551,7 @@ fn solve_tangent_ppc(
     let pt1 = DVec2::new(plane.to_local(p1).x, plane.to_local(p1).y);
     let pt2 = DVec2::new(plane.to_local(p2).x, plane.to_local(p2).y);
     let hint1 = DVec2::new(plane.to_local(h1).x, plane.to_local(h1).y);
+    let on_t1 = |q: DVec2| t1.contains_point(plane.to_world(DVec3::new(q.x, q.y, z)));
 
     if let Some((l1, l2)) = target_to_line2d(t1, plane) {
         if let Some(w1_2d) = solve_line_ppc(l1, l2, pt1, pt2, hint1) {
@@ -1396,14 +1561,17 @@ fn solve_tangent_ppc(
     }
 
     if let Some(ell) = target_to_ellipse2d(t1, plane) {
-        if let Some(w1_2d) = solve_ellipse_ppc(&ell, pt1, pt2, hint1) {
+        if let Some(w1_2d) = solve_ellipse_ppc_bounded(&ell, pt1, pt2, hint1, &on_t1) {
             return Some(plane.to_world(DVec3::new(w1_2d.x, w1_2d.y, z)));
         }
         return None;
     }
 
     if let Some(c1) = target_to_circle2d_pure(t1, plane) {
-        let sols = apollonius::solve_ppc(c1, pt1, pt2);
+        let sols: Vec<_> = apollonius::solve_ppc(c1, pt1, pt2)
+            .into_iter()
+            .filter(|sol| on_t1(sol.tangent1))
+            .collect();
         if let Some(best) = apollonius::best_ppc(&sols, hint1) {
             return Some(plane.to_world(DVec3::new(best.tangent1.x, best.tangent1.y, z)));
         }
@@ -1759,8 +1927,8 @@ pub struct ArcCommand {
     /// Last pointer position at the end step: a typed arc length runs from
     /// the start point towards it.
     cursor: Option<DVec3>,
-    /// Solved tangent endpoint of the latest live preview arc.
-    preview_tangent_pt: Option<DVec3>,
+    /// Tangent preview status for the latest live preview arc.
+    preview_tangent: PreviewTangentState,
 }
 
 impl Default for ArcCommand {
@@ -1776,7 +1944,7 @@ impl ArcCommand {
             cw: false,
             plane: WorkingPlane::default(),
             cursor: None,
-            preview_tangent_pt: None,
+            preview_tangent: PreviewTangentState::Unresolved,
         }
     }
 
@@ -2121,8 +2289,8 @@ impl crate::command::TangentInput for ArcCommand {
             ArcStep::Start | ArcStep::Second { .. } | ArcStep::End3 { .. }
         )
     }
-    fn preview_tangent_point(&self) -> Option<DVec3> {
-        self.preview_tangent_pt
+    fn preview_tangent_state(&self) -> PreviewTangentState {
+        self.preview_tangent
     }
     fn on_point_with_tangent(
         &mut self,
@@ -2142,10 +2310,15 @@ impl crate::command::TangentInput for ArcCommand {
                 self.step = ArcStep::End3 { s, m: pick };
                 Some(CmdResult::NeedPoint)
             }
-            ArcStep::End3 { s, m } => match solve_arc_3_inputs(s, m, pick, self.plane) {
-                Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
-                None => Some(CmdResult::NeedPoint),
-            },
+            ArcStep::End3 { s, m } => {
+                let solved = solve_arc_3_inputs(s, m, pick, self.plane).or_else(|| {
+                    tangent.and_then(|_| solve_arc_3_inputs(s, m, ArcPick::Point(pt), self.plane))
+                });
+                match solved {
+                    Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
+                    None => Some(CmdResult::NeedPoint),
+                }
+            }
             ArcStep::CenterFirst => {
                 self.step = ArcStep::StartAfterCenter { c: pt };
                 Some(CmdResult::NeedPoint)
@@ -2189,7 +2362,7 @@ impl crate::command::TangentInput for ArcCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
-        self.preview_tangent_pt = None;
+        self.preview_tangent = PreviewTangentState::Unresolved;
         match self.step {
             ArcStep::Start | ArcStep::CenterFirst => Vec::new(),
             ArcStep::Second { s } => {
@@ -2215,11 +2388,20 @@ impl crate::command::TangentInput for ArcCommand {
                     WireModel::CYAN,
                     false,
                 );
-                let solved = solve_arc_3_inputs_with_end(s, m, p3, self.plane);
-                self.preview_tangent_pt = solved.and_then(|(_, end_pt)| end_pt);
-                self.preview(solved.map(|(arc, _)| arc), fallback)
-                    .into_iter()
-                    .collect()
+                let arc = match solve_arc_3_inputs_with_end(s, m, p3, self.plane) {
+                    Some((arc, end_pt)) => {
+                        if let Some(ep) = end_pt {
+                            self.preview_tangent = PreviewTangentState::Contact(ep);
+                        }
+                        Some(arc)
+                    }
+                    None if tangent.is_some() => {
+                        self.preview_tangent = PreviewTangentState::Rejected;
+                        solve_arc_3_inputs(s, m, ArcPick::Point(pt), self.plane)
+                    }
+                    None => None,
+                };
+                self.preview(arc, fallback).into_iter().collect()
             }
             ArcStep::EndSC { s, c } => {
                 self.cursor = Some(pt);
@@ -2342,7 +2524,7 @@ impl crate::command::DynamicInput for ArcCommand {
 pub struct Arc3PCommand {
     picks: Vec<ArcPick>,
     plane: WorkingPlane,
-    preview_tangent_pt: Option<DVec3>,
+    preview_tangent: PreviewTangentState,
 }
 
 impl Default for Arc3PCommand {
@@ -2356,7 +2538,7 @@ impl Arc3PCommand {
         Self {
             picks: Vec::new(),
             plane: WorkingPlane::default(),
-            preview_tangent_pt: None,
+            preview_tangent: PreviewTangentState::Unresolved,
         }
     }
 }
@@ -2423,8 +2605,8 @@ impl crate::command::TangentInput for Arc3PCommand {
     fn tangent_to_lines(&self) -> bool {
         true
     }
-    fn preview_tangent_point(&self) -> Option<DVec3> {
-        self.preview_tangent_pt
+    fn preview_tangent_state(&self) -> PreviewTangentState {
+        self.preview_tangent
     }
     fn on_point_with_tangent(
         &mut self,
@@ -2440,7 +2622,10 @@ impl crate::command::TangentInput for Arc3PCommand {
             return Some(CmdResult::NeedPoint);
         }
         let (p1, p2, p3) = (self.picks[0], self.picks[1], self.picks[2]);
-        match solve_arc_3_inputs(p1, p2, p3, self.plane) {
+        let solved = solve_arc_3_inputs(p1, p2, p3, self.plane).or_else(|| {
+            tangent.and_then(|_| solve_arc_3_inputs(p1, p2, ArcPick::Point(pt), self.plane))
+        });
+        match solved {
             None => {
                 self.picks.pop();
                 Some(CmdResult::NeedPoint)
@@ -2455,7 +2640,7 @@ impl crate::command::TangentInput for Arc3PCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
-        self.preview_tangent_pt = None;
+        self.preview_tangent = PreviewTangentState::Unresolved;
         match self.picks.len() {
             0 => Vec::new(),
             1 => {
@@ -2468,10 +2653,20 @@ impl crate::command::TangentInput for Arc3PCommand {
                     Some(target) => ArcPick::Tangent { target, hit: pt },
                     None => ArcPick::Point(pt),
                 };
-                if let Some(((center, radius, start, end), end_pt)) =
-                    solve_arc_3_inputs_with_end(p1, p2, p3, self.plane)
-                {
-                    self.preview_tangent_pt = end_pt;
+                let arc = match solve_arc_3_inputs_with_end(p1, p2, p3, self.plane) {
+                    Some((arc, end_pt)) => {
+                        if let Some(ep) = end_pt {
+                            self.preview_tangent = PreviewTangentState::Contact(ep);
+                        }
+                        Some(arc)
+                    }
+                    None if tangent.is_some() => {
+                        self.preview_tangent = PreviewTangentState::Rejected;
+                        solve_arc_3_inputs(p1, p2, ArcPick::Point(pt), self.plane)
+                    }
+                    None => None,
+                };
+                if let Some((center, radius, start, end)) = arc {
                     arc_preview(center, radius, start, end, self.plane)
                         .into_iter()
                         .collect()
@@ -3636,7 +3831,8 @@ pub fn solve_tangent_continue(
     let n2 = DVec2::new(-t2.y, t2.x);
 
     match target {
-        TangentObject::Circle { center, radius } => {
+        TangentObject::Circle { center, radius }
+        | TangentObject::Arc { center, radius, .. } => {
             let c_loc = plane.to_local(center);
             let c2 = DVec2::new(c_loc.x, c_loc.y);
             let r2 = radius.abs();
@@ -3679,6 +3875,9 @@ pub fn solve_tangent_continue(
                 .into_iter()
                 .filter_map(|best_p| {
                     let tgt_world = plane.to_world(DVec3::new(best_p.x, best_p.y, s_loc.z));
+                    if !target.contains_point(tgt_world) {
+                        return None;
+                    }
                     let res = arc_continue(s, tangent, tgt_world, flip, plane)?;
                     let score = (best_p - hit2).length_squared();
                     Some((score, res, tgt_world))
@@ -3728,25 +3927,19 @@ pub fn solve_tangent_continue(
             candidates
                 .into_iter()
                 .filter_map(|best_p| {
+                    if !point_on_segment_2d(best_p, p1_2, p2_2) {
+                        return None;
+                    }
                     let tgt_world = plane.to_world(DVec3::new(best_p.x, best_p.y, s_loc.z));
                     let res = arc_continue(s, tangent, tgt_world, flip, plane)?;
-                    let seg_t = (best_p - p1_2).dot(v_line);
-                    let outside_dist = if seg_t < 0.0 {
-                        -seg_t
-                    } else if seg_t > line_len {
-                        seg_t - line_len
-                    } else {
-                        0.0
-                    };
-                    let score =
-                        (best_p - hit2).length_squared() + outside_dist * outside_dist * 100.0;
+                    let score = (best_p - hit2).length_squared();
                     Some((score, res, tgt_world))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, (c, r, sa, ea), tgt_world)| (c, r, sa, ea, tgt_world))
         }
 
-        TangentObject::Ellipse { .. } => {
+        TangentObject::Ellipse { .. } | TangentObject::EllipseArc { .. } => {
             let ell = target_to_ellipse2d(target, plane)?;
 
             // Center lies on both `s2 + r * n2` and `pt + sign * r * n_hat`
@@ -3833,6 +4026,9 @@ pub fn solve_tangent_continue(
                 .into_iter()
                 .filter_map(|best_p| {
                     let tgt_world = plane.to_world(DVec3::new(best_p.x, best_p.y, s_loc.z));
+                    if !target.contains_point(tgt_world) {
+                        return None;
+                    }
                     let res = arc_continue(s, tangent, tgt_world, flip, plane)?;
                     let score = (best_p - hit2).length_squared();
                     Some((score, res, tgt_world))
@@ -3851,7 +4047,7 @@ pub struct ArcContCommand {
     ctrl: bool,
     plane: WorkingPlane,
     resolved_end: Option<DVec3>,
-    preview_tangent_pt: Option<DVec3>,
+    preview_tangent: PreviewTangentState,
 }
 
 impl ArcContCommand {
@@ -3862,7 +4058,7 @@ impl ArcContCommand {
             ctrl: false,
             plane: WorkingPlane::default(),
             resolved_end: None,
-            preview_tangent_pt: None,
+            preview_tangent: PreviewTangentState::Unresolved,
         }
     }
 }
@@ -3927,8 +4123,8 @@ impl crate::command::TangentInput for ArcContCommand {
     fn tangent_to_lines(&self) -> bool {
         true
     }
-    fn preview_tangent_point(&self) -> Option<DVec3> {
-        self.preview_tangent_pt
+    fn preview_tangent_state(&self) -> PreviewTangentState {
+        self.preview_tangent
     }
     fn on_point_with_tangent(
         &mut self,
@@ -3956,16 +4152,17 @@ impl crate::command::TangentInput for ArcContCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
-        self.preview_tangent_pt = None;
+        self.preview_tangent = PreviewTangentState::Unresolved;
         if let Some(target) = tangent {
             if let Some((center, radius, sa, ea, tgt_pt)) =
                 solve_tangent_continue(self.s, self.tangent, target, pt, self.ctrl, self.plane)
             {
-                self.preview_tangent_pt = Some(tgt_pt);
+                self.preview_tangent = PreviewTangentState::Contact(tgt_pt);
                 return arc_preview(center, radius, sa, ea, self.plane)
                     .into_iter()
                     .collect();
             }
+            self.preview_tangent = PreviewTangentState::Rejected;
         }
         match arc_continue(self.s, self.tangent, pt, self.ctrl, self.plane) {
             Some((center, radius, sa, ea)) => arc_preview(center, radius, sa, ea, self.plane)
@@ -4493,7 +4690,7 @@ mod acad_flow_tests {
         let mut cmd = ArcContCommand::new(s, tangent);
 
         let line = TangentObject::Line {
-            p1: DVec3::new(5.0, 10.0, 0.0),
+            p1: DVec3::new(-5.0, 10.0, 0.0),
             p2: DVec3::new(15.0, 10.0, 0.0),
         };
 
@@ -4955,7 +5152,7 @@ mod acad_flow_tests {
     }
 
     #[test]
-    fn preview_tangent_point_reports_proposed_arc_endpoint() {
+    fn preview_tangent_state_reports_proposed_arc_endpoint() {
         // ArcCommand: P1=(-15, 0), P2=(15, 0), Pick 3 hovering near top-right
         // of horizontal ellipse (a=10, b=5) -> exact tangent endpoint is (0, 5).
         let ellipse = TangentObject::Ellipse {
@@ -4972,20 +5169,21 @@ mod acad_flow_tests {
             Some(ellipse),
             None,
         );
-        let pt = arc
-            .tangent_input()
-            .and_then(|t| t.preview_tangent_point())
-            .expect("ArcCommand must report solved tangent endpoint");
-        assert!(
-            (pt - DVec3::new(0.0, 5.0, 0.0)).length() < 1e-3,
-            "expected solved endpoint (0, 5, 0), got {pt:?}"
-        );
-        // Hovering a non-tangent point clears it.
+        match arc.tangent_input().map(|t| t.preview_tangent_state()) {
+            Some(PreviewTangentState::Contact(pt)) => {
+                assert!(
+                    (pt - DVec3::new(0.0, 5.0, 0.0)).length() < 1e-3,
+                    "expected solved endpoint (0, 5, 0), got {pt:?}"
+                );
+            }
+            other => panic!("expected Contact, got {other:?}"),
+        }
+        // Hovering a non-tangent point resets to Unresolved.
         let _ = arc.on_preview_wires_with_deferred(DVec3::new(0.0, 8.0, 0.0), None, None);
-        assert!(arc
-            .tangent_input()
-            .and_then(|t| t.preview_tangent_point())
-            .is_none());
+        assert_eq!(
+            arc.tangent_input().map(|t| t.preview_tangent_state()),
+            Some(PreviewTangentState::Unresolved)
+        );
 
         // Arc3PCommand: same geometry.
         let mut arc_3p = Arc3PCommand::new();
@@ -4996,14 +5194,15 @@ mod acad_flow_tests {
             Some(ellipse),
             None,
         );
-        let pt_3p = arc_3p
-            .tangent_input()
-            .and_then(|t| t.preview_tangent_point())
-            .expect("Arc3PCommand must report solved tangent endpoint");
-        assert!(
-            (pt_3p - DVec3::new(0.0, -5.0, 0.0)).length() < 1e-3,
-            "expected solved endpoint (0, -5, 0), got {pt_3p:?}"
-        );
+        match arc_3p.tangent_input().map(|t| t.preview_tangent_state()) {
+            Some(PreviewTangentState::Contact(pt_3p)) => {
+                assert!(
+                    (pt_3p - DVec3::new(0.0, -5.0, 0.0)).length() < 1e-3,
+                    "expected solved endpoint (0, -5, 0), got {pt_3p:?}"
+                );
+            }
+            other => panic!("expected Contact, got {other:?}"),
+        }
 
         // ArcContCommand: continuing from origin (+X) tangent to line y = 10 -> endpoint (0, 10).
         let line = TangentObject::Line {
@@ -5016,13 +5215,118 @@ mod acad_flow_tests {
             Some(line),
             None,
         );
-        let pt_cont = arc_cont
-            .tangent_input()
-            .and_then(|t| t.preview_tangent_point())
-            .expect("ArcContCommand must report solved tangent endpoint");
-        assert!(
-            (pt_cont - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-3,
-            "expected solved endpoint (0, 10, 0), got {pt_cont:?}"
+        match arc_cont.tangent_input().map(|t| t.preview_tangent_state()) {
+            Some(PreviewTangentState::Contact(pt_cont)) => {
+                assert!(
+                    (pt_cont - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-3,
+                    "expected solved endpoint (0, 10, 0), got {pt_cont:?}"
+                );
+            }
+            other => panic!("expected Contact, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tangent_rejects_invisible_extensions_and_trimmed_arcs() {
+        // 1. Finite line segment [10, 0]..[20, 0]: tangent for P1=(-1, 2), P2=(1, 2)
+        // lies at (0, 0) on the invisible extension -> must be Rejected.
+        let short_line = TangentObject::Line {
+            p1: DVec3::new(10.0, 0.0, 0.0),
+            p2: DVec3::new(20.0, 0.0, 0.0),
+        };
+        let mut arc = ArcCommand::new();
+        arc.on_point_with_deferred(DVec3::new(-1.0, 2.0, 0.0), None, None);
+        arc.on_point_with_deferred(DVec3::new(1.0, 2.0, 0.0), None, None);
+        let _ = arc.on_preview_wires_with_deferred(
+            DVec3::new(12.0, 0.0, 0.0),
+            Some(short_line),
+            None,
+        );
+        assert_eq!(
+            arc.tangent_input().map(|t| t.preview_tangent_state()),
+            Some(PreviewTangentState::Rejected)
+        );
+
+        // ArcContCommand against short line [5, 10]..[20, 10] (contact (0, 10) is off segment)
+        let short_top_line = TangentObject::Line {
+            p1: DVec3::new(5.0, 10.0, 0.0),
+            p2: DVec3::new(20.0, 10.0, 0.0),
+        };
+        let mut arc_cont = ArcContCommand::new(DVec3::ZERO, DVec3::X);
+        let _ = arc_cont.on_preview_wires_with_deferred(
+            DVec3::new(8.0, 10.0, 0.0),
+            Some(short_top_line),
+            None,
+        );
+        assert_eq!(
+            arc_cont.tangent_input().map(|t| t.preview_tangent_state()),
+            Some(PreviewTangentState::Rejected)
+        );
+
+        // 2. Trimmed circular arc spanning only [0.1, 0.8] (neither (0, 5) nor (0, -5) visible)
+        let trimmed_arc = TangentObject::Arc {
+            center: DVec3::ZERO,
+            axis_x: DVec3::X,
+            axis_y: DVec3::Y,
+            radius: 5.0,
+            start_angle: 0.1,
+            end_angle: 0.8,
+        };
+        let mut arc2 = ArcCommand::new();
+        arc2.on_point_with_deferred(DVec3::new(-15.0, 0.0, 0.0), None, None);
+        arc2.on_point_with_deferred(DVec3::new(15.0, 0.0, 0.0), None, None);
+        let _ = arc2.on_preview_wires_with_deferred(
+            DVec3::new(4.0, 3.0, 0.0),
+            Some(trimmed_arc),
+            None,
+        );
+        assert_eq!(
+            arc2.tangent_input().map(|t| t.preview_tangent_state()),
+            Some(PreviewTangentState::Rejected)
+        );
+
+        // When the bottom half [PI, TAU] IS visible, even a hint near the missing top
+        // selects the visible bottom tangent (0, -5) rather than the trimmed gap.
+        let bottom_arc = TangentObject::Arc {
+            center: DVec3::ZERO,
+            axis_x: DVec3::X,
+            axis_y: DVec3::Y,
+            radius: 5.0,
+            start_angle: std::f64::consts::PI,
+            end_angle: TAU,
+        };
+        let _ = arc2.on_preview_wires_with_deferred(
+            DVec3::new(4.0, 3.0, 0.0),
+            Some(bottom_arc),
+            None,
+        );
+        match arc2.tangent_input().map(|t| t.preview_tangent_state()) {
+            Some(PreviewTangentState::Contact(pt)) => {
+                assert!(
+                    (pt - DVec3::new(0.0, -5.0, 0.0)).length() < 1e-3,
+                    "must pick visible bottom arc contact (0, -5), got {pt:?}"
+                );
+            }
+            other => panic!("expected visible Contact on bottom arc, got {other:?}"),
+        }
+
+        // 3. Trimmed elliptical arc spanning only [0.1, 0.8] -> neither top nor bottom visible.
+        let trimmed_ellipse = TangentObject::EllipseArc {
+            center: DVec3::ZERO,
+            major_axis: DVec3::new(10.0, 0.0, 0.0),
+            normal: DVec3::Z,
+            minor_axis_ratio: 0.5,
+            start_param: 0.1,
+            end_param: 0.8,
+        };
+        let _ = arc2.on_preview_wires_with_deferred(
+            DVec3::new(8.0, 3.0, 0.0),
+            Some(trimmed_ellipse),
+            None,
+        );
+        assert_eq!(
+            arc2.tangent_input().map(|t| t.preview_tangent_state()),
+            Some(PreviewTangentState::Rejected)
         );
     }
 }

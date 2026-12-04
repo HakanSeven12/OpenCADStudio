@@ -2400,18 +2400,30 @@ impl OpenCADStudio {
                         live_deferred,
                     ));
                     if live_tangent.is_some() {
-                        if let Some(contact_world) = cmd
+                        match cmd
                             .tangent_input()
-                            .and_then(|t| t.preview_tangent_point())
+                            .map(|t| t.preview_tangent_state())
+                            .unwrap_or(crate::command::PreviewTangentState::Unresolved)
                         {
-                            let screen = proj(contact_world);
-                            if screen.x.is_finite() && screen.y.is_finite() {
-                                if let Some(s) = tab.snap_result.as_mut() {
-                                    if s.snap_type == crate::snap::SnapType::Tangent {
-                                        s.screen = screen;
+                            crate::command::PreviewTangentState::Contact(contact_world) => {
+                                let screen = proj(contact_world);
+                                if screen.x.is_finite() && screen.y.is_finite() {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.screen = screen;
+                                        }
                                     }
                                 }
                             }
+                            crate::command::PreviewTangentState::Rejected => {
+                                if tab
+                                    .snap_result
+                                    .is_some_and(|s| s.snap_type == crate::snap::SnapType::Tangent)
+                                {
+                                    tab.snap_result = None;
+                                }
+                            }
+                            crate::command::PreviewTangentState::Unresolved => {}
                         }
                     }
                     if !cmd.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
@@ -2652,18 +2664,30 @@ impl OpenCADStudio {
                         live_deferred,
                     );
                     if live_tangent.is_some() {
-                        if let Some(contact_world) = cmd
+                        match cmd
                             .tangent_input()
-                            .and_then(|t| t.preview_tangent_point())
+                            .map(|t| t.preview_tangent_state())
+                            .unwrap_or(crate::command::PreviewTangentState::Unresolved)
                         {
-                            let screen = proj(contact_world);
-                            if screen.x.is_finite() && screen.y.is_finite() {
-                                if let Some(s) = tab.snap_result.as_mut() {
-                                    if s.snap_type == crate::snap::SnapType::Tangent {
-                                        s.screen = screen;
+                            crate::command::PreviewTangentState::Contact(contact_world) => {
+                                let screen = proj(contact_world);
+                                if screen.x.is_finite() && screen.y.is_finite() {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.screen = screen;
+                                        }
                                     }
                                 }
                             }
+                            crate::command::PreviewTangentState::Rejected => {
+                                if tab
+                                    .snap_result
+                                    .is_some_and(|s| s.snap_type == crate::snap::SnapType::Tangent)
+                                {
+                                    tab.snap_result = None;
+                                }
+                            }
+                            crate::command::PreviewTangentState::Unresolved => {}
                         }
                     }
                     // STRETCH replaces its source entities while the pointer moves.

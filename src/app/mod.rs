@@ -1290,7 +1290,7 @@ pub(crate) struct ScriptRunner {
     /// The next row waits for an open or save to finish.
     pub(super) script_paused: bool,
     /// The user's commands whose rows are running, the outermost first.
-    pub(super) user_runs: Vec<commands::UserRun>,
+    pub(in crate::app) user_runs: Vec<commands::UserRun>,
     /// The next Escape is the runner's own, which ends TEXT after its row:
     /// the rows that follow stay.
     pub(super) escape_keeps_rows: bool,

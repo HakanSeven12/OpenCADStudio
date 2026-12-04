@@ -121,6 +121,8 @@ const SWATCH: f32 = 12.0;
 const ICON_SLOT: f32 = km::CHECK;
 /// The input row: the drawing tab bar's and status bar's height.
 pub const BAR_H: f32 = 30.0;
+/// Height of one prompt line over the bar, with its padding.
+pub const PROMPT_ROW_H: f32 = 22.0;
 
 fn cmd_input_id() -> iced::widget::Id {
     iced::widget::Id::new(CMD_INPUT_ID)
@@ -1069,6 +1071,7 @@ impl CommandLine {
 
     pub fn view<'a>(
         &'a self,
+        max_prompt_lines: Option<usize>,
         show_autocomplete: bool,
         dyn_capturing: bool,
         history_content: &'a text_editor::Content,
@@ -1093,7 +1096,7 @@ impl CommandLine {
             let pinned = visible.remove(index);
             visible.push(pinned);
         }
-        let clip = self.cliprompt_lines as usize;
+        let clip = max_prompt_lines.map_or(self.cliprompt_lines as usize, |m| m.min(self.cliprompt_lines as usize));
         // CLIPROMPTLINES == 0 means no temporary prompt lines above command window.
         if clip == 0 {
             visible.clear();

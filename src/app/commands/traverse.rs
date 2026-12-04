@@ -29,23 +29,6 @@ fn point_handle(doc: &document::Document, number: u32) -> Option<Handle> {
     doc.entities().find_map(|e| (crate::modules::civil::traverse_pick::cogo_number(e) == Some(number)).then(|| e.common().handle))
 }
 
-/// A drawing point found by its number or name.
-/// The drawing's default point label style: the last but one reference of
-/// its points settings node ("AeccPoints").
-fn default_point_label_style(doc: &document::Document) -> Option<Handle> {
-    doc.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_SETTINGS_NODE" => {
-            let d = a.decode();
-            if d.strings.first().map(String::as_str) != Some("AeccPoints") {
-                return None;
-            }
-            let n = d.handles.len();
-            (n >= 2).then(|| d.handles[n - 2]).filter(|h| *h != 0).map(Handle::new)
-        }
-        _ => None,
-    })
-}
-
 /// A layer of the drawing, added with `color` (Continuous) when missing.
 fn ensure_layer(doc: &mut document::Document, name: &str, color: i16) -> Option<u64> {
     if !doc.layers.contains(name) {
@@ -58,17 +41,15 @@ fn ensure_layer(doc: &mut document::Document, name: &str, color: i16) -> Option<
     doc.layers.get(name).map(|l| l.handle.value())
 }
 
-/// The point label style the editor's points take. A metric drawing gets
-/// the one a new metric drawing has (measured): "Point#-Elevation-Description"
-/// on layer V-NODE-TEXT (colour 11), each text 2.5 mm high by layer, the
-/// number over and the description under the elevation, which is to the
-/// right of the marker with two decimals. Other drawings take their
-/// default point label style.
+/// The point label style the editor's points take: the one a new drawing
+/// has (measured in a metric and a feet drawing),
+/// "Point#-Elevation-Description" on layer V-NODE-TEXT (colour 11), its
+/// texts by layer in the stroke font simplex, the number over and the
+/// description under the elevation, which is to the right of the marker
+/// with two decimals; metric texts 2.5 mm high.
 fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
     const NAME: &str = "Point#-Elevation-Description";
-    if !metric(doc) {
-        return default_point_label_style(doc);
-    }
+    let metric = metric(doc);
     let named = doc.objects.values().find_map(|o| match o {
         document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" && a.decode().strings.first().is_some_and(|s| s == NAME) => Some(a.handle),
         _ => None,
@@ -77,18 +58,24 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
         return named;
     }
     let layer = ensure_layer(doc, "V-NODE-TEXT", 11)?;
+    let font = simplex_text_style(doc);
     c3d::add_point_label_style(doc, NAME, |s| {
         s.settings.layer = Some(layer);
+        s.settings.text_style = font;
         s.settings.dragged.stacked = Some(false);
         for c in &mut s.components {
-            c.height = Some(0.0025);
-            c.border.gap = 0.00075;
+            if metric {
+                c.height = Some(0.0025);
+                c.border.gap = 0.00075;
+            } else {
+                c.border.gap = 0.0020833333333333333;
+            }
             c.x_offset = 0.0;
             if c.contents.starts_with("<[16797697(") {
                 c.contents = "<[16797697(2593)]>".into();
                 c.text_color = Some(document::types::Color::ByLayer);
             } else if c.contents.starts_with("<[33574914(") {
-                c.contents = "<[33574914(2098|2387|2433|2657|2593|2609)]>".into();
+                c.contents = if metric { "<[33574914(2098|2387|2433|2657|2593|2609)]>" } else { "<[33574914(2097|2387|2433|2657|2593|2609)]>" }.into();
             } else if c.contents.starts_with("<[67129348(") {
                 c.text_color = Some(document::types::Color::ByLayer);
             }
@@ -97,6 +84,23 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
     .ok()
 }
 
+/// A text style in the stroke font simplex (the reference template's
+/// Standard), added as "Simplex" when the drawing has none.
+fn simplex_text_style(doc: &mut document::Document) -> Option<u64> {
+    let is_simplex = |f: &str| f.trim_end_matches(".shx").trim_end_matches(".SHX").eq_ignore_ascii_case("simplex");
+    if let Some(s) = doc.text_styles.iter().find(|s| is_simplex(&s.font_file)) {
+        return Some(s.handle.value());
+    }
+    if doc.text_styles.get("Simplex").is_none() {
+        let mut style = document::tables::TextStyle::new("Simplex");
+        style.handle = doc.allocate_handle();
+        style.font_file = "simplex.shx".into();
+        let _ = doc.text_styles.add(style);
+    }
+    doc.text_styles.get("Simplex").map(|s| s.handle.value())
+}
+
+/// A drawing point found by its number or name.
 fn drawing_point(points: &[c3d::CogoPoint], s: &str) -> Option<[f64; 2]> {
     let s = s.trim();
     let n = s.parse::<u32>().ok();
@@ -300,8 +304,19 @@ impl OpenCADStudio {
             TraverseMsg::Dock(bottom) => {
                 let (ww, wh) = self.dock_workspace_size();
                 let h = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map_or(280.0, |f| f.h).min(wh * 0.5);
-                let rect = if bottom { (0.0, (wh - h).max(0.0), ww) } else { (ww * 0.2, wh * 0.2, ww * 0.6) };
-                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, h));
+                // Floated again where it last floated, else along the bottom
+                // of the drawing, clear of its middle.
+                let now = self.dock_ui.dock.float_rect(PanelId::TraverseEditor);
+                let docked = self.dock_bottom_inset() > 0.0;
+                let rect = if bottom {
+                    if let (Some(f), false) = (now, docked) {
+                        self.palettes.traverse_float_at = Some((f.x, f.y, f.w, f.h));
+                    }
+                    (0.0, (wh - h).max(0.0), ww, h)
+                } else {
+                    self.palettes.traverse_float_at.unwrap_or((ww * 0.2, (wh - h - 40.0).max(0.0), ww * 0.6, h))
+                };
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
                 self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
             }
             TraverseMsg::Help => self.command_line.push_info(crate::t!("Traverse Editor: type a row per side; Point rows start the traverse at a coordinate or a COGO point, Lines and arcs turn clockwise from the back sight, a bearing (N45E) gives the direction itself.").as_ref()),
@@ -527,6 +542,32 @@ impl OpenCADStudio {
 
     /// Erase traverse graphics: the temporary labels; the COGO points,
     /// polylines and lines the editor drew stay in the drawing (measured).
+    /// The traverse's own objects (COGO points, side shot lines,
+    /// polylines), in one undo step.
+    fn traverse_erase_drawn(&mut self) {
+        let i = self.active_tab;
+        let t = &mut self.palettes.traverse;
+        let gone: Vec<Handle> = t
+            .drawn
+            .drain(..)
+            .flat_map(|d| [d.point, d.line])
+            .flatten()
+            .chain(t.polylines.drain(..))
+            .map(Handle::new)
+            .filter(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some())
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, LABEL);
+        for h in &gone {
+            let _ = c3d::remove_cogo_point(&mut self.tabs[i].scene.session.document, *h);
+        }
+        self.tabs[i].scene.erase_entities(&gone);
+        self.tabs[i].dirty = true;
+        self.finish_pending_history(i);
+    }
+
     fn traverse_erase(&mut self) {
         let i = self.active_tab;
         self.tabs[i].scene.clear_temp_graphics();
@@ -560,11 +601,11 @@ impl OpenCADStudio {
             let doc = &self.tabs[i].scene.session.document;
             c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some())
         };
-        // A metric drawing without a point creation layer puts them on
-        // V-NODE (colour 1), as a new metric drawing does (measured).
+        // Without a point creation layer they go on V-NODE (colour 1), as
+        // in a new drawing (measured, metric and feet).
         let layer = match layer {
             Some(l) => l,
-            None if metric(&self.tabs[i].scene.session.document) && t.draw.points() => {
+            None if t.draw.points() => {
                 let doc = &mut self.tabs[i].scene.session.document;
                 ensure_layer(doc, "V-NODE", 1);
                 "V-NODE".to_string()
@@ -903,6 +944,87 @@ impl OpenCADStudio {
             let at = [p[0] + 0.5 * first * dir.cos(), p[1] + 0.5 * first * dir.sin()];
             ents.push(text(crate::t!("Initial Backsight").into_owned(), at, dir, h, false));
         }
+        // The angle turned at each station (measured): an arc about the
+        // station from the back sight clockwise to the side (a Radial Arc's
+        // radial direction), a fifth of the side it came in on, broken for
+        // its text, a seventh of the arc's radius, level at the arc's middle
+        // ("89°59'50\""), with an arrowhead onto each line.
+        {
+            let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
+            let mut back: Option<f64> = None;
+            let mut incoming: Option<f64> = None;
+            for (row, r) in t.rows.iter().zip(&t.solved) {
+                let Some(Ok(s)) = r else { continue };
+                let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
+                if row.side == Side::Point {
+                    back = (!row.angle.trim().is_empty()).then_some(s.direction);
+                    incoming = None;
+                    continue;
+                }
+                let forward = match (row.side, s.center) {
+                    (Side::RadialArc, Some(c)) => (c[1] - s.start[1]).atan2(c[0] - s.start[0]),
+                    _ => s.direction,
+                };
+                if let Some(b) = back {
+                    let turned = norm(b - forward);
+                    let r = 0.2 * incoming.unwrap_or(chord);
+                    if turned > 1e-9 && r > 1e-9 {
+                        let th = r / 7.0;
+                        let total = (turned.to_degrees() * 3600.0).round() as i64;
+                        let label = format!("{}°{}'{}\"", total / 3600, total / 60 % 60, total % 60);
+                        let at = |a: f64| [s.start[0] + r * a.cos(), s.start[1] + r * a.sin()];
+                        let mid = b - turned / 2.0;
+                        let wide = crate::entities::text_support::text_local_bounds(&font, &label, 1.0, 1.0, 0.0)
+                            .map_or(0.6 * label.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
+                            * th;
+                        let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
+                        let mut piece = |from: f64, to: f64| {
+                            let n = (((to - from).abs() / 0.05).ceil() as usize).max(2);
+                            let mut p = document::entities::LwPolyline::new();
+                            p.vertices = (0..=n)
+                                .map(|k| {
+                                    let q = at(from + (to - from) * k as f64 / n as f64);
+                                    document::entities::LwVertex::new(Vector2::new(q[0], q[1]))
+                                })
+                                .collect();
+                            ents.push(EntityType::LwPolyline(p));
+                        };
+                        piece(b, mid + gap);
+                        piece(mid - gap, b - turned);
+                        // Arrowheads at both ends, pointing onto the lines.
+                        let (len, half) = (1.1 * th, 0.2 * th);
+                        for (a, sign) in [(b, 1.0), (b - turned, -1.0)] {
+                            let tip = at(a);
+                            let base = at(a - sign * len / r);
+                            let mut p = document::entities::LwPolyline::new();
+                            let mut v = document::entities::LwVertex::new(Vector2::new(base[0], base[1]));
+                            v.start_width = 2.0 * half;
+                            v.end_width = 0.0;
+                            p.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(tip[0], tip[1]))];
+                            ents.push(EntityType::LwPolyline(p));
+                        }
+                        let c = at(mid);
+                        let mut tx = document::entities::Text::new();
+                        tx.value = label;
+                        tx.height = th;
+                        tx.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
+                        tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
+                        tx.insertion_point = Vector3::new(c[0], c[1], 0.0);
+                        tx.alignment_point = Some(Vector3::new(c[0], c[1], 0.0));
+                        ents.push(EntityType::Text(tx));
+                    }
+                }
+                if row.side == Side::SideShot {
+                    continue;
+                }
+                incoming = Some(chord);
+                back = Some(match (row.side, s.center) {
+                    (Side::RadialArc, Some(c)) => (c[1] - s.end[1]).atan2(c[0] - s.end[0]),
+                    (Side::ChordArc, _) if trv::number(&row.radius).is_some_and(|v| v < 0.0) => s.direction,
+                    _ => norm(s.direction + std::f64::consts::PI),
+                });
+            }
+        }
         // Zoom Current Row marks the row (measured): its side in blue and a
         // yellow instrument stand on its occupied point, 6 paper units tall.
         if let Some(s) = current {
@@ -1120,10 +1242,15 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         if file.metric != metric(&self.tabs[i].scene.session.document) {
-            return self.command_line.push_error(crate::t!("The selected traverse file cannot be loaded because the file's units do not match the drawing's units.").as_ref());
+            // Measured: a message box, the editor keeps its traverse.
+            self.traverse_notice("Traverse Editor", "The selected traverse file cannot be loaded because the file's units do not match the drawing's units.", 1);
+            return;
         }
+        // Measured: on, the previous traverse goes with its labels: its
+        // COGO points, side shot lines and polylines too.
         if self.palettes.traverse.settings.erase_on_open {
             self.traverse_erase();
+            self.traverse_erase_drawn();
         }
         self.palettes.traverse.settings.format = file.format;
         self.traverse_reset(file.rows, Some(path.to_path_buf()));
@@ -1282,20 +1409,24 @@ impl OpenCADStudio {
             refuse(self, crate::tf!("The traverse file {} has less than three points. No adjustment is needed. Please specify another valid traverse file.", source).into_owned());
             return;
         }
-        let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
         // Measured: start at the first point, end at the last side's point,
-        // close on the start.
-        w.start = t.points.first().map(|p| p.1.clone()).unwrap_or_default();
-        // Measured: the end shows the last side's point as coordinates
-        // ("1009.9924m,999.9898m").
-        let unit = if metric(&self.tabs[self.active_tab].scene.session.document) { "m" } else { "'" };
+        // close on the start. A point the drawing has is shown by its name, one it
+        // does not have by its coordinates with their unit
+        // ("1285.3553m,985.3553m"; feet "1285.3553',985.3553'").
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let unit = if metric(doc) { "m" } else { "'" };
+        let drawn = c3d::cogo_points(doc);
+        let shown = |name: &str, at: [f64; 2]| if drawing_point(&drawn, name).is_some() { name.to_string() } else { format!("{:.4}{unit},{:.4}{unit}", at[0], at[1]) };
+        let start = t.points.first().map(|p| shown(&p.1, p.2)).unwrap_or_default();
+        let end = t.legs.iter().rev().find(|l| l.kind != Side::SideShot).map(|l| shown(&l.name, l.end)).unwrap_or_default();
         let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
-        w.end = t.legs.iter().rev().find(|l| l.kind != Side::SideShot).map(|l| format!("{:.4}{unit},{:.4}{unit}", l.end[0], l.end[1])).unwrap_or_default();
+        w.start = start;
+        w.end = end;
         w.closure = w.start.clone();
         // Reopened on the same traverse: the points it had (measured).
         if let Some((_, [s, e, c])) = self.palettes.traverse_adjust_last.as_ref().filter(|l| l.0 == source) {
             let known = |v: &str| t.points.iter().any(|p| p.1.eq_ignore_ascii_case(v)) || t.legs.iter().any(|l| l.name.eq_ignore_ascii_case(v));
-            if known(s) {
+            if known(s) || trv::parse_xy(s).is_some() {
                 w.start = s.clone();
             }
             if known(e) || trv::parse_xy(e).is_some() {
@@ -1387,8 +1518,7 @@ impl OpenCADStudio {
         let value = [&w.start, &w.end, &w.closure][k].trim().to_string();
         let known = t.points.iter().any(|p| p.1.eq_ignore_ascii_case(&value)) || t.legs.iter().any(|l| l.name.eq_ignore_ascii_case(&value));
         let ok = match f {
-            PointField::Closure | PointField::End => known || trv::parse_xy(&value).is_some(),
-            PointField::Start => known,
+            _ => known || trv::parse_xy(&value).is_some(),
         };
         if !ok {
             let message = match f {
@@ -1620,7 +1750,8 @@ impl OpenCADStudio {
         let _ = handles;
         self.tabs[i].dirty = true;
         self.finish_pending_history(i);
-        let saved = crate::tf!("Traverse file saved to {}", path.display()).into_owned();
+        // In the system's own path form (backslashes on Windows).
+        let saved = crate::tf!("Traverse file saved to {}", path.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR)).into_owned();
         self.command_line.push_output(&saved);
         // The editor's labels come back over the drawn traverse.
         self.traverse_adjust_preview();

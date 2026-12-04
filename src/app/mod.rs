@@ -930,6 +930,8 @@ pub(crate) struct Palettes {
     /// The traverse the adjustment window last had and its start, end and
     /// closure points (measured: kept while the program runs).
     pub(crate) traverse_adjust_last: Option<(String, [String; 3])>,
+    /// Where the Traverse Editor last floated (x, y, w, h).
+    pub(crate) traverse_float_at: Option<(f32, f32, f32, f32)>,
     /// The Traverse Adjustment window and its settings while open.
     pub(crate) traverse_adjust: Option<crate::ui::window::traverse_adjust::AdjustWindow>,
     pub(crate) traverse_adjust_settings: Option<crate::ui::window::traverse_adjust::AdjustSettingsWindow>,
@@ -2772,6 +2774,7 @@ impl OpenCADStudio {
                 traverse_notice: None,
                 traverse_adjust: None,
                 traverse_adjust_last: None,
+                traverse_float_at: None,
                 traverse_adjust_settings: None,
                 graphic_attributes: Default::default(),
                 authoring_palette_tab: Default::default(),

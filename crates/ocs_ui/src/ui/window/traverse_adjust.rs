@@ -331,7 +331,9 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
         .align_y(iced::Center),
     ]
     .spacing(3);
-    let points = row![
+    // Each may be coordinates ("1285.3553m,985.3553m"): a row each, room
+    // for one.
+    let points = column![
         point_field(t!("Start").into_owned(), &state.start, PointField::Start, AdjustMsg::Start, has),
         point_field(t!("End").into_owned(), &state.end, PointField::End, AdjustMsg::End, has),
         point_field(t!("Closure").into_owned(), &state.closure, PointField::Closure, AdjustMsg::Closure, has),

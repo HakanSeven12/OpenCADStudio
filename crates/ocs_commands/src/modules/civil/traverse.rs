@@ -1020,11 +1020,20 @@ pub struct Adjustment {
 }
 
 /// The index after the leg that ends at point `name`.
+/// The traverse point a start or end field names: by its name, or by its
+/// coordinates (the window shows a point the drawing does not have so).
+fn named(t: &Traverse, text: &str) -> String {
+    let Some(p) = parse_xy(text) else { return text.trim().to_string() };
+    let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-3;
+    t.points
+        .iter()
+        .find(|q| near(q.2))
+        .map(|q| q.1.clone())
+        .or_else(|| t.legs.iter().rev().find(|l| l.kind != Side::SideShot && near(l.end)).map(|l| l.name.clone()))
+        .unwrap_or_else(|| text.trim().to_string())
+}
+
 fn ends_at(t: &Traverse, name: &str) -> Option<usize> {
-    if let Some(p) = parse_xy(name) {
-        // Coordinates: the last side ending there.
-        return t.legs.iter().rposition(|l| l.kind != Side::SideShot && (l.end[0] - p[0]).hypot(l.end[1] - p[1]) < 1e-3).map(|i| i + 1);
-    }
     t.legs.iter().position(|l| l.name.eq_ignore_ascii_case(name) && l.kind != Side::SideShot).map(|i| i + 1)
 }
 
@@ -1040,7 +1049,7 @@ fn point_named(t: &Traverse, name: &str) -> Option<[f64; 2]> {
 /// Adjusts `t` between `req.start` and `req.end`, closing on `req.closure`,
 /// with each of `methods`.
 pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustment, AdjustError> {
-    let start_name = req.start.trim();
+    let start_name = &named(t, &req.start);
     if start_name.is_empty() {
         return Err(AdjustError::StartInvalid);
     }
@@ -1055,7 +1064,7 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
     if req.end.trim().is_empty() {
         return Err(AdjustError::EndInvalid);
     }
-    let last = ends_at(t, req.end.trim()).ok_or(AdjustError::EndNotInTraverse)?;
+    let last = ends_at(t, &named(t, &req.end)).ok_or(AdjustError::EndNotInTraverse)?;
     if last <= first {
         return Err(AdjustError::EndNotInTraverse);
     }

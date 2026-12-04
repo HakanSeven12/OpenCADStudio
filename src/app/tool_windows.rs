@@ -1645,14 +1645,16 @@ fn open_window(
         iced::window::Position::Centered
     };
     let (id, open) = iced::window::open(iced::window::Settings {
-        size: Size::new(placement.w.max(240.0), placement.h.max(160.0)),
+        // A question is as tall as its content: no floor that leaves an
+        // empty band under its buttons.
+        size: Size::new(placement.w.max(240.0), placement.h.max(if fixed { 80.0 } else { 160.0 })),
         position,
         // A question opens at its content's size and cannot be made smaller,
         // so its buttons are never clipped (#3241). It can still be made
         // larger: where the content measured short of what it draws, its
         // buttons stay reachable (#3557).
         min_size: Some(if fixed {
-            Size::new(placement.w.max(240.0), placement.h.max(160.0))
+            Size::new(placement.w.max(240.0), placement.h.max(80.0))
         } else {
             Size::new(240.0, 160.0)
         }),

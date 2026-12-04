@@ -3819,7 +3819,12 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             viewport
         };
+        // Under a pallet docked along the bottom the command line (its bar
+        // and one prompt line) has a band of its own below the drawing
+        // (`command_line_band`), so nothing of it covers the drawing.
+        let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
         let command_line = self.command_line.view(
+            (band > 0.0).then_some(1),
             allow_autocomplete,
             dyn_capturing,
             &self.command_line_ui.history_content,
@@ -3829,9 +3834,6 @@ bg={bg_ms:.1}ms n={view_count}"
             self.pending_pick_label().is_some(),
             self.panels_shown.show_node_graph,
         );
-        // Under a pallet docked along the bottom the command line's bar has
-        // a band of its own below the drawing (`command_line_band`).
-        let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
         let center: Element<'_, Message> = if thumbnail_capture_clean {
             center
         } else {

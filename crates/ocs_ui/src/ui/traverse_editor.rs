@@ -855,7 +855,10 @@ pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> 
     } else {
         vec![choice("Cancel", UnsavedAnswer::Cancel, false), choice("Discard changes and load new file", UnsavedAnswer::Discard, false), choice("Save changes and load new file", UnsavedAnswer::Save, true)]
     };
-    let mut foot = row![Space::new().width(Length::Fill)].spacing(6).align_y(iced::Center);
+    // Measured at the width of its answers and message (the push to the
+    // right only once laid out), so the window is no wider.
+    let push = if sizing.width == Length::Fill { Length::Fill } else { Length::Shrink };
+    let mut foot = row![Space::new().width(push)].spacing(6).align_y(iced::Center);
     for b in buttons {
         foot = foot.push(b);
     }
@@ -867,7 +870,8 @@ pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> 
 pub fn view_notice(message: &str, icon: u8, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     use crate::ui::style::form::dialog_button;
     let lead = text(t!(message).into_owned()).size(12.5);
-    let foot = row![Space::new().width(Length::Fill), dialog_button(t!("OK"), Message::CloseModal, true)].spacing(6).align_y(iced::Center);
+    let push = if sizing.width == Length::Fill { Length::Fill } else { Length::Shrink };
+    let foot = row![Space::new().width(push), dialog_button(t!("OK"), Message::CloseModal, true)].spacing(6).align_y(iced::Center);
     let body = match icon {
         1 => row![crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning), lead],
         2 => row![crate::ui::icons::themed_primary(crate::ui::icons::INFO, 22.0), lead],

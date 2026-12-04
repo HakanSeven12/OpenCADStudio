@@ -1061,6 +1061,7 @@ fn cogo_point(data: &ArchEntityData, document: &document::Document, out: &mut De
                     ticks: Vec::new(),
                     lines: Vec::new(),
                     shown_lines: 0,
+                    font: style.font.clone(),
                 };
                 let offset = match anchor {
                     Some(4) => Vector2::new(half, half),
@@ -1282,6 +1283,9 @@ struct LabelStyle {
     lines: Vec<(f64, f64)>,
     /// Shown line components, whether or not their length is read.
     shown_lines: usize,
+    /// The font of the style's own text style; none: the drawing's
+    /// Standard (`label_font`).
+    font: Option<String>,
 }
 
 /// A label's own line components draw on the label's layer.
@@ -1434,7 +1438,9 @@ fn collector(document: &document::Document, style: &ArchObject) -> LabelStyle {
         .filter_map(|h| object_arch(document, *h))
         .filter(|o| o.dxf_name == "AECC_LABEL_RADIAL_LINE_STYLE" && o.label_component_visible())
         .count();
-    LabelStyle { layer, components, colors, ticks, lines, shown_lines }
+    // The style's text style, when it names one.
+    let font = handles.iter().find_map(|h| document.text_styles.iter().find(|s| s.handle.value() == *h)).map(|s| s.font_file.clone());
+    LabelStyle { layer, components, colors, ticks, lines, shown_lines, font }
 }
 
 /// Stroke font of Civil 3D label text: the drawing's Standard text style
@@ -1575,7 +1581,7 @@ fn place(
                 width_factor: 1.0,
                 oblique: 0.0,
                 text: line_text,
-                font: label_font(document),
+                font: style.font.clone().unwrap_or_else(|| label_font(document)),
                 style: ProxyStyle {
                     layer: style.layer,
                     color: style.colors.get(k).copied().unwrap_or(ProxyColor::ByBlock),
@@ -2171,7 +2177,7 @@ fn label_group(data: &ArchEntityData, handle: u64, document: &document::Document
                     // Anchored components sit at the piece's start, the rest
                     // at its middle.
                     let x = if component.anchor_point.is_some() { at(start) } else { at(start + length / 2.0) };
-                    let single = LabelStyle { layer: style.layer, components: vec![component.clone()], colors: Vec::new(), ticks: Vec::new(), lines: Vec::new(), shown_lines: 0 };
+                    let single = LabelStyle { layer: style.layer, components: vec![component.clone()], colors: Vec::new(), ticks: Vec::new(), lines: Vec::new(), shown_lines: 0, font: style.font.clone() };
                     place(out, document, &single, Vector2::new(x, slot.top - slot.height / 2.0), 0.0, &value);
                 }
             }
@@ -2431,6 +2437,7 @@ fn label_group(data: &ArchEntityData, handle: u64, document: &document::Document
                                 ticks: Vec::new(),
                                 lines: Vec::new(),
                                 shown_lines: 0,
+                                font: style.font.clone(),
                             };
                             place(out, document, &single, from + Vector2::new(0.0, dy), std::f64::consts::FRAC_PI_2, &value);
                         }
@@ -2569,6 +2576,7 @@ fn band_texts(
             ticks: Vec::new(),
             lines: Vec::new(),
             shown_lines: 0,
+            font: style.font.clone(),
         };
         place(out, document, &single, Vector2::new(x, y), 0.0, value);
     }

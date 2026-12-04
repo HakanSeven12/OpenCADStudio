@@ -1077,3 +1077,29 @@ mod colour_seven_on_paper_tests {
         );
     }
 }
+
+/// A DWG keeps the text height in the context only: the panel shows that one,
+/// before its scale, and not the entity's default.
+#[test]
+fn panel_shows_the_drawn_text_and_arrowhead_size() {
+    let mut ml = landed_leader("A", TextAttachmentType::MiddleOfTopLine);
+    ml.text_height = 0.18;
+    ml.arrowhead_size = 2.5;
+    ml.context.text_height = 1.44;
+    ml.context.arrowhead_size = 1.2;
+    ml.context.scale_factor = 1.0;
+    let shown = |ml: &MultiLeader, field: &str| {
+        crate::entities::multileader::properties(ml)
+            .into_iter()
+            .flat_map(|section| section.props)
+            .find(|prop| prop.field == field)
+            .map(|prop| format!("{:?}", prop.value))
+            .unwrap()
+    };
+    assert!(shown(&ml, "text_height").contains("1.44"));
+    assert!(shown(&ml, "arrowhead_size").contains("1.2"));
+    // At another scale, the size a typed value would be.
+    ml.context.scale_factor = 2.0;
+    assert!(shown(&ml, "text_height").contains("0.72"));
+    assert!(shown(&ml, "arrowhead_size").contains("0.6"));
+}

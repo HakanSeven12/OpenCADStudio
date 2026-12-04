@@ -1359,7 +1359,9 @@ impl OpenCADStudio {
                     set_row_value(
                         &mut sections,
                         "text_height",
-                        PropValue::ReadOnly(crate::entities::common::format_length(ml.text_height)),
+                        PropValue::ReadOnly(crate::entities::common::format_length(
+                            crate::entities::multileader::panel_text_height(ml),
+                        )),
                     );
                 }
                 if let Some(sh) = ml.style_handle {

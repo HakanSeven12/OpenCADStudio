@@ -1134,6 +1134,24 @@ pub fn drawn_text_height(ml: &MultiLeader) -> f64 {
     }
 }
 
+/// A text or arrowhead size as the panel shows and edits it: the drawn size in
+/// the context before its scale. A DWG stores no text height on the entity and
+/// its arrowhead size may differ from the drawn one, so the entity's own value
+/// only stands in for a context that has none.
+fn unscaled_size(ml: &MultiLeader, drawn: f64, own: f64) -> f64 {
+    let scale = ml.context.scale_factor;
+    if drawn > 0.0 && scale > 1.0e-12 {
+        drawn / scale
+    } else {
+        own
+    }
+}
+
+/// The text height the panel shows.
+pub fn panel_text_height(ml: &MultiLeader) -> f64 {
+    unscaled_size(ml, ml.context.text_height, ml.text_height)
+}
+
 pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
     let ctx = &ml.context;
 
@@ -1211,7 +1229,7 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
         edit(
             t!("Arrowhead Size").as_ref(),
             "arrowhead_size",
-            ml.arrowhead_size,
+            unscaled_size(ml, ctx.arrowhead_size, ml.arrowhead_size),
         ),
         bool_toggle(
             t!("Horizontal Landing").as_ref(),
@@ -1267,7 +1285,7 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
                 &["By style", "Left to right", "Top to bottom"],
             ),
             edit(t!("Width").as_ref(), "text_width", ctx.text_width),
-            edit(t!("Height").as_ref(), "text_height", ml.text_height),
+            edit(t!("Height").as_ref(), "text_height", panel_text_height(ml)),
             edit_angle(
                 t!("Rotation").as_ref(),
                 "text_rotation",

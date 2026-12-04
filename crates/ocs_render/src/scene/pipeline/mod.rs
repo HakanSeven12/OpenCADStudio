@@ -179,9 +179,13 @@ pub struct Pipeline {
     shadow_pipeline: wgpu::RenderPipeline,
     shadow_plain_pipeline: wgpu::RenderPipeline,
     wire_pipeline: wgpu::RenderPipeline,
+    /// `wire_pipeline` for the selection pass: [`SELECTION_PULL`].
+    wire_selection_pipeline: wgpu::RenderPipeline,
     circle_pipeline: wgpu::RenderPipeline,
     ellipse_pipeline: wgpu::RenderPipeline,
     block_wire_pipeline: wgpu::RenderPipeline,
+    /// `block_wire_pipeline` for the selection pass: [`SELECTION_PULL`].
+    block_wire_selection_pipeline: wgpu::RenderPipeline,
     /// Stamps clip-boundary polygons into the stencil buffer (viewports + XCLIP).
     clip_mask_pipeline: wgpu::RenderPipeline,
     /// Black-fragment variant of `wire_pipeline` for 3D mesh outline edges in
@@ -2874,7 +2878,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_stencil_reference(stencil_ref);
         if !self.gpu_selected_wires.is_empty() {
             pass.set_pipeline(if occluded {
-                &self.wire_pipeline
+                &self.wire_selection_pipeline
             } else {
                 &self.wire_xray_pipeline
             });
@@ -2893,7 +2897,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         if !self.gpu_selected_block_wires.is_empty() {
             pass.set_pipeline(if occluded {
-                &self.block_wire_pipeline
+                &self.block_wire_selection_pipeline
             } else {
                 &self.block_wire_xray_pipeline
             });
@@ -5037,6 +5041,14 @@ fn draw_order_options(compare: wgpu::CompareFunction) -> wgpu::PipelineCompilati
         wgpu::PipelineCompilationOptions::default()
     }
 }
+
+/// Pixels the selection pass draws a highlighted line in front of where it
+/// lies, in an orthographic view (`selection_pull` in the wire shaders).
+/// Without it the highlight of a solid's edge ties in depth with the same
+/// edge as a style with edges draws it, and loses part of its pixels;
+/// where the outline is thinned (`outline_detail`) its chords cut inside a
+/// curve by up to half a pixel and would lose all of them.
+const SELECTION_PULL: f64 = 1.0;
 
 /// Format of the mesh depth target, `Pipeline::mesh_depth_view`.
 /// Share of the draw order the 3-D wireframe keeps. That style lets true

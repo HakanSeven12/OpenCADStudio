@@ -224,6 +224,26 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(lo, hi);
 }
 
+// Pixels the selection pass draws a solid's highlighted edges in front of
+// where they lie (`wire_selection_pipeline`, `block_wire_selection_pipeline`);
+// 0 in every other pass. The highlight then wins over the same edge as the
+// visual style draws it, and over its own faces where the outline is thinned
+// and its chords cut inside a curve by up to half a pixel.
+override selection_pull: f32 = 0.0;
+
+// `clip` moved `selection_pull` pixels toward the eye. Orthographic views
+// only: a perspective view outlines solids in full and keeps its depth.
+fn pulled_to_front(clip: vec4<f32>) -> vec4<f32> {
+    let perspective = vec3<f32>(u.view_rot[0].w, u.view_rot[1].w, u.view_rot[2].w);
+    if selection_pull <= 0.0 || any(perspective != vec3<f32>(0.0)) {
+        return clip;
+    }
+    // Clip depth per unit along the view, over the size of a pixel.
+    let depth = length(vec3<f32>(u.view_rot[0].z, u.view_rot[1].z, u.view_rot[2].z));
+    let pull = selection_pull * u.world_per_pixel * depth;
+    return vec4<f32>(clip.xy, clip.z - pull * clip.w, clip.w);
+}
+
 @vertex fn vs_main(@builtin(vertex_index) vid: u32, in: InstanceIn) -> VertexOut {
     var raw_depth = vec2<f32>(0.0, 1.0);
     // Two-triangle quad corner table:
@@ -366,8 +386,8 @@ fn view_span(a: vec4<f32>, b: vec4<f32>) -> vec2<f32> {
     }
 
     var out: VertexOut;
-    out.clip_pos       = final_clip;
-    out.raw_depth = raw_depth;
+    out.clip_pos       = pulled_to_front(final_clip);
+    out.raw_depth = pulled_to_front(vec4<f32>(0.0, 0.0, raw_depth)).zw;
     out.color          = in.color;
     out.distance       = out_dist;
     out.cap            = out_cap;

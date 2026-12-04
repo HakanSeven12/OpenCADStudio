@@ -339,45 +339,54 @@ impl Pipeline {
             cache: None,
         });
 
-        let wire_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("wire.pipeline"),
-            layout: Some(&wire_layout),
-            vertex: wgpu::VertexState {
-                module: &wire_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[wire_mode.layout()],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24PlusStencil8,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: content_stencil.clone(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: msaa_samples(),
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &wire_shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make_wire_pipeline = |label: &'static str, selection_pull: f64| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&wire_layout),
+                vertex: wgpu::VertexState {
+                    module: &wire_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[wire_mode.layout()],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[("selection_pull", selection_pull)],
+                        ..Default::default()
+                    },
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: content_stencil.clone(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: msaa_samples(),
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &wire_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let wire_pipeline = make_wire_pipeline("wire.pipeline", 0.0);
+        // The selection pass draws highlighted lines a pixel in front of
+        // where they lie (`SELECTION_PULL`).
+        let wire_selection_pipeline = make_wire_pipeline("wire.selection.pipeline", SELECTION_PULL);
 
         // ── Clip-mask pipeline ─────────────────────────────────────────────
         // Stamps a viewport / XCLIP boundary polygon into the stencil buffer:
@@ -584,7 +593,8 @@ impl Pipeline {
             |label: &'static str,
              fragment: &'static str,
              depth_write_enabled: bool,
-             depth_compare: wgpu::CompareFunction| {
+             depth_compare: wgpu::CompareFunction,
+             selection_pull: f64| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&block_wire_layout),
@@ -595,7 +605,10 @@ impl Pipeline {
                         // instances become slot 0 and the segments arrive through
                         // the bind group.
                         buffers: block_wire_buffers,
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &[("selection_pull", selection_pull)],
+                            ..Default::default()
+                        },
                     },
                     primitive: wgpu::PrimitiveState {
                         topology: wgpu::PrimitiveTopology::TriangleList,
@@ -633,18 +646,28 @@ impl Pipeline {
             "fs_main",
             true,
             wgpu::CompareFunction::LessEqual,
+            0.0,
+        );
+        let block_wire_selection_pipeline = make_block_wire_pipeline(
+            "block_wire.selection.pipeline",
+            "fs_main",
+            true,
+            wgpu::CompareFunction::LessEqual,
+            SELECTION_PULL,
         );
         let block_wire_black_pipeline = make_block_wire_pipeline(
             "block_wire.black.pipeline",
             "fs_black",
             true,
             wgpu::CompareFunction::LessEqual,
+            0.0,
         );
         let block_wire_xray_pipeline = make_block_wire_pipeline(
             "block_wire.xray.pipeline",
             "fs_main",
             false,
             wgpu::CompareFunction::Always,
+            0.0,
         );
 
         // ── Hatch pipeline ─────────────────────────────────────────────────
@@ -2043,7 +2066,9 @@ impl Pipeline {
             shadow_pipeline,
             shadow_plain_pipeline,
             wire_pipeline,
+            wire_selection_pipeline,
             block_wire_pipeline,
+            block_wire_selection_pipeline,
             clip_mask_pipeline,
             wire_black_pipeline,
             block_wire_black_pipeline,

@@ -946,3 +946,100 @@ fn the_3d_wireframe_keeps_draw_order_only_within_a_plane() {
         );
     }
 }
+
+/// Whether a pixel of the column through `ndc_x`, within three rows of
+/// `ndc_y`, has the selection tint: blue, with little red.
+fn highlight_around(bytes: &[u8], ndc_x: f32, ndc_y: f32) -> bool {
+    let x = ((ndc_x * 0.5 + 0.5) * SIZE as f32) as usize;
+    let y = ((0.5 - ndc_y * 0.5) * SIZE as f32) as usize;
+    (y - 3..=y + 3).any(|row| {
+        let offset = (row * SIZE as usize + x) * 4;
+        let [red, _, blue] = [bytes[offset], bytes[offset + 1], bytes[offset + 2]];
+        blue > 200 && red < 120
+    })
+}
+
+/// In an orthographic view the selection pass draws a highlighted line a
+/// pixel in front of where it lies. Seen along +Z (clip z = world z), two
+/// white edges lie at Z = 0.5. The highlight of the first lies 0.4 px
+/// behind it, as the chord of a thinned outline lies inside a curve, and
+/// shows over it; the second lies 3 px behind, as a line behind another
+/// does, and stays hidden. The same for a highlight that a block reference
+/// places.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
+    use crate::scene::model::instance_model::{next_source_id, RenderInstance};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    for packed in [false, true] {
+        let mut limits = adapter.limits();
+        if packed {
+            limits.max_storage_buffers_per_shader_stage = 0;
+        }
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+        let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+        uniforms.view_rot = glam::Mat4::IDENTITY;
+        uniforms.eye_high = [0.; 3];
+        uniforms.eye_low = [0.; 3];
+        // A pixel of the view, in world units and in clip depth alike.
+        let pixel = 2.0 / SIZE as f32;
+        uniforms.world_per_pixel = pixel;
+        let line = |id: u64, y: f32, z: f32, color: [f32; 4]| {
+            WireModel::solid(
+                id.to_string(),
+                vec![[-0.8, y, z], [0.8, y, z]],
+                color,
+                false,
+            )
+        };
+        let edges = [line(1, 0.3, 0.5, [1.; 4]), line(2, -0.3, 0.5, [1.; 4])];
+        let depths = (1..=4).map(|id| (id, [0., 0.])).collect();
+        for placed in [false, true] {
+            let mut highlights = [
+                line(3, 0.3, 0.5 + 0.4 * pixel, WireModel::SELECTED),
+                line(4, -0.3, 0.5 + 3.0 * pixel, WireModel::SELECTED),
+            ];
+            for wire in &mut highlights {
+                wire.selected = true;
+                if placed {
+                    wire.render_instance = Some(RenderInstance {
+                        source_id: next_source_id(),
+                        translation: [0.; 3],
+                    });
+                }
+            }
+            pipeline.upload_selected_wires(
+                &device,
+                &queue,
+                &[],
+                &Default::default(),
+                &Default::default(),
+                &highlights,
+                &depths,
+                Some(WireModel::SELECTED),
+            );
+            let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &edges, &depths);
+            assert!(
+                highlight_around(&bytes, 0.0, 0.3),
+                "a highlight 0.4 px behind its edge is hidden, packed={packed} placed={placed}"
+            );
+            assert!(
+                !highlight_around(&bytes, 0.0, -0.3),
+                "a highlight 3 px behind an edge shows, packed={packed} placed={placed}"
+            );
+        }
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}

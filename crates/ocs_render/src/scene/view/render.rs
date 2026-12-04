@@ -6865,7 +6865,7 @@ impl OutlineDetail {
         let shown = Arc::new(match step {
             Some(step) => crate::scene::outline_detail::simplified(
                 &whole,
-                crate::scene::outline_detail::small_line(step),
+                crate::scene::outline_detail::tolerance(step),
             ),
             None => whole,
         });

@@ -7,21 +7,19 @@
 //! drawing of tubes and fittings is mostly such edges, and with thousands of
 //! them selected their outlines are most of the frame (#1872).
 //!
-//! Under an orthographic view the size an edge shows at is known when the
-//! outline is built. An edge line that covers no more than [`SMALL_LINE`]
-//! pixels is drawn with the points that size can tell apart; a longer one
-//! keeps every piece, so the edges a solid is read by look as they did. The
-//! view's scale is taken in steps of a factor of two ([`step`]): an outline is
-//! built again when the zoom crosses a step, not while the view pans or turns.
+//! Under an orthographic view the size a unit shows at is known when the
+//! outline is built. Each edge line is drawn with the points that size can
+//! tell apart: a point is left out when the line without it moves by no more
+//! than [`TOLERANCE`], half a pixel. A line a few pixels across keeps a few
+//! points; a long curve keeps the ones its bends need, and a straight line
+//! its ends. The view's scale is taken in steps of a factor of two
+//! ([`step`]): an outline is built again when the zoom crosses a step, not
+//! while the view pans or turns.
 
 use rustc_hash::FxHashMap;
 
-/// The size on screen, in pixels, up to which an edge line is thinned.
-pub(super) const SMALL_LINE: f32 = 8.0;
-
-/// The part of its own size the points of a thinned line may move by: half a
-/// pixel for a line of [`SMALL_LINE`] pixels, less for a smaller one.
-pub(super) const SMALL_LINE_DIVISOR: f64 = 16.0;
+/// The most, in pixels, a thinned outline may move from the edges it draws.
+pub(super) const TOLERANCE: f64 = 0.5;
 
 /// The step of a scale: `pixels_per_unit` rounded up to a power of two, as
 /// its exponent. `None` for a scale that is not a positive number.
@@ -30,22 +28,23 @@ pub(super) fn step(pixels_per_unit: f64) -> Option<i32> {
         .then(|| pixels_per_unit.log2().ceil() as i32)
 }
 
-/// The longest an edge line may be, in the units of the outline, to count as
-/// small at the scale of `step`.
-pub(super) fn small_line(step: i32) -> f64 {
-    SMALL_LINE as f64 / 2f64.powi(step)
+/// [`TOLERANCE`] in the units of the outline at the scale of `step`. A scale
+/// rounds up to its step, so at the scale itself it is no more than half a
+/// pixel.
+pub(super) fn tolerance(step: i32) -> f64 {
+    TOLERANCE / 2f64.powi(step)
 }
 
-/// `segments` (the two ends of each, one after the other) with the lines no
-/// longer than `small` thinned: the points left out that move no part of the
-/// line by more than its size over [`SMALL_LINE_DIVISOR`].
+/// `segments` (the two ends of each, one after the other) with their lines
+/// thinned: the points left out move no part of a line by more than
+/// `tolerance`.
 ///
 /// Segments that follow one another through points only two of them share
 /// are one line. A point where an edge ends or three meet stays, and so does
 /// at least one segment of every line. The points that are kept are points
 /// of `segments`, and segments that lose none come back as they were given.
-pub(super) fn simplified(segments: &[[f64; 3]], small: f64) -> Vec<[f64; 3]> {
-    if !(small > 0.0) || segments.len() < 4 {
+pub(super) fn simplified(segments: &[[f64; 3]], tolerance: f64) -> Vec<[f64; 3]> {
+    if !(tolerance > 0.0) || segments.len() < 4 {
         return segments.to_vec();
     }
     let count = segments.len() / 2;
@@ -136,22 +135,19 @@ pub(super) fn simplified(segments: &[[f64; 3]], small: f64) -> Vec<[f64; 3]> {
     }
 
     let mut kept: Vec<u32> = Vec::new();
-    let mut own: Vec<[f64; 3]> = Vec::new();
     for line in &lines {
         kept.clear();
-        own.clear();
-        own.extend(line.iter().map(|point| points[*point as usize]));
-        let size = extent(&own);
-        if line.len() <= 2 || size > small {
-            // A long line, or a single segment: every piece of it.
+        if line.len() <= 2 {
+            // A single segment: nothing to leave out.
             kept.extend_from_slice(line);
         } else if line.first() == line.last() {
             // A closed line: thinned as two halves, from its first point to
             // the one farthest from it and back.
-            let tolerance = size / SMALL_LINE_DIVISOR;
+            let point = |at: usize| points[line[at] as usize];
             let far = (1..line.len() - 1)
                 .max_by(|a, b| {
-                    distance_squared(own[*a], own[0]).total_cmp(&distance_squared(own[*b], own[0]))
+                    distance_squared(point(*a), point(0))
+                        .total_cmp(&distance_squared(point(*b), point(0)))
                 })
                 .unwrap_or(1);
             thin(&points, &line[..=far], tolerance, &mut kept);
@@ -162,7 +158,7 @@ pub(super) fn simplified(segments: &[[f64; 3]], small: f64) -> Vec<[f64; 3]> {
                 kept.pop();
             }
         } else {
-            thin(&points, line, size / SMALL_LINE_DIVISOR, &mut kept);
+            thin(&points, line, tolerance, &mut kept);
         }
         for pair in kept.windows(2) {
             out.extend([points[pair[0] as usize], points[pair[1] as usize]]);
@@ -173,24 +169,6 @@ pub(super) fn simplified(segments: &[[f64; 3]], small: f64) -> Vec<[f64; 3]> {
         return segments.to_vec();
     }
     out
-}
-
-/// The diagonal of the box that holds `points`.
-fn extent(points: &[[f64; 3]]) -> f64 {
-    let mut low = [f64::INFINITY; 3];
-    let mut high = [f64::NEG_INFINITY; 3];
-    for point in points {
-        for axis in 0..3 {
-            low[axis] = low[axis].min(point[axis]);
-            high[axis] = high[axis].max(point[axis]);
-        }
-    }
-    let squared: f64 = (0..3).map(|axis| (high[axis] - low[axis]).powi(2)).sum();
-    if squared.is_finite() {
-        squared.sqrt()
-    } else {
-        f64::INFINITY
-    }
 }
 
 /// The points of `line` to keep so that none of the others is farther than
@@ -277,19 +255,17 @@ mod tests {
 
     #[test]
     fn a_small_circle_keeps_the_points_its_size_can_show() {
-        // Radius 1: its box measures 2.83 across, under the 3 that counts as
-        // small here.
+        // Radius 1, a few pixels across.
         let whole = circle([0.0; 3], 1.0, 64);
-        let thinned = simplified(&whole, 3.0);
+        let thinned = simplified(&whole, 0.18);
         assert!(
             (4..=12).contains(&(thinned.len() / 2)),
             "{} segments of 64",
             thinned.len() / 2
         );
-        // No point of the circle is farther from what is left than its size
-        // over the divisor, and what is left is made of the circle's points.
-        let size = extent(&whole);
-        assert!(farthest(&whole, &thinned) <= size / SMALL_LINE_DIVISOR + 1e-12);
+        // No point of the circle is farther than the tolerance from what is
+        // left, and what is left is made of the circle's points.
+        assert!(farthest(&whole, &thinned) <= 0.18 + 1e-12);
         assert!(thinned.iter().all(|point| whole.contains(point)));
         // It still closes: every point is the end of two segments.
         for point in &thinned {
@@ -297,21 +273,37 @@ mod tests {
         }
     }
 
+    /// A circle of radius 100 is thinned by the same tolerance as a small
+    /// one: it keeps more of its points, the ones its bend needs.
     #[test]
-    fn a_line_longer_than_small_keeps_every_piece() {
+    fn a_long_circle_keeps_the_points_its_bend_needs() {
+        let whole = circle([0.0; 3], 100.0, 256);
+        let thinned = simplified(&whole, 0.5);
+        let kept = thinned.len() / 2;
+        // A chord that leaves the circle by 0.5 spans 0.2 radians.
+        assert!((31..=64).contains(&kept), "{kept} segments of 256");
+        assert!(farthest(&whole, &thinned) <= 0.5 + 1e-9);
+        assert!(thinned.iter().all(|point| whole.contains(point)));
+        // A circle whose pieces already bend by more keeps every one.
+        let coarse = circle([0.0; 3], 100.0, 24);
+        assert_eq!(simplified(&coarse, 0.5), coarse);
+    }
+
+    #[test]
+    fn no_tolerance_keeps_every_piece() {
         let whole = circle([0.0; 3], 1.0, 64);
-        assert_eq!(simplified(&whole, 2.8), whole, "2.83 across is not small");
-        assert_eq!(simplified(&whole, 0.0), whole, "nothing counts as small");
+        assert_eq!(simplified(&whole, 0.0), whole);
+        assert_eq!(simplified(&whole, -1.0), whole);
         assert_eq!(simplified(&whole, f64::NAN), whole);
     }
 
-    /// A tube: two small circles at its ends and a long line between them.
-    /// The circles are thinned, each on its own, and the line stays whole.
+    /// A tube: two small circles at its ends and a straight seam of ten
+    /// pieces between them. Each line is thinned on its own: the circles to
+    /// a few segments, the seam to the one segment between its ends.
     #[test]
-    fn the_small_lines_of_a_solid_are_thinned_and_its_long_ones_are_not() {
+    fn each_line_of_a_solid_is_thinned_on_its_own() {
         let mut edges = circle([0.0, 0.0, 0.0], 1.0, 48);
         edges.extend(circle([0.0, 0.0, 300.0], 1.0, 48));
-        // The seam, tessellated in ten pieces from one circle to the other.
         let seam: Vec<[f64; 3]> = (0..10)
             .flat_map(|piece| {
                 [
@@ -321,26 +313,24 @@ mod tests {
             })
             .collect();
         edges.extend(seam.iter().copied());
-        let thinned = simplified(&edges, 4.0);
-        // Every piece of the seam is there.
-        for pair in seam.chunks_exact(2) {
-            assert!(
-                thinned.chunks_exact(2).any(|kept| kept == pair),
-                "a piece of the seam is gone: {pair:?}"
-            );
-        }
-        let circles = thinned.len() / 2 - 10;
+        let thinned = simplified(&edges, 0.25);
+        let (top, bottom) = ([1.0, 0.0, 300.0], [1.0, 0.0, 0.0]);
+        assert!(
+            thinned
+                .chunks_exact(2)
+                .any(|kept| kept == [bottom, top] || kept == [top, bottom]),
+            "the seam is one segment from one circle to the other"
+        );
+        let circles = thinned.len() / 2 - 1;
         assert!(
             (8..=24).contains(&circles),
             "{circles} segments for two circles of 48"
         );
         // The point where the seam meets each circle is still on the circle.
-        for point in [[1.0, 0.0, 0.0], [1.0, 0.0, 300.0]] {
+        for point in [bottom, top] {
             assert_eq!(thinned.iter().filter(|other| **other == point).count(), 3);
         }
-        assert!(
-            farthest(&edges, &thinned) <= extent(&circle([0.0; 3], 1.0, 48)) / SMALL_LINE_DIVISOR
-        );
+        assert!(farthest(&edges, &thinned) <= 0.25 + 1e-12);
     }
 
     #[test]
@@ -377,10 +367,10 @@ mod tests {
         let edges: Vec<[f64; 3]> = (0..pieces)
             .flat_map(|index| [at(index), at(index + 1)])
             .collect();
-        let thinned = simplified(&edges, 20.0);
+        let thinned = simplified(&edges, 0.5);
         assert!(thinned.len() < edges.len());
         assert!(thinned.contains(&at(0)) && thinned.contains(&at(16)));
-        assert!(farthest(&edges, &thinned) <= extent(&edges) / SMALL_LINE_DIVISOR + 1e-12);
+        assert!(farthest(&edges, &thinned) <= 0.5 + 1e-12);
     }
 
     #[test]
@@ -392,12 +382,12 @@ mod tests {
         assert_eq!(step(0.0), None);
         assert_eq!(step(f64::NAN), None);
         for scale in [0.013f64, 0.5, 1.0, 3.7, 900.0] {
-            // A line that is small at the step is small at the scale itself.
-            let small = small_line(step(scale).unwrap());
-            assert!(small * scale <= SMALL_LINE as f64 * 1.0001, "{scale}");
-            assert!(small * scale > SMALL_LINE as f64 * 0.4999, "{scale}");
+            // The tolerance of the step is at most half a pixel at the scale
+            // itself, and more than a quarter of one.
+            let tolerance = tolerance(step(scale).unwrap());
+            assert!(tolerance * scale <= TOLERANCE * 1.0001, "{scale}");
+            assert!(tolerance * scale > TOLERANCE * 0.4999, "{scale}");
         }
-        // At its largest a thinned line moves half a pixel.
-        assert_eq!(SMALL_LINE as f64 / SMALL_LINE_DIVISOR, 0.5);
+        assert_eq!(TOLERANCE, 0.5);
     }
 }

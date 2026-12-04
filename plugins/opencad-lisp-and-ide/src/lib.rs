@@ -10,6 +10,7 @@ pub mod ide;
 pub mod rust_lisp;
 mod reactor_events;
 mod table_ops;
+mod write_batch;
 pub mod appload;
 
 use ocs_plugin_api::export_plugin;
@@ -177,6 +178,7 @@ mod tests {
         pub selection: Vec<Handle>,
         pub registered_panels: Vec<ocs_plugin_api::dialog::PanelDef>,
         pub toggled_panels: Vec<(String, Option<bool>)>,
+        pub batch_calls: Vec<String>,
     }
 
     impl MockHost {
@@ -203,6 +205,7 @@ mod tests {
                 selection: Vec::new(),
                 registered_panels: Vec::new(),
                 toggled_panels: Vec::new(),
+                batch_calls: Vec::new(),
             }
         }
     }
@@ -216,7 +219,59 @@ mod tests {
                 entity.as_entity_mut().set_handle(self.doc.allocate_handle());
             }
             self.undo_events.push("add_entity".to_string());
+            self.batch_calls.push("add_entity".to_string());
             self.doc.add_entity(entity).expect("entity added")
+        }
+        fn add_entities(&mut self, entities: Vec<EntityType>) -> Vec<Handle> {
+            self.batch_calls.push(format!("add_entities:{}", entities.len()));
+            entities
+                .into_iter()
+                .map(|mut entity| {
+                    if entity.common().handle.is_null() {
+                        entity.as_entity_mut().set_handle(self.doc.allocate_handle());
+                    }
+                    self.undo_events.push("add_entity".to_string());
+                    self.doc.add_entity(entity).expect("entity added")
+                })
+                .collect()
+        }
+        fn update_entity(&mut self, entity: EntityType) -> bool {
+            self.batch_calls.push("update_entity".to_string());
+            let handle = entity.common().handle;
+            match self.doc.get_entity_mut(handle) {
+                Some(slot) => {
+                    *slot = entity;
+                    true
+                }
+                None => false,
+            }
+        }
+        fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
+            self.batch_calls.push(format!("update_entities:{}", entities.len()));
+            entities
+                .into_iter()
+                .map(|entity| {
+                    let handle = entity.common().handle;
+                    match self.doc.get_entity_mut(handle) {
+                        Some(slot) => {
+                            *slot = entity;
+                            true
+                        }
+                        None => false,
+                    }
+                })
+                .collect()
+        }
+        fn remove_entity(&mut self, handle: Handle) -> bool {
+            self.batch_calls.push("remove_entity".to_string());
+            self.doc.remove_entity(handle).is_some()
+        }
+        fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
+            self.batch_calls.push(format!("remove_entities:{}", handles.len()));
+            handles
+                .into_iter()
+                .map(|h| self.doc.remove_entity(h).is_some())
+                .collect()
         }
         fn bump_geometry(&mut self) { self.bumped = true; }
         fn read_record(&self, _handle: Handle, _app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> { None }
@@ -290,6 +345,7 @@ mod tests {
             }))
         }
         fn execute_command(&mut self, cmd: &str) -> bool {
+            self.batch_calls.push(format!("execute_command:{}", cmd.trim()));
             self.commands.push(cmd.to_string());
             self.shared_commands.lock().unwrap().push(cmd.to_string());
             true
@@ -324,6 +380,9 @@ mod tests {
                     }
                 }
                 ocs_plugin_api::host::TableOperation::LayerRename { from, to } => {
+                    if from == "0" {
+                        return Err("layer \"0\" cannot be renamed".to_string());
+                    }
                     if let Some(mut layer) = self.doc.layers.remove(&from) {
                         layer.name = to.clone();
                         let _ = self.doc.layers.add(layer);
@@ -453,6 +512,19 @@ mod tests {
                         }
                     }
                     Ok(Handle::NULL)
+                }
+                ocs_plugin_api::host::TableOperation::TextStyleModify { config } => {
+                    let style = self.doc.text_styles.get_mut(&config.name).ok_or("no such style")?;
+                    if let Some(h) = config.height {
+                        style.height = h;
+                    }
+                    if let Some(w) = config.width_factor {
+                        style.width_factor = w;
+                    }
+                    if let Some(a) = config.oblique_angle {
+                        style.oblique_angle = a;
+                    }
+                    Ok(Handle::new(1))
                 }
                 ocs_plugin_api::host::TableOperation::LayerViewportColor { layers, layout, except, color, .. } => {
                     if layers.starts_with("Nothing") {
@@ -816,6 +888,68 @@ mod tests {
         assert!(layer.flags.locked, "70 bit 4 = locked");
         assert!(layer.flags.off, "negative 62 = off");
         assert_eq!(layer.color, ocs_plugin_api::host::codec::types::Color::Index(3));
+    }
+
+    #[test]
+    fn table_records_change_through_entmod_and_skip_internal_entries() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, expr: &str| {
+            host.outputs.clear();
+            host.errors.clear();
+            assert!(plugin.dispatch(host, &format!("(princ {expr})")), "{expr}");
+            host.outputs.first().cloned().unwrap_or_default()
+        };
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(entmake '((0 . "LAYER") (100 . "AcDbSymbolTableRecord") (100 . "AcDbLayerTableRecord") (2 . "TbA") (70 . 0) (62 . 3) (6 . "Continuous")))"#
+        ));
+
+        // Colour through entmod, then a rename that keeps the ename.
+        assert!(plugin.dispatch(&mut host, r#"(setq e (tblobjname "LAYER" "TbA"))"#));
+        show(&mut host, r#"(entmod (subst '(62 . 5) (assoc 62 (entget e)) (entget e)))"#);
+        assert!(host.errors.is_empty(), "{:?}", host.errors);
+        assert_eq!(
+            host.doc.layers.get("TbA").map(|l| l.color),
+            Some(ocs_plugin_api::host::codec::types::Color::Index(5))
+        );
+        show(&mut host, r#"(entmod (subst '(2 . "TbB") (assoc 2 (entget e)) (entget e)))"#);
+        assert!(host.doc.layers.get("TbB").is_some(), "renamed: {:?}", host.errors);
+        assert_eq!(show(&mut host, r#"(cdr (assoc 2 (entget e)))"#), "TbB");
+        assert_eq!(show(&mut host, r#"(equal e (tblobjname "LAYER" "TbB"))"#), "T");
+
+        // The record lists the real handle and the record classes.
+        let groups = show(&mut host, r#"(mapcar 'car (entget e))"#);
+        assert!(groups.starts_with("(-1 0 5 100 100 2 70"), "{groups}");
+
+        // Text style oblique angle through entmod.
+        assert!(plugin.dispatch(&mut host, r#"(setq s (tblobjname "STYLE" "Standard"))"#));
+        show(&mut host, r#"(entmod (subst (cons 50 0.25) (assoc 50 (entget s)) (entget s)))"#);
+        assert_eq!(show(&mut host, r#"(cdr (assoc 50 (tblsearch "STYLE" "Standard")))"#), "0.25");
+
+        // A list without the name, or renaming layer 0, gives nil.
+        assert_eq!(show(&mut host, r#"(entmod (list (cons -1 s) '(0 . "STYLE") '(40 . 3.0)))"#), "nil");
+        assert_eq!(
+            show(&mut host, r#"(progn (setq z (entget (tblobjname "LAYER" "0"))) (entmod (subst '(2 . "Zero") (assoc 2 z) z)))"#),
+            "nil"
+        );
+
+        // Layout blocks and ByBlock/ByLayer are not listed; tblobjname finds them.
+        assert_eq!(show(&mut host, r#"(tblsearch "BLOCK" "*Model_Space")"#), "nil");
+        assert_eq!(show(&mut host, r#"(type (tblobjname "BLOCK" "*Model_Space"))"#), "ENAME");
+        assert_eq!(
+            show(&mut host, r#"(progn (setq l nil r (tblnext "LTYPE" T)) (while r (setq l (cons (cdr (assoc 2 r)) l) r (tblnext "LTYPE"))) (vl-position "ByLayer" l))"#),
+            "nil"
+        );
+
+        // An unknown table is an error with the arguments.
+        show(&mut host, r#"(tblnext "NOSUCHTABLE" T)"#);
+        assert!(
+            host.errors.iter().any(|e| e.contains("invalid table function argument(s): \"NOSUCHTABLE\" T")),
+            "{:?}",
+            host.errors
+        );
     }
 
     #[test]
@@ -1433,15 +1567,15 @@ mod tests {
         assert!(rust_lisp::eval_lisp_expr(
             "(progn \
                (setq _r (namedobjdict)) \
-               (setq _d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
-               (dictadd _r \"OCS_TEST_DICT\" _d) \
+               (setq _i16d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
+               (dictadd _r \"OCS_TEST_DICT\" _i16d) \
                (setq _x1 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"One\") (40 . 10.0)))) \
                (setq _x2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Two\") (40 . 20.0)))) \
-               (dictadd _d \"K1\" _x1) \
-               (dictadd _d \"K2\" _x2) \
-               (setq _e1 (dictsearch _d \"k1\" T)) \
+               (dictadd _i16d \"K1\" _x1) \
+               (dictadd _i16d \"K2\" _x2) \
+               (setq _e1 (dictsearch _i16d \"k1\" T)) \
                (entmod (subst '(1 . \"OneMod\") (assoc 1 _e1) _e1)) \
-               (strcat (cdr (assoc 1 (dictsearch _d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _d)))))",
+               (strcat (cdr (assoc 1 (dictsearch _i16d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _i16d)))))",
             &mut host
         ));
         assert_eq!(host.outputs.last().unwrap().trim(), "\"OneMod|Two\"");
@@ -1473,9 +1607,9 @@ mod tests {
         assert!(rust_lisp::eval_lisp_expr(
             "(progn \
                (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))) \
-               (list (dictrename _d \"K2\" \"K2_REN\") \
-                     (not (null (dictremove _d \"K2_REN\"))) \
-                     (dictsearch _d \"K2_REN\") \
+               (list (dictrename _i16d \"K2\" \"K2_REN\") \
+                     (not (null (dictremove _i16d \"K2_REN\"))) \
+                     (dictsearch _i16d \"K2_REN\") \
                      (osnap '(4.8 1.0 0.0) \"MID\") \
                      (cvunit 1.0 \"inch\" \"mm\")))",
             &mut host
@@ -1484,6 +1618,132 @@ mod tests {
             host.outputs.last().unwrap().trim(),
             "(\"K2_REN\" T nil (5.0 0.0 0.0) 25.4)"
         );
+    }
+
+    #[test]
+    fn test_lisp_bulk_entmod_entdel_uses_v45_batching() {
+        let mut host = MockHost::new();
+
+        // 1. Create 30 lines directly
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _ents nil _i 0) \
+               (while (< _i 30) \
+                 (setq _e (entmakex (list '(0 . \"LINE\") '(8 . \"0\") \
+                                          (list 10 (float _i) 0.0 0.0) \
+                                          (list 11 (float _i) 10.0 0.0)))) \
+                 (setq _ents (cons _e _ents)) \
+                 (setq _i (1+ _i))) \
+               (length _ents))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "30");
+        assert_eq!(host.doc.entities().count(), 30);
+
+        // 2. Bulk entmod across all 30 lines -> mid-batch entget sees edits,
+        //    commits in 1 update_entities batch (0 single update_entity calls)
+        host.batch_calls.clear();
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _sum 0.0) \
+               (foreach _e _ents \
+                 (setq _d (entget _e)) \
+                 (setq _p (cdr (assoc 10 _d))) \
+                 (entmod (subst (list 10 (+ (car _p) 5.0) (cadr _p) 0.0) (assoc 10 _d) _d)) \
+                 (setq _sum (+ _sum (car (cdr (assoc 10 (entget _e))))))) \
+               (fix (+ _sum 0.5)))",
+            &mut host
+        ));
+        // Sum of (i + 5) for i = 0..29 = 435 + 150 = 585
+        assert_eq!(host.outputs.last().unwrap().trim(), "585");
+        assert!(
+            host.batch_calls.iter().any(|c| c == "update_entities:30"),
+            "expected 30 entmods to flush in one update_entities batch: {:?}",
+            host.batch_calls
+        );
+        assert_eq!(
+            host.batch_calls.iter().filter(|c| c.as_str() == "update_entity").count(),
+            0
+        );
+
+        // 3. Bulk entdel across all 30 lines -> mid-batch entget sees deletion,
+        //    commits in 1 remove_entities batch (0 single remove_entity calls)
+        host.batch_calls.clear();
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (foreach _e _ents (entdel _e)) \
+               (vl-catch-all-error-p (vl-catch-all-apply 'entget (list (car _ents)))))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "T");
+        assert_eq!(host.doc.entities().count(), 0);
+        assert!(
+            host.batch_calls.iter().any(|c| c == "remove_entities:30"),
+            "expected 30 entdels to flush in one remove_entities batch: {:?}",
+            host.batch_calls
+        );
+        assert_eq!(
+            host.batch_calls.iter().filter(|c| c.as_str() == "remove_entity").count(),
+            0
+        );
+    }
+
+    #[test]
+    fn test_lisp_write_batch_flushes_before_command_and_enforces_locked_layer_move() {
+        let mut host = MockHost::new();
+        host.add_layer(ocs_plugin_api::host::LayerConfig {
+            name: "LOCKED_L".to_string(),
+            locked: Some(true),
+            ..Default::default()
+        });
+
+        // 1. Create a line, entmod it, and immediately invoke (command ...):
+        //    update_entities must flush BEFORE execute_command runs.
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _wbe (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))) \
+               (setq _wbd (entget _wbe)) \
+               (entmod (subst '(10 5.0 0.0 0.0) (assoc 10 _wbd) _wbd)) \
+               (command \"_.ZOOM\" \"_E\") \
+               T)",
+            &mut host
+        ));
+        let upd_pos = host
+            .batch_calls
+            .iter()
+            .position(|c| c == "update_entities:1")
+            .expect("buffered entmod should flush before (command ...)");
+        let cmd_pos = host
+            .batch_calls
+            .iter()
+            .position(|c| c.starts_with("execute_command:"))
+            .expect("command should dispatch to host");
+        assert!(
+            upd_pos < cmd_pos,
+            "update_entities must flush before execute_command: {:?}",
+            host.batch_calls
+        );
+
+        // 2. Moving an entity onto a locked layer via entmod must commit directly
+        //    so a subsequent entmod and entdel in the same turn are refused.
+        host.outputs.clear();
+        assert!(
+            rust_lisp::eval_lisp_expr(
+                "(progn \
+                   (setq _wbd (entget _wbe)) \
+                   (entmod (subst '(8 . \"LOCKED_L\") (assoc 8 _wbd) _wbd)) \
+                   (entmod (append (entget _wbe) '((62 . 1)))) \
+                   (entdel _wbe) \
+                   (list (cdr (assoc 8 (entget _wbe))) (cdr (assoc 62 (entget _wbe)))))",
+                &mut host
+            ),
+            "eval failed: {:?}",
+            host.errors
+        );
+        assert_eq!(host.doc.entities().count(), 1, "entity on locked layer must not be deleted");
+        assert_eq!(host.outputs.last().unwrap().trim(), "(\"LOCKED_L\" nil)");
     }
 }
 

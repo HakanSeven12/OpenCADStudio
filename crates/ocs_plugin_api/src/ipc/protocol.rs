@@ -482,6 +482,13 @@ pub enum PluginRequest {
     SetRibbonEnabled { tool_id: String, enabled: bool },
     /// V42 (additive): `HostApi::set_status_text`.
     SetStatusText { slot: String, text: Option<String> },
+    /// V45 (additive): update several existing entities in one host pass
+    /// without opening a separate transaction undo step.
+    UpdateEntities(Vec<EntityType>),
+    /// V45 (additive): remove several entities by handle in one host pass.
+    RemoveEntities {
+        handles: Vec<Handle>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -606,6 +613,9 @@ pub enum PluginResponse {
     RibbonEnabledSet(bool),
     /// V42 (additive): whether the host shows status bar text.
     StatusTextSet(bool),
+    /// V45 (additive): per-item boolean outcomes for batched entity updates or
+    /// removals (`UpdateEntities` / `RemoveEntities`), in request order.
+    Bools(Vec<bool>),
 }
 
 /// Messages sent from the host to the plugin runner.
@@ -950,5 +960,22 @@ mod tests {
             ))),
             52
         );
+    }
+
+    /// API v45 batched entity writes append at the wire tail without shifting
+    /// earlier discriminants: requests 70..=71 and response 58.
+    #[test]
+    fn batch_entity_writes_v45_wire_tails_are_pinned() {
+        assert_eq!(
+            discriminant_of(&PluginRequest::UpdateEntities(Vec::new())),
+            70
+        );
+        assert_eq!(
+            discriminant_of(&PluginRequest::RemoveEntities {
+                handles: Vec::new(),
+            }),
+            71
+        );
+        assert_eq!(discriminant_of(&PluginResponse::Bools(vec![true, false])), 58);
     }
 }

@@ -276,7 +276,7 @@ mod tests {
       (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
       (defun all (c e) (mapcar 'cdr (vl-remove-if-not '(lambda (p) (= (car p) c)) (entget e))))
       (defun one (c e) (cdr (assoc c (entget e))))
-      (defun make (l) (if (vl-catch-all-error-p (vl-catch-all-apply 'entmake (list l))) "refused" "made"))
+      (defun make (l) (if (entmake l) "made" "refused"))
       (setq knots '((40 . 0.0) (40 . 0.0) (40 . 0.0) (40 . 0.0) (40 . 1.0) (40 . 1.0) (40 . 1.0) (40 . 1.0))
             pts '((10 0.0 0.0 0.0) (10 1.0 2.0 0.0) (10 3.0 2.0 0.0) (10 4.0 0.0 0.0))
             head '((0 . "SPLINE") (100 . "AcDbEntity") (8 . "Curves") (100 . "AcDbSpline") (70 . 8) (71 . 3)))

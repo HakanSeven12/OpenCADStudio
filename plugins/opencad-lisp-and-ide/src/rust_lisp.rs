@@ -3962,6 +3962,65 @@ impl OpenCadRustBridge {
         }
     }
 
+    fn make_from_list(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+        let obj_type = elist
+            .iter()
+            .find(|(c, _)| *c == 0)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
+                _ => None,
+            });
+        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
+            let handle = lisp_cad::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
+            self.next_dict_obj_seq += 1;
+            let mut record = Vec::with_capacity(elist.len() + 2);
+            record.push((-1, DxfValue::Handle(handle)));
+            for (c, v) in elist {
+                if *c != -1 && *c != 5 {
+                    record.push((*c, v.clone()));
+                }
+            }
+            record.push((5, DxfValue::Handle(handle)));
+            self.dict_objects.insert(handle, record);
+            if obj_type.as_deref() == Some("DICTIONARY") {
+                self.dictionaries.entry(handle).or_default();
+            }
+            return Ok(handle);
+        }
+
+        if obj_type.as_deref() == Some("LAYER") {
+            return make_layer_record(elist);
+        }
+        if let Some(why) = refused_reference(elist, obj_type.as_deref()) {
+            return Err(why);
+        }
+        if let Some(block) = self.block_target.clone() {
+            let layer = self.current_layer();
+            let entity = dxf_to_entity(elist, &layer, self.current_color)?;
+            return block_objects::add_member(&block, entity);
+        }
+        if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
+            return Ok(done);
+        }
+        let has_explicit_layer = elist
+            .iter()
+            .any(|(c, v)| *c == 8 && matches!(v, DxfValue::Str(s) if !s.trim().is_empty()));
+        let default_layer = if has_explicit_layer {
+            String::new()
+        } else {
+            self.current_layer()
+        };
+        let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
+        let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
+            if let DxfValue::XData(apps) = val {
+                Some(apps.clone())
+            } else {
+                None
+            }
+        });
+        self.commit_entity(entity, xdata_apps)
+    }
+
     /// ENDBLK: define the block from the entities made since BLOCK.
     fn define_pending_block(&mut self, pb: PendingBlock) -> Result<(), String> {
         if pb.entities.is_empty() {
@@ -4669,59 +4728,14 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
-        let obj_type = elist
-            .iter()
-            .find(|(c, _)| *c == 0)
-            .and_then(|(_, v)| match v {
-                DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
-                _ => None,
-            });
-        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
-            let handle = lisp_cad::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
-            self.next_dict_obj_seq += 1;
-            let mut record = Vec::with_capacity(elist.len() + 2);
-            record.push((-1, DxfValue::Handle(handle)));
-            for (c, v) in elist {
-                if *c != -1 && *c != 5 {
-                    record.push((*c, v.clone()));
-                }
-            }
-            record.push((5, DxfValue::Handle(handle)));
-            self.dict_objects.insert(handle, record);
-            if obj_type.as_deref() == Some("DICTIONARY") {
-                self.dictionaries.entry(handle).or_default();
-            }
-            return Ok(handle);
+        let made = self.make_from_list(elist);
+        if made.is_err() {
+            // As in the reference, a list that fails inside a BLOCK or an INSERT
+            // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
+            self.pending_block = None;
+            self.pending_insert = None;
         }
-
-        if obj_type.as_deref() == Some("LAYER") {
-            return make_layer_record(elist);
-        }
-        if let Some(block) = self.block_target.clone() {
-            let layer = self.current_layer();
-            let entity = dxf_to_entity(elist, &layer, self.current_color)?;
-            return block_objects::add_member(&block, entity);
-        }
-        if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
-            return Ok(done);
-        }
-        let has_explicit_layer = elist
-            .iter()
-            .any(|(c, v)| *c == 8 && matches!(v, DxfValue::Str(s) if !s.trim().is_empty()));
-        let default_layer = if has_explicit_layer {
-            String::new()
-        } else {
-            self.current_layer()
-        };
-        let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
-        let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
-            if let DxfValue::XData(apps) = val {
-                Some(apps.clone())
-            } else {
-                None
-            }
-        });
-        self.commit_entity(entity, xdata_apps)
+        made
     }
 
     fn take_made_block_name(&mut self) -> Option<String> {
@@ -6385,6 +6399,69 @@ fn aci_to_rgba(aci: i32) -> [f32; 4] {
         9 => [0.75, 0.75, 0.75, 1.0],
         _ => [1.0, 1.0, 1.0, 1.0],
     }
+}
+
+/// Why an entity list would make a broken entity, as the reference refuses it: a
+/// LINE, CIRCLE, ARC or TEXT without the groups it needs, a layer name that cannot
+/// be a name, a colour outside 0..=256, or a linetype, text style or block (of an
+/// INSERT) the drawing does not have.
+fn refused_reference(elist: &[(i16, DxfValue)], obj_type: Option<&str>) -> Option<String> {
+    let needs: &[i16] = match obj_type {
+        Some("LINE") => &[10, 11],
+        Some("CIRCLE") => &[10, 40],
+        Some("ARC") => &[10, 40, 50, 51],
+        Some("TEXT") => &[10, 40, 1],
+        _ => &[],
+    };
+    if let Some(code) = needs.iter().find(|n| !elist.iter().any(|(c, _)| c == *n)) {
+        return Some(format!("{} needs group {code}", obj_type.unwrap_or_default()));
+    }
+    let text = |code: i16| {
+        elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+            DxfValue::Str(s) => Some(s.as_str()),
+            _ => None,
+        })
+    };
+    if let Some(layer) = text(8) {
+        if layer.trim().is_empty() || layer.chars().any(|c| "<>/\\\":;?*|,=`".contains(c)) {
+            return Some(format!("bad layer name \"{layer}\""));
+        }
+    }
+    if let Some((_, value)) = elist.iter().find(|(c, _)| *c == 62) {
+        let color = match value {
+            DxfValue::Int(n) => *n,
+            DxfValue::Real(r) => *r as i64,
+            _ => -1,
+        };
+        if !(0..=256).contains(&color) {
+            return Some(format!("bad color {color}"));
+        }
+    }
+    let linetype = text(6)
+        .filter(|n| !n.eq_ignore_ascii_case("BYLAYER") && !n.eq_ignore_ascii_case("BYBLOCK"));
+    let style = text(7);
+    let block = if obj_type == Some("INSERT") { text(2) } else { None };
+    if linetype.is_none() && style.is_none() && block.is_none() {
+        return None;
+    }
+    crate::context::with_host(|h| {
+        let doc = h.document();
+        if let Some(name) = linetype.filter(|n| !doc.line_types.contains(n)) {
+            return Some(format!("no linetype \"{name}\""));
+        }
+        if let Some(name) = style.filter(|n| !doc.text_styles.contains(n)) {
+            return Some(format!("no text style \"{name}\""));
+        }
+        let upper = block.map(str::to_ascii_uppercase).unwrap_or_default();
+        if let Some(name) = block.filter(|n| {
+            upper == "*MODEL_SPACE" || upper.starts_with("*PAPER_SPACE") || !doc.block_records.contains(n)
+        }) {
+            return Some(format!("no block \"{name}\" to insert"));
+        }
+        None
+    })
+    .ok()
+    .flatten()
 }
 
 /// `(entmake '((0 . "LAYER") (2 . name) (70 . flags) (62 . color) (6 . ltype) ...))`:
@@ -11187,6 +11264,42 @@ NEGF=empty"))
     }
 
     #[test]
+    fn entmake_gives_nil_for_a_list_that_makes_no_entity() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"(princ (list
+                 (entmake '((0 . "FOO")))
+                 (entmakex '((0 . "LINE") (10 0.0 0.0 0.0)))
+                 (entmake '((0 . "TEXT") (10 0.0 0.0 0.0) (40 . 1.0)))
+                 (entmake '((0 . "LINE") (6 . "NOSUCHLT") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+                 (entmake '((0 . "LINE") (7 . "NOSUCHSTYLE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+                 (entmake '((0 . "LINE") (8 . "a*b") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+                 (entmake '((0 . "LINE") (62 . 300) (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+                 (entmake '((0 . "INSERT") (2 . "NOSUCHBLOCK") (10 0.0 0.0 0.0)))
+                 (entmake '((0 . "INSERT") (2 . "*Model_Space") (10 0.0 0.0 0.0)))
+                 (entmake '((0 . "ENDBLK")))))
+               (terpri)
+               (entmake '((0 . "BLOCK") (2 . "EMOK") (70 . 0) (10 0.0 0.0 0.0)))
+               (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+               (princ (list (entmake '((0 . "ENDBLK")))
+                 (type (entmakex '((0 . "INSERT") (2 . "emok") (10 1.0 1.0 0.0))))
+                 (type (entmakex '((0 . "LINE") (6 . "ByLayer") (62 . 256) (7 . "standard") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))))
+               (terpri)
+               (entmake '((0 . "BLOCK") (2 . "EMBAD") (70 . 0) (10 0.0 0.0 0.0)))
+               (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+               (entmake '((0 . "INSERT") (2 . "NOSUCH2") (10 0.0 0.0 0.0)))
+               (entmake '((0 . "POINT") (10 1.0 0.0 0.0)))
+               (princ (list (entmake '((0 . "ENDBLK"))) (tblsearch "BLOCK" "EMBAD")))"#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "{out}");
+        assert!(out.contains("(nil nil nil nil nil nil nil nil nil nil)"), "{out}");
+        assert!(out.contains("(\"EMOK\" ENAME ENAME)"), "{out}");
+        assert!(out.contains("(nil nil)"), "the failed INSERT drops the open block: {out}");
+    }
+
+    #[test]
     fn multileader_content_read_and_changed_through_activex() {
         use ocs_plugin_api::host::codec::entities::{BlockAttribute, MultiLeader};
         let mut host = crate::context::DebugHost::new(None);
@@ -11278,8 +11391,8 @@ NEGF=empty"))
           (vla-Rotate o '(11.0 2.0 0.0) 0.5)
           (vla-ScaleEntity o '(11.0 2.0 0.0) 2.0)
           (princ (list "SS" (sslength (ssget "_X" '((0 . "ATTDEF") (2 . "IDX")))))) (terpri)
-          (princ (list "BAD" (vl-catch-all-error-p (vl-catch-all-apply 'entmake
-                   '(((0 . "ATTDEF") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "") (2 . "A B") (3 . ""))))))) (terpri)
+          (princ (list "BAD" (entmake
+                   '((0 . "ATTDEF") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "") (2 . "A B") (3 . ""))))) (terpri)
           (entmake '((0 . "BLOCK") (2 . "ATB") (70 . 2) (10 0.0 0.0 0.0)))
           (entmake '((0 . "ATTDEF") (8 . "0") (10 0.0 0.0 0.0) (40 . 1.0) (1 . "") (2 . "PWR") (3 . "Power") (70 . 1)))
           (princ (list "END" (entmake '((0 . "ENDBLK"))))) (terpri)
@@ -11292,7 +11405,7 @@ NEGF=empty"))
             "{out}"
         );
         assert!(out.contains(r#"("SS" 1)"#), "{out}");
-        assert!(out.contains(r#"("BAD" T)"#), "{out}");
+        assert!(out.contains(r#"("BAD" nil)"#), "{out}");
         assert!(out.contains(r#"("END" "ATB")"#), "{out}");
         // DebugHost keeps the copies the block is made from, so look them up by tag.
         let def = |tag: &str| {
@@ -11511,6 +11624,9 @@ NEGF=empty"))
         ins.attributes.push(a);
         host.add_entity(EntityType::Insert(ins));
         let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
+          (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+          (entmake '((0 . "ENDBLK")))
           (setq i (entnext))
           (setq g (entget i))
           (setq n (entmakex g))

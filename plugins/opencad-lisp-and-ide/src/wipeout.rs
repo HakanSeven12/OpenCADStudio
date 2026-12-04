@@ -148,7 +148,7 @@ mod tests {
     const HELPERS: &str = r#"
       (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
       (defun from (c e) (member (assoc c (entget e)) (entget e)))
-      (defun make (l) (if (vl-catch-all-error-p (vl-catch-all-apply 'entmake (list l))) "refused" "made"))
+      (defun make (l) (if (entmake l) "made" "refused"))
       (setq head '((0 . "WIPEOUT") (100 . "AcDbEntity") (8 . "Cover") (100 . "AcDbWipeout") (90 . 0)
                    (10 1.0 2.0 0.0) (11 4.0 0.0 0.0) (12 0.0 3.0 0.0) (13 1.0 1.0 0.0)
                    (70 . 7) (280 . 1) (281 . 50) (282 . 50) (283 . 0))

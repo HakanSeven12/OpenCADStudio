@@ -135,7 +135,9 @@ impl PropertyEditable for RasterImage {
             .flags
             .contains(document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY);
         let clip_inverted = self.clip_boundary.clip_mode == document::entities::ClipMode::Inside;
-        let transparency = self.common.transparency.to_string();
+        let transparent = self
+            .flags
+            .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON);
         let whole = |label: &str, field: &'static str, value: u8| Property {
             label: t!(label).into_owned(),
             field,
@@ -178,7 +180,16 @@ impl PropertyEditable for RasterImage {
                 title: t!("Misc").into_owned(),
                 props: vec![
                     ro(t!("Name").as_ref(), "ri_name", self.file_name().to_string()),
-                    ro(t!("Transparency").as_ref(), "ri_transparency", transparency),
+                    // The picture's own transparent pixels (TRANSPARENCY);
+                    // the entity transparency is in General.
+                    Property {
+                        label: t!("Transparency").into_owned(),
+                        field: "ri_transparent",
+                        value: PropValue::BoolToggle {
+                            field: "ri_transparent",
+                            value: transparent,
+                        },
+                    },
                     Property {
                         label: t!("Show image").into_owned(),
                         field: "ri_show_image",
@@ -219,6 +230,18 @@ impl PropertyEditable for RasterImage {
                     value == "true"
                 };
                 self.set_visible(on);
+                return;
+            }
+            "ri_transparent" => {
+                let on = if value == "toggle" {
+                    !self
+                        .flags
+                        .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON)
+                } else {
+                    value == "true"
+                };
+                self.flags
+                    .set(document::entities::ImageDisplayFlags::TRANSPARENCY_ON, on);
                 return;
             }
             "ri_show_clipped" => {

@@ -255,6 +255,7 @@ impl OpenCADStudio {
                 // The press may become a drag onto a group in the tree.
                 panel.dragging = true;
                 panel.tree_focus = false;
+                panel.collapse_on_release = None;
                 if ctrl {
                     // Ctrl/Cmd-click toggles this row in the selection.
                     if let Some(pos) = panel.selected_multi.iter().position(|&x| x == idx) {
@@ -277,6 +278,10 @@ impl OpenCADStudio {
                     // combo (linetype / lineweight) on one of the selected rows
                     // keeps the selection and the edit stays bulk (#236).
                     panel.selected_multi = vec![idx];
+                } else if panel.selected_multi.len() > 1 {
+                    // A row of the multi-selection: the press may start a drag
+                    // of all of them, so the selection narrows on release.
+                    panel.collapse_on_release = Some(idx);
                 }
                 panel.selected = Some(idx);
                 panel.keys_active = true;
@@ -528,6 +533,9 @@ impl OpenCADStudio {
                 let panel = &mut self.tabs[i].layers;
                 panel.dragging = false;
                 panel.drag_over = None;
+                if let Some(idx) = panel.collapse_on_release.take() {
+                    panel.selected_multi = vec![idx];
+                }
                 Task::none()
             }
             LayerMsg::DragOver(group) => {
@@ -544,6 +552,7 @@ impl OpenCADStudio {
                 let dropped = panel.dragging;
                 panel.dragging = false;
                 panel.drag_over = None;
+                panel.collapse_on_release = None;
                 if dropped {
                     let layers = panel.selected_names();
                     if !layers.is_empty() {

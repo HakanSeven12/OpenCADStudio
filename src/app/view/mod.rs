@@ -610,6 +610,16 @@ pub(crate) fn window_event_with_context(
                 {
                     return Some(Message::OsWindow(OsWindowMsg::Key(win_id, value.to_ascii_uppercase())));
                 }
+                // Ctrl+A and F2 of a pallet's list (the Layer manager selects
+                // every row, renames the current one); a text field keeps them.
+                keyboard::Key::Character(ref value)
+                    if status == Status::Ignored
+                        && modifiers.command()
+                        && value.eq_ignore_ascii_case("a") =>
+                {
+                    "CTRL+A"
+                }
+                keyboard::Key::Named(keyboard::key::Named::F2) if status == Status::Ignored => "F2",
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
                     "ENTER"
@@ -2745,6 +2755,35 @@ bg={bg_ms:.1}ms n={view_count}"
                 prompt,
                 tracking_hint,
             ))
+        } else if self.prefs.dyn_input
+            && self.prefs.command_line_hidden
+            && tab.scene.drawing_feedback_shown()
+            && (tab.active_cmd.is_some() || !self.command_line.input.is_empty())
+        {
+            // The command line is hidden (Ctrl+9): Dynamic Input stands in for
+            // it. A step without value boxes (a keyword, a selection, a name)
+            // shows its prompt at the cursor, and what is typed, a command
+            // name included, shows there too.
+            let prompt = tab.active_cmd.as_ref().map(|c| c.prompt()).unwrap_or_default();
+            let prompt = prompt
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or("")
+                .trim();
+            let prompt = format!("{prompt} {}", self.command_line.input).trim().to_owned();
+            (!prompt.is_empty()).then(|| {
+                crate::ui::overlay::dynamic_input_overlay(
+                    tab.last_cursor_screen,
+                    None,
+                    None,
+                    None,
+                    tab.dyn_guide,
+                    Vec::new(),
+                    prompt,
+                    None,
+                )
+            })
         } else {
             None
         };

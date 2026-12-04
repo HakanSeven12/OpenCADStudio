@@ -919,6 +919,9 @@ impl OpenCADStudio {
     /// answered them while modal.
     pub(crate) fn os_window_key(&mut self, id: iced::window::Id, key: String) -> Task<Message> {
         match window_content(&self.windows.os_windows, id) {
+            // A dialog's window takes its own keys only: Ctrl+A or F2 there
+            // must not reach the drawing's shortcuts.
+            Some(Detached::Tool(_)) if matches!(key.as_str(), "CTRL+A" | "F2") => Task::none(),
             Some(Detached::Tool(kind)) => {
                 self.on_tool_window_msg(kind, Message::Shortcut(ShortcutMsg::Pressed(key)))
             }
@@ -933,6 +936,20 @@ impl OpenCADStudio {
             Some(Detached::Panel(crate::ui::dock::PanelId::ExternalReferences)) => {
                 self.xref_manager_key(&key).unwrap_or_else(Task::none)
             }
+            // The Layer manager in a window of its own: its rows' keys, as
+            // when it is docked.
+            Some(Detached::Panel(crate::ui::dock::PanelId::Layers)) => match key.as_str() {
+                "ARROWUP" | "ARROWDOWN" | "SHIFT+ARROWUP" | "SHIFT+ARROWDOWN" => {
+                    self.layer_manager_arrow(key.ends_with("DOWN"), key.starts_with("SHIFT"));
+                    Task::none()
+                }
+                _ => {
+                    if key == "ESCAPE" && self.cancel_layer_manager_edit() {
+                        return Task::none();
+                    }
+                    self.layer_manager_key(&key).unwrap_or_else(Task::none)
+                }
+            },
             _ => Task::none(),
         }
     }
@@ -1188,7 +1205,11 @@ impl OpenCADStudio {
             }
             self.windows.os_windows
                 .push(OsWindow::new(id, Detached::Tool(kind), placement, opener));
-            let own = own_window(id, self.windows.main_window);
+            // Restack once it is open: a window manager that keeps the focus
+            // on the window clicked (a pallet's, #4248) maps the dialog under
+            // it and sends no focus change that would restack them.
+            let own = own_window(id, self.windows.main_window)
+                .chain(float_os_windows(&self.windows.os_windows, true, Some(id)));
             tasks.push(if kind.message_box() { open.chain(own).chain(close_button_only(id)) } else { open.chain(own) });
         }
         let panels: Vec<(crate::ui::dock::PanelId, WindowPlacement)> = self
@@ -1479,16 +1500,20 @@ pub(crate) fn float_os_windows(
     // one after the other (a batch runs them in any order), openers before
     // the dialogs they opened (the order they were opened in), the focused
     // window last. Otherwise a dialog opened from Options could end up
-    // behind it (#3170).
-    let (last, rest): (Vec<_>, Vec<_>) = windows
+    // behind it (#3170). Dialogs stay above pallets: a window manager that
+    // keeps the focus on the pallet a dialog was opened from (the Layer
+    // manager's colour picker, #4248) must not raise the pallet over it.
+    let mut order: Vec<_> = windows
         .iter()
-        .map(|window| window.id)
-        .partition(|id| Some(*id) == focused);
-    rest.into_iter()
-        .chain(last)
-        .fold(Task::none(), |task, id| {
-            task.chain(iced::window::set_level(id, level))
+        .map(|window| {
+            let dialog = matches!(window.content, Detached::Tool(_));
+            ((dialog, Some(window.id) == focused), window.id)
         })
+        .collect();
+    order.sort_by_key(|(key, _)| *key);
+    order.into_iter().fold(Task::none(), |task, (_, id)| {
+        task.chain(iced::window::set_level(id, level))
+    })
 }
 
 /// Where the main window was last moved to (logical, its top-left corner).

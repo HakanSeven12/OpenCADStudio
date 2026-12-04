@@ -510,6 +510,9 @@ pub struct LayerPanel {
     pub tree_focus: bool,
     /// Rows pressed and possibly being dragged onto a group.
     pub dragging: bool,
+    /// A plain press on a row of a multi-selection: unless the rows are
+    /// dragged onto a group, the release leaves that row alone selected.
+    pub collapse_on_release: Option<usize>,
     /// The group the dragged rows are over.
     pub drag_over: Option<String>,
     /// The compact toolbar's "…" menu is open.
@@ -568,6 +571,7 @@ impl Default for LayerPanel {
             tree_rename: None,
             tree_focus: false,
             dragging: false,
+            collapse_on_release: None,
             drag_over: None,
             more_menu: false,
             search_open: false,

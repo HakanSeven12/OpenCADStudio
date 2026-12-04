@@ -2742,6 +2742,25 @@ pub trait HostApi {
     fn set_status_text(&mut self, _slot: &str, _text: Option<&str>) -> bool {
         false
     }
+
+    // ---- Batched entity writes (API v45, additive; appended at ABI tail). ----
+
+    /// Replace several existing entities in one host pass, preserving each
+    /// entity's handle and owning block (API v45, additive). Returns one
+    /// outcome per input entity in request order (`false` for unknown handles,
+    /// locked layers, or rejected mutations). Unlike
+    /// [`HostApi::update_entities_transaction`], this does not open its own
+    /// undo step and applies valid items independently.
+    fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
+        entities.into_iter().map(|e| self.update_entity(e)).collect()
+    }
+
+    /// Delete several entities in one host pass (API v45, additive). Returns
+    /// one outcome per input handle in request order (`true` when the entity
+    /// was removed, `false` when absent or on a locked layer).
+    fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
+        handles.into_iter().map(|h| self.remove_entity(h)).collect()
+    }
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an

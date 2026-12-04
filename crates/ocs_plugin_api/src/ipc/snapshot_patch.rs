@@ -5,18 +5,221 @@
 //! one full document snapshot. Dropping it after every edit made the next read
 //! re-transfer the whole drawing: on a drawing of tens of megabytes a command
 //! that edits and re-reads entity by entity took minutes. Instead the clients
-//! re-read only the entities they changed (`GetEntitiesBatch`) and patch the
-//! cache with the host's post-edit copies. Whenever a patch cannot be exact
-//! the cache is dropped and the next read fetches a fresh snapshot.
+//! defer entity refreshes in [`SnapshotCache`] and re-read only the unique
+//! changed entities (`GetEntitiesBatch`) on the next `document()` /
+//! `read_record()` read. Whenever a patch cannot be exact the cache is dropped
+//! and the next read fetches a fresh snapshot.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashSet;
 
 use document::xdata::ExtendedDataRecord;
 use document::{Document, EntityType, Handle};
+
+/// Cap on deferred handles before falling back directly to a full snapshot.
+const MAX_DEFERRED_PATCH_HANDLES: usize = 100_000;
+
+struct DirtySnapshot {
+    doc: Document,
+    refreshed: Vec<Handle>,
+    refreshed_set: HashSet<Handle>,
+}
+
+/// Cached document snapshot with lazy `GetEntitiesBatch` patching.
+///
+/// Uses a two-slot state machine (`ready: OnceCell<Document>` +
+/// `dirty: RefCell<Option<DirtySnapshot>>`) so `HostApi::document(&self)` can
+/// safely flush pending entity refreshes and return `&Document` without
+/// `unsafe`: only `&mut self` methods can move `Document` out of `ready` into
+/// `dirty` (when zero `&Document` borrows exist), and the first `&self` read
+/// flushes `dirty` back into `ready`.
+pub(crate) struct SnapshotCache {
+    ready: OnceCell<Document>,
+    dirty: RefCell<Option<DirtySnapshot>>,
+}
+
+impl SnapshotCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            ready: OnceCell::new(),
+            dirty: RefCell::new(None),
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.ready = OnceCell::new();
+        *self.dirty.get_mut() = None;
+    }
+
+    pub(crate) fn is_populated(&self) -> bool {
+        self.ready.get().is_some() || self.dirty.borrow().is_some()
+    }
+
+    /// True if `handle` is currently known to exist in the cached snapshot
+    /// (including entities queued for lazy refresh).
+    pub(crate) fn has_entity(&self, handle: Handle) -> bool {
+        if let Some(doc) = self.ready.get() {
+            return doc.get_entity(handle).is_some();
+        }
+        if let Some(dirty) = self.dirty.borrow().as_ref() {
+            return dirty.doc.get_entity(handle).is_some()
+                || dirty.refreshed_set.contains(&handle);
+        }
+        false
+    }
+
+    /// Queue `handles` to be refreshed via `GetEntitiesBatch` on the next
+    /// snapshot read. No-op when the cache is empty.
+    pub(crate) fn queue_refresh(&mut self, handles: &[Handle]) {
+        if handles.is_empty() {
+            return;
+        }
+        if self.dirty.get_mut().is_none() {
+            let Some(doc) = self.ready.take() else {
+                return;
+            };
+            *self.dirty.get_mut() = Some(DirtySnapshot {
+                doc,
+                refreshed: Vec::new(),
+                refreshed_set: HashSet::new(),
+            });
+        }
+        let dirty = self.dirty.get_mut().as_mut().expect("dirty initialized");
+        for &handle in handles {
+            if dirty.refreshed_set.insert(handle) {
+                dirty.refreshed.push(handle);
+            }
+        }
+        if dirty.refreshed_set.len() > MAX_DEFERRED_PATCH_HANDLES {
+            self.clear();
+        }
+    }
+
+    /// Apply host-confirmed removals immediately in-place (0 IPC). If removing
+    /// drains the pending refresh set completely, promotes the snapshot back
+    /// to `ready`.
+    pub(crate) fn apply_removed(&mut self, handles: &[Handle]) {
+        if handles.is_empty() {
+            return;
+        }
+        if let Some(doc) = self.ready.get_mut() {
+            for &handle in handles {
+                remove_cached(doc, handle);
+            }
+            return;
+        }
+        if let Some(dirty) = self.dirty.get_mut().as_mut() {
+            for &handle in handles {
+                dirty.refreshed_set.remove(&handle);
+                remove_cached(&mut dirty.doc, handle);
+            }
+            if dirty.refreshed_set.is_empty() {
+                let doc = self.dirty.get_mut().take().expect("dirty present").doc;
+                let _ = self.ready.set(doc);
+            }
+        }
+    }
+
+    /// Mirror a host-confirmed XDATA write/removal in the cached snapshot,
+    /// dropping the cache when a new `APPID` was registered on the host.
+    pub(crate) fn mirror_record(
+        &mut self,
+        handle: Handle,
+        app_name: &str,
+        record: Option<ExtendedDataRecord>,
+    ) {
+        if let Some(doc) = self.ready.get_mut() {
+            if !mirror_record(doc, handle, app_name, record) {
+                self.clear();
+            }
+            return;
+        }
+        if let Some(dirty) = self.dirty.get_mut().as_mut() {
+            if record.is_some() && dirty.doc.app_ids.get(app_name).is_none() {
+                self.clear();
+                return;
+            }
+            // If `handle` is queued for refresh, the upcoming `GetEntitiesBatch`
+            // will fetch the host's post-write copy including this XDATA.
+            if !dirty.refreshed_set.contains(&handle)
+                && !mirror_record(&mut dirty.doc, handle, app_name, record)
+            {
+                self.clear();
+            }
+        }
+    }
+
+    /// Flush any deferred refreshes via `fetch_batch` and promote the patched
+    /// snapshot into `ready`. If `fetch_batch` or `apply_refreshed` fails, the
+    /// snapshot is dropped so the caller falls back to a full fetch.
+    pub(crate) fn flush_dirty_with(
+        &self,
+        fetch_batch: impl FnOnce(&[Handle]) -> Option<Vec<Option<EntityType>>>,
+    ) {
+        let Some(mut dirty) = self.dirty.borrow_mut().take() else {
+            return;
+        };
+        dirty.refreshed.retain(|h| dirty.refreshed_set.remove(h));
+        if dirty.refreshed.is_empty() {
+            let _ = self.ready.set(dirty.doc);
+            return;
+        }
+        let Some(fresh) = fetch_batch(&dirty.refreshed) else {
+            return;
+        };
+        if apply_refreshed(&mut dirty.doc, &dirty.refreshed, fresh, &[]) {
+            let _ = self.ready.set(dirty.doc);
+        }
+    }
+
+    pub(crate) fn ready_get(&self) -> Option<&Document> {
+        self.ready.get()
+    }
+
+    pub(crate) fn ready_get_mut(&mut self) -> Option<&mut Document> {
+        self.ready.get_mut()
+    }
+
+    pub(crate) fn set_ready(&self, doc: Document) -> Result<(), Document> {
+        self.ready.set(doc)
+    }
+
+    pub(crate) fn replace_ready(&mut self, doc: Document) -> bool {
+        *self.dirty.get_mut() = None;
+        let replaced = self.ready.take().is_some();
+        let _ = self.ready.set(doc);
+        replaced
+    }
+
+    pub(crate) fn get_or_init_ready(&self, f: impl FnOnce() -> Document) -> &Document {
+        self.ready.get_or_init(f)
+    }
+}
 
 /// Whether an edit of `entity` can change other cached data than the entity
 /// itself, so the snapshot must be refetched instead of patched. An attribute
 /// is stored inside its block reference; the host replaces it there.
 pub(crate) fn edit_needs_full_refresh(entity: &EntityType) -> bool {
     matches!(entity, EntityType::AttributeEntity(_))
+}
+
+/// Partition `(handle, needs_full_refresh)` batch entries and their per-item
+/// host outcomes into either `None` (drop the cached snapshot) or
+/// `Some(handles)` (incrementally patch only the succeeded handles).
+pub(crate) fn plan_batch_patch(meta: &[(Handle, bool)], results: &[bool]) -> Option<Vec<Handle>> {
+    if meta
+        .iter()
+        .zip(results.iter())
+        .any(|(&(_, full), &ok)| ok && full)
+    {
+        return None;
+    }
+    Some(
+        meta.iter()
+            .zip(results.iter())
+            .filter_map(|(&(h, _), &ok)| ok.then_some(h))
+            .collect(),
+    )
 }
 
 /// Patch `doc` with the host's copies of the `refreshed` handles (`fresh`, in
@@ -199,5 +402,76 @@ mod tests {
     #[test]
     fn only_attribute_edits_need_a_full_refresh() {
         assert!(!edit_needs_full_refresh(&EntityType::Point(Point::new())));
+    }
+
+    #[test]
+    fn snapshot_cache_coalesces_refreshes_and_promotes_on_cancel() {
+        let (doc, h1) = doc_with_point();
+        let h2 = Handle::new(h1.value() + 1);
+        let mut cache = SnapshotCache::new();
+        assert!(!cache.is_populated());
+
+        // Queueing on an empty cache is a no-op.
+        cache.queue_refresh(&[h1]);
+        assert!(!cache.is_populated());
+
+        let _ = cache.set_ready(doc);
+        assert!(cache.is_populated());
+        assert!(cache.has_entity(h1));
+        assert!(!cache.has_entity(h2));
+
+        // Queueing duplicates + a new handle moves into Dirty without fetching.
+        cache.queue_refresh(&[h1, h2, h1]);
+        assert!(cache.ready_get().is_none());
+        assert!(cache.has_entity(h1));
+        assert!(cache.has_entity(h2));
+
+        // Removing h2 drops it from pending refreshes; removing h1 drains the
+        // refresh set completely and promotes straight back to Ready with 0 fetches.
+        cache.apply_removed(&[h2]);
+        assert!(!cache.has_entity(h2));
+        assert!(cache.ready_get().is_none());
+        cache.apply_removed(&[h1]);
+        assert!(!cache.has_entity(h1));
+        assert!(cache.ready_get().is_some());
+        assert!(cache.ready_get().unwrap().get_entity(h1).is_none());
+    }
+
+    #[test]
+    fn snapshot_cache_flushes_unique_handles_once_and_drops_on_failure() {
+        let (doc, h1) = doc_with_point();
+        let mut moved = doc.get_entity(h1).unwrap().clone();
+        if let EntityType::Point(p) = &mut moved {
+            p.location.x = 7.0;
+        }
+        let mut cache = SnapshotCache::new();
+        let _ = cache.set_ready(doc);
+        cache.queue_refresh(&[h1, h1]);
+
+        let mut fetch_calls = 0usize;
+        let moved_clone = moved.clone();
+        cache.flush_dirty_with(|handles| {
+            fetch_calls += 1;
+            assert_eq!(handles, &[h1]);
+            Some(vec![Some(moved_clone)])
+        });
+        assert_eq!(fetch_calls, 1);
+        let EntityType::Point(p) = cache.ready_get().unwrap().get_entity(h1).unwrap() else {
+            panic!("point");
+        };
+        assert_eq!(p.location.x, 7.0);
+
+        // Subsequent flush on Ready is a no-op.
+        cache.flush_dirty_with(|_| {
+            fetch_calls += 1;
+            None
+        });
+        assert_eq!(fetch_calls, 1);
+
+        // A failing batch fetch drops the snapshot so caller refetches full doc.
+        cache.queue_refresh(&[h1]);
+        cache.flush_dirty_with(|_| None);
+        assert!(!cache.is_populated());
+        assert!(cache.ready_get().is_none());
     }
 }

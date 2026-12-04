@@ -722,4 +722,10 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.validate_parametric_chain(chain, tolerance)
     }
+    fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
+        self.update_entities(entities)
+    }
+    fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
+        self.remove_entities(handles)
+    }
 }

@@ -592,6 +592,10 @@ command-copy =
     .target = COPY  Hedef noktayı belirtin  [şimdiye kadar { $count } kopya | Dizi | Enter=tamam | temel { $x },{ $y }]:
     .displacement = COPY  Yer değiştirmeyi belirtin:
     .mode = COPY  Kopyalama modu seçin [Single/Multiple] <Multiple>:
+    .measure-distance = COPY  Enter the distance between copies:
+    .measure-target = COPY  Specify the point to copy towards, one copy every { $distance }  [base { $x },{ $y }]:
+    .divide-count = COPY  Enter the number of copies to divide the distance into:
+    .divide-target = COPY  Specify the point to divide into { $count } copies  [base { $x },{ $y }]:
 
 common =
     .dcdisplay-usage = Kullanım: DCDISPLAY [Göster|Gizle]
@@ -3849,6 +3853,8 @@ modify =
     .displacement = Yer değiştirme
     .mode-keyword = Mod
     .array-keyword = Dizi
+    .measure-keyword = mEasure
+    .divide-keyword = dIvide
     .use-first-point-as-displacement = İlk noktayı yer değiştirme olarak kullan
     .offset-erase-source-object-after-offsetting = OFFSET  Ötelemeden sonra kaynak nesne silinsin mi? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Ötelenen nesneler için katman seçeneğini girin [Current/Source] <__ocs_arg_d__>:

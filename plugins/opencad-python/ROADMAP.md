@@ -135,7 +135,8 @@ out-of-process runner boundary.
       - **Testing pitfall worth remembering**: `--mcp` doesn't run headless —
         it's a thin JSON-RPC client that reuses any already-running OCS
         instance it finds under `$HOME/Library/Application Support/
-        OpenCADStudio/automation` (`descriptors()` in `src/mcp.rs`), spawning
+        OpenCADStudio/automation` (`descriptors()` in
+        `crates/ocs_mcp/src/mcp_intent.rs`), spawning
         a fresh one only if none exists. First test run silently talked to
         the *user's own already-running production app* (which obviously had
         never seen this plugin — plugins load once at startup) instead of the

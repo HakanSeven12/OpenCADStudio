@@ -2,7 +2,8 @@
 
 Operator-facing setup lives in [README.md](README.md). This note is for
 contributors iterating on the bridge itself: the stdio JSON-RPC layer in
-`src/mcp.rs` and the operation validators in `src/mcp_ops.rs`.
+`crates/ocs_mcp/src/mcp.rs` and the operation validators in
+`crates/ocs_mcp/src/mcp_ops.rs`.
 
 ## Fast iteration: no version bumps needed
 

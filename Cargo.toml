@@ -22,6 +22,7 @@ members = [
     "crates/ocs_render",
     "crates/ocs_session",
     "crates/ocs_commands",
+    "crates/ocs_mcp",
     "crates/ocs_ui",
     "crates/ocs_prefs",
     "crates/ocs_solid",
@@ -230,6 +231,7 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b6302
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 getrandom = "0.4"
+ocs_mcp = { path = "crates/ocs_mcp" }
 ocs_plugin_api = { path = "crates/ocs_plugin_api", features = ["host"] }
 bincode = "1.3"
 meshopt = "0.7"

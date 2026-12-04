@@ -1,0 +1,32 @@
+[package]
+name = "ocs_mcp"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's MCP front door: the client-neutral stdio adapter, its tool intents and the request schema, without the application shell or the UI."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ocs_base = { path = "../ocs_base" }
+ocs_model = { path = "../ocs_model" }
+ocs_io = { path = "../ocs_io" }
+ocs_render = { path = "../ocs_render" }
+ocs_commands = { path = "../ocs_commands" }
+base64 = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
+jsonschema = { version = "0.63", default-features = false }
+getrandom = "0.4"
+
+[dev-dependencies]
+# The tests run with their settings and language isolated from the machine.
+ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
+serial_test = "4.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

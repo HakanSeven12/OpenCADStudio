@@ -112,7 +112,7 @@ const CACHE_TTL_MS: u64 = 3_600_000;
 /// land. Tools and discovery are static by comparison, so they keep the hour.
 const RESOURCE_TTL_MS: u64 = 60_000;
 const TASK_TTL_MS: u64 = 3_600_000;
-pub(crate) const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";
+pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";
 const READ_OPS: &[&str] = &[
     "state",
     "hello",
@@ -1198,7 +1198,7 @@ fn compare_cached_captures(
             .map_err(|e| format!("Failed to encode diff PNG: {e}"))?;
         let mut hasher = Sha256::new();
         hasher.update(&buf);
-        let diff_hash = crate::io::recovery::hex_digest(hasher.finalize());
+        let diff_hash = ocs_io::io::recovery::hex_digest(hasher.finalize());
         Some((diff_hash, buf))
     } else {
         None
@@ -1488,7 +1488,7 @@ impl Drop for TempCaptureFile {
 }
 
 fn private_capture_dir() -> Result<PathBuf, String> {
-    let base = match crate::config::config_dir() {
+    let base = match ocs_base::config::config_dir() {
         Some(dir) => dir.join("capture-tmp"),
         None => std::env::temp_dir().join(format!("ocs-capture-{}", std::process::id())),
     };
@@ -1653,7 +1653,7 @@ fn exchange(
 }
 
 fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
-    let directory = crate::config::config_dir()
+    let directory = ocs_base::config::config_dir()
         .ok_or_else(|| "No user configuration directory".to_string())?
         .join("automation");
     let Ok(entries) = directory.read_dir() else {
@@ -1729,7 +1729,7 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
 }
 
 fn log_file() -> Result<File, String> {
-    let directory = crate::config::config_dir()
+    let directory = ocs_base::config::config_dir()
         .ok_or_else(|| "No user configuration directory".to_string())?
         .join("automation");
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
@@ -1824,7 +1824,7 @@ fn start_gui() -> Result<Child, String> {
 
 fn automation_dir() -> Result<PathBuf, String> {
     let base =
-        crate::config::config_dir().ok_or_else(|| "No user configuration directory".to_string())?;
+        ocs_base::config::config_dir().ok_or_else(|| "No user configuration directory".to_string())?;
     Ok(base.join("automation"))
 }
 
@@ -2604,7 +2604,7 @@ fn hatch_patterns_catalog_response(params: &Value) -> Value {
         .as_str()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
-    let patterns: Vec<Value> = crate::display::hatch_patterns::catalog()
+    let patterns: Vec<Value> = ocs_model::display::hatch_patterns::catalog()
         .iter()
         .filter(|entry| {
             if let Some(name) = name_filter {
@@ -2619,7 +2619,7 @@ fn hatch_patterns_catalog_response(params: &Value) -> Value {
         .map(|entry| {
             let is_solid = matches!(
                 entry.gpu,
-                crate::display::hatch_model::HatchPattern::Solid
+                ocs_model::display::hatch_model::HatchPattern::Solid
             );
             let mut min_sp = f64::INFINITY;
             let mut max_sp = 0.0_f64;
@@ -2749,27 +2749,27 @@ const GUIDES: &[(&str, &str, &str)] = &[
     (
         "workflow",
         "CAD automation workflow",
-        include_str!("../docs/automation/guides/workflow.md"),
+        include_str!("../../../docs/automation/guides/workflow.md"),
     ),
     (
         "architecture",
         "Architectural vectorization",
-        include_str!("../docs/automation/guides/architecture.md"),
+        include_str!("../../../docs/automation/guides/architecture.md"),
     ),
     (
         "capture",
         "Captures and visual verification",
-        include_str!("../docs/automation/guides/capture.md"),
+        include_str!("../../../docs/automation/guides/capture.md"),
     ),
     (
         "plugin-panels",
         "Plugin panel surfaces",
-        include_str!("../docs/automation/guides/plugin-panels.md"),
+        include_str!("../../../docs/automation/guides/plugin-panels.md"),
     ),
     (
         "batch-bindings",
         "Dependent batch steps",
-        include_str!("../docs/automation/batch-bindings.md"),
+        include_str!("../../../docs/automation/batch-bindings.md"),
     ),
 ];
 
@@ -2868,7 +2868,7 @@ fn serve_tile_resource(
         None => [-100.0, -100.0, 100.0, 100.0],
     };
 
-    let tile_bounds = crate::tiling::compute_tile_bounds(base_bounds, level, x, y)?;
+    let tile_bounds = ocs_render::tiling::compute_tile_bounds(base_bounds, level, x, y)?;
     let path = private_capture_dir()?.join(format!("ocs-tile-{}.png", random_id()?));
     let _capture_guard = TempCaptureFile(path.clone());
     let mut req = json!({
@@ -3031,7 +3031,7 @@ fn read_resource(
                         }
                     }
                 }
-                let manifest = crate::tiling::compute_pyramid_manifest(
+                let manifest = ocs_render::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 let manifest_val = serde_json::to_value(&manifest).map_err(|e| e.to_string())?;
@@ -3117,7 +3117,7 @@ fn read_resource(
 
                 let mut hasher = Sha256::new();
                 hasher.update(&bytes);
-                let hash = crate::io::recovery::hex_digest(hasher.finalize());
+                let hash = ocs_io::io::recovery::hex_digest(hasher.finalize());
                 let b64 = BASE64.encode(&bytes);
                 let bytes_len = bytes.len();
                 let meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
@@ -3176,10 +3176,10 @@ fn call_tool(
             if op == "entity_schema" {
                 return match arguments["parameters"]["type"].as_str() {
                     Some(kind) => Ok(
-                        json!({"ok":true,"schema":crate::entity_creation::schema(kind)?,"validation":"Use op validate with parameters.request to preflight; live document checks still run on execution."}),
+                        json!({"ok":true,"schema":ocs_commands::entity_creation::schema(kind)?,"validation":"Use op validate with parameters.request to preflight; live document checks still run on execution."}),
                     ),
                     None => Ok(
-                        json!({"ok":true,"types":crate::entity_creation::TYPES,"aliases":{"Polyline":"LwPolyline"},"next":"Set parameters.type for one creation schema and example."}),
+                        json!({"ok":true,"types":ocs_commands::entity_creation::TYPES,"aliases":{"Polyline":"LwPolyline"},"next":"Set parameters.type for one creation schema and example."}),
                     ),
                 };
             }
@@ -3367,7 +3367,7 @@ fn call_tool(
                         requested_layout,
                     )
                     .map_err(CallError::Tool)?;
-                    let tb = crate::tiling::compute_tile_bounds(
+                    let tb = ocs_render::tiling::compute_tile_bounds(
                         base_bounds,
                         level as u32,
                         x as u32,
@@ -3480,7 +3480,7 @@ fn call_tool(
 
             let mut hasher = Sha256::new();
             hasher.update(&bytes);
-            let hash = crate::io::recovery::hex_digest(hasher.finalize());
+            let hash = ocs_io::io::recovery::hex_digest(hasher.finalize());
             let b64 = BASE64.encode(&bytes);
             let bytes_len = bytes.len();
 
@@ -3566,7 +3566,7 @@ fn call_tool(
                     .and_then(Value::as_str)
                     .unwrap_or("Millimeters")
                     .to_string();
-                let manifest = crate::tiling::compute_pyramid_manifest(
+                let manifest = ocs_render::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 if let Ok(mut manifest_val) = serde_json::to_value(&manifest) {
@@ -3742,7 +3742,7 @@ pub(crate) fn capture_input_schema() -> Value {
     })
 }
 
-pub(crate) fn tool_definitions() -> Value {
+pub fn tool_definitions() -> Value {
     let mut tools = json!([
         {
             "name":"ocs_sessions",
@@ -4000,7 +4000,7 @@ fn server_info() -> Value {
     json!({
         "name":"OpenCADStudio",
         "title":"Open CAD Studio",
-        "version":env!("OCS_APP_VERSION"),
+        "version":ocs_base::APP_VERSION,
     })
 }
 
@@ -4010,7 +4010,7 @@ fn server_info() -> Value {
 fn bridge_identity() -> Value {
     json!({
         "name":"OpenCADStudio",
-        "version":env!("OCS_APP_VERSION"),
+        "version":ocs_base::APP_VERSION,
         "build_rev":env!("OCS_GIT_REV"),
         "build_profile":env!("OCS_BUILD_PROFILE"),
         "tool_schema":tool_schema_digest(),
@@ -4035,7 +4035,7 @@ fn tool_schema_digest() -> String {
     let canonical = serde_json::to_string(&tool_definitions()).unwrap_or_default();
     let mut hasher = Sha256::new();
     hasher.update(canonical.as_bytes());
-    crate::io::recovery::hex_digest(hasher.finalize())
+    ocs_io::io::recovery::hex_digest(hasher.finalize())
 }
 
 fn modern_request(params: &Value) -> bool {
@@ -4528,7 +4528,7 @@ pub fn run() {
     let stdin = io::stdin();
     thread::spawn(move || {
         for line in
-            crate::io::line_read::lines_capped(stdin.lock(), crate::io::line_read::MAX_LINE_BYTES)
+            ocs_io::io::line_read::lines_capped(stdin.lock(), ocs_io::io::line_read::MAX_LINE_BYTES)
         {
             if tx.send(line.map_err(|error| error.to_string())).is_err() {
                 break;
@@ -4640,7 +4640,7 @@ mod tests {
         }
         let read_schema = &tools[1]["inputSchema"];
         for op in ["guide", "entity_schema", "validate", "state"] {
-            crate::schema_validation::validate_shape(read_schema, &json!({"op":op}), "").unwrap();
+            ocs_base::schema_validation::validate_shape(read_schema, &json!({"op":op}), "").unwrap();
         }
         assert_eq!(
             tools[2]["inputSchema"]["properties"]["request"]["required"],
@@ -5887,7 +5887,7 @@ mod tests {
         assert_eq!(props["pyramid_manifest"]["type"], "boolean");
 
         // 2. Insert pyramid manifest and tile
-        let manifest = crate::tiling::compute_pyramid_manifest(
+        let manifest = ocs_render::tiling::compute_pyramid_manifest(
             "sess1",
             "Millimeters",
             [0.0, 0.0, 500.0, 300.0],
@@ -6380,7 +6380,7 @@ mod tests {
         let catalog = call("entity_schema", json!({}));
         assert_eq!(
             catalog["types"].as_array().unwrap().len(),
-            crate::entity_creation::TYPES.len()
+            ocs_commands::entity_creation::TYPES.len()
         );
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
@@ -6393,7 +6393,7 @@ mod tests {
         assert_eq!(validated["valid"], true);
         assert_eq!(validated["executed"], false);
         assert_eq!(validated["scope"], "static");
-        crate::schema_validation::validate_shape(&read_output_schema(), &validated, "").unwrap();
+        ocs_base::schema_validation::validate_shape(&read_output_schema(), &validated, "").unwrap();
         let invalid = call(
             "validate",
             json!({"request":{"op":"entities_create","entities":[{"type":"Circle","center":["bad",0],"radius":2}]}}),
@@ -6869,7 +6869,7 @@ mod tests {
         let tools = tool_definitions();
         let list = tools.as_array().unwrap();
         let find_text = list.iter().find(|t| t["name"] == "ocs_find_text").unwrap();
-        crate::schema_validation::validate_shape(
+        ocs_base::schema_validation::validate_shape(
             &find_text["inputSchema"],
             &json!({"text":"DOOR","layout":"Layout1"}),
             "",
@@ -6877,7 +6877,7 @@ mod tests {
         .expect("ocs_find_text accepts text alias and layout");
 
         let audit = list.iter().find(|t| t["name"] == "ocs_audit").unwrap();
-        crate::schema_validation::validate_shape(
+        ocs_base::schema_validation::validate_shape(
             &audit["inputSchema"],
             &json!({"document_id": 1, "target_format": "dwg"}),
             "",

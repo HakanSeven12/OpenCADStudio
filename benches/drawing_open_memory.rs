@@ -150,7 +150,7 @@ fn wire_memory(wires: &[WireModel], capacity: usize) -> WireMemory {
         ..Default::default()
     };
     for wire in wires {
-        out.names_capacity_bytes += wire.name.capacity();
+        out.names_capacity_bytes += wire.name.heap_bytes();
         out.text_vertices += wire.text_verts.len();
         out.text_vertex_capacity_bytes += wire.text_verts.capacity() * size_of::<TextVertex>();
         if let Some(bg) = &wire.bg_adapt {

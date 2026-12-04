@@ -3,8 +3,10 @@ use crate::app::{ModalKind, SaveContinuation, SavePurpose};
 use crate::io::edit_lock::FileFingerprint;
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use crate::ui::messages::SaveMsg;
+#[cfg(unix)]
 use crate::ui::messages::ControlMsg;
+#[cfg(unix)]
+use crate::ui::messages::SaveMsg;
 
 struct Scratch(PathBuf);
 

@@ -1157,6 +1157,8 @@ pub struct OpenCadRustBridge {
     pub table_cursors: HashMap<String, usize>,
     pub undo_mark_depth: usize,
     pub deferred_end_undo_group: bool,
+    /// What `sssetfirst` selected while a pick was open.
+    pub deferred_selection: Option<Vec<u64>>,
     pub registry: lisp_cad::registry::RegistryStore,
     /// `vlax-ldata-*` values for this session: dictionary, key (as first
     /// written), value. Names match without regard to case.
@@ -2437,6 +2439,7 @@ struct DeferredEdits {
     mods: Vec<(Handle, EntityType, Option<Vec<(String, Vec<(i16, DxfValue)>)>>)>,
     dels: Vec<Handle>,
     end_undo_group: bool,
+    selection: Option<Vec<u64>>,
 }
 
 impl DeferredEdits {
@@ -2473,6 +2476,11 @@ impl DeferredEdits {
         if self.end_undo_group {
             host.end_undo_group();
         }
+        // Last: the edits above may make or erase members.
+        if let Some(handles) = self.selection {
+            let handles: Vec<Handle> = handles.into_iter().map(Handle::new).collect();
+            let _ = host.set_selection(&handles);
+        }
     }
 }
 
@@ -2483,7 +2491,8 @@ fn has_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> bool {
     !(br.deferred_setvars.is_empty()
         && br.deferred_entmods.is_empty()
         && br.deferred_entdels.is_empty()
-        && !br.deferred_end_undo_group)
+        && !br.deferred_end_undo_group
+        && br.deferred_selection.is_none())
 }
 
 /// Set the bridge's deferred edits, and the entities `made`, aside for `apply_deferred_edits`.
@@ -2503,6 +2512,7 @@ fn park_deferred_edits(
         mods: std::mem::take(&mut br.deferred_entmods),
         dels: std::mem::take(&mut br.deferred_entdels),
         end_undo_group: std::mem::take(&mut br.deferred_end_undo_group),
+        selection: br.deferred_selection.take(),
     };
     br.deferred_entmods_index.clear();
     br.deferred_entdels_set.clear();
@@ -2573,6 +2583,7 @@ impl OpenCadRustBridge {
             table_cursors: HashMap::new(),
             undo_mark_depth: 0,
             deferred_end_undo_group: false,
+            deferred_selection: None,
             registry: registry_disk_path()
                 .map(|p| lisp_cad::registry::RegistryStore::load_from_file(&p))
                 .unwrap_or_default(),
@@ -5504,6 +5515,12 @@ impl CadBridge for OpenCadRustBridge {
                     candidates.push((h, elist));
                 }
             }
+        } else if let Some(selected) = self.deferred_selection.as_ref().filter(|_| is_implied) {
+            for handle in selected {
+                if let Ok(elist) = self.ent_get(*handle, app_list) {
+                    candidates.push((*handle, elist));
+                }
+            }
         } else if is_implied {
             let _ = with_host(|host| {
                 let layouts = entity_header::Layouts::of(host.document());
@@ -6326,6 +6343,12 @@ impl CadBridge for OpenCadRustBridge {
         if !handles.is_empty() {
             self.previous_selection = handles.to_vec();
         }
+        // The host serves no selection to an interactive step, and drops the one there is
+        // when the command ends.
+        if active_interactive().is_some() {
+            self.deferred_selection = Some(handles.to_vec());
+            return Ok(());
+        }
         let _ = crate::context::with_host(|h| {
             let _ = h.set_selection(&host_handles);
         });
@@ -6335,9 +6358,13 @@ impl CadBridge for OpenCadRustBridge {
     fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
         self.flush_host_writes_now();
         let mut handles: Vec<u64> = Vec::new();
-        let _ = crate::context::with_host(|h| {
-            handles = h.selection().into_iter().map(|hdl| hdl.value()).collect();
-        });
+        if let Some(selected) = &self.deferred_selection {
+            handles = selected.clone();
+        } else {
+            let _ = crate::context::with_host(|h| {
+                handles = h.selection().into_iter().map(|hdl| hdl.value()).collect();
+            });
+        }
         if handles.is_empty() {
             return Ok(None);
         }

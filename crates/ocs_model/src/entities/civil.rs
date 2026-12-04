@@ -867,7 +867,7 @@ fn clip_to_view(frame: &ProfileViewFrame, run: &[document::types::Vector2]) -> V
     out
 }
 
-/// Civil 3D's text height when a label component does not set its own:
+/// A civil label component's text height when it does not set its own:
 /// 2.5 mm plotted, in the drawing's unit (0.0025 in a metre drawing,
 /// 0.0082 in a feet drawing; measured: a feet point label is as tall
 /// against its marker as a metre one).

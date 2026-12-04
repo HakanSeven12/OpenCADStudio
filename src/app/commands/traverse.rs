@@ -1101,7 +1101,7 @@ impl OpenCADStudio {
             // A white line in the glow, along `path` (vertices as given).
             let mut glow = |path: &[[f64; 2]], bulge: f64| {
                 let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
-                    &[(7.0, [36, 54, 84]), (5.0, [40, 70, 126]), (3.0, [62, 96, 161]), (0.0, [255, 255, 255])]
+                    &[(6.0, [36, 54, 84]), (4.0, [40, 70, 126]), (2.0, [62, 96, 161]), (1.5, [255, 255, 255])]
                 } else {
                     &[(0.0, [255, 255, 255])]
                 };
@@ -1149,9 +1149,50 @@ impl OpenCADStudio {
             ents.push(line([x + 0.29 * h, y], [x, y + h]));
             ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
         }
+        // Measured: a label or angle text under about three pixels high
+        // shows as a filled bar as long as its text (a small block, not a
+        // dotted line); it is drawn again at each zoom.
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        self.palettes.traverse_labels_wpp = wpp;
+        if wpp > 0.0 {
+            for e in ents.iter_mut() {
+                let EntityType::Text(tx) = e else { continue };
+                if tx.height / wpp >= 3.0 {
+                    continue;
+                }
+                let f = if tx.style == angle_style { &angle_font } else { &font };
+                let w = crate::entities::text_support::text_local_bounds(f, &tx.value, 1.0, 1.0, 0.0)
+                    .map_or(0.6 * tx.value.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
+                    * tx.height;
+                let c = tx.alignment_point.unwrap_or(tx.insertion_point);
+                let (dx, dy) = (0.5 * w * tx.rotation.cos(), 0.5 * w * tx.rotation.sin());
+                let mut p = document::entities::LwPolyline::new();
+                p.vertices = vec![
+                    document::entities::LwVertex::new(Vector2::new(c.x - dx, c.y - dy)),
+                    document::entities::LwVertex::new(Vector2::new(c.x + dx, c.y + dy)),
+                ];
+                p.constant_width = tx.height + 2.0 * wpp;
+                p.common.color = tx.common.color;
+                *e = EntityType::LwPolyline(p);
+            }
+        }
         ents.extend(self.traverse_adjust_preview_entities());
         let wires = self.tabs[i].scene.wires_for_entities(&ents);
         self.tabs[i].scene.set_temp_graphics(wires);
+    }
+
+    /// The editor's labels are drawn for a scale (bars for tiny text, a
+    /// glow a few pixels wide): a zoom that changes it draws them again.
+    pub(crate) fn traverse_rescaled(&mut self, i: usize) {
+        let t = &self.palettes.traverse;
+        if t.tab != Some(self.tabs[i].id) || i != self.active_tab {
+            return;
+        }
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let was = self.palettes.traverse_labels_wpp;
+        if wpp > 0.0 && (was <= 0.0 || (wpp / was - 1.0).abs() > 0.02) {
+            self.traverse_labels();
+        }
     }
 
     /// Zoom Extents frames the traverse, Zoom Current Row the selected row's

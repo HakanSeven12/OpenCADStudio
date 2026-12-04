@@ -35,6 +35,7 @@ impl OpenCADStudio {
         let gen = self.tabs[i].scene.epochs.camera_generation;
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
+            self.traverse_rescaled(i);
             if self.tabs[i].active_block_edit.is_some() {
                 let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
                 if let Some(session) = self.tabs[i].active_block_edit_session_mut() {

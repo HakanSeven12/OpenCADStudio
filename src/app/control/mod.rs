@@ -3513,11 +3513,6 @@ mod embed_image_tests;
 mod p1_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod save_tests;
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn action_names() -> &'static [&'static str] {
-    actions::NAMES
-}
-
 pub(super) fn controlled_open_pending(app: &OpenCADStudio) -> bool {
     app.control
         .pending
@@ -5922,7 +5917,7 @@ mod tests {
     #[test]
     fn external_change_modal_actions_are_automatable() {
         let mut app = OpenCADStudio::new_for_test();
-        let names = crate::app::automation_action_names();
+        let names = super::actions::NAMES;
         for name in [
             "external_change_reload",
             "external_change_overwrite",
@@ -6028,7 +6023,7 @@ mod tests {
     #[test]
     fn recovery_prompt_is_answerable_through_actions() {
         let mut app = OpenCADStudio::new_for_test();
-        assert!(crate::app::automation_action_names().contains(&"recovery_accept"));
+        assert!(super::actions::NAMES.contains(&"recovery_accept"));
         let reply = request(
             &mut app,
             json!({"op":"action","request_id":"accept-none","name":"recovery_accept"}),
@@ -6064,7 +6059,7 @@ mod tests {
             request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,0"}))["status"],
             "completed"
         );
-        let names = crate::app::automation_action_names();
+        let names = super::actions::NAMES;
         for name in ["dialog_ok", "dialog_discard", "dialog_cancel"] {
             assert!(names.contains(&name), "{name} should be listed");
         }

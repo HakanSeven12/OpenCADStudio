@@ -2176,7 +2176,7 @@ fn ty_schema(ty: &Ty) -> Value {
         Ty::Window => json!({"$ref": "#/$defs/window"}),
         Ty::Enum(v) | Ty::EnumCi(v) => json!({"type": "string", "enum": v}),
         Ty::ActionName => {
-            let names = crate::app::automation_action_names();
+            let names = ocs_commands::automation::ACTION_NAMES;
             json!({"type": "string", "enum": names})
         }
         Ty::ArrayOf(inner) => json!({"type": "array", "items": ty_schema(inner)}),
@@ -2440,7 +2440,7 @@ fn validate_type(ty: &Ty, val: &Value) -> Result<(), String> {
             let Some(s) = val.as_str() else {
                 return Err("expected action name string".into());
             };
-            if !crate::app::automation_action_names().contains(&s) {
+            if !ocs_commands::automation::ACTION_NAMES.contains(&s) {
                 return Err(format!("unknown action name: '{s}'"));
             }
         }

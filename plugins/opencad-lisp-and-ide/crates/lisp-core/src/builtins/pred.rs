@@ -129,13 +129,15 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("EQ", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        // Atoms compare by exact same-type value or handle (no Int/Real coercion);
+        // Atoms compare by value or handle;
         // lists and user functions compare by object identity.
         let is_eq = match (&args[0], &args[1]) {
             (Value::Nil, Value::Nil) => true,
             (Value::T, Value::T) => true,
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Real(a), Value::Real(b)) => a == b,
+            // A whole real and the same integer are eq, as in the reference.
+            (Value::Int(a), Value::Real(b)) | (Value::Real(b), Value::Int(a)) => *a as f64 == *b,
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Sym(a), Value::Sym(b)) => a == b,
             (Value::Cons(a), Value::Cons(b)) => std::rc::Rc::ptr_eq(a, b),
@@ -144,6 +146,7 @@ pub fn register(env: &mut Env) {
             (Value::Ename(a), Value::Ename(b)) => a == b,
             (Value::PickSet(a), Value::PickSet(b)) => a == b,
             (Value::SafeArray(a), Value::SafeArray(b)) => std::rc::Rc::ptr_eq(a, b),
+            (Value::Variant(a), Value::Variant(b)) => std::rc::Rc::ptr_eq(a, b),
             (Value::VlaObject(a), Value::VlaObject(b)) => a == b,
             (Value::File(a), Value::File(b)) => a == b,
             (Value::CatchError(a), Value::CatchError(b)) => a == b,
@@ -276,6 +279,7 @@ fn values_eq_op(a: &Value, b: &Value) -> bool {
         (Value::Ename(x), Value::Ename(y)) => x == y,
         (Value::PickSet(x), Value::PickSet(y)) => x == y,
         (Value::SafeArray(x), Value::SafeArray(y)) => std::rc::Rc::ptr_eq(x, y),
+        (Value::Variant(x), Value::Variant(y)) => std::rc::Rc::ptr_eq(x, y),
         (Value::VlaObject(x), Value::VlaObject(y)) => x == y,
         (Value::File(x), Value::File(y)) => x == y,
         (Value::CatchError(x), Value::CatchError(y)) => x == y,
@@ -321,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn eq_numbers_same_type_only() {
+    fn eq_numbers_by_value() {
         let mut env = create_default_env();
         assert_eq_t("(eq 42 42)", &mut env);
         assert_eq_nil("(eq 42 43)", &mut env);
@@ -329,7 +333,8 @@ mod tests {
         assert_eq_t("(eq (+ 1.0 0.5) 1.5)", &mut env);
         assert_eq_t("(progn (setq r 1.5) (eq r r))", &mut env);
         assert_eq_nil("(eq 1.5 2.5)", &mut env);
-        assert_eq_nil("(eq 1 1.0)", &mut env);
+        assert_eq_t("(eq 1 1.0)", &mut env);
+        assert_eq_nil("(eq 1 1.5)", &mut env);
         assert_eq_nil("(eq \"1\" 1)", &mut env);
     }
 

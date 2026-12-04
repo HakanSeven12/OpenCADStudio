@@ -9,7 +9,7 @@ pub mod parser;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub use ast::{Cons, ExprSpan, Symbol, UserFunction, Value};
+pub use ast::{variant_number_text, Cons, ExprSpan, SafeArray, Symbol, UserFunction, Value, Variant};
 pub use env::Env;
 pub use error::{
     finalize_error_diagnostic, get_last_error_diagnostic, set_debug_breakpoints,
@@ -67,10 +67,7 @@ pub(crate) fn handle_error(
         return;
     };
     let msg = match e {
-        LispError::UserError(msg) => msg.clone(),
-        LispError::UserExit => "quit / exit abort".to_string(),
-        LispError::Cad(msg) if msg == FUNCTION_CANCELLED => msg.clone(),
-        other => other.to_string(),
+        other => other.reference_message(),
     };
     // What the handler does must not show in the report of this error.
     let unwinding = error::take_unwind_state();
@@ -228,6 +225,41 @@ mod tests {
         for code in ["(expt 0 0)", "(expt 0 -1)", "(expt 0.0 -1)", "(expt -8 (/ 1.0 3))", "(gcd 0 0)", "(gcd 12 -18)"] {
             assert!(eval(code).starts_with("ERR"), "{code}");
         }
+    }
+
+    #[test]
+    fn reals_and_strings_print_like_the_reference() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();
+        // Values checked against the reference.
+        for (code, want) in [
+            ("(vl-prin1-to-string pi)", r#""3.14159""#),
+            ("(vl-princ-to-string pi)", r#""3.14159""#),
+            ("(vl-prin1-to-string 1e10)", r#""1.0e+10""#),
+            ("(vl-prin1-to-string 123456.0)", r#""123456.0""#),
+            ("(vl-prin1-to-string 1234567.0)", r#""1.23457e+06""#),
+            ("(vl-prin1-to-string 0.0001)", r#""0.0001""#),
+            ("(vl-prin1-to-string 0.00001)", r#""1.0e-05""#),
+            ("(vl-prin1-to-string 2.5e-10)", r#""2.5e-10""#),
+            ("(vl-prin1-to-string -0.0)", r#""0.0""#),
+            ("(vl-prin1-to-string 1e100)", r#""1.0e+100""#),
+            ("(vl-prin1-to-string 999999.5)", r#""1.0e+06""#),
+            ("(vl-prin1-to-string 99999.95)", r#""99999.9""#),
+            ("(vl-prin1-to-string 123.456789)", r#""123.457""#),
+            ("(vl-prin1-to-string (list 1.0 2.5 pi))", r#""(1.0 2.5 3.14159)""#),
+            ("(vl-prin1-to-string (exp 1000))", r#""inf.0""#),
+            ("(vl-prin1-to-string 0.30000000000000004)", r#""0.3""#),
+            ("(vl-prin1-to-string 12.0)", r#""12.0""#),
+            ("(vl-prin1-to-string \"tab\\there\")", r#""\"tab\\there\"""#),
+            ("(vl-prin1-to-string \"nl\\nx\")", r#""\"nl\\nx\"""#),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        // Stored values keep every digit and read back as they were.
+        let stored = eval_str("(list pi 1e10 \"a\\tb\\ec\")", &mut env).unwrap();
+        let text = crate::ast::exact_repr(&stored);
+        assert_eq!(text, "(3.141592653589793 10000000000.0 \"a\\tb\\ec\")");
+        assert_eq!(crate::parse_one(&text).unwrap(), stored);
     }
 
     #[test]
@@ -582,7 +614,7 @@ mod tests {
         // Verify *error* was invoked and captured the error message
         assert_eq!(
             eval_str("err-result", &mut env).unwrap(),
-            Value::Str("Intercepted: Division by zero".into())
+            Value::Str("Intercepted: divide by zero".into())
         );
 
         // Verify explicit (error "Custom failure")
@@ -615,15 +647,158 @@ mod tests {
         assert!(eval_str("(cmd)", &mut env).is_err());
         assert!(get_last_error_diagnostic().is_some());
         let mut value = |code: &str| format!("{}", eval_str(code, &mut env).unwrap());
-        assert_eq!(value("log"), r#"("Division by zero")"#);
+        assert_eq!(value("log"), r#"("divide by zero")"#);
         assert_eq!(value("restored"), "42");
         assert_eq!(value("old"), "nil");
         // Outside the command the global one is back.
         assert!(eval_str("(inner)", &mut env).is_err());
         assert_eq!(
             format!("{}", eval_str("(car log)", &mut env).unwrap()),
-            r#""global Division by zero""#
+            r#""global divide by zero""#
         );
+    }
+
+    /// What a script reads from a caught error is worded as the reference words it.
+    #[test]
+    fn caught_errors_read_like_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(msg '+ '(1 "a"))"#, r#"bad argument type: numberp: "a""#),
+            (r#"(msg 'strlen '(1))"#, "bad argument type: stringp 1"),
+            (r#"(msg 'itoa '(1.5))"#, "bad argument type: fixnump: 1.5"),
+            (r#"(msg 'length '(1))"#, "bad argument type: listp 1"),
+            (r#"(msg 'vl-symbol-name '(1))"#, "bad argument type: symbolp 1"),
+            (r#"(msg '/ '(1 0))"#, "divide by zero"),
+            (r#"(msg 'abs nil)"#, "too few arguments"),
+            (r#"(msg 'abs '(1 2))"#, "too many arguments"),
+            (r#"(msg 'nosuchfn nil)"#, "no function definition: NOSUCHFN"),
+            (r#"(msg 'exit nil)"#, "quit / exit abort"),
+            (r#"(msg 'sqrt '(-1))"#, "function undefined for argument: -1"),
+            (r#"(msg 1 nil)"#, "bad function: 1"),
+            (r#"(msg 'gcd '(1.5 2))"#, "bad argument type: fixnump: 1.5"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap(), Value::Str(want.into()), "{call}");
+        }
+    }
+
+    /// Calls the reference refuses: list functions on atoms and dotted tails, user functions
+    /// with the wrong number of arguments. nil still reads as the empty list.
+    #[test]
+    fn list_functions_and_user_calls_refuse_like_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))
+               (defun two (a b) (list a b))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(msg 'car '("a"))"#, r#""bad argument type: consp \"a\"""#),
+            (r#"(msg 'cadr '((1 . 2)))"#, r#""bad argument type: consp 2""#),
+            (r#"(msg 'nth '(1 (1 . 2)))"#, r#""bad list: 2""#),
+            (r#"(msg 'nth '(0 nil))"#, r#""bad argument type: consp nil""#),
+            (r#"(msg 'nth '(-1 (1 2)))"#, r#""bad argument value: non-negative: -1""#),
+            (r#"(msg 'last '("a"))"#, r#""bad argument type: listp \"a\"""#),
+            (r#"(msg 'assoc '(1 ((2 . 3) 4 (1 . 5))))"#, r#""bad association list: (4 (1 . 5))""#),
+            (r#"(msg 'member '(1 (2 . 3)))"#, r#""bad argument type: consp 3""#),
+            (r#"(msg 'close '(nil))"#, r#""bad argument type: streamp nil""#),
+            (r#"(msg 'two '(1))"#, r#""too few arguments""#),
+            (r#"(msg 'two '(1 2 3))"#, r#""too many arguments""#),
+            (r#"(msg '(lambda (x) x) nil)"#, r#""too few arguments""#),
+            ("(car nil)", "nil"),
+            ("(caddr '(1 2))", "nil"),
+            ("(assoc 1 '((2 . 3) (1 . 5)))", "(1 . 5)"),
+            ("(member 1 nil)", "nil"),
+            ("(two 1 2)", "(1 2)"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap().to_string(), want, "{call}");
+        }
+    }
+
+    /// String and reader edge cases worded and answered as the reference does.
+    #[test]
+    fn string_edges_match_the_reference() {
+        let mut env = create_default_env();
+        eval_str(
+            r#"(defun msg (f a / r)
+                 (setq r (vl-catch-all-apply f a))
+                 (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r))"#,
+            &mut env,
+        )
+        .unwrap();
+        for (call, want) in [
+            (r#"(strlen "ab" "cd")"#, "4"),
+            ("(strlen)", "0"),
+            (r#"(msg 'substr '("hello" 0))"#, r#""bad argument value: positive 0""#),
+            (r#"(msg 'substr '("hello" 2 -1))"#, r#""bad argument value: non-negative: -1""#),
+            (r#"(substr "hello" 2 100)"#, r#""ello""#),
+            (r#"(vl-string-search "" "abc")"#, "3"),
+            (r#"(msg 'vl-string-search '("c" "abc" 5))"#, r#""bad argument value: string position out of range 5""#),
+            (r#"(vl-string-search "a" "abca" 1)"#, "3"),
+            (r#"(vl-string-subst "x" "" "abc")"#, r#""abcx""#),
+            (r#"(vl-filename-extension "abc")"#, "nil"),
+            (r#"(vl-filename-extension "c:/x/y.dwg")"#, r#"".dwg""#),
+            (r#"(msg 'read '("("))"#, r#""malformed list on input""#),
+            (r#"(msg 'read '(")"))"#, r#""extra right paren on input""#),
+            (r#"(msg 'read (list (chr 34)))"#, r#""malformed string on input""#),
+            (r#"(read "")"#, "nil"),
+            (r#"(read "(1 . 2)")"#, "(1 . 2)"),
+            ("(chr 0)", r#""""#),
+            ("(vl-list->string '(0 65))", r#""A""#),
+            (r#"(atof "1e500")"#, "0.0"),
+            ("(vl-symbolp nil)", "nil"),
+            ("(vl-symbolp 'a)", "T"),
+            (r#"(xstrcase "abc")"#, r#""ABC""#),
+        ] {
+            let got = eval_str(call, &mut env).unwrap().to_string().replace("Evaluation error: ", "");
+            assert_eq!(got, want, "{call}");
+        }
+    }
+
+    /// atoms-family, setcfg/getcfg, vl-propagate, vlax-ldata-test and the compiled-application
+    /// queries answer as in the reference.
+    #[test]
+    fn symbol_and_config_queries_match_the_reference() {
+        let mut env = create_default_env();
+        eval_str("(setq zz-nil nil zz-five 5) (defun c:zzq () 1)", &mut env).unwrap();
+        for (call, want) in [
+            (r#"(atoms-family 1 '("CAR" "NOSUCHFN_X" "pi"))"#, r#"("CAR" nil "PI")"#),
+            (r#"(atoms-family 0 '("CAR" "ZZ-NIL" "C:ZZQ"))"#, "(CAR nil C:ZZQ)"),
+            ("(type (car (atoms-family 1)))", "STR"),
+            ("(type (car (atoms-family 0)))", "SYM"),
+            (r#"(and (member "ZZ-FIVE" (atoms-family 1)) T)"#, "T"),
+            (r#"(setcfg "appdata/test/k" "v")"#, r#""v""#),
+            (r#"(getcfg "AppData/Test/K")"#, r#""v""#),
+            (r#"(getcfg "AppData/Test/Missing")"#, r#""""#),
+            (r#"(setcfg "Other/K" "v")"#, "nil"),
+            (r#"(getcfg "AppData")"#, "nil"),
+            ("(vl-propagate 'zz-five)", "5"),
+            ("(vl-propagate 'zz-unbound)", "nil"),
+            ("(vlax-ldata-test '(1 \"a\" 2.5 (1 . 2)))", "T"),
+            ("(vlax-ldata-test nil)", "T"),
+            (r#"(vl-vlx-loaded-p "nosuch")"#, "nil"),
+            ("(vl-list-loaded-vlx)", "nil"),
+        ] {
+            assert_eq!(eval_str(call, &mut env).unwrap().to_string(), want, "{call}");
+        }
+        for call in [
+            "(atoms-family 1 '(CAR))",
+            r#"(atoms-family 1 "CAR")"#,
+            r#"(setcfg "AppData/x" 5)"#,
+            "(vl-propagate nil)",
+            "(vl-vlx-loaded-p 5)",
+        ] {
+            assert!(eval_str(call, &mut env).is_err(), "{call}");
+        }
     }
 
     #[test]

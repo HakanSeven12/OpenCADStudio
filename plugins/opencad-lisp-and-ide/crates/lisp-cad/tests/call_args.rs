@@ -38,3 +38,20 @@ fn catch_all_apply_without_an_argument_list() {
     }
     assert!(run("(vl-catch-all-apply)").is_err());
 }
+
+#[test]
+fn built_in_symbols_keep_their_lower_case_names() {
+    let mut env = create_cad_env(Arc::new(Mutex::new(MockCadBridge::new())));
+    let mut run = |code: &str| eval_str(code, &mut env).map(|v| v.to_string());
+    for (code, want) in [
+        (":vlax-true", ":vlax-true"),
+        ("(list :vlax-true :vlax-false :vlax-null)", "(:vlax-true :vlax-false :vlax-null)"),
+        ("(eq :vlax-true ':VLAX-TRUE)", "T"),
+        ("(vl-symbol-name ':vlax-false)", "\":vlax-false\""),
+        ("(vl-princ-to-string (read \":VLAX-TRUE\"))", "\":vlax-true\""),
+        ("(vl-symbol-name 'variant)", "\"variant\""),
+        ("(list 'safearray 'abc (type 1))", "(safearray ABC INT)"),
+    ] {
+        assert_eq!(run(code).unwrap_or_else(|e| panic!("{code}: {e}")), want, "{code}");
+    }
+}

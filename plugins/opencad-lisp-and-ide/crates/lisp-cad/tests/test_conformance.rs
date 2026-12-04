@@ -203,7 +203,7 @@ fn test_conformance_vl_extensions() {
 
     // vl-list-*
     assert_eq!(eval_str("(vl-list-length '(1 2 3))", &mut env).unwrap(), Value::Int(3));
-    assert_eq!(eval_str("(vl-sort '(3 1 4 1 5) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(1), Value::Int(3), Value::Int(4), Value::Int(5)]));
+    assert_eq!(eval_str("(vl-sort '(3 1 4 1 5) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(3), Value::Int(4), Value::Int(5)]));
     assert_eq!(eval_str("(vl-sort-i '(30 10 20) '<)", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(2), Value::Int(0)]));
     assert_eq!(eval_str("(vl-remove 2 '(1 2 3 2 4))", &mut env).unwrap(), Value::from_slice(&[Value::Int(1), Value::Int(3), Value::Int(4)]));
     assert_eq!(eval_str("(vl-every 'numberp '(1 2 3))", &mut env).unwrap(), Value::T);
@@ -249,7 +249,7 @@ fn test_conformance_cad_and_vlax() {
     assert!(matches!(ss, Value::PickSet(_)));
     assert_eq!(eval_str("(sslength ss1)", &mut env).unwrap(), Value::Int(2));
     assert_eq!(eval_str("(ssname ss1 0)", &mut env).unwrap(), last_e);
-    assert_eq!(eval_str("(ssmemb e1 ss1)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(ssmemb e1 ss1)", &mut env).unwrap(), eval_str("e1", &mut env).unwrap());
 
     // Interactive inputs
     let pt = eval_str("(getpoint \"Pick a point: \")", &mut env).unwrap();
@@ -1035,7 +1035,8 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     // vl-symbolp / vl-symbol-value
     eval_str("(setq _my_sym_val 99)", &mut env).unwrap();
     assert_eq!(eval_str("(vl-symbolp '_my_sym_val)", &mut env).unwrap(), Value::T);
-    assert_eq!(eval_str("(vl-symbolp nil)", &mut env).unwrap(), Value::T);
+    // nil is the empty list in the reference, not a symbol.
+    assert_eq!(eval_str("(vl-symbolp nil)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vl-symbolp T)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(vl-symbolp 99)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vl-symbol-value '_my_sym_val)", &mut env).unwrap(), Value::Int(99));
@@ -1047,7 +1048,8 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     let mk_str = mk_dir.to_string_lossy().replace('\\', "/");
     assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::T);
     assert_eq!(eval_str(&format!("(vl-file-directory-p \"{mk_str}\")"), &mut env).unwrap(), Value::T);
-    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::Nil);
+    // A folder that is already there counts as made, as in the reference.
+    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::T);
     let _ = std::fs::remove_dir(&mk_dir);
 
     // textscr / graphscr / grclear / grtext

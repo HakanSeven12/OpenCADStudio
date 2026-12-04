@@ -7,19 +7,32 @@
 //! kept in [`maximize_hovered`] for the button's style. The same hit test
 //! names the window's edges, so they resize it with the system's cursors
 //! and snapping, as a framed window's do.
+//!
+//! Maximized, the window keeps one pixel of the monitor free (on the edge of an
+//! auto-hidden taskbar, else at the bottom). A frameless window that covers the
+//! whole monitor counts as full screen for Windows, which then switches how it
+//! shows the window as it redraws (seen as flicker) and keeps an auto-hidden
+//! taskbar from coming up.
 
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, InvalidateRect, MonitorFromWindow, ScreenToClient, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
-use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+    ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, IsZoomed, PostMessageW, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT,
+    GetClientRect, IsZoomed, PostMessageW, SetWindowPos, NCCALCSIZE_PARAMS, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_NCCALCSIZE, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT,
     HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SC_MAXIMIZE, SC_RESTORE, WM_NCDESTROY,
     WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
     WM_SYSCOMMAND,
@@ -68,6 +81,12 @@ pub fn install(hwnd: isize) -> bool {
     // UI thread that owns it; the procedure is a plain function.
     let ok = unsafe { SetWindowSubclass(hwnd as HWND, Some(procedure), SUBCLASS_ID, 0) } != 0;
     INSTALLED.store(ok, Ordering::Relaxed);
+    if ok {
+        // A window maximized before this asks for its area again.
+        let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        // SAFETY: same live window; only recomputes its frame.
+        unsafe { SetWindowPos(hwnd as HWND, std::ptr::null_mut(), 0, 0, 0, 0, flags) };
+    }
     ok
 }
 
@@ -156,6 +175,38 @@ fn set_hovered(hwnd: HWND, hovered: bool) {
     }
 }
 
+/// Keeps one pixel of the monitor out of a maximized window's area `rect`
+/// when the window would cover the whole monitor: on the edge of an
+/// auto-hidden taskbar, else at the bottom.
+fn leave_monitor_edge(hwnd: HWND, rect: &mut RECT) {
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    // SAFETY: valid window handle; `info` is sized for the call.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return;
+    }
+    let m = info.rcMonitor;
+    if rect.left > m.left || rect.top > m.top || rect.right < m.right || rect.bottom < m.bottom {
+        return;
+    }
+    let auto_hidden = |edge: u32| {
+        let mut bar: APPBARDATA = unsafe { std::mem::zeroed() };
+        bar.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
+        bar.uEdge = edge;
+        bar.rc = m;
+        // SAFETY: `bar` is sized and filled as the message asks.
+        unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0 }
+    };
+    match [ABE_TOP, ABE_LEFT, ABE_RIGHT].into_iter().find(|&e| auto_hidden(e)) {
+        Some(ABE_TOP) => rect.top += 1,
+        Some(ABE_LEFT) => rect.left += 1,
+        Some(_) => rect.right -= 1,
+        // A taskbar at the bottom, or none auto-hidden on this monitor.
+        None => rect.bottom -= 1,
+    }
+}
+
 unsafe extern "system" fn procedure(
     hwnd: HWND,
     msg: u32,
@@ -166,6 +217,15 @@ unsafe extern "system" fn procedure(
 ) -> LRESULT {
     let on_button = wparam == HTMAXBUTTON as WPARAM;
     match msg {
+        // winit sizes the maximized window to the work area first.
+        WM_NCCALCSIZE if wparam != 0 && unsafe { IsZoomed(hwnd) } != 0 => {
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            // SAFETY: with a non-zero wparam, lparam points at the system's
+            // NCCALCSIZE_PARAMS for this call.
+            let params = unsafe { &mut *(lparam as *mut NCCALCSIZE_PARAMS) };
+            leave_monitor_edge(hwnd, &mut params.rgrc[0]);
+            return result;
+        }
         WM_NCHITTEST => {
             if let Some(code) = client_point(hwnd, lparam).and_then(|point| hit(hwnd, point)) {
                 set_hovered(hwnd, code == HTMAXBUTTON);

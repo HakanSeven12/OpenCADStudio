@@ -235,7 +235,7 @@ pub fn register(env: &mut Env) {
     env.def_subr("SQRT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         let f = to_float(&args[0])?;
-        if f < 0.0 { return Err(LispError::Eval("Cannot take sqrt of negative number".to_string())); }
+        if f < 0.0 { return Err(LispError::Eval(format!("function undefined for argument: {}", args[0]))); }
         Ok(Value::Real(f.sqrt()))
     });
 
@@ -312,7 +312,7 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         let n = to_float(&args[0])?;
         if n <= 0.0 {
-            return Err(LispError::Eval("log: argument must be positive".into()));
+            return Err(LispError::Eval(format!("function undefined for argument: {}", args[0])));
         }
         Ok(Value::Real(n.ln()))
     });
@@ -434,7 +434,10 @@ pub fn register(env: &mut Env) {
                 }
                 Ok(Value::Int(a.abs()))
             }
-            _ => Err(LispError::TypeError { expected: "two integers", actual: format!("{}, {}", args[0], args[1]) }),
+            _ => {
+                let bad = if matches!(args[0], Value::Int(_)) { &args[1] } else { &args[0] };
+                Err(LispError::TypeError { expected: "integer", actual: bad.to_string() })
+            }
         }
     });
 
@@ -444,7 +447,8 @@ pub fn register(env: &mut Env) {
         let p2 = to_point(&args[1])?;
         let dx = p2[0] - p1[0];
         let dy = p2[1] - p1[1];
-        let dz = p2[2] - p1[2];
+        // A 2D point on either side makes it a 2D distance.
+        let dz = if is_3d(&args[0]) && is_3d(&args[1]) { p2[2] - p1[2] } else { 0.0 };
         Ok(Value::Real((dx * dx + dy * dy + dz * dz).sqrt()))
     });
 
@@ -466,8 +470,11 @@ pub fn register(env: &mut Env) {
         let dist = to_float(&args[2])?;
         let x = pt[0] + dist * ang.cos();
         let y = pt[1] + dist * ang.sin();
-        let z = pt[2];
-        Ok(Value::from_slice(&[Value::Real(x), Value::Real(y), Value::Real(z)]))
+        // A 2D point gives a 2D point.
+        if !is_3d(&args[0]) {
+            return Ok(Value::from_slice(&[Value::Real(x), Value::Real(y)]));
+        }
+        Ok(Value::from_slice(&[Value::Real(x), Value::Real(y), Value::Real(pt[2])]))
     });
 
     env.def_subr("INTERS", |args, _| {
@@ -483,6 +490,12 @@ pub fn register(env: &mut Env) {
         } else {
             true // OpenCAD LISP default: nil means infinite lines, non-nil or omitted means bounded segments
         };
+
+        // Four 3D points: the lines must meet in space. Any 2D point makes it a 2D test and result.
+        if args[..4].iter().all(is_3d) {
+            return Ok(inters_3d(pt1, pt2, pt3, pt4, test_on_seg)
+                .map_or(Value::Nil, |p| Value::from_slice(&p.map(Value::Real))));
+        }
 
         // 2D line intersection: line 1 = pt1->pt2, line 2 = pt3->pt4
         let (x1, y1) = (pt1[0], pt1[1]);
@@ -506,9 +519,8 @@ pub fn register(env: &mut Env) {
 
         let ix = x1 + t * (x2 - x1);
         let iy = y1 + t * (y2 - y1);
-        let iz = pt1[2] + t * (pt2[2] - pt1[2]);
 
-        Ok(Value::from_slice(&[Value::Real(ix), Value::Real(iy), Value::Real(iz)]))
+        Ok(Value::from_slice(&[Value::Real(ix), Value::Real(iy)]))
     });
 
     // Pi constant
@@ -526,6 +538,38 @@ fn to_float(val: &Value) -> Result<f64, LispError> {
         Value::Real(r) => Ok(*r),
         other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
     }
+}
+
+/// True for a point list with a Z value.
+fn is_3d(val: &Value) -> bool {
+    val.to_vec().is_some_and(|v| v.len() >= 3)
+}
+
+/// Where the lines p1-p2 and p3-p4 meet in space, or None when they are parallel or skew
+/// (or, with `on_seg`, meet outside either segment).
+fn inters_3d(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3], p4: [f64; 3], on_seg: bool) -> Option<[f64; 3]> {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (d1, d2, r) = (sub(p2, p1), sub(p4, p3), sub(p1, p3));
+    let (a, b, c) = (dot(d1, d1), dot(d1, d2), dot(d2, d2));
+    let (d, e) = (dot(d1, r), dot(d2, r));
+    let den = a * c - b * b;
+    if den.abs() <= 1e-12 * a * c {
+        return None;
+    }
+    let t = (b * e - c * d) / den;
+    let u = (a * e - b * d) / den;
+    if on_seg && (t < -1e-9 || t > 1.0 + 1e-9 || u < -1e-9 || u > 1.0 + 1e-9) {
+        return None;
+    }
+    let q1 = [p1[0] + t * d1[0], p1[1] + t * d1[1], p1[2] + t * d1[2]];
+    let q2 = [p3[0] + u * d2[0], p3[1] + u * d2[1], p3[2] + u * d2[2]];
+    let gap = sub(q1, q2);
+    let scale = 1.0 + dot(q1, q1).sqrt();
+    if dot(gap, gap).sqrt() > 1e-10 * scale {
+        return None;
+    }
+    Some(q1)
 }
 
 fn to_point(val: &Value) -> Result<[f64; 3], LispError> {

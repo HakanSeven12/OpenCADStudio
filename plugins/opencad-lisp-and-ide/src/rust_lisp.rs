@@ -1350,6 +1350,11 @@ pub(crate) mod dynamic_blocks;
 #[path = "layout_copy.rs"]
 mod layout_copy;
 
+#[path = "entity_header.rs"]
+mod entity_header;
+#[path = "setvar_rules.rs"]
+mod setvar_rules;
+
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
         DxfValue::Int(n) => Some(*n != 0),
@@ -2413,11 +2418,39 @@ impl OpenCadRustBridge {
         })
     }
 
+    /// The drawing's own entries of the named object dictionary (ACAD_GROUP, ACAD_LAYOUT, ...)
+    /// under their real handles, so `dictsearch` / `dictnext` / `entget` reach them. Read only:
+    /// `dictadd` refuses a dictionary that scripts did not make. XRecords come from the host below.
+    fn mirror_drawing_dictionaries(&mut self) {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        let drawing: Vec<(String, u64)> = with_document(|doc| {
+            doc.named_objects_dictionary()
+                .map(|nod| {
+                    nod.entries
+                        .iter()
+                        .filter(|(_, h)| !matches!(doc.objects.get(h), Some(ObjectType::XRecord(_))))
+                        .map(|(key, h)| (key.clone(), h.value()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+        let list = self.dictionaries.entry(lisp_cad::activex::DICT_ROOT_HANDLE).or_default();
+        for (key, h) in drawing {
+            if !list.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
+                list.push((key, h));
+            }
+        }
+    }
+
     fn hydrate_host_dict(&mut self, dict_handle: u64) {
         if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
             && !self.dictionaries.contains_key(&dict_handle)
         {
             return;
+        }
+        if dict_handle == lisp_cad::activex::DICT_ROOT_HANDLE {
+            self.mirror_drawing_dictionaries();
         }
         let path = self.dict_path_for(dict_handle);
         let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
@@ -4439,7 +4472,18 @@ impl CadBridge for OpenCadRustBridge {
                     return Ok(dxf);
                 }
             }
-            result = bridge.query_entity(handle, |ent| entity_to_dxf_with_xdata(ent, h, app_list, None));
+            // query_entity holds the snapshot lock while it reads, so the layouts come first.
+            let layouts = bridge
+                .doc_snapshot
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(entity_header::Layouts::of))
+                .unwrap_or_default();
+            result = bridge.query_entity(handle, |ent| {
+                let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, None);
+                entity_header::add(&mut dxf, ent, &layouts);
+                dxf
+            });
             if let Some(dxf) = result {
                 return Ok(dxf);
             }
@@ -4455,7 +4499,9 @@ impl CadBridge for OpenCadRustBridge {
                 if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
                     result = Some(dxf);
                 } else if let Some(ent) = host.document().get_entity(h) {
-                    result = Some(entity_to_dxf_with_xdata(ent, h, app_list, Some(host)));
+                    let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
+                    entity_header::add(&mut dxf, ent, &entity_header::Layouts::of(host.document()));
+                    result = Some(dxf);
                 } else {
                     result = dynamic_blocks::object_to_dxf(host.document(), handle);
                 }
@@ -4871,9 +4917,10 @@ impl CadBridge for OpenCadRustBridge {
             }
         } else if is_implied {
             let _ = with_host(|host| {
+                let layouts = entity_header::Layouts::of(host.document());
                 for h in host.selection() {
                     if let Some(ent) = host.document().get_entity(h) {
-                        candidates.push((h.value(), entity_to_dxf(ent)));
+                        candidates.push((h.value(), entity_list(ent, &layouts)));
                     }
                 }
             });
@@ -4881,9 +4928,10 @@ impl CadBridge for OpenCadRustBridge {
             flush_lisp_output();
             let mut preselected = Vec::new();
             let _ = with_host(|host| {
+                let layouts = entity_header::Layouts::of(host.document());
                 for h in host.selection() {
                     if let Some(ent) = host.document().get_entity(h) {
-                        preselected.push((h.value(), entity_to_dxf(ent)));
+                        preselected.push((h.value(), entity_list(ent, &layouts)));
                     }
                 }
             });
@@ -4931,8 +4979,9 @@ impl CadBridge for OpenCadRustBridge {
                 } else {
                     // Headless fallback: no interactive host listening, read document entities
                     let _ = with_host(|host| {
+                        let layouts = entity_header::Layouts::of(host.document());
                         for ent in canvas_entities(host.document()) {
-                            let mut elist = entity_to_dxf(ent);
+                            let mut elist = entity_list(ent, &layouts);
                             if let Some(apps) = app_list {
                                 let mut xdata_apps = Vec::new();
                                 for app_name in apps {
@@ -4952,16 +5001,21 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
         } else {
+            let layouts = with_host(|host| entity_header::Layouts::of(host.document())).unwrap_or_default();
             if let Some(bridge) = active_interactive() {
                 if let Ok(list) = bridge.coordinator.pending_entities.lock() {
                     for ent in list.iter() {
-                        candidates.push((ent.common().handle.value(), entity_to_dxf(ent)));
+                        candidates.push((ent.common().handle.value(), entity_list(ent, &layouts)));
                     }
                 }
             }
             let _ = with_host(|host| {
                 for ent in canvas_entities(host.document()) {
-                    let mut elist = entity_to_dxf(ent);
+                    // An entity made in this command can be both pending and in the document.
+                    if candidates.iter().any(|(h, _)| *h == ent.common().handle.value()) {
+                        continue;
+                    }
+                    let mut elist = entity_list(ent, &layouts);
                     if let Some(apps) = app_list {
                         let mut xdata_apps = Vec::new();
                         for app_name in apps {
@@ -4983,7 +5037,7 @@ impl CadBridge for OpenCadRustBridge {
                 let _ = with_host(|host| {
                     for h in host.selection() {
                         if let Some(ent) = host.document().get_entity(h) {
-                            candidates.push((h.value(), entity_to_dxf(ent)));
+                            candidates.push((h.value(), entity_list(ent, &layouts)));
                         }
                     }
                 });
@@ -5323,6 +5377,25 @@ impl CadBridge for OpenCadRustBridge {
             return Err(format!("{key} is read-only"));
         }
 
+        let current = self.get_var(&key).ok();
+        if setvar_rules::refused(&key, current.as_ref(), &val) {
+            return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
+        }
+        if let Some((table, name)) = setvar_rules::named_table(&key, &val) {
+            // Only a drawing that answers can say the name is missing.
+            let exists = with_host(|h| {
+                let doc = h.document();
+                match table {
+                    "LAYER" => doc.layers.get(&name).is_some(),
+                    "LTYPE" => doc.line_types.get(&name).is_some(),
+                    _ => doc.text_styles.get(&name).is_some(),
+                }
+            });
+            if matches!(exists, Ok(false)) {
+                return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
+            }
+        }
+
         // Special handling for CECOLOR: sync self.current_color and forward to host
         if key == "CECOLOR" {
             let raw_str = dxf_to_str(&val);
@@ -5346,7 +5419,7 @@ impl CadBridge for OpenCadRustBridge {
                 self.sysvars.insert(key, canonical_val);
                 return Ok(());
             } else {
-                return Err(format!("Invalid CECOLOR value: {}", raw_str));
+                return Err(lisp_cad::bridge::SETVAR_REJECTED.to_string());
             }
         }
 
@@ -5378,7 +5451,7 @@ impl CadBridge for OpenCadRustBridge {
         };
 
         if let "CELWEIGHT" | "CETRANSPARENCY" = key.as_str() {
-            valid_number_var(&key, &coerced_val)?;
+            valid_number_var(&key, &coerced_val).map_err(|_| lisp_cad::bridge::SETVAR_REJECTED.to_string())?;
         }
         if key == "CTABLESTYLE" {
             let name = dxf_to_str(&coerced_val);
@@ -6985,6 +7058,13 @@ fn with_document<R: Send>(f: impl FnOnce(&CadDocument) -> R + Send) -> Result<R,
     with_host(|host| f(host.document())).map_err(|e| e.to_string())
 }
 
+/// The list entget gives: `entity_to_dxf` with the entity name, owner, layout and subclass groups.
+fn entity_list(ent: &EntityType, layouts: &entity_header::Layouts) -> Vec<(i16, DxfValue)> {
+    let mut list = entity_to_dxf(ent);
+    entity_header::add(&mut list, ent, layouts);
+    list
+}
+
 fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
     list.push((5, DxfValue::Handle(ent.common().handle.value())));
@@ -6998,24 +7078,28 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.insert(0, (0, DxfValue::Str("LINE".into())));
             list.push((10, DxfValue::Point([l.start.x, l.start.y, l.start.z])));
             list.push((11, DxfValue::Point([l.end.x, l.end.y, l.end.z])));
+            list.push((210, DxfValue::Point([l.normal.x, l.normal.y, l.normal.z])));
         }
         EntityType::Circle(c) => {
             list.insert(0, (0, DxfValue::Str("CIRCLE".into())));
             list.push((10, DxfValue::Point([c.center.x, c.center.y, c.center.z])));
             list.push((40, DxfValue::Real(c.radius)));
+            list.push((210, DxfValue::Point([c.normal.x, c.normal.y, c.normal.z])));
         }
         EntityType::Point(p) => {
             list.insert(0, (0, DxfValue::Str("POINT".into())));
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
+            list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
+            list.push((50, DxfValue::Real(p.x_axis_angle)));
         }
         EntityType::Arc(a) => {
             let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
+            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
             list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
             list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
-            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
@@ -8509,8 +8593,8 @@ mod tests {
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
             r#"SI=("Plan" "c" 2)"#,
-            r#"BLOCK=(0 "" :VLAX-TRUE 0)"#,
-            r#"AFTER=(6 "PV" :VLAX-FALSE 1)"#,
+            r#"BLOCK=(0 "" :vlax-true 0)"#,
+            r#"AFTER=(6 "PV" :vlax-false 1)"#,
             "BAD=(T T T T T)",
             "AVAIL=(T T T)",
         ] {
@@ -10978,10 +11062,10 @@ NEGF=empty"))
         eval_lisp_expr(code, &mut host);
         let out = host.captured_output.lock().unwrap().join("");
         for want in [
-            "TITLE=(:VLAX-TRUE 0 0)",
-            "MID=(:VLAX-TRUE 1 1)",
-            "MERGED=(:VLAX-TRUE 2 0)",
-            "OUT=((:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil))",
+            "TITLE=(:vlax-true 0 0)",
+            "MID=(:vlax-true 1 1)",
+            "MERGED=(:vlax-true 2 0)",
+            "OUT=((:vlax-false nil nil) (:vlax-false nil nil) (:vlax-false nil nil))",
             "SET=(2 2 \"N1\")",
             "CAN=T",
             "BAD=T",

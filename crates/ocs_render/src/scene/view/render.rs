@@ -842,6 +842,10 @@ impl Primitive {
                 })
                 .collect();
             inner.set_point_cloud_view(queue, vp.point_cloud_light, &clip);
+            // Glyphs can be baked after this slot's text last uploaded while
+            // the text itself stays the same; the atlas follows on its own so
+            // the new letters do not sample blank tiles (#4175).
+            inner.sync_text_atlas(device, queue);
             let text_source_changed = inner
                 .cached_text_source
                 .as_ref()

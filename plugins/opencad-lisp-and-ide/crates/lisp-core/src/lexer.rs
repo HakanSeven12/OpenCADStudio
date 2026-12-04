@@ -170,10 +170,39 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
                 if ch == '\\' && i + 1 < len {
                     i += 1;
                     let esc = source[i..].chars().next().unwrap();
+                    // \ddd: up to three octal digits give that character code (a 0 code is dropped).
+                    let octal: Vec<u32> = source[i..]
+                        .bytes()
+                        .take(3)
+                        .take_while(|b| (b'0'..=b'7').contains(b))
+                        .map(|b| (b - b'0') as u32)
+                        .collect();
+                    if !octal.is_empty() {
+                        let code = octal.iter().fold(0, |acc, d| acc * 8 + d);
+                        if let Some(c) = char::from_u32(code).filter(|&c| c != '\0') {
+                            s.push(c);
+                        }
+                        i += octal.len();
+                        continue;
+                    }
+                    // \U+XXXX: four hex digits give that Unicode character.
+                    if matches!(esc, 'U' | 'u') {
+                        let hex = source.get(i + 2..i + 6).filter(|_| source[i + 1..].starts_with('+'));
+                        if let Some(c) = hex
+                            .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+                            .and_then(|h| u32::from_str_radix(h, 16).ok())
+                            .and_then(char::from_u32)
+                        {
+                            s.push(c);
+                            i += 6;
+                            continue;
+                        }
+                    }
                     match esc {
                         'n' => s.push('\n'),
                         't' => s.push('\t'),
                         'r' => s.push('\r'),
+                        'e' => s.push('\u{1b}'),
                         '"' => s.push('"'),
                         '\\' => s.push('\\'),
                         other => s.push(other),

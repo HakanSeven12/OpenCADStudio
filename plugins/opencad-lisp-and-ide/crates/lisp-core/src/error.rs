@@ -50,6 +50,71 @@ pub enum LispError {
     UserExit,
 }
 
+impl LispError {
+    /// The text a script gets for this error from `vl-catch-all-error-message` and as the
+    /// argument of `*error*`, worded as the reference words it so that handlers matching on it
+    /// (`"*quit / exit abort*"`, `"bad argument type*"`) work.
+    pub fn reference_message(&self) -> String {
+        match self {
+            LispError::TypeError { expected, actual } => {
+                format!("bad argument type: {}{}", argument_test(expected), actual)
+            }
+            LispError::WrongArgCount { expected, actual } => {
+                let least = expected
+                    .split(|c: char| !c.is_ascii_digit())
+                    .find(|w| !w.is_empty())
+                    .and_then(|w| w.parse::<usize>().ok())
+                    .unwrap_or(0);
+                if *actual < least { "too few arguments" } else { "too many arguments" }.to_string()
+            }
+            LispError::UnboundSymbol(name) => format!("no function definition: {name}"),
+            LispError::DivisionByZero => "divide by zero".to_string(),
+            LispError::UserExit => "quit / exit abort".to_string(),
+            LispError::Syntax(msg)
+            | LispError::Eval(msg)
+            | LispError::Io(msg)
+            | LispError::Cad(msg)
+            | LispError::UserError(msg) => msg.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// The reference's name for the test an argument failed, from what the primitive expected,
+/// with the separator the reference puts before the value.
+fn argument_test(expected: &str) -> &'static str {
+    let e = expected.to_ascii_lowercase();
+    if e == "cons" {
+        "consp "
+    } else if e.starts_with("list of") || e == "list" || e == "association list" {
+        "listp "
+    } else if e.contains("point") {
+        "2D/3D point: "
+    } else if e.contains("pickset") {
+        "lselsetp "
+    } else if e.contains("vla-object") {
+        "VLA-OBJECT "
+    } else if e.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w == "ename" || w == "enames") {
+        "lentityp "
+    } else if e.contains("file descriptor") {
+        "streamp "
+    } else if e.contains("string or symbol") || e.contains("string/symbol") || e == "char set string" || e == "new string" {
+        "(or stringp symbolp): "
+    } else if e.contains("integer") {
+        "fixnump: "
+    } else if e.contains("number") || e.contains("real") || e.contains("angle") {
+        "numberp: "
+    } else if e.contains("symbol") {
+        "symbolp "
+    } else if e.contains("string") {
+        "stringp "
+    } else if e.contains("list") {
+        "listp "
+    } else {
+        ""
+    }
+}
+
 /// Represents a single user-function (`defun` / `lambda`) frame in an OpenCAD LISP call stack.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErrorFrame {

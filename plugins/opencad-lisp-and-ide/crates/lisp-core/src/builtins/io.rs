@@ -49,6 +49,16 @@ pub fn decode_lsp_bytes(bytes: &[u8]) -> String {
         .collect()
 }
 
+thread_local! {
+    static CFG: std::cell::RefCell<std::collections::HashMap<String, String>> = Default::default();
+}
+
+/// The setcfg key in one case, or None when it is not under "AppData/".
+fn cfg_key(key: &str) -> Option<String> {
+    let upper = key.to_ascii_uppercase();
+    upper.strip_prefix("APPDATA/").filter(|rest| !rest.is_empty()).map(|_| upper.clone())
+}
+
 pub fn register(env: &mut Env) {
     // ── Output Primitives ─────────────────────────────────────────────────────
 
@@ -102,10 +112,7 @@ pub fn register(env: &mut Env) {
             if let Value::File(fd) = args[1] {
                 with_file_table(|table| {
                     if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                        let text = match val {
-                            Value::Str(s) => format!("\"{}\"", s),
-                            other => other.to_string(),
-                        };
+                        let text = val.to_string();
                         let _ = file.write_all(text.as_bytes());
                         let _ = file.flush();
                         Ok(val.clone())
@@ -117,10 +124,7 @@ pub fn register(env: &mut Env) {
             }
         }
 
-        match val {
-            Value::Str(s) => crate::write_output(&format!("\"{}\"", s)),
-            other => crate::write_output(&other.to_string()),
-        }
+        crate::write_output(&val.to_string());
         Ok(val.clone())
     });
 
@@ -133,10 +137,19 @@ pub fn register(env: &mut Env) {
             return Err(LispError::WrongArgCount { expected: "0, 1, or 2", actual: args.len() });
         }
         let val = &args[0];
-        let text = match val {
-            Value::Str(s) => format!("\n\"{}\" ", s),
-            other => format!("\n{} ", other),
-        };
+        let text = format!("\n{} ", val);
+        if let Some(Value::File(fd)) = args.get(1) {
+            let fd = *fd;
+            return with_file_table(|table| {
+                if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
+                    let _ = file.write_all(text.as_bytes());
+                    let _ = file.flush();
+                    Ok(val.clone())
+                } else {
+                    Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
+                }
+            });
+        }
         crate::write_output(&text);
         Ok(val.clone())
     });
@@ -204,7 +217,7 @@ pub fn register(env: &mut Env) {
                 });
                 Ok(Value::Nil)
             }
-            _ => Ok(Value::Nil),
+            other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),
         }
     });
 
@@ -410,6 +423,34 @@ pub fn register(env: &mut Env) {
             crate::write_output(&c_str);
             Ok(Value::Int(code as i64))
         }
+    });
+
+    // setcfg / getcfg: values under "AppData/..." kept for the session. Other sections are not
+    // the script's (nil); a key never set reads as "".
+    env.def_subr("SETCFG", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2", actual: args.len() });
+        }
+        let (key, val) = match (&args[0], &args[1]) {
+            (Value::Str(k), Value::Str(v)) => (k, v),
+            (Value::Str(_), other) | (other, _) => {
+                return Err(LispError::TypeError { expected: "string", actual: other.to_string() })
+            }
+        };
+        let Some(key) = cfg_key(key) else { return Ok(Value::Nil) };
+        CFG.with(|c| c.borrow_mut().insert(key, val.clone()));
+        Ok(Value::Str(val.clone()))
+    });
+
+    env.def_subr("GETCFG", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        let Value::Str(key) = &args[0] else {
+            return Err(LispError::TypeError { expected: "string", actual: args[0].to_string() });
+        };
+        let Some(key) = cfg_key(key) else { return Ok(Value::Nil) };
+        Ok(Value::Str(CFG.with(|c| c.borrow().get(&key).cloned()).unwrap_or_default()))
     });
 
     env.def_subr("GETENV", |args, _| {

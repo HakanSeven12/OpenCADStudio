@@ -8,6 +8,9 @@ use crate::bridge::{CadBridge, DxfValue};
 use crate::dxf::{dxf_to_lisp, lisp_to_dxf};
 
 fn parse_point(val: &Value) -> Option<[f64; 3]> {
+    if matches!(val, Value::Variant(_) | Value::SafeArray(_)) {
+        return parse_point(&crate::variants::com_plain(val));
+    }
     let coords = val.to_vec()?;
     if (coords.len() == 2 || coords.len() == 3)
         && coords.iter().all(|c| matches!(c, Value::Int(_) | Value::Real(_)))
@@ -652,6 +655,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
         let mut br = b.lock().unwrap();
+        // An entity that is not in the set gives nil.
+        if !br.ss_memb(ename, ss) {
+            return Ok(Value::Nil);
+        }
         br.ss_del(ename, ss).map_err(LispError::Cad)?;
         Ok(args[1].clone())
     });
@@ -671,7 +678,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
         let br = b.lock().unwrap();
-        if br.ss_memb(ename, ss) { Ok(Value::T) } else { Ok(Value::Nil) }
+        // A member gives back its entity name.
+        if br.ss_memb(ename, ss) { Ok(args[0].clone()) } else { Ok(Value::Nil) }
     });
 
     let b = bridge.clone();
@@ -1026,6 +1034,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "string or symbol variable name", actual: other.to_string() }),
         };
+        let rejected = || LispError::Eval(format!("{}: \"{}\" {}", crate::bridge::SETVAR_REJECTED, name, args[1]));
+        // No variable takes nil, T or a symbol; these variables hold 2D points.
+        if matches!(args[1], Value::Nil | Value::T | Value::Sym(_)) {
+            return Err(rejected());
+        }
+        let upper = name.to_ascii_uppercase();
+        if matches!(upper.as_str(), "LIMMIN" | "LIMMAX" | "SNAPBASE" | "SNAPUNIT" | "GRIDUNIT")
+            && args[1].to_vec().is_some_and(|c| c.len() != 2)
+        {
+            return Err(rejected());
+        }
 
         let dxf_val = match &args[1] {
             Value::Str(s) => DxfValue::Str(s.clone()),
@@ -1051,7 +1070,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
 
         let mut br = b.lock().unwrap();
-        br.set_var(name, dxf_val).map_err(LispError::Cad)?;
+        br.set_var(name, dxf_val)
+            .map_err(|e| if e == crate::bridge::SETVAR_REJECTED { rejected() } else { LispError::Cad(e) })?;
         Ok(args[1].clone())
     });
 
@@ -1127,11 +1147,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             };
             [x, y, z]
         };
-        Ok(Value::from_slice(&[
-            Value::Real(pt[0]),
-            Value::Real(pt[1]),
-            Value::Real(pt[2]),
-        ]))
+        Ok(crate::variants::array_variant(pt.map(Value::Real).to_vec()))
     });
 
     let b = bridge.clone();
@@ -1244,7 +1260,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "key string/symbol", actual: other.to_string() }),
         };
-        let val_repr = format!("{}", args[2]);
+        let val_repr = lisp_core::ast::exact_repr(&args[2]);
         let mut br = b.lock().unwrap();
         br.ldata_put(dict, key, &val_repr).map_err(LispError::Cad)?;
         Ok(args[2].clone())
@@ -1390,111 +1406,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         })
     });
 
-    // Variants and Safearrays
-    env.def_subr("VLAX-MAKE-VARIANT", move |args, _| {
-        if args.is_empty() || args.len() > 2 {
-            return Err(LispError::WrongArgCount { expected: "1 or 2 (val [type])", actual: args.len() });
-        }
-        Ok(args[0].clone())
-    });
-
-    env.def_subr("VLAX-VARIANT-VALUE", move |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (var)", actual: args.len() });
-        }
-        Ok(args[0].clone())
-    });
-
-    env.def_subr("VLAX-SAFEARRAY->LIST", move |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (safearray)", actual: args.len() });
-        }
-        match &args[0] {
-            Value::Cons(_) | Value::Nil => Ok(args[0].clone()),
-            Value::SafeArray(items) => Ok(Value::from_slice(items)),
-            other => Ok(Value::cons(other.clone(), Value::Nil)),
-        }
-    });
-
-    env.def_subr("VLAX-SAFEARRAY-GET-ELEMENT", move |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount {
-                expected: "2 (safearray index)",
-                actual: args.len(),
-            });
-        }
-        let items = match &args[0] {
-            Value::SafeArray(items) => Some(items.to_vec()),
-            other => other.to_vec(),
-        };
-        let items = items.ok_or_else(|| LispError::TypeError {
-            expected: "safearray",
-            actual: args[0].to_string(),
-        })?;
-        let Value::Int(index) = args[1] else {
-            return Err(LispError::TypeError {
-                expected: "integer index",
-                actual: args[1].to_string(),
-            });
-        };
-        usize::try_from(index)
-            .ok()
-            .and_then(|i| items.get(i).cloned())
-            .ok_or_else(|| LispError::Cad(format!("Safearray index {index} is out of range")))
-    });
-
-    env.def_subr("VLAX-SAFEARRAY-GET-U-BOUND", move |args, _| {
-        if args.is_empty() || args.len() > 2 {
-            return Err(LispError::WrongArgCount { expected: "1 or 2 (safearray [dim])", actual: args.len() });
-        }
-        match &args[0] {
-            Value::Cons(_) => {
-                let len = args[0].to_vec().map(|v| v.len()).unwrap_or(0);
-                Ok(Value::Int((len as i64).saturating_sub(1)))
-            }
-            Value::SafeArray(items) => Ok(Value::Int(items.len() as i64 - 1)),
-            Value::Nil => Ok(Value::Int(-1)),
-            _ => Ok(Value::Int(0)),
-        }
-    });
-
-    env.def_subr("VLAX-SAFEARRAY-GET-L-BOUND", move |args, _| {
-        if args.is_empty() || args.len() > 2 {
-            return Err(LispError::WrongArgCount { expected: "1 or 2 (safearray [dim])", actual: args.len() });
-        }
-        Ok(Value::Int(0))
-    });
-
-    env.def_subr("VLAX-MAKE-SAFEARRAY", move |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount { expected: "2 (type bounds-list)", actual: args.len() });
-        }
-        Ok(Value::Nil)
-    });
-
-    env.def_subr("VLAX-SAFEARRAY-VALUE", move |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (safearray)", actual: args.len() });
-        }
-        if let Value::SafeArray(items) = &args[0] {
-            return Ok(Value::from_slice(items));
-        }
-        Ok(args[0].clone())
-    });
-
-    env.def_subr("VLAX-SAFEARRAY-FILL", move |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount {
-                expected: "2 (safearray val-list)",
-                actual: args.len(),
-            });
-        }
-        Ok(args[1].clone())
-    });
+    crate::variants::register(env);
 
     // Standard ActiveX boolean & variant-type constants
     env.set_local(lisp_core::Symbol::new(":VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
     env.set_local(lisp_core::Symbol::new(":VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
+    env.set_local(lisp_core::Symbol::new(":VLAX-NULL"), Value::Sym(lisp_core::Symbol::new(":VLAX-NULL")));
     env.set_local(lisp_core::Symbol::new("VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
     env.set_local(lisp_core::Symbol::new("VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
     env.set_local(lisp_core::Symbol::new("VLAX-VBEMPTY"), Value::Int(0));
@@ -2375,36 +2292,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         Ok(if crate::activex::is_vla_write_enabled(&*br, handle) { Value::T } else { Value::Nil })
-    });
-
-    env.def_subr("VLAX-VARIANT-TYPE", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (var)", actual: args.len() });
-        }
-        let code = match &args[0] {
-            Value::Nil => 0, // vlax-vbEmpty
-            Value::Int(_) => 3, // vlax-vbLong
-            Value::Real(_) => 5, // vlax-vbDouble
-            Value::Str(_) => 8, // vlax-vbString
-            Value::VlaObject(_) | Value::Ename(_) => 9, // vlax-vbObject
-            Value::T => 11, // vlax-vbBoolean
-            Value::Sym(s) if s.as_str() == ":VLAX-TRUE" || s.as_str() == ":VLAX-FALSE" => 11,
-            Value::Cons(_) => {
-                if let Some(items) = args[0].to_vec() {
-                    if items.iter().all(|v| matches!(v, Value::Real(_) | Value::Int(_))) {
-                        8192 + 5 // vlax-vbArray + vlax-vbDouble
-                    } else if items.iter().all(|v| matches!(v, Value::Str(_))) {
-                        8192 + 8 // vlax-vbArray + vlax-vbString
-                    } else {
-                        8192 + 12 // vlax-vbArray + vlax-vbVariant
-                    }
-                } else {
-                    8192 + 12
-                }
-            }
-            _ => 12, // vlax-vbVariant
-        };
-        Ok(Value::Int(code))
     });
 
     env.def_subr("VLAX-TMATRIX", |args, _| {

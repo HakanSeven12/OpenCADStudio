@@ -7,7 +7,7 @@ use lisp_cad::bridge::{DxfValue, DynamicProperty};
 use ocs_plugin_api::host::codec::entities::Insert;
 use ocs_plugin_api::host::codec::objects::{
     BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DynamicBlockData,
-    ObjectType,
+    Group, Layout, ObjectType,
 };
 use ocs_plugin_api::host::codec::tables::BlockRecord;
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, TableOperation};
@@ -60,6 +60,8 @@ pub(super) fn object_to_dxf(doc: &CadDocument, handle: u64) -> Option<Groups> {
             x.owner.value(),
             &x.entries,
         )),
+        Some(ObjectType::Group(g)) => Some(group_object(handle, g, doc.object_reactors(handle))),
+        Some(ObjectType::Layout(l)) => Some(layout(handle, l)),
         Some(ObjectType::BlockVisibilityParameter(p)) => {
             Some(visibility(handle, p, doc.object_reactors(handle)))
         }
@@ -100,6 +102,77 @@ pub(super) fn entries(doc: &CadDocument, handle: u64) -> Option<Vec<(String, u64
 pub(super) fn extension_dictionary(doc: &CadDocument, owner: u64) -> Option<u64> {
     let found = doc.extension_dictionary_handle(Handle::new(owner))?;
     matches!(doc.objects.get(&found), Some(ObjectType::Dictionary(_))).then(|| found.value())
+}
+
+fn real(code: i16, value: f64) -> (i16, DxfValue) {
+    (code, DxfValue::Real(value))
+}
+
+fn point(code: i16, (x, y, z): (f64, f64, f64)) -> (i16, DxfValue) {
+    (code, DxfValue::Point([x, y, z]))
+}
+
+fn group_object(handle: Handle, g: &Group, reactors: &[Handle]) -> Groups {
+    let mut list = start("GROUP", handle, g.owner, reactors);
+    list.push(text(100, "AcDbGroup"));
+    list.push(text(300, &g.description));
+    list.push(int(70, g.unnamed));
+    list.push(int(71, g.selectable));
+    list.extend(g.entities.iter().map(|h| link(340, *h)));
+    list
+}
+
+/// A layout: its page setup, then the layout itself (name, tab order, limits, UCS).
+fn layout(handle: Handle, l: &Layout) -> Groups {
+    let mut list = start("LAYOUT", handle, l.owner, &l.reactors);
+    list.extend([
+        text(100, "AcDbPlotSettings"),
+        text(1, &l.plot_page_name),
+        text(2, &l.plot_printer_name),
+        text(4, &l.paper_size),
+        text(6, &l.plot_view_name),
+        real(40, l.plot_margin_left),
+        real(41, l.plot_margin_bottom),
+        real(42, l.plot_margin_right),
+        real(43, l.plot_margin_top),
+        real(44, l.paper_width),
+        real(45, l.paper_height),
+        real(46, l.plot_origin_x),
+        real(47, l.plot_origin_y),
+        real(48, l.plot_window_min_x),
+        real(49, l.plot_window_min_y),
+        real(140, l.plot_window_max_x),
+        real(141, l.plot_window_max_y),
+        real(142, l.plot_scale_numerator),
+        real(143, l.plot_scale_denominator),
+        int(70, l.plot_flags.to_bits()),
+        int(72, l.plot_paper_units),
+        int(73, l.plot_rotation),
+        int(74, l.plot_type),
+        text(7, &l.plot_style_sheet),
+        int(75, l.plot_scale_type),
+        real(147, l.plot_scale_factor),
+        real(148, l.paper_image_origin_x),
+        real(149, l.paper_image_origin_y),
+        int(76, l.shade_plot_mode),
+        int(77, l.shade_plot_resolution),
+        text(100, "AcDbLayout"),
+        text(1, &l.name),
+        int(70, l.flags),
+        int(71, l.tab_order),
+        point(10, (l.min_limits.0, l.min_limits.1, 0.0)),
+        point(11, (l.max_limits.0, l.max_limits.1, 0.0)),
+        point(12, l.insertion_base),
+        point(14, l.min_extents),
+        point(15, l.max_extents),
+        real(146, l.elevation),
+        point(13, l.ucs_origin),
+        point(16, l.ucs_x_axis),
+        point(17, l.ucs_y_axis),
+        int(76, l.ucs_ortho_type),
+        link(330, l.block_record),
+    ]);
+    list
 }
 
 fn dictionary(handle: Handle, d: &Dictionary) -> Groups {
@@ -565,8 +638,8 @@ pub(crate) mod tests {
             ),
         );
         for want in [
-            r#"("DYN" :VLAX-TRUE :VLAX-TRUE :VLAX-TRUE)"#,
-            r#"("HAS" :VLAX-TRUE :VLAX-FALSE)"#,
+            r#"("DYN" :vlax-true :vlax-true :vlax-true)"#,
+            r#"("HAS" :vlax-true :vlax-false)"#,
             r#"("GRAPH" "ACAD_EVALUATION_GRAPH" ENAME)"#,
             r#"("PAR" "BLOCKVISIBILITYPARAMETER" "Position" 2)"#,
             r#"("STATE" "Open")"#,
@@ -598,8 +671,8 @@ pub(crate) mod tests {
             ),
         );
         for want in [
-            r#"("P" "Position" "Open" ("Open" "Shut") :VLAX-FALSE 0 "How it stands")"#,
-            r#"("P" "Position" "Shut" ("Open" "Shut") :VLAX-FALSE 0 "How it stands")"#,
+            r#"("P" "Position" "Open" ("Open" "Shut") :vlax-false 0 "How it stands")"#,
+            r#"("P" "Position" "Shut" ("Open" "Shut") :vlax-false 0 "How it stands")"#,
             r#"("SAME" nil "OTHER" T)"#,
         ] {
             assert!(out.contains(want), "{want}\n{out}");
@@ -777,8 +850,49 @@ pub(crate) mod tests {
               (vl-catch-all-error-p (vl-catch-all-apply 'vlax-invoke (list i 'GetExtensionDictionary)))))"#,
         );
         assert!(
-            out.contains(r#"("PLAIN" :VLAX-FALSE nil :VLAX-FALSE T)"#),
+            out.contains(r#"("PLAIN" :vlax-false nil :vlax-false T)"#),
             "{out}"
         );
+    }
+
+    #[test]
+    fn the_named_object_dictionary_holds_the_drawing_groups_and_layouts() {
+        let mut host = DebugHost::new(None);
+        let out = eval(
+            &mut host,
+            r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))) (princ (cdr (assoc 5 (entget (entlast)))))"#,
+        );
+        let hex = out
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .find(|t| !t.is_empty())
+            .unwrap_or_else(|| panic!("no handle in {out}"));
+        let line = Handle::new(u64::from_str_radix(hex, 16).unwrap());
+        let doc = host.document_mut();
+        doc.create_group("NDG", &[line]).unwrap();
+        doc.get_group_mut("NDG").unwrap().description = "desc".into();
+        let out = eval(
+            &mut host,
+            r#"
+            (setq gd (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_GROUP"))) "NDG"))
+            (princ (list "GROUP" (cdr (assoc 0 gd)) (cdr (assoc 300 gd)) (cdr (assoc 70 gd)) (cdr (assoc 71 gd))
+              (eq (cdr (assoc 340 gd)) (entlast)))) (terpri)
+            (setq ld (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_LAYOUT"))))
+            (princ (list "LAYOUTS" (mapcar 'cdr (vl-remove-if-not '(lambda (p) (= 3 (car p))) (entget ld))))) (terpri)
+            (setq l1 (dictsearch ld "Layout1"))
+            (princ (list "LAYOUT" (cdr (assoc 0 l1)) (cdr (assoc 1 (member '(100 . "AcDbLayout") l1))) (cdr (assoc 71 l1)))) (terpri)
+            (setq n 0 e (dictnext (namedobjdict) T))
+            (while e (setq n (1+ n) e (dictnext (namedobjdict))))
+            (princ (list "WALK" (> n 3))) (terpri)
+            (princ (list "READONLY" (vl-catch-all-error-p (vl-catch-all-apply 'dictadd (list ld "X" (entmakex '((0 . "XRECORD") (100 . "AcDbXrecord") (1 . "x"))))))))"#,
+        );
+        for want in [
+            r#"("GROUP" "GROUP" "desc" 0 1 T)"#,
+            r#"("LAYOUT" "LAYOUT" "Layout1" 1)"#,
+            r#"("WALK" T)"#,
+            r#"("READONLY" T)"#,
+        ] {
+            assert!(out.contains(want), "{want} in {out}");
+        }
+        assert!(out.contains(r#""Model""#) && out.contains(r#""Layout1""#), "{out}");
     }
 }

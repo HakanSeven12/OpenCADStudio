@@ -3819,9 +3819,9 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             viewport
         };
-        // Under a pallet docked along the bottom the command line (its bar
-        // and one prompt line) has a band of its own below the drawing
-        // (`command_line_band`), so nothing of it covers the drawing.
+        // Under a pallet docked along the bottom the command bar has a band
+        // of its own below the drawing (`command_line_band`); one prompt
+        // line floats over the drawing's bottom.
         let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
         let command_line = self.command_line.view(
             (band > 0.0).then_some(1),

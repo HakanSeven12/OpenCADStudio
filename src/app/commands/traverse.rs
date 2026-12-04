@@ -58,7 +58,7 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
         return named;
     }
     let layer = ensure_layer(doc, "V-NODE-TEXT", 11)?;
-    let font = simplex_text_style(doc);
+    let font = font_text_style(doc, "simplex.shx", "Simplex").map(|f| f.1);
     c3d::add_point_label_style(doc, NAME, |s| {
         s.settings.layer = Some(layer);
         s.settings.text_style = font;
@@ -84,20 +84,21 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
     .ok()
 }
 
-/// A text style in the stroke font simplex (the reference template's
-/// Standard), added as "Simplex" when the drawing has none.
-fn simplex_text_style(doc: &mut document::Document) -> Option<u64> {
-    let is_simplex = |f: &str| f.trim_end_matches(".shx").trim_end_matches(".SHX").eq_ignore_ascii_case("simplex");
-    if let Some(s) = doc.text_styles.iter().find(|s| is_simplex(&s.font_file)) {
-        return Some(s.handle.value());
+/// A text style of the drawing in font `file` ("simplex.shx",
+/// "arial.ttf"): the first that has it, else one added as `name`.
+fn font_text_style(doc: &mut document::Document, file: &str, name: &str) -> Option<(String, u64)> {
+    let stem = |f: &str| f.rsplit(['/', '\\']).next().unwrap_or(f).split('.').next().unwrap_or("").to_ascii_lowercase();
+    let want = stem(file);
+    if let Some(s) = doc.text_styles.iter().find(|s| stem(&s.font_file) == want) {
+        return Some((s.name.clone(), s.handle.value()));
     }
-    if doc.text_styles.get("Simplex").is_none() {
-        let mut style = document::tables::TextStyle::new("Simplex");
+    if doc.text_styles.get(name).is_none() {
+        let mut style = document::tables::TextStyle::new(name);
         style.handle = doc.allocate_handle();
-        style.font_file = "simplex.shx".into();
+        style.font_file = file.into();
         let _ = doc.text_styles.add(style);
     }
-    doc.text_styles.get("Simplex").map(|s| s.handle.value())
+    doc.text_styles.get(name).map(|s| (s.name.clone(), s.handle.value()))
 }
 
 /// A drawing point found by its number or name.
@@ -314,7 +315,8 @@ impl OpenCADStudio {
                     }
                     (0.0, (wh - h).max(0.0), ww, h)
                 } else {
-                    self.palettes.traverse_float_at.unwrap_or((ww * 0.2, (wh - h - 40.0).max(0.0), ww * 0.6, h))
+                    let w = (ww * 0.5).min(1100.0);
+                    self.palettes.traverse_float_at.unwrap_or(((ww - w - 8.0).max(0.0), (wh - h - self.command_line_band() - 8.0).max(0.0), w, h))
                 };
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
                 self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
@@ -345,6 +347,13 @@ impl OpenCADStudio {
                     self.traverse_zoom();
                     self.traverse_labels();
                 }
+            }
+            TraverseMsg::Focus(k, c) => {
+                // Measured: choosing a cell opens it for editing with its
+                // value selected (the grid edits on entering a cell).
+                let task = self.on_traverse(TraverseMsg::Select(k));
+                let id = crate::ui::traverse_editor::cell_id(k, c);
+                return Task::batch([task, iced::widget::operation::focus(id.clone()), iced::widget::operation::select_all(id)]);
             }
             TraverseMsg::Edit(k, c, v) => {
                 let previous = t.editing;
@@ -886,6 +895,16 @@ impl OpenCADStudio {
         let lengths: Vec<f64> = legs.iter().map(|(s, _)| ((s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1])).max(1e-9)).collect();
         let mean = lengths.iter().sum::<f64>() / lengths.len().max(1) as f64;
         let mut ents = Vec::new();
+        // Measured: the side labels are in Arial and the turned angles in
+        // simplex whatever the drawing's Standard is (stroke-font Standard:
+        // labels still Arial).
+        let (label_style, angle_style) = {
+            let doc = &mut self.tabs[i].scene.session.document;
+            (
+                font_text_style(doc, "arial.ttf", "Arial").map_or_else(|| "Standard".to_string(), |f| f.0),
+                font_text_style(doc, "simplex.shx", "Simplex").map_or_else(|| "Standard".to_string(), |f| f.0),
+            )
+        };
         let text = |value: String, at: [f64; 2], dir: f64, h: f64, above: bool| {
             // Readable: never upside down.
             let mut a = dir;
@@ -896,6 +915,7 @@ impl OpenCADStudio {
             let p = [at[0] - off * a.sin(), at[1] + off * a.cos()];
             let mut t = document::entities::Text::new();
             t.value = value;
+            t.style = label_style.clone();
             t.height = h;
             t.rotation = a;
             t.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
@@ -908,9 +928,12 @@ impl OpenCADStudio {
         // side long (measured: "100.030", "N 00°00'10\" E", "40.000",
         // "30.000" and "N 45°00'00\" E" each span 25% of their side),
         // in the labels' own font.
-        let font = {
+        let (font, angle_font) = {
             let doc = &self.tabs[i].scene.session.document;
-            crate::entities::text_support::resolve_text_style("Standard", doc).font_name
+            (
+                crate::entities::text_support::resolve_text_style(&label_style, doc).font_name,
+                crate::entities::text_support::resolve_text_style(&angle_style, doc).font_name,
+            )
         };
         let height = |len: f64, texts: &[&str]| {
             let wide = texts
@@ -944,21 +967,21 @@ impl OpenCADStudio {
             let at = [p[0] + 0.5 * first * dir.cos(), p[1] + 0.5 * first * dir.sin()];
             ents.push(text(crate::t!("Initial Backsight").into_owned(), at, dir, h, false));
         }
-        // The angle turned at each station (measured): an arc about the
-        // station from the back sight clockwise to the side (a Radial Arc's
-        // radial direction), a fifth of the side it came in on, broken for
-        // its text, a seventh of the arc's radius, level at the arc's middle
-        // ("89°59'50\""), with an arrowhead onto each line.
+        // The angle turned at each station (measured): a grey (204) arc
+        // about the station from the back sight clockwise to the side (a
+        // Radial Arc's radial direction), broken for its text in simplex,
+        // an eighth of the arc's radius, level at the arc's middle
+        // ("89°59'50\""), with a filled arrowhead onto each line.
         {
+            let grey = document::types::Color::Rgb { r: 204, g: 204, b: 204 };
+            let paper = f64::from(self.tabs[i].scene.display_settings.annotation_scale);
             let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
             let mut back: Option<f64> = None;
-            let mut incoming: Option<f64> = None;
             for (row, r) in t.rows.iter().zip(&t.solved) {
                 let Some(Ok(s)) = r else { continue };
                 let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
                 if row.side == Side::Point {
                     back = (!row.angle.trim().is_empty()).then_some(s.direction);
-                    incoming = None;
                     continue;
                 }
                 let forward = match (row.side, s.center) {
@@ -967,14 +990,24 @@ impl OpenCADStudio {
                 };
                 if let Some(b) = back {
                     let turned = norm(b - forward);
-                    let r = 0.2 * incoming.unwrap_or(chord);
+                    // Measured: half a paper unit at the annotation scale
+                    // (0.25 / 0.5 / 2.5 m at 1:500 / 1:1000 / 1:5000, the
+                    // same at any zoom), at most a quarter of the side
+                    // turned onto, a Radial Arc's radius (24.8 for a 100
+                    // side, 2.5 for a 10 side at 1:100000; feet at
+                    // 1" = 40': 20, 10 after a 40 side, 7.5 for a radius 30).
+                    let onto = match (row.side, s.center) {
+                        (Side::RadialArc, Some(_)) => s.radius.abs(),
+                        _ => chord,
+                    };
+                    let r = (0.5 * paper).min(0.25 * onto);
                     if turned > 1e-9 && r > 1e-9 {
-                        let th = r / 7.0;
+                        let th = r / 8.0;
                         let total = (turned.to_degrees() * 3600.0).round() as i64;
                         let label = format!("{}°{}'{}\"", total / 3600, total / 60 % 60, total % 60);
                         let at = |a: f64| [s.start[0] + r * a.cos(), s.start[1] + r * a.sin()];
                         let mid = b - turned / 2.0;
-                        let wide = crate::entities::text_support::text_local_bounds(&font, &label, 1.0, 1.0, 0.0)
+                        let wide = crate::entities::text_support::text_local_bounds(&angle_font, &label, 1.0, 1.0, 0.0)
                             .map_or(0.6 * label.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
                             * th;
                         let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
@@ -987,12 +1020,14 @@ impl OpenCADStudio {
                                     document::entities::LwVertex::new(Vector2::new(q[0], q[1]))
                                 })
                                 .collect();
+                            p.common.color = grey;
                             ents.push(EntityType::LwPolyline(p));
                         };
                         piece(b, mid + gap);
                         piece(mid - gap, b - turned);
                         // Arrowheads at both ends, pointing onto the lines.
-                        let (len, half) = (1.1 * th, 0.2 * th);
+                        // Measured: 0.175 and 0.065 of the radius.
+                        let (len, half) = (1.4 * th, 0.26 * th);
                         for (a, sign) in [(b, 1.0), (b - turned, -1.0)] {
                             let tip = at(a);
                             let base = at(a - sign * len / r);
@@ -1001,11 +1036,14 @@ impl OpenCADStudio {
                             v.start_width = 2.0 * half;
                             v.end_width = 0.0;
                             p.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(tip[0], tip[1]))];
+                            p.common.color = grey;
                             ents.push(EntityType::LwPolyline(p));
                         }
                         let c = at(mid);
                         let mut tx = document::entities::Text::new();
                         tx.value = label;
+                        tx.style = angle_style.clone();
+                        tx.common.color = grey;
                         tx.height = th;
                         tx.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
                         tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
@@ -1017,7 +1055,6 @@ impl OpenCADStudio {
                 if row.side == Side::SideShot {
                     continue;
                 }
-                incoming = Some(chord);
                 back = Some(match (row.side, s.center) {
                     (Side::RadialArc, Some(c)) => (c[1] - s.end[1]).atan2(c[0] - s.end[0]),
                     (Side::ChordArc, _) if trv::number(&row.radius).is_some_and(|v| v < 0.0) => s.direction,
@@ -1039,27 +1076,58 @@ impl OpenCADStudio {
             let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
             // Measured: the line marked is the one labelled: a Radial Arc's
             // radius (start to centre), a Chord Arc's chord, a side.
+            // A Radial Arc marks both its radii (measured: start to centre
+            // and centre to end).
             let kind = t.rows.get(t.selected).map(|r| r.side);
-            let (from, to) = match (kind, s.center) {
-                (Some(Side::RadialArc), Some(c)) => (s.start, c),
-                _ => (s.start, s.end),
+            let path: Vec<[f64; 2]> = match (kind, s.center) {
+                (Some(Side::RadialArc), Some(c)) => vec![s.start, c, s.end],
+                _ => vec![s.start, s.end],
             };
-            let bulge = if matches!(kind, Some(Side::RadialArc | Side::ChordArc)) { 0.0 } else { s.bulge };
-            let mut side = |width_px: f64, c: [u8; 3]| {
-                let mut p = document::entities::LwPolyline::new();
-                let mut v = document::entities::LwVertex::new(Vector2::new(from[0], from[1]));
-                v.bulge = bulge;
-                p.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(to[0], to[1]))];
-                p.constant_width = width_px * wpp;
-                p.common.color = rgb(c);
-                ents.push(EntityType::LwPolyline(p));
+            // A white line in the glow, along `path` (vertices as given).
+            let mut glow = |path: &[[f64; 2]], bulge: f64| {
+                let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
+                    &[(7.0, [36, 54, 84]), (5.0, [40, 70, 126]), (3.0, [62, 96, 161]), (0.0, [255, 255, 255])]
+                } else {
+                    &[(0.0, [255, 255, 255])]
+                };
+                for (width_px, c) in layers {
+                    let mut p = document::entities::LwPolyline::new();
+                    p.vertices = path
+                        .iter()
+                        .map(|q| {
+                            let mut v = document::entities::LwVertex::new(Vector2::new(q[0], q[1]));
+                            v.bulge = bulge;
+                            v
+                        })
+                        .collect();
+                    p.constant_width = width_px * wpp;
+                    p.common.color = rgb(*c);
+                    ents.push(EntityType::LwPolyline(p));
+                }
             };
-            if wpp > 0.0 {
-                side(7.0, [36, 54, 84]);
-                side(5.0, [40, 70, 126]);
-                side(3.0, [62, 96, 161]);
+            if matches!(kind, Some(Side::RadialArc | Side::ChordArc)) {
+                // Measured: the labelled chord (a Radial Arc's first radius)
+                // glows like a side but has a gap each side of its label
+                // pair: the line runs on under the labels (as wide as the
+                // wider label, a quarter of the base length) and stops from
+                // half that width to the full width out from the middle.
+                let (a, b) = (path[0], path[1]);
+                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let w = 0.25 * if t.settings.label_auto_scale { len } else { mean };
+                let at = |u: f64| [a[0] + (b[0] - a[0]) * u / len.max(1e-12), a[1] + (b[1] - a[1]) * u / len.max(1e-12)];
+                let m = len / 2.0;
+                for (u, v) in [(0.0, m - w), (m - w / 2.0, m + w / 2.0), (m + w, len)] {
+                    let (u, v) = (u.max(0.0), v.min(len));
+                    if v - u > 1e-9 {
+                        glow(&[at(u), at(v)], 0.0);
+                    }
+                }
+                if path.len() > 2 {
+                    glow(&path[1..], 0.0);
+                }
+            } else {
+                glow(&path, s.bulge);
             }
-            side(0.0, [255, 255, 255]);
             let h = 6.0 * f64::from(self.tabs[i].scene.display_settings.annotation_scale);
             let [x, y] = s.start;
             ents.push(line([x - 0.29 * h, y], [x, y + h]));

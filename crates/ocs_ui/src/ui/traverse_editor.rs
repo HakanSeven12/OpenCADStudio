@@ -109,6 +109,8 @@ pub enum TraverseMsg {
     Zoom(ZoomMode),
     Arcs(bool),
     Select(usize),
+    /// Select a row and open one of its cells for editing, its text selected.
+    Focus(usize, Cell),
     Edit(usize, Cell, String),
     Commit,
     SetSide(usize, Side),
@@ -372,7 +374,11 @@ impl TraverseEditor {
             return (typed, false);
         }
         let Some(s) = self.result(k) else { return (typed, false) };
+        // A Chord Arc typed out of its solution keeps the length it had and
+        // shows no Δ (measured).
+        let stale = r.side == Side::ChordArc && trv::number(&r.radius).is_some_and(|v| (v.abs() - s.radius.abs()).abs() > 1e-6);
         match c {
+            Cell::Delta if stale => (typed, false),
             Cell::Delta => (trv::dms_text(s.delta), true),
             Cell::Length => (format!("{:.3}", s.length), true),
             Cell::Radius if r.side == Side::ChordArc => (format!("{:.3}", s.radius), true),
@@ -395,6 +401,9 @@ const ICON_SAVE: &[u8] = include_bytes!("../../../../assets/icons/ui/save.svg");
 const ICON_SAVE_AS: &[u8] = include_bytes!("../../../../assets/icons/ui/file_export.svg");
 const ICON_ZOOM: &[u8] = include_bytes!("../../../../assets/icons/zoom_ext.svg");
 const ICON_ERASE: &[u8] = include_bytes!("../../../../assets/icons/erase.svg");
+const ICON_DIRECTION: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse/direction.svg");
+const ICON_LABELS: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse/labels.svg");
+const ICON_CONFLICT: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse/conflict.svg");
 const ICON_HELP: &[u8] = include_bytes!("../../../../assets/icons/ui/help.svg");
 const ICON_PICK: &[u8] = include_bytes!("../../../../assets/icons/ui/pick_point.svg");
 
@@ -620,10 +629,13 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
     let selected = state.selected == k;
     let error = state.error(k).map(|e| e.cell());
     let num = {
-        let face = container(text((k + 1).to_string()).size(11))
+        // The selected row's number has a marker before it (measured: the
+        // grid marks the row there, not with a band).
+        let mark = text(if selected { "\u{25B8}" } else { "" }).size(10).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::accent(th)) });
+        let face = container(row![mark.width(Length::Fixed(9.0)), text((k + 1).to_string()).size(11)].align_y(iced::Center))
             .width(Length::Fixed(W_NUM - 4.0))
             .center_y(Length::Fixed(ROW_H))
-            .padding([0, 6]);
+            .padding([0, 2]);
         let face = mouse_area(face).on_press(msg(TraverseMsg::Select(k))).on_right_press(msg(TraverseMsg::ToggleMenu(Menu::Row(k))));
         let base: Element<'a, Message> = container(face).width(Length::Fixed(W_NUM)).into();
         if state.menu == Some(Menu::Row(k)) {
@@ -676,6 +688,7 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
         let computed = typed.is_empty() && worked;
         let shown = if computed { value.clone() } else { typed };
         let input = text_input(if worked { &value } else { "" }, &shown)
+            .id(cell_id(k, c))
             .size(11)
             .font(if computed { iced::Font { style: iced::font::Style::Italic, ..iced::Font::DEFAULT } } else { iced::Font::DEFAULT })
             .padding([2, 4])
@@ -697,6 +710,7 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
     line = line.push(readonly(n, W_COORD, false)).push(readonly(e, W_COORD, false));
     for c in [Cell::Name, Cell::Description] {
         let input = text_input("", r.get(c))
+            .id(cell_id(k, c))
             .size(11)
             .padding([2, 4])
             .width(Length::Fill)
@@ -708,11 +722,16 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
     let body = mouse_area(container(line).height(Length::Fixed(ROW_H + 2.0)).center_y(Length::Fixed(ROW_H + 2.0))).on_press(msg(TraverseMsg::Select(k)));
     container(body)
         .style(move |th: &Theme| container::Style {
-            background: selected.then(|| Background::Color(chrome::row_selected(th))),
+            background: selected.then(|| Background::Color(Color { a: 0.3, ..chrome::row_selected(th) })),
             border: Border { color: chrome::border(th), width: 0.0, radius: 0.0.into() },
             ..Default::default()
         })
         .into()
+}
+
+/// The text input of row `k`'s cell `c`.
+pub fn cell_id(k: usize, c: Cell) -> iced::widget::Id {
+    iced::widget::Id::from(format!("traverse-cell:{k}:{c:?}"))
 }
 
 fn grid_width(arcs: bool) -> f32 {
@@ -768,67 +787,69 @@ pub enum SettingsMsg {
 /// Traverse Editor Settings: labels, direction input, point conflicts and
 /// when the traverse's graphics are erased.
 pub fn view_settings(state: &SettingsWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    use crate::ui::style::form::{button_style, dialog_button};
+    use crate::ui::style::form::{button_style, dialog_button, form_radio};
     let s = state.settings;
     let m = |x: SettingsMsg| Message::TraverseSettings(x);
     let muted = |th: &Theme| iced::widget::text::Style { color: Some(chrome::muted(th)) };
-    // One setting: its name over a muted note, the control at the right.
-    let line = |title: &'static str, note: Option<&'static str>, control: Element<'static, Message>| -> Element<'static, Message> {
-        let mut words = column![text(t!(title).into_owned()).size(12).font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::default() })].spacing(1);
-        if let Some(n) = note {
-            words = words.push(text(t!(n).into_owned()).size(10.5).style(muted));
-        }
-        container(row![words.width(Length::Fill), control].spacing(10).align_y(iced::Center)).padding([7, 10]).into()
-    };
-    let switch = |on: bool, f: fn(bool) -> SettingsMsg| -> Element<'static, Message> { iced::widget::toggler(on).on_toggle(move |v| m(f(v))).size(16.0).into() };
-    let rule = || -> Element<'static, Message> {
-        container(Space::new().width(Length::Fill).height(km::LINE))
-            .style(|th: &Theme| container::Style { background: Some(Background::Color(chrome::border(th))), ..Default::default() })
+    // A card: icon and title, a muted note, its controls; the two cards of
+    // a row as tall as each other.
+    let card = |icon: &'static [u8], title: &'static str, note: &'static str, body: Element<'static, Message>, height: f32| -> Element<'static, Message> {
+        let head = row![
+            crate::ui::icons::semantic(icon, 16.0),
+            text(t!(title).into_owned()).size(13).font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::default() }),
+        ]
+        .spacing(8)
+        .align_y(iced::Center);
+        container(column![head, text(t!(note).into_owned()).size(10.5).style(muted), Space::new().height(4), body].spacing(4))
+            .padding([10, 12])
+            .width(Length::Fill)
+            .height(Length::Fixed(height))
+            .style(crate::ui::window::pdf_dialogs::card_style)
             .into()
     };
-    let group = |head: &'static str, lines: Vec<Element<'static, Message>>| -> Element<'static, Message> {
-        let mut body = column![];
-        for (k, l) in lines.into_iter().enumerate() {
-            if k > 0 {
-                body = body.push(rule());
-            }
-            body = body.push(l);
-        }
-        column![
-            text(t!(head).into_owned()).size(10.5).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::accent(th)) }),
-            container(body).style(crate::ui::window::pdf_dialogs::well_style),
-        ]
-        .spacing(5)
-        .into()
+    // The example a format reads 45.3 as.
+    let example = |e: &'static str| -> Element<'static, Message> {
+        container(text(e).size(10.5).font(iced::Font::MONOSPACE).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::accent(th)) }))
+            .padding([2, 6])
+            .style(crate::ui::window::pdf_dialogs::well_style)
+            .into()
     };
-    let seg = |label: String, on: bool, f: AngleFormat| -> Element<'static, Message> {
-        button(text(label).size(11)).on_press(m(SettingsMsg::Format(f))).style(button_style(on)).padding([3, 10]).into()
+    let choice = |label: String, f: AngleFormat, e: &'static str| -> Element<'static, Message> {
+        row![form_radio(label, f, Some(s.format), move |v| m(SettingsMsg::Format(v))), Space::new().width(Length::Fill), example(e)].align_y(iced::Center).into()
     };
-    let format = container(row![seg("dms".into(), s.format == AngleFormat::DecimalDms, AngleFormat::DecimalDms), seg(t!("Decimal").into_owned(), s.format == AngleFormat::Decimal, AngleFormat::Decimal)].spacing(2))
-        .padding(2)
-        .style(crate::ui::window::pdf_dialogs::well_style);
-    let options = [(false, "Create a new point"), (true, "Overwrite")];
-    let shown = t!(options[usize::from(s.overwrite)].1).into_owned();
-    let rows = options.iter().map(|(v, l)| kit::dropdown_option(t!(*l).into_owned(), t!(*l).into_owned(), m(SettingsMsg::Overwrite(*v)), *v == s.overwrite)).collect();
-    let list = crate::ui::dropdown_list::DropdownList::new(rows).selected(Some(usize::from(s.overwrite))).on_escape(m(SettingsMsg::ConflictList(false)));
-    let conflict = container(kit::form::select(shown, state.conflict_open, m(SettingsMsg::ConflictList(!state.conflict_open)), list, 150.0, false)).width(150);
-    let input = group(
-        "INPUT AND LABELS",
-        vec![
-            line("Direction format", Some("45.3 → 45°30'00\""), format.into()),
-            line("Label scale", Some("Automatically adjust to line length"), switch(s.label_auto_scale, SettingsMsg::AutoScale)),
-            line("Name conflict", Some("When the number or name is already used"), conflict.into()),
-        ],
-    );
-    let erase = group(
-        "ERASE TRAVERSE GRAPHICS",
-        vec![
-            line("On creating a new traverse", None, switch(s.erase_on_new, SettingsMsg::EraseOnNew)),
-            line("On opening another traverse", None, switch(s.erase_on_open, SettingsMsg::EraseOnOpen)),
-            line("On loading a traverse from an entity", None, switch(s.erase_on_load, SettingsMsg::EraseOnLoad)),
-            line("On closing the Traverse Editor", None, switch(s.erase_on_close, SettingsMsg::EraseOnClose)),
-        ],
-    );
+    let direction = column![
+        choice(t!("Decimal dms").into_owned(), AngleFormat::DecimalDms, "45.3 = 45°30'"),
+        choice(t!("Decimal").into_owned(), AngleFormat::Decimal, "45.3 = 45°18'"),
+    ]
+    .spacing(8);
+    let labels = row![
+        text(t!("Scale to line length").into_owned()).size(11),
+        Space::new().width(Length::Fill),
+        iced::widget::toggler(s.label_auto_scale).on_toggle(move |v| m(SettingsMsg::AutoScale(v))).size(16.0),
+    ]
+    .align_y(iced::Center);
+    let conflict = column![
+        form_radio(t!("Create a new COGO point").into_owned(), false, Some(s.overwrite), move |v| m(SettingsMsg::Overwrite(v))),
+        form_radio(t!("Overwrite the existing one").into_owned(), true, Some(s.overwrite), move |v| m(SettingsMsg::Overwrite(v))),
+    ]
+    .spacing(8);
+    let check = |label: &'static str, on: bool, f: fn(bool) -> SettingsMsg| kit::form::check(t!(label).into_owned(), on, Some(m(f(!on))));
+    let erase = column![
+        check("New traverse", s.erase_on_new, SettingsMsg::EraseOnNew),
+        check("Another traverse is opened", s.erase_on_open, SettingsMsg::EraseOnOpen),
+        check("Loaded from an entity", s.erase_on_load, SettingsMsg::EraseOnLoad),
+        check("The editor closes", s.erase_on_close, SettingsMsg::EraseOnClose),
+    ];
+    let top = row![
+        card(ICON_DIRECTION, "Direction format", "Number typed in angle cells", direction.into(), 118.0),
+        card(ICON_LABELS, "Labels", "Side label size", labels.into(), 118.0),
+    ]
+    .spacing(10);
+    let bottom = row![
+        card(ICON_CONFLICT, "Point conflict", "When the number or name already exists", conflict.into(), 172.0),
+        card(ICON_ERASE, "Erase graphics", "Erase the temporary graphics when", erase.into(), 172.0),
+    ]
+    .spacing(10);
     let footer = row![
         button(text("?").size(12)).on_press(m(SettingsMsg::Help)).style(button_style(false)).padding([5, 11]),
         Space::new().width(Length::Fill),
@@ -837,7 +858,7 @@ pub fn view_settings(state: &SettingsWindow, sizing: crate::ui::modal::ModalSizi
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![input, erase, footer].spacing(12).padding([10, 12]).width(sizing.width).into()
+    column![top, bottom, footer].spacing(10).padding([12, 12]).width(sizing.width).into()
 }
 
 /// The question unsaved changes ask before the editor loads another
@@ -851,7 +872,8 @@ pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> 
         dialog_button(t!(title), q(a), primary).into()
     };
     let buttons: Vec<Element<'static, Message>> = if closing {
-        vec![choice("Keep changes in Traverse Editor", UnsavedAnswer::Cancel, false), choice("Discard changes", UnsavedAnswer::Discard, false), choice("Save changes", UnsavedAnswer::Save, true)]
+        // Measured order: save (the default), discard, keep in the editor.
+        vec![choice("Save changes", UnsavedAnswer::Save, true), choice("Discard changes", UnsavedAnswer::Discard, false), choice("Keep changes in Traverse Editor", UnsavedAnswer::Cancel, false)]
     } else {
         vec![choice("Cancel", UnsavedAnswer::Cancel, false), choice("Discard changes and load new file", UnsavedAnswer::Discard, false), choice("Save changes and load new file", UnsavedAnswer::Save, true)]
     };

@@ -829,7 +829,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::TraverseSettings => {
                 let state = self.palettes.traverse_settings.as_ref()?;
-                sized_flow(ex, 520, 520, |flow| crate::ui::traverse_editor::view_settings(state, flow))
+                sized_flow(ex, 620, 420, |flow| crate::ui::traverse_editor::view_settings(state, flow))
             }
             super::super::ModalKind::TraverseUnsaved => {
                 let pending = self.palettes.traverse.pending?;

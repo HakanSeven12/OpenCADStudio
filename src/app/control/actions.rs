@@ -4048,6 +4048,23 @@ impl OpenCADStudio {
                     "save_path" => Message::Traverse(T::SavePath(value.into())),
                     "commit" => Message::Traverse(T::Commit),
                     "select" => Message::Traverse(T::Select(row(value)?)),
+                    // "focus=<row>:<cell>": the row selected and that cell open for editing.
+                    "focus" => {
+                        let (k, c) = value.split_once(':').ok_or_else(bad)?;
+                        let c = match c {
+                            "occupied" => Cell::Occupied,
+                            "angle" => Cell::Angle,
+                            "distance" => Cell::Distance,
+                            "radial" => Cell::Radial,
+                            "radius" => Cell::Radius,
+                            "delta" => Cell::Delta,
+                            "length" => Cell::Length,
+                            "name" => Cell::Name,
+                            "description" => Cell::Description,
+                            _ => return Err(bad()),
+                        };
+                        Message::Traverse(T::Focus(row(k)?, c))
+                    }
                     "pick" => Message::Traverse(T::PickPoint(row(value)?)),
                     "cell" => {
                         let mut it = value.splitn(3, ':');

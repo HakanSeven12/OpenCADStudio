@@ -399,6 +399,13 @@ pub enum TableOperation {
     /// `.dwg`. An existing file is replaced. Returns a
     /// null handle (API v43).
     DrawingSaveAs { path: String },
+    /// Take the entities `members` out of the group called `name`; the group
+    /// stays, even when empty. Refused for an unknown group or a handle that is
+    /// not in it, with nothing removed. Returns the group's handle (API v44).
+    GroupRemove { name: String, members: Vec<Handle> },
+    /// Delete the group called `name`; its entities stay. Refused for an
+    /// unknown group. Returns the deleted group's handle (API v44).
+    GroupDelete { name: String },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

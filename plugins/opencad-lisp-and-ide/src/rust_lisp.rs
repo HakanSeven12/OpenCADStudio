@@ -5964,6 +5964,15 @@ impl CadBridge for OpenCadRustBridge {
         table_op(ocs_plugin_api::host::TableOperation::GroupAppend { name: name.to_owned(), members })
     }
 
+    fn remove_from_group(&mut self, name: &str, handles: &[u64]) -> Result<(), String> {
+        let members = handles.iter().map(|h| ocs_plugin_api::host::Handle::new(*h)).collect();
+        table_op(ocs_plugin_api::host::TableOperation::GroupRemove { name: name.to_owned(), members })
+    }
+
+    fn delete_group(&mut self, name: &str) -> Result<(), String> {
+        table_op(ocs_plugin_api::host::TableOperation::GroupDelete { name: name.to_owned() })
+    }
+
     fn save_document_as(&mut self, path: &str) -> Result<(), String> {
         table_op(ocs_plugin_api::host::TableOperation::DrawingSaveAs { path: path.to_owned() })
     }

@@ -152,6 +152,18 @@ pub(crate) fn invoke(
             br.append_to_group(name, &handles).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
+        "REMOVEITEMS" => {
+            let handles = objects(one_arg(extra, "1 (objects)")?)?;
+            br.remove_from_group(name, &handles).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "DELETE" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount { expected: "0", actual: extra.len() });
+            }
+            br.delete_group(name).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
         "ITEM" => {
             let all = members(br, name)?;
             match one_arg(extra, "1 (index)")? {
@@ -173,7 +185,7 @@ pub(crate) fn invoke(
 }
 
 pub(crate) fn has_method(method: &str) -> bool {
-    matches!(method, "APPENDITEMS" | "ITEM")
+    matches!(method, "APPENDITEMS" | "REMOVEITEMS" | "DELETE" | "ITEM")
 }
 
 /// `(vla-SaveAs doc path [type])`: the type, when given, is not used; the file's

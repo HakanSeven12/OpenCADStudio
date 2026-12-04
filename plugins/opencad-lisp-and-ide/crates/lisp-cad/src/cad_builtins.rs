@@ -1512,6 +1512,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     // Standard ActiveX boolean & variant-type constants
     env.set_local(lisp_core::Symbol::new(":VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
     env.set_local(lisp_core::Symbol::new(":VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
+    env.set_local(lisp_core::Symbol::new(":VLAX-NULL"), Value::Sym(lisp_core::Symbol::new(":VLAX-NULL")));
     env.set_local(lisp_core::Symbol::new("VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
     env.set_local(lisp_core::Symbol::new("VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
     env.set_local(lisp_core::Symbol::new("VLAX-VBEMPTY"), Value::Int(0));

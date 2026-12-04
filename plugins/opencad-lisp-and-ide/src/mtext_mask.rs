@@ -115,7 +115,7 @@ mod tests {
         assert!(super::super::eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
-            "PLAIN=(nil 0 :VLAX-FALSE T)",
+            "PLAIN=(nil 0 :vlax-false T)",
             "ON=(((90 . 3) (63 . 256) (45 . 1.5) (441 . 0)) -1)",
             "OFF=nil",
             "ENTMOD=(((90 . 1) (63 . 3) (45 . 1.25) (441 . 0)) -1)",

@@ -111,7 +111,7 @@ fn objects_bound_a_hatch() {
         &[
             r#"groups=("ANSI31" 0.5 1 "FILL" (1 16) (4 4) (1 1))"#,
             "source=T",
-            r#"props=("ANSI31" 0.5 2 1 :VLAX-TRUE "AcDbHatch")"#,
+            r#"props=("ANSI31" 0.5 2 1 :vlax-true "AcDbHatch")"#,
             r#"area="96""#,
             "box=((0.0 0.0 0.0) (10.0 10.0 0.0))",
             "has=(T T nil T)",
@@ -208,7 +208,7 @@ fn a_hatch_moves_and_copies() {
             r#"copy=(("5" "6" "0") ("15" "16" "0"))"#,
             "copy ties=(0 0)",
             r#"mirror=(("-10" "0" "0") ("0" "10" "0"))"#,
-            r#"old=((("0" "0" "0") ("10" "10" "0")) :VLAX-TRUE)"#,
+            r#"old=((("0" "0" "0") ("10" "10" "0")) :vlax-true)"#,
             r#"turned=(("-5" "6" "0") ("5" "16" "0"))"#,
             r#"scaled=((("-15" "6" "0") ("5" "26" "0")) 2.0)"#,
             "free=0",

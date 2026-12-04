@@ -641,6 +641,13 @@ fn finish_interactive_or_eval(
                 }
                 active.finish();
             }
+            // Esc at a prompt: the host says the command was cancelled.
+            Err(LispError::Cad(ref msg)) if msg == lisp_core::FUNCTION_CANCELLED => {
+                if !buffered.is_empty() {
+                    let _ = try_push_interactive_output(&buffered);
+                }
+                active.fail(msg);
+            }
             Err(ref e) => {
                 if !buffered.is_empty() {
                     let _ = try_push_interactive_output(&buffered);
@@ -10271,6 +10278,19 @@ mod tests {
         done.recv_timeout(wait).expect("the script ended");
         assert_eq!(eval_on_tab(9255, "said").as_deref(), Some(r#""through""#));
         clean_tab_state(9255);
+    }
+
+    #[test]
+    fn esc_at_a_prompt_is_not_reported_as_an_error() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"(defun c:asks_bare () (getpoint "Point: ") (princ))"#;
+        let (cmd, done) = start_interactive(9266, code, "(c:asks_bare)", &mut host);
+        drop(cmd);
+        done.recv_timeout(std::time::Duration::from_secs(20)).expect("the script ended");
+        // Other tests leave their errors here too: only this function's name counts.
+        let last = get_last_lisp_error().unwrap_or_default().to_uppercase();
+        assert!(!last.contains("ASKS_BARE"), "{last}");
+        clean_tab_state(9266);
     }
 
     #[test]

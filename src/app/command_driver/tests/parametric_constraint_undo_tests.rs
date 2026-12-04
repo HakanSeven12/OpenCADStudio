@@ -1060,6 +1060,10 @@ mod parametric_constraint_undo_tests {
         app.named_parameter_editor_rows[1].name = "size".into();
         app.apply_named_parameter_editor_rows();
         check(&app, "size", 6.0);
+        assert_eq!(
+            app.tabs[i].properties.property_links.get("height").and_then(Option::as_deref),
+            Some("size")
+        );
         app.undo_steps(1);
         check(&app, "detail", 4.0);
         app.redo_steps(1);

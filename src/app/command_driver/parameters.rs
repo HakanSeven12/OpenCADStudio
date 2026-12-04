@@ -172,7 +172,7 @@ impl OpenCADStudio {
             return Err("Invalid expression.".into());
         }
         let updates = self.property_updates(i, &table, &[])?;
-        let pending = self.begin_undo(i, "Edit parameter", updates.len(), true);
+        let pending = self.begin_undo(i, "Edit parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         self.apply_property_updates(i, updates);
@@ -255,7 +255,7 @@ impl OpenCADStudio {
             return Err("Invalid expression.".into());
         }
         let updates = self.property_updates(i, &renamed, &[(old, new)])?;
-        let pending = self.begin_undo(i, "Rename parameter", updates.len(), true);
+        let pending = self.begin_undo(i, "Rename parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = renamed;
         self.rename_constraint_readers(i, &[(old, new)]);
@@ -467,6 +467,7 @@ impl OpenCADStudio {
             Ok(updates) => updates,
             Err(error) => {
                 self.command_line.push_error(&error);
+                self.named_parameter_editor_error = Some(error);
                 return;
             }
         };
@@ -513,7 +514,7 @@ impl OpenCADStudio {
                 )
             })
             .collect();
-        let pending = self.begin_undo(i, "Apply named parameters", touched.len(), true);
+        let pending = self.begin_undo(i, "Apply named parameters", touched.len() + updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         self.rename_constraint_readers(i, &renames);
@@ -543,6 +544,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
         if failed == 0 {
             self.command_line
                 .push_info(crate::tf!("{} parameter(s) applied.", param_count).as_ref());

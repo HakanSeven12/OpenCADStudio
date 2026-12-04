@@ -239,15 +239,17 @@ fn preview(rows: &[ParamEditorRow], previous: &ParameterTable) -> Vec<Option<Res
 /// on Apply.
 pub fn view_window<'a>(
     rows: &'a [ParamEditorRow],
+    apply_error: Option<&'a str>,
     scene: &'a Scene,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let title = text(t!("Named Parameters")).size(15);
-    let hint = text(t!(
-        "Type a name and a formula (e.g. hole_dia = 12, hole_spacing = 2 * hole_dia + 1.5). Apply to save and re-solve; closing discards unapplied edits."
-    ))
-    .size(11)
-    .style(muted_style);
+    let hint = match apply_error {
+        Some(error) => text(error).size(12).style(danger_style),
+        None => text(t!(
+            "Type a name and a formula (e.g. hole_dia = 12, hole_spacing = 2 * hole_dia + 1.5). Apply to save and re-solve; closing discards unapplied edits."
+        )).size(11).style(muted_style),
+    };
 
     let gutter = iced::Padding {
         top: 0.0,

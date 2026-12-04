@@ -220,6 +220,7 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_named_parameters(&mut self, msg: NamedParametersMsg) -> Task<Message> {
+        self.named_parameter_editor_error = None;
         match msg {
             NamedParametersMsg::Open => {
                 let i = self.active_tab;

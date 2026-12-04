@@ -267,7 +267,12 @@
 /// v44 appends `TableOperation::GroupRemove` and `TableOperation::GroupDelete`
 /// (take entities out of a named group, delete a group). A v43 host cannot
 /// decode them, so a plugin that sends them declares v44.
-pub const API_VERSION: u32 = 44;
+/// v45 appends batched entity write primitives (`HostApi::update_entities` and
+/// `HostApi::remove_entities`) and their IPC request/response variants so bulk
+/// scripts commit entity updates and removals in single IPC frames instead of
+/// one round-trip per entity. A v44 host cannot decode the new wire variants,
+/// so a plugin that sends them declares v45.
+pub const API_VERSION: u32 = 45;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

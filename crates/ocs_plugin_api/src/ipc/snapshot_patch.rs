@@ -19,6 +19,25 @@ pub(crate) fn edit_needs_full_refresh(entity: &EntityType) -> bool {
     matches!(entity, EntityType::AttributeEntity(_))
 }
 
+/// Partition `(handle, needs_full_refresh)` batch entries and their per-item
+/// host outcomes into either `None` (drop the cached snapshot) or
+/// `Some(handles)` (incrementally patch only the succeeded handles).
+pub(crate) fn plan_batch_patch(meta: &[(Handle, bool)], results: &[bool]) -> Option<Vec<Handle>> {
+    if meta
+        .iter()
+        .zip(results.iter())
+        .any(|(&(_, full), &ok)| ok && full)
+    {
+        return None;
+    }
+    Some(
+        meta.iter()
+            .zip(results.iter())
+            .filter_map(|(&(h, _), &ok)| ok.then_some(h))
+            .collect(),
+    )
+}
+
 /// Patch `doc` with the host's copies of the `refreshed` handles (`fresh`, in
 /// the same order; `None` = the host no longer has the entity) and drop the
 /// `removed` handles. Returns `false` when the patch cannot be exact: a length

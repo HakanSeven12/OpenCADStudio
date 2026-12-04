@@ -1662,6 +1662,75 @@ impl HostApi for V4PluginHostApi {
             Err(error) => Err(error.to_string()),
         }
     }
+
+    fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
+        if entities.is_empty() {
+            return Vec::new();
+        }
+        let len = entities.len();
+        let meta: Vec<(Handle, bool)> = entities
+            .iter()
+            .map(|e| {
+                (
+                    e.common().handle,
+                    crate::ipc::snapshot_patch::edit_needs_full_refresh(e),
+                )
+            })
+            .collect();
+        match self.request(PluginRequest::UpdateEntities(entities)) {
+            Ok(PluginResponse::Bools(results)) => {
+                match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
+                    None => self.document_cache = OnceCell::new(),
+                    Some(updated) if !updated.is_empty() => self.patch_cache(&updated, &[]),
+                    Some(_) => {}
+                }
+                results
+            }
+            Ok(other) => {
+                eprintln!("[plugin] unexpected UpdateEntities response: {other:?}");
+                vec![false; len]
+            }
+            Err(e) => {
+                eprintln!("[plugin] UpdateEntities failed: {e}");
+                vec![false; len]
+            }
+        }
+    }
+
+    fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
+        if handles.is_empty() {
+            return Vec::new();
+        }
+        let len = handles.len();
+        let meta: Vec<(Handle, bool)> = handles
+            .iter()
+            .map(|&h| {
+                let nested = self
+                    .document_cache
+                    .get()
+                    .is_some_and(|doc| doc.get_entity(h).is_none());
+                (h, nested)
+            })
+            .collect();
+        match self.request(PluginRequest::RemoveEntities { handles }) {
+            Ok(PluginResponse::Bools(results)) => {
+                match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
+                    None => self.document_cache = OnceCell::new(),
+                    Some(removed) if !removed.is_empty() => self.patch_cache(&[], &removed),
+                    Some(_) => {}
+                }
+                results
+            }
+            Ok(other) => {
+                eprintln!("[plugin] unexpected RemoveEntities response: {other:?}");
+                vec![false; len]
+            }
+            Err(e) => {
+                eprintln!("[plugin] RemoveEntities failed: {e}");
+                vec![false; len]
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1998,5 +2067,71 @@ mod tests {
             }
             other => panic!("unexpected frame: {other:?}"),
         }
+    }
+
+    #[test]
+    fn v4_client_v43_entity_batch_roundtrip() {
+        let (host_stream, mut runner_stream) = connect_pair();
+        let client = V4Client::from_stream_for_test(host_stream);
+
+        let runner = thread::spawn(move || {
+            // 1. UpdateEntities
+            match recv::<PluginToHostV4>(&mut runner_stream).unwrap() {
+                PluginToHostV4::Request {
+                    id,
+                    tab_id: _,
+                    payload: PluginRequest::UpdateEntities(ents),
+                } => {
+                    assert_eq!(ents.len(), 2);
+                    send(
+                        &mut runner_stream,
+                        &HostToPluginV4::Response {
+                            id,
+                            payload: PluginResponse::Bools(vec![true, false]),
+                        },
+                    )
+                    .unwrap();
+                }
+                other => panic!("unexpected update request: {other:?}"),
+            }
+            // 2. RemoveEntities
+            match recv::<PluginToHostV4>(&mut runner_stream).unwrap() {
+                PluginToHostV4::Request {
+                    id,
+                    tab_id: _,
+                    payload: PluginRequest::RemoveEntities { handles },
+                } => {
+                    assert_eq!(handles, vec![Handle::new(101), Handle::new(102)]);
+                    send(
+                        &mut runner_stream,
+                        &HostToPluginV4::Response {
+                            id,
+                            payload: PluginResponse::Bools(vec![true, true]),
+                        },
+                    )
+                    .unwrap();
+                }
+                other => panic!("unexpected remove request: {other:?}"),
+            }
+        });
+
+        let mut api = client.plugin_host_api(0, Rc::new(RefCell::new(HashMap::new())));
+
+        let mut p1 = Point::at(document::types::Vector3::new(1.0, 2.0, 0.0));
+        p1.common.handle = Handle::new(101);
+        let mut p2 = Point::at(document::types::Vector3::new(3.0, 4.0, 0.0));
+        p2.common.handle = Handle::new(999);
+        assert_eq!(
+            api.update_entities(vec![EntityType::Point(p1), EntityType::Point(p2)]),
+            vec![true, false]
+        );
+        assert_eq!(
+            api.remove_entities(vec![Handle::new(101), Handle::new(102)]),
+            vec![true, true]
+        );
+        // Empty batches short-circuit without sending IPC frames.
+        assert!(api.update_entities(Vec::new()).is_empty());
+        assert!(api.remove_entities(Vec::new()).is_empty());
+        runner.join().unwrap();
     }
 }

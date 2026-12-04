@@ -1352,6 +1352,78 @@ impl HostApi for PluginHostApi {
             Err(error) => Err(error.to_string()),
         }
     }
+
+    fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
+        if entities.is_empty() {
+            return Vec::new();
+        }
+        let len = entities.len();
+        let meta: Vec<(Handle, bool)> = entities
+            .iter()
+            .map(|e| {
+                (
+                    e.common().handle,
+                    crate::ipc::snapshot_patch::edit_needs_full_refresh(e),
+                )
+            })
+            .collect();
+        match self.client.request(PluginRequest::UpdateEntities(entities)) {
+            Ok(PluginResponse::Bools(results)) => {
+                match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
+                    None => self.document_cache = OnceCell::new(),
+                    Some(updated) if !updated.is_empty() => self.patch_cache(&updated, &[]),
+                    Some(_) => {}
+                }
+                results
+            }
+            Ok(other) => {
+                eprintln!("[plugin] unexpected UpdateEntities response: {other:?}");
+                vec![false; len]
+            }
+            Err(e) => {
+                eprintln!("[plugin] UpdateEntities failed: {e}");
+                vec![false; len]
+            }
+        }
+    }
+
+    fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
+        if handles.is_empty() {
+            return Vec::new();
+        }
+        let len = handles.len();
+        let meta: Vec<(Handle, bool)> = handles
+            .iter()
+            .map(|&h| {
+                let nested = self
+                    .document_cache
+                    .get()
+                    .is_some_and(|doc| doc.get_entity(h).is_none());
+                (h, nested)
+            })
+            .collect();
+        match self
+            .client
+            .request(PluginRequest::RemoveEntities { handles })
+        {
+            Ok(PluginResponse::Bools(results)) => {
+                match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
+                    None => self.document_cache = OnceCell::new(),
+                    Some(removed) if !removed.is_empty() => self.patch_cache(&[], &removed),
+                    Some(_) => {}
+                }
+                results
+            }
+            Ok(other) => {
+                eprintln!("[plugin] unexpected RemoveEntities response: {other:?}");
+                vec![false; len]
+            }
+            Err(e) => {
+                eprintln!("[plugin] RemoveEntities failed: {e}");
+                vec![false; len]
+            }
+        }
+    }
 }
 
 /// Sentinel reader used when the shared-memory view could not be initialized.

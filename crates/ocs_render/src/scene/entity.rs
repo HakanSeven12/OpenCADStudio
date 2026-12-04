@@ -682,7 +682,10 @@ impl Scene {
     /// existing entity.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn update_entity(&mut self, entity: EntityType) -> bool {
-        self.update_entities_policy(vec![entity], false) == 1
+        self.update_entities_policy(vec![entity], false)
+            .first()
+            .copied()
+            .unwrap_or(false)
     }
 
     /// Batched variant of [`update_entity`]: writes every replacement, then
@@ -690,6 +693,9 @@ impl Scene {
     /// entity.
     pub fn update_entities(&mut self, updates: Vec<EntityType>) -> usize {
         self.update_entities_policy(updates, false)
+            .into_iter()
+            .filter(|&ok| ok)
+            .count()
     }
 
     /// Like [`update_entity`](Self::update_entity) but without the
@@ -698,25 +704,38 @@ impl Scene {
     /// refresh of derived display geometry must not be refused. Locked-layer
     /// policy stays enforced either way.
     pub fn update_entity_plugin(&mut self, entity: EntityType) -> bool {
-        self.update_entities_policy(vec![entity], true) == 1
+        self.update_entities_policy(vec![entity], true)
+            .first()
+            .copied()
+            .unwrap_or(false)
     }
 
     /// Like [`update_entities`](Self::update_entities) but without the
     /// reference-only refusal (see [`update_entity_plugin`](Self::update_entity_plugin)).
     pub fn update_entities_plugin(&mut self, updates: Vec<EntityType>) -> usize {
         self.update_entities_policy(updates, true)
+            .into_iter()
+            .filter(|&ok| ok)
+            .count()
     }
 
-    /// Shared write path of the four `update_entity*` entry points. Locked
-    /// layers always refuse (inside `update_entity_impl`); reference-only
-    /// entities refuse every caller except the plugin-owned `_plugin`
-    /// variants, mirroring the `remove_entities` edit-policy split.
+    /// Batch-replace entities through the plugin policy, returning one outcome
+    /// per input entity in request order and publishing one geometry bump for
+    /// the whole batch.
+    pub fn update_entities_plugin_results(&mut self, updates: Vec<EntityType>) -> Vec<bool> {
+        self.update_entities_policy(updates, true)
+    }
+
+    /// Shared write path of the `update_entity*` entry points. Locked layers
+    /// always refuse (inside `update_entity_impl`); reference-only entities
+    /// refuse every caller except the plugin-owned `_plugin` variants,
+    /// mirroring the `remove_entities` edit-policy split.
     fn update_entities_policy(
         &mut self,
         updates: Vec<EntityType>,
         allow_reference_only: bool,
-    ) -> usize {
-        let mut moved = 0usize;
+    ) -> Vec<bool> {
+        let mut results = Vec::with_capacity(updates.len());
         let mut changed = Vec::with_capacity(updates.len());
         let mut block_owners = Vec::new();
         for entity in updates {
@@ -724,16 +743,16 @@ impl Scene {
                 && (self.session.is_reference_only(entity.common().handle)
                     || self.native_edit_disabled(entity.common().handle))
             {
+                results.push(false);
                 continue;
             }
-            if self.update_entity_impl(entity, &mut changed, &mut block_owners) {
-                moved += 1;
-            }
+            let ok = self.update_entity_impl(entity, &mut changed, &mut block_owners);
+            results.push(ok);
         }
         if !changed.is_empty() || !block_owners.is_empty() {
             self.publish_entity_updates(changed, block_owners);
         }
-        moved
+        results
     }
 
     /// One geometry bump for a set of slot writes already reflected in

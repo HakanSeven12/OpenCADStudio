@@ -710,3 +710,107 @@ fn a_scripted_hatch_may_wait_for_its_boundary() {
         .collect();
     assert_eq!(lines, [1]);
 }
+
+#[test]
+fn update_entities_batch_applies_valid_skips_unknown_and_locked_with_single_bump() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+
+    let locked_layer = host.add_layer(ocs_plugin_api::host::LayerConfig {
+        name: "LOCKED_BATCH".to_string(),
+        locked: Some(true),
+        ..Default::default()
+    });
+    assert!(locked_layer.is_some());
+
+    let h1 = host.add_entity(EntityType::Point(Point::at(document::types::Vector3::new(
+        1.0, 0.0, 0.0,
+    ))));
+    let h2 = host.add_entity(EntityType::Point(Point::at(document::types::Vector3::new(
+        2.0, 0.0, 0.0,
+    ))));
+    // Temporarily unlock to place an entity on LOCKED_BATCH, then lock again.
+    assert!(host.modify_layer(ocs_plugin_api::host::LayerConfig {
+        name: "LOCKED_BATCH".to_string(),
+        locked: Some(false),
+        ..Default::default()
+    }));
+    let mut on_locked = Point::at(document::types::Vector3::new(3.0, 0.0, 0.0));
+    on_locked.common.layer = "LOCKED_BATCH".to_string();
+    let h_locked = host.add_entity(EntityType::Point(on_locked));
+    assert!(host.modify_layer(ocs_plugin_api::host::LayerConfig {
+        name: "LOCKED_BATCH".to_string(),
+        locked: Some(true),
+        ..Default::default()
+    }));
+
+    let mut e1 = host.document().get_entity(h1).unwrap().clone();
+    if let EntityType::Point(p) = &mut e1 {
+        p.location.x = 11.0;
+    }
+    let mut e2 = host.document().get_entity(h2).unwrap().clone();
+    if let EntityType::Point(p) = &mut e2 {
+        p.location.x = 22.0;
+    }
+    let mut e_locked = host.document().get_entity(h_locked).unwrap().clone();
+    if let EntityType::Point(p) = &mut e_locked {
+        p.location.x = 33.0;
+    }
+    let mut ghost = Point::new();
+    ghost.common.handle = Handle::new(999_999);
+
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
+    let outcomes = host.update_entities(vec![e1, EntityType::Point(ghost), e_locked, e2]);
+    assert_eq!(outcomes, vec![true, false, false, true]);
+    assert_eq!(
+        host.app.tabs[0].scene.epochs.geometry_epoch,
+        epoch_before + 1,
+        "update_entities should publish one geometry bump for the batch"
+    );
+    match host.document().get_entity(h1).unwrap() {
+        EntityType::Point(p) => assert_eq!(p.location.x, 11.0),
+        other => panic!("unexpected {other:?}"),
+    }
+    match host.document().get_entity(h2).unwrap() {
+        EntityType::Point(p) => assert_eq!(p.location.x, 22.0),
+        other => panic!("unexpected {other:?}"),
+    }
+    match host.document().get_entity(h_locked).unwrap() {
+        EntityType::Point(p) => assert_eq!(p.location.x, 3.0),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn remove_entities_batch_erases_valid_skips_locked_and_duplicates() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+
+    let h1 = host.add_entity(EntityType::Point(Point::at(document::types::Vector3::new(
+        1.0, 0.0, 0.0,
+    ))));
+    let h2 = host.add_entity(EntityType::Point(Point::at(document::types::Vector3::new(
+        2.0, 0.0, 0.0,
+    ))));
+    assert!(host.add_layer(ocs_plugin_api::host::LayerConfig {
+        name: "LOCKED_DEL".to_string(),
+        locked: Some(false),
+        ..Default::default()
+    }).is_some());
+    let mut locked_pt = Point::at(document::types::Vector3::new(3.0, 0.0, 0.0));
+    locked_pt.common.layer = "LOCKED_DEL".to_string();
+    let h_locked = host.add_entity(EntityType::Point(locked_pt));
+    assert!(host.modify_layer(ocs_plugin_api::host::LayerConfig {
+        name: "LOCKED_DEL".to_string(),
+        locked: Some(true),
+        ..Default::default()
+    }));
+
+    let outcomes = host.remove_entities(vec![h1, Handle::new(999_999), h1, h_locked, h2]);
+    assert_eq!(outcomes, vec![true, false, false, false, true]);
+    assert!(host.document().get_entity(h1).is_none());
+    assert!(host.document().get_entity(h2).is_none());
+    assert!(host.document().get_entity(h_locked).is_some());
+}

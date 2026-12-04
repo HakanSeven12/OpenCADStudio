@@ -9,7 +9,7 @@ use iced::futures::executor::block_on;
 const SIZE: u32 = 256;
 
 /// A 100 x 100 square hatched with horizontal lines `spacing` apart.
-fn lines_hatch(spacing: f32) -> HatchModel {
+pub(super) fn lines_hatch(spacing: f32) -> HatchModel {
     HatchModel {
         entity: None,
         effective_layer: None,
@@ -45,6 +45,17 @@ fn lines_hatch(spacing: f32) -> HatchModel {
 /// Share of the pixels in the middle of the square that the hatch lights,
 /// with the square filling the frame.
 fn lit_share(device: &wgpu::Device, queue: &wgpu::Queue, hatch: HatchModel) -> f32 {
+    lit_share_in_style(device, queue, hatch, |_| {})
+}
+
+/// [`lit_share`] with the frame uniforms changed by `style` first, as a
+/// viewport's visual style changes them.
+pub(super) fn lit_share_in_style(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    hatch: HatchModel,
+    style: impl FnOnce(&mut Uniforms),
+) -> f32 {
     let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
     let mut camera = Camera::default();
@@ -53,7 +64,8 @@ fn lit_share(device: &wgpu::Device, queue: &wgpu::Queue, hatch: HatchModel) -> f
         glam::Vec3::new(100.0, 100.0, 0.0),
         1.0,
     );
-    let uniforms = Uniforms::new(&camera, bounds, false);
+    let mut uniforms = Uniforms::new(&camera, bounds, false);
+    style(&mut uniforms);
     pipeline.ensure_depth_texture(device, Size::new(SIZE, SIZE));
     pipeline.upload_uniforms(device, queue, &uniforms);
     pipeline.upload_hatches(device, queue, &[hatch]);

@@ -177,11 +177,13 @@ fn update_fit_points(
     elist: &[(i16, DxfValue)],
     fit: Vec<Vector3>,
 ) -> Result<(), String> {
-    let fit = if fit.is_empty() {
+    let mut fit = if fit.is_empty() {
         sp.fit_points.clone()
     } else {
         fit
     };
+    // A point repeated right after itself counts once, as in the reference.
+    fit.dedup_by(|b, a| same(*a, *b));
     if fit.len() < 2 {
         return Err("SPLINE needs at least two fit points (group 11)".into());
     }
@@ -194,16 +196,149 @@ fn update_fit_points(
     if unchanged {
         return Ok(());
     }
+    let given = |t: Vector3| (t.length_squared() > 0.0).then_some(t);
+    let (knots, control) = interpolate(&fit, given(begin), given(end));
+    if !elist.iter().any(|(c, _)| *c == 210) {
+        if let Some(normal) = plane_normal(&fit) {
+            sp.normal = normal;
+        }
+    }
     sp.fit_points = fit;
     sp.begin_tangent = begin;
     sp.end_tangent = end;
-    sp.control_points.clear();
-    sp.knots.clear();
+    // The reference makes every fit-point spline cubic, with chord-length knots.
+    sp.degree = 3;
+    sp.knot_parameterization = 0;
+    sp.knots = knots;
+    sp.control_points = control;
     sp.weights.clear();
     sp.flags.rational = false;
     sp.flags.periodic = false;
+    // Marked as made from fit points, as a fit-point spline read from a file is.
+    sp.dwg_flags1 |= 1 | 8;
     set_geometry_flags(sp);
     Ok(())
+}
+
+/// The cubic through the fit points, as the reference computes it: knots at
+/// the chord lengths, ends with the given tangents (taken as the derivative)
+/// or without curvature. Gives the knots and the control points.
+fn interpolate(fit: &[Vector3], begin: Option<Vector3>, end: Option<Vector3>) -> (Vec<f64>, Vec<Vector3>) {
+    let n = fit.len();
+    let mut u = vec![0.0; n];
+    for k in 1..n {
+        u[k] = u[k - 1] + (fit[k] - fit[k - 1]).length();
+    }
+    let mut knots = vec![u[0]; 4];
+    knots.extend_from_slice(&u[1..n - 1]);
+    knots.extend(std::iter::repeat(u[n - 1]).take(4));
+    let m = n + 2;
+    let mut a = vec![vec![0.0; m]; m];
+    let mut b = vec![[0.0; 3]; m];
+    let xyz = |p: Vector3| [p.x, p.y, p.z];
+
+    a[0][0] = 1.0;
+    b[0] = xyz(fit[0]);
+    let (s1, s2) = (knots[4] - knots[1], knots[5] - knots[2]);
+    match begin {
+        Some(t) => {
+            a[1][0] = -3.0 / s1;
+            a[1][1] = 3.0 / s1;
+            b[1] = xyz(t);
+        }
+        None => {
+            a[1][0] = 1.0 / s1;
+            a[1][1] = -1.0 / s1 - 1.0 / s2;
+            a[1][2] = 1.0 / s2;
+        }
+    }
+    for k in 1..n - 1 {
+        for (i, cell) in a[k + 1].iter_mut().enumerate() {
+            *cell = basis(&knots, i, u[k]);
+        }
+        b[k + 1] = xyz(fit[k]);
+    }
+    let (e1, e2) = (knots[m + 2] - knots[m - 1], knots[m + 1] - knots[m - 2]);
+    match end {
+        Some(t) => {
+            a[m - 2][m - 2] = -3.0 / e1;
+            a[m - 2][m - 1] = 3.0 / e1;
+            b[m - 2] = xyz(t);
+        }
+        None => {
+            a[m - 2][m - 1] = 1.0 / e1;
+            a[m - 2][m - 2] = -1.0 / e1 - 1.0 / e2;
+            a[m - 2][m - 3] = 1.0 / e2;
+        }
+    }
+    a[m - 1][m - 1] = 1.0;
+    b[m - 1] = xyz(fit[n - 1]);
+
+    // Gaussian elimination with partial pivoting.
+    for col in 0..m {
+        let pivot = (col..m)
+            .max_by(|x, y| a[*x][col].abs().total_cmp(&a[*y][col].abs()))
+            .unwrap_or(col);
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let d = a[col][col];
+        if d.abs() < 1e-300 {
+            continue;
+        }
+        for row in 0..m {
+            if row != col && a[row][col] != 0.0 {
+                let f = a[row][col] / d;
+                for c in col..m {
+                    a[row][c] -= f * a[col][c];
+                }
+                for c in 0..3 {
+                    b[row][c] -= f * b[col][c];
+                }
+            }
+        }
+    }
+    let control = (0..m)
+        .map(|i| {
+            let d = if a[i][i].abs() < 1e-300 { 1.0 } else { a[i][i] };
+            Vector3::new(b[i][0] / d, b[i][1] / d, b[i][2] / d)
+        })
+        .collect();
+    (knots, control)
+}
+
+/// The normal of the plane of points that are not all at one height (the
+/// reference gives such a spline that normal, pointing up); `None` otherwise.
+fn plane_normal(points: &[Vector3]) -> Option<Vector3> {
+    let p0 = *points.first()?;
+    if points.iter().all(|p| (p.z - p0.z).abs() < 1e-10) {
+        return None;
+    }
+    let far = points.iter().copied().find(|p| !same(*p, p0))?;
+    let along = far - p0;
+    let n = points.iter().map(|p| along.cross(&(*p - p0))).find(|n| n.length_squared() > 1e-16 * along.length_squared().powi(2))?;
+    let n = n * (1.0 / n.length());
+    let up = n.z > 0.0 || (n.z == 0.0 && (n.y > 0.0 || (n.y == 0.0 && n.x > 0.0)));
+    Some(if up { n } else { n * -1.0 })
+}
+
+/// The cubic B-spline basis function `i` at `t` (Cox-de Boor).
+fn basis(knots: &[f64], i: usize, t: f64) -> f64 {
+    fn rec(knots: &[f64], i: usize, p: usize, t: f64) -> f64 {
+        if p == 0 {
+            return if knots[i] <= t && t < knots[i + 1] { 1.0 } else { 0.0 };
+        }
+        let mut v = 0.0;
+        let d1 = knots[i + p] - knots[i];
+        if d1 > 0.0 {
+            v += (t - knots[i]) / d1 * rec(knots, i, p - 1, t);
+        }
+        let d2 = knots[i + p + 1] - knots[i + 1];
+        if d2 > 0.0 {
+            v += (knots[i + p + 1] - t) / d2 * rec(knots, i + 1, p - 1, t);
+        }
+        v
+    }
+    rec(knots, i, 3, t)
 }
 
 fn flags(sp: &Spline) -> i64 {
@@ -241,7 +376,7 @@ fn flags(sp: &Spline) -> i64 {
 }
 
 /// The groups of a spline after its layer and colour. A spline made from fit
-/// points has no knots and control points to list until the drawing stores them.
+/// points lists the knots and control points worked out from them too.
 pub(super) fn push_groups(sp: &Spline, list: &mut Vec<(i16, DxfValue)>) {
     let point = |p: &Vector3| DxfValue::Point([p.x, p.y, p.z]);
     list.push((210, point(&sp.normal)));
@@ -368,6 +503,38 @@ mod tests {
                 "MAKE=\"made\"",
                 "FIT=(1064 3 T (1.0 0.0 0.0) nil ((0.0 0.0 0.0) (2.0 3.0 0.0) (5.0 0.0 0.0)))",
                 "MOVED=((0.0 0.0 0.0) (2.0 9.0 0.0) (5.0 0.0 0.0))",
+            ],
+        );
+    }
+
+    // The knots and control points are the reference's for the same lists.
+    #[test]
+    fn fit_points_give_knots_and_control_points() {
+        let out = run(r#"
+          (defun r (l) (mapcar '(lambda (x) (if (listp x) (mapcar '(lambda (c) (rtos c 2 4)) x) (rtos x 2 4))) l))
+          (defun fit (l) (make (append head l)) (list (one 71 (entlast)) (r (all 40 (entlast))) (r (all 10 (entlast)))))
+          (show "THREE" (fit '((11 0.0 0.0 0.0) (11 5.0 5.0 0.0) (11 10.0 0.0 0.0))))
+          (show "FOUR" (fit '((11 0.0 0.0 0.0) (11 3.0 4.0 0.0) (11 7.0 4.0 0.0) (11 10.0 0.0 0.0))))
+          (show "TWO" (list (fit '((11 0.0 0.0 0.0) (11 0.0 0.0 0.0) (11 10.0 0.0 0.0))) (one 70 (entlast)) (one 74 (entlast))))
+          (show "TANGENTS" (fit '((12 1.0 0.0 0.0) (13 0.0 -1.0 0.0) (11 0.0 0.0 0.0) (11 5.0 5.0 0.0) (11 10.0 0.0 0.0))))
+          (show "SQUARE" (cadddr (fit '((70 . 11) (11 0.0 0.0 0.0) (11 10.0 0.0 0.0) (11 10.0 10.0 0.0) (11 0.0 10.0 0.0)))))
+          (show "QUADRATIC" (car (fit '((71 . 2) (11 0.0 0.0 0.0) (11 5.0 5.0 0.0) (11 10.0 0.0 0.0)))))
+          (make '((0 . "SPLINE") (100 . "AcDbEntity") (100 . "AcDbSpline") (71 . 3) (11 0.0 0.0 0.0) (11 5.0 5.0 2.0) (11 10.0 0.0 4.0)))
+          (show "SPACE" (r (one 210 (entlast))))
+          (setq e (entlast))
+          (entmod (subst '(11 5.0 8.0 2.0) '(11 5.0 5.0 2.0) (entget e)))
+          (show "MOVED" (r (all 40 e)))
+        "#);
+        check(
+            &out,
+            &[
+                "THREE=(3 (\"0\" \"0\" \"0\" \"0\" \"7.0711\" \"14.1421\" \"14.1421\" \"14.1421\" \"14.1421\") ((\"0\" \"0\" \"0\") (\"1.6667\" \"2.5\" \"0\") (\"5\" \"7.5\" \"0\") (\"8.3333\" \"2.5\" \"0\") (\"10\" \"0\" \"0\")))",
+                "FOUR=(3 (\"0\" \"0\" \"0\" \"0\" \"5\" \"9\" \"14\" \"14\" \"14\" \"14\") ((\"0\" \"0\" \"0\") (\"0.7619\" \"1.6364\" \"0\") (\"2.1333\" \"4.5818\" \"0\") (\"7.8667\" \"4.5818\" \"0\") (\"9.2381\" \"1.6364\" \"0\") (\"10\" \"0\" \"0\")))",
+                "TWO=((3 (\"0\" \"0\" \"0\" \"0\" \"10\" \"10\" \"10\" \"10\") ((\"0\" \"0\" \"0\") (\"3.3333\" \"0\" \"0\") (\"6.6667\" \"0\" \"0\") (\"10\" \"0\" \"0\"))) 1080 2)",
+                "TANGENTS=(3 (\"0\" \"0\" \"0\" \"0\" \"7.0711\" \"14.1421\" \"14.1421\" \"14.1421\" \"14.1421\") ((\"0\" \"0\" \"0\") (\"2.357\" \"0\" \"0\") (\"3.8215\" \"8.8215\" \"0\") (\"10\" \"2.357\" \"0\") (\"10\" \"0\" \"0\")))",
+                "QUADRATIC=3",
+                "SPACE=(\"-0.3714\" \"0\" \"0.9285\")",
+                "MOVED=(\"0\" \"0\" \"0\" \"0\" \"9.6437\" \"19.2873\" \"19.2873\" \"19.2873\" \"19.2873\")",
             ],
         );
     }

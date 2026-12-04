@@ -38,13 +38,43 @@ thread_local! {
     /// Pool of reusable local binding vectors so `defun`/`lambda` calls avoid
     /// allocating a fresh binding container on the heap.
     static LOCAL_FRAME_POOL: RefCell<Vec<Vec<(Symbol, Value)>>> = const { RefCell::new(Vec::new()) };
+
+    /// How many live local frames bind each symbol, by symbol number. A name with none is
+    /// looked up in the globals at once, however deep the calls are.
+    static LOCAL_COUNTS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+fn count_local(sym: Symbol) {
+    LOCAL_COUNTS.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() <= sym.id() as usize {
+            c.resize(sym.id() as usize + 1, 0);
+        }
+        c[sym.id() as usize] += 1;
+    });
+}
+
+fn uncount_locals(entries: &[(Symbol, Value)]) {
+    // The counts may be gone already when the thread ends.
+    let _ = LOCAL_COUNTS.try_with(|c| {
+        let mut c = c.borrow_mut();
+        for (sym, _) in entries {
+            c[sym.id() as usize] -= 1;
+        }
+    });
+}
+
+#[inline]
+fn is_local_somewhere(sym: Symbol) -> bool {
+    LOCAL_COUNTS
+        .try_with(|c| c.borrow().get(sym.id() as usize).is_some_and(|n| *n > 0))
+        .unwrap_or(true)
 }
 
 /// Variable bindings storage for an `Env` frame:
 /// - `Global` uses a fast `SymMap` for large top-level symbol tables.
 /// - `Local` uses a compact contiguous `Vec<(Symbol, Value)>` for small function/let frames,
 ///   where linear scanning of 4-byte interned `u32` IDs beats hashing and avoids `HashMap` allocation.
-#[derive(Clone)]
 pub enum EnvBindings {
     Global(SymMap<Value>),
     Local(Vec<(Symbol, Value)>),
@@ -88,6 +118,7 @@ impl EnvBindings {
                     }
                 }
                 entries.push((sym, val));
+                count_local(sym);
             }
         }
     }
@@ -123,16 +154,19 @@ impl<'a> Iterator for EnvKeys<'a> {
     }
 }
 
-#[derive(Clone)]
 pub struct Env {
     pub bindings: EnvBindings,
+    /// The frame of the caller (or of the form around a `let`); none for the globals.
     pub parent: Option<Rc<RefCell<Env>>>,
+    /// The globals, for a local frame.
+    root: Option<Rc<RefCell<Env>>>,
     pub command_hook: Option<Arc<dyn Fn(&str)>>,
 }
 
 impl Drop for Env {
     fn drop(&mut self) {
         if let EnvBindings::Local(entries) = &mut self.bindings {
+            uncount_locals(entries);
             entries.clear();
             let buf = std::mem::take(entries);
             if buf.capacity() > 0 && buf.capacity() <= 64 {
@@ -152,6 +186,7 @@ impl Env {
         Rc::new(RefCell::new(Self {
             bindings: EnvBindings::Global(SymMap::default()),
             parent: None,
+            root: None,
             command_hook: None,
         }))
     }
@@ -167,22 +202,37 @@ impl Env {
         if entries.capacity() < capacity {
             entries.reserve(capacity - entries.len());
         }
+        let root = parent.borrow().root.clone().unwrap_or_else(|| parent.clone());
         Rc::new(RefCell::new(Self {
             bindings: EnvBindings::Local(entries),
             parent: Some(parent),
+            root: Some(root),
             command_hook: None,
         }))
     }
 
+    /// The value of `sym` in the nearest frame that binds it, else the global one.
     #[inline]
     pub fn get(&self, sym: &Symbol) -> Option<Value> {
-        if let Some(val) = self.bindings.get(sym) {
-            Some(val.clone())
-        } else if let Some(parent) = &self.parent {
-            parent.borrow().get(sym)
-        } else {
-            None
+        let Some(root) = &self.root else {
+            return self.bindings.get(sym).cloned();
+        };
+        if is_local_somewhere(*sym) {
+            if let Some(val) = self.bindings.get(sym) {
+                return Some(val.clone());
+            }
+            // A loop, not a recursion: the chain is as long as the calls are deep.
+            let mut next = self.parent.clone();
+            while let Some(frame) = next {
+                let frame = frame.borrow();
+                if let Some(val) = frame.bindings.get(sym) {
+                    return Some(val.clone());
+                }
+                next = frame.parent.clone();
+            }
+            return None;
         }
+        root.borrow().bindings.get(sym).cloned()
     }
 
     #[inline]
@@ -195,15 +245,15 @@ impl Env {
         if let Some(ref hook) = self.command_hook {
             return Some(hook.clone());
         }
-        if let Some(ref parent) = self.parent {
-            return parent.borrow().root_command_hook();
-        }
-        None
+        self.root.as_ref().and_then(|root| root.borrow().command_hook.clone())
     }
 
     /// Resolves which `Env` frame `SETQ` should write `sym` into: the nearest
     /// ancestor already binding `sym`, or the root (global) environment if none.
     pub fn resolve_setq_target(env_rc: &Rc<RefCell<Env>>, sym: &Symbol) -> Rc<RefCell<Env>> {
+        if !is_local_somewhere(*sym) {
+            return env_rc.borrow().root.clone().unwrap_or_else(|| env_rc.clone());
+        }
         let mut curr = Some(env_rc.clone());
         let mut root = env_rc.clone();
         while let Some(e) = curr {

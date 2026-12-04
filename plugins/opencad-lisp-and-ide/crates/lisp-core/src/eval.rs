@@ -188,7 +188,7 @@ pub fn resolve_callable(func: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Valu
             }
             Value::Cons(c) => {
                 if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
-                    return eval_lambda(&c.cdr, env);
+                    return eval_lambda(&c.cdr);
                 }
                 return Ok(current);
             }
@@ -280,7 +280,7 @@ pub fn eval_with_depth(
                     break 'eval_cons res;
                 }
                 SYM_LAMBDA => {
-                    let res = eval_lambda(cdr, env);
+                    let res = eval_lambda(cdr);
                     if let Err(ref e) = res {
                         if !matches!(e, LispError::UserExit) {
                             record_error_primitive("LAMBDA");
@@ -792,7 +792,6 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
         params,
         locals,
         body,
-        env: env.clone(),
     });
 
     if name_sym.as_str().starts_with("C:") {
@@ -802,8 +801,8 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
         }
     }
 
-    env.borrow_mut()
-        .set_local(name_sym, Value::USubr(user_fn));
+    // As `setq`: the caller's local of that name, else the global one.
+    Env::setq(env, name_sym, Value::USubr(user_fn));
     Ok(Value::Sym(name_sym))
 }
 
@@ -842,7 +841,7 @@ pub fn is_list_function(func: &Value) -> bool {
 }
 
 #[inline(never)]
-fn eval_lambda(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+fn eval_lambda(cdr: &Value) -> Result<Value, LispError> {
     let args = cdr
         .to_vec()
         .ok_or_else(|| LispError::Syntax("Invalid lambda syntax".into()))?;
@@ -860,7 +859,6 @@ fn eval_lambda(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErr
         params,
         locals,
         body,
-        env: env.clone(),
     });
 
     Ok(Value::USubr(user_fn))
@@ -1203,16 +1201,16 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
         return Err(LispError::Eval(format!("bad argument type: consp {list_val}")));
     }
 
-    // Resolve the scope frame for `var_sym` once before iterating instead of walking the chain each step.
-    let target_env = Env::resolve_setq_target(env, &var_sym);
+    // The loop variable is local to the loop: the caller's variable of that name is back after it.
+    let mut loop_env = Env::with_parent_capacity(env.clone(), 1);
     let mut last_val = Value::Nil;
     let mut curr = &list_val;
 
     while let Value::Cons(item_cell) = curr {
-        target_env.borrow_mut().set_local(var_sym, item_cell.car.clone());
+        loop_env.borrow_mut().set_local(var_sym, item_cell.car.clone());
         let mut b = body_head;
         while let Value::Cons(bc) = b {
-            last_val = eval_with_depth(&bc.car, env, call_depth)?;
+            last_val = eval_with_depth(&bc.car, &mut loop_env, call_depth)?;
             b = &bc.cdr;
         }
         curr = &item_cell.cdr;
@@ -1266,13 +1264,13 @@ fn eval_vlax_for(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> 
             });
         }
     };
-    let target_env = Env::resolve_setq_target(env, &var_sym);
+    let mut loop_env = Env::with_parent_capacity(env.clone(), 1);
     let body = &args[2..];
     let mut last_val = Value::Nil;
     for item in items {
-        target_env.borrow_mut().set_local(var_sym.clone(), item);
+        loop_env.borrow_mut().set_local(var_sym.clone(), item);
         for expr in body {
-            last_val = eval_with_depth(expr, env, call_depth)?;
+            last_val = eval_with_depth(expr, &mut loop_env, call_depth)?;
         }
     }
     Ok(last_val)
@@ -1483,7 +1481,7 @@ pub fn apply_with_depth(
             let has_bindings = !user_fn.params.is_empty() || !user_fn.locals.is_empty();
             let mut call_env_ref = if has_bindings {
                 let total = user_fn.params.len() + user_fn.locals.len();
-                let call_env = Env::with_parent_capacity(user_fn.env.clone(), total);
+                let call_env = Env::with_parent_capacity(env.clone(), total);
                 {
                     let mut guard = call_env.borrow_mut();
                     for (i, &param) in user_fn.params.iter().enumerate() {
@@ -1499,7 +1497,7 @@ pub fn apply_with_depth(
                 }
                 call_env
             } else {
-                user_fn.env.clone()
+                env.clone()
             };
 
             let mut last_val = Value::Nil;
@@ -1538,7 +1536,7 @@ pub fn apply_with_depth(
 
         Value::Cons(c) => {
             if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
-                let lambda_fn = eval_lambda(&c.cdr, env)?;
+                let lambda_fn = eval_lambda(&c.cdr)?;
                 return apply_with_depth(&lambda_fn, args, env, call_depth);
             }
             if is_list_function(func) {

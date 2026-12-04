@@ -129,13 +129,15 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("EQ", |args, _| {
         if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        // Atoms compare by exact same-type value or handle (no Int/Real coercion);
+        // Atoms compare by value or handle;
         // lists and user functions compare by object identity.
         let is_eq = match (&args[0], &args[1]) {
             (Value::Nil, Value::Nil) => true,
             (Value::T, Value::T) => true,
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Real(a), Value::Real(b)) => a == b,
+            // A whole real and the same integer are eq, as in the reference.
+            (Value::Int(a), Value::Real(b)) | (Value::Real(b), Value::Int(a)) => *a as f64 == *b,
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Sym(a), Value::Sym(b)) => a == b,
             (Value::Cons(a), Value::Cons(b)) => std::rc::Rc::ptr_eq(a, b),
@@ -321,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn eq_numbers_same_type_only() {
+    fn eq_numbers_by_value() {
         let mut env = create_default_env();
         assert_eq_t("(eq 42 42)", &mut env);
         assert_eq_nil("(eq 42 43)", &mut env);
@@ -329,7 +331,8 @@ mod tests {
         assert_eq_t("(eq (+ 1.0 0.5) 1.5)", &mut env);
         assert_eq_t("(progn (setq r 1.5) (eq r r))", &mut env);
         assert_eq_nil("(eq 1.5 2.5)", &mut env);
-        assert_eq_nil("(eq 1 1.0)", &mut env);
+        assert_eq_t("(eq 1 1.0)", &mut env);
+        assert_eq_nil("(eq 1 1.5)", &mut env);
         assert_eq_nil("(eq \"1\" 1)", &mut env);
     }
 

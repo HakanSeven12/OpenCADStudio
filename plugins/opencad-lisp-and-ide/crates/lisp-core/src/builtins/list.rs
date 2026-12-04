@@ -176,6 +176,9 @@ pub fn register(env: &mut Env) {
                 continue;
             }
             if !is_proper_list(arg) {
+                if matches!(arg, Value::Cons(_)) {
+                    return Err(bad_list(arg));
+                }
                 return Err(LispError::TypeError { expected: "list", actual: arg.to_string() });
             }
             last_non_nil = Some(i);
@@ -209,6 +212,8 @@ pub fn register(env: &mut Env) {
         }
         if curr.is_nil() {
             Ok(acc)
+        } else if matches!(args[0], Value::Cons(_)) {
+            Err(bad_list(&args[0]))
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -227,6 +232,8 @@ pub fn register(env: &mut Env) {
         }
         if curr.is_nil() {
             Ok(Value::Int(len))
+        } else if matches!(args[0], Value::Cons(_)) {
+            Err(bad_list(&args[0]))
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -320,8 +327,17 @@ pub fn register(env: &mut Env) {
         if args.len() != 3 { return Err(LispError::WrongArgCount { expected: "3", actual: args.len() }); }
         let new_item = &args[0];
         let old_item = &args[1];
-        let tree = &args[2];
-        Ok(subst(new_item, old_item, tree))
+        // Only the top-level elements are compared, and the list must be a proper one.
+        let mut out = Vec::new();
+        let mut curr = &args[2];
+        while let Value::Cons(c) = curr {
+            out.push(if &c.car == old_item { new_item.clone() } else { c.car.clone() });
+            curr = &c.cdr;
+        }
+        if !curr.is_nil() {
+            return Err(LispError::Eval(format!("bad argument type: consp {curr}")));
+        }
+        Ok(Value::from_slice(&out))
     });
 
     env.def_subr("APPLY", |args, env_rc| {
@@ -329,6 +345,9 @@ pub fn register(env: &mut Env) {
         let func = &args[0];
         let arg_list = match args[1].to_vec() {
             Some(v) => v,
+            None if matches!(args[1], Value::Cons(_)) => {
+                return Err(LispError::Eval(format!("bad argument list tail: {}", list_tail(&args[1]))));
+            }
             None => if args[1].is_nil() { Vec::new() } else {
                 return Err(LispError::TypeError { expected: "list", actual: args[1].to_string() });
             },
@@ -342,6 +361,9 @@ pub fn register(env: &mut Env) {
         for arg in &args[1..] {
             if !arg.is_nil() && !matches!(arg, Value::Cons(_)) {
                 return Err(LispError::TypeError { expected: "list", actual: arg.to_string() });
+            }
+            if !is_proper_list(arg) {
+                return Err(bad_list(arg));
             }
         }
         // Single-list fast path: walk cons cells directly by reference with zero per-item Vec allocations.
@@ -402,6 +424,20 @@ pub fn register(env: &mut Env) {
     });
 }
 
+/// What is left after the last cons cell: nil for a proper list.
+pub(crate) fn list_tail(val: &Value) -> &Value {
+    let mut curr = val;
+    while let Value::Cons(c) = curr {
+        curr = &c.cdr;
+    }
+    curr
+}
+
+/// The error for a list that ends in a dotted tail, as the reference words it.
+pub(crate) fn bad_list(val: &Value) -> LispError {
+    LispError::Eval(format!("bad list: {}", list_tail(val)))
+}
+
 fn is_proper_list(val: &Value) -> bool {
     let mut curr = val;
     while let Value::Cons(c) = curr {
@@ -415,18 +451,5 @@ fn append_list_items(val: &Value, out: &mut Vec<Value>) {
     while let Value::Cons(c) = curr {
         out.push(c.car.clone());
         curr = &c.cdr;
-    }
-}
-
-fn subst(new_item: &Value, old_item: &Value, tree: &Value) -> Value {
-    if tree == old_item {
-        return new_item.clone();
-    }
-    match tree {
-        Value::Cons(c) => Value::cons(
-            subst(new_item, old_item, &c.car),
-            subst(new_item, old_item, &c.cdr),
-        ),
-        _ => tree.clone(),
     }
 }

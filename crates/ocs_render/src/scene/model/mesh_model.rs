@@ -503,8 +503,11 @@ impl MeshLodSet {
 /// saves less than the extra index buffers cost.
 pub const MIN_LOD_TRIANGLES: usize = 2048;
 
-/// Display LODs 1 and 2 of `mesh`: about ½ and ¼ of its triangles over the
-/// same vertex buffer (same vertices and normals, fewer triangles).
+/// Display LODs 1 and 2 of `mesh`: as few triangles as keep within 0.5%
+/// and 2% of the mesh's size of its surface, over the same vertex buffer
+/// (same vertices and normals, fewer triangles). Level 1 is drawn below
+/// 200 pixels and level 2 below 50 (`LOD_THRESHOLDS`), so either stays
+/// within about a pixel of the full mesh where it is drawn.
 ///
 /// Solid tessellations split vertices per triangle, so corners are first
 /// welded by position for the simplifier to see one surface; each kept
@@ -593,17 +596,17 @@ pub fn simplified_lods(mesh: &MeshModel) -> Vec<DisplayLod> {
     }
     let mut lods = Vec::new();
     let mut previous = triangles;
-    for (fraction, target_error) in [(0.5_f64, 0.005_f32), (0.25, 0.02)] {
+    for target_error in [0.005_f32, 0.02] {
         let mut lod = DisplayLod {
             source: (mesh.verts.len(), triangles),
             ..DisplayLod::default()
         };
         for (first, indices) in &groups {
-            let target = ((indices.len() as f64 * fraction) as usize / 3 * 3).max(3);
+            // No triangle count to stop at: the error bound alone decides.
             let kept = meshopt::simplify::simplify_decoder(
                 indices,
                 &positions,
-                target,
+                3,
                 target_error,
                 meshopt::SimplifyOptions::LockBorder,
                 None,
@@ -834,8 +837,21 @@ mod lod_tests {
             .fold(0.0, f64::max)
     }
 
+    /// Pixels `error` comes to where a level is drawn: at most `below`
+    /// pixels across the mesh's box (`LOD_THRESHOLDS`).
+    fn pixels(mesh: &MeshModel, error: f64, below: f64) -> f64 {
+        let (mut min, mut max) = (glam::DVec3::INFINITY, glam::DVec3::NEG_INFINITY);
+        for v in &mesh.verts {
+            let v = glam::DVec3::from(v.map(f64::from));
+            (min, max) = (min.min(v), max.max(v));
+        }
+        error / (max - min).length() * below
+    }
+
+    /// Each level is coarser than the one before and stays within about a
+    /// pixel of the surface where it is drawn.
     #[test]
-    fn a_sphere_simplifies_to_half_and_quarter_within_a_small_error() {
+    fn a_sphere_simplifies_to_coarser_levels_within_about_a_pixel() {
         let body = ocs_solid::model::make_sphere([0.0; 3], 10.0).unwrap();
         let mesh = mesh_of(&body);
         let lods = simplified_lods(&mesh);
@@ -843,16 +859,39 @@ mod lod_tests {
         let full = mesh.indices.len() / 3;
         let off = |p: glam::DVec3| (p.length() - 10.0).abs();
         let base = worst(&mesh, &mesh.indices, off);
-        for (lod, fraction) in lods.iter().zip([0.5, 0.25]) {
+        let mut previous = full;
+        for (lod, below) in lods.iter().zip([200.0, 50.0]) {
             let count = lod.indices.len() / 3;
-            assert!(
-                (count as f64) < full as f64 * (fraction + 0.15),
-                "{count} of {full} triangles"
-            );
+            assert!(count < previous, "{count} of {previous} triangles");
+            previous = count;
             assert_eq!(lod.source, (mesh.verts.len(), full));
             let error = worst(&mesh, &lod.indices, off);
-            assert!(error < base + 0.05, "{error} vs {base}");
+            let pixels = pixels(&mesh, error, below);
+            assert!(pixels < 1.5, "{error} vs {base}: {pixels} px");
         }
+    }
+
+    /// A long post is mostly a smooth side: within about a pixel where it
+    /// is drawn, its first level needs a small part of its triangles, not
+    /// half of them.
+    #[test]
+    fn a_long_post_keeps_a_small_part_of_its_triangles_at_level_one() {
+        let (radius, height) = (61.0, 2200.0);
+        let body = ocs_solid::model::make_cylinder([0.0; 3], radius, height).unwrap();
+        let mesh = mesh_of(&body);
+        let lods = simplified_lods(&mesh);
+        assert!(!lods.is_empty());
+        let full = mesh.indices.len() / 3;
+        let count = lods[0].indices.len() / 3;
+        assert!(count * 10 < full, "{count} of {full} triangles");
+        let off = |p: glam::DVec3| {
+            let side = (glam::DVec2::new(p.x, p.y).length() - radius).abs();
+            side.min(p.z.abs()).min((p.z - height).abs())
+        };
+        let base = worst(&mesh, &mesh.indices, off);
+        let error = worst(&mesh, &lods[0].indices, off);
+        let pixels = pixels(&mesh, error, 200.0);
+        assert!(pixels < 1.5, "{error} vs {base}: {pixels} px");
     }
 
     /// A block reference places shared geometry and holds no mesh of its
@@ -897,13 +936,14 @@ mod lod_tests {
             (glam::DVec2::new(ring, p.z).length() - 5.0).abs()
         };
         let base = worst(&mesh, &mesh.indices, off);
-        for lod in &lods {
+        for (lod, below) in lods.iter().zip([200.0, 50.0]) {
             let count = lod.indices.len() / 3;
             assert!(count * 10 <= full * 9, "{count} of {full}");
             assert_eq!(lod.triangle_colors.len(), count);
             assert!(lod.triangle_material_handles.is_empty());
             let error = worst(&mesh, &lod.indices, off);
-            assert!(error < base + 0.06, "{error} vs {base}");
+            let pixels = pixels(&mesh, error, below);
+            assert!(pixels < 1.5, "{error} vs {base}: {pixels} px");
             // Every triangle keeps its group's colour: no red triangle
             // wholly on the uncoloured side, nor the other way round.
             for (t, colour) in lod.indices.chunks_exact(3).zip(&lod.triangle_colors) {

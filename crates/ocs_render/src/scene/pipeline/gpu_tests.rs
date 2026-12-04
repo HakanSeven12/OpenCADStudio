@@ -564,6 +564,24 @@ fn instances_of_a_solid_draw_its_coarser_levels_when_they_are_small() {
     );
     assert_eq!(drawn_at(20.0), Some(vec![(0, 0, full as u32)]), "566 px");
 
+    // A part keeps no level 2 when it comes out hardly smaller than level 1;
+    // where level 2 is due, that part draws level 1, not every triangle.
+    std::sync::Arc::get_mut(&mut pipeline.gpu_mesh_batch).expect("the only batch")[0]
+        .lod_entries[0]
+        .ranges[2] = (0, 0);
+    let half = 500.0 / 0.5;
+    pipeline.mesh_lod_view = Some((
+        glam::camera::rh::proj::directx::orthographic(-half, half, -half, half, -10_000.0, 10_000.0),
+        glam::DVec3::new(285.0, 285.0, 0.0),
+        [1000.0, 1000.0],
+    ));
+    pipeline.select_mesh_lods();
+    assert_eq!(
+        pipeline.mesh_lod_draws.get(&0).cloned(),
+        Some(vec![(1, 0, levels[0] as u32)]),
+        "14 px without level 2"
+    );
+
     queue.submit([]);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(

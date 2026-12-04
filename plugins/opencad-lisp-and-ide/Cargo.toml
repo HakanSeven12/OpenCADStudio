@@ -22,7 +22,7 @@ opt-level = 1
 
 [package]
 name = "opencad-lisp-and-ide"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "OpenCAD LISP command, script runner, and OCIDE editor plugin for OpenCAD Studio"
 license = "GPL-3.0-only"

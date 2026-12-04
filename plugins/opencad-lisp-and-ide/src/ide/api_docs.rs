@@ -15,21 +15,31 @@ pub struct ApiDoc {
 
 pub const ENTITY_DXF_SUMMARY: &str = "\
 Minimum DXF Codes by Entity:
-• LINE:       (0 . \"LINE\") (10 x y z) (11 x y z)
-• CIRCLE:     (0 . \"CIRCLE\") (10 x y z) (40 . radius)
-• ARC:        (0 . \"ARC\") (10 x y z) (40 . radius) (50 . start_rad) (51 . end_rad)
-• LWPOLYLINE: (0 . \"LWPOLYLINE\") (70 . flag) (90 . n) (10 x y)... [(42 . bulge)]
-• TEXT:       (0 . \"TEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
-• MTEXT:      (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
-• ATTDEF:     (0 . \"ATTDEF\") (1 . \"default\") (2 . \"TAG\") (3 . \"prompt\") (10 x y z) (40 . height) [(70 . flags) (72 . h) (74 . v) (11 x y z) (280 . lock)]
-              several lines: then (71 . 4) (101 . \"Embedded Object\") (41 . width) (1 . \"text\")
-• POINT:      (0 . \"POINT\") (10 x y z)
-• SOLID:      (0 . \"SOLID\") (10 p1) (11 p2) (12 p3) (13 p4)
-• INSERT:     (0 . \"INSERT\") (2 . \"BLOCK\") (10 x y z) [(41 . sx) (42 . sy) (50 . rot_rad)]
-• ELLIPSE:    (0 . \"ELLIPSE\") (10 center) (11 major_axis) (40 . ratio)
-• DICTIONARY: (0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")
-• XRECORD:    (0 . \"XRECORD\") (100 . \"AcDbXrecord\") [(1 . \"str\") (40 . real) ...]
-• -3 XDATA:   (-3 (\"APPID\" (1000 . \"str\") (1040 . real) (1070 . int) (1010 x y z)))";
+• LINE:        (0 . \"LINE\") (10 x y z) (11 x y z)
+• RAY / XLINE: (0 . \"RAY\"|\"XLINE\") (10 base) (11 dir)
+• CIRCLE:      (0 . \"CIRCLE\") (10 x y z) (40 . radius)
+• ARC:         (0 . \"ARC\") (10 x y z) (40 . radius) (50 . start_rad) (51 . end_rad)
+• ELLIPSE:     (0 . \"ELLIPSE\") (100 . \"AcDbEntity\") (100 . \"AcDbEllipse\") (10 center) (11 major_axis) (40 . ratio)
+• LWPOLYLINE:  (0 . \"LWPOLYLINE\") (70 . flag) (90 . n) (10 x y)... [(42 . bulge)]
+• POLYLINE:    (0 . \"POLYLINE\") (66 . 1) [(70 . 8 for 3D)], then (0 . \"VERTEX\") (10 x y z)..., then (0 . \"SEQEND\")
+• SPLINE:      (0 . \"SPLINE\") (71 . deg) (11 fit_pt)... | (10 ctrl_pt)... (40 . knot)...
+• POINT:       (0 . \"POINT\") (10 x y z) [(50 . angle_rad)]
+• SOLID:       (0 . \"SOLID\") (10 p1) (11 p2) (12 p3) (13 p4)
+• 3DFACE:      (0 . \"3DFACE\") (10 p1) (11 p2) (12 p3) [(13 p4) (70 . invis_flags)]
+• HATCH:       (0 . \"HATCH\") (2 . pattern) (70 . solid) (91 . loops) ...
+• WIPEOUT:     (0 . \"WIPEOUT\") (10 origin) (11 u) (12 v) (71 . 2) (14 x y)...
+• TEXT:        (0 . \"TEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
+• MTEXT:       (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
+• ATTDEF:      (0 . \"ATTDEF\") (1 . \"default\") (2 . \"TAG\") (3 . \"prompt\") (10 x y z) (40 . height) [(70 . flags) (72 . h) (74 . v) (11 x y z) (280 . lock)]
+               several lines: then (71 . 4) (101 . \"Embedded Object\") (41 . width) (1 . \"text\")
+• INSERT:      (0 . \"INSERT\") (2 . \"BLOCK\") (10 x y z) [(41 . sx) (42 . sy) (50 . rot_rad)]
+• LEADER:      (0 . \"LEADER\") (10 p1) (10 p2)... [(3 . style) (71 . arrow) (72 . path)]
+• MULTILEADER: (0 . \"MULTILEADER\") (10 arrow) (10 elbow) (304 . \"text\") [(40 . height)]
+• TOLERANCE:   (0 . \"TOLERANCE\") (10 pt) (1 . \"fcf_text\") [(3 . style) (11 dir)]
+• DIMENSION:   (0 . \"DIMENSION\") (70 . type 0..6) (10 def) ... | ARC_DIMENSION | LARGE_RADIAL_DIMENSION
+• DICTIONARY:  (0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")
+• XRECORD:     (0 . \"XRECORD\") (100 . \"AcDbXrecord\") [(1 . \"str\") (40 . real) ...]
+• -3 XDATA:    (-3 (\"APPID\" (1000 . \"str\") (1040 . real) (1070 . int) (1010 x y z)))";
 
 pub const ENTMOD_DXF_SUMMARY: &str = "\
 Minimum DXF Codes for In-Place Modification:

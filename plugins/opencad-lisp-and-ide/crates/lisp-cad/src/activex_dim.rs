@@ -88,6 +88,11 @@ pub(crate) fn get_property(records: &Records, prop: &str) -> Option<Value> {
         return match kind(records) {
             0 => Some(Value::Str("AcDbRotatedDimension".into())),
             1 => Some(Value::Str("AcDbAlignedDimension".into())),
+            2 => Some(Value::Str("AcDb2LineAngularDimension".into())),
+            3 => Some(Value::Str("AcDbDiametricDimension".into())),
+            4 => Some(Value::Str("AcDbRadialDimension".into())),
+            5 => Some(Value::Str("AcDb3PointAngularDimension".into())),
+            6 => Some(Value::Str("AcDbOrdinateDimension".into())),
             _ => None,
         };
     }

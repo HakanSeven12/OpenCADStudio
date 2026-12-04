@@ -839,6 +839,12 @@ impl ModalKind {
     /// A question or a notice: its window opens at the size of its content,
     /// whatever size was remembered, and cannot be made smaller (#3241):
     /// shrinking it clips the buttons.
+    /// A message box: sized to its message and not resizable (no maximize
+    /// button).
+    pub fn message_box(self) -> bool {
+        matches!(self, ModalKind::TraverseNotice)
+    }
+
     pub fn fixed_size(self) -> bool {
         use ModalKind as K;
         match self {
@@ -855,6 +861,8 @@ impl ModalKind {
             | K::TableCellEntry
             | K::PdfPassword
             | K::PluginConsent
+            | K::TraverseNotice
+            | K::TraverseAdjust
             | K::DataExtractionUnsaved => true,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => true,

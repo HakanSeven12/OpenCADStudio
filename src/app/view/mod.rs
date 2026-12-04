@@ -3872,6 +3872,14 @@ bg={bg_ms:.1}ms n={view_count}"
             parts.push(e);
         }
         let center_stack: Element<'_, Message> = row(parts).width(Fill).height(Fill).into();
+        // A pallet docked along the bottom (the Traverse Editor) takes its
+        // height from the drawing: the drawing ends above it.
+        let bottom = tab.dock_inset.map_or(0.0, |d| d.2);
+        let center_stack: Element<'_, Message> = if bottom > 0.0 {
+            iced::widget::column![center_stack, iced::widget::Space::new().width(Fill).height(bottom)].width(Fill).height(Fill).into()
+        } else {
+            center_stack
+        };
         // Floating pallets draw over the command line, so the bottom rows of
         // a tall one (Layer Manager with many layers) are not hidden by it.
         let center_stack = self.dock_overlay(center_stack, tab);

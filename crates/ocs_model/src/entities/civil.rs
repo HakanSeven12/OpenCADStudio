@@ -1027,21 +1027,57 @@ fn cogo_point(data: &ArchEntityData, document: &document::Document, out: &mut De
     let at = Vector2::new(point.position.x, point.position.y);
     let (point_style, label_style) = point_styles(&point, document);
     let components = style_components(document, &[point_style], "AECC_POINT_STYLE");
-    if let Some(symbol) = object_arch(document, point_style).and_then(|o| o.marker()) {
-        marker(out, component(document, components.as_deref(), POINT_MARKER), at, &symbol, drawing_scale(document));
+    let symbol = object_arch(document, point_style).and_then(|o| o.marker());
+    if let Some(symbol) = &symbol {
+        marker(out, component(document, components.as_deref(), POINT_MARKER), at, symbol, drawing_scale(document));
     }
     if component(document, components.as_deref(), POINT_LABEL).is_some() {
         if let Some(style) = object_arch(document, label_style).filter(|o| o.dxf_name == "AECC_LABEL_COLLECTOR_STYLE") {
             let style = collector(document, style);
             let elevation = point.position.z;
-            let value = move |field: u32, options: &[u32]| {
-                (field == property::POINT_ELEVATION && has_elevation(elevation)).then(|| LabelPart::format_value(options, elevation))
+            let number = point.number;
+            let description = point.description.clone().unwrap_or_default();
+            let value = move |field: u32, options: &[u32]| match field {
+                property::POINT_ELEVATION => has_elevation(elevation).then(|| LabelPart::format_value(options, elevation)),
+                POINT_NUMBER_FIELD => Some(number.to_string()),
+                POINT_DESCRIPTION_FIELD => Some(description.clone()),
+                _ => None,
             };
-            place(out, document, &style, at, 0.0, &value);
+            // Each component hangs from its anchor on the marker's box
+            // (measured on the point labels: number at the top right,
+            // elevation at the middle right, description at the bottom
+            // right).
+            let half = symbol.map_or(0.0, |m| m.size * if m.absolute { 1.0 } else { drawing_scale(document) } / 2.0);
+            let mut anchors: Vec<Option<u8>> = style.components.iter().map(|c| c.anchor_point).collect();
+            anchors.dedup();
+            anchors.sort();
+            anchors.dedup();
+            for anchor in anchors {
+                let keep: Vec<usize> = (0..style.components.len()).filter(|&k| style.components[k].anchor_point == anchor).collect();
+                let part = LabelStyle {
+                    layer: style.layer,
+                    components: keep.iter().map(|&k| style.components[k].clone()).collect(),
+                    colors: keep.iter().filter_map(|&k| style.colors.get(k).copied()).collect(),
+                    ticks: Vec::new(),
+                    lines: Vec::new(),
+                    shown_lines: 0,
+                };
+                let offset = match anchor {
+                    Some(4) => Vector2::new(half, half),
+                    Some(9) => Vector2::new(half, 0.0),
+                    Some(10) => Vector2::new(half, -half),
+                    _ => Vector2::new(0.0, 0.0),
+                };
+                place(out, document, &part, at + offset, 0.0, &value);
+            }
         }
     }
     Some(())
 }
+
+/// Label fields of a COGO point: its number and its (full) description.
+const POINT_NUMBER_FIELD: u32 = 16_797_697;
+const POINT_DESCRIPTION_FIELD: u32 = 67_129_348;
 
 /// The Properties field of a COGO point's name, which the codec's point database keeps.
 pub const COGO_POINT_NAME: &str = "ext_civil_point_name";

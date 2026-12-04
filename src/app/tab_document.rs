@@ -400,7 +400,7 @@ pub(super) struct DocumentTab {
     /// this drawing was last on screen, and the window size then. A dock
     /// change pans the view by the difference so the drawing stays put,
     /// and either change sets the viewport's new size right away.
-    pub(super) dock_inset: Option<(f32, f32, (f32, f32))>,
+    pub(super) dock_inset: Option<(f32, f32, f32, (f32, f32))>,
     /// Interactive PAN mode (the PAN command / tool). While active, a left-
     /// button drag pans the view instead of selecting — the only pan path on a
     /// device with no middle mouse button (a trackpad / web client). Exited

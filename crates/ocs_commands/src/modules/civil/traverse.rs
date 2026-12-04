@@ -386,7 +386,7 @@ fn bearing_with(direction: f64, padded: bool) -> String {
         t => ('N', 'W', 360 * 3600 - t),
     };
     if padded {
-        format!("{ns} {}°{:02}'{:02}\" {ew}", b / 3600, b / 60 % 60, b % 60)
+        format!("{ns} {:02}°{:02}'{:02}\" {ew}", b / 3600, b / 60 % 60, b % 60)
     } else {
         format!("{ns} {}°{}'{}\" {ew}", b / 3600, b / 60 % 60, b % 60)
     }
@@ -676,22 +676,28 @@ pub fn read_trv2(text: &str) -> Result<TrvFile, TrvError> {
         // Both arcs are "Arc" in the file: a radial direction makes it a
         // Radial Arc, else a Chord Arc (measured).
         let side = match cell(0).as_str() {
-            "Arc" if !cell(5).trim().is_empty() => Side::RadialArc,
-            "Arc" => Side::ChordArc,
+            "Arc" if !cell(1).trim().is_empty() => Side::ChordArc,
+            "Arc" => Side::RadialArc,
             name => match Side::from_name(name) {
                 Some(side) => side,
                 None => continue,
             },
+        };
+        let has = |i: usize| !cell(i).trim().is_empty();
+        let (delta, length) = match side {
+            Side::RadialArc if has(6) && has(7) => (cell(7), String::new()),
+            Side::ChordArc if has(2) && has(6) && has(7) => (String::new(), String::new()),
+            _ => (cell(7), cell(8)),
         };
         rows.push(Row {
             side,
             angle: cell(1),
             distance: cell(2),
             occupied: cell(3),
-            radial: cell(5),
+            radial: if side == Side::RadialArc { cell(5) } else { String::new() },
             radius: cell(6),
-            delta: cell(7),
-            length: cell(8),
+            delta,
+            length,
             name: f.get(9).cloned().unwrap_or_default(),
             description: f.get(10).cloned().unwrap_or_default(),
             chord: None,
@@ -1468,12 +1474,6 @@ pub struct ReportInfo {
     pub all: bool,
 }
 
-/// The results a report lists: input, the angular balance, then the
-/// methods (all, or the one applied).
-fn report_results<'a>(a: &'a Adjustment, info: &ReportInfo) -> Vec<&'a Adjusted> {
-    a.all().filter(|r| info.all || r.method.is_none_or(|m| m == info.applied)).collect()
-}
-
 fn summary_texts(s: &Summary, metric: bool) -> [String; 6] {
     let (u, ar) = units(metric);
     [
@@ -1491,33 +1491,73 @@ pub fn area_text(area: f64, unit: &str) -> String {
     if area.is_nan() { "N/A".into() } else { format!("{area:.2}{unit}") }
 }
 
-fn table_texts(r: &TableRow, metric: bool) -> [String; 12] {
-    let (u, _) = units(metric);
-    let xy = |p: [f64; 2]| format!("{:.4}{u},{:.4}{u}", p[0], p[1]);
-    let (dx, dy, da, dd) = r.deltas.map_or_else(Default::default, |(d, a, l)| (format!("{:.4}{u}", d[0]), format!("{:.4}{u}", d[1]), format!("{a:.4} (d)"), format!("{l:.3}{u}")));
-    [
-        r.side.map(|(n, k)| format!("{n} {}", k.name())).unwrap_or_default(),
-        r.method.clone(),
-        r.occupied.map(xy).unwrap_or_default(),
-        xy(r.end),
-        format!("{:.4}{u}", r.end[1]),
-        format!("{:.4}{u}", r.end[0]),
-        r.bearing.clone().unwrap_or_default(),
-        r.distance.map(|d| format!("{d:.3}{u}")).unwrap_or_default(),
-        dx,
-        dy,
-        da,
-        dd,
-    ]
-}
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// The adjusted traverse drawn as SVG (input dashed, each result in its colour).
-fn report_svg(a: &Adjustment, results: &[&Adjusted], color: &dyn Fn(&Adjusted) -> [u8; 3]) -> String {
-    let all: Vec<[f64; 2]> = results.iter().flat_map(|r| r.legs.iter().flat_map(|l| [l.start, l.end])).collect();
+/// The report's words in the user's language.
+fn tr(s: &str) -> String {
+    crate::t!(s).into_owned()
+}
+
+/// The report's sub-title: the file, where the traverse starts, ends and
+/// closes, and the angular balance.
+fn report_route(info: &ReportInfo) -> String {
+    let mut s = format!(
+        "{} · {} {} → {} {} → {} {} · ",
+        info.file,
+        tr("Start"),
+        info.start,
+        tr("End"),
+        info.end,
+        tr("Closure"),
+        info.closure
+    );
+    if info.angular {
+        s.push_str(&crate::tf!("Angular balance on (backsight {}, closure direction {})", info.backsight, info.closure_direction));
+    } else {
+        s.push_str(&tr("Angular balance off"));
+    }
+    s
+}
+
+/// The rows of the sides table for the results named `names`: the side
+/// shown on the first row of each side kept.
+fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names: &[&str], metric: bool) -> Vec<(String, String, [String; 7])> {
+    let (u, _) = units(metric);
+    let mut out = Vec::new();
+    let mut label = String::new();
+    for row in a.table(points) {
+        if let Some((n, k)) = row.side {
+            label = format!("{n} {}", tr(k.name()));
+        }
+        if !names.contains(&row.method.as_str()) {
+            continue;
+        }
+        let (dx, dy, dd) = row.deltas.map_or_else(Default::default, |(d, _, l)| (format!("{:.4}", d[0]), format!("{:.4}", d[1]), format!("{l:.3}")));
+        let _ = u;
+        out.push((
+            std::mem::take(&mut label),
+            row.method.clone(),
+            [
+                row.bearing.clone().unwrap_or_default(),
+                format!("{:.4}", row.end[1]),
+                format!("{:.4}", row.end[0]),
+                row.distance.map(|d| format!("{d:.3}")).unwrap_or_default(),
+                dx,
+                dy,
+                dd,
+            ],
+        ));
+    }
+    out
+}
+
+/// The adjusted traverse drawn as SVG: the applied method's legs and its
+/// points numbered.
+fn report_svg(r: &Adjusted, c: [u8; 3]) -> String {
+    let all: Vec<[f64; 2]> = r.legs.iter().flat_map(|l| [l.start, l.end]).collect();
     if all.is_empty() {
         return String::new();
     }
@@ -1526,74 +1566,125 @@ fn report_svg(a: &Adjustment, results: &[&Adjusted], color: &dyn Fn(&Adjusted) -
         lo = [lo[0].min(p[0]), lo[1].min(p[1])];
         hi = [hi[0].max(p[0]), hi[1].max(p[1])];
     }
-    let (w, h) = (640.0_f64, 420.0_f64);
+    let (w, h) = (280.0_f64, 280.0_f64);
     let span = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-9);
-    let k = (w - 40.0).min(h - 40.0) / span;
-    let map = |p: [f64; 2]| (20.0 + (p[0] - lo[0]) * k, h - 20.0 - (p[1] - lo[1]) * k);
+    let k = (w - 40.0) / span;
+    let (ox, oy) = ((w - (hi[0] - lo[0]) * k) / 2.0, (h - (hi[1] - lo[1]) * k) / 2.0);
+    let map = |p: [f64; 2]| (ox + (p[0] - lo[0]) * k, h - oy - (p[1] - lo[1]) * k);
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">");
-    for r in results {
-        let c = if r.method.is_none() && r.name == "Input" { [110, 120, 130] } else { color(r) };
-        let dash = if r.name == "Input" { " stroke-dasharray=\"4 3\"" } else { "" };
-        for l in &r.legs {
-            let (x1, y1) = map(l.start);
-            let (x2, y2) = map(l.end);
-            out.push_str(&format!("<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"rgb({},{},{})\" stroke-width=\"1.6\"{dash}/>", c[0], c[1], c[2]));
-        }
+    for l in &r.legs {
+        let (x1, y1) = map(l.start);
+        let (x2, y2) = map(l.end);
+        out.push_str(&format!("<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"rgb({},{},{})\" stroke-width=\"2\"/>", c[0], c[1], c[2]));
     }
-    for l in &a.input.legs {
+    for l in &r.legs {
         let (x, y) = map(l.end);
-        out.push_str(&format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2.5\" fill=\"#4a9eff\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" fill=\"#444\">{}</text>", x + 4.0, y - 4.0, esc(&l.name)));
+        out.push_str(&format!(
+            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.5\" fill=\"rgb({},{},{})\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"11\" fill=\"#333\">{}</text>",
+            c[0],
+            c[1],
+            c[2],
+            x + 6.0,
+            y - 6.0,
+            esc(&l.name)
+        ));
     }
     out.push_str("</svg>");
     out
 }
 
-/// The report as an HTML page.
+/// A colour for the report's dots: a method's own, deepened so it reads on
+/// white (the window's colours are pale).
+fn ink(c: [u8; 3]) -> String {
+    let k = |v: u8| (f32::from(v) * 0.75) as u8;
+    format!("rgb({},{},{})", k(c[0]), k(c[1]), k(c[2]))
+}
+
+/// The report as an HTML page: a heading, the figures of the applied
+/// method, the adjusted traverse, the methods side by side and the sides
+/// of the input and the applied method; with every method shown, the
+/// other methods' sides follow on a new page (Appendix A).
 pub fn report_html(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &ReportInfo, color: &dyn Fn(&Adjusted) -> [u8; 3]) -> String {
-    let results = report_results(a, info);
-    let mut h = String::from("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"/><title>Traverse Adjustment Report</title><style>\nbody{font-family:Segoe UI,Arial,sans-serif;font-size:12px;color:#1d2228;margin:28px}h1{font-size:22px;margin:0 0 4px}h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#2f80ed;margin:22px 0 8px}\ntable{border-collapse:collapse;width:100%}td,th{padding:4px 8px;white-space:nowrap;border-bottom:1px solid #e3e7ec;text-align:left}th{background:#f2f5f8;font-weight:600}td.n{text-align:right}.kv td{border:0;padding:2px 12px 2px 0}.kv td.k{color:#66707a}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}\n</style></head><body>\n");
-    h.push_str("<h1>Traverse Adjustment Report</h1>\n<table class=\"kv\"><tr><td class=\"k\">Client:</td><td class=\"k\">Prepared by:</td></tr><tr><td>Client</td><td>Preparer</td></tr><tr><td>Client Company</td><td>Your Company Name</td></tr><tr><td>Address 1</td><td>123 Main Street</td></tr></table>\n");
-    let kv = |k: &str, v: &str| format!("<td class=\"k\">{}</td><td>{}</td>", esc(k), esc(v));
-    h.push_str("<h2>Traverse</h2>\n<table class=\"kv\">");
-    h.push_str(&format!("<tr>{}{}</tr>", kv("Traverse:", &info.file), kv("Adjustment Method Applied:", info.applied.name())));
-    h.push_str(&format!("<tr>{}{}</tr>", kv("Start Point:", &info.start), kv("End Point:", &info.end)));
-    h.push_str(&format!("<tr>{}{}</tr>", kv("Angular Balance:", if info.angular { "Checked" } else { "Unchecked" }), kv("Point of Closure:", &info.closure)));
-    if info.angular {
-        h.push_str(&format!("<tr>{}{}</tr>", kv("Backsight Direction:", &info.backsight), kv("Closure Direction:", &info.closure_direction)));
-    }
-    h.push_str("</table>\n<h2>Closure Summary</h2>\n<table><tr><th>Method</th><th>Precision</th><th>Error Distance</th><th>Error Direction</th><th>Angular Misclosure</th><th>Area</th><th>Perimeter</th></tr>\n");
-    for r in &results {
-        let c = color(r);
-        let sw = if r.name == "Input" { String::new() } else { format!("<span class=\"sw\" style=\"background:rgb({},{},{})\"></span>", c[0], c[1], c[2]) };
-        h.push_str(&format!("<tr><td>{sw}{}</td>", esc(&r.name)));
-        for v in summary_texts(&r.summary, info.metric) {
-            h.push_str(&format!("<td class=\"n\">{}</td>", esc(&v)));
-        }
-        h.push_str("</tr>\n");
-    }
-    h.push_str("</table>\n<h2>Adjustment Statistics</h2>\n<table><tr>");
-    for c in ["Side", "Method", "Occupied Point", "Ending Point", "Northing", "Easting", "Bearing", "Distance", "Δ X", "Δ Y", "Δ Angle", "Δ Distance"] {
-        h.push_str(&format!("<th>{c}</th>"));
+    let title = tr("Traverse Adjustment Report");
+    let applied = a.methods.iter().find(|r| r.method == Some(info.applied)).unwrap_or(&a.input);
+    let mut h = format!("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"/><title>{}</title><style>\n", esc(&title));
+    h.push_str("body{font-family:Segoe UI,Arial,sans-serif;font-size:12px;color:#1d2228;margin:24px;background:#fff}h1{font-size:20px;margin:0}h2{font-size:13px;margin:0 0 8px}\n.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1ba1e2;padding-bottom:8px;margin-bottom:14px}.sub{color:#5b6570;font-size:11.5px;margin-top:2px}.who{color:#5b6570;font-size:11px;text-align:right}\n.kpis{display:flex;gap:10px;margin-bottom:14px}.kpi{flex:1;border:1px solid #dde2e7;border-radius:6px;padding:8px 12px}.kpi .l{color:#5b6570;font-size:11px}.kpi .v{font-size:19px;margin-top:4px}.kpi .g{color:#2e9e4f;font-size:10.5px;margin-left:4px}\n.body{display:flex;gap:14px}.card{border:1px solid #dde2e7;border-radius:6px;padding:10px}.left{flex:0 0 300px}.right{flex:1}\ntable{border-collapse:collapse;width:100%;margin-bottom:16px}td,th{padding:4px 6px;white-space:nowrap;border-bottom:1px solid #e3e7ec;text-align:left}th{font-weight:500;color:#5b6570;border-bottom:1px solid #1d2228}td.n,th.n{text-align:right}tr.on td{background:#e8f4fb;font-weight:600}\n.dot{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:6px;vertical-align:middle}.note{border:1px dashed #b8c0c8;border-radius:6px;padding:8px 12px;color:#5b6570;margin-top:6px}.page{page-break-before:always;break-before:page;margin-top:24px}\n</style></head><body>\n");
+    h.push_str(&format!(
+        "<div class=\"head\"><div><h1>{}</h1><div class=\"sub\">{}</div></div><div class=\"who\">{}<br/>{}</div></div>\n",
+        esc(&title),
+        esc(&report_route(info)),
+        esc(&crate::tf!("Client: {}", "Client, Client Company, Address 1")),
+        esc(&crate::tf!("Prepared by: {}", "Preparer, Your Company Name, 123 Main Street"))
+    ));
+    let [ap, ae, _, _, aa, aper] = summary_texts(&applied.summary, info.metric);
+    let [ip, ie, ..] = summary_texts(&a.input.summary, info.metric);
+    let better = applied.summary.precision > a.input.summary.precision;
+    let kpi = |l: &str, v: &str, g: Option<String>| format!("<div class=\"kpi\"><div class=\"l\">{}</div><div class=\"v\">{}{}</div></div>", esc(l), esc(v), g.map(|g| format!("<span class=\"g\">{}</span>", esc(&g))).unwrap_or_default());
+    h.push_str("<div class=\"kpis\">");
+    h.push_str(&kpi(&tr("Applied method"), &tr(info.applied.name()), None));
+    h.push_str(&kpi(&tr("Precision"), &ap, Some(format!("{}{}", if better { "▲ " } else { "" }, crate::tf!("input {}", ip)))));
+    h.push_str(&kpi(&tr("Error Distance"), &ae, Some(crate::tf!("input {}", ie).into_owned())));
+    h.push_str(&kpi(&tr("Area"), &aa, None));
+    h.push_str(&kpi(&tr("Perimeter"), &aper, None));
+    h.push_str("</div>\n<div class=\"body\"><div class=\"card left\">");
+    h.push_str(&format!("<h2>{}</h2>{}</div><div class=\"right\">", esc(&tr("Adjusted traverse")), report_svg(applied, [27, 161, 226])));
+    h.push_str(&format!("<h2>{}</h2><table><tr>", esc(&tr("Method comparison"))));
+    for (c, n) in [("Method", false), ("Precision", true), ("Error", true), ("Error Direction", false), ("Angular", true), ("Area", true), ("Perimeter", true)] {
+        h.push_str(&format!("<th{}>{}</th>", if n { " class=\"n\"" } else { "" }, esc(&tr(c))));
     }
     h.push_str("</tr>\n");
-    let names: Vec<&str> = results.iter().map(|r| r.name.as_str()).collect();
-    for row in a.table(points) {
-        if !names.contains(&row.method.as_str()) {
-            continue;
-        }
-        h.push_str("<tr>");
-        for (k, v) in table_texts(&row, info.metric).iter().enumerate() {
-            h.push_str(&format!("<td{}>{}</td>", if k >= 4 && k != 6 { " class=\"n\"" } else { "" }, esc(v)));
+    for r in a.all() {
+        let on = r.method == Some(info.applied) || r.name == "Angular";
+        let c = if r.name == "Input" { [150, 150, 150] } else { color(r) };
+        let [p, e, d, m, ar, per] = summary_texts(&r.summary, info.metric);
+        h.push_str(&format!(
+            "<tr{}><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>\n",
+            if on { " class=\"on\"" } else { "" },
+            ink(c),
+            esc(&tr(&r.name)),
+            esc(&p),
+            esc(&e),
+            esc(&d),
+            esc(&m),
+            esc(&ar),
+            esc(&per)
+        ));
+    }
+    h.push_str("</table>\n");
+    let sides_table = |h: &mut String, names: &[&str]| {
+        h.push_str("<table><tr>");
+        for (c, n) in [("Side", false), ("Method", false), ("Bearing", false), ("Northing", true), ("Easting", true), ("Distance", true), ("ΔX", true), ("ΔY", true), ("ΔDistance", true)] {
+            h.push_str(&format!("<th{}>{}</th>", if n { " class=\"n\"" } else { "" }, esc(&tr(c))));
         }
         h.push_str("</tr>\n");
+        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
+            let c = a.all().find(|r| r.name == method).map_or([150, 150, 150], |r| if r.name == "Input" { [150, 150, 150] } else { color(r) });
+            h.push_str(&format!("<tr><td>{}</td><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td>", esc(&side), ink(c), esc(&tr(&method)), esc(&v[0])));
+            for x in &v[1..] {
+                h.push_str(&format!("<td class=\"n\">{}</td>", esc(x)));
+            }
+            h.push_str("</tr>\n");
+        }
+        h.push_str("</table>\n");
+    };
+    h.push_str(&format!("<h2>{}</h2>", esc(&crate::tf!("Sides — Input and {}", tr(info.applied.name())))));
+    sides_table(&mut h, &["Input", info.applied.name()]);
+    h.push_str("</div></div>\n");
+    let others: Vec<&Adjusted> = a.all().filter(|r| r.name != "Input" && r.method != Some(info.applied)).collect();
+    if info.all && !others.is_empty() {
+        let list = others.iter().map(|r| tr(&r.name)).collect::<Vec<_>>().join(", ");
+        h.push_str(&format!("<div class=\"note\">{}</div>\n", esc(&crate::tf!("Appendix A — Side statistics of the other methods ({}) on the next page.", list))));
+        h.push_str(&format!("<div class=\"page\"><h2>{}</h2>", esc(&tr("Appendix A — Other methods"))));
+        let names: Vec<&str> = others.iter().map(|r| r.name.as_str()).collect();
+        sides_table(&mut h, &names);
+        h.push_str("</div>\n");
     }
-    h.push_str("</table>\n<h2>Adjusted Traverse</h2>\n");
-    h.push_str(&report_svg(a, &results, color));
-    h.push_str("\n</body></html>\n");
+    h.push_str("</body></html>\n");
     h
 }
 
-/// The report as a PDF (A4 landscape pages).
+/// The report as a PDF (A4 landscape pages), laid out as the HTML page:
+/// heading, figures, method comparison, sides; Appendix A on a new page.
 pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &ReportInfo) -> Vec<u8> {
     use printpdf::*;
     let (pw, ph) = (297.0_f32, 210.0_f32);
@@ -1601,13 +1692,31 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
     let mut y = ph - 16.0;
     let font = PdfFontHandle::Builtin(BuiltinFont::Helvetica);
     let bold = PdfFontHandle::Builtin(BuiltinFont::HelveticaBold);
-    // Helvetica's encoding has no Δ.
-    let clean = |s: &str| s.replace('Δ', "d");
-    let put = |pages: &mut Vec<Vec<Op>>, y: &mut f32, x: f32, size: f32, b: bool, s: &str| {
+    // ponytail: the built-in Helvetica has only Latin-1; letters outside it
+    // are written in their nearest ASCII form (embed a TrueType face to keep them).
+    let clean = |s: &str| -> String {
+        s.chars()
+            .map(|c| match c {
+                'Δ' => 'd',
+                'ğ' => 'g',
+                'Ğ' => 'G',
+                'ş' => 's',
+                'Ş' => 'S',
+                'ı' => 'i',
+                'İ' => 'I',
+                '→' => '>',
+                '—' => '-',
+                '·' => '|',
+                '▲' => '+',
+                c => c,
+            })
+            .collect()
+    };
+    let put = |pages: &mut Vec<Vec<Op>>, y: f32, x: f32, size: f32, b: bool, s: &str| {
         let ops = pages.last_mut().expect("page");
         ops.push(Op::StartTextSection);
         ops.push(Op::SetFont { font: if b { bold.clone() } else { font.clone() }, size: Pt(size) });
-        ops.push(Op::SetTextCursor { pos: Point { x: Mm(x).into(), y: Mm(*y).into() } });
+        ops.push(Op::SetTextCursor { pos: Point { x: Mm(x).into(), y: Mm(y).into() } });
         ops.push(Op::ShowText { items: vec![TextItem::Text(clean(s))] });
         ops.push(Op::EndTextSection);
     };
@@ -1618,57 +1727,91 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
             *y = ph - 16.0;
         }
     };
-    put(&mut pages, &mut y, 14.0, 18.0, true, "Traverse Adjustment Report");
-    line(&mut pages, &mut y, 10.0);
-    for (k, v) in [
-        ("Traverse:", info.file.clone()),
-        ("Adjustment Method Applied:", info.applied.name().to_string()),
-        ("Start Point:", info.start.clone()),
-        ("End Point:", info.end.clone()),
-        ("Angular Balance:", if info.angular { "Checked".into() } else { "Unchecked".into() }),
-        ("Point of Closure:", info.closure.clone()),
-    ] {
-        put(&mut pages, &mut y, 14.0, 9.0, true, k);
-        put(&mut pages, &mut y, 64.0, 9.0, false, &v);
-        line(&mut pages, &mut y, 5.0);
-    }
-    line(&mut pages, &mut y, 4.0);
-    put(&mut pages, &mut y, 14.0, 12.0, true, "Closure Summary");
+    let rule = |pages: &mut Vec<Vec<Op>>, y: f32, c: (f32, f32, f32), w: f32| {
+        let ops = pages.last_mut().expect("page");
+        ops.push(Op::SetOutlineColor { col: printpdf::Color::Rgb(Rgb { r: c.0, g: c.1, b: c.2, icc_profile: None }) });
+        ops.push(Op::SetOutlineThickness { pt: Pt(w) });
+        ops.push(Op::DrawLine {
+            line: Line { points: vec![LinePoint { p: Point { x: Mm(14.0).into(), y: Mm(y).into() }, bezier: false }, LinePoint { p: Point { x: Mm(pw - 14.0).into(), y: Mm(y).into() }, bezier: false }], is_closed: false },
+        });
+    };
+    let title = tr("Traverse Adjustment Report");
+    put(&mut pages, y, 14.0, 17.0, true, &title);
+    put(&mut pages, y + 2.0, 200.0, 7.5, false, &crate::tf!("Client: {}", "Client, Client Company, Address 1"));
+    put(&mut pages, y - 2.0, 200.0, 7.5, false, &crate::tf!("Prepared by: {}", "Preparer, Your Company Name, 123 Main Street"));
     line(&mut pages, &mut y, 6.0);
-    let sx = [14.0, 44.0, 84.0, 114.0, 150.0, 186.0, 226.0];
-    for (k, c) in ["Method", "Precision", "Error Distance", "Error Direction", "Angular Misclosure", "Area", "Perimeter"].iter().enumerate() {
-        put(&mut pages, &mut y, sx[k], 8.0, true, c);
+    put(&mut pages, y, 14.0, 8.5, false, &report_route(info));
+    line(&mut pages, &mut y, 3.5);
+    rule(&mut pages, y, (0.106, 0.631, 0.886), 1.2);
+    line(&mut pages, &mut y, 7.0);
+    let applied = a.methods.iter().find(|r| r.method == Some(info.applied)).unwrap_or(&a.input);
+    let [ap, ae, _, _, aa, aper] = summary_texts(&applied.summary, info.metric);
+    let [ip, ie, ..] = summary_texts(&a.input.summary, info.metric);
+    let kpis = [
+        (tr("Applied method"), tr(info.applied.name()), String::new()),
+        (tr("Precision"), ap, crate::tf!("input {}", ip).into_owned()),
+        (tr("Error Distance"), ae, crate::tf!("input {}", ie).into_owned()),
+        (tr("Area"), aa, String::new()),
+        (tr("Perimeter"), aper, String::new()),
+    ];
+    for (k, (l, v, g)) in kpis.iter().enumerate() {
+        let x = 14.0 + k as f32 * 54.0;
+        put(&mut pages, y, x, 7.5, false, l);
+        put(&mut pages, y - 6.0, x, 13.0, false, v);
+        if !g.is_empty() {
+            put(&mut pages, y - 10.5, x, 7.0, false, g);
+        }
+    }
+    line(&mut pages, &mut y, 18.0);
+    put(&mut pages, y, 14.0, 11.0, true, &tr("Method comparison"));
+    line(&mut pages, &mut y, 6.0);
+    let sx = [14.0, 60.0, 100.0, 130.0, 170.0, 200.0, 240.0];
+    for (k, c) in ["Method", "Precision", "Error", "Error Direction", "Angular", "Area", "Perimeter"].iter().enumerate() {
+        put(&mut pages, y, sx[k], 8.0, true, &tr(c));
     }
     line(&mut pages, &mut y, 5.0);
-    let results = report_results(a, info);
-    for r in &results {
-        put(&mut pages, &mut y, sx[0], 8.0, false, &r.name);
+    for r in a.all() {
+        let on = r.method == Some(info.applied) || r.name == "Angular";
+        put(&mut pages, y, sx[0], 8.0, on, &tr(&r.name));
         for (k, v) in summary_texts(&r.summary, info.metric).iter().enumerate() {
-            put(&mut pages, &mut y, sx[k + 1], 8.0, false, v);
+            put(&mut pages, y, sx[k + 1], 8.0, on, v);
         }
         line(&mut pages, &mut y, 4.5);
     }
+    let tx = [14.0, 40.0, 70.0, 110.0, 140.0, 170.0, 200.0, 225.0, 250.0];
+    let heads = ["Side", "Method", "Bearing", "Northing", "Easting", "Distance", "ΔX", "ΔY", "ΔDistance"];
+    let sides = |pages: &mut Vec<Vec<Op>>, y: &mut f32, names: &[&str]| {
+        for (k, c) in heads.iter().enumerate() {
+            put(pages, *y, tx[k], 7.5, true, &tr(c));
+        }
+        line(pages, y, 4.5);
+        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
+            put(pages, *y, tx[0], 7.0, false, &side);
+            put(pages, *y, tx[1], 7.0, false, &tr(&method));
+            for (k, x) in v.iter().enumerate() {
+                put(pages, *y, tx[k + 2], 7.0, false, x);
+            }
+            line(pages, y, 4.0);
+        }
+    };
     line(&mut pages, &mut y, 4.0);
-    put(&mut pages, &mut y, 14.0, 12.0, true, "Adjustment Statistics");
+    put(&mut pages, y, 14.0, 11.0, true, &crate::tf!("Sides — Input and {}", tr(info.applied.name())));
     line(&mut pages, &mut y, 6.0);
-    let tx = [8.0, 26.0, 46.0, 86.0, 126.0, 148.0, 170.0, 200.0, 218.0, 238.0, 256.0, 278.0];
-    let heads = ["Side", "Method", "Occupied Point", "Ending Point", "Northing", "Easting", "Bearing", "Distance", "dX", "dY", "dAngle", "dDistance"];
-    for (k, c) in heads.iter().enumerate() {
-        put(&mut pages, &mut y, tx[k], 6.5, true, c);
-    }
-    line(&mut pages, &mut y, 4.0);
-    let names: Vec<&str> = results.iter().map(|r| r.name.as_str()).collect();
-    for row in a.table(points) {
-        if !names.contains(&row.method.as_str()) {
-            continue;
-        }
-        for (k, v) in table_texts(&row, info.metric).iter().enumerate() {
-            put(&mut pages, &mut y, tx[k], 6.0, false, v);
-        }
-        line(&mut pages, &mut y, 3.6);
+    sides(&mut pages, &mut y, &["Input", info.applied.name()]);
+    let others: Vec<&Adjusted> = a.all().filter(|r| r.name != "Input" && r.method != Some(info.applied)).collect();
+    if info.all && !others.is_empty() {
+        let list = others.iter().map(|r| tr(&r.name)).collect::<Vec<_>>().join(", ");
+        line(&mut pages, &mut y, 3.0);
+        put(&mut pages, y, 14.0, 8.0, false, &crate::tf!("Appendix A — Side statistics of the other methods ({}) on the next page.", list));
+        pages.push(Vec::new());
+        y = ph - 16.0;
+        put(&mut pages, y, 14.0, 13.0, true, &tr("Appendix A — Other methods"));
+        line(&mut pages, &mut y, 8.0);
+        let names: Vec<&str> = others.iter().map(|r| r.name.as_str()).collect();
+        sides(&mut pages, &mut y, &names);
     }
     let pages: Vec<PdfPage> = pages.into_iter().map(|ops| PdfPage::new(Mm(pw), Mm(ph), ops)).collect();
-    let mut doc = PdfDocument::new("Traverse Adjustment Report");
+    let mut doc = PdfDocument::new(&title);
     doc.with_pages(pages);
     let mut warnings = Vec::new();
     doc.save(&PdfSaveOptions::default(), &mut warnings)

@@ -5070,13 +5070,12 @@ impl CadBridge for OpenCadRustBridge {
 
             // 2. Spatial check
             if !is_interactive || (points.is_some() && !points.unwrap().is_empty()) {
-                let bbox = lisp_cad::get_entity_bbox(&elist);
                 let check_mode = if parsed_mode.primary.is_empty() {
                     mode
                 } else {
                     &parsed_mode.primary
                 };
-                if !lisp_cad::check_spatial(check_mode, points, bbox) {
+                if !lisp_cad::check_spatial_entity(check_mode, points, &elist) {
                     continue;
                 }
             }

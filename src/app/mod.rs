@@ -918,10 +918,15 @@ pub(crate) struct Palettes {
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     /// The civil Traverse Editor pallet.
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
+    /// The other drawings' editors, by tab id, and the drawing `traverse`
+    /// belongs to (measured: each drawing has its own editor).
+    pub(crate) traverse_docs: std::collections::HashMap<u64, crate::ui::traverse_editor::TraverseEditor>,
+    pub(crate) traverse_owner: Option<u64>,
     /// Traverse Editor Settings while open.
     pub(crate) traverse_settings: Option<crate::ui::traverse_editor::SettingsWindow>,
     /// Why Load Balance Tool did not start, while shown.
-    pub(crate) traverse_notice: Option<String>,
+    /// (title, message, warning icon).
+    pub(crate) traverse_notice: Option<(&'static str, String, bool)>,
     /// The Traverse Adjustment window and its settings while open.
     pub(crate) traverse_adjust: Option<crate::ui::window::traverse_adjust::AdjustWindow>,
     pub(crate) traverse_adjust_settings: Option<crate::ui::window::traverse_adjust::AdjustSettingsWindow>,
@@ -2758,6 +2763,8 @@ impl OpenCADStudio {
             palettes: Box::new(Palettes {
                 points_menu: Default::default(),
                 traverse: Default::default(),
+                traverse_docs: Default::default(),
+                traverse_owner: None,
                 traverse_settings: None,
                 traverse_notice: None,
                 traverse_adjust: None,

@@ -11,7 +11,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::traverse::{self as trv, AngleFormat, CurveMode, Method, Row, Side};
-use crate::modules::civil::traverse_pick::{PointPick, PolylinePick, RenumberPrompt, POINT_PICKED, POLYLINE_PICKED, RENUMBER_PICKED};
+use crate::modules::civil::traverse_pick::{DirectionPick, PointPick, PolylinePick, RenumberPrompt, DIRECTION_PICKED, POINT_PICKED, POLYLINE_PICKED, RENUMBER_PICKED};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
 use crate::ui::traverse_editor::{DrawMode, Drawn, EditorSettings, Pending, RowAction, SettingsMsg, SettingsWindow, TraverseMsg, UnsavedAnswer, ZoomMode};
@@ -116,6 +116,35 @@ impl OpenCADStudio {
         self.save_config();
     }
 
+    /// The editor belongs to a drawing (measured): another drawing shows its
+    /// own (none until opened there), coming back shows this one again with
+    /// its traverse.
+    pub(crate) fn traverse_sync_tab(&mut self) -> Task<Message> {
+        let Some(cur) = self.tabs.get(self.active_tab).map(|t| t.id) else { return Task::none() };
+        let p = &mut self.palettes;
+        let Some(owner) = p.traverse_owner.replace(cur) else { return Task::none() };
+        if owner == cur {
+            return Task::none();
+        }
+        let was_open = p.traverse.open;
+        let mine = p.traverse_docs.remove(&cur).unwrap_or_default();
+        let theirs = std::mem::replace(&mut p.traverse, mine);
+        if self.tabs.iter().any(|t| t.id == owner) {
+            p.traverse_docs.insert(owner, theirs);
+        }
+        p.traverse_docs.retain(|id, _| self.tabs.iter().any(|t| t.id == *id));
+        let open = p.traverse.open;
+        if open == was_open {
+            return Task::none();
+        }
+        if open {
+            self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
+        }
+        let task = self.dock_set_open(PanelId::TraverseEditor, open);
+        self.palettes.traverse.open = open;
+        task
+    }
+
     /// The pallet's close button: asks about unsaved changes first.
     pub(crate) fn close_traverse_editor(&mut self) -> Task<Message> {
         if self.palettes.traverse.dirty {
@@ -173,7 +202,7 @@ impl OpenCADStudio {
                 // Point + 1 Line stops, Point + 2 Lines goes on).
                 let sides = t.solved.iter().filter(|s| matches!(s, Some(Ok(_)))).count();
                 if sides < 3 {
-                    self.traverse_notice("Current traverse has less than 3 sides. No adjustment is needed. ");
+                    self.traverse_notice("Invoke balance tool failed", "Current traverse has less than 3 sides. No adjustment is needed. ", true);
                 } else if t.saved && !t.dirty {
                     return self.on_traverse(TraverseMsg::BalancePath(None));
                 } else {
@@ -193,7 +222,8 @@ impl OpenCADStudio {
                         self.open_traverse_adjustment(Some(p.display().to_string()));
                         return task;
                     }
-                    None => self.traverse_notice("No traverse file exists and cannot load traverse adjustment tool"),
+                    // Measured: this one has no icon.
+                    None => self.traverse_notice("Invoke balance tool failed", "No traverse file exists and cannot load traverse adjustment tool", false),
                 }
             }
             TraverseMsg::Settings => {
@@ -215,7 +245,6 @@ impl OpenCADStudio {
             TraverseMsg::Arcs(a) => {
                 t.arcs = a;
                 self.traverse_save_prefs();
-                self.traverse_redraw();
             }
             TraverseMsg::Select(k) => {
                 let commit = t.editing.take().is_some();
@@ -223,6 +252,7 @@ impl OpenCADStudio {
                 if commit {
                     self.traverse_redraw();
                 } else {
+                    self.traverse_labels();
                     self.traverse_zoom();
                 }
             }
@@ -230,6 +260,11 @@ impl OpenCADStudio {
                 let previous = t.editing;
                 if let Some(r) = t.rows.get_mut(k) {
                     r.set(c, v);
+                    // Measured: a new length on a Chord Arc with a kept chord
+                    // works out the radius again.
+                    if c == trv::Cell::Length && r.side == trv::Side::ChordArc && r.distance.trim().is_empty() && r.chord.is_some() {
+                        r.radius.clear();
+                    }
                     t.dirty = true;
                 }
                 t.editing = Some((k, c));
@@ -246,6 +281,7 @@ impl OpenCADStudio {
             TraverseMsg::SetSide(k, side) => {
                 if let Some(r) = t.rows.get_mut(k) {
                     r.side = side;
+                    r.chord = None;
                     for c in trv::Cell::ALL {
                         if !c.editable(side) {
                             r.set(c, String::new());
@@ -394,8 +430,8 @@ impl OpenCADStudio {
         }
     }
 
-    fn traverse_notice(&mut self, message: &str) {
-        self.palettes.traverse_notice = Some(message.to_string());
+    fn traverse_notice(&mut self, title: &'static str, message: &str, icon: bool) {
+        self.palettes.traverse_notice = Some((title, message.to_string(), icon));
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }
 
@@ -492,7 +528,8 @@ impl OpenCADStudio {
         }
         let mut polylines = t.polylines.clone();
         if t.draw.lines() {
-            let runs = trv::polylines(&t.rows, &t.solved, t.arcs);
+            // "Lines" only hides the Arc columns: arcs still draw (measured).
+            let runs = trv::polylines(&t.rows, &t.solved, true);
             for (r, run) in runs.iter().enumerate() {
                 let vertices: Vec<document::entities::LwVertex> = run
                     .iter()
@@ -688,6 +725,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.set_temp_graphics(Vec::new());
             return;
         }
+        let current = (t.zoom == ZoomMode::CurrentRow).then(|| t.solved.get(t.selected).and_then(|r| r.as_ref()).and_then(|r| r.as_ref().ok()).cloned()).flatten();
         let lengths: Vec<f64> = legs.iter().map(|(s, _)| ((s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1])).max(1e-9)).collect();
         let mean = lengths.iter().sum::<f64>() / lengths.len().max(1) as f64;
         let mut ents = Vec::new();
@@ -733,6 +771,27 @@ impl OpenCADStudio {
             let at = [p[0] + 0.5 * mean.max(1.0) * dir.cos(), p[1] + 0.5 * mean.max(1.0) * dir.sin()];
             ents.push(text(crate::t!("Initial Backsight").into_owned(), at, dir, h * 0.8, false));
         }
+        // Zoom Current Row marks the row (measured): its side in blue and a
+        // yellow instrument stand on its occupied point, 6 paper units tall.
+        if let Some(s) = current {
+            let rgb = |c: [u8; 3]| document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
+            let line = |a: [f64; 2], b: [f64; 2]| {
+                let mut l = document::entities::Line::from_points(Vector3::new(a[0], a[1], 0.0), Vector3::new(b[0], b[1], 0.0));
+                l.common.color = rgb([229, 229, 6]);
+                EntityType::Line(l)
+            };
+            let mut side = document::entities::LwPolyline::new();
+            let mut v = document::entities::LwVertex::new(Vector2::new(s.start[0], s.start[1]));
+            v.bulge = s.bulge;
+            side.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(s.end[0], s.end[1]))];
+            side.common.color = rgb([207, 219, 243]);
+            ents.push(EntityType::LwPolyline(side));
+            let h = 6.0 * f64::from(self.tabs[i].scene.display_settings.annotation_scale);
+            let [x, y] = s.start;
+            ents.push(line([x - 0.29 * h, y], [x, y + h]));
+            ents.push(line([x + 0.29 * h, y], [x, y + h]));
+            ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
+        }
         let wires = self.tabs[i].scene.wires_for_entities(&ents);
         self.tabs[i].scene.set_temp_graphics(wires);
     }
@@ -753,8 +812,10 @@ impl OpenCADStudio {
             lo = [lo[0].min(p[0]), lo[1].min(p[1])];
             hi = [hi[0].max(p[0]), hi[1].max(p[1])];
         }
-        // Measured margin: 12% of the larger side (room for the labels).
-        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.12).max(1.0);
+        // Measured margins: 12% of the larger side for the traverse (room
+        // for the labels), 4% for a row.
+        let k = if t.zoom == ZoomMode::CurrentRow { 0.04 } else { 0.12 };
+        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * k).max(if t.zoom == ZoomMode::CurrentRow { 0.1 } else { 1.0 });
         // The pallet floats over the bottom of the drawing: the traverse is
         // framed in what is left above it.
         let (_, wh) = self.dock_workspace_size();
@@ -808,6 +869,27 @@ impl OpenCADStudio {
                 PointField::Closure => w.closure = v,
             }
             self.traverse_adjust_commit(field);
+        }
+        if self.palettes.traverse_adjust.is_some() {
+            self.active_modal = Some(crate::app::ModalKind::TraverseAdjust);
+        }
+    }
+
+    /// A direction picked for the adjustment window: shown as a bearing.
+    pub(crate) fn traverse_direction_picked(&mut self, args: &str) {
+        let mut parts = args.split_whitespace();
+        let target = parts.next().unwrap_or("");
+        let value = parts.next().and_then(|v| v.parse::<f64>().ok());
+        let i = self.active_tab;
+        self.tabs[i].active_cmd = None;
+        if let (Some(d), Some(w)) = (value, self.palettes.traverse_adjust.as_mut()) {
+            let text = trv::bearing_text(d.to_radians());
+            if target == "observed" {
+                w.observed = text;
+            } else {
+                w.closure_direction = text;
+            }
+            self.traverse_adjust_run();
         }
         if self.palettes.traverse_adjust.is_some() {
             self.active_modal = Some(crate::app::ModalKind::TraverseAdjust);
@@ -1007,21 +1089,29 @@ impl OpenCADStudio {
     fn traverse_adjust_load(&mut self, source: &str) {
         let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
         w.source = source.to_string();
-        let Some((t, _)) = self.traverse_adjust_traverse() else {
-            let msg = crate::tf!("The traverse file {} is invalid. Please specify a valid traverse file.", source).into_owned();
-            if let Some(w) = self.palettes.traverse_adjust.as_mut() {
-                w.error = Some(msg);
+        // Measured: a file that cannot be adjusted says so in a message box
+        // ("Load the traverse file.") and the window is left without one.
+        let refuse = |app: &mut Self, msg: String| {
+            if let Some(w) = app.palettes.traverse_adjust.as_mut() {
+                w.source.clear();
                 w.result = None;
+                w.error = None;
             }
+            app.traverse_notice("Load the traverse file.", &msg, true);
+        };
+        let Some((t, _)) = self.traverse_adjust_traverse() else {
+            refuse(self, crate::tf!("The traverse file {} is invalid. Please specify a valid traverse file.", source).into_owned());
             return;
         };
-        let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
+        // Points: the start and each side's end; side shots do not count
+        // (measured: a Point and two Lines load, a Point, a Line and side
+        // shots do not).
         let sides = t.legs.iter().filter(|l| l.kind != Side::SideShot).count();
-        if sides < 3 {
-            w.error = Some(crate::tf!("The traverse file {} has less than three points. No adjustment is needed. Please specify another valid traverse file.", source).into_owned());
-            w.result = None;
+        if 1 + sides < 3 {
+            refuse(self, crate::tf!("The traverse file {} has less than three points. No adjustment is needed. Please specify another valid traverse file.", source).into_owned());
             return;
         }
+        let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
         // Measured: start at the first point, end at the last side's point,
         // close on the start.
         w.start = t.points.first().map(|p| p.1.clone()).unwrap_or_default();
@@ -1037,7 +1127,10 @@ impl OpenCADStudio {
     fn traverse_adjust_run(&mut self) {
         let Some((t, _)) = self.traverse_adjust_traverse() else { return };
         let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
-        let req = trv::Request { start: w.start.clone(), end: w.end.clone(), closure: w.closure.clone(), angular: w.angular, curves: w.settings.curves };
+        // A direction field: a bearing, or degrees (math).
+        let direction = |s: &str| trv::parse_bearing(s, trv::AngleFormat::DecimalDms).or_else(|| s.trim().parse::<f64>().ok().map(f64::to_radians)).unwrap_or(0.0);
+        let directions = Some((direction(&w.observed), direction(&w.closure_direction)));
+        let req = trv::Request { start: w.start.clone(), end: w.end.clone(), closure: w.closure.clone(), angular: w.angular, curves: w.settings.curves, directions };
         match trv::adjust(&t, &req, &w.settings.methods()) {
             Ok(a) => {
                 w.result = Some(a);
@@ -1151,6 +1244,13 @@ impl OpenCADStudio {
                 };
                 self.active_modal = None;
                 self.traverse_start_pick(Box::new(PointPick::new(target, format!("{}:", crate::t!(prompt)))));
+            }
+            AdjustMsg::Observed(v) => w.observed = v,
+            AdjustMsg::ClosureDirection(v) => w.closure_direction = v,
+            AdjustMsg::CommitDirections => self.traverse_adjust_run(),
+            AdjustMsg::PickDirection(observed) => {
+                self.active_modal = None;
+                self.traverse_start_pick(Box::new(DirectionPick::new(if observed { "observed" } else { "closure" })));
             }
             AdjustMsg::Angular(v) => {
                 w.angular = v;
@@ -1364,6 +1464,16 @@ fn start_point_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: POINT_PICKED,
     start: start_point_picked,
+});
+
+fn start_direction_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.traverse_direction_picked(command_text[DIRECTION_PICKED.len()..].trim());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: DIRECTION_PICKED,
+    start: start_direction_picked,
 });
 
 fn start_polyline_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {

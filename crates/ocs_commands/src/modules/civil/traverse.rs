@@ -149,6 +149,9 @@ pub struct Row {
     pub length: String,
     pub name: String,
     pub description: String,
+    /// A Chord Arc's chord worked out from its radius and length (measured:
+    /// kept, not shown, and solved with whatever is typed next).
+    pub chord: Option<f64>,
 }
 
 impl Row {
@@ -396,7 +399,7 @@ pub fn dms_text(degrees: f64) -> String {
     format!("{sign}{}°{:02}'{:02}\"", total / 3600, total / 60 % 60, total % 60)
 }
 
-fn number(text: &str) -> Option<f64> {
+pub fn number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
@@ -536,7 +539,7 @@ fn solve_row(
         Side::ChordArc => {
             let s = station.ok_or(Invalid(Cell::Angle))?;
             let d = turned(&row.angle, format, back).ok_or(Invalid(Cell::Angle))?;
-            let chord = number(&row.distance);
+            let chord = number(&row.distance).or(row.chord);
             let radius = number(&row.radius);
             let delta = (!row.delta.trim().is_empty()).then(|| parse_angle(&row.delta, format)).flatten();
             let length = number(&row.length);
@@ -570,6 +573,12 @@ fn solve_row(
                     (c, r, (2.0 * x).to_degrees())
                 }
                 (None, Some(r), Some(dl), _) if r != 0.0 => (2.0 * r.abs() * (dl.to_radians() / 2.0).sin(), r, dl.abs()),
+                // Measured: radius + arc length (no chord) gives the chord to
+                // three places, then Δ from that chord and the radius.
+                (None, Some(r), _, Some(l)) if r != 0.0 && l > 0.0 => {
+                    let c = (2.0 * r.abs() * (l / (2.0 * r.abs())).sin() * 1000.0).round() / 1000.0;
+                    (c, r, 2.0 * (c / (2.0 * r.abs())).clamp(-1.0, 1.0).asin().to_degrees())
+                }
                 (None, ..) => return Err(Invalid(Cell::Distance)),
                 (_, Some(_), ..) => return Err(Invalid(Cell::Radius)),
                 _ => return Err(Invalid(Cell::Radius)),
@@ -685,6 +694,7 @@ pub fn read_trv2(text: &str) -> Result<TrvFile, TrvError> {
             length: cell(8),
             name: f.get(9).cloned().unwrap_or_default(),
             description: f.get(10).cloned().unwrap_or_default(),
+            chord: None,
         });
     }
     Ok(TrvFile { metric, format, rows })
@@ -722,6 +732,24 @@ fn csv(s: &str) -> String {
 
 /// Writes the rows as a `.trv2` file: each value cell as `text\value`
 /// (an angle's value is the direction the row leaves along, radians).
+/// A number as a `.trv2` file writes it: the shortest text that reads back
+/// the same value, in scientific form from 1E-05 down and from 1E+15 up
+/// with a signed exponent of at least two digits (measured:
+/// "2.4240684055376605E-05").
+pub fn file_number(v: f64) -> String {
+    if v == 0.0 || !v.is_finite() {
+        return v.to_string();
+    }
+    let sci = format!("{v:e}");
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    if (-4..15).contains(&exp) {
+        v.to_string()
+    } else {
+        format!("{mantissa}E{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
+    }
+}
+
 pub fn write_trv2(file: &TrvFile, solved: &[Option<RowResult>]) -> String {
     let mut out = format!(
         "{HEADER},UnitIsMetric={},DirectionIsDecimalDms={}\r\n",
@@ -740,7 +768,7 @@ pub fn write_trv2(file: &TrvFile, solved: &[Option<RowResult>]) -> String {
                 csv(&format!("{}\\{}", text.replace(',', "\t"), value.unwrap_or_default()))
             }
         };
-        let num = |t: &str| number(t).map(|v| v.to_string());
+        let num = |t: &str| number(t).map(file_number);
         // A bearing keeps its own value, 90° less its azimuth, unwrapped
         // (measured: N 1.5707963…, S -1.5707963…, N45E 0.785…).
         let bearing = |t: &str| parse_bearing(t, file.format).map(|d| (90.0 - azimuth(d)).to_radians());
@@ -748,7 +776,7 @@ pub fn write_trv2(file: &TrvFile, solved: &[Option<RowResult>]) -> String {
             Side::Point => norm(s.direction + PI),
             _ => bearing(&row.angle).unwrap_or_else(|| norm(s.direction)),
         });
-        let occupied_value = s.map(|s| format!("{}\t{}", s.end[0], s.end[1]));
+        let occupied_value = s.map(|s| format!("{}\t{}", file_number(s.end[0]), file_number(s.end[1])));
         let radial_value = s.and_then(|s| s.center.map(|c| bearing(&row.radial).unwrap_or_else(|| norm(dir(s.start, c)))));
         // An arc's worked-out Δ and length are written too (measured:
         // "47.124 / 47.124" for a length the row did not type).
@@ -763,14 +791,14 @@ pub fn write_trv2(file: &TrvFile, solved: &[Option<RowResult>]) -> String {
         };
         let fields = [
             if row.side.is_arc() { "Arc".to_string() } else { row.side.name().to_string() },
-            tv(&row.angle, angle_value.map(|v| v.to_string())),
+            tv(&row.angle, angle_value.map(file_number)),
             tv(&row.distance, num(&row.distance)),
             tv(&row.occupied, occupied_value),
             String::new(),
-            tv(&row.radial, radial_value.map(|v| v.to_string())),
+            tv(&row.radial, radial_value.map(file_number)),
             tv(&row.radius, num(&row.radius)),
-            tv(&delta_text, s.map(|s| s.delta.to_radians().to_string())),
-            tv(&length_text, s.map(|s| s.length.to_string()).or_else(|| num(&row.length))),
+            tv(&delta_text, s.map(|s| file_number(s.delta.to_radians()))),
+            tv(&length_text, s.map(|s| file_number(s.length)).or_else(|| num(&row.length))),
             csv(&row.name),
             csv(&row.description),
             String::new(),
@@ -908,6 +936,9 @@ pub struct Request {
     pub closure: String,
     pub angular: bool,
     pub curves: CurveMode,
+    /// The observed and closure directions (math, radians), read when the
+    /// point of closure is a coordinate.
+    pub directions: Option<(f64, f64)>,
 }
 
 /// One row of the closure summary.
@@ -1020,7 +1051,8 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
     let closure = parse_xy(&req.closure).or_else(|| point_named(t, req.closure.trim())).ok_or(AdjustError::ClosureInvalid)?;
     let range = first..last;
     let sides = t.legs[range.clone()].iter().filter(|l| l.kind != Side::SideShot).count();
-    if sides < 3 {
+    // Measured: two sides adjust (a start, a station and an end point).
+    if sides < 2 {
         return Err(AdjustError::TooFewSides);
     }
     let input = Adjusted {
@@ -1043,7 +1075,16 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
             Adjusted { name: m.name().into(), method: Some(*m), legs, summary }
         })
         .collect();
-    Ok(Adjustment { input, angular, methods, range })
+    let mut a = Adjustment { input, angular, methods, range };
+    // Closing on a coordinate (measured): every row's angular misclosure is
+    // the closure direction less the observed one, and there is no area.
+    if let (Some(_), Some((observed, closing))) = (parse_xy(&req.closure), req.directions) {
+        for r in std::iter::once(&mut a.input).chain(a.angular.iter_mut()).chain(a.methods.iter_mut()) {
+            r.summary.misclosure = (closing - observed).to_degrees();
+            r.summary.area = f64::NAN;
+        }
+    }
+    Ok(a)
 }
 
 /// The legs inside `range` that are traverse sides, by index.
@@ -1314,7 +1355,7 @@ fn rounded_direction(direction: f64) -> f64 {
 pub fn adjusted_trv2(a: &Adjusted, points: &[(usize, String, [f64; 2])], descriptions: &[String], metric: bool) -> String {
     let mut out = format!("{HEADER},UnitIsMetric={},DirectionIsDecimalDms=False\r\n", if metric { "True" } else { "False" });
     let first_side = a.legs.first().map_or(usize::MAX, |l| l.side);
-    let xy = |p: [f64; 2]| format!("{:.4}\t{:.4}\\{}\t{}", p[0], p[1], p[0], p[1]);
+    let xy = |p: [f64; 2]| format!("{:.4}\t{:.4}\\{}\t{}", p[0], p[1], file_number(p[0]), file_number(p[1]));
     for (k, p) in points.iter().enumerate().filter(|(_, p)| p.0 < first_side) {
         let desc = descriptions.get(k).map_or("", |d| d.as_str());
         out.push_str(&format!("Point,,,{},,,,,,{},{},\r\n", xy(p.2), csv(&p.1), csv(desc)));
@@ -1324,9 +1365,9 @@ pub fn adjusted_trv2(a: &Adjusted, points: &[(usize, String, [f64; 2])], descrip
         out.push_str(&format!(
             "{side},{}\\{},{:.3}\\{},{},,,,,,{},{},\r\n",
             csv(&bearing_text(l.direction())),
-            rounded_direction(l.direction()),
+            file_number(rounded_direction(l.direction())),
             l.length(),
-            (l.length() * 1000.0).round() / 1000.0,
+            file_number((l.length() * 1000.0).round() / 1000.0),
             xy(l.end),
             csv(&l.name),
             csv(&l.description)
@@ -1338,6 +1379,28 @@ pub fn adjusted_trv2(a: &Adjusted, points: &[(usize, String, [f64; 2])], descrip
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_numbers() {
+        assert_eq!(file_number(2.4240684055376605e-5), "2.4240684055376605E-05");
+        assert_eq!(file_number(0.0001), "0.0001");
+        assert_eq!(file_number(1e15), "1E+15");
+        assert_eq!(file_number(123456789012345.0), "123456789012345");
+        assert_eq!(file_number(-1.5e-7), "-1.5E-07");
+        assert_eq!(file_number(1000.0), "1000");
+    }
+
+    #[test]
+    fn chord_arc_from_radius_and_length() {
+        let rows = vec![
+            Row { side: Side::Point, occupied: "0,0".into(), angle: "0".into(), ..Default::default() },
+            Row { side: Side::ChordArc, angle: "90".into(), radius: "15".into(), length: "21.892".into(), ..Default::default() },
+        ];
+        let solved = solve(&rows, AngleFormat::DecimalDms, &|_| None);
+        let Some(Some(Ok(s))) = solved.get(1) else { panic!() };
+        assert!((s.chord - 20.0).abs() < 1e-12);
+        assert!((s.delta.abs() - 83.62062979155719).abs() < 1e-9);
+    }
 
     fn closed() -> Vec<Row> {
         let row = |side: Side, angle: &str, distance: &str, name: &str| Row { side, angle: angle.into(), distance: distance.into(), name: name.into(), ..Default::default() };
@@ -1360,7 +1423,7 @@ mod tests {
         let rows = closed();
         let solved = solve(&rows, AngleFormat::DecimalDms, &|_| None);
         let t = traverse(&rows, &solved, CurveMode::AcrossChord);
-        let req = Request { start: "1".into(), end: "5".into(), closure: "1".into(), angular: false, curves: CurveMode::AcrossChord };
+        let req = Request { start: "1".into(), end: "5".into(), closure: "1".into(), angular: false, curves: CurveMode::AcrossChord, directions: None };
         let a = adjust(&t, &req, &Method::ALL).unwrap();
         assert_eq!(precision_text(a.input.summary.precision), "1 : 31,884");
         assert_eq!(format!("{:.3}", a.input.summary.error), "0.013");
@@ -1418,9 +1481,14 @@ fn summary_texts(s: &Summary, metric: bool) -> [String; 6] {
         format!("{:.3}{u}", s.error),
         if s.error > 0.0 { bearing_text(s.error_direction) } else { "S".into() },
         format!("{:.4} (d)", s.misclosure),
-        format!("{:.2}{ar}", s.area),
+        area_text(s.area, ar),
         format!("{:.3}{u}", s.perimeter),
     ]
+}
+
+/// An area, "N/A" when there is none (closing on a coordinate).
+pub fn area_text(area: f64, unit: &str) -> String {
+    if area.is_nan() { "N/A".into() } else { format!("{area:.2}{unit}") }
 }
 
 fn table_texts(r: &TableRow, metric: bool) -> [String; 12] {

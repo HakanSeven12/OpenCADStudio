@@ -4141,7 +4141,7 @@ impl OpenCADStudio {
             // The Traverse Editor pallet, one "key=value" per call: "new",
             // "open", "load" (Load from entity), "save", "save_as",
             // "balance", "balance_path=<file>" (its save to a new file),
-            // "balance_keep" (its save cancelled), "settings", "help",
+            // "balance_keep" (its save cancelled), "settings", "help", "close",
             // "open_path=<file>",
             // "save_path=<file>", "cell=<row>:<column>:<text>" (columns
             // side, occupied, angle, distance, radial, radius, delta,
@@ -4173,6 +4173,7 @@ impl OpenCADStudio {
                     "balance_keep" => Message::Traverse(T::BalancePath(None)),
                     "settings" => Message::Traverse(T::Settings),
                     "help" => Message::Traverse(T::Help),
+                    "close" => Message::Dock(crate::ui::dock::DockMsg::Close(crate::ui::dock::PanelId::TraverseEditor)),
                     "open_path" => Message::Traverse(T::OpenPath(value.into())),
                     "save_path" => Message::Traverse(T::SavePath(value.into())),
                     "commit" => Message::Traverse(T::Commit),
@@ -4255,7 +4256,9 @@ impl OpenCADStudio {
             }
             // Traverse Adjustment, one "key=value" per call: "source=<file>",
             // "start=|end=|closure=<point>" (typed and left),
-            // "pick=start|end|closure", "angular=on|off",
+            // "pick=start|end|closure", "observed=|closure_direction=<bearing
+            // or degrees>" (typed and left), "pick_direction=observed|closure",
+            // "angular=on|off",
             // "apply=Compass|Transit|Crandall|Grant Line", "row=<n>",
             // "report=<file>" (current method) or "report_all=<file>",
             // "apply_path=<file>" (Apply Adjustment), "settings", "done";
@@ -4316,6 +4319,12 @@ impl OpenCADStudio {
                             Message::TraverseAdjust(A::Commit(f))
                         }
                         "pick" => Message::TraverseAdjust(A::Pick(field(value)?)),
+                        "observed" | "closure_direction" => {
+                            let set = if key == "observed" { A::Observed(value.to_string()) } else { A::ClosureDirection(value.to_string()) };
+                            let _ = self.on_traverse_adjust(set);
+                            Message::TraverseAdjust(A::CommitDirections)
+                        }
+                        "pick_direction" => Message::TraverseAdjust(A::PickDirection(value == "observed")),
                         "angular" => Message::TraverseAdjust(A::Angular(value == "on")),
                         "apply" => Message::TraverseAdjust(A::Apply(Method::ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(value)).ok_or_else(bad)?)),
                         "row" => Message::TraverseAdjust(A::SelectRow(value.parse().map_err(|_| bad())?)),

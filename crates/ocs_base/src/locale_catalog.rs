@@ -8930,6 +8930,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No traverse file exists and cannot load traverse adjustment tool" => Some(("traverse", "no-traverse-file-exists-and-cannot-load-traverse")),
         "Invoke balance tool failed" => Some(("traverse", "invoke-balance-tool-failed")),
         "Current traverse has less than 3 sides. No adjustment is needed. " => Some(("traverse", "current-traverse-has-less-than-3-sides")),
+        "Pick a direction:" => Some(("traverse", "pick-a-direction")),
+        "Load the traverse file." => Some(("traverse", "load-the-traverse-file")),
         "Traverse Editor: type a row per side; Point rows start the traverse at a coordinate or a COGO point, Lines and arcs turn clockwise from the back sight, a bearing (N45E) gives the direction itself." => Some(("traverse", "traverse-editor-type-a-row-per-side-point-rows-s")),
         "Traverse files" => Some(("traverse", "traverse-files")),
         "Traverse2 files" => Some(("traverse", "traverse2-files")),

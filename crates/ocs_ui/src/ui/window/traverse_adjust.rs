@@ -92,6 +92,13 @@ pub enum AdjustMsg {
     /// A point field typed and left: the adjustment runs again.
     Commit(PointField),
     Pick(PointField),
+    /// The observed and closure direction fields (open when the point of
+    /// closure is a coordinate, measured), typed or picked.
+    Observed(String),
+    ClosureDirection(String),
+    CommitDirections,
+    /// `true`: the observed direction.
+    PickDirection(bool),
     Angular(bool),
     Apply(Method),
     Settings,
@@ -165,9 +172,14 @@ fn point_field<'a>(label: String, value: &'a str, f: PointField, on: fn(String) 
     column![small(label).style(muted_style), row![input, pick].spacing(4).align_y(iced::Center)].spacing(3).width(Fill).into()
 }
 
-fn disabled_field<'a>(label: String, value: &'a str) -> Element<'a, Message> {
-    let input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
-    column![small(label).style(muted_style), input].spacing(3).width(Fill).into()
+fn direction_field<'a>(label: String, value: &'a str, observed: bool, enabled: bool) -> Element<'a, Message> {
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    if enabled {
+        let on = if observed { AdjustMsg::Observed } else { AdjustMsg::ClosureDirection };
+        input = input.on_input(move |v| msg(on(v))).on_submit(msg(AdjustMsg::CommitDirections));
+    }
+    let pick = button(small("...")).on_press_maybe(enabled.then(|| msg(AdjustMsg::PickDirection(observed)))).style(button_style(false)).padding([4, 7]);
+    column![small(label).style(muted_style), row![input, pick].spacing(4).align_y(iced::Center)].spacing(3).width(Fill).into()
 }
 
 /// The text of a summary or table value.
@@ -182,7 +194,7 @@ fn summary_cells(s: &trv::Summary, metric: bool) -> [String; 6] {
         fmt_len(s.error, u, 3),
         if s.error > 0.0 { trv::bearing_text(s.error_direction) } else { "S".into() },
         format!("{:.4} (d)", s.misclosure),
-        format!("{:.2}{a}", s.area),
+        trv::area_text(s.area, a),
         fmt_len(s.perimeter, u, 3),
     ]
 }
@@ -261,11 +273,12 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
         point_field(t!("Point of closure").into_owned(), &state.closure, PointField::Closure, AdjustMsg::Closure, has),
     ]
     .spacing(10);
+    let directions = has && trv::parse_xy(&state.closure).is_some();
     let angular = row![
         chip(t!("Angular balance").into_owned(), state.angular, msg(AdjustMsg::Angular(!state.angular))),
         Space::new().width(12),
-        disabled_field(t!("Observed direction").into_owned(), &state.observed),
-        disabled_field(t!("Closure direction").into_owned(), &state.closure_direction),
+        direction_field(t!("Observed direction").into_owned(), &state.observed, true, directions),
+        direction_field(t!("Closure direction").into_owned(), &state.closure_direction, false, directions),
     ]
     .spacing(10)
     .align_y(iced::Bottom);

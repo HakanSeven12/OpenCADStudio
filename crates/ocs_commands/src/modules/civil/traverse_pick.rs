@@ -201,3 +201,76 @@ impl CadCommand for RenumberPrompt {
         CmdResult::Dispatch(format!("{RENUMBER_PICKED} {}", self.row))
     }
 }
+
+/// Hands a direction back: `<target> <degrees>` (math, from east
+/// counterclockwise); `<target>` alone, nothing was picked.
+pub const DIRECTION_PICKED: &str = "_TRAVERSE_DIRECTION";
+
+/// "Pick a direction:" of the adjustment window's observed and closure
+/// direction: an angle typed in degrees, or two points.
+pub struct DirectionPick {
+    pub target: String,
+    first: Option<DVec3>,
+}
+
+impl DirectionPick {
+    pub fn new(target: impl Into<String>) -> Self {
+        Self { target: target.into(), first: None }
+    }
+
+    fn back(&self, degrees: Option<f64>) -> CmdResult {
+        match degrees {
+            Some(d) => CmdResult::Dispatch(format!("{DIRECTION_PICKED} {} {d}", self.target)),
+            None => CmdResult::Dispatch(format!("{DIRECTION_PICKED} {}", self.target)),
+        }
+    }
+}
+
+impl CadCommand for DirectionPick {
+    fn name(&self) -> &'static str {
+        "TRAVERSEADJUSTMENT"
+    }
+
+    fn prompt(&self) -> String {
+        match self.first {
+            None => crate::t!("Pick a direction:").into_owned(),
+            Some(_) => crate::t!("Specify second point:").into_owned(),
+        }
+    }
+
+    fn input_kind(&self) -> InputKind {
+        InputKind::Point
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let typed = text.trim();
+        if self.first.is_none() {
+            if let Ok(d) = typed.parse::<f64>() {
+                return Some(self.back(Some(d)));
+            }
+        }
+        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        if typed.is_empty() || coordinate {
+            return None;
+        }
+        Some(CmdResult::ReportError(crate::t!("Requires valid numeric angle or second point.").into_owned()))
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.first.take() {
+            None => {
+                self.first = Some(pt);
+                CmdResult::NeedPoint
+            }
+            Some(a) => self.back(Some((pt.y - a.y).atan2(pt.x - a.x).to_degrees())),
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        self.back(None)
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        self.back(None)
+    }
+}

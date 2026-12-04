@@ -2384,6 +2384,10 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_zoom_extents(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].scene.remember_current_view();
     app.tabs[i].scene.fit_all();
+    // It regenerates (measured: temporary graphics go, an open Traverse
+    // Editor draws its labels again).
+    app.tabs[i].scene.clear_temp_graphics();
+    app.traverse_after_regen();
     app.command_line
         .push_output(crate::t!("Zoom Extents").as_ref());
     Some(app.finish_dispatch(command_text))
@@ -2423,6 +2427,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_zoom_all(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].scene.remember_current_view();
     app.tabs[i].scene.fit_all_with_limits();
+    app.tabs[i].scene.clear_temp_graphics();
+    app.traverse_after_regen();
     app.command_line
         .push_output(crate::t!("Zoom All").as_ref());
     Some(app.finish_dispatch(command_text))

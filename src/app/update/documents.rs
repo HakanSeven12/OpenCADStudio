@@ -298,6 +298,11 @@ impl OpenCADStudio {
                 self.on_attout_save(text, path);
                 Task::none()
             }
+            FileImportMsg::OleExportSave(native_bytes, csv_bytes, Some(path)) => {
+                self.on_ole_export_save(native_bytes, csv_bytes, path);
+                Task::none()
+            }
+            FileImportMsg::OleExportSave(_, _, None) => Task::none(),
             FileImportMsg::AlignmentPointFilePicked(None) => Task::none(),
             FileImportMsg::AlignmentPointFilePicked(Some(text)) => {
                 use crate::command::CadCommand;

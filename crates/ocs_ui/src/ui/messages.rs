@@ -2264,6 +2264,8 @@ pub enum FileImportMsg {
     ),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
+    /// OLEEXPORT bytes (native file bytes, optional CSV export bytes) and the picked output file.
+    OleExportSave(Vec<u8>, Option<Vec<u8>>, Option<std::path::PathBuf>),
     /// ATTIN file contents, `None` when the picker was cancelled.
     AttInPicked(Option<String>),
     /// Import from File (alignment points): the picked file's text.

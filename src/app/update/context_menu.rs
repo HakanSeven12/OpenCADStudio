@@ -92,6 +92,14 @@ impl OpenCADStudio {
                         .dynamic_definition_for_insert(*handle)
                         .is_some()
                 }),
+            single_ole: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
+                    matches!(
+                        tab.scene.session.document.get_entity(*handle),
+                        Some(document::EntityType::Ole2Frame(ole))
+                            if crate::io::ole_embed::extract_ole_file(ole).is_some()
+                    )
+                }),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self

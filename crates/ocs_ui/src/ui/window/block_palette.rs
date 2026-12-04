@@ -41,6 +41,9 @@ const LIST_SPACING: f32 = 4.0;
 const LIST_ROW_H: f32 = 16.0;
 /// Padding inside a card of Small Icons, Details and List.
 const LIST_CARD_PAD: f32 = 3.0;
+/// Width of the list at the panel's default width, where each view shows
+/// its base number of cards per row.
+const DEFAULT_LIST_W: f32 = 260.0;
 /// Rows built beyond each end of the visible ones, so a fast scroll doesn't
 /// show an empty row before the list catches up.
 const SPARE_ROWS: usize = 2;
@@ -141,14 +144,18 @@ impl ViewMode {
         .into_owned()
     }
 
-    /// How the list is laid out: cards per row, the height of a row, and
-    /// the height above the first row (the Details header and its gap).
-    /// Every row is exactly this tall, so only the rows in view are built.
-    fn rows(self) -> (usize, f32, f32) {
+    /// How the list is laid out in a viewport `width` wide (0 before the
+    /// list reports it): cards per row, the height of a row, and the height
+    /// above the first row (the Details header and its gap). Every row is
+    /// exactly this tall, so only the rows in view are built. A wider panel
+    /// fits more cards per row; the default width keeps the base count.
+    fn rows(self, width: f32) -> (usize, f32, f32) {
         let list_row_h = LIST_ROW_H + 2.0 * LIST_CARD_PAD;
+        // Cards keep about the size they have at the panel's default width.
+        let fit = |base: usize| base.max((base as f32 * width / DEFAULT_LIST_W) as usize);
         match (self.grid(), self) {
-            (Some((per_row, size)), _) => (per_row, grid_row_h(size), 0.0),
-            (None, ViewMode::Small) => (2, list_row_h, 0.0),
+            (Some((per_row, size)), _) => (fit(per_row), grid_row_h(size), 0.0),
+            (None, ViewMode::Small) => (fit(2), list_row_h, 0.0),
             (None, ViewMode::Details) => (1, list_row_h, LIST_ROW_H + LIST_SPACING),
             (None, _) => (1, list_row_h, 0.0),
         }
@@ -259,10 +266,11 @@ pub enum BlockPaletteMsg {
     Release(Item),
     Menu(Item, MenuAction),
     /// The list scrolled to `offset` (from its top) in a viewport `height`
-    /// tall.
+    /// tall and `width` wide.
     Scrolled {
         offset: f32,
         height: f32,
+        width: f32,
     },
     /// The ribbon gallery's list scrolled to this offset from its top.
     GalleryScrolled(f32),
@@ -273,7 +281,7 @@ pub enum BlockPaletteMsg {
 
 /// What [`BlockPalette::shown_previews_changed`] compares.
 struct PreviewsShownFor {
-    scroll: (f32, f32),
+    scroll: (f32, f32, f32),
     view: ViewMode,
     tab: Tab,
     search: String,
@@ -411,10 +419,10 @@ pub struct BlockPalette {
     pub options_collapsed: bool,
     /// The item a press started on (a drag until released on it).
     pub pressed: Option<Item>,
-    /// Where the list is scrolled to and how tall its viewport is (0 until
-    /// the list first reports it), so the icon views only build the rows
-    /// that can be seen.
-    pub scroll: (f32, f32),
+    /// Where the list is scrolled to and how tall and wide its viewport is
+    /// (0 until the list first reports it), so the icon views only build
+    /// the rows that can be seen, as many cards per row as fit.
+    pub scroll: (f32, f32, f32),
     /// What the message being handled is known to have changed, so the
     /// refresh after it can keep the previews of the other blocks. Cleared
     /// once the message is handled.
@@ -507,8 +515,8 @@ impl BlockPalette {
             return Vec::new();
         }
         let items = self.items();
-        let (per_row, row_h, lead) = self.view.rows();
-        let (offset, height) = self.scroll;
+        let (offset, height, width) = self.scroll;
+        let (per_row, row_h, lead) = self.view.rows(width);
         let height = if height > 0.0 { height } else { FIRST_SCREEN_H };
         let rows = items.len().div_ceil(per_row);
         let range = visible_rows(rows, row_h + LIST_SPACING, offset - lead, height);
@@ -1273,7 +1281,8 @@ pub fn view(
         container(kit::empty_state(msg)).height(Fill).into()
     } else {
         let mut col = column![].spacing(LIST_SPACING);
-        let (per_row, row_h, lead) = palette.view.rows();
+        let (offset, height, width) = palette.scroll;
+        let (per_row, row_h, lead) = palette.view.rows(width);
         if palette.view == ViewMode::Details {
             col = col.push(kit::column_header(vec![
                 kit::column(
@@ -1292,7 +1301,6 @@ pub fn view(
         // list's height and scroll position.
         let rows: Vec<&[Item]> = items.chunks(per_row).collect();
         let pitch = row_h + LIST_SPACING;
-        let (offset, height) = palette.scroll;
         let shown = visible_rows(rows.len(), pitch, offset - lead, height);
         if shown.start > 0 {
             col = col.push(Space::new().height(shown.start as f32 * pitch - LIST_SPACING));
@@ -1330,6 +1338,7 @@ pub fn view(
             pm(BlockPaletteMsg::Scrolled {
                 offset: viewport.absolute_offset().y,
                 height: viewport.bounds().height,
+                width: viewport.bounds().width,
             })
         })
         .width(Fill)
@@ -1590,7 +1599,7 @@ mod tests {
     #[test]
     fn every_view_only_builds_the_rows_in_view_at_their_real_place() {
         for mode in ViewMode::ALL {
-            let (per_row, row_h, lead) = mode.rows();
+            let (per_row, row_h, lead) = mode.rows(0.0);
             let pitch = row_h + LIST_SPACING;
             // Row 1 starts with a name far too long for the list: it stays
             // on one line, so its row is as tall as any other.
@@ -1612,14 +1621,14 @@ mod tests {
             );
             let label = |row: usize| format!("B{:03}", row * per_row);
             // Everything built: the rows really are `pitch` apart.
-            palette.scroll = (0.0, 0.0);
+            palette.scroll = (0.0, 0.0, 0.0);
             let first = label_at(&palette, &label(0)).unwrap();
             let third = label_at(&palette, &label(2)).unwrap();
             assert!((third.y - first.y - 2.0 * pitch).abs() < 0.01, "{mode:?}");
             let far = label_at(&palette, &label(30)).unwrap();
             // Scrolled to row 30 of a 3-row viewport: rows far above are
             // not built, and the ones in view sit where they always did.
-            palette.scroll = (lead + 30.0 * pitch, 3.0 * pitch);
+            palette.scroll = (lead + 30.0 * pitch, 3.0 * pitch, 0.0);
             assert!(label_at(&palette, &label(0)).is_none(), "{mode:?}");
             assert!(label_at(&palette, &label(40)).is_none(), "{mode:?}");
             assert_eq!(label_at(&palette, &label(30)), Some(far), "{mode:?}");
@@ -1718,7 +1727,11 @@ impl BlockPalette {
             BlockPaletteMsg::Search(search) => self.search = search,
             BlockPaletteMsg::ToggleOptions => self.options_collapsed ^= true,
             BlockPaletteMsg::Press(item) => self.pressed = Some(item),
-            BlockPaletteMsg::Scrolled { offset, height } => self.scroll = (offset, height),
+            BlockPaletteMsg::Scrolled {
+                offset,
+                height,
+                width,
+            } => self.scroll = (offset, height, width),
             BlockPaletteMsg::GalleryScrolled(offset) => self.gallery_offset = offset,
             other => return Some(other),
         }

@@ -2382,7 +2382,7 @@ where
     validate_save_extension(path)?;
     let perf = crate::perf::enabled();
     let total_started = iced_core::time::Instant::now();
-    doc.version = version;
+    doc.version = writable_version(version);
     list_layout_viewports(&mut doc);
     let styles_started = iced_core::time::Instant::now();
     sync_current_styles_on_save(&mut doc);
@@ -2676,6 +2676,19 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     commit_atomic_temp(&temp_path, path)
 }
 
+/// The version a save actually writes. A drawing read from a release the
+/// reader does not name (an AC1002..AC1006 DXF, as TQS and other old
+/// exporters still write) carries `DxfVersion::Unknown`; written as is, the
+/// header says `$ACADVER UNKNOWN` and AutoCAD rejects the DXF ("Invalid or
+/// incomplete DXF input"). Such a drawing is saved in the current release,
+/// as AutoCAD saves an old drawing.
+pub fn writable_version(version: document::DxfVersion) -> document::DxfVersion {
+    match version {
+        document::DxfVersion::Unknown => document::DxfVersion::AC1032,
+        known => known,
+    }
+}
+
 /// Save using the document's existing version.
 pub fn save(doc: &Document, path: &Path) -> Result<(), String> {
     save_as_version(doc, path, doc.version)
@@ -2751,7 +2764,7 @@ pub fn save_to_bytes(
 /// save, so there is one implementation of the preparation for every target.
 pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersion) -> Document {
     let perf = crate::perf::enabled();
-    doc.version = version;
+    doc.version = writable_version(version);
     for object in doc.objects.values_mut() {
         if let document::objects::ObjectType::Layout(layout) = object {
             if !layout.name.eq_ignore_ascii_case("Model")
@@ -4007,6 +4020,24 @@ mod prepare_save_tests {
                 "inline and shared serialize diverge for {ext}"
             );
         }
+    }
+
+    #[test]
+    fn a_drawing_of_an_unknown_release_is_saved_in_the_current_one() {
+        // An R2.x DXF, as TQS still exports its drawings.
+        let source = [
+            "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1002", "0", "ENDSEC",
+            "0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "0", "10", "0.0", "20", "0.0",
+            "11", "10.0", "21", "0.0", "0", "ENDSEC", "0", "EOF",
+        ]
+        .join("\n");
+        let doc = load_bytes("old.dxf", source.as_bytes().to_vec()).expect("load");
+        assert_eq!(doc.version, document::DxfVersion::Unknown);
+        let dxf = save_to_bytes(&doc, "dxf", doc.version).expect("dxf");
+        let text = String::from_utf8_lossy(&dxf);
+        assert!(text.contains("AC1032"), "header version not written");
+        assert!(!text.contains("UNKNOWN"), "unknown version written");
+        save_to_bytes(&doc, "dwg", doc.version).expect("dwg");
     }
 }
 

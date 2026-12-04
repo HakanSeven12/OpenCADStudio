@@ -3436,6 +3436,13 @@ pub struct Previews {
     pub preview_text: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
     /// Committed-segment wire drawn during multi-point commands (normal colour).
     pub interim_wire: Option<WireModel>,
+    /// Temporary graphics a tool leaves on the drawing (the Traverse
+    /// Editor's labels): drawn until REGEN or the tool clears them, never
+    /// part of the drawing.
+    pub temp_graphics: Vec<WireModel>,
+    /// Earlier temporary graphics a tool left behind (not erased when it
+    /// moved on); REGEN clears them.
+    pub kept_temp_graphics: Vec<WireModel>,
 }
 
 impl Previews {
@@ -3449,6 +3456,8 @@ impl Previews {
             preview_hatches: Arc::new(Vec::new()),
             preview_text: vec![],
             interim_wire: None,
+            temp_graphics: vec![],
+            kept_temp_graphics: vec![],
         }
     }
 }

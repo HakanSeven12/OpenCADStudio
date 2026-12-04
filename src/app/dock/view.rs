@@ -782,6 +782,7 @@ impl OpenCADStudio {
                     .collect();
                 crate::ui::points_menu::view(&self.palettes.points_menu, &groups, width, chrome)
             }
+            crate::ui::dock::PanelId::TraverseEditor => crate::ui::traverse_editor::view(&self.palettes.traverse, width, chrome),
             crate::ui::dock::PanelId::CommandHistory => {
                 self.command_line
                     .history_panel(&self.command_line_ui.history_content, width, chrome)

@@ -2123,6 +2123,19 @@ impl Scene {
         self.epochs.camera_generation += 1;
     }
 
+    /// Fits the view to the world box `min`..`max` (as ZOOM Extents frames
+    /// the drawing).
+    pub fn fit_box(&mut self, min: glam::DVec3, mut max: glam::DVec3) {
+        if min == max {
+            max += glam::DVec3::splat(1.0);
+        }
+        let aspect = self.active_camera_aspect();
+        let pixels = self.active_camera_pixels();
+        self.view_state.camera.borrow_mut().fit_to_bounds_bordered(min, max, aspect, pixels);
+        self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
+        self.epochs.camera_generation += 1;
+    }
+
     /// Fit model space while including transient locations that affect the
     /// current interaction but are not part of rendered entity geometry.
     pub fn fit_all_with_extra_points(&mut self, points: &[glam::DVec3]) {

@@ -292,6 +292,7 @@ impl OpenCADStudio {
         self.mark_startup_modal_shown();
         use super::ModalKind::*;
         let mut back_to_surface = false;
+        let mut back_to_traverse = false;
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(DocxDrop) {
             self.dialogs.import_dialogs.docx_drop = None;
@@ -518,6 +519,15 @@ impl OpenCADStudio {
             // Cancel or ✕ ends the command that asked (measured).
             // Cancel or ✕ drops the window; what Apply wrote stays.
             Some(PointGroup) => self.point_ui.point_tools.point_group = None,
+            Some(TraverseSettings) => self.palettes.traverse_settings = None,
+            // ✕ is Cancel: nothing is done and the rows stay.
+            Some(TraverseUnsaved) => self.palettes.traverse.pending = None,
+            Some(TraverseAdjust) => self.palettes.traverse_adjust = None,
+            // Settings close back onto the adjustment window.
+            Some(TraverseAdjustSettings) => {
+                self.palettes.traverse_adjust_settings = None;
+                back_to_traverse = self.palettes.traverse_adjust.is_some();
+            }
             Some(PointSettings) => self.point_ui.point_tools.settings = None,
             Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
             Some(CreateSurface) => self.dialogs.surface_dialogs.create = None,
@@ -606,6 +616,9 @@ impl OpenCADStudio {
         self.reset_modal_geometry();
         if back_to_surface {
             self.active_modal = Some(CreateSurface);
+        }
+        if back_to_traverse {
+            self.active_modal = Some(TraverseAdjust);
         }
         // A 3D Studio import that just ran (or is stopped from its
         // material window) reports each texture map it did not find.

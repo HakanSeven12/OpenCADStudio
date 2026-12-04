@@ -1978,6 +1978,7 @@ impl OpenCADStudio {
         // every other group-derived cache must drop their stale epoch.
         self.tabs[i].scene.bump_groups_epoch();
         self.tabs[i].scene.bump_named_selections_epoch();
+        self.traverse_after_history();
         if report {
             self.command_line
                 .push_output(crate::tf!("Undo: {last_label}").as_ref());
@@ -2087,6 +2088,7 @@ impl OpenCADStudio {
         );
         self.restore_history_view(i, step_view);
         self.tabs[i].scene.bump_groups_epoch();
+        self.traverse_after_history();
         self.tabs[i].scene.bump_named_selections_epoch();
         self.command_line
             .push_output(crate::tf!("Redo: {last_label}").as_ref());

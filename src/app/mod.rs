@@ -916,6 +916,13 @@ pub(crate) struct SheetSets {
 pub(crate) struct Palettes {
     /// The civil Create Points menu (open, and its folded-open group).
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
+    /// The civil Traverse Editor pallet.
+    pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
+    /// Traverse Editor Settings while open.
+    pub(crate) traverse_settings: Option<crate::ui::traverse_editor::SettingsWindow>,
+    /// The Traverse Adjustment window and its settings while open.
+    pub(crate) traverse_adjust: Option<crate::ui::window::traverse_adjust::AdjustWindow>,
+    pub(crate) traverse_adjust_settings: Option<crate::ui::window::traverse_adjust::AdjustSettingsWindow>,
     graphic_attributes: crate::ui::window::graphic_attributes::GraphicAttributesState,
     authoring_palette_tab: crate::ui::window::authoring_palettes::Tab,
     /// Point Cloud Manager palette (POINTCLOUDMANAGER).
@@ -2748,6 +2755,10 @@ impl OpenCADStudio {
             }),
             palettes: Box::new(Palettes {
                 points_menu: Default::default(),
+                traverse: Default::default(),
+                traverse_settings: None,
+                traverse_adjust: None,
+                traverse_adjust_settings: None,
                 graphic_attributes: Default::default(),
                 authoring_palette_tab: Default::default(),
                 pc_manager: Default::default(),

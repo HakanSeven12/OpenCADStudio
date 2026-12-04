@@ -5743,6 +5743,8 @@ impl Scene {
                 && self.highlights.picked_face_wires.is_empty()
                 && self.highlights.cv_net_wires.is_empty()
                 && cloud_2d_wires.is_empty()
+                && self.previews.temp_graphics.is_empty()
+                && self.previews.kept_temp_graphics.is_empty()
                 && indicator_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -5762,6 +5764,8 @@ impl Scene {
             v.extend(self.highlights.picked_face_wires.iter().cloned());
             v.extend(self.highlights.cv_net_wires.values().flatten().cloned());
             v.extend(cloud_2d_wires);
+            v.extend(self.previews.temp_graphics.iter().cloned());
+            v.extend(self.previews.kept_temp_graphics.iter().cloned());
             v.extend(indicator_wires);
             Arc::new(v)
         };

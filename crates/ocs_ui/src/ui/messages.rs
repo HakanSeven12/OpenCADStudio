@@ -221,6 +221,14 @@ pub enum ModalKind {
     PointGroup,
     /// The Create Points pallet's Point Creation Settings.
     PointSettings,
+    /// Traverse Editor Settings.
+    TraverseSettings,
+    /// The Traverse Editor's unsaved changes question.
+    TraverseUnsaved,
+    /// The Traverse Adjustment window.
+    TraverseAdjust,
+    /// COGO Adjustment Settings of Traverse Adjustment.
+    TraverseAdjustSettings,
     CorridorPoints,
     /// Create Surface (also the second step of Create Surface from Grading).
     CreateSurface,

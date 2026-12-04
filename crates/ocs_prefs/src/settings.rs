@@ -407,6 +407,8 @@ pub struct UserSettings {
     /// new drawing, 1 an open drawing, 2 an existing drawing; measured:
     /// kept between sessions).
     pub crop_surface_target: u8,
+    /// The Traverse Editor's and Traverse Adjustment's settings.
+    pub traverse: crate::modules::civil::traverse::Prefs,
     /// HYPERLINKOPTIONS: the hyperlink cursor, tooltip and shortcut menu.
     pub hyperlink_options: bool,
     /// XDWGFADECTL: how much referenced drawings fade (-90..=90; negative is off).
@@ -1002,6 +1004,7 @@ impl Default for UserSettings {
             field_display: true,
             annotation_scale_prompt: true,
             crop_surface_target: 0,
+            traverse: Default::default(),
             hyperlink_options: true,
             xref_fade: 50,
             layer_lock_fade: 50,

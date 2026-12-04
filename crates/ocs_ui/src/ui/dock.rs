@@ -202,13 +202,15 @@ pub enum PanelId {
     Assistant,
     /// The civil point creation commands and point groups (Create Points).
     CreatePoints,
+    /// The civil Traverse Editor (TRAVERSEEDITOR).
+    TraverseEditor,
     /// Dynamic plugin dockable side panel / palette (identified by unique numeric ID).
     Plugin(u32),
 }
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 22] = [
+    pub const ALL: [PanelId; 23] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -231,6 +233,7 @@ impl PanelId {
         PanelId::CommandHistory,
         PanelId::Assistant,
         PanelId::CreatePoints,
+        PanelId::TraverseEditor,
     ];
 
     /// Localized-friendly display name used by the collapsed/edge chrome.
@@ -258,6 +261,7 @@ impl PanelId {
             PanelId::CommandHistory => "Command History",
             PanelId::Assistant => "Assistant",
             PanelId::CreatePoints => "Create Points",
+            PanelId::TraverseEditor => "Traverse Editor",
             PanelId::Plugin(_) => "Plugin",
         }
     }
@@ -291,6 +295,7 @@ impl PanelId {
             PanelId::CommandHistory => include_bytes!("../../../../assets/icons/ui/list.svg"),
             PanelId::Assistant => crate::ui::window::assistant::ICON,
             PanelId::CreatePoints => include_bytes!("../../../../assets/icons/civil/points.svg"),
+            PanelId::TraverseEditor => include_bytes!("../../../../assets/icons/civil/traverse/editor.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,
         }
     }
@@ -320,6 +325,7 @@ impl PanelId {
             PanelId::CommandHistory => 420.0,
             PanelId::Assistant => 380.0,
             PanelId::CreatePoints => 280.0,
+            PanelId::TraverseEditor => 1240.0,
             PanelId::Plugin(_) => 280.0,
         }
     }
@@ -329,6 +335,7 @@ impl PanelId {
     fn max_width(self) -> f32 {
         match self {
             PanelId::ExternalReferences | PanelId::Layers => DOCK_MAX_W * 2.0,
+            PanelId::TraverseEditor => DOCK_MAX_W * 4.0,
             _ => DOCK_MAX_W,
         }
     }

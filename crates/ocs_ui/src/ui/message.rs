@@ -348,6 +348,16 @@ pub enum Message {
     PointGroup(crate::ui::window::point_group::PointGroupMsg),
     PointTool(crate::ui::window::point_tools::PointToolMsg),
     PointSettings(crate::ui::window::point_settings::PointSettingsMsg),
+    /// The civil Traverse Editor pallet.
+    Traverse(crate::ui::traverse_editor::TraverseMsg),
+    /// Traverse Editor Settings.
+    TraverseSettings(crate::ui::traverse_editor::SettingsMsg),
+    /// The Traverse Editor's unsaved changes question.
+    TraverseUnsaved(crate::ui::traverse_editor::UnsavedAnswer),
+    /// The Traverse Adjustment window.
+    TraverseAdjust(crate::ui::window::traverse_adjust::AdjustMsg),
+    /// COGO Adjustment Settings.
+    TraverseAdjustSettings(crate::ui::window::traverse_adjust::AdjustSettingsMsg),
     /// An edit in a window of the Surfaces menu.
     SurfaceDialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg),
     MTextDialog(crate::ui::window::mtext_dialogs::MTextDialogMsg),

@@ -748,6 +748,25 @@ impl Scene {
         transform_preview_wires(wires)
     }
 
+    /// Shows `wires` as temporary graphics (kept across commands; REGEN
+    /// clears them).
+    pub fn set_temp_graphics(&mut self, wires: Vec<WireModel>) {
+        self.previews.temp_graphics = wires;
+    }
+
+    /// Leaves the current temporary graphics on the drawing while the tool
+    /// draws new ones.
+    pub fn keep_temp_graphics(&mut self) {
+        let wires = std::mem::take(&mut self.previews.temp_graphics);
+        self.previews.kept_temp_graphics.extend(wires);
+    }
+
+    /// Clears every temporary graphic, kept ones too.
+    pub fn clear_temp_graphics(&mut self) {
+        self.previews.temp_graphics.clear();
+        self.previews.kept_temp_graphics.clear();
+    }
+
     pub fn set_interim_wire(&mut self, w: WireModel) {
         // Overlay wire — same reasoning as `set_preview_wires`: no geometry
         // bump, so the model isn't re-tessellated on every interim update.

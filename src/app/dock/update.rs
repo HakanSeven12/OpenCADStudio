@@ -226,6 +226,7 @@ impl OpenCADStudio {
                     return self.unfold_pallet_windows(id);
                 }
             }
+            DockMsg::Close(crate::ui::dock::PanelId::TraverseEditor) => return self.close_traverse_editor(),
             DockMsg::Close(id) => return self.dock_set_open(id, false),
             DockMsg::Hover(_)
             | DockMsg::HoverEnd(_)
@@ -763,6 +764,7 @@ impl OpenCADStudio {
                     PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                     PanelId::Assistant => self.palettes.assistant.opened(),
                     PanelId::CreatePoints => self.palettes.points_menu.open = true,
+                    PanelId::TraverseEditor => self.palettes.traverse.open = true,
                     PanelId::CommandHistory => {
                         self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
@@ -877,6 +879,7 @@ impl OpenCADStudio {
             PanelId::QuickCalc => self.palettes.quick_calc.show = false,
             PanelId::Assistant => self.palettes.assistant.show = false,
             PanelId::CreatePoints => self.palettes.points_menu.open = false,
+            PanelId::TraverseEditor => self.palettes.traverse.open = false,
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -1020,6 +1023,7 @@ impl OpenCADStudio {
             PanelId::QuickCalc => self.palettes.quick_calc.show,
             PanelId::Assistant => self.palettes.assistant.show,
             PanelId::CreatePoints => self.palettes.points_menu.open,
+            PanelId::TraverseEditor => self.palettes.traverse.open,
             PanelId::CommandHistory => self.panels_shown.show_command_history,
             PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {

@@ -21,6 +21,7 @@ pub mod node_graph;
 pub mod overlay;
 pub mod panel_events;
 pub mod points_menu;
+pub mod traverse_editor;
 pub mod prefs;
 pub mod popup;
 pub mod properties;

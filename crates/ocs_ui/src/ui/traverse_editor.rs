@@ -1,0 +1,756 @@
+//! The civil Traverse Editor pallet (TRAVERSEEDITOR): a toolbar over a grid
+//! of traverse rows. Each row is a Point, Line, Chord Arc, Radial Arc or
+//! Side Shot; the grid works out each row's point as it is typed, and the
+//! application draws the traverse (COGO points, one polyline, side shot
+//! lines and temporary labels).
+
+use iced::widget::{button, column, container, mouse_area, pick_list, row, scrollable, text, text_input, Space};
+use iced::{Background, Border, Color, Element, Length, Padding, Theme};
+
+use crate::modules::civil::traverse::{self as trv, AngleFormat, Cell, Row, RowError, RowResult, Side};
+use crate::t;
+use crate::ui::dock::{Chrome, PanelId};
+use crate::ui::kit;
+use crate::ui::message::Message;
+use crate::ui::style::{chrome, kit_metrics as km};
+
+/// What drawing the traverse draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DrawMode {
+    #[default]
+    PointsAndLines,
+    Points,
+    Lines,
+}
+
+impl DrawMode {
+    pub const ALL: [DrawMode; 3] = [DrawMode::PointsAndLines, DrawMode::Points, DrawMode::Lines];
+    pub fn label(self) -> &'static str {
+        match self {
+            DrawMode::PointsAndLines => "Points and Lines",
+            DrawMode::Points => "Points",
+            DrawMode::Lines => "Lines",
+        }
+    }
+    pub fn points(self) -> bool {
+        self != DrawMode::Lines
+    }
+    pub fn lines(self) -> bool {
+        self != DrawMode::Points
+    }
+}
+
+/// Where the view goes as the traverse changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ZoomMode {
+    #[default]
+    Extents,
+    CurrentRow,
+    None,
+}
+
+impl ZoomMode {
+    pub const ALL: [ZoomMode; 3] = [ZoomMode::Extents, ZoomMode::CurrentRow, ZoomMode::None];
+    pub fn label(self) -> &'static str {
+        match self {
+            ZoomMode::Extents => "Zoom Extents",
+            ZoomMode::CurrentRow => "Zoom Current Row",
+            ZoomMode::None => "No Zoom",
+        }
+    }
+}
+
+/// The toolbar's drop-down lists and the row menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    Draw,
+    Zoom,
+    Arcs,
+    Row(usize),
+}
+
+/// What the row menu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowAction {
+    InsertBefore,
+    InsertAfter,
+    Delete,
+    MoveUp,
+    MoveDown,
+    Renumber,
+    Copy,
+    CopySelected,
+}
+
+/// What a toolbar button asks for once the editor's unsaved changes are
+/// settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pending {
+    New,
+    Open,
+    LoadFromEntity,
+    Close,
+}
+
+#[derive(Debug, Clone)]
+pub enum TraverseMsg {
+    New,
+    Open,
+    LoadFromEntity,
+    Save,
+    SaveAs,
+    Balance,
+    Settings,
+    Help,
+    ToggleMenu(Menu),
+    CloseMenu,
+    Draw(DrawMode),
+    Zoom(ZoomMode),
+    Arcs(bool),
+    Select(usize),
+    Edit(usize, Cell, String),
+    Commit,
+    SetSide(usize, Side),
+    Row(usize, RowAction),
+    /// Pick the occupied point of a Point row in the drawing.
+    PickPoint(usize),
+    /// A file picked to open.
+    OpenPath(std::path::PathBuf),
+    /// A file picked to save to.
+    SavePath(std::path::PathBuf),
+    /// A file dialog closed with nothing picked.
+    Picked(Option<std::path::PathBuf>),
+}
+
+/// The editor's settings (Traverse Editor Settings).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorSettings {
+    /// Labels: automatically adjust scale to fit line length.
+    pub label_auto_scale: bool,
+    pub format: AngleFormat,
+    /// Point conflict: overwrite the COGO point (otherwise create one).
+    pub overwrite: bool,
+    pub erase_on_new: bool,
+    pub erase_on_open: bool,
+    pub erase_on_load: bool,
+    pub erase_on_close: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self { label_auto_scale: true, format: AngleFormat::DecimalDms, overwrite: false, erase_on_new: false, erase_on_open: false, erase_on_load: false, erase_on_close: false }
+    }
+}
+
+/// What the editor drew for a row.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Drawn {
+    /// The row's COGO point.
+    pub point: Option<u64>,
+    /// A side shot's line.
+    pub line: Option<u64>,
+}
+
+/// The pallet's state.
+#[derive(Debug, Clone)]
+pub struct TraverseEditor {
+    pub open: bool,
+    pub rows: Vec<Row>,
+    pub selected: usize,
+    /// The cell typed into last (committed on Enter or on leaving it).
+    pub editing: Option<(usize, Cell)>,
+    pub solved: Vec<Option<RowResult>>,
+    /// Each row's point as last shown (a row that stops solving keeps it).
+    pub shown: Vec<Option<[f64; 2]>>,
+    pub path: Option<std::path::PathBuf>,
+    pub dirty: bool,
+    pub draw: DrawMode,
+    pub zoom: ZoomMode,
+    pub arcs: bool,
+    pub menu: Option<Menu>,
+    pub status: Option<(String, bool)>,
+    pub settings: EditorSettings,
+    pub drawn: Vec<Drawn>,
+    /// The traverse's polylines.
+    pub polylines: Vec<u64>,
+    pub pending: Option<Pending>,
+    /// The drawing tab what was drawn belongs to.
+    pub tab: Option<u64>,
+}
+
+impl Default for TraverseEditor {
+    fn default() -> Self {
+        Self {
+            open: false,
+            rows: vec![Row { side: Side::Point, ..Default::default() }],
+            selected: 0,
+            editing: None,
+            solved: Vec::new(),
+            shown: Vec::new(),
+            path: None,
+            dirty: false,
+            draw: DrawMode::default(),
+            zoom: ZoomMode::default(),
+            arcs: true,
+            menu: None,
+            status: None,
+            settings: EditorSettings::default(),
+            drawn: Vec::new(),
+            polylines: Vec::new(),
+            pending: None,
+            tab: None,
+        }
+    }
+}
+
+impl TraverseEditor {
+    /// The rows with the empty row the grid always ends with.
+    pub fn ensure_new_row(&mut self) {
+        if self.rows.last().is_none_or(|r| !r.is_blank() || r.side == Side::Point && self.rows.len() > 1) {
+            self.rows.push(Row::default());
+        }
+        self.drawn.resize(self.rows.len(), Drawn::default());
+        self.shown.resize(self.rows.len(), None);
+    }
+
+    /// Solves the rows; `lookup` finds a drawing point by number or name.
+    pub fn solve(&mut self, lookup: &dyn Fn(&str) -> Option<[f64; 2]>) {
+        self.solved = trv::solve(&self.rows, self.settings.format, lookup);
+        self.shown.resize(self.rows.len(), None);
+        self.status = None;
+        for (k, r) in self.solved.iter().enumerate() {
+            match r {
+                Some(Ok(s)) => self.shown[k] = Some(s.end),
+                Some(Err(e)) => self.status = Some((t!(e.message()).into_owned(), true)),
+                None => {}
+            }
+        }
+    }
+
+    fn error(&self, k: usize) -> Option<&RowError> {
+        self.solved.get(k).and_then(|r| r.as_ref()).and_then(|r| r.as_ref().err())
+    }
+
+    fn result(&self, k: usize) -> Option<&trv::Solved> {
+        self.solved.get(k).and_then(|r| r.as_ref()).and_then(|r| r.as_ref().ok())
+    }
+
+    /// The row menu's action on row `k` (the grid's own part; drawing and
+    /// the clipboard are the application's).
+    pub fn row_action(&mut self, k: usize, a: RowAction) {
+        let n = self.rows.len();
+        match a {
+            RowAction::InsertBefore if k < n => {
+                self.rows.insert(k, Row::default());
+                self.drawn.insert(k, Drawn::default());
+                self.shown.insert(k, None);
+                self.selected = k;
+            }
+            RowAction::InsertAfter if k < n => {
+                self.rows.insert(k + 1, Row::default());
+                self.drawn.insert((k + 1).min(self.drawn.len()), Drawn::default());
+                self.shown.insert((k + 1).min(self.shown.len()), None);
+                self.selected = k + 1;
+            }
+            RowAction::Delete if k + 1 < n => {
+                self.rows.remove(k);
+                if k < self.drawn.len() {
+                    self.drawn.remove(k);
+                }
+                if k < self.shown.len() {
+                    self.shown.remove(k);
+                }
+                self.selected = k.min(self.rows.len().saturating_sub(1));
+            }
+            RowAction::MoveUp if k > 0 && k + 1 < n => {
+                self.rows.swap(k, k - 1);
+                self.drawn.swap(k, k - 1);
+                self.selected = k - 1;
+            }
+            RowAction::MoveDown if k + 2 < n => {
+                self.rows.swap(k, k + 1);
+                self.drawn.swap(k, k + 1);
+                self.selected = k + 1;
+            }
+            _ => return,
+        }
+        self.dirty = true;
+        self.ensure_new_row();
+    }
+
+    /// The rows as text, one line per row, cells tab-separated (Copy to
+    /// Clipboard: all rows; Copy Selected: the selected one).
+    pub fn clipboard_text(&self, only: Option<usize>) -> String {
+        let mut out = String::new();
+        let head = ["Side", "Occupied Point", "Angle", "Distance", "Radial", "Radius", "Δ Angle", "Length", "North", "East", "Name", "Description"];
+        out.push_str(&head.join("\t"));
+        out.push_str("\r\n");
+        for (k, r) in self.rows.iter().enumerate() {
+            if only.is_some_and(|o| o != k) || (r.is_blank() && r.side != Side::Point) {
+                continue;
+            }
+            let (n, e) = self.shown.get(k).copied().flatten().map_or((String::new(), String::new()), |p| (format!("{:.4}", p[1]), format!("{:.4}", p[0])));
+            let cells = [
+                r.side.name().to_string(),
+                r.occupied.clone(),
+                r.angle.clone(),
+                r.distance.clone(),
+                r.radial.clone(),
+                r.radius.clone(),
+                self.shown_cell(k, Cell::Delta).0,
+                self.shown_cell(k, Cell::Length).0,
+                n,
+                e,
+                r.name.clone(),
+                r.description.clone(),
+            ];
+            out.push_str(&cells.join("\t"));
+            out.push_str("\r\n");
+        }
+        out
+    }
+
+    /// A cell's text and whether it was worked out (shown in italics).
+    pub fn shown_cell(&self, k: usize, c: Cell) -> (String, bool) {
+        let Some(r) = self.rows.get(k) else { return (String::new(), false) };
+        // A later Point row shows how far it is from the station before it
+        // (measured: read only, full precision).
+        if r.side == Side::Point && c == Cell::Distance {
+            let here = self.result(k).map(|s| s.end);
+            let before = (0..k).rev().find(|j| self.rows[*j].side != Side::SideShot).and_then(|j| self.result(j)).map(|s| s.end);
+            return match (here, before) {
+                (Some(a), Some(b)) => (format!("{}", (a[0] - b[0]).hypot(a[1] - b[1])), true),
+                _ => (String::new(), false),
+            };
+        }
+        let typed = r.get(c).to_string();
+        if !typed.trim().is_empty() || !r.side.is_arc() {
+            return (typed, false);
+        }
+        let Some(s) = self.result(k) else { return (typed, false) };
+        match c {
+            Cell::Delta => (trv::dms_text(s.delta), true),
+            Cell::Length => (format!("{:.3}", s.length), true),
+            Cell::Radius if r.side == Side::ChordArc => (format!("{:.3}", s.radius), true),
+            Cell::Distance if r.side == Side::ChordArc => (format!("{:.3}", s.chord), true),
+            _ => (typed, false),
+        }
+    }
+}
+
+fn msg(m: TraverseMsg) -> Message {
+    Message::Traverse(m)
+}
+
+pub const ICON_TRAVERSE: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse.svg");
+pub const ICON_EDITOR: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse/editor.svg");
+pub const ICON_ADJUST: &[u8] = include_bytes!("../../../../assets/icons/civil/traverse/adjust.svg");
+const ICON_NEW: &[u8] = include_bytes!("../../../../assets/icons/ui/doc_new.svg");
+const ICON_OPEN: &[u8] = include_bytes!("../../../../assets/icons/ui/folder_open.svg");
+const ICON_LOAD: &[u8] = include_bytes!("../../../../assets/icons/blocks/select_objects.svg");
+const ICON_SAVE: &[u8] = include_bytes!("../../../../assets/icons/ui/save.svg");
+const ICON_SAVE_AS: &[u8] = include_bytes!("../../../../assets/icons/ui/file_export.svg");
+const ICON_POINTS: &[u8] = include_bytes!("../../../../assets/icons/civil/points.svg");
+const ICON_ZOOM: &[u8] = include_bytes!("../../../../assets/icons/zoom_ext.svg");
+const ICON_ARCS: &[u8] = include_bytes!("../../../../assets/icons/arc/arc_3p.svg");
+const ICON_HELP: &[u8] = include_bytes!("../../../../assets/icons/ui/help.svg");
+const ICON_PICK: &[u8] = include_bytes!("../../../../assets/icons/ui/pick_point.svg");
+
+/// Column widths, in grid order (row number first).
+const W_NUM: f32 = 36.0;
+fn width(c: Cell) -> f32 {
+    match c {
+        Cell::Side => 104.0,
+        Cell::Occupied => 128.0,
+        Cell::Angle => 100.0,
+        Cell::Distance => 92.0,
+        Cell::Radial => 84.0,
+        Cell::Radius => 84.0,
+        Cell::Delta => 92.0,
+        Cell::Length => 84.0,
+        Cell::Name => 72.0,
+        Cell::Description => 132.0,
+    }
+}
+const W_COORD: f32 = 104.0;
+const ROW_H: f32 = 22.0;
+
+fn caption(s: impl Into<String>) -> Element<'static, Message> {
+    container(text(s.into()).size(10.5).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::muted(th)) }))
+        .padding([0.0, km::CELL_PAD_X])
+        .center_y(Length::Fixed(18.0))
+        .into()
+}
+
+fn sep() -> Element<'static, Message> {
+    container(Space::new().width(km::LINE).height(Length::Fixed(14.0)))
+        .style(|th: &Theme| container::Style { background: Some(Background::Color(chrome::border(th))), ..Default::default() })
+        .into()
+}
+
+fn tool<'a>(art: &'static [u8], tip: &'static str, m: TraverseMsg) -> Element<'a, Message> {
+    kit::tool_button(crate::ui::icons::semantic(art, km::ROW_ICON), t!(tip).into_owned(), Some(msg(m)), false)
+}
+
+/// A toolbar list: its icon, the choice shown, a caret; open, its choices below.
+fn chooser<'a>(state: &TraverseEditor, which: Menu, art: &'static [u8], shown: &'static str, items: Vec<(&'static str, bool, TraverseMsg)>) -> Element<'a, Message> {
+    let open = state.menu == Some(which);
+    let face = button(
+        row![
+            crate::ui::icons::semantic(art, km::ROW_ICON),
+            text(t!(shown).into_owned()).size(11),
+            crate::ui::icons::tinted(crate::ui::icons::TRI_DOWN, 8.0, chrome::muted),
+        ]
+        .spacing(5)
+        .align_y(iced::Center),
+    )
+    .on_press(msg(if open { TraverseMsg::CloseMenu } else { TraverseMsg::ToggleMenu(which) }))
+    .height(Length::Fixed(km::TOOL_H))
+    .padding([0, 6])
+    .style(kit::flat_button_style(open));
+    if !open {
+        return face.into();
+    }
+    let items: Vec<kit::menu::Item> = items.into_iter().map(|(l, on, m)| kit::menu::Item::new(t!(l).into_owned(), msg(m)).mark(kit::menu::Mark::Radio(on))).collect();
+    let w = kit::menu::width(&items);
+    iced_aw::DropDown::new(face, kit::menu::view(items), true)
+        .width(Length::Fixed(w))
+        .height(Length::Shrink)
+        .on_dismiss(msg(TraverseMsg::CloseMenu))
+        .into()
+}
+
+fn toolbar<'a>(state: &'a TraverseEditor) -> Element<'a, Message> {
+    let draw = chooser(state, Menu::Draw, ICON_POINTS, state.draw.label(), DrawMode::ALL.iter().map(|d| (d.label(), *d == state.draw, TraverseMsg::Draw(*d))).collect());
+    let zoom = chooser(state, Menu::Zoom, ICON_ZOOM, state.zoom.label(), ZoomMode::ALL.iter().map(|z| (z.label(), *z == state.zoom, TraverseMsg::Zoom(*z))).collect());
+    let arcs = chooser(
+        state,
+        Menu::Arcs,
+        ICON_ARCS,
+        if state.arcs { "Lines and Arcs" } else { "Lines" },
+        vec![("Lines and Arcs", state.arcs, TraverseMsg::Arcs(true)), ("Lines", !state.arcs, TraverseMsg::Arcs(false))],
+    );
+    let file = state.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    let mut bar = row![
+        tool(ICON_NEW, "New", TraverseMsg::New),
+        tool(ICON_OPEN, "Open", TraverseMsg::Open),
+        tool(ICON_LOAD, "Load from entity", TraverseMsg::LoadFromEntity),
+        sep(),
+        tool(ICON_SAVE, "Save", TraverseMsg::Save),
+        tool(ICON_SAVE_AS, "Save As", TraverseMsg::SaveAs),
+        sep(),
+        tool(ICON_ADJUST, "Load Balance Tool", TraverseMsg::Balance),
+        sep(),
+        kit::tooltip(draw, t!("Draw").into_owned(), kit::TipPosition::Bottom),
+        kit::tooltip(zoom, t!("Zoom").into_owned(), kit::TipPosition::Bottom),
+        kit::tooltip(arcs, t!("Draw Lines and Arcs").into_owned(), kit::TipPosition::Bottom),
+        sep(),
+        tool(crate::ui::icons::GEAR, "Settings", TraverseMsg::Settings),
+        tool(ICON_HELP, "Help", TraverseMsg::Help),
+        Space::new().width(10),
+    ]
+    .spacing(2)
+    .align_y(iced::Center);
+    if !file.is_empty() {
+        let name = text(file).size(11).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::muted(th)) });
+        bar = bar.push(name);
+        if state.dirty {
+            bar = bar.push(kit::menu::dot(km::DIRTY_DOT, chrome::accent));
+        }
+    }
+    kit::band(bar)
+}
+
+/// The two header rows: groups over the columns.
+fn header<'a>() -> Element<'a, Message> {
+    let group = |label: &'static str, w: f32| -> Element<'a, Message> {
+        container(text(t!(label).into_owned()).size(10).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::accent(th)) }))
+            .width(Length::Fixed(w))
+            .center_x(Length::Fixed(w))
+            .padding(Padding::ZERO.top(2))
+            .style(|th: &Theme| container::Style {
+                border: Border { color: chrome::border(th), width: 0.0, radius: 0.0.into() },
+                ..Default::default()
+            })
+            .into()
+    };
+    let groups = row![
+        Space::new().width(W_NUM + width(Cell::Side) + width(Cell::Occupied)),
+        group("Point Line Chord", width(Cell::Angle) + width(Cell::Distance)),
+        group("Arc", width(Cell::Radial) + width(Cell::Radius) + width(Cell::Delta) + width(Cell::Length)),
+        group("Coordinate", 2.0 * W_COORD),
+        group("COGO Point", width(Cell::Name) + width(Cell::Description)),
+    ];
+    let col = |label: &'static str, w: f32| -> Element<'a, Message> { container(caption(t!(label).into_owned())).width(Length::Fixed(w)).into() };
+    let names = row![
+        Space::new().width(W_NUM),
+        col("Side", width(Cell::Side)),
+        col("Occupied Point", width(Cell::Occupied)),
+        col("Angle", width(Cell::Angle)),
+        col("Distance", width(Cell::Distance)),
+        col("Radial", width(Cell::Radial)),
+        col("Radius", width(Cell::Radius)),
+        col("Δ Angle", width(Cell::Delta)),
+        col("Length", width(Cell::Length)),
+        col("North", W_COORD),
+        col("East", W_COORD),
+        col("Name", width(Cell::Name)),
+        col("Description", width(Cell::Description)),
+    ];
+    container(column![groups, names])
+        .style(|th: &Theme| container::Style {
+            background: Some(Background::Color(chrome::surface_raised(th))),
+            border: Border { color: chrome::border(th), width: 0.0, radius: 0.0.into() },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn cell_style(error: bool, worked_out: bool) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |th: &Theme, status| {
+        let mut s = crate::ui::style::form::field_style(th, status);
+        if error {
+            s.border.color = chrome::danger(th);
+            s.border.width = 1.5;
+        }
+        if worked_out {
+            s.value = chrome::muted(th);
+        }
+        s
+    }
+}
+
+fn readonly<'a>(value: String, w: f32, italic: bool) -> Element<'a, Message> {
+    let mut t = text(value).size(11);
+    if italic {
+        t = t.font(iced::Font { style: iced::font::Style::Italic, ..iced::Font::DEFAULT });
+    }
+    container(t.style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::muted(th)) }))
+        .width(Length::Fixed(w))
+        .padding([0.0, km::CELL_PAD_X + 2.0])
+        .center_y(Length::Fixed(ROW_H))
+        .into()
+}
+
+fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
+    let r = &state.rows[k];
+    let selected = state.selected == k;
+    let error = state.error(k).map(|e| e.cell());
+    let num = {
+        let face = container(text((k + 1).to_string()).size(11))
+            .width(Length::Fixed(W_NUM - 4.0))
+            .center_y(Length::Fixed(ROW_H))
+            .padding([0, 6]);
+        let face = mouse_area(face).on_press(msg(TraverseMsg::Select(k))).on_right_press(msg(TraverseMsg::ToggleMenu(Menu::Row(k))));
+        let base: Element<'a, Message> = container(face).width(Length::Fixed(W_NUM)).into();
+        if state.menu == Some(Menu::Row(k)) {
+            let a = |label: &'static str, action: RowAction, on: bool| kit::menu::Item::new(t!(label).into_owned(), msg(TraverseMsg::Row(k, action))).enabled(on);
+            let last = k + 1 >= state.rows.len();
+            let items = vec![
+                a("Insert Row Before", RowAction::InsertBefore, true),
+                a("Insert Row After", RowAction::InsertAfter, true),
+                a("Delete Row", RowAction::Delete, !last),
+                kit::menu::Item::Separator,
+                a("Move Up", RowAction::MoveUp, k > 0 && !last),
+                a("Move Down", RowAction::MoveDown, k + 2 < state.rows.len()),
+                kit::menu::Item::Separator,
+                a("Renumber Points", RowAction::Renumber, true),
+                kit::menu::Item::Separator,
+                a("Copy to Clipboard", RowAction::Copy, true),
+                a("Copy Selected to Clipboard", RowAction::CopySelected, true),
+            ];
+            let w = kit::menu::width(&items);
+            iced_aw::DropDown::new(base, kit::menu::view(items), true)
+                .width(Length::Fixed(w))
+                .height(Length::Shrink)
+                .alignment(iced_aw::drop_down::Alignment::BottomEnd)
+                .on_dismiss(msg(TraverseMsg::CloseMenu))
+                .into()
+        } else {
+            base
+        }
+    };
+    let side = pick_list(Some(r.side.name().to_string()), Side::ALL.iter().map(|s| t!(s.name()).into_owned()).collect::<Vec<_>>(), |s: &String| s.clone())
+        .on_select(move |s: String| {
+            let side = Side::ALL.into_iter().find(|x| t!(x.name()) == s.as_str()).unwrap_or_default();
+            msg(TraverseMsg::SetSide(k, side))
+        })
+        .text_size(11)
+        .padding([2, 6])
+        .width(Length::Fixed(width(Cell::Side) - 4.0));
+    let mut line = row![num, container(side).width(Length::Fixed(width(Cell::Side))).center_y(Length::Fixed(ROW_H))].align_y(iced::Center);
+    for c in [Cell::Occupied, Cell::Angle, Cell::Distance, Cell::Radial, Cell::Radius, Cell::Delta, Cell::Length] {
+        if !c.editable(r.side) {
+            let (value, worked) = state.shown_cell(k, c);
+            line = if worked { line.push(readonly(value, width(c), true)) } else { line.push(Space::new().width(width(c))) };
+            continue;
+        }
+        let (value, worked) = state.shown_cell(k, c);
+        let typed = r.get(c).to_string();
+        let shown = if typed.is_empty() && worked { value.clone() } else { typed };
+        let input = text_input(if worked { &value } else { "" }, &shown)
+            .size(11)
+            .padding([2, 4])
+            .width(Length::Fill)
+            .style(cell_style(error == Some(c), worked))
+            .on_input(move |v| msg(TraverseMsg::Edit(k, c, v)))
+            .on_submit(msg(TraverseMsg::Commit));
+        let input: Element<'a, Message> = if c == Cell::Occupied {
+            row![input, kit::tool_button(crate::ui::icons::tinted(ICON_PICK, 12.0, chrome::text), t!("Select a point").into_owned(), Some(msg(TraverseMsg::PickPoint(k))), false)]
+                .spacing(1)
+                .align_y(iced::Center)
+                .into()
+        } else {
+            input.into()
+        };
+        line = line.push(container(input).width(Length::Fixed(width(c))).padding([0, 1]));
+    }
+    let (n, e) = state.shown.get(k).copied().flatten().map_or((String::new(), String::new()), |p| (format!("{:.4}", p[1]), format!("{:.4}", p[0])));
+    line = line.push(readonly(n, W_COORD, false)).push(readonly(e, W_COORD, false));
+    for c in [Cell::Name, Cell::Description] {
+        let input = text_input("", r.get(c))
+            .size(11)
+            .padding([2, 4])
+            .width(Length::Fill)
+            .style(cell_style(error == Some(c), false))
+            .on_input(move |v| msg(TraverseMsg::Edit(k, c, v)))
+            .on_submit(msg(TraverseMsg::Commit));
+        line = line.push(container(input).width(Length::Fixed(width(c))).padding([0, 1]));
+    }
+    let body = mouse_area(container(line).height(Length::Fixed(ROW_H + 2.0)).center_y(Length::Fixed(ROW_H + 2.0))).on_press(msg(TraverseMsg::Select(k)));
+    container(body)
+        .style(move |th: &Theme| container::Style {
+            background: selected.then(|| Background::Color(chrome::row_selected(th))),
+            border: Border { color: chrome::border(th), width: 0.0, radius: 0.0.into() },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn grid_width() -> f32 {
+    W_NUM + Cell::ALL.iter().filter(|c| **c != Cell::Name && **c != Cell::Description).map(|c| width(*c)).sum::<f32>() + 2.0 * W_COORD + width(Cell::Name) + width(Cell::Description)
+}
+
+/// The pallet.
+pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, Message> {
+    let title_bar = crate::ui::dock::title_bar(PanelId::TraverseEditor, t!("Traverse Editor").into_owned(), chrome_);
+    let mut rows = column![];
+    for k in 0..state.rows.len() {
+        rows = rows.push(grid_row(state, k));
+    }
+    let grid = column![header(), scrollable(rows).height(Length::Fill)].width(Length::Fixed(grid_width()));
+    let grid = scrollable(grid).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())).height(Length::Fill);
+    let status: Element<'_, Message> = match &state.status {
+        Some((s, error)) => {
+            let error = *error;
+            container(text(s.clone()).size(11).style(move |th: &Theme| iced::widget::text::Style { color: Some(if error { chrome::danger(th) } else { chrome::muted(th) }) }))
+                .padding([2.0, km::GRID_INSET_L])
+                .into()
+        }
+        None => Space::new().height(0).into(),
+    };
+    let body = column![toolbar(state), container(grid).padding(Padding::ZERO.left(km::GRID_INSET_L).top(km::TOOL_GAP)).height(Length::Fill), status];
+    kit::palette(title_bar, body, width)
+}
+
+/// The settings window's state (Traverse Editor Settings).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettingsWindow {
+    pub settings: EditorSettings,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum SettingsMsg {
+    AutoScale(bool),
+    Format(AngleFormat),
+    Overwrite(bool),
+    EraseOnNew(bool),
+    EraseOnOpen(bool),
+    EraseOnLoad(bool),
+    EraseOnClose(bool),
+    Ok,
+    Help,
+}
+
+/// Traverse Editor Settings: labels, direction input, point conflicts and
+/// when the traverse's graphics are erased.
+pub fn view_settings(state: &SettingsWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+    use crate::ui::style::form::{button_style, dialog_button};
+    use crate::ui::window::pdf_dialogs::{card, chip};
+    let s = state.settings;
+    let m = |x: SettingsMsg| Message::TraverseSettings(x);
+    let check = |on: bool, label: &'static str, f: fn(bool) -> SettingsMsg| kit::form::check(t!(label).into_owned(), on, Some(m(f(!on))));
+    let labels = card(t!("Labels").into_owned(), check(s.label_auto_scale, "Automatically adjust scale to fit line length", SettingsMsg::AutoScale));
+    let direction = card(
+        t!("Direction input").into_owned(),
+        row![
+            chip(t!("Decimal dms").into_owned(), s.format == AngleFormat::DecimalDms, m(SettingsMsg::Format(AngleFormat::DecimalDms))),
+            chip(t!("Decimal").into_owned(), s.format == AngleFormat::Decimal, m(SettingsMsg::Format(AngleFormat::Decimal))),
+            Space::new().width(Length::Fill),
+            text(t!("45.3 reads as 45°30'").into_owned()).size(10.5).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::muted(th)) }),
+        ]
+        .spacing(6)
+        .align_y(iced::Center),
+    );
+    let conflict = card(
+        t!("Point number or name conflict").into_owned(),
+        row![
+            chip(t!("Create a COGO point").into_owned(), !s.overwrite, m(SettingsMsg::Overwrite(false))),
+            chip(t!("Overwrite the COGO point").into_owned(), s.overwrite, m(SettingsMsg::Overwrite(true))),
+        ]
+        .spacing(6),
+    );
+    let erase = card(
+        t!("Erase traverse graphics").into_owned(),
+        column![
+            check(s.erase_on_new, "On creating a new traverse", SettingsMsg::EraseOnNew),
+            check(s.erase_on_open, "On opening another traverse", SettingsMsg::EraseOnOpen),
+            check(s.erase_on_load, "On loading a traverse from an entity", SettingsMsg::EraseOnLoad),
+            check(s.erase_on_close, "On closing the Traverse Editor", SettingsMsg::EraseOnClose),
+        ]
+        .spacing(4),
+    );
+    let footer = row![
+        button(text("?").size(12)).on_press(m(SettingsMsg::Help)).style(button_style(false)).padding([5, 11]),
+        Space::new().width(Length::Fill),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(t!("OK"), m(SettingsMsg::Ok), true),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    column![labels, direction, conflict, erase, footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// The question unsaved changes ask before the editor loads another
+/// traverse or closes.
+pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> Element<'static, Message> {
+    use crate::ui::style::form::dialog_button;
+    let q = |a: UnsavedAnswer| Message::TraverseUnsaved(a);
+    let closing = pending == Pending::Close;
+    let lead = text(t!("You have unsaved changes in this traverse. What do you want to do?").into_owned()).size(12.5);
+    let choice = |title: &'static str, a: UnsavedAnswer, primary: bool| -> Element<'static, Message> {
+        dialog_button(t!(title), q(a), primary).into()
+    };
+    let buttons: Vec<Element<'static, Message>> = if closing {
+        vec![choice("Keep changes in Traverse Editor", UnsavedAnswer::Cancel, false), choice("Discard changes", UnsavedAnswer::Discard, false), choice("Save changes", UnsavedAnswer::Save, true)]
+    } else {
+        vec![choice("Cancel", UnsavedAnswer::Cancel, false), choice("Discard changes and load new file", UnsavedAnswer::Discard, false), choice("Save changes and load new file", UnsavedAnswer::Save, true)]
+    };
+    let mut foot = row![Space::new().width(Length::Fill)].spacing(6).align_y(iced::Center);
+    for b in buttons {
+        foot = foot.push(b);
+    }
+    let badge = crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning);
+    column![row![badge, lead].spacing(10).align_y(iced::Center), foot].spacing(16).padding([14, 14]).width(sizing.width).into()
+}
+
+/// An answer to the unsaved changes question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsavedAnswer {
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// The editor's drawing colour of a temporary label.
+pub const LABEL_COLOR: Color = Color::WHITE;

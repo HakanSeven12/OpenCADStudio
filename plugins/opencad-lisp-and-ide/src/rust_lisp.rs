@@ -4264,6 +4264,10 @@ impl OpenCadRustBridge {
             self.flush_host_writes_now();
             return make_layer_record(elist);
         }
+        if obj_type.as_deref() == Some("DIMSTYLE") {
+            self.flush_host_writes_now();
+            return make_dimstyle_record(elist);
+        }
         if let Some(why) = refused_reference(elist, obj_type.as_deref()) {
             return Err(why);
         }
@@ -5986,6 +5990,7 @@ impl CadBridge for OpenCadRustBridge {
                 match table {
                     "LAYER" => doc.layers.get(&name).is_some(),
                     "LTYPE" => doc.line_types.get(&name).is_some(),
+                    "DIMSTYLE" => doc.dim_styles.get(&name).is_some(),
                     _ => doc.text_styles.get(&name).is_some(),
                 }
             });
@@ -7096,6 +7101,145 @@ fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
     with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
         .map_err(|e| e.to_string())?
         .map(|h| h.value())
+}
+
+/// How a DIMSTYLE group code is stored in the host's style.
+#[derive(Clone, Copy)]
+enum DimField {
+    Real(&'static str),
+    Int(&'static str),
+    Flag(&'static str),
+    Text(&'static str),
+}
+
+/// The style field behind a DIMSTYLE group code (the codes `tblsearch` lists,
+/// plus the newer ones the reference also takes).
+fn dimstyle_field(code: i16) -> Option<DimField> {
+    use DimField::*;
+    Some(match code {
+        3 => Text("dimpost"),
+        4 => Text("dimapost"),
+        5 => Text("dimblk_name"),
+        6 => Text("dimblk1_name"),
+        7 => Text("dimblk2_name"),
+        40 => Real("dimscale"),
+        41 => Real("dimasz"),
+        42 => Real("dimexo"),
+        43 => Real("dimdli"),
+        44 => Real("dimexe"),
+        45 => Real("dimrnd"),
+        46 => Real("dimdle"),
+        47 => Real("dimtp"),
+        48 => Real("dimtm"),
+        140 => Real("dimtxt"),
+        141 => Real("dimcen"),
+        142 => Real("dimtsz"),
+        143 => Real("dimaltf"),
+        144 => Real("dimlfac"),
+        145 => Real("dimtvp"),
+        146 => Real("dimtfac"),
+        147 => Real("dimgap"),
+        148 => Real("dimaltrnd"),
+        71 => Flag("dimtol"),
+        72 => Flag("dimlim"),
+        73 => Flag("dimtih"),
+        74 => Flag("dimtoh"),
+        75 => Flag("dimse1"),
+        76 => Flag("dimse2"),
+        77 => Int("dimtad"),
+        78 => Int("dimzin"),
+        79 => Int("dimazin"),
+        170 => Flag("dimalt"),
+        171 => Int("dimaltd"),
+        172 => Flag("dimtofl"),
+        173 => Flag("dimsah"),
+        174 => Flag("dimtix"),
+        175 => Flag("dimsoxd"),
+        176 => Int("dimclrd"),
+        177 => Int("dimclre"),
+        178 => Int("dimclrt"),
+        179 => Int("dimadec"),
+        271 => Int("dimdec"),
+        272 => Int("dimtdec"),
+        273 => Int("dimaltu"),
+        274 => Int("dimalttd"),
+        275 => Int("dimaunit"),
+        276 => Int("dimfrac"),
+        277 => Int("dimlunit"),
+        278 => Int("dimdsep"),
+        279 => Int("dimtmove"),
+        280 => Int("dimjust"),
+        281 => Flag("dimsd1"),
+        282 => Flag("dimsd2"),
+        283 => Int("dimtolj"),
+        284 => Int("dimtzin"),
+        285 => Int("dimaltz"),
+        286 => Int("dimalttz"),
+        288 => Flag("dimupt"),
+        289 => Int("dimatfit"),
+        371 => Int("dimlwd"),
+        372 => Int("dimlwe"),
+        _ => return None,
+    })
+}
+
+/// The host's style fields a DIMSTYLE group list sets, as the JSON object
+/// `TableOperation::DimStyleCreate` takes. Group 340 (text style handle)
+/// becomes the style's name; codes the style does not keep are skipped.
+fn dimstyle_properties(
+    elist: &[(i16, DxfValue)],
+    text_style_name: impl Fn(u64) -> Option<String>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut props = serde_json::Map::new();
+    for (code, value) in elist {
+        let number = match value {
+            DxfValue::Real(r) => Some(*r),
+            DxfValue::Int(n) => Some(*n as f64),
+            _ => None,
+        };
+        let entry = match (dimstyle_field(*code), value) {
+            (Some(DimField::Real(f)), _) => number.map(|n| (f, serde_json::Value::from(n))),
+            (Some(DimField::Int(f)), _) => number.map(|n| (f, serde_json::Value::from(n as i64))),
+            (Some(DimField::Flag(f)), _) => number.map(|n| (f, serde_json::Value::Bool(n != 0.0))),
+            (Some(DimField::Text(f)), DxfValue::Str(s)) => Some((f, serde_json::Value::from(s.clone()))),
+            (None, DxfValue::Handle(h)) if *code == 340 => {
+                text_style_name(*h).map(|n| ("dimtxsty", serde_json::Value::from(n)))
+            }
+            _ => None,
+        };
+        if let Some((field, json)) = entry {
+            props.insert(field.to_owned(), json);
+        }
+    }
+    props
+}
+
+/// `(entmake '((0 . "DIMSTYLE") (2 . name) (140 . text height) ...))`: a new
+/// dimension style made by the host. Groups left out keep a new style's
+/// defaults; a name already in use gives nil.
+fn make_dimstyle_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+    let name = elist
+        .iter()
+        .find_map(|(c, v)| match (c, v) {
+            (2, DxfValue::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+            _ => None,
+        })
+        .ok_or_else(|| "entmake DIMSTYLE needs a name (group 2)".to_string())?;
+    with_host(|h| {
+        let props = {
+            let doc = h.document();
+            dimstyle_properties(elist, |handle| {
+                doc.text_styles.iter().find(|s| s.handle.value() == handle).map(|s| s.name.clone())
+            })
+        };
+        h.table_operation(ocs_plugin_api::host::TableOperation::DimStyleCreate {
+            name,
+            copy_from: None,
+            properties: serde_json::Value::Object(props).to_string(),
+        })
+    })
+    .map_err(|e| e.to_string())?
+    .map(|h| h.value())
 }
 
 /// The layer settings a LAYER group list gives: flags, colour (negative =
@@ -9130,6 +9274,38 @@ pub fn execute_lisp_command(cmd_name: &str, _args: &[String], host: &mut dyn Hos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entmake_dimstyle_groups_become_style_fields() {
+        let elist = vec![
+            (0, DxfValue::Str("DIMSTYLE".into())),
+            (2, DxfValue::Str("WD-M".into())),
+            (70, DxfValue::Int(0)),
+            (3, DxfValue::Str("<> m".into())),
+            (40, DxfValue::Real(1.0)),
+            (140, DxfValue::Int(1)),
+            (141, DxfValue::Real(0.05)),
+            (77, DxfValue::Int(1)),
+            (173, DxfValue::Int(1)),
+            (175, DxfValue::Int(0)),
+            (271, DxfValue::Int(2)),
+            (340, DxfValue::Handle(0x11)),
+            (999, DxfValue::Str("not a style group".into())),
+        ];
+        let props = dimstyle_properties(&elist, |h| (h == 0x11).then(|| "Mono".to_owned()));
+        let json = serde_json::Value::Object(props);
+        assert_eq!(json["dimpost"], "<> m");
+        assert_eq!(json["dimscale"], 1.0);
+        assert_eq!(json["dimtxt"], 1.0, "an integer height is still a real");
+        assert_eq!(json["dimcen"], 0.05);
+        assert_eq!(json["dimtad"], 1);
+        assert_eq!(json["dimsah"], true);
+        assert_eq!(json["dimsoxd"], false);
+        assert_eq!(json["dimdec"], 2);
+        assert_eq!(json["dimtxsty"], "Mono");
+        assert_eq!(json.as_object().unwrap().len(), 9, "{json}");
+        assert!(json.get("name").is_none() && json.get("handle").is_none());
+    }
 
     #[test]
     fn object_reactors_fire_on_real_changes_only() {

@@ -88,6 +88,7 @@ pub(super) fn named_table(key: &str, val: &DxfValue) -> Option<(&'static str, St
         "CLAYER" => "LAYER",
         "CELTYPE" if !name.eq_ignore_ascii_case("BYLAYER") && !name.eq_ignore_ascii_case("BYBLOCK") => "LTYPE",
         "TEXTSTYLE" => "STYLE",
+        "DIMSTYLE" => "DIMSTYLE",
         _ => return None,
     };
     Some((table, name.clone()))
@@ -97,6 +98,11 @@ pub(super) fn named_table(key: &str, val: &DxfValue) -> Option<(&'static str, St
 mod tests {
     use super::*;
     use DxfValue::{Int, Point, Real, Str};
+
+    #[test]
+    fn dimstyle_must_name_an_existing_style() {
+        assert_eq!(named_table("DIMSTYLE", &Str("WD-M".into())), Some(("DIMSTYLE", "WD-M".to_owned())));
+    }
 
     /// setvar in a drawing: the refusal is an error a script can catch, and the value stays.
     #[test]

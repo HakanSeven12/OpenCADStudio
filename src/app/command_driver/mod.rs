@@ -119,7 +119,14 @@ impl OpenCADStudio {
     /// pick-first selector relaunching MOVE on the picked set works this way).
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
-    pub(super) fn apply_cmd_result(&mut self, result: CmdResult) -> Task<Message> {
+    pub(super) fn apply_cmd_result(&mut self, mut result: CmdResult) -> Task<Message> {
+        // A plugin command may show a dialog after a prompt. The dialog asks
+        // now, so the prompt that was answered is not printed again.
+        if self.result_depth == 0 && self.open_dialog_after_prompt(&result) {
+            if let CmdResult::NeedPoint = result {
+                result = CmdResult::NeedPointQuiet;
+            }
+        }
         // A plugin dialog goes with the command that opened it. The dialog
         // is a tool window, so it may be parked (not the active modal).
         let dialog_cmd_running = |app: &Self| {
@@ -144,6 +151,31 @@ impl OpenCADStudio {
             self.open_surface_list_if_asked();
         }
         task
+    }
+
+    /// Open the dialog the active plugin command asks for in a step that keeps
+    /// the command running. True when one opened.
+    fn open_dialog_after_prompt(&mut self, result: &CmdResult) -> bool {
+        let keeps_running = matches!(
+            result,
+            CmdResult::NeedPoint
+                | CmdResult::Edit(DocumentEdit::CommitEntity(_) | DocumentEdit::CommitEntities(_))
+        );
+        if !keeps_running || self.dialog_open(crate::app::ModalKind::PluginDialog) {
+            return false;
+        }
+        let tab = self.active_tab;
+        let dialog = self.tabs[tab]
+            .active_cmd
+            .as_ref()
+            .filter(|c| c.plugin_command().is_some())
+            .and_then(|c| c.dialog_command())
+            .and_then(|c| c.modal_dialog());
+        let Some(dialog) = dialog else {
+            return false;
+        };
+        self.open_plugin_dialog_on_tab(tab, dialog, None);
+        true
     }
 
     fn apply_cmd_result_outer(&mut self, mut result: CmdResult) -> Task<Message> {
@@ -1759,7 +1791,7 @@ impl OpenCADStudio {
             self.command_line.push_info(&h);
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
-        if let Some(p) = prompt.filter(|_| !quiet) {
+        if let Some(p) = prompt.filter(|p| !quiet && !p.is_empty()) {
             self.command_line.push_info(&p);
         }
         let opts = self.tabs[i]

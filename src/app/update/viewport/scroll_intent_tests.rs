@@ -1,9 +1,10 @@
 use super::*;
 
 use super::{pinch_zoom_steps, scroll_intent, ScrollIntent};
+use crate::input::trackpad::ScrollSource;
 use crate::scene::view::camera::Camera;
-use iced::mouse::ScrollDelta;
 use crate::ui::messages::ViewportMsg;
+use iced::mouse::ScrollDelta;
 
 /// With the touchpad option, a scroll pans (wheel lines as pixels) and
 /// Ctrl+scroll — a pinch — still zooms. On macOS lines come from a
@@ -12,14 +13,26 @@ use crate::ui::messages::ViewportMsg;
 #[test]
 fn touchpad_pan_scrolls_pan_and_ctrl_zooms() {
     assert_eq!(
-        scroll_intent(ScrollDelta::Lines { x: 0.5, y: -0.25 }, true, false, false),
+        scroll_intent(
+            ScrollDelta::Lines { x: 0.5, y: -0.25 },
+            true,
+            false,
+            false,
+            ScrollSource::Unknown,
+        ),
         ScrollIntent::Pan {
             dx: 20.0,
             dy: -10.0
         }
     );
     assert_eq!(
-        scroll_intent(ScrollDelta::Lines { x: 0.0, y: 1.0 }, true, true, false),
+        scroll_intent(
+            ScrollDelta::Lines { x: 0.0, y: 1.0 },
+            true,
+            true,
+            false,
+            ScrollSource::Unknown,
+        ),
         ScrollIntent::Zoom { notches: 1.0 }
     );
 }
@@ -27,7 +40,13 @@ fn touchpad_pan_scrolls_pan_and_ctrl_zooms() {
 #[test]
 fn wheel_notches_zoom() {
     assert_eq!(
-        scroll_intent(ScrollDelta::Lines { x: 0.0, y: 1.0 }, false, false, false),
+        scroll_intent(
+            ScrollDelta::Lines { x: 0.0, y: 1.0 },
+            false,
+            false,
+            false,
+            ScrollSource::Unknown,
+        ),
         ScrollIntent::Zoom { notches: 1.0 }
     );
 }
@@ -36,27 +55,88 @@ fn wheel_notches_zoom() {
 fn smooth_mouse_scroll_zooms_without_touchpad_mode() {
     for (y, notches) in [(100.0, 1.0), (-100.0, -1.0), (0.0, 0.0)] {
         assert_eq!(
-            scroll_intent(ScrollDelta::Pixels { x: 4.0, y }, false, false, false),
+            scroll_intent(
+                ScrollDelta::Pixels { x: 4.0, y },
+                false,
+                false,
+                false,
+                ScrollSource::Unknown,
+            ),
             ScrollIntent::Zoom { notches }
         );
     }
 }
 
+/// A smooth-scrolling mouse on macOS reports pixel deltas with no gesture or
+/// momentum phase (`ScrollSource::Wheel`). It must keep zooming even when
+/// touchpad panning is enabled (#2734).
+#[test]
+fn smooth_mouse_wheel_zooms_even_in_touchpad_mode() {
+    for (y, notches) in [(100.0, 1.0), (-100.0, -1.0), (0.0, 0.0)] {
+        assert_eq!(
+            scroll_intent(
+                ScrollDelta::Pixels { x: 4.0, y },
+                true,
+                false,
+                false,
+                ScrollSource::Wheel,
+            ),
+            ScrollIntent::Zoom { notches }
+        );
+    }
+    assert_eq!(
+        scroll_intent(
+            ScrollDelta::Pixels { x: 4.0, y: 100.0 },
+            true,
+            false,
+            true,
+            ScrollSource::Wheel,
+        ),
+        ScrollIntent::Zoom { notches: 1.0 }
+    );
+}
+
 /// Preserve both axes when touchpad panning is explicitly enabled.
 #[test]
 fn two_finger_scroll_pans_in_touchpad_mode() {
-    assert_eq!(
-        scroll_intent(ScrollDelta::Pixels { x: 4.0, y: 6.0 }, true, false, false),
-        ScrollIntent::Pan { dx: 4.0, dy: 6.0 }
-    );
+    for source in [ScrollSource::Unknown, ScrollSource::Gesture] {
+        assert_eq!(
+            scroll_intent(
+                ScrollDelta::Pixels { x: 4.0, y: 6.0 },
+                true,
+                false,
+                false,
+                source,
+            ),
+            ScrollIntent::Pan { dx: 4.0, dy: 6.0 }
+        );
+        assert_eq!(
+            scroll_intent(
+                ScrollDelta::Pixels { x: 4.0, y: 6.0 },
+                true,
+                false,
+                true,
+                source,
+            ),
+            ScrollIntent::Orbit { dx: 4.0, dy: 6.0 }
+        );
+    }
 }
 
 #[test]
 fn ctrl_pixel_scroll_zooms_in_touchpad_mode() {
-    assert_eq!(
-        scroll_intent(ScrollDelta::Pixels { x: 4.0, y: 100.0 }, true, true, false),
-        ScrollIntent::Zoom { notches: 1.0 }
-    );
+    for source in [ScrollSource::Unknown, ScrollSource::Gesture] {
+        assert_eq!(
+            scroll_intent(
+                ScrollDelta::Pixels { x: 4.0, y: 100.0 },
+                true,
+                true,
+                false,
+                source,
+            ),
+            ScrollIntent::Zoom { notches: 1.0 }
+        );
+    }
 }
 
 #[test]

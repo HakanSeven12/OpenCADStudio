@@ -101,7 +101,14 @@ impl OpenCADStudio {
 
     /// Apply the user's scroll navigation preference to either delta unit.
     pub(in crate::app) fn on_viewport_scroll(&mut self, delta: mouse::ScrollDelta) -> Task<Message> {
-        match scroll_intent(delta, self.prefs.touchpad_pan, self.keys.ctrl_down, self.keys.shift_down) {
+        let source = crate::input::trackpad::last_scroll_source();
+        match scroll_intent(
+            delta,
+            self.prefs.touchpad_pan,
+            self.keys.ctrl_down,
+            self.keys.shift_down,
+            source,
+        ) {
             ScrollIntent::Zoom { notches } => {
                 crate::perf::note_scroll_zoom();
                 let mut s = notches * crate::app::settings::zoom_notch_steps(self.prefs.zoom_factor);

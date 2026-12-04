@@ -88,8 +88,22 @@ fn linetype_flow() -> PromptFlow {
             None,
             &LINETYPE_OPTIONS,
         )?;
-        if matches!(option, "?" | "LOAD" | "RELOAD") {
+        if matches!(option, "?" | "RELOAD") {
             return run("-LINETYPE", &[option]);
+        }
+        // Typed answers, as a script or a LISP `command` call gives them:
+        // the names, then the file; Enter keeps the program's library.
+        if option == "LOAD" {
+            let names = q.text(
+                crate::t!("-LINETYPE  Enter linetype(s) to load:").into_owned(),
+                None,
+            )?;
+            let file = q.text(
+                crate::t!("-LINETYPE  Enter name of linetype file <program library>:")
+                    .into_owned(),
+                Some(String::new()),
+            )?;
+            return run("-LINETYPE", &[option, &names, &file]);
         }
         if option == "EXPORT" {
             let names = q.text(
@@ -1296,7 +1310,7 @@ impl OpenCADStudio {
         use crate::scene::linetype_service as service;
         let usage = |app: &mut Self| {
             app.command_line.push_info(
-                crate::t!("Usage: -LINETYPE CREATE <name> [description] <pattern> | RENAME <old> <new> | DELETE <name> | EXPORT <names> <file> | SAVE <name> | RELOAD | LIST | LOAD | SET <name>").as_ref(),
+                crate::t!("Usage: -LINETYPE CREATE <name> [description] <pattern> | RENAME <old> <new> | DELETE <name> | EXPORT <names> <file> | SAVE <name> | RELOAD | LIST | LOAD [<names> [file]] | SET <name>").as_ref(),
             );
         };
         let option = args.first().map(|s| s.to_uppercase()).unwrap_or_default();
@@ -1307,6 +1321,7 @@ impl OpenCADStudio {
         match (option.as_str(), args.len()) {
             ("?" | "LIST", 1) => return self.dispatch_command("LINETYPE LIST"),
             ("L" | "LOAD", 1) => return self.dispatch_command("LINETYPE LOAD"),
+            ("L" | "LOAD", 2 | 3) => self.dash_linetype_load(i, arg(1), arg(2)),
             ("E" | "EXPORT", 3) => self.dash_linetype_export(i, arg(1), arg(2), false),
             ("SA" | "SAVE", 2) => self.dash_linetype_save(i, arg(1)),
             ("REL" | "RELOAD", 1) => self.dash_linetype_reload(),
@@ -1386,6 +1401,92 @@ impl OpenCADStudio {
             _ => usage(self),
         }
         Task::none()
+    }
+
+    /// `-LINETYPE LOAD <names> [file]`: add the linetypes `names` (a comma
+    /// list, wildcards allowed) from a `.lin` file without a file dialog, so
+    /// scripts and LISP `command` calls can load them. A file that is not
+    /// found (or none given) reads the program's own linetype library. A
+    /// linetype the drawing has already keeps its definition.
+    fn dash_linetype_load(&mut self, i: usize, names: &str, file: &str) {
+        use crate::io::linetypes;
+        let file = file.trim().trim_matches('"');
+        let mut source = None;
+        let mut lin_dir = None;
+        if !file.is_empty() && !cfg!(target_arch = "wasm32") {
+            let mut path = std::path::PathBuf::from(file);
+            if path.extension().is_none() {
+                path.set_extension("lin");
+            }
+            let mut candidates = vec![path.clone()];
+            if path.is_relative() {
+                if let Some(dir) = self.tabs[i].current_path.as_ref().and_then(|p| p.parent()) {
+                    candidates.insert(0, dir.join(&path));
+                }
+            }
+            for candidate in candidates {
+                if let Ok(text) = std::fs::read_to_string(&candidate) {
+                    lin_dir = candidate.parent().map(std::path::Path::to_path_buf);
+                    source = Some(text);
+                    break;
+                }
+            }
+            if source.is_none() {
+                self.command_line.push_info(
+                    crate::tf!("-LINETYPE: \"{file}\" not found; using the program's linetype library.")
+                        .as_ref(),
+                );
+            }
+        }
+        let source = source.unwrap_or_else(linetypes::catalog_source);
+        let patterns: Vec<&str> = names
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .collect();
+        let offered: Vec<String> = linetypes::source_entries(&source)
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .collect();
+        let document = &self.tabs[i].scene.session.document;
+        let mut wanted = Vec::new();
+        for pattern in &patterns {
+            let found: Vec<&String> = offered
+                .iter()
+                .filter(|name| crate::wildcard::wildcard_match(name, pattern))
+                .collect();
+            if found.is_empty() {
+                self.command_line.push_error(
+                    crate::tf!("-LINETYPE: linetype \"{pattern}\" not found in the file.").as_ref(),
+                );
+            }
+            for name in found {
+                if document.line_types.contains(name) {
+                    self.command_line.push_info(
+                        crate::tf!("Linetype \"{name}\" is already loaded.").as_ref(),
+                    );
+                } else if !wanted.contains(name) {
+                    wanted.push(name.clone());
+                }
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, "LINETYPE");
+        let added = linetypes::populate_document_named(
+            &mut self.tabs[i].scene.session.document,
+            &source,
+            lin_dir.as_deref(),
+            &wanted,
+        );
+        if added == 0 {
+            self.discard_last_undo_entry(i);
+        } else {
+            self.finish_linetype_change(i, &wanted);
+        }
+        self.command_line
+            .push_output(crate::tf!("{added} linetype(s) loaded.").as_ref());
     }
 
     /// Whether this build can reach a folder; says so when it cannot.

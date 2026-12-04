@@ -773,6 +773,62 @@ fn list_set_and_load_keep_working() {
     );
 }
 
+/// A `.lin` file with two linetypes the bundled library does not have.
+fn lin_file(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("zz.lin");
+    std::fs::write(&path, "*ZIGA,Zig a\nA,2,-1\n*ZIGB,Zig b\nA,3,-1,0,-1\n").unwrap();
+    path
+}
+
+#[test]
+fn load_takes_names_and_a_file_without_a_dialog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = lin_file(dir.path());
+    let mut app = fresh();
+    let depth = undo_depth(&app);
+    run(&mut app, &format!("-LINETYPE LOAD ZIGA \"{}\"", path.display()));
+    app.finish_pending_history(app.active_tab);
+    let lt = doc(&app).line_types.get("ZIGA").expect("ZIGA loaded");
+    assert_eq!(lt.description, "Zig a");
+    assert!(!doc(&app).line_types.contains("ZIGB"), "only the named one");
+    assert_eq!(undo_depth(&app), depth + 1, "one undo step");
+    assert!(app.tabs[app.active_tab].active_cmd.is_none(), "no dialog waits");
+
+    // A wildcard, a name loaded already, a name the file lacks.
+    let before = output(&app).len();
+    run(&mut app, &format!("-LINETYPE LOAD ZIG*,NOPE \"{}\"", path.display()));
+    assert!(doc(&app).line_types.contains("ZIGB"), "{}", output(&app));
+    let said = output(&app)[before..].to_string();
+    assert!(said.contains("\"ZIGA\" is already loaded"), "{said}");
+    assert!(said.contains("\"NOPE\" not found"), "{said}");
+}
+
+#[test]
+fn load_reads_the_library_when_the_file_is_not_found() {
+    let mut app = fresh();
+    let name = crate::io::linetypes::source_entries(&crate::io::linetypes::catalog_source())
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .find(|name| !doc(&app).line_types.contains(name))
+        .expect("a library linetype the new drawing lacks");
+    run(&mut app, &format!("-LINETYPE LOAD {name} no-such-file.lin"));
+    assert!(doc(&app).line_types.contains(&name), "{}", output(&app));
+    assert!(output(&app).contains("not found; using the program's linetype library"));
+}
+
+#[test]
+fn stepped_load_asks_for_the_names_and_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = lin_file(dir.path());
+    let mut app = fresh();
+    run(&mut app, "-LINETYPE");
+    for answer in ["_L", "ZIGB", &path.display().to_string()] {
+        let _ = app.feed_command(crate::command::StepInput::Text(answer.into()));
+    }
+    assert!(doc(&app).line_types.contains("ZIGB"), "{}", output(&app));
+    assert!(app.tabs[app.active_tab].active_cmd.is_none());
+}
+
 #[test]
 fn a_lowercase_command_line_works() {
     let mut app = fresh();

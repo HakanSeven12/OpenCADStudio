@@ -595,6 +595,10 @@ command-copy =
     .target = COPY  गंतव्य निर्दिष्ट करें  [अब तक { $count } प्रतियाँ | ऐरे | Enter=पूर्ण | आधार { $x },{ $y }]:
     .displacement = COPY  विस्थापन निर्दिष्ट करें:
     .mode = COPY  कॉपी मोड विकल्प दर्ज करें [Single/Multiple] <Multiple>:
+    .measure-distance = COPY  Enter the distance between copies:
+    .measure-target = COPY  Specify the point to copy towards, one copy every { $distance }  [base { $x },{ $y }]:
+    .divide-count = COPY  Enter the number of copies to divide the distance into:
+    .divide-target = COPY  Specify the point to divide into { $count } copies  [base { $x },{ $y }]:
 
 common =
     .dcdisplay-usage = उपयोग: DCDISPLAY [दिखाएँ|छिपाएँ]
@@ -3855,6 +3859,8 @@ modify =
     .displacement = विस्थापन
     .mode-keyword = मोड
     .array-keyword = सारणी
+    .measure-keyword = mEasure
+    .divide-keyword = dIvide
     .use-first-point-as-displacement = पहले बिंदु को विस्थापन के रूप में उपयोग करें
     .offset-erase-source-object-after-offsetting = OFFSET  Erase source object after offsetting? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Enter layer option for offset objects [Current/Source] <__ocs_arg_d__>:

@@ -8187,6 +8187,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Displacement" => Some(("modify", "displacement")),
         "mOde" => Some(("modify", "mode-keyword")),
         "Array" => Some(("modify", "array-keyword")),
+        "mEasure" => Some(("modify", "measure-keyword")),
+        "dIvide" => Some(("modify", "divide-keyword")),
         "Use first point as displacement" => Some(("modify", "use-first-point-as-displacement")),
         "OFFSET  Erase source object after offsetting? [Yes/No] <%{d}>:" => Some(("modify", "offset-erase-source-object-after-offsetting")),
         "OFFSET  Enter layer option for offset objects [Current/Source] <%{d}>:" => Some(("modify", "offset-enter-layer-option-for-offset-objects")),

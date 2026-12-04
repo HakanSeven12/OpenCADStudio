@@ -588,6 +588,10 @@ command-copy =
     .target = COPY  指定目标点  [已复制 { $count } 个 | 阵列 | 回车=完成 | 基点 { $x },{ $y }]：
     .displacement = COPY  指定位移:
     .mode = COPY  输入复制模式选项 [Single/Multiple] <Multiple>:
+    .measure-distance = COPY  Enter the distance between copies:
+    .measure-target = COPY  Specify the point to copy towards, one copy every { $distance }  [base { $x },{ $y }]:
+    .divide-count = COPY  Enter the number of copies to divide the distance into:
+    .divide-target = COPY  Specify the point to divide into { $count } copies  [base { $x },{ $y }]:
 
 common =
     .dcdisplay-usage = 用法：DCDISPLAY [显示|隐藏]
@@ -3847,6 +3851,8 @@ modify =
     .displacement = 位移
     .mode-keyword = 模式
     .array-keyword = 阵列
+    .measure-keyword = mEasure
+    .divide-keyword = dIvide
     .use-first-point-as-displacement = 将第一点用作位移
     .offset-erase-source-object-after-offsetting = OFFSET  偏移后是否删除源对象？[是/否] <__ocs_arg_d__>：
     .offset-enter-layer-option-for-offset-objects = OFFSET  输入偏移对象的图层选项 [当前/源] <__ocs_arg_d__>：

@@ -597,6 +597,10 @@ command-copy =
     .target = COPY  移動先を指定  [これまでに { $count } 個複写 | 配列 | Enter=完了 | 基点 { $x },{ $y }]:
     .displacement = COPY  変位を指定:
     .mode = COPY  コピーモードを入力 [Single/Multiple] <Multiple>:
+    .measure-distance = COPY  Enter the distance between copies:
+    .measure-target = COPY  Specify the point to copy towards, one copy every { $distance }  [base { $x },{ $y }]:
+    .divide-count = COPY  Enter the number of copies to divide the distance into:
+    .divide-target = COPY  Specify the point to divide into { $count } copies  [base { $x },{ $y }]:
 
 common =
     .dcdisplay-usage = 使用法: DCDISPLAY [表示|非表示]
@@ -3857,6 +3861,8 @@ modify =
     .displacement = 変位
     .mode-keyword = モード
     .array-keyword = 配列
+    .measure-keyword = mEasure
+    .divide-keyword = dIvide
     .use-first-point-as-displacement = 1 点目を変位として使用
     .offset-erase-source-object-after-offsetting = OFFSET  Erase source object after offsetting? [Yes/No] <__ocs_arg_d__>:
     .offset-enter-layer-option-for-offset-objects = OFFSET  Enter layer option for offset objects [Current/Source] <__ocs_arg_d__>:

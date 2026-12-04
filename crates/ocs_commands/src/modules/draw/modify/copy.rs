@@ -45,6 +45,15 @@ pub struct CopyCommand {
     array_fit: bool,
     /// True while the next typed value is captured as the array item count.
     awaiting_count: bool,
+    /// mEasure: one copy every this distance from the base towards the
+    /// picked point, as many as fit.
+    measure: Option<f64>,
+    /// True while the next typed value is captured as the mEasure distance.
+    awaiting_distance: bool,
+    /// dIvide: this many copies spread evenly up to the picked point.
+    divide: Option<usize>,
+    /// True while the next typed value is captured as the dIvide count.
+    awaiting_divide: bool,
     /// True while the mOde prompt (Single / Multiple) is up.
     awaiting_mode: bool,
     /// COPYMODE: Single ends the command after the first copy.
@@ -63,6 +72,10 @@ impl CopyCommand {
             array_count: None,
             array_fit: false,
             awaiting_count: false,
+            measure: None,
+            awaiting_distance: false,
+            divide: None,
+            awaiting_divide: false,
             awaiting_mode: false,
             single: false,
             moving_layer_copies: false,
@@ -88,6 +101,41 @@ impl CopyCommand {
         };
         (1..n).map(|k| step * k as f64).collect()
     }
+
+    /// True once Array, mEasure or dIvide chose how the copies are spread:
+    /// the next pick places them all and ends the command.
+    fn spreads(&self) -> bool {
+        self.array_count.is_some() || self.measure.is_some() || self.divide.is_some()
+    }
+
+    /// Where the spread puts its copies for a pick `delta` from the base;
+    /// `None` when mEasure would place more copies than an array may hold.
+    fn spread_offsets(&self, delta: DVec3) -> Option<Vec<DVec3>> {
+        if let Some(distance) = self.measure {
+            return measure_offsets(delta, distance);
+        }
+        if let Some(n) = self.divide {
+            return Some((1..=n).map(|k| delta * (k as f64 / n as f64)).collect());
+        }
+        Some(self.array_offsets(delta))
+    }
+}
+
+/// mEasure: copies every `distance` along `delta`, as many as fit in its
+/// length (the last may stop short of the picked point). `None` when that
+/// is more copies than an array may hold.
+fn measure_offsets(delta: DVec3, distance: f64) -> Option<Vec<DVec3>> {
+    let length = delta.length();
+    if !(distance > 0.0) || length < f64::EPSILON {
+        return Some(Vec::new());
+    }
+    // Tolerate the rounding of a point picked exactly on a multiple.
+    let count = (length / distance + 1e-9).floor();
+    if !super::array::array_items_within_limit(&[count as u64 + 1]) {
+        return None;
+    }
+    let step = delta / length * distance;
+    Some((1..=count as usize).map(|k| step * k as f64).collect())
 }
 
 impl CadCommand for CopyCommand {
@@ -117,13 +165,35 @@ impl CadCommand for CopyCommand {
         if self.awaiting_count {
             return crate::tr!("command-copy", "array-count");
         }
+        if self.awaiting_distance {
+            return crate::tr!("command-copy", "measure-distance");
+        }
+        if self.awaiting_divide {
+            return crate::tr!("command-copy", "divide-count");
+        }
         if self.awaiting_mode {
             return crate::tr!("command-copy", "mode");
         }
         match &self.step {
             Step::Base => crate::tr!("command-copy", "base", count = (self.handles.len() as i64),),
             Step::Placing(base) => {
-                if let Some(n) = self.array_count {
+                if let Some(distance) = self.measure {
+                    crate::tr!(
+                        "command-copy",
+                        "measure-target",
+                        distance = format!("{distance:.3}"),
+                        x = format!("{:.3}", base.x),
+                        y = format!("{:.3}", base.y),
+                    )
+                } else if let Some(n) = self.divide {
+                    crate::tr!(
+                        "command-copy",
+                        "divide-target",
+                        count = (n as i64),
+                        x = format!("{:.3}", base.x),
+                        y = format!("{:.3}", base.y),
+                    )
+                } else if let Some(n) = self.array_count {
                     crate::tr!(
                         "command-copy",
                         "array-target",
@@ -156,7 +226,7 @@ impl CadCommand for CopyCommand {
                 _ => Vec::new(),
             };
         }
-        if self.awaiting_count {
+        if self.awaiting_count || self.awaiting_distance || self.awaiting_divide {
             return Vec::new();
         }
         if self.awaiting_mode {
@@ -177,8 +247,13 @@ impl CadCommand for CopyCommand {
                     vec![CmdOption::new("Fit", "F")]
                 }
             }
+            Step::Placing(_) if self.spreads() => Vec::new(),
             Step::Placing(_) => {
-                let mut opts = vec![CmdOption::new("Array", "A")];
+                let mut opts = vec![
+                    CmdOption::new("Array", "A"),
+                    CmdOption::new("mEasure", "E"),
+                    CmdOption::new("dIvide", "I"),
+                ];
                 if self.count > 0 {
                     opts.push(CmdOption::new("Undo", "U"));
                 }
@@ -211,14 +286,19 @@ impl CadCommand for CopyCommand {
             }
             Step::Placing(base) => {
                 let delta = pt - *base;
-                if self.array_count.is_some() {
-                    // Array: place n-1 copies at delta, 2·delta, … so the result
-                    // is n evenly spaced items including the original. Ends here.
-                    let transforms: Vec<EntityTransform> = self
-                        .array_offsets(delta)
-                        .into_iter()
-                        .map(EntityTransform::Translate)
-                        .collect();
+                if self.spreads() {
+                    // Array / mEasure / dIvide: place every copy at once
+                    // (Array: n-1 copies at delta, 2·delta, … so the result
+                    // is n evenly spaced items including the original). Ends here.
+                    let Some(offsets) = self.spread_offsets(delta) else {
+                        return super::array::array_limit_error();
+                    };
+                    if offsets.is_empty() {
+                        // mEasure: the point is closer than one distance.
+                        return CmdResult::NeedPoint;
+                    }
+                    let transforms: Vec<EntityTransform> =
+                        offsets.into_iter().map(EntityTransform::Translate).collect();
                     CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms))
                 } else if self.single {
                     // Single mode: one copy, then done.
@@ -246,9 +326,12 @@ impl CadCommand for CopyCommand {
                 Step::Displacement => CmdResult::Edit(DocumentEdit::MoveLayerCopies(self.handles.clone(), DVec3::ZERO)),
             };
         }
-        // Cancel an in-progress Array count / mode entry; otherwise finish.
-        if self.awaiting_count {
+        // Cancel an in-progress Array count / mEasure distance / dIvide
+        // count / mode entry; otherwise finish.
+        if self.awaiting_count || self.awaiting_distance || self.awaiting_divide {
             self.awaiting_count = false;
+            self.awaiting_distance = false;
+            self.awaiting_divide = false;
             return CmdResult::NeedPoint;
         }
         if self.awaiting_mode {
@@ -270,6 +353,8 @@ impl CadCommand for CopyCommand {
         // or mode answer goes straight through on_text_input.
         matches!(self.step, Step::Placing(_) | Step::Base)
             && !self.awaiting_count
+            && !self.awaiting_distance
+            && !self.awaiting_divide
             && !self.awaiting_mode
     }
 
@@ -294,6 +379,28 @@ impl CadCommand for CopyCommand {
                 }
             }
             self.awaiting_count = false;
+            return Some(CmdResult::NeedPoint);
+        }
+        if self.awaiting_distance {
+            // A decimal comma reads as a point: one number is asked for.
+            if let Ok(distance) = text.trim().replace(',', ".").parse::<f64>() {
+                if distance.is_finite() && distance > 0.0 {
+                    self.measure = Some(distance);
+                }
+            }
+            self.awaiting_distance = false;
+            return Some(CmdResult::NeedPoint);
+        }
+        if self.awaiting_divide {
+            if let Ok(n) = text.trim().parse::<usize>() {
+                if !super::array::array_items_within_limit(&[(n as u64).saturating_add(1)]) {
+                    return Some(super::array::array_limit_error());
+                }
+                if n >= 1 {
+                    self.divide = Some(n);
+                }
+            }
+            self.awaiting_divide = false;
             return Some(CmdResult::NeedPoint);
         }
         let upper = text.trim().to_uppercase();
@@ -323,6 +430,14 @@ impl CadCommand for CopyCommand {
                 self.awaiting_count = true;
                 Some(CmdResult::NeedPoint)
             }
+            (Step::Placing(_), "E" | "MEASURE") if !self.spreads() => {
+                self.awaiting_distance = true;
+                Some(CmdResult::NeedPoint)
+            }
+            (Step::Placing(_), "I" | "DIVIDE") if !self.spreads() => {
+                self.awaiting_divide = true;
+                Some(CmdResult::NeedPoint)
+            }
             // Undo: take back the last copy placed by this command.
             (Step::Placing(_), "U" | "UNDO") if self.count > 0 => {
                 self.count -= 1;
@@ -349,9 +464,10 @@ impl CadCommand for CopyCommand {
             return vec![];
         };
         let delta = pt - *base;
-        // An Array shows every item it will place along the cursor.
-        let offsets = if self.array_count.is_some() {
-            self.array_offsets(delta)
+        // An Array / mEasure / dIvide shows every item it will place along
+        // the cursor (none past the array limit).
+        let offsets = if self.spreads() {
+            self.spread_offsets(delta).unwrap_or_default()
         } else {
             vec![delta]
         };
@@ -493,17 +609,17 @@ mod tests {
     fn multiple_mode_keeps_copying_and_undo_takes_one_back() {
         let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
         cmd.on_point(DVec3::ZERO);
-        assert_eq!(keywords(&cmd), ["A", ""], "no Undo before a copy is placed");
+        assert_eq!(keywords(&cmd), ["A", "E", "I", ""], "no Undo before a copy is placed");
         assert!(matches!(
             cmd.on_point(DVec3::new(10.0, 0.0, 0.0)),
             CmdResult::Edit(DocumentEdit::CopySelected(..))
         ));
-        assert_eq!(keywords(&cmd), ["A", "U", ""]);
+        assert_eq!(keywords(&cmd), ["A", "E", "I", "U", ""]);
         assert!(matches!(
             cmd.on_text_input("U"),
             Some(CmdResult::UndoDocument)
         ));
-        assert_eq!(keywords(&cmd), ["A", ""]);
+        assert_eq!(keywords(&cmd), ["A", "E", "I", ""]);
         assert!(cmd.on_text_input("U").is_none(), "nothing left to undo");
     }
 
@@ -519,5 +635,117 @@ mod tests {
             }
             _ => panic!("expected one copy by the displacement"),
         }
+    }
+
+    fn placed_xs(result: CmdResult) -> Vec<f64> {
+        match result {
+            CmdResult::Edit(DocumentEdit::BatchCopy(_, transforms)) => transforms
+                .iter()
+                .map(|t| match t {
+                    EntityTransform::Translate(d) => (d.x * 1e9).round() / 1e9,
+                    _ => panic!("translate"),
+                })
+                .collect(),
+            _ => panic!("the copies are placed at once"),
+        }
+    }
+
+    #[test]
+    fn measure_copies_every_distance_as_many_as_fit() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        assert!(matches!(cmd.on_text_input("E"), Some(CmdResult::NeedPoint)));
+        assert!(!cmd.point_step_accepts_keywords(), "the distance is typed");
+        assert!(keywords(&cmd).is_empty());
+        let _ = cmd.on_text_input("2,5");
+        assert_eq!(cmd.measure, Some(2.5), "a decimal comma reads as a point");
+        assert!(keywords(&cmd).is_empty(), "no other spread once one is chosen");
+        assert!(cmd.on_text_input("I").is_none());
+        assert_eq!(
+            placed_xs(cmd.on_point(DVec3::new(11.0, 0.0, 0.0))),
+            vec![2.5, 5.0, 7.5, 10.0],
+            "the last copy stops short of the point"
+        );
+    }
+
+    #[test]
+    fn measure_keeps_a_copy_on_a_point_picked_on_a_multiple() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        let _ = cmd.on_text_input("E");
+        let _ = cmd.on_text_input("0.1");
+        assert_eq!(placed_xs(cmd.on_point(DVec3::new(0.3, 0.0, 0.0))).len(), 3);
+    }
+
+    #[test]
+    fn measure_closer_than_one_distance_waits_for_another_point() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        let _ = cmd.on_text_input("E");
+        let _ = cmd.on_text_input("100");
+        assert!(matches!(
+            cmd.on_point(DVec3::new(10.0, 0.0, 0.0)),
+            CmdResult::NeedPoint
+        ));
+    }
+
+    #[test]
+    fn measure_past_the_item_limit_is_rejected() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        let _ = cmd.on_text_input("E");
+        let _ = cmd.on_text_input("0.000001");
+        assert!(matches!(
+            cmd.on_point(DVec3::new(1000.0, 0.0, 0.0)),
+            CmdResult::ReportError(_)
+        ));
+    }
+
+    #[test]
+    fn measure_ignores_a_distance_that_is_not_positive() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        let _ = cmd.on_text_input("E");
+        let _ = cmd.on_text_input("-5");
+        assert_eq!(cmd.measure, None);
+        assert_eq!(keywords(&cmd), ["A", "E", "I", ""], "back to the options");
+    }
+
+    #[test]
+    fn divide_spreads_the_copies_evenly_to_the_point() {
+        let square = WireModel::solid(
+            "sq".into(),
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            WireModel::CYAN,
+            false,
+        );
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![square]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        assert!(matches!(cmd.on_text_input("DIVIDE"), Some(CmdResult::NeedPoint)));
+        let _ = cmd.on_text_input("4");
+        assert_eq!(cmd.divide, Some(4));
+        let previews = cmd
+            .on_preview_wires(DVec3::new(20.0, 0.0, 0.0))
+            .iter()
+            .filter(|w| w.name == "preview_sq")
+            .count();
+        assert_eq!(previews, 4, "the preview shows every copy");
+        assert_eq!(
+            placed_xs(cmd.on_point(DVec3::new(20.0, 0.0, 0.0))),
+            vec![5.0, 10.0, 15.0, 20.0]
+        );
+    }
+
+    #[test]
+    fn enter_backs_out_of_the_distance_and_count_prompts() {
+        let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
+        let _ = cmd.on_point(DVec3::ZERO);
+        let _ = cmd.on_text_input("I");
+        assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
+        assert_eq!(cmd.divide, None);
+        assert!(cmd.point_step_accepts_keywords());
+        let _ = cmd.on_text_input("E");
+        assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
+        assert_eq!(cmd.measure, None);
     }
 }

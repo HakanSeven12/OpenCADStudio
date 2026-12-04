@@ -285,6 +285,7 @@ impl OpenCADStudio {
                 s.plot_styles_folder.as_ref().map(Into::into),
             );
             crate::io::font_repo::set_support_folder(s.support_folder.as_ref().map(Into::into));
+            crate::io::set_backup_folder(s.backup_folder.as_ref().map(Into::into));
         }
         self.set_surface_associativity(s.surface_associativity);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);

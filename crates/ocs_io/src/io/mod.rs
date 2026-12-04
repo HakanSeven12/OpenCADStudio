@@ -1607,7 +1607,7 @@ impl From<String> for OpenAttemptFailure {
 mod mtext_save_loss_tests;
 
 mod backup;
-pub use backup::write_backup;
+pub use backup::{backup_folder, set_backup_folder, write_backup};
 pub use crate::entities::drawing_vars::{drawing_variable, set_drawing_variable};
 pub use crate::entities::drawing_vars::{saved_active_layout, set_saved_active_layout};
 

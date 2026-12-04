@@ -1,21 +1,65 @@
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::RwLock,
+};
 
-/// Before overwriting `path`, copy the existing file to a sibling
-/// `<name>.bak` so a faulty or accidental save can be recovered. A failed
-/// backup never blocks the save and never truncates the previous backup.
+/// Where `.bak` files go (AutoCAD's MOVEBAK); `None` keeps them beside the
+/// drawing.
+static BACKUP_FOLDER: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// The folder `.bak` files are written to, if one is set.
+pub fn backup_folder() -> Option<PathBuf> {
+    BACKUP_FOLDER.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Send `.bak` files to `folder` (AutoCAD's MOVEBAK), or beside the drawing
+/// with `None`.
+pub fn set_backup_folder(folder: Option<PathBuf>) {
+    *BACKUP_FOLDER.write().unwrap_or_else(|e| e.into_inner()) = folder;
+}
+
+/// Before overwriting `path`, copy the existing file to `<name>.bak` so a
+/// faulty or accidental save can be recovered: in the backup folder when one
+/// is set, otherwise beside the drawing. A failed backup never blocks the
+/// save and never truncates the previous backup.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn write_backup(path: &Path) {
-    if path.exists() {
-        let _ = copy_backup(path, |src, dst| fs::copy(src, dst));
+    write_backup_in(path, backup_folder().as_deref());
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn write_backup_in(path: &Path, folder: Option<&Path>) {
+    if !path.exists() {
+        return;
     }
+    // A folder that cannot be created or written falls back to the sibling
+    // backup, so the drawing is never saved without one.
+    if let (Some(folder), Some(name)) = (folder, path.file_name()) {
+        let backup = folder.join(name).with_extension("bak");
+        if fs::create_dir_all(folder).is_ok()
+            && copy_backup_to(path, &backup, |src, dst| fs::copy(src, dst)).is_ok()
+        {
+            return;
+        }
+    }
+    let _ = copy_backup(path, |src, dst| fs::copy(src, dst));
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn copy_backup(path: &Path, copy: impl FnOnce(&Path, &Path) -> io::Result<u64>) -> io::Result<()> {
+    copy_backup_to(path, &path.with_extension("bak"), copy)
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn copy_backup_to(
+    path: &Path,
+    backup: &Path,
+    copy: impl FnOnce(&Path, &Path) -> io::Result<u64>,
+) -> io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let backup = path.with_extension("bak");
     if path == backup {
         return Ok(());
     }
@@ -31,7 +75,7 @@ fn copy_backup(path: &Path, copy: impl FnOnce(&Path, &Path) -> io::Result<u64>) 
             Err(error) => return Err(error),
         }
     };
-    let result = copy(path, &temporary).and_then(|_| fs::rename(&temporary, &backup));
+    let result = copy(path, &temporary).and_then(|_| fs::rename(&temporary, backup));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -67,6 +111,33 @@ mod tests {
         assert_eq!(after_failure, b"previous backup");
         assert_eq!(files_after_failure, 2);
         assert_eq!(after_success, b"current drawing");
+        Ok(())
+    }
+
+    #[test]
+    fn backup_goes_to_the_chosen_folder() -> io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("ocs-movebak-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir)?;
+        let drawing = dir.join("drawing.dwg");
+        let folder = dir.join("backups");
+        fs::write(&drawing, b"current drawing")?;
+
+        write_backup_in(&drawing, Some(&folder));
+        let moved = fs::read(folder.join("drawing.bak"))?;
+        let sibling_written = drawing.with_extension("bak").exists();
+
+        // A folder that cannot be created (a file is in the way) falls back
+        // to the sibling backup.
+        let blocked = dir.join("blocked");
+        fs::write(&blocked, b"")?;
+        write_backup_in(&drawing, Some(&blocked.join("sub")));
+        let fallback = fs::read(drawing.with_extension("bak"))?;
+        fs::remove_dir_all(dir)?;
+
+        assert_eq!(moved, b"current drawing");
+        assert!(!sibling_written);
+        assert_eq!(fallback, b"current drawing");
         Ok(())
     }
 }

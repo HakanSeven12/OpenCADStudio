@@ -1,7 +1,7 @@
 //! Plugin-side V4 IPC client and `HostApi` proxy.
 
 use std::any::Any;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
@@ -22,6 +22,7 @@ use crate::host::{
 use crate::ipc::protocol::{
     HostRequest, HostResponse, PluginRequest, PluginResponse, RunnerHandshake,
 };
+use crate::ipc::snapshot_patch::SnapshotCache;
 use crate::ipc::transport::{TransportError, recv, send};
 use crate::ipc::v4::protocol::{
     HostToPluginV4, NotificationEnvelope, PluginToHostV4, V4_PROTOCOL_VERSION,
@@ -296,7 +297,7 @@ pub struct V4PluginHostApi {
     shared: Arc<Shared>,
     notifications: Arc<Mutex<NotificationQueue>>,
     tab_index: usize,
-    document_cache: OnceCell<Document>,
+    document_cache: SnapshotCache,
     interactive: Rc<RefCell<HashMap<u64, Box<dyn InteractiveCommand>>>>,
     next_command_id: Cell<u64>,
     record_cache: RefCell<HashMap<(Handle, String), &'static ExtendedDataRecord>>,
@@ -316,7 +317,7 @@ impl V4PluginHostApi {
             shared,
             notifications,
             tab_index,
-            document_cache: OnceCell::new(),
+            document_cache: SnapshotCache::new(),
             interactive,
             next_command_id: Cell::new(1),
             record_cache: RefCell::new(HashMap::new()),
@@ -333,34 +334,27 @@ impl V4PluginHostApi {
         send_plugin_request(&self.shared, self.tab_id_cache.get(), req)
     }
 
-    /// Bring the cached snapshot up to date after this plugin's own edit
-    /// (see [`snapshot_patch`](crate::ipc::snapshot_patch)): re-read the
-    /// `refreshed` entities from the host and drop the `removed` ones. Without
-    /// a cache there is nothing to patch; any failure drops the cache so the
-    /// next read fetches the host's truth.
+    fn fetch_entities_batch(&self, handles: &[Handle]) -> Option<Vec<Option<EntityType>>> {
+        match self.request(PluginRequest::GetEntitiesBatch {
+            handles: handles.to_vec(),
+        }) {
+            Ok(PluginResponse::GetEntitiesBatchResult(Ok(list))) => Some(list),
+            _ => None,
+        }
+    }
+
+    fn flush_dirty_cache(&self) {
+        self.document_cache
+            .flush_dirty_with(|handles| self.fetch_entities_batch(handles));
+    }
+
+    /// Keep the cached snapshot up to date after this plugin's own edit
+    /// (see [`snapshot_patch`](crate::ipc::snapshot_patch)): drop `removed`
+    /// handles immediately in-place and defer `refreshed` handles until the
+    /// next snapshot read so burst writes coalesce into one `GetEntitiesBatch`.
     fn patch_cache(&mut self, refreshed: &[Handle], removed: &[Handle]) {
-        if self.document_cache.get().is_none() {
-            return;
-        }
-        let fresh = if refreshed.is_empty() {
-            Some(Vec::new())
-        } else {
-            match self.request(PluginRequest::GetEntitiesBatch {
-                handles: refreshed.to_vec(),
-            }) {
-                Ok(PluginResponse::GetEntitiesBatchResult(Ok(list))) => Some(list),
-                _ => None,
-            }
-        };
-        let patched = match (fresh, self.document_cache.get_mut()) {
-            (Some(fresh), Some(doc)) => {
-                crate::ipc::snapshot_patch::apply_refreshed(doc, refreshed, fresh, removed)
-            }
-            _ => false,
-        };
-        if !patched {
-            self.document_cache = OnceCell::new();
-        }
+        self.document_cache.apply_removed(removed);
+        self.document_cache.queue_refresh(refreshed);
     }
 
     /// Mirror a successful record write/removal in the cached snapshot.
@@ -370,12 +364,7 @@ impl V4PluginHostApi {
         app_name: &str,
         record: Option<ExtendedDataRecord>,
     ) {
-        let Some(doc) = self.document_cache.get_mut() else {
-            return;
-        };
-        if !crate::ipc::snapshot_patch::mirror_record(doc, handle, app_name, record) {
-            self.document_cache = OnceCell::new();
-        }
+        self.document_cache.mirror_record(handle, app_name, record);
     }
 
     fn fetch_document(&self) -> Document {
@@ -458,15 +447,20 @@ impl HostApi for V4PluginHostApi {
     }
 
     fn document(&self) -> &Document {
-        self.document_cache.get_or_init(|| self.fetch_document())
+        self.flush_dirty_cache();
+        self.document_cache
+            .get_or_init_ready(|| self.fetch_document())
     }
 
     fn document_mut(&mut self) -> &mut Document {
-        if self.document_cache.get().is_none() {
+        self.flush_dirty_cache();
+        if self.document_cache.ready_get().is_none() {
             let doc = self.fetch_document();
-            let _ = self.document_cache.set(doc);
+            let _ = self.document_cache.set_ready(doc);
         }
-        self.document_cache.get_mut().expect("document initialized")
+        self.document_cache
+            .ready_get_mut()
+            .expect("document initialized")
     }
 
     fn add_entity(&mut self, entity: EntityType) -> Handle {
@@ -475,7 +469,7 @@ impl HostApi for V4PluginHostApi {
             Ok(PluginResponse::Handle(h)) => {
                 // Patch the cached snapshot with the host's post-edit copy.
                 if h.is_null() || full_refresh {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 } else {
                     self.patch_cache(&[h], &[]);
                 }
@@ -500,7 +494,7 @@ impl HostApi for V4PluginHostApi {
             Ok(PluginResponse::Handles(handles)) => {
                 // Patch the cached snapshot with the host's post-edit copies.
                 if full_refresh {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 } else {
                     let added: Vec<Handle> =
                         handles.iter().copied().filter(|h| !h.is_null()).collect();
@@ -527,7 +521,7 @@ impl HostApi for V4PluginHostApi {
                 if b {
                     // Patch the cached snapshot with the host's post-edit copy.
                     if full_refresh {
-                        self.document_cache = OnceCell::new();
+                        self.document_cache.clear();
                     } else {
                         self.patch_cache(&[handle], &[]);
                     }
@@ -550,12 +544,10 @@ impl HostApi for V4PluginHostApi {
             Ok(PluginResponse::Bool(b)) => {
                 // A nested attribute is not in the cached entity store: the
                 // host removed it from its block reference.
-                let nested = self
-                    .document_cache
-                    .get()
-                    .is_some_and(|doc| doc.get_entity(handle).is_none());
+                let nested =
+                    self.document_cache.is_populated() && !self.document_cache.has_entity(handle);
                 if b && nested {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 } else if b {
                     self.patch_cache(&[], &[handle]);
                 }
@@ -581,9 +573,10 @@ impl HostApi for V4PluginHostApi {
         // cached snapshot carries (kept current after this plugin's edits):
         // answer from it when the entity is there. A scan over a large drawing
         // otherwise costs one round trip per entity.
+        self.flush_dirty_cache();
         if let Some(entity) = self
             .document_cache
-            .get()
+            .ready_get()
             .and_then(|doc| doc.get_entity(handle))
         {
             return entity.common().extended_data.get_record(app_name);
@@ -894,7 +887,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::SystemVariableResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -920,7 +913,7 @@ impl HostApi for V4PluginHostApi {
             Ok(PluginResponse::EntityTransactionResult(result)) => {
                 if result.is_ok() {
                     if full_refresh {
-                        self.document_cache = OnceCell::new();
+                        self.document_cache.clear();
                     } else {
                         self.patch_cache(&handles, &[]);
                     }
@@ -954,7 +947,7 @@ impl HostApi for V4PluginHostApi {
         match self.request(PluginRequest::SolidOperation { operation }) {
             Ok(PluginResponse::SolidResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -970,7 +963,7 @@ impl HostApi for V4PluginHostApi {
     ) -> Result<crate::host::CommandOutcome, String> {
         match self.request(PluginRequest::RunCommand { request }) {
             Ok(PluginResponse::CommandResult(result)) => {
-                self.document_cache = OnceCell::new();
+                self.document_cache.clear();
                 result
             }
             Ok(PluginResponse::Error(error)) => Err(error),
@@ -986,7 +979,7 @@ impl HostApi for V4PluginHostApi {
         match self.request(PluginRequest::TableOperation { operation }) {
             Ok(PluginResponse::TableResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1011,7 +1004,7 @@ impl HostApi for V4PluginHostApi {
         match self.request(PluginRequest::AddLayer(config)) {
             Ok(PluginResponse::OptHandle(h)) => {
                 if h.is_some() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 h
             }
@@ -1030,7 +1023,7 @@ impl HostApi for V4PluginHostApi {
         match self.request(PluginRequest::ModifyLayer(config)) {
             Ok(PluginResponse::Bool(b)) => {
                 if b {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 b
             }
@@ -1048,7 +1041,7 @@ impl HostApi for V4PluginHostApi {
     fn execute_command(&mut self, cmd: &str) -> bool {
         match self.request(PluginRequest::ExecuteCommand(cmd.to_string())) {
             Ok(PluginResponse::Bool(b)) => {
-                self.document_cache = OnceCell::new();
+                self.document_cache.clear();
                 b
             }
             Ok(other) => {
@@ -1075,7 +1068,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::XRecordCreateResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1114,7 +1107,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::XRecordUpdateResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1158,7 +1151,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::SetReferenceOnlyResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1297,7 +1290,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::StageParametricChainResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1354,7 +1347,7 @@ impl HostApi for V4PluginHostApi {
         }) {
             Ok(PluginResponse::StagePluginClassInstanceResult(result)) => {
                 if result.is_ok() {
-                    self.document_cache = OnceCell::new();
+                    self.document_cache.clear();
                 }
                 result
             }
@@ -1680,7 +1673,7 @@ impl HostApi for V4PluginHostApi {
         match self.request(PluginRequest::UpdateEntities(entities)) {
             Ok(PluginResponse::Bools(results)) => {
                 match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
-                    None => self.document_cache = OnceCell::new(),
+                    None => self.document_cache.clear(),
                     Some(updated) if !updated.is_empty() => self.patch_cache(&updated, &[]),
                     Some(_) => {}
                 }
@@ -1705,17 +1698,15 @@ impl HostApi for V4PluginHostApi {
         let meta: Vec<(Handle, bool)> = handles
             .iter()
             .map(|&h| {
-                let nested = self
-                    .document_cache
-                    .get()
-                    .is_some_and(|doc| doc.get_entity(h).is_none());
+                let nested =
+                    self.document_cache.is_populated() && !self.document_cache.has_entity(h);
                 (h, nested)
             })
             .collect();
         match self.request(PluginRequest::RemoveEntities { handles }) {
             Ok(PluginResponse::Bools(results)) => {
                 match crate::ipc::snapshot_patch::plan_batch_patch(&meta, &results) {
-                    None => self.document_cache = OnceCell::new(),
+                    None => self.document_cache.clear(),
                     Some(removed) if !removed.is_empty() => self.patch_cache(&[], &removed),
                     Some(_) => {}
                 }
@@ -2133,5 +2124,74 @@ mod tests {
         assert!(api.update_entities(Vec::new()).is_empty());
         assert!(api.remove_entities(Vec::new()).is_empty());
         runner.join().unwrap();
+    }
+
+    #[test]
+    fn v4_client_lazy_patch_coalesces_warm_cache_adds() {
+        let (host_stream, mut runner_stream) = connect_pair();
+        let client = V4Client::from_stream_for_test(host_stream);
+
+        let mut base_doc = Document::new();
+        let existing_h = base_doc
+            .add_entity(EntityType::Point(Point::from_coords(0.0, 0.0, 0.0)))
+            .unwrap();
+        let h1 = Handle::new(existing_h.value() + 10);
+        let h2 = Handle::new(existing_h.value() + 11);
+        let mut p1 = Point::from_coords(1.0, 0.0, 0.0);
+        p1.common.handle = h1;
+        let mut p2 = Point::from_coords(2.0, 0.0, 0.0);
+        p2.common.handle = h2;
+        let e1 = EntityType::Point(p1);
+        let e2 = EntityType::Point(p2);
+
+        let runner = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let PluginToHostV4::Request { id, payload, .. } =
+                    recv::<PluginToHostV4>(&mut runner_stream).unwrap()
+                else {
+                    panic!("expected request");
+                };
+                let resp = match payload {
+                    PluginRequest::DocumentSnapshot => {
+                        seen.push("DocumentSnapshot");
+                        PluginResponse::Document(Box::new(base_doc.clone()))
+                    }
+                    PluginRequest::AddEntity(_) => {
+                        let next_h = if seen.iter().filter(|&&s| s == "AddEntity").count() == 0 {
+                            h1
+                        } else {
+                            h2
+                        };
+                        seen.push("AddEntity");
+                        PluginResponse::Handle(next_h)
+                    }
+                    PluginRequest::GetEntitiesBatch { handles } => {
+                        seen.push("GetEntitiesBatch");
+                        assert_eq!(handles, vec![h1, h2]);
+                        PluginResponse::GetEntitiesBatchResult(Ok(vec![
+                            Some(e1.clone()),
+                            Some(e2.clone()),
+                        ]))
+                    }
+                    other => panic!("unexpected request: {other:?}"),
+                };
+                send(&mut runner_stream, &HostToPluginV4::Response { id, payload: resp })
+                    .unwrap();
+            }
+            seen
+        });
+
+        let mut api = client.plugin_host_api(0, Rc::new(RefCell::new(HashMap::new())));
+        assert!(api.document().get_entity(existing_h).is_some());
+        assert_eq!(api.add_entity(EntityType::Point(Point::new())), h1);
+        assert_eq!(api.add_entity(EntityType::Point(Point::new())), h2);
+        let doc = api.document();
+        assert!(doc.get_entity(h1).is_some());
+        assert!(doc.get_entity(h2).is_some());
+        assert_eq!(
+            runner.join().unwrap(),
+            ["DocumentSnapshot", "AddEntity", "AddEntity", "GetEntitiesBatch"]
+        );
     }
 }

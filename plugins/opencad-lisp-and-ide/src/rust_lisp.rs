@@ -3774,6 +3774,9 @@ impl OpenCadRustBridge {
     /// transitioning into an interactive prompt).
     fn flush_host_dirty_now(&self) {
         self.flush_host_writes_now();
+        if let Ok(mut batch) = self.write_batch.lock() {
+            batch.clear_known_layers();
+        }
         if self
             .host_geometry_dirty
             .swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -3797,12 +3800,15 @@ impl OpenCadRustBridge {
         }
 
         let defer = self.defer_host_dirty;
+        let layer = entity.common().layer.clone();
+        let need_layer_check = !layer.is_empty()
+            && layer != "0"
+            && !(defer && self.write_batch.lock().unwrap().is_known_layer(&layer));
         let mut touched = false;
         match with_host(|h| {
-            let layer = entity.common().layer.clone();
-            if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
+            if need_layer_check && !h.document().layers.contains(&layer) {
                 let _ = h.add_layer(LayerConfig {
-                    name: layer,
+                    name: layer.clone(),
                     ..Default::default()
                 });
             }
@@ -3828,6 +3834,9 @@ impl OpenCadRustBridge {
         }) {
             Ok(0) => Err("the drawing did not take the entity".into()),
             Ok(h) => {
+                if defer && need_layer_check {
+                    self.write_batch.lock().unwrap().mark_known_layer(layer);
+                }
                 if touched {
                     self.host_geometry_dirty
                         .store(true, std::sync::atomic::Ordering::Relaxed);

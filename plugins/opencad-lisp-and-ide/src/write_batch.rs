@@ -23,6 +23,10 @@ pub(crate) struct HostWriteBatch {
     updates_index: HashMap<Handle, usize>,
     deletes: Vec<Handle>,
     deletes_set: HashSet<Handle>,
+    /// Layers already confirmed present on the host during the current turn,
+    /// avoiding repeated `HostApi::document()` reads inside `entmakex` loops
+    /// on non-"0" layers (which would flush `V4PluginHostApi`'s lazy cache).
+    known_layers: HashSet<String>,
 }
 
 impl HostWriteBatch {
@@ -31,6 +35,19 @@ impl HostWriteBatch {
         self.updates_index.clear();
         self.deletes.clear();
         self.deletes_set.clear();
+        self.known_layers.clear();
+    }
+
+    pub(crate) fn is_known_layer(&self, layer: &str) -> bool {
+        self.known_layers.contains(layer)
+    }
+
+    pub(crate) fn mark_known_layer(&mut self, layer: String) {
+        self.known_layers.insert(layer);
+    }
+
+    pub(crate) fn clear_known_layers(&mut self) {
+        self.known_layers.clear();
     }
 
     pub(crate) fn lookup(&self, handle: Handle) -> BatchLookup<'_> {

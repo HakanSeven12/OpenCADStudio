@@ -180,8 +180,7 @@ impl Canvas {
 
     /// Blit `src` (RGBA, sw×sh) stretched into the destination rectangle,
     /// nearest-neighbour sampled from the `sx..sx+scx` × `sy..sy+scy` source
-    /// window. Negative destination extents flip the image. Source alpha
-    /// composites over the canvas.
+    /// window using `SRCCOPY`.
     #[allow(clippy::too_many_arguments)]
     pub fn blit(
         &mut self,
@@ -196,6 +195,27 @@ impl Canvas {
         dy0: f32,
         dx1: f32,
         dy1: f32,
+    ) {
+        self.blit_rop(src, sw, sh, sx, sy, scx, scy, dx0, dy0, dx1, dy1, 0x00CC_0020);
+    }
+
+    /// Blit `src` (RGBA, sw×sh) with a Windows GDI ternary raster operation
+    /// (`SRCAND`, `SRCPAINT`, `SRCINVERT`, or `SRCCOPY` alpha-over fallback).
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_rop(
+        &mut self,
+        src: &[u8],
+        sw: usize,
+        sh: usize,
+        sx: f32,
+        sy: f32,
+        scx: f32,
+        scy: f32,
+        dx0: f32,
+        dy0: f32,
+        dx1: f32,
+        dy1: f32,
+        rop: u32,
     ) {
         if sw == 0 || sh == 0 || (dx1 - dx0).abs() < 0.5 || (dy1 - dy0).abs() < 0.5 {
             return;
@@ -226,15 +246,36 @@ impl Canvas {
                     continue;
                 }
                 let di = (y * self.w + x) * 4;
-                if sa == 255 {
-                    self.px[di..di + 4].copy_from_slice(&src[si..si + 4]);
-                } else {
-                    for k in 0..3 {
-                        let d = self.px[di + k] as u32;
-                        let s = src[si + k] as u32;
-                        self.px[di + k] = ((s * sa + d * (255 - sa)) / 255) as u8;
+                match rop {
+                    0x0088_00C6 => {
+                        for k in 0..3 {
+                            self.px[di + k] &= src[si + k];
+                        }
+                        self.px[di + 3] = 255;
                     }
-                    self.px[di + 3] = 255;
+                    0x00EE_0086 => {
+                        for k in 0..3 {
+                            self.px[di + k] |= src[si + k];
+                        }
+                        self.px[di + 3] = 255;
+                    }
+                    0x0066_0046 => {
+                        for k in 0..3 {
+                            self.px[di + k] ^= src[si + k];
+                        }
+                        self.px[di + 3] = 255;
+                    }
+                    _ if sa == 255 => {
+                        self.px[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                    }
+                    _ => {
+                        for k in 0..3 {
+                            let d = self.px[di + k] as u32;
+                            let s = src[si + k] as u32;
+                            self.px[di + k] = ((s * sa + d * (255 - sa)) / 255) as u8;
+                        }
+                        self.px[di + 3] = 255;
+                    }
                 }
             }
         }

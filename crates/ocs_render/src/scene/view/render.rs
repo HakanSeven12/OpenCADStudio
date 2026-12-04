@@ -340,6 +340,8 @@ pub struct Primitive {
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
     /// The scene's `geometry_epoch` when the frame was built.
     pub(in crate::scene) geometry_epoch: u64,
+    /// Shared display scale factor slot updated by `prepare_inner`.
+    pub(in crate::scene) display_scale: Option<std::sync::Arc<std::sync::atomic::AtomicU32>>,
 }
 
 /// Flags the render pipeline consumes, derived from
@@ -537,6 +539,12 @@ impl Primitive {
         scale: f32,
         headless: bool,
     ) {
+        if !headless && scale.is_finite() && scale >= 1.0 {
+            DEVICE_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            if let Some(ds) = &self.display_scale {
+                ds.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         let closed = pipeline.release_closed_slots(device);
         if self.viewports.is_empty() {
             if !headless && closed > 0 {
@@ -5760,6 +5768,7 @@ impl Scene {
         Primitive {
             scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
             geometry_epoch: self.epochs.geometry_epoch,
+            display_scale: Some(std::sync::Arc::clone(&self.view_state.last_display_scale)),
             viewports,
             bg_color,
             viewcube_text_color,
@@ -5975,6 +5984,7 @@ impl Scene {
         Primitive {
             scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
             geometry_epoch: self.epochs.geometry_epoch,
+            display_scale: Some(std::sync::Arc::clone(&self.view_state.last_display_scale)),
             viewports,
             bg_color: [0.0, 0.0, 0.0, 0.0],
             viewcube_text_color: [1.0, 1.0, 1.0, 1.0],
@@ -6009,6 +6019,7 @@ impl Scene {
             return Primitive {
                 scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
                 geometry_epoch: self.epochs.geometry_epoch,
+                display_scale: Some(std::sync::Arc::clone(&self.view_state.last_display_scale)),
                 viewports: vec![],
                 bg_color,
                 viewcube_text_color,
@@ -6074,6 +6085,7 @@ impl Scene {
         Primitive {
             scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
             geometry_epoch: self.epochs.geometry_epoch,
+            display_scale: Some(std::sync::Arc::clone(&self.view_state.last_display_scale)),
             viewports,
             bg_color,
             viewcube_text_color,

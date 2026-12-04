@@ -3870,6 +3870,10 @@ pub struct ViewState {
     /// in expand_insert / tessellate_entity. 0 means "not yet set" — culling
     /// falls back to None.
     last_world_per_pixel: std::cell::Cell<f32>,
+    /// Display scale factor (`viewport.scale_factor()`, stored as `f32` bits)
+    /// captured by the GPU renderer so rasterized OLE/underlay textures match
+    /// physical framebuffer pixels on HiDPI/Retina displays.
+    last_display_scale: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// Width over height of the view last drawn.
     last_view_aspect: std::cell::Cell<f32>,
     /// ViewCube hover region (0..25, face/edge/corner index), driven by the
@@ -3920,6 +3924,9 @@ impl ViewState {
             desk_bg_color: PAPER_DESK_COLOR,
             last_render_aspect: std::cell::Cell::new(16.0 / 9.0),
             last_world_per_pixel: std::cell::Cell::new(0.0),
+            last_display_scale: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(
+                0.0_f32.to_bits(),
+            )),
             last_view_aspect: std::cell::Cell::new(0.0),
             viewcube_hover: std::cell::Cell::new(None),
             // NAVVCUBEOPACITY default until the first cursor move.
@@ -4645,14 +4652,42 @@ impl Scene {
                 }))
     }
 
-    /// The scale the model is seen at now (model units per pixel) and the
-    /// plan rectangle of it in sight: those of the model view, or with a
+    /// The scale the model is seen at now (model units per physical pixel) and
+    /// the plan rectangle of it in sight: those of the model view, or with a
     /// sheet in view those of its viewports. `None` when the model is not in
     /// sight, or before a frame has told the size of the view.
     fn model_view_scale(&self) -> Option<(f32, Option<[f64; 4]>)> {
         match self.world_per_pixel() {
-            Some(wpp) => Some((wpp, self.plan_view_rect())),
+            Some(wpp) => Some((wpp / self.display_scale_factor(), self.plan_view_rect())),
             None => self.sheet_model_view(),
+        }
+    }
+
+    /// Current display HiDPI scale factor (falls back to global `device_scale`,
+    /// or `1.0` in headless/unit-test contexts).
+    pub fn display_scale_factor(&self) -> f32 {
+        let v = f32::from_bits(
+            self.view_state
+                .last_display_scale
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        if v.is_finite() && v >= 1.0 {
+            return v;
+        }
+        let global = view::device_scale();
+        if global.is_finite() && global >= 1.0 {
+            global
+        } else {
+            1.0
+        }
+    }
+
+    /// Record the display HiDPI scale factor (`viewport.scale_factor()`).
+    pub fn set_display_scale_factor(&self, scale: f32) {
+        if scale.is_finite() && scale >= 1.0 {
+            self.view_state
+                .last_display_scale
+                .store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -4662,12 +4697,12 @@ impl Scene {
         self.session.current_layout != "Model" && self.has_underlays()
     }
 
-    /// World units per screen pixel of the current layout's view: the model
+    /// World units per physical pixel of the current layout's view: the model
     /// camera's in Model, the sheet camera's in a paper layout. `None` until
     /// a render captured real bounds.
     fn layout_world_per_pixel(&self) -> Option<f32> {
         let v = self.view_state.last_world_per_pixel.get();
-        (v > 0.0 && v.is_finite()).then_some(v)
+        (v > 0.0 && v.is_finite()).then(|| v / self.display_scale_factor())
     }
 
     /// World XY rectangle of the model view when it looks straight down

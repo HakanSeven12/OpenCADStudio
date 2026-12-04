@@ -259,3 +259,17 @@ fn a_zoom_step_draws_each_ole_picture_once() {
         "still drawn"
     );
 }
+
+#[test]
+fn an_ole_picture_scales_raster_resolution_for_hidpi_display() {
+    let (mut scene, handle) = sheet_with_ole();
+    look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
+    let w1 = scene.models.images[&handle].width;
+    scene.set_display_scale_factor(2.0);
+    look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
+    let w2 = scene.models.images[&handle].width;
+    assert!(
+        w2 >= (w1 * 2).min(1600) && w2 > w1,
+        "2x HiDPI should render finer OLE raster (w1={w1}, w2={w2})"
+    );
+}

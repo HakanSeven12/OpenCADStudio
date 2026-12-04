@@ -194,10 +194,23 @@ pub fn draw_text(
     };
 
     // Rotate by escapement (0.1° CCW in logical space = CW in y-down canvas),
-    // then translate to the canvas-space reference point.
-    let ref_px = dc.to_canvas(rx, ry);
+    // then translate to the canvas-space reference point. Snap axis-aligned
+    // baselines to whole output-pixel boundaries so horizontal bars and serifs
+    // do not split across two pixel rows when zoomed out.
+    let mut ref_px = dc.to_canvas(rx, ry);
     let ang = font.escapement / 10.0 * std::f32::consts::PI / 180.0;
     let (sin, cos) = (-ang).sin_cos();
+    if dc.ss > 0.0 {
+        if sin.abs() < 1e-3 {
+            let base_y = ref_px[1] + y_off * cos;
+            let snapped = (base_y / dc.ss).round() * dc.ss;
+            ref_px[1] += snapped - base_y;
+        } else if cos.abs() < 1e-3 {
+            let base_x = ref_px[0] - y_off * sin;
+            let snapped = (base_x / dc.ss).round() * dc.ss;
+            ref_px[0] += snapped - base_x;
+        }
+    }
     let color = dc.text_color;
     for v in &mut tris {
         let x = v[0] + x_off;
@@ -205,6 +218,30 @@ pub fn draw_text(
         *v = [ref_px[0] + x * cos - y * sin, ref_px[1] + x * sin + y * cos];
     }
     canvas.fill_tris(&tris, color);
+
+    // Unhinted glyph stems thinner than one output pixel wash out to pale grey
+    // under box downsampling. Apply subtle optical stem darkening below 18 px
+    // (tapering to zero at 18 px) so small body text stays crisp and legible.
+    let out_em = em_px / dc.ss.max(1.0);
+    if out_em < 18.0 && dc.ss >= 2.0 {
+        let t = ((18.0 - out_em) / 12.0).clamp(0.0, 1.0);
+        let d_along = 0.28 * t * dc.ss;
+        let d_perp = 0.16 * t * dc.ss;
+        let (dx1, dy1) = (d_along * cos, d_along * sin);
+        for v in &mut tris {
+            v[0] += dx1;
+            v[1] += dy1;
+        }
+        canvas.fill_tris(&tris, color);
+        if d_perp >= 0.4 {
+            let (dx2, dy2) = (d_perp * sin - dx1, -d_perp * cos - dy1);
+            for v in &mut tris {
+                v[0] += dx2;
+                v[1] += dy2;
+            }
+            canvas.fill_tris(&tris, color);
+        }
+    }
 
     if align.update_cp {
         // Advance the current position along the run direction (logical).

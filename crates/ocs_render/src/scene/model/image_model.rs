@@ -835,7 +835,7 @@ impl ImageModel {
         world_per_pixel: Option<f64>,
         view: Option<[f64; 4]>,
     ) -> Option<(Self, bool)> {
-        let picture = super::ole_pres::picture(&ole.encoded_payload())?;
+        let picture = super::ole_pres::picture_cached(&ole.encoded_payload())?;
         // Frame rectangle in WCS. `upper_left`/`lower_right` name the diagonal;
         // normalise to left/right/top/bottom so the bitmap sits upright.
         let rect = [
@@ -870,8 +870,8 @@ impl ImageModel {
             return None;
         }
         // The picture's longest side on screen, pixels (the view scale is
-        // taken a step coarser, so the raster is never reduced on screen and
-        // its one-pixel lines stay unbroken).
+        // taken a step coarser, so the whole raster is never larger than the
+        // screen shows it).
         let screen_side = world_per_pixel
             .filter(|wpp| *wpp > 0.0 && picture.is_metafile())
             .map(|wpp| w.max(h) / wpp)
@@ -879,15 +879,12 @@ impl ImageModel {
         let whole_side = screen_side.map_or(TARGET_DIM, |side| {
             (side.floor() as usize).clamp(8, TARGET_DIM)
         });
-        let whole = picture.render(Target {
-            long_side: whole_side,
-            region: None,
-        })?;
+        let whole = picture.render_whole(whole_side)?;
         // Zoomed in past the whole picture's raster: the part inside the
         // view again at screen resolution, as picture UV (y up) and its
         // raster.
         let region = match (view, screen_side) {
-            (Some(view), Some(side)) if side > whole_side as f64 * 1.2 => {
+            (Some(view), Some(side)) if side > whole_side as f64 * 1.05 => {
                 let uv = [
                     ((view[0] - left) / w).max(0.0),
                     ((view[1] - bottom) / h).max(0.0),
@@ -896,7 +893,7 @@ impl ImageModel {
                 ];
                 let part = ((uv[2] - uv[0]) * w).max((uv[3] - uv[1]) * h) / w.max(h);
                 let side = side.min(REGION_SIDE as f64 / part);
-                (uv[2] > uv[0] && uv[3] > uv[1] && side > whole_side as f64 * 1.2)
+                (uv[2] > uv[0] && uv[3] > uv[1] && side > whole_side as f64 * 1.05)
                     .then(|| {
                         picture.render(Target {
                             long_side: side as usize,
@@ -931,7 +928,7 @@ impl ImageModel {
         let sharpened = region.is_some();
         let (pixels, width, height, verts) = match region {
             None => (
-                Arc::new(whole.pixels),
+                whole.pixels,
                 whole.width,
                 whole.height,
                 quad_verts(&corners, &corners_low),
@@ -953,7 +950,7 @@ impl ImageModel {
                     ImageQuadVertex { pos, uv, pos_low }
                 };
                 atlas_with_region(
-                    (&whole.pixels, whole.width as usize, whole.height as usize),
+                    (&whole.pixels[..], whole.width as usize, whole.height as usize),
                     (&sharp.pixels, sharp.width as usize, sharp.height as usize),
                     r,
                     &tris_uv,

@@ -191,7 +191,9 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "POINT" => "AcDbPoint".to_string(),
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
-        "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => "AcDbDimension".to_string(),
+        "DIMENSION" => "AcDbDimension".to_string(),
+        "ARC_DIMENSION" => "AcDbArcDimension".to_string(),
+        "LARGE_RADIAL_DIMENSION" => "AcDbRadialDimensionLarge".to_string(),
         "ELLIPSE" => "AcDbEllipse".to_string(),
         "SPLINE" => "AcDbSpline".to_string(),
         "HATCH" => "AcDbHatch".to_string(),
@@ -199,6 +201,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "LEADER" => "AcDbLeader".to_string(),
         "RAY" => "AcDbRay".to_string(),
         "XLINE" => "AcDbXline".to_string(),
+        "TOLERANCE" => "AcDbFcf".to_string(),
         activex_table::DXF_NAME => "AcDbTable".to_string(),
         "" => "AcDbEntity".to_string(),
         other => {
@@ -660,7 +663,11 @@ fn get_entity_property(
     if let Some(value) = activex_dynamic::entity_property(br, handle, &etype, prop_upper) {
         return Ok(value);
     }
-    let obj_name = dxf_type_to_object_name(&etype);
+    let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
+        "AcDb3dPolyline".to_string()
+    } else {
+        dxf_type_to_object_name(&etype)
+    };
     if etype == activex_mtext::DXF_NAME {
         if let Some(value) = activex_mtext::get_property(&records, prop_upper) {
             return Ok(value);
@@ -937,7 +944,11 @@ pub fn vlax_put_property(
         br.ent_mod(&records).map_err(LispError::Cad)?;
         return Ok(Value::Nil);
     }
-    let obj_name = dxf_type_to_object_name(&etype);
+    let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
+        "AcDb3dPolyline".to_string()
+    } else {
+        dxf_type_to_object_name(&etype)
+    };
     if etype == activex_mtext::DXF_NAME {
         if let Some(groups) = activex_mtext::put_property(&records, prop_upper, val) {
             for (code, value) in groups? {
@@ -1625,7 +1636,11 @@ fn invoke_entity_method(
 ) -> Result<Value, LispError> {
     let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
-    let obj_name = dxf_type_to_object_name(&etype);
+    let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
+        "AcDb3dPolyline".to_string()
+    } else {
+        dxf_type_to_object_name(&etype)
+    };
     if etype == activex_hatch::DXF_NAME {
         if let Some(done) = activex_hatch::invoke(br, handle, method_upper, extra) {
             return done;

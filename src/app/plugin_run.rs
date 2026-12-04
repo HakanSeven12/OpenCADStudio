@@ -237,14 +237,20 @@ impl OpenCADStudio {
             // run go to the end where they are, and are not refused.
             let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
             let serving = std::mem::replace(&mut self.plugins.plugin_serving, true);
-            let answer = {
+            let (answer, tab) = {
                 let mut host = crate::plugin::host::HostSession::new(self, tab);
-                process.poll_dispatch(&mut host, &mut |id| interactive = Some(id))
+                let answer = process.poll_dispatch(&mut host, &mut |id| interactive = Some(id));
+                (answer, host.tab_index())
             };
             self.plugins.plugin_frame_pass = pass;
             self.plugins.plugin_serving = serving;
-            if let (Some(id), Some(run)) = (interactive, self.plugins.plugin_run.as_mut()) {
-                run.interactive = Some(id);
+            // A request may have moved the run to another drawing
+            // (`DrawingOpen`): its next requests act there.
+            if let Some(run) = self.plugins.plugin_run.as_mut() {
+                run.tab_id = self.tabs[tab].id;
+                if let Some(id) = interactive {
+                    run.interactive = Some(id);
+                }
             }
             match answer {
                 Ok(None) => Task::none(),

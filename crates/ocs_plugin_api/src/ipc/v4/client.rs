@@ -976,10 +976,16 @@ impl HostApi for V4PluginHostApi {
         &mut self,
         operation: crate::host::TableOperation,
     ) -> Result<Handle, String> {
+        let opens = matches!(operation, crate::host::TableOperation::DrawingOpen { .. });
         match self.request(PluginRequest::TableOperation { operation }) {
             Ok(PluginResponse::TableResult(result)) => {
                 if result.is_ok() {
                     self.document_cache.clear();
+                    // The session now acts on the opened drawing: later
+                    // requests carry its tab, not the one cached before.
+                    if opens {
+                        self.tab_id_cache.set(None);
+                    }
                 }
                 result
             }

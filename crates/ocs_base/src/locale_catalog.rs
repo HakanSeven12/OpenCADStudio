@@ -8855,6 +8855,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Name of the set" => Some(("named-selection-target", "name")),
         "Name the set first" => Some(("named-selection-target", "name-first")),
         "Selection set" => Some(("named-selection-target", "selection-set")),
+        "COGO Point" => Some(("civil-entity", "cogo-point")),
         _ => None,
     }
 }

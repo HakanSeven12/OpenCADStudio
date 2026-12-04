@@ -11758,3 +11758,6 @@ named-selection-target =
     .name = 選取集名稱
     .name-first = 請先命名選取集
     .selection-set = 選取集
+
+civil-entity =
+    .cogo-point = COGO Point

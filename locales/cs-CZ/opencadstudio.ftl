@@ -11779,3 +11779,6 @@ named-selection-target =
     .name = Name of the set
     .name-first = Name the set first
     .selection-set = Selection set
+
+civil-entity =
+    .cogo-point = COGO Point

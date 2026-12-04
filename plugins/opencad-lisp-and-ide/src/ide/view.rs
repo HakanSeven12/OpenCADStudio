@@ -3638,23 +3638,27 @@ fn render_ide_layout<'a>(
                 text(format!("💡 {}", enclosing.signature))
                     .size(14)
                     .font(iced::Font::MONOSPACE)
-                    .wrapping(iced::widget::text::Wrapping::None)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                     .style(muted_style),
                 text(enclosing.description)
                     .size(14)
-                    .wrapping(iced::widget::text::Wrapping::None),
+                    .wrapping(iced::widget::text::Wrapping::Word),
             ]
             .spacing(4);
 
             if let Some(dxf) = enclosing.dxf_summary {
                 let dxf_box = container(
-                    text(dxf)
+                    scrollable(text(dxf)
                         .size(13)
                         .font(iced::Font::MONOSPACE)
                         .wrapping(iced::widget::text::Wrapping::None)
                         .style(|_t: &Theme| text::Style {
                             color: Some(iced::Color::from_rgb(0.78, 0.86, 0.96)),
-                        })
+                        }))
+                    .direction(scrollable::Direction::Horizontal(
+                        scrollable::Scrollbar::new().width(6).scroller_width(6).spacing(3),
+                    ))
+                    .width(Fill)
                 )
                 .padding([4, 6])
                 .style(|_t: &Theme| container::Style {
@@ -3704,7 +3708,6 @@ fn render_ide_layout<'a>(
             .padding([4, 6]);
 
         api_list = api_list
-            .push(Space::new().width(Length::Fixed(376.0)).height(Length::Fixed(0.0)))
             .push(active_card)
             .push(hsep());
 
@@ -3746,23 +3749,27 @@ fn render_ide_layout<'a>(
                 text(doc.signature)
                     .size(13)
                     .font(iced::Font::MONOSPACE)
-                    .wrapping(iced::widget::text::Wrapping::None)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                     .style(muted_style),
                 text(doc.description)
                     .size(13)
-                    .wrapping(iced::widget::text::Wrapping::None),
+                    .wrapping(iced::widget::text::Wrapping::Word),
             ]
             .spacing(3);
 
             if let Some(dxf) = doc.dxf_summary {
                 let dxf_box = container(
-                    text(dxf)
+                    scrollable(text(dxf)
                         .size(12)
                         .font(iced::Font::MONOSPACE)
                         .wrapping(iced::widget::text::Wrapping::None)
                         .style(|_t: &Theme| text::Style {
                             color: Some(iced::Color::from_rgb(0.78, 0.86, 0.96)),
-                        })
+                        }))
+                    .direction(scrollable::Direction::Horizontal(
+                        scrollable::Scrollbar::new().width(6).scroller_width(6).spacing(3),
+                    ))
+                    .width(Fill)
                 )
                 .padding([4, 6])
                 .style(|_t: &Theme| container::Style {
@@ -3813,11 +3820,12 @@ fn render_ide_layout<'a>(
                 .align_y(iced::Center),
                 hsep(),
                 search_box,
+                // Vertical only, with the bar beside the cards (spacing) so it never covers text;
+                // long text wraps and wide DXF tables scroll inside their own box.
                 scrollable(api_list)
-                    .direction(scrollable::Direction::Both {
-                        vertical: scrollable::Scrollbar::default(),
-                        horizontal: scrollable::Scrollbar::default(),
-                    })
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::default().spacing(4),
+                    ))
                     .width(Fill)
                     .height(Fill),
             ]

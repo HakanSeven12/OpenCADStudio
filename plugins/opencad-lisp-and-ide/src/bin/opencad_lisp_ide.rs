@@ -118,6 +118,12 @@ fn main() -> iced::Result {
             size: iced::Size::new(1150.0, 780.0),
             min_size: Some(iced::Size::new(640.0, 420.0)),
             exit_on_close_request: false,
+            icon: iced::window::icon::from_rgba(
+                include_bytes!("../../assets/icon-64.rgba").to_vec(),
+                64,
+                64,
+            )
+            .ok(),
             ..Default::default()
         })
         .run()

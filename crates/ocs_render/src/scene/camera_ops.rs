@@ -2123,6 +2123,13 @@ impl Scene {
         self.epochs.camera_generation += 1;
     }
 
+    /// World units per screen pixel of the model view as the camera stands
+    /// now (not as last drawn).
+    pub fn camera_world_per_pixel(&self) -> Option<f64> {
+        let (_, h) = self.active_camera_pixels()?;
+        (h > 0.0).then(|| 2.0 * f64::from(self.view_state.camera.borrow().ortho_size()) / f64::from(h))
+    }
+
     /// Fits the view to the world box `min`..`max` (as ZOOM Extents frames
     /// the drawing).
     pub fn fit_box(&mut self, min: glam::DVec3, mut max: glam::DVec3) {

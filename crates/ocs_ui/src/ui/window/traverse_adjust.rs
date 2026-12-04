@@ -4,7 +4,7 @@
 //! drawing. Its COGO Adjustment Settings pick the methods shown, their
 //! colours and how arcs are adjusted.
 
-use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input, Space};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 
 use crate::modules::civil::traverse::{self as trv, Adjustment, CurveMode, Method};
@@ -81,6 +81,9 @@ pub struct AdjustWindow {
     pub accepted: [String; 3],
     /// The Point rows' descriptions, as `points`.
     pub descriptions: Vec<String>,
+    /// The sides table shows every method (otherwise the input and the
+    /// method to apply).
+    pub all_methods: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +104,7 @@ pub enum AdjustMsg {
     PickDirection(bool),
     Angular(bool),
     Apply(Method),
+    AllMethods(bool),
     Settings,
     ReportMenu,
     Report { all: bool },
@@ -160,8 +164,21 @@ fn swatch<'a>(c: [u8; 3], w: f32, h: f32) -> Element<'a, Message> {
         .into()
 }
 
+/// A field's style, faded while it cannot be typed into.
+fn dimmed_field_style(th: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut s = field_style(th, status);
+    if matches!(status, text_input::Status::Disabled) {
+        s.value = s.value.scale_alpha(0.4);
+        s.background = match s.background {
+            Background::Color(c) => Background::Color(c.scale_alpha(0.5)),
+            b => b,
+        };
+    }
+    s
+}
+
 fn point_field<'a>(label: String, value: &'a str, f: PointField, on: fn(String) -> AdjustMsg, enabled: bool) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(dimmed_field_style);
     if enabled {
         input = input.on_input(move |v| msg(on(v))).on_submit(msg(AdjustMsg::Commit(f)));
     }
@@ -173,7 +190,7 @@ fn point_field<'a>(label: String, value: &'a str, f: PointField, on: fn(String) 
 }
 
 fn direction_field<'a>(label: String, value: &'a str, observed: bool, enabled: bool) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(dimmed_field_style);
     if enabled {
         let on = if observed { AdjustMsg::Observed } else { AdjustMsg::ClosureDirection };
         input = input.on_input(move |v| msg(on(v))).on_submit(msg(AdjustMsg::CommitDirections));
@@ -199,26 +216,6 @@ fn summary_cells(s: &trv::Summary, metric: bool) -> [String; 6] {
     ]
 }
 
-fn colored_row<'a>(cells: Vec<(String, f32, bool)>, color: Option<[u8; 3]>, selected: bool, press: Option<Message>) -> Element<'a, Message> {
-    let mut r = row![].spacing(0);
-    for (v, w, right) in cells {
-        let t = text(v).size(11);
-        let t = if color.is_some() { t.color(Color::from_rgb8(24, 24, 24)) } else { t };
-        let c = container(t).width(Length::Fixed(w)).padding([3, 6]);
-        r = r.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
-    }
-    let body = container(r).style(move |th: &Theme| container::Style {
-        background: color
-            .map(|c| Background::Color(rgb(c)))
-            .or(selected.then(|| Background::Color(crate::ui::style::chrome::row_selected(th)))),
-        ..Default::default()
-    });
-    match press {
-        Some(m) => iced::widget::mouse_area(body).on_press(m).into(),
-        None => body.into(),
-    }
-}
-
 fn head_row<'a>(cells: &[(&'static str, f32)]) -> Element<'a, Message> {
     let mut r = row![];
     for (v, w) in cells {
@@ -229,115 +226,235 @@ fn head_row<'a>(cells: &[(&'static str, f32)]) -> Element<'a, Message> {
         .into()
 }
 
-const SUMMARY_COLS: [(&str, f32); 7] = [
-    ("Name", 100.0),
-    ("Precision", 120.0),
-    ("Error Distance", 104.0),
-    ("Error Direction", 128.0),
-    ("Angular Misclosure", 132.0),
-    ("Area", 130.0),
-    ("Perimeter", 100.0),
+/// The sides table's columns.
+const TABLE_COLS: [(&str, f32, bool); 8] = [
+    ("Side", 90.0, false),
+    ("Method", 110.0, false),
+    ("Bearing", 120.0, false),
+    ("Northing", 100.0, true),
+    ("Easting", 100.0, true),
+    ("Distance", 86.0, true),
+    ("ΔX", 82.0, true),
+    ("ΔY", 82.0, true),
 ];
 
-const TABLE_COLS: [(&str, f32); 12] = [
-    ("Side", 70.0),
-    ("Method", 78.0),
-    ("Occupied Point", 160.0),
-    ("Ending Point", 160.0),
-    ("Northing", 92.0),
-    ("Easting", 92.0),
-    ("Bearing", 110.0),
-    ("Distance", 82.0),
-    ("ΔX", 82.0),
-    ("ΔY", 82.0),
-    ("ΔAngle", 92.0),
-    ("ΔDistance", 82.0),
-];
+/// The colour of the input rows (a neutral grey).
+const INPUT_COLOR: [u8; 3] = [150, 150, 150];
+
+fn head<'a>(s: &'static str) -> Element<'a, Message> {
+    text(t!(s).into_owned()).size(10.5).style(|th: &Theme| iced::widget::text::Style { color: Some(crate::ui::style::chrome::accent(th)) }).into()
+}
+
+/// A raised card of the window.
+fn panel<'a>(content: impl Into<Element<'a, Message>>) -> container::Container<'a, Message> {
+    container(content).padding([8, 10]).style(|th: &Theme| container::Style {
+        background: Some(Background::Color(crate::ui::style::chrome::surface_raised(th))),
+        border: Border { radius: 6.0.into(), ..Default::default() },
+        ..Default::default()
+    })
+}
+
+/// A coloured dot before a method's name.
+fn dot<'a>(c: [u8; 3]) -> Element<'a, Message> {
+    container(Space::new().width(8).height(8))
+        .style(move |_: &Theme| container::Style { background: Some(Background::Color(rgb(c))), border: Border { radius: 4.0.into(), ..Default::default() }, ..Default::default() })
+        .into()
+}
+
+/// A result that cannot be applied (input, angular balance): a thin box
+/// with the colour down its left edge, its precision and error.
+fn info_box<'a>(name: String, line: String, c: [u8; 3]) -> Element<'a, Message> {
+    row![
+        container(Space::new().width(3).height(Fill)).style(move |_: &Theme| container::Style { background: Some(Background::Color(rgb(c))), ..Default::default() }),
+        column![text(name).size(11.5).font(bold()), small(line).style(muted_style)].spacing(2).padding([5, 8]),
+    ]
+    .height(Length::Shrink)
+    .into()
+}
+
+fn bold() -> iced::Font {
+    iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::default() }
+}
+
+/// A method that can be applied: its colour along the top edge, the
+/// precision large, the error and the angular misclosure and area below.
+/// The chosen one is lit and ticked; a press chooses it.
+fn method_card<'a>(m: Method, s: &trv::Summary, c: [u8; 3], chosen: bool, metric: bool) -> Element<'a, Message> {
+    let [p, e, d, _, area, _] = summary_cells(s, metric);
+    let ang = format!("{:.4}°", s.misclosure);
+    let name = if chosen { format!("{} ✓", t!(m.name())) } else { t!(m.name()).into_owned() };
+    let body = column![
+        text(name).size(11.5).font(bold()),
+        text(p).size(15),
+        small(crate::tf!("Error {}", format!("{e} · {d}")).into_owned()).style(muted_style),
+        small(crate::tf!("Angular {} · Area {}", ang, area).into_owned()).style(muted_style),
+    ]
+    .spacing(3);
+    let card = column![
+        container(Space::new().width(Fill).height(3)).style(move |_: &Theme| container::Style { background: Some(Background::Color(rgb(c))), ..Default::default() }),
+        container(body).padding([6, 10]),
+    ];
+    button(card)
+        .on_press(msg(AdjustMsg::Apply(m)))
+        .padding(0)
+        .width(Fill)
+        .style(move |th: &Theme, status| {
+            let p = crate::ui::style::chrome::accent(th);
+            let hover = matches!(status, iced::widget::button::Status::Hovered);
+            iced::widget::button::Style {
+                background: Some(Background::Color(if chosen {
+                    Color { a: 0.12, ..p }
+                } else if hover {
+                    crate::ui::style::chrome::row_selected(th)
+                } else {
+                    crate::ui::style::chrome::surface_raised(th)
+                })),
+                text_color: crate::ui::style::chrome::text(th),
+                border: Border { color: if chosen { p } else { Color::TRANSPARENT }, width: if chosen { 1.5 } else { 0.0 }, radius: 6.0.into() },
+                ..Default::default()
+            }
+        })
+        .into()
+}
 
 pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     let (u, _) = trv::units(state.metric);
+    let has = !state.source.is_empty();
+    let source_name = std::path::Path::new(&state.source).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let source = column![
-        small(t!("Traverse source").into_owned()).style(muted_style),
+        small(t!("Source").into_owned()).style(muted_style),
         row![
-            text_input("", &state.source).size(11).padding([4, 8]).width(Fill).style(field_style),
-            button(small(t!("Select...").into_owned())).on_press(msg(AdjustMsg::Select)).style(button_style(false)).padding([5, 12]),
+            text_input("", &source_name).size(11).padding([4, 8]).width(Fill).style(field_style),
+            button(small("...")).on_press(msg(AdjustMsg::Select)).style(button_style(false)).padding([4, 9]),
         ]
         .spacing(6)
         .align_y(iced::Center),
     ]
     .spacing(3);
-    let has = !state.source.is_empty();
     let points = row![
-        point_field(t!("Start point").into_owned(), &state.start, PointField::Start, AdjustMsg::Start, has),
-        point_field(t!("End point").into_owned(), &state.end, PointField::End, AdjustMsg::End, has),
-        point_field(t!("Point of closure").into_owned(), &state.closure, PointField::Closure, AdjustMsg::Closure, has),
+        point_field(t!("Start").into_owned(), &state.start, PointField::Start, AdjustMsg::Start, has),
+        point_field(t!("End").into_owned(), &state.end, PointField::End, AdjustMsg::End, has),
+        point_field(t!("Closure").into_owned(), &state.closure, PointField::Closure, AdjustMsg::Closure, has),
     ]
-    .spacing(10);
-    let directions = has && trv::parse_xy(&state.closure).is_some();
+    .spacing(6);
+    // Measured: the directions open when the point of closure is another
+    // point than the start (a point number or a coordinate), with or
+    // without angular balance.
+    let at = |s: &str| trv::parse_xy(s).or_else(|| state.points.iter().find(|p| p.1.eq_ignore_ascii_case(s.trim())).map(|p| p.2));
+    let directions = has
+        && match (at(&state.closure), at(&state.start)) {
+            (Some(c), Some(s)) => (c[0] - s[0]).hypot(c[1] - s[1]) > 1e-9,
+            (Some(_), None) => true,
+            _ => false,
+        };
     let angular = row![
-        chip(t!("Angular balance").into_owned(), state.angular, msg(AdjustMsg::Angular(!state.angular))),
-        Space::new().width(12),
+        text(t!("Angular balance").into_owned()).size(11.5).width(Fill),
+        iced::widget::toggler(state.angular).on_toggle(|v| msg(AdjustMsg::Angular(v))).size(16.0),
+    ]
+    .align_y(iced::Center);
+    let directions = row![
         direction_field(t!("Observed direction").into_owned(), &state.observed, true, directions),
         direction_field(t!("Closure direction").into_owned(), &state.closure_direction, false, directions),
     ]
-    .spacing(10)
-    .align_y(iced::Bottom);
-    let traverse = card(t!("Traverse").into_owned(), column![source, points, angular].spacing(8));
+    .spacing(6);
+    let traverse = panel(column![head("TRAVERSE"), source, points, angular, directions].spacing(8)).width(Length::Fixed(300.0));
 
-    let mut summary = column![head_row(&SUMMARY_COLS)];
-    let mut table = column![head_row(&TABLE_COLS)];
+    // The results: input (and angular balance) as notes, the methods as cards.
+    let mut infos = column![].spacing(6).width(Length::Fixed(170.0));
+    let mut cards = row![].spacing(8);
+    let mut table = column![].spacing(0);
+    let mut heading = String::new();
     if let Some(a) = &state.result {
         for r in a.all() {
-            let color = r.method.map(|m| state.settings.color(Some(m))).or((r.name == "Angular").then_some(state.settings.angular_color));
-            let c = summary_cells(&r.summary, state.metric);
-            let mut cells = vec![(t!(r.name.as_str()).into_owned(), SUMMARY_COLS[0].1, false)];
-            for (k, v) in c.into_iter().enumerate() {
-                cells.push((v, SUMMARY_COLS[k + 1].1, true));
+            let s = &r.summary;
+            let [p, e, _, _, _, _] = summary_cells(s, state.metric);
+            let ang = format!("{:.4}°", s.misclosure);
+            match r.method {
+                None if r.name == "Angular" => {
+                    infos = infos.push(info_box(t!("Angular").into_owned(), crate::tf!("{} · angular {}", p, ang).into_owned(), state.settings.angular_color));
+                }
+                None => infos = infos.push(info_box(t!(r.name.as_str()).into_owned(), crate::tf!("{} · error {}", p, e).into_owned(), INPUT_COLOR)),
+                Some(m) => cards = cards.push(method_card(m, s, state.settings.color(Some(m)), m == state.apply, state.metric)),
             }
-            summary = summary.push(colored_row(cells, color, false, None));
         }
-        let xy = |p: [f64; 2]| format!("{:.4}{u},{:.4}{u}", p[0], p[1]);
+        heading = if state.all_methods {
+            t!("SIDES — ALL METHODS").into_owned()
+        } else {
+            t!(format!("SIDES — INPUT AND {}", state.apply.name().to_uppercase()).as_str()).into_owned()
+        };
+        let mut hr = row![];
+        for (v, w, right) in TABLE_COLS {
+            let c = container(small(t!(v).into_owned()).style(muted_style)).width(Length::Fixed(w)).padding([3, 6]);
+            hr = hr.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
+        }
+        table = table.push(hr);
+        let mut label = String::new();
         for (k, r) in a.table(&state.points).into_iter().enumerate() {
-            let color = match r.method.as_str() {
-                "Input" => None,
-                "Angular" => Some(state.settings.angular_color),
-                name => Method::ALL.into_iter().find(|m| m.name() == name).map(|m| state.settings.color(Some(m))),
+            if let Some((n, kind)) = r.side {
+                label = format!("{n} {}", t!(kind.name()));
+            }
+            let (color, keep) = match r.method.as_str() {
+                "Input" => (INPUT_COLOR, true),
+                "Angular" => (state.settings.angular_color, state.all_methods),
+                name => {
+                    let m = Method::ALL.into_iter().find(|m| m.name() == name);
+                    (m.map_or(INPUT_COLOR, |m| state.settings.color(Some(m))), state.all_methods || m == Some(state.apply))
+                }
             };
-            let side = r.side.map(|(n, kind)| format!("{n} {}", t!(kind.name()))).unwrap_or_default();
-            let (dx, dy, da, dd) = r.deltas.map_or((String::new(), String::new(), String::new(), String::new()), |(d, a, l)| {
-                (fmt_len(d[0], u, 4), fmt_len(d[1], u, 4), format!("{a:.4} (d)"), fmt_len(l, u, 3))
-            });
-            let cells = vec![
-                (side, TABLE_COLS[0].1, false),
-                (t!(r.method.as_str()).into_owned(), TABLE_COLS[1].1, false),
-                (r.occupied.map(xy).unwrap_or_default(), TABLE_COLS[2].1, false),
-                (xy(r.end), TABLE_COLS[3].1, false),
-                (fmt_len(r.end[1], u, 4), TABLE_COLS[4].1, true),
-                (fmt_len(r.end[0], u, 4), TABLE_COLS[5].1, true),
-                (r.bearing.unwrap_or_default(), TABLE_COLS[6].1, false),
-                (r.distance.map(|d| fmt_len(d, u, 3)).unwrap_or_default(), TABLE_COLS[7].1, true),
-                (dx, TABLE_COLS[8].1, true),
-                (dy, TABLE_COLS[9].1, true),
-                (da, TABLE_COLS[10].1, true),
-                (dd, TABLE_COLS[11].1, true),
+            if !keep {
+                continue;
+            }
+            let (dx, dy) = r.deltas.map_or((String::new(), String::new()), |(d, _, _)| (format!("{:.4}", d[0]), format!("{:.4}", d[1])));
+            let values = [
+                std::mem::take(&mut label),
+                String::new(),
+                r.bearing.unwrap_or_default(),
+                format!("{:.4}", r.end[1]),
+                format!("{:.4}", r.end[0]),
+                r.distance.map(|d| format!("{d:.3}")).unwrap_or_default(),
+                dx,
+                dy,
             ];
-            table = table.push(colored_row(cells, color, state.selected == Some(k), Some(msg(AdjustMsg::SelectRow(k)))));
+            let mut cells = row![];
+            for (j, (v, (_, w, right))) in values.into_iter().zip(TABLE_COLS).enumerate() {
+                let content: Element<'_, Message> = if j == 1 {
+                    row![dot(color), small(t!(r.method.as_str()).into_owned())].spacing(6).align_y(iced::Center).into()
+                } else {
+                    small(v).into()
+                };
+                let c = container(content).width(Length::Fixed(w)).padding([4, 6]);
+                cells = cells.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
+            }
+            let selected = state.selected == Some(k);
+            let body = container(cells).style(move |th: &Theme| container::Style {
+                background: selected.then(|| Background::Color(crate::ui::style::chrome::row_selected(th))),
+                border: Border { color: crate::ui::style::chrome::border(th), width: 0.0, radius: 0.0.into() },
+                ..Default::default()
+            });
+            table = table.push(iced::widget::mouse_area(body).on_press(msg(AdjustMsg::SelectRow(k))));
         }
     }
-    let summary = card(
-        t!("Closure summary").into_owned(),
-        container(scrollable(scrollable(summary).height(Length::Fixed(150.0))).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))).width(Fill).style(well_style),
-    );
-    let methods = card(
-        t!("Available adjustment methods").into_owned(),
-        container(scrollable(scrollable(table).height(Length::Fixed(200.0))).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))).width(Fill).style(well_style),
-    );
-    let shown: Vec<String> = state.settings.methods().iter().map(|m| t!(m.name()).into_owned()).collect();
-    let apply_pick = pick_list(Some(t!(state.apply.name()).into_owned()), shown, |s: &String| s.clone())
-        .on_select(|s: String| msg(AdjustMsg::Apply(Method::ALL.into_iter().find(|m| t!(m.name()) == s.as_str()).unwrap_or(Method::Compass))))
-        .text_size(11)
-        .padding([4, 8])
-        .width(Length::Fixed(160.0));
+    let _ = u;
+    let methods = column![small(t!("Choose the method to apply").into_owned()).style(muted_style), row![infos, cards].spacing(8)].spacing(5);
+    let sides = panel(
+        column![
+            row![text(heading).size(10.5).style(|th: &Theme| iced::widget::text::Style { color: Some(crate::ui::style::chrome::accent(th)) }).width(Fill), chip(t!("Show all methods").into_owned(), state.all_methods, msg(AdjustMsg::AllMethods(!state.all_methods)))]
+                .align_y(iced::Center),
+            scrollable(scrollable(table).height(Length::Fixed(220.0))).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())),
+        ]
+        .spacing(6),
+    )
+    .width(Fill);
+    let right = column![methods, sides].spacing(10).width(Fill);
+    let mut col = column![row![traverse, right].spacing(10)].spacing(10);
+    if let Some(e) = &state.error {
+        col = col.push(
+            container(text(e.as_str()).size(11.5))
+                .padding([6, 10])
+                .width(Fill)
+                .style(|th: &Theme| container::Style { background: Some(Background::Color(th.palette().danger.base.color.scale_alpha(0.18))), border: Border { radius: 4.0.into(), ..Default::default() }, ..Default::default() }),
+        );
+    }
     let report_face = button(row![small(t!("Generate Report").into_owned()), crate::ui::icons::tinted(crate::ui::icons::TRI_DOWN, 8.0, crate::ui::style::chrome::muted)].spacing(6).align_y(iced::Center))
         .on_press_maybe(state.result.is_some().then(|| msg(AdjustMsg::ReportMenu)))
         .style(button_style(state.report_menu))
@@ -357,28 +474,18 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
     } else {
         report_face.into()
     };
-    let mut col = column![traverse, summary, methods].spacing(10);
-    if let Some(e) = &state.error {
-        col = col.push(
-            container(text(e.as_str()).size(11.5))
-                .padding([6, 10])
-                .width(Fill)
-                .style(|th: &Theme| container::Style { background: Some(Background::Color(th.palette().danger.base.color.scale_alpha(0.18))), border: Border { radius: 4.0.into(), ..Default::default() }, ..Default::default() }),
-        );
-    }
+    let apply = t!(format!("Apply {}", state.apply.name()).as_str()).into_owned();
     let footer = row![
         button(text("?").size(12)).on_press(msg(AdjustMsg::Help)).style(button_style(false)).padding([5, 11]),
-        button(small(t!("Settings...").into_owned())).on_press(msg(AdjustMsg::Settings)).style(button_style(false)).padding([5, 12]),
+        button(small(t!("Settings").into_owned())).on_press(msg(AdjustMsg::Settings)).style(button_style(false)).padding([5, 12]),
         Space::new().width(Fill),
-        small(t!("Adjustment to apply").into_owned()).style(muted_style),
-        apply_pick,
         report,
-        button(small(t!("Apply Adjustment").into_owned())).on_press_maybe(state.result.is_some().then(|| msg(AdjustMsg::ApplyAdjustment))).style(button_style(false)).padding([5, 12]),
+        button(small(apply)).on_press_maybe(state.result.is_some().then(|| msg(AdjustMsg::ApplyAdjustment))).style(button_style(false)).padding([5, 12]),
         dialog_button(t!("Done"), msg(AdjustMsg::Done), true),
     ]
     .spacing(6)
     .align_y(iced::Center);
-    col.push(footer).padding([10, 12]).width(sizing.width).into()
+    column![scrollable(col).height(sizing.height), footer].spacing(10).padding([10, 12]).width(sizing.width).height(sizing.height).into()
 }
 
 /// The swatches a method's colour is picked from.

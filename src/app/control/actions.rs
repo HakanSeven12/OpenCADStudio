@@ -4172,6 +4172,7 @@ impl OpenCADStudio {
                     "balance_path" => Message::Traverse(T::BalancePath(Some(value.into()))),
                     "balance_keep" => Message::Traverse(T::BalancePath(None)),
                     "settings" => Message::Traverse(T::Settings),
+                    "erase" => Message::Traverse(T::Erase),
                     "help" => Message::Traverse(T::Help),
                     "close" => Message::Dock(crate::ui::dock::DockMsg::Close(crate::ui::dock::PanelId::TraverseEditor)),
                     "open_path" => Message::Traverse(T::OpenPath(value.into())),
@@ -4250,7 +4251,7 @@ impl OpenCADStudio {
                         })
                     }
                     "settings_ok" => Message::TraverseSettings(SM::Ok),
-                    "settings_cancel" => Message::CloseModal,
+                    "settings_cancel" => self.to_open_tool(crate::app::ModalKind::TraverseSettings, Message::CloseModal),
                     _ => return Err(bad()),
                 }
             }
@@ -4286,7 +4287,7 @@ impl OpenCADStudio {
                     if key == "settings" {
                         Message::TraverseAdjust(A::Settings)
                     } else if key == "settings_cancel" {
-                        Message::CloseModal
+                        self.to_open_tool(crate::app::ModalKind::TraverseAdjustSettings, Message::CloseModal)
                     } else {
                         Message::TraverseAdjustSettings(match key {
                             "include" => {
@@ -6223,8 +6224,30 @@ impl OpenCADStudio {
                 ))
             }
         };
+        // A dialog's message goes through its window as its buttons' do:
+        // after each message an open dialog parks as a tool window, and
+        // only a message routed to it closes its window.
+        let msg = match &msg {
+            Message::TraverseSettings(_) => self.to_open_tool(crate::app::ModalKind::TraverseSettings, msg),
+            Message::TraverseUnsaved(_) => self.to_open_tool(crate::app::ModalKind::TraverseUnsaved, msg),
+            // A file chosen for the window arrives from its file dialog,
+            // outside the window.
+            Message::TraverseAdjust(a) if !matches!(a, crate::ui::window::traverse_adjust::AdjustMsg::ApplyPath(_) | crate::ui::window::traverse_adjust::AdjustMsg::ReportPath(..) | crate::ui::window::traverse_adjust::AdjustMsg::SourcePath(_)) => self.to_open_tool(crate::app::ModalKind::TraverseAdjust, msg),
+            Message::TraverseAdjustSettings(_) => self.to_open_tool(crate::app::ModalKind::TraverseAdjustSettings, msg),
+            _ => msg,
+        };
         let task = self.update(msg);
         (self.keys.ctrl_down, self.keys.shift_down) = modifiers;
         Ok(task)
+    }
+
+    /// `m` sent through the window of dialog `kind` while it is open but
+    /// parked (not the active modal), as a click in that window is.
+    fn to_open_tool(&self, kind: crate::app::ModalKind, m: Message) -> Message {
+        if self.active_modal != Some(kind) && self.tool_open(kind) {
+            Message::ToolWindow(kind, Box::new(m))
+        } else {
+            m
+        }
     }
 }

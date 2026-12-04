@@ -1183,6 +1183,7 @@ impl OpenCADStudio {
                 true,
                 kind.fixed_size(),
                 false,
+                !kind.message_box(),
             );
             if let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
                 tool.window = Some(id);
@@ -1215,7 +1216,7 @@ impl OpenCADStudio {
                     h: h.max(PALLET_WINDOW_MIN_H),
                 };
             }
-            let (id, open) = open_window(placement, panel.title().to_string(), false, false, true);
+            let (id, open) = open_window(placement, panel.title().to_string(), false, false, true, true);
             self.windows.os_windows
                 .push(OsWindow::new(id, Detached::Panel(panel), placement, None));
             tasks.push(
@@ -1601,6 +1602,7 @@ fn open_window(
     focus: bool,
     fixed: bool,
     own_title_bar: bool,
+    resizable: bool,
 ) -> (iced::window::Id, Task<Message>) {
     // The main window's scale is the best guess before the window exists;
     // `os_window_scale` puts it right once it knows its own.
@@ -1622,7 +1624,7 @@ fn open_window(
         } else {
             Size::new(240.0, 160.0)
         }),
-        resizable: true,
+        resizable,
         // A pallet's window draws its own title bar (see
         // `pallet_window_frameless`).
         decorations: !(own_title_bar && pallet_window_frameless()),

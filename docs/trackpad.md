@@ -40,25 +40,30 @@ keeping an open selection box attached to the drawing underneath.
 A pinch is not affected by `ZOOMWHEEL`. The direction of a pinch is the
 direction of the fingers, not a convention about a device.
 
-On macOS a mouse that scrolls smoothly, such as a Magic Mouse, reports precise
-pixel deltas like a trackpad does, so it pans instead of zooming. That follows
-from the split described below; it is not a separate setting.
+On macOS a mouse with a touch surface, such as a Magic Mouse, reports gesture
+phases like a trackpad does, so it pans when touchpad panning is enabled. A
+smooth-scrolling wheel mouse (such as a Logitech MX Master with Logi Options+)
+reports pixel deltas with no gesture or momentum phase, so it keeps zooming.
 
 ## Implementation
 
-- `src/input/trackpad.rs`: the pinch. iced's winit layer converts only the
-  window events that have an iced equivalent, so winit's `PinchGesture` is
-  dropped before the app sees it. The gesture is read from AppKit with a local
-  `NSEvent` monitor instead, installed on the main thread where iced builds
-  subscriptions. The monitor's block runs on the main thread during AppKit's own
-  dispatch and only publishes the magnification into a sink; the app receives it
-  through an iced subscription shaped like the SpaceMouse bridge
-  (`src/input/spacemouse/`). The monitor token is never released, which does not
-  uninstall the monitor — `removeMonitor` does, and the app has one window for
-  its whole life.
-- `src/app/update/viewport.rs`: `scroll_intent` decides what a scroll delta
-  means. A wheel reports notches and zooms; a precise-scrolling device reports
-  pixels and pans. There is no modifier and no setting in that decision.
+- `crates/ocs_ui/src/input/trackpad.rs`: the pinch and scroll-phase monitors.
+  iced's winit layer converts only the window events that have an iced
+  equivalent, so winit's `PinchGesture` is dropped before the app sees it, and
+  scroll phases are stripped from `WheelScrolled`. Both are read straight from
+  AppKit with local `NSEvent` monitors instead, installed on the main thread
+  where iced builds subscriptions. The `Magnify` monitor publishes the
+  magnification into a sink fed to the app through an iced subscription shaped
+  like the SpaceMouse bridge (`crates/ocs_ui/src/input/spacemouse/`). The
+  `ScrollWheel` monitor runs synchronously before `NSView::scrollWheel:` and
+  records in an atomic whether `phase` or `momentumPhase` is active
+  (`ScrollSource::Gesture` vs `ScrollSource::Wheel`). The monitor tokens are
+  never released, which does not uninstall them — `removeMonitor` does.
+- `src/app/update/viewport/mod.rs`: `scroll_intent` decides what a scroll delta
+  means. On macOS, notched wheels (`ScrollDelta::Lines`) and smooth-scrolling
+  mice (`ScrollSource::Wheel`, no gesture or momentum phase) zoom even when
+  touchpad panning is enabled, while touch/trackpad gestures pan (or orbit with
+  Shift) unless Ctrl is held.
   `pan_active_view` and `zoom_view_at_cursor` are the bodies shared by the mouse
   and the gestures. A pinch of `m` leaves the view exactly `1 + m` times closer:
   `pinch_zoom_steps` asks the camera for the step that applies that ratio

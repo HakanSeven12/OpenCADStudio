@@ -8928,6 +8928,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Extend tangents to PI" => Some(("traverse", "extend-tangents-to-pi")),
         "Files are not available here." => Some(("traverse", "files-are-not-available-here")),
         "No traverse file exists and cannot load traverse adjustment tool" => Some(("traverse", "no-traverse-file-exists-and-cannot-load-traverse")),
+        "Invoke balance tool failed" => Some(("traverse", "invoke-balance-tool-failed")),
+        "Current traverse has less than 3 sides. No adjustment is needed. " => Some(("traverse", "current-traverse-has-less-than-3-sides")),
         "Traverse Editor: type a row per side; Point rows start the traverse at a coordinate or a COGO point, Lines and arcs turn clockwise from the back sight, a bearing (N45E) gives the direction itself." => Some(("traverse", "traverse-editor-type-a-row-per-side-point-rows-s")),
         "Traverse files" => Some(("traverse", "traverse-files")),
         "Traverse2 files" => Some(("traverse", "traverse2-files")),

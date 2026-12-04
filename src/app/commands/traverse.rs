@@ -165,19 +165,35 @@ impl OpenCADStudio {
             TraverseMsg::Save => return self.traverse_save(false),
             TraverseMsg::SaveAs => return self.traverse_save(true),
             TraverseMsg::Balance => {
-                let path = self.palettes.traverse.path.clone();
-                match path {
-                    Some(p) if !self.palettes.traverse.dirty => self.open_traverse_adjustment(Some(p.display().to_string())),
-                    Some(_) => {
-                        // Unsaved rows are saved first, so the tool reads them.
-                        let task = self.traverse_save(false);
-                        let path = self.palettes.traverse.path.clone();
-                        if !self.palettes.traverse.dirty {
-                            self.open_traverse_adjustment(path.map(|p| p.display().to_string()));
-                        }
+                // Measured: fewer than three sides stops here; a traverse
+                // not saved from the editor since it was opened (or changed
+                // since) is offered a save to a new file first, and a
+                // cancelled save uses the traverse's own file.
+                // The count is of solved rows, the Point row too (measured:
+                // Point + 1 Line stops, Point + 2 Lines goes on).
+                let sides = t.solved.iter().filter(|s| matches!(s, Some(Ok(_)))).count();
+                if sides < 3 {
+                    self.traverse_notice("Current traverse has less than 3 sides. No adjustment is needed. ");
+                } else if t.saved && !t.dirty {
+                    return self.on_traverse(TraverseMsg::BalancePath(None));
+                } else {
+                    return pick(true, crate::t!("Save As").into_owned(), None, vec![(crate::t!("Traverse2 files").into_owned() + " (*.trv2)", vec!["trv2"])], |p| Message::Traverse(TraverseMsg::BalancePath(p)));
+                }
+            }
+            TraverseMsg::BalancePath(p) => {
+                if let Some(p) = p {
+                    self.traverse_write(&p);
+                }
+                match self.palettes.traverse.path.clone() {
+                    Some(p) => {
+                        // The tool replaces the editor (measured): it closes
+                        // and its labels go.
+                        self.traverse_erase();
+                        let task = self.traverse_closed();
+                        self.open_traverse_adjustment(Some(p.display().to_string()));
                         return task;
                     }
-                    None => self.command_line.push_error(crate::t!("No traverse file exists and cannot load traverse adjustment tool").as_ref()),
+                    None => self.traverse_notice("No traverse file exists and cannot load traverse adjustment tool"),
                 }
             }
             TraverseMsg::Settings => {
@@ -363,6 +379,7 @@ impl OpenCADStudio {
         t.editing = None;
         t.path = path;
         t.dirty = false;
+        t.saved = false;
         t.status = None;
         t.ensure_new_row();
         let i = self.active_tab;
@@ -371,6 +388,19 @@ impl OpenCADStudio {
 
     /// Erase traverse graphics: the temporary labels; the COGO points,
     /// polylines and lines the editor drew stay in the drawing (measured).
+    /// After REGEN: the open editor's labels come back.
+    pub(crate) fn traverse_after_regen(&mut self) {
+        let i = self.active_tab;
+        if self.palettes.traverse.open && self.palettes.traverse.tab == Some(self.tabs[i].id) {
+            self.traverse_labels();
+        }
+    }
+
+    fn traverse_notice(&mut self, message: &str) {
+        self.palettes.traverse_notice = Some(message.to_string());
+        self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
+    }
+
     fn traverse_erase(&mut self) {
         let i = self.active_tab;
         self.tabs[i].scene.clear_temp_graphics();
@@ -723,7 +753,8 @@ impl OpenCADStudio {
             lo = [lo[0].min(p[0]), lo[1].min(p[1])];
             hi = [hi[0].max(p[0]), hi[1].max(p[1])];
         }
-        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.08).max(1.0);
+        // Measured margin: 12% of the larger side (room for the labels).
+        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.12).max(1.0);
         // The pallet floats over the bottom of the drawing: the traverse is
         // framed in what is left above it.
         let (_, wh) = self.dock_workspace_size();
@@ -874,7 +905,7 @@ impl OpenCADStudio {
             _ => pick(
                 true,
                 crate::t!("Save As").into_owned(),
-                Some("Traverse.trv2".into()),
+                None,
                 vec![(crate::t!("Traverse2 files").into_owned() + " (*.trv2)", vec!["trv2"])],
                 |p| Message::Traverse(p.map_or(TraverseMsg::Picked(None), TraverseMsg::SavePath)),
             ),
@@ -891,6 +922,7 @@ impl OpenCADStudio {
                 let t = &mut self.palettes.traverse;
                 t.path = Some(path.to_path_buf());
                 t.dirty = false;
+                t.saved = true;
             }
             Err(e) => self.command_line.push_error(&e),
         }
@@ -1020,6 +1052,35 @@ impl OpenCADStudio {
         if !w.settings.methods().contains(&w.apply) {
             w.apply = w.settings.methods().first().copied().unwrap_or(Method::Compass);
         }
+        self.traverse_adjust_preview();
+    }
+
+    /// The adjustment to apply drawn over the traverse in its colour, as
+    /// temporary graphics (measured: side shots too; Done and REGEN clear it).
+    fn traverse_adjust_preview(&mut self) {
+        let i = self.active_tab;
+        let ents: Vec<EntityType> = self
+            .palettes
+            .traverse_adjust
+            .as_ref()
+            .and_then(|w| {
+                let a = w.result.as_ref()?;
+                let m = a.methods.iter().find(|m| m.method == Some(w.apply))?;
+                let c = w.settings.color(Some(w.apply));
+                Some(
+                    m.legs
+                        .iter()
+                        .map(|l| {
+                            let mut line = document::entities::Line::from_points(Vector3::new(l.start[0], l.start[1], 0.0), Vector3::new(l.end[0], l.end[1], 0.0));
+                            line.common.color = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
+                            EntityType::Line(line)
+                        })
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        let wires = self.tabs[i].scene.wires_for_entities(&ents);
+        self.tabs[i].scene.set_temp_graphics(wires);
     }
 
     /// A point field left: a value that does not name a traverse point goes
@@ -1097,7 +1158,10 @@ impl OpenCADStudio {
                 self.save_config();
                 self.traverse_adjust_run();
             }
-            AdjustMsg::Apply(m) => w.apply = m,
+            AdjustMsg::Apply(m) => {
+                w.apply = m;
+                self.traverse_adjust_preview();
+            }
             AdjustMsg::Settings => {
                 self.palettes.traverse_adjust_settings = Some(AdjustSettingsWindow { settings: w.settings, menu: None });
                 self.active_modal = Some(crate::app::ModalKind::TraverseAdjustSettings);
@@ -1128,6 +1192,8 @@ impl OpenCADStudio {
             AdjustMsg::Done => {
                 self.palettes.traverse_adjust = None;
                 self.active_modal = None;
+                let i = self.active_tab;
+                self.tabs[i].scene.set_temp_graphics(Vec::new());
             }
             AdjustMsg::Help => self.command_line.push_info(crate::t!("Traverse Adjustment: the closure of a traverse file as input and after each method; Apply Adjustment writes the adjusted traverse to a file and draws it.").as_ref()),
             AdjustMsg::SelectRow(k) => w.selected = Some(k),

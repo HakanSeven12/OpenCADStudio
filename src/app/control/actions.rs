@@ -4140,7 +4140,9 @@ impl OpenCADStudio {
             }
             // The Traverse Editor pallet, one "key=value" per call: "new",
             // "open", "load" (Load from entity), "save", "save_as",
-            // "balance", "settings", "help", "open_path=<file>",
+            // "balance", "balance_path=<file>" (its save to a new file),
+            // "balance_keep" (its save cancelled), "settings", "help",
+            // "open_path=<file>",
             // "save_path=<file>", "cell=<row>:<column>:<text>" (columns
             // side, occupied, angle, distance, radial, radius, delta,
             // length, name, description), "commit", "select=<row>",
@@ -4167,6 +4169,8 @@ impl OpenCADStudio {
                     "save" => Message::Traverse(T::Save),
                     "save_as" => Message::Traverse(T::SaveAs),
                     "balance" => Message::Traverse(T::Balance),
+                    "balance_path" => Message::Traverse(T::BalancePath(Some(value.into()))),
+                    "balance_keep" => Message::Traverse(T::BalancePath(None)),
                     "settings" => Message::Traverse(T::Settings),
                     "help" => Message::Traverse(T::Help),
                     "open_path" => Message::Traverse(T::OpenPath(value.into())),

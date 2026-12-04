@@ -120,6 +120,9 @@ pub enum TraverseMsg {
     SavePath(std::path::PathBuf),
     /// A file dialog closed with nothing picked.
     Picked(Option<std::path::PathBuf>),
+    /// Load Balance Tool's save dialog closed: the file saved to, or none
+    /// (the traverse's own file is used).
+    BalancePath(Option<std::path::PathBuf>),
 }
 
 /// The editor's settings (Traverse Editor Settings).
@@ -164,6 +167,8 @@ pub struct TraverseEditor {
     pub shown: Vec<Option<[f64; 2]>>,
     pub path: Option<std::path::PathBuf>,
     pub dirty: bool,
+    /// Saved from the editor since it was opened, loaded or begun.
+    pub saved: bool,
     pub draw: DrawMode,
     pub zoom: ZoomMode,
     pub arcs: bool,
@@ -189,6 +194,7 @@ impl Default for TraverseEditor {
             shown: Vec::new(),
             path: None,
             dirty: false,
+            saved: false,
             draw: DrawMode::default(),
             zoom: ZoomMode::default(),
             arcs: true,
@@ -741,6 +747,15 @@ pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> 
         foot = foot.push(b);
     }
     let badge = crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning);
+    column![row![badge, lead].spacing(10).align_y(iced::Center), foot].spacing(16).padding([14, 14]).width(sizing.width).into()
+}
+
+/// Why Load Balance Tool did not start, with OK.
+pub fn view_notice(message: &str, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+    use crate::ui::style::form::dialog_button;
+    let badge = crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning);
+    let lead = text(t!(message).into_owned()).size(12.5);
+    let foot = row![Space::new().width(Length::Fill), dialog_button(t!("OK"), Message::CloseModal, true)].spacing(6).align_y(iced::Center);
     column![row![badge, lead].spacing(10).align_y(iced::Center), foot].spacing(16).padding([14, 14]).width(sizing.width).into()
 }
 

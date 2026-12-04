@@ -317,7 +317,7 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
     );
     let methods = card(
         t!("Available adjustment methods").into_owned(),
-        container(scrollable(scrollable(table).height(Length::Fixed(240.0))).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))).width(Fill).style(well_style),
+        container(scrollable(scrollable(table).height(Length::Fixed(200.0))).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))).width(Fill).style(well_style),
     );
     let shown: Vec<String> = state.settings.methods().iter().map(|m| t!(m.name()).into_owned()).collect();
     let apply_pick = pick_list(Some(t!(state.apply.name()).into_owned()), shown, |s: &String| s.clone())

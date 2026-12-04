@@ -104,6 +104,7 @@ impl OpenCADStudio {
             Some(K::PointSettings) => crate::t!("Point Creation Settings").into_owned(),
             Some(K::TraverseSettings) => crate::t!("Traverse Editor Settings").into_owned(),
             Some(K::TraverseUnsaved) => crate::t!("Traverse Editor").into_owned(),
+            Some(K::TraverseNotice) => crate::t!("Invoke balance tool failed").into_owned(),
             Some(K::TraverseAdjust) => crate::t!("Traverse Adjustment").into_owned(),
             Some(K::TraverseAdjustSettings) => crate::t!("COGO Adjustment Settings").into_owned(),
             Some(K::PointGroup) => format!(
@@ -833,6 +834,10 @@ impl OpenCADStudio {
             super::super::ModalKind::TraverseUnsaved => {
                 let pending = self.palettes.traverse.pending?;
                 sized_flow(ex, 460, 240, |flow| crate::ui::traverse_editor::view_unsaved(pending, flow))
+            }
+            super::super::ModalKind::TraverseNotice => {
+                let message = self.palettes.traverse_notice.as_deref()?;
+                sized_flow(ex, 460, 170, |flow| crate::ui::traverse_editor::view_notice(message, flow))
             }
             super::super::ModalKind::TraverseAdjust => {
                 let state = self.palettes.traverse_adjust.as_ref()?;

@@ -12,6 +12,7 @@ mod activex_groups;
 pub mod cad_builtins;
 mod color_dialog;
 pub mod curve;
+pub mod param_curve;
 pub mod dcl;
 pub mod diesel;
 pub mod dxf;

@@ -259,6 +259,8 @@ pub enum CurveGeometry {
         is_closed: bool,
         fallback_point: Option<[f64; 3]>,
     },
+    /// An ellipse or a spline, by its own parameter.
+    Parametric(crate::param_curve::ParamCurve),
 }
 
 #[derive(Debug, Clone)]
@@ -356,6 +358,16 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
         }
     }
 
+    if entity_type == "ELLIPSE" || entity_type == "SPLINE" {
+        if let Some(curve) = crate::param_curve::ParamCurve::from_records(&entity_type, records) {
+            return CurveInfo {
+                entity_type,
+                is_closed: curve.closed,
+                geometry: CurveGeometry::Parametric(curve),
+            };
+        }
+    }
+
     match entity_type.as_str() {
         "LINE" => {
             if let (Some(start), Some(end)) = (group_10_pt, group_11_pt) {
@@ -443,6 +455,7 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
 pub fn curve_start_param(info: &CurveInfo) -> f64 {
     match &info.geometry {
         CurveGeometry::Arc { start_angle, .. } => *start_angle,
+        CurveGeometry::Parametric(c) => c.t0,
         CurveGeometry::Empty
         | CurveGeometry::Line { .. }
         | CurveGeometry::Circle { .. }
@@ -459,6 +472,7 @@ pub fn curve_end_param(info: &CurveInfo) -> f64 {
         } => start_angle + sweep,
         CurveGeometry::Circle { .. } => TAU,
         CurveGeometry::Polyline { segments, .. } => segments.len() as f64,
+        CurveGeometry::Parametric(c) => c.t1,
     }
 }
 
@@ -473,6 +487,7 @@ pub fn curve_end_point(info: &CurveInfo) -> [f64; 3] {
 pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
     match &info.geometry {
         CurveGeometry::Empty => [0.0, 0.0, 0.0],
+        CurveGeometry::Parametric(c) => c.point(param),
         CurveGeometry::Line { start, end, length } => {
             if *length <= GEOM_EPS {
                 return *start;
@@ -535,6 +550,7 @@ pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
 pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
     match &info.geometry {
         CurveGeometry::Empty => [1.0, 0.0, 0.0],
+        CurveGeometry::Parametric(c) => c.first_deriv(param),
         // A line's derivative is the vector from its start to its end.
         CurveGeometry::Line { start, end, .. } => [end[0] - start[0], end[1] - start[1], end[2] - start[2]],
         CurveGeometry::Arc {
@@ -576,6 +592,7 @@ pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
 
 pub fn curve_second_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
     match &info.geometry {
+        CurveGeometry::Parametric(c) => c.second_deriv(param),
         CurveGeometry::Empty | CurveGeometry::Line { .. } => [0.0, 0.0, 0.0],
         CurveGeometry::Arc {
             radius,
@@ -621,12 +638,14 @@ pub fn curve_total_length(info: &CurveInfo) -> f64 {
         CurveGeometry::Arc { radius, sweep, .. } => radius * sweep,
         CurveGeometry::Circle { radius, .. } => TAU * radius,
         CurveGeometry::Polyline { segments, .. } => segments.iter().map(PolySegment::length).sum(),
+        CurveGeometry::Parametric(c) => c.length(),
     }
 }
 
 pub fn curve_dist_at_param(info: &CurveInfo, param: f64) -> f64 {
     match &info.geometry {
         CurveGeometry::Empty => 0.0,
+        CurveGeometry::Parametric(c) => c.length_between(c.t0, param.clamp(c.t0, c.t1)),
         CurveGeometry::Line { length, .. } => param.clamp(0.0, *length),
         CurveGeometry::Arc {
             radius,
@@ -661,6 +680,7 @@ pub fn curve_dist_at_param(info: &CurveInfo, param: f64) -> f64 {
 pub fn curve_param_at_dist(info: &CurveInfo, dist_val: f64) -> f64 {
     match &info.geometry {
         CurveGeometry::Empty => 0.0,
+        CurveGeometry::Parametric(c) => c.param_at_dist(dist_val),
         CurveGeometry::Line { length, .. } => dist_val.clamp(0.0, *length),
         CurveGeometry::Arc {
             radius,
@@ -714,6 +734,7 @@ pub fn curve_point_at_dist(info: &CurveInfo, dist_val: f64) -> [f64; 3] {
 pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3], f64) {
     match &info.geometry {
         CurveGeometry::Empty => (pt, 0.0),
+        CurveGeometry::Parametric(c) => c.closest(pt),
         CurveGeometry::Line { start, end, length } => {
             if *length <= GEOM_EPS {
                 return (*start, 0.0);
@@ -840,7 +861,8 @@ pub fn curve_param_in_range(info: &CurveInfo, param: f64, allow_periodic_wrap: b
         return false;
     }
     // Only a circle takes any parameter; a closed polyline, periodic as well, does not.
-    if allow_periodic_wrap && matches!(info.geometry, CurveGeometry::Circle { .. }) {
+    let full_ellipse = matches!(&info.geometry, CurveGeometry::Parametric(c) if c.periodic && matches!(c.kind, crate::param_curve::ParamKind::Ellipse { .. }));
+    if allow_periodic_wrap && (full_ellipse || matches!(info.geometry, CurveGeometry::Circle { .. })) {
         return true;
     }
     let start = curve_start_param(info);
@@ -954,6 +976,7 @@ pub fn curve_dist_at_point(info: &CurveInfo, pt: [f64; 3]) -> Option<f64> {
 pub fn curve_area(info: &CurveInfo) -> f64 {
     match &info.geometry {
         CurveGeometry::Empty | CurveGeometry::Line { .. } => 0.0,
+        CurveGeometry::Parametric(c) => c.area(),
         CurveGeometry::Circle { radius, .. } => std::f64::consts::PI * radius * radius,
         CurveGeometry::Arc { radius, sweep, .. } => {
             // Circular segment area enclosed by arc and its chord
@@ -998,6 +1021,7 @@ pub fn curve_is_periodic(info: &CurveInfo) -> bool {
     match &info.geometry {
         CurveGeometry::Circle { .. } => true,
         CurveGeometry::Polyline { is_closed, segments, .. } => *is_closed && !segments.is_empty(),
+        CurveGeometry::Parametric(c) => c.periodic,
         _ => false,
     }
 }
@@ -1020,6 +1044,7 @@ fn curve_plane(info: &CurveInfo) -> ([f64; 3], [f64; 3]) {
             Some(PolySegment::Line { p1, .. }) | Some(PolySegment::Arc { p1, .. }) => *p1,
             None => fallback_point.unwrap_or([0.0; 3]),
         },
+        CurveGeometry::Parametric(c) => c.start_point(),
         CurveGeometry::Empty => [0.0; 3],
     };
     ([0.0, 0.0, 1.0], origin)

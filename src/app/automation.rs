@@ -412,6 +412,12 @@ pub(crate) fn entity_type_matches(entity: &document::EntityType, requested: &str
     if crate::entities::names::ui_name(entity).eq_ignore_ascii_case(requested) {
         return true;
     }
+    // Every civil object still answers to the generic name too.
+    if matches!(entity, document::EntityType::Extended(_))
+        && requested.eq_ignore_ascii_case("Extended Entity")
+    {
+        return true;
+    }
     let record_name = crate::entities::names::dxf_name(entity);
     if record_name != "ENTITY" && record_name.eq_ignore_ascii_case(requested) {
         return true;
@@ -608,6 +614,28 @@ pub(crate) fn entity_json(
                         text
                     )),
                 );
+            }
+        }
+        // A civil object names its class; a COGO point gives its number,
+        // name, description and location (it has no geometry record of its
+        // own to read them from).
+        E::Extended(x) => {
+            if let document::entities::ExtendedEntityData::Arch(a) = &x.data {
+                map.insert("class".into(), json!(a.dxf_name));
+                let number = (a.dxf_name == "AECC_COGO_POINT")
+                    .then(|| a.cogo_point_number())
+                    .flatten();
+                if let Some(n) = number {
+                    map.insert("number".into(), json!(n));
+                    let points = document::classes::civil::cogo_points(document);
+                    if let Some(p) = points.into_iter().find(|p| p.number == n) {
+                        map.insert("name".into(), json!(p.name));
+                        map.insert("description".into(), json!(p.description));
+                        // A point without an elevation reports none.
+                        let z = (p.position.z > document::classes::civil::NO_ELEVATION * 0.5).then_some(p.position.z);
+                        map.insert("position".into(), json!([p.position.x, p.position.y, z]));
+                    }
+                }
             }
         }
         _ => {}
@@ -8157,6 +8185,8 @@ mod type_name_tests {
     fn extended_entities_keep_their_ui_name_and_entity_blacklist() {
         let point = civil_entity("AECC_COGO_POINT");
         assert!(super::entity_type_matches(&point, "Extended Entity"));
+        assert_eq!(crate::entities::names::ui_name(&point), "COGO Point");
+        assert!(super::entity_type_matches(&point, "COGO Point"));
         assert!(!super::entity_type_matches(&point, "ENTITY"));
         // A native entity does not start matching civil class names.
         let line = document::EntityType::Line(Default::default());

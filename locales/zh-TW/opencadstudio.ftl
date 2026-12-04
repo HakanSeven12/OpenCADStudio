@@ -10807,6 +10807,9 @@ ribbon-label =
     .assistant = 助理
     .hover-outline = 懸停-外框
 
+civil-entity =
+    .cogo-point = COGO Point
+
 civil-cmd =
     .specify-point-location = 指定點的位置（x,y,z）或按 Enter 結束：
     .select-points-for-group = 選取點群組的 COGO 點：

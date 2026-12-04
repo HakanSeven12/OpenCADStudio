@@ -10821,6 +10821,9 @@ ribbon-label =
         Ustiga olib
         boriş konturi
 
+civil-entity =
+    .cogo-point = COGO Point
+
 civil-cmd =
     .specify-point-location = Nuqta joylaşuvini körsating (x,y,z) yoki yakunlaş uçun Enter ni bosing:
     .select-points-for-group = Nuqtalar guruhi uçun COGO nuqtalarini tanlang:

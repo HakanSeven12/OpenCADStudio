@@ -10741,6 +10741,9 @@ ribbon-label =
         Hover
         Outline
 
+civil-entity =
+    .cogo-point = COGO Noktası
+
 civil-cmd =
     .specify-point-location = Nokta konumunu belirtin (x,y,z) veya bitirmek için Enter'a basın:
     .select-points-for-group = Nokta grubu için COGO noktalarını seçin:

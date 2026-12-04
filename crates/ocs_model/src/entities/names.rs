@@ -82,6 +82,14 @@ pub fn ui_name(e: &EntityType) -> &'static str {
         {
             "Section Plane"
         }
+        EntityType::Extended(extended)
+            if matches!(
+                &extended.data,
+                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_COGO_POINT"
+            ) =>
+        {
+            "COGO Point"
+        }
         EntityType::Extended(_) => "Extended Entity",
         EntityType::Seqend(_) => "Seqend",
         EntityType::Unknown(_) => "Unknown",

@@ -427,6 +427,8 @@ pub enum MenuContext {
         /// Exactly one block reference is selected: its block rows are
         /// offered; `Some(true)` when it is a dynamic block (Reset Block).
         single_block: Option<bool>,
+        /// Exactly one OLE object carrying an extractable document or table is selected.
+        single_ole: bool,
         selected_constraint: Option<ConstraintId>,
         isolation_active: bool,
         /// Recently run commands, newest first.
@@ -455,6 +457,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             single_hatch,
             single_mleader,
             single_block,
+            single_ole,
             selected_constraint,
             isolation_active,
             recent_cmds,
@@ -468,6 +471,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             *single_hatch,
             *single_mleader,
             *single_block,
+            *single_ole,
             *selected_constraint,
             *isolation_active,
             recent_cmds,
@@ -682,6 +686,7 @@ fn idle_rows(
     single_hatch: bool,
     single_mleader: bool,
     single_block: Option<bool>,
+    single_ole: bool,
     selected_constraint: Option<ConstraintId>,
     isolation_active: bool,
     recent_cmds: &[String],
@@ -800,6 +805,21 @@ fn idle_rows(
                     "RESETBLOCK",
                 )));
             }
+        }
+        if single_ole {
+            #[cfg(not(target_arch = "wasm32"))]
+            rows.push(MenuRow::Item(cmd(
+                crate::tr!("ole-props", "ctx-open"),
+                "OLEOPEN",
+            )));
+            rows.push(MenuRow::Item(cmd(
+                crate::tr!("ole-props", "ctx-export"),
+                "OLEEXPORT",
+            )));
+            rows.push(MenuRow::Item(cmd(
+                crate::tr!("ole-props", "ctx-to-table"),
+                "OLETOTABLE",
+            )));
         }
         rows.push(MenuRow::Item(
             MenuItem::new(t!("Erase").into_owned(), MenuAction::DeleteSelected)
@@ -1162,6 +1182,7 @@ mod tests {
             single_hatch: false,
             single_mleader: false,
             single_block: None,
+            single_ole: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into(), "CIRCLE".into()],
@@ -1500,6 +1521,7 @@ mod customization_tests {
             single_hatch: false,
             single_mleader: false,
             single_block: None,
+            single_ole: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into()],

@@ -138,6 +138,8 @@ impl DebugHost {
         unsafe {
             if (*doc_ptr).is_none() {
                 let mut d_out = CadDocument::new();
+                // Zeros as a new drawing suppresses them (its ISO-25 style).
+                d_out.header.dim_zero_suppression = 8;
                 if let Some(bridge) = active_interactive() {
                     if let Ok(guard) = bridge.doc_snapshot.lock() {
                         if let Some(ref d) = *guard {
@@ -171,6 +173,8 @@ impl HostApi for DebugHost {
         unsafe {
             if (*doc_ptr).is_none() {
                 let mut d_out = CadDocument::new();
+                // Zeros as a new drawing suppresses them (its ISO-25 style).
+                d_out.header.dim_zero_suppression = 8;
                 if let Some(bridge) = active_interactive() {
                     if let Ok(guard) = bridge.doc_snapshot.lock() {
                         if let Some(ref d) = *guard {

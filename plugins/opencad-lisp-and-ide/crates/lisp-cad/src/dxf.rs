@@ -649,6 +649,214 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     }
 }
 
+/// The drawn outline of an entity as polylines in plan (a point is a one-point
+/// polyline), for fence, window and polygon selection. Lines, circles, arcs,
+/// light polylines and points use their own shape; other entities their box.
+pub fn entity_outline(elist: &[(i16, DxfValue)]) -> Vec<Vec<[f64; 2]>> {
+    let kind = elist.iter().find_map(|(c, v)| match (c, v) {
+        (0, DxfValue::Str(s)) => Some(s.to_ascii_uppercase()),
+        _ => None,
+    });
+    let point = |code: i16| {
+        elist.iter().find_map(|(c, v)| match (c, v) {
+            (c, DxfValue::Point(p)) if *c == code => Some([p[0], p[1]]),
+            _ => None,
+        })
+    };
+    let real = |code: i16| {
+        elist.iter().find_map(|(c, v)| match (c, v) {
+            (c, DxfValue::Real(r)) if *c == code => Some(*r),
+            (c, DxfValue::Int(n)) if *c == code => Some(*n as f64),
+            _ => None,
+        })
+    };
+    let arc = |c: [f64; 2], r: f64, a0: f64, sweep: f64| -> Vec<[f64; 2]> {
+        let n = ((sweep.abs() / std::f64::consts::TAU) * 96.0).ceil().max(8.0) as usize;
+        (0..=n)
+            .map(|k| {
+                let a = a0 + sweep * k as f64 / n as f64;
+                [c[0] + r * a.cos(), c[1] + r * a.sin()]
+            })
+            .collect()
+    };
+    match kind.as_deref() {
+        Some("LINE") => {
+            if let (Some(a), Some(b)) = (point(10), point(11)) {
+                return vec![vec![a, b]];
+            }
+        }
+        Some("POINT") => {
+            if let Some(a) = point(10) {
+                return vec![vec![a]];
+            }
+        }
+        Some("CIRCLE") => {
+            if let (Some(c), Some(r)) = (point(10), real(40)) {
+                return vec![arc(c, r, 0.0, std::f64::consts::TAU)];
+            }
+        }
+        Some("ARC") => {
+            if let (Some(c), Some(r), Some(a0), Some(a1)) = (point(10), real(40), real(50), real(51)) {
+                let sweep = (a1 - a0).rem_euclid(std::f64::consts::TAU);
+                let sweep = if sweep == 0.0 { std::f64::consts::TAU } else { sweep };
+                return vec![arc(c, r, a0, sweep)];
+            }
+        }
+        Some("LWPOLYLINE") => {
+            let mut verts: Vec<([f64; 2], f64)> = Vec::new();
+            for (c, v) in elist {
+                match (c, v) {
+                    (10, DxfValue::Point(p)) => verts.push(([p[0], p[1]], 0.0)),
+                    (42, DxfValue::Real(b)) => {
+                        if let Some(last) = verts.last_mut() {
+                            last.1 = *b;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let closed = elist
+                .iter()
+                .any(|(c, v)| *c == 70 && matches!(v, DxfValue::Int(n) if n & 1 == 1));
+            if !verts.is_empty() {
+                let count = if closed { verts.len() } else { verts.len() - 1 };
+                let mut out = vec![verts[0].0];
+                for i in 0..count {
+                    let (p1, bulge) = verts[i];
+                    let p2 = verts[(i + 1) % verts.len()].0;
+                    if bulge.abs() < 1e-12 {
+                        out.push(p2);
+                        continue;
+                    }
+                    // The arc of a bulge: its sweep is 4 atan(bulge), its centre on the
+                    // chord's normal.
+                    let theta = 4.0 * bulge.atan();
+                    let (dx, dy) = (p2[0] - p1[0], p2[1] - p1[1]);
+                    let half = (dx * dx + dy * dy).sqrt() / 2.0;
+                    if half < 1e-12 {
+                        continue;
+                    }
+                    let h = half / (theta / 2.0).tan();
+                    let (nx, ny) = (-dy / (2.0 * half), dx / (2.0 * half));
+                    let c = [(p1[0] + p2[0]) / 2.0 + nx * h, (p1[1] + p2[1]) / 2.0 + ny * h];
+                    let r = ((p1[0] - c[0]).powi(2) + (p1[1] - c[1]).powi(2)).sqrt();
+                    let a0 = (p1[1] - c[1]).atan2(p1[0] - c[0]);
+                    out.extend(arc(c, r, a0, theta).into_iter().skip(1));
+                }
+                return vec![out];
+            }
+        }
+        _ => {}
+    }
+    match get_entity_bbox(elist) {
+        Some([x0, y0, x1, y1]) => vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]],
+        None => Vec::new(),
+    }
+}
+
+fn segments_touch(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    const EPS: f64 = 1e-9;
+    let cross = |o: [f64; 2], p: [f64; 2], q: [f64; 2]| (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    let on = |o: [f64; 2], p: [f64; 2], q: [f64; 2]| {
+        q[0] >= o[0].min(p[0]) - EPS && q[0] <= o[0].max(p[0]) + EPS && q[1] >= o[1].min(p[1]) - EPS && q[1] <= o[1].max(p[1]) + EPS
+    };
+    let (d1, d2, d3, d4) = (cross(c, d, a), cross(c, d, b), cross(a, b, c), cross(a, b, d));
+    if ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) && ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS)) {
+        return true;
+    }
+    (d1.abs() <= EPS && on(c, d, a))
+        || (d2.abs() <= EPS && on(c, d, b))
+        || (d3.abs() <= EPS && on(a, b, c))
+        || (d4.abs() <= EPS && on(a, b, d))
+}
+
+fn inside_polygon(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let mut inside = false;
+    let mut j = poly.len() - 1;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Each segment of the polylines (a one-point polyline gives a point segment).
+fn outline_segments(outline: &[Vec<[f64; 2]>]) -> Vec<([f64; 2], [f64; 2])> {
+    let mut segs = Vec::new();
+    for line in outline {
+        if line.len() == 1 {
+            segs.push((line[0], line[0]));
+        }
+        for w in line.windows(2) {
+            segs.push((w[0], w[1]));
+        }
+    }
+    segs
+}
+
+/// Spatial test of `ssget` on the entity's own shape, as the reference does: a
+/// window or window polygon wants the whole outline inside, a crossing box or
+/// polygon any part of it inside or on the edge, a fence any part on the fence.
+/// Two points without a mode are a window, whichever way they are given.
+pub fn check_spatial_entity(mode_upper: &str, points: Option<&[[f64; 3]]>, elist: &[(i16, DxfValue)]) -> bool {
+    let pts: Vec<[f64; 2]> = match points {
+        Some(p) if !p.is_empty() => p.iter().map(|p| [p[0], p[1]]).collect(),
+        _ => return true,
+    };
+    let rect = |pts: &[[f64; 2]]| {
+        let (a, b) = (pts[0], pts[1]);
+        vec![[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]
+    };
+    enum Test {
+        Window(Vec<[f64; 2]>),
+        Crossing(Vec<[f64; 2]>),
+        Fence,
+    }
+    let test = if mode_upper.contains("WP") {
+        Test::Window(pts.clone())
+    } else if mode_upper.contains("CP") {
+        Test::Crossing(pts.clone())
+    } else if mode_upper.contains('W') && pts.len() >= 2 {
+        Test::Window(rect(&pts))
+    } else if mode_upper.contains('C') && pts.len() >= 2 {
+        Test::Crossing(rect(&pts))
+    } else if mode_upper.contains('F') {
+        Test::Fence
+    } else if pts.len() >= 2 {
+        Test::Window(rect(&pts))
+    } else {
+        return check_spatial(mode_upper, points, get_entity_bbox(elist));
+    };
+    let outline = entity_outline(elist);
+    if outline.is_empty() {
+        return true;
+    }
+    let segs = outline_segments(&outline);
+    let edges = |poly: &[[f64; 2]]| -> Vec<([f64; 2], [f64; 2])> {
+        (0..poly.len()).map(|i| (poly[i], poly[(i + 1) % poly.len()])).collect()
+    };
+    match test {
+        Test::Fence => {
+            let fence: Vec<_> = pts.windows(2).map(|w| (w[0], w[1])).collect();
+            segs.iter().any(|(a, b)| fence.iter().any(|(c, d)| segments_touch(*a, *b, *c, *d)))
+        }
+        Test::Window(poly) if poly.len() >= 3 => {
+            let edges = edges(&poly);
+            outline.iter().flatten().all(|p| inside_polygon(*p, &poly))
+                && !segs.iter().any(|(a, b)| edges.iter().any(|(c, d)| segments_touch(*a, *b, *c, *d)))
+        }
+        Test::Crossing(poly) if poly.len() >= 3 => {
+            let edges = edges(&poly);
+            outline.iter().flatten().any(|p| inside_polygon(*p, &poly))
+                || segs.iter().any(|(a, b)| edges.iter().any(|(c, d)| segments_touch(*a, *b, *c, *d)))
+        }
+        _ => false,
+    }
+}
+
 pub fn check_spatial(
     mode_upper: &str,
     points: Option<&[[f64; 3]]>,
@@ -795,6 +1003,55 @@ mod tests {
         let parsed = lisp_to_dxf(&lisp_val).unwrap();
 
         assert_eq!(records, parsed);
+    }
+
+    #[test]
+    fn spatial_selection_uses_the_shape_not_the_box() {
+        let pt = |x: f64, y: f64| [x, y, 0.0];
+        let ty = |t: &str| (0, DxfValue::Str(t.into()));
+        let line = vec![ty("LINE"), (10, DxfValue::Point(pt(0.0, 0.0))), (11, DxfValue::Point(pt(10.0, 10.0)))];
+        let circle = vec![ty("CIRCLE"), (10, DxfValue::Point(pt(30.0, 0.0))), (40, DxfValue::Real(5.0))];
+        let arc = vec![
+            ty("ARC"),
+            (10, DxfValue::Point(pt(60.0, 0.0))),
+            (40, DxfValue::Real(5.0)),
+            (50, DxfValue::Real(0.0)),
+            (51, DxfValue::Real(std::f64::consts::PI)),
+        ];
+        // A half circle above the chord (0,0)-(10,0) as one bulge.
+        let bulged = vec![
+            ty("LWPOLYLINE"),
+            (70, DxfValue::Int(0)),
+            (10, DxfValue::Point(pt(0.0, 0.0))),
+            (42, DxfValue::Real(-1.0)),
+            (10, DxfValue::Point(pt(10.0, 0.0))),
+        ];
+        let f = |mode: &str, pts: &[[f64; 3]], e: &[(i16, DxfValue)]| check_spatial_entity(mode, Some(pts), e);
+
+        // Fence: the line itself, not its box; the circle's curve, not its box.
+        assert!(f("F", &[pt(-1.0, 11.0), pt(11.0, -1.0)], &line));
+        assert!(!f("F", &[pt(-1.0, -1.0), pt(11.0, 30.0)], &line));
+        assert!(!f("F", &[pt(25.5, 4.5), pt(26.0, 5.0)], &circle));
+        assert!(f("F", &[pt(24.0, 0.0), pt(36.0, 0.0)], &circle));
+        assert!(!f("F", &[pt(60.0, -1.0), pt(60.0, -4.0)], &arc));
+        assert!(f("F", &[pt(60.0, 1.0), pt(60.0, 6.0)], &arc));
+        assert!(f("F", &[pt(5.0, 2.0), pt(5.0, 8.0)], &bulged));
+        assert!(!f("F", &[pt(5.0, -2.0), pt(5.0, -8.0)], &bulged));
+
+        // Crossing polygon inside a circle touches no part of it.
+        assert!(!f("CP", &[pt(28.0, -2.0), pt(32.0, -2.0), pt(32.0, 2.0), pt(28.0, 2.0)], &circle));
+        assert!(f("CP", &[pt(6.0, 4.0), pt(9.0, 4.0), pt(9.0, 6.0), pt(6.0, 6.0)], &line));
+        assert!(!f("C", &[pt(55.0, -4.0), pt(65.0, -1.0)], &arc));
+
+        // Window polygon: a notch that cuts the line leaves it out.
+        let square = [pt(-1.0, -1.0), pt(11.0, -1.0), pt(11.0, 11.0), pt(-1.0, 11.0)];
+        let notched = [pt(-1.0, -1.0), pt(11.0, -1.0), pt(0.5, 5.0), pt(11.0, 11.0), pt(-1.0, 11.0)];
+        assert!(f("WP", &square, &line));
+        assert!(!f("WP", &notched, &line));
+
+        // Two points without a mode are a window, whichever way they are given.
+        assert!(f("", &[pt(11.0, 11.0), pt(-1.0, -1.0)], &line));
+        assert!(!f("", &[pt(36.0, 6.0), pt(26.0, -1.0)], &circle));
     }
 
     #[test]

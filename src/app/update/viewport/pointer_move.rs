@@ -2291,6 +2291,34 @@ impl OpenCADStudio {
             };
             self.tabs[i].last_cursor_world = effective;
             self.tabs[i].last_cursor_screen = p_full;
+            // Unsnapped fallback used when a curved Tangent snap has no valid
+            // contact on the visible linework (prevents sticking to Nearest).
+            let unsnapped_effective = {
+                let mut pt = if let (Some(dir), Some(base)) =
+                    (axis_lock, self.point_input.last_point)
+                {
+                    axis_lock_apply(cursor_world, base, dir)
+                } else if let Some(h) = otrack_hit {
+                    h.aligned
+                } else {
+                    cursor_world
+                };
+                if self.tabs[i].active_cmd.is_some()
+                    && self.tabs[i].active_ucs.is_none()
+                    && !uses_command_cursor_plane
+                {
+                    pt.z = 0.0;
+                }
+                let locked = !needs_entity
+                    && self.tabs[i].active_cmd.is_some()
+                    && self.tabs[i].dyn_fields.iter().any(|f| f.buffer.is_some());
+                if locked {
+                    self.dyn_resolve_point().unwrap_or(pt)
+                } else {
+                    pt
+                }
+            };
+            let nearest_snap_on = self.snapper.is_on(crate::snap::SnapType::Nearest);
             // Project the step anchor (an explicit `dyn_anchor` or the
             // last point) so the dynamic-input overlay can place its
             // guide geometry and labels.
@@ -2397,13 +2425,58 @@ impl OpenCADStudio {
                 self.refresh_command_point_pick_context(i);
                 let tab = &mut self.tabs[i];
                 if let Some(cmd) = tab.active_cmd.as_mut() {
-                    p.extend(cmd.on_preview_wires_with_deferred(
+                    let mut preview_pt = effective;
+                    let mut cmd_wires = cmd.on_preview_wires_with_deferred(
                         effective,
                         live_tangent,
                         live_deferred,
-                    ));
+                    );
+                    if live_tangent.is_some() {
+                        match cmd
+                            .tangent_input()
+                            .map(|t| t.preview_tangent_state())
+                            .unwrap_or(crate::command::PreviewTangentState::Unresolved)
+                        {
+                            crate::command::PreviewTangentState::Contact(contact_world) => {
+                                let screen = proj(contact_world);
+                                if screen.x.is_finite() && screen.y.is_finite() {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.screen = screen;
+                                        }
+                                    }
+                                }
+                            }
+                            crate::command::PreviewTangentState::Rejected => {
+                                if nearest_snap_on {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.snap_type = crate::snap::SnapType::Nearest;
+                                            s.tangent_obj = None;
+                                        }
+                                    }
+                                } else {
+                                    if tab
+                                        .snap_result
+                                        .is_some_and(|s| s.snap_type == crate::snap::SnapType::Tangent)
+                                    {
+                                        tab.snap_result = None;
+                                    }
+                                    preview_pt = unsnapped_effective;
+                                    tab.last_cursor_world = unsnapped_effective;
+                                    cmd_wires = cmd.on_preview_wires_with_deferred(
+                                        unsnapped_effective,
+                                        None,
+                                        None,
+                                    );
+                                }
+                            }
+                            crate::command::PreviewTangentState::Unresolved => {}
+                        }
+                    }
+                    p.extend(cmd_wires);
                     if !cmd.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
-                        let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, effective));
+                        let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, preview_pt));
                         p.extend(tab.scene.wires_for_entities(&entities));
                     }
                 }
@@ -2634,15 +2707,59 @@ impl OpenCADStudio {
                 self.refresh_command_point_pick_context(i);
                 let tab = &mut self.tabs[i];
                 if let Some(cmd) = tab.active_cmd.as_mut() {
+                    let mut preview_pt = effective;
                     let mut wires = cmd.on_preview_wires_with_deferred(
                         effective,
                         live_tangent,
                         live_deferred,
                     );
+                    if live_tangent.is_some() {
+                        match cmd
+                            .tangent_input()
+                            .map(|t| t.preview_tangent_state())
+                            .unwrap_or(crate::command::PreviewTangentState::Unresolved)
+                        {
+                            crate::command::PreviewTangentState::Contact(contact_world) => {
+                                let screen = proj(contact_world);
+                                if screen.x.is_finite() && screen.y.is_finite() {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.screen = screen;
+                                        }
+                                    }
+                                }
+                            }
+                            crate::command::PreviewTangentState::Rejected => {
+                                if nearest_snap_on {
+                                    if let Some(s) = tab.snap_result.as_mut() {
+                                        if s.snap_type == crate::snap::SnapType::Tangent {
+                                            s.snap_type = crate::snap::SnapType::Nearest;
+                                            s.tangent_obj = None;
+                                        }
+                                    }
+                                } else {
+                                    if tab
+                                        .snap_result
+                                        .is_some_and(|s| s.snap_type == crate::snap::SnapType::Tangent)
+                                    {
+                                        tab.snap_result = None;
+                                    }
+                                    preview_pt = unsnapped_effective;
+                                    tab.last_cursor_world = unsnapped_effective;
+                                    wires = cmd.on_preview_wires_with_deferred(
+                                        unsnapped_effective,
+                                        None,
+                                        None,
+                                    );
+                                }
+                            }
+                            crate::command::PreviewTangentState::Unresolved => {}
+                        }
+                    }
                     // STRETCH replaces its source entities while the pointer moves.
                     // Without the edited-entity overlay, its source hide-set makes
                     // the selected lines disappear until the final click.
-                    let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, effective));
+                    let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, preview_pt));
                     wires.extend(tab.scene.wires_for_entities(&entities));
                     wires
                 } else {

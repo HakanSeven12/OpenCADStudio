@@ -70,22 +70,51 @@ pub fn tangent_object_from_curve(
 ) -> Option<super::TangentObject> {
     match *curve {
         DeferredCurve::Line { p1, p2 } => Some(super::TangentObject::Line { p1, p2 }),
-        DeferredCurve::Circle { center, radius, .. }
-        | DeferredCurve::Arc { center, radius, .. } => {
+        DeferredCurve::Circle { center, radius, .. } => {
             Some(super::TangentObject::Circle { center, radius })
         }
+        DeferredCurve::Arc {
+            center,
+            axis_x,
+            axis_y,
+            radius,
+            start,
+            end,
+        } => Some(super::TangentObject::Arc {
+            center,
+            axis_x,
+            axis_y,
+            radius,
+            start_angle: start,
+            end_angle: end,
+        }),
         DeferredCurve::Ellipse {
             center,
             major_axis,
             normal,
             minor_axis_ratio,
-            ..
-        } => Some(super::TangentObject::Ellipse {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-        }),
+            start,
+            end,
+        } => {
+            let span = (end - start).abs();
+            if span < 1e-9 || span >= TAU - 1e-9 {
+                Some(super::TangentObject::Ellipse {
+                    center,
+                    major_axis,
+                    normal,
+                    minor_axis_ratio,
+                })
+            } else {
+                Some(super::TangentObject::EllipseArc {
+                    center,
+                    major_axis,
+                    normal,
+                    minor_axis_ratio,
+                    start_param: start,
+                    end_param: end,
+                })
+            }
+        }
     }
 }
 
@@ -202,7 +231,7 @@ fn on_curve(curve: &DeferredCurve, plane: Plane, q: [f64; 2], _p: DVec3) -> bool
                 Some(v) => v,
                 None => return false,
             };
-            let t = ((q[0] - a[0]) / ra).atan2((q[1] - a[1]) / rb);
+            let t = ((q[1] - a[1]) / rb).atan2((q[0] - a[0]) / ra);
             angle_on_arc(t, start, end)
         }
         _ => true,
@@ -936,6 +965,27 @@ mod tests {
         assert!(
             p.y >= -1e-6,
             "a solution in the lower half is off the arc: {p:?}"
+        );
+    }
+
+    #[test]
+    fn ellipse_arc_solutions_outside_the_sweep_are_filtered() {
+        let upper = DeferredCurve::Ellipse {
+            center: pt(0.0, 0.0),
+            major_axis: DVec3::new(10.0, 0.0, 0.0),
+            normal: DVec3::Z,
+            minor_axis_ratio: 0.5,
+            start: 0.0,
+            end: std::f64::consts::PI,
+        };
+        let (p, _) = resolve_deferred_line(
+            perpendicular(upper, pt(0.0, -5.0)),
+            LineEnd::Point(pt(0.0, -20.0)),
+        )
+        .expect("upper-half perpendicular should still resolve");
+        assert!(
+            p.y >= -1e-6,
+            "a solution in the lower half is off the elliptical arc: {p:?}"
         );
     }
 

@@ -50,17 +50,109 @@ impl DimensionAssociationSource {
 /// Geometric representation of a tangent-snap target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TangentObject {
-    /// Infinite line through two world-space XZ-plane points.
+    /// Finite line segment through two world-space endpoints.
     Line { p1: DVec3, p2: DVec3 },
     /// Circle in the world XY plane.
     Circle { center: DVec3, radius: f64 },
-    /// Planar ellipse in world space.
+    /// Bounded circular arc in its plane; angles sweep CCW from `start_angle`
+    /// to `end_angle` measured from `axis_x` toward `axis_y`.
+    Arc {
+        center: DVec3,
+        axis_x: DVec3,
+        axis_y: DVec3,
+        radius: f64,
+        start_angle: f64,
+        end_angle: f64,
+    },
+    /// Full planar ellipse in world space.
     Ellipse {
         center: DVec3,
         major_axis: DVec3,
         normal: DVec3,
         minor_axis_ratio: f64,
     },
+    /// Bounded planar elliptical arc in world space; parameters sweep CCW from
+    /// `start_param` to `end_param`.
+    EllipseArc {
+        center: DVec3,
+        major_axis: DVec3,
+        normal: DVec3,
+        minor_axis_ratio: f64,
+        start_param: f64,
+        end_param: f64,
+    },
+}
+
+impl TangentObject {
+    /// Whether `world_pt` (already on the underlying infinite/closed curve)
+    /// lies within the visible finite span of this entity.
+    pub fn contains_point(&self, world_pt: DVec3) -> bool {
+        match *self {
+            TangentObject::Line { p1, p2 } => {
+                let d = p2 - p1;
+                let len_sq = d.length_squared();
+                if len_sq < 1e-18 {
+                    return false;
+                }
+                let len = len_sq.sqrt();
+                let tol = 1e-4 / len.max(1.0);
+                let t = (world_pt - p1).dot(d) / len_sq;
+                t >= -tol && t <= 1.0 + tol
+            }
+            TangentObject::Circle { .. } | TangentObject::Ellipse { .. } => true,
+            TangentObject::Arc {
+                center,
+                axis_x,
+                axis_y,
+                start_angle,
+                end_angle,
+                ..
+            } => {
+                let u = axis_x.normalize_or_zero();
+                let v = axis_y.normalize_or_zero();
+                if u.length_squared() < 0.5 || v.length_squared() < 0.5 {
+                    return true;
+                }
+                let d = world_pt - center;
+                let angle = d.dot(v).atan2(d.dot(u));
+                is_angle_on_ccw_arc(angle, start_angle, end_angle, 1e-4)
+            }
+            TangentObject::EllipseArc {
+                center,
+                major_axis,
+                normal,
+                minor_axis_ratio,
+                start_param,
+                end_param,
+            } => {
+                let a = major_axis.length();
+                let b = a * minor_axis_ratio;
+                if a < 1e-9 || b < 1e-9 {
+                    return false;
+                }
+                let u = major_axis / a;
+                let n = normal.normalize_or_zero();
+                let v = n.cross(u).normalize_or_zero();
+                if v.length_squared() < 0.5 {
+                    return true;
+                }
+                let d = world_pt - center;
+                let t = (d.dot(v) / b).atan2(d.dot(u) / a);
+                is_angle_on_ccw_arc(t, start_param, end_param, 1e-4)
+            }
+        }
+    }
+}
+
+fn is_angle_on_ccw_arc(angle: f64, start: f64, end: f64, tol: f64) -> bool {
+    use std::f64::consts::TAU;
+    let span = end - start;
+    if span.abs() < 1e-9 || span.abs() >= TAU - 1e-9 {
+        return true;
+    }
+    let sweep = span.rem_euclid(TAU);
+    let along = (angle - start).rem_euclid(TAU);
+    along <= sweep + tol || along >= TAU - tol
 }
 
 pub const DEFAULT_OSNAP_RADIUS_PX: f32 = 25.0;
@@ -3233,6 +3325,19 @@ impl Snapper {
         // 2D master applies (the shared `try_pt` gate does not cover this
         // direct-evaluation pass).
         if self.snap_enabled && self.is_on(SnapType::Tangent) {
+            // Commands that accept tangent-to-lines (`ARC`, `ARC_3P`,
+            // `ARC_CONT`, `CIRCLE_2P`, `CIRCLE_3P`) solve curved tangency
+            // from the picked object and cursor-side hint rather than drawing
+            // a straight line from `from_point`. Jumping `world_pt` to the
+            // straight-line tangent point from `from_point` places the snap
+            // marker on the wrong side of circles/ellipses and makes hover
+            // preview (`pulling_snap` -> cursor) disagree with click
+            // (`snap_hit.world` -> straight-line tangent).
+            let line_tan_from = if self.tangent_lines {
+                None
+            } else {
+                self.from_point
+            };
             let mut eval_tangent = |wire: &WireModel| {
                 let mut line_cursor = 0usize;
                 for tg in &wire.tangent_geoms {
@@ -3265,7 +3370,7 @@ impl Snapper {
                             let sr = dist2(sc, rim).sqrt();
                             let dc = dist2(cursor_screen, sc).sqrt();
                             let edge_d = (dc - sr).abs();
-                            let w = if let Some(from) = self.from_point {
+                            let w = if let Some(from) = line_tan_from {
                                 if let Some((t0, t1)) = circle_tangent_points(from.as_vec3(), cv, r)
                                 {
                                     let s0 = world_to_screen(t0.as_dvec3(), view_rot, eye, bounds);
@@ -3277,15 +3382,9 @@ impl Snapper {
                                         t1
                                     }
                                 } else {
-                                    let dx = cursor_screen.x - sc.x;
-                                    let dy = cursor_screen.y - sc.y;
-                                    let dl = (dx * dx + dy * dy).sqrt();
-                                    let (nx, ny) = if dl > 1e-6 {
-                                        (dx / dl, -dy / dl)
-                                    } else {
-                                        (1.0, 0.0)
-                                    };
-                                    Vec3::new(cv.x + r * nx, cv.y + r * ny, cv.z)
+                                    // From-point lies inside or on the circle: no
+                                    // straight-line tangent exists (do not snap like Nearest).
+                                    continue;
                                 }
                             } else {
                                 let dx = cursor_screen.x - sc.x;
@@ -3308,7 +3407,7 @@ impl Snapper {
                             start_angle,
                             end_angle,
                         } => {
-                            let candidate = self.from_point.and_then(|from| {
+                            let candidate = line_tan_from.and_then(|from| {
                                 arc_tangent_points(
                                     from,
                                     *center,
@@ -3338,6 +3437,9 @@ impl Snapper {
                                     .unwrap_or_else(|| DVec3::from_array(*center))
                             };
                             exact = candidate.is_some();
+                            if line_tan_from.is_some() && candidate.is_none() {
+                                continue;
+                            }
                             let world = candidate.unwrap_or_else(fallback);
                             let edge_d2 = wire
                                 .points
@@ -3364,7 +3466,7 @@ impl Snapper {
                             radius,
                         } => {
                             let cv = DVec3::from_array(*center);
-                            let candidate = self.from_point.and_then(|from| {
+                            let candidate = line_tan_from.and_then(|from| {
                                 planar_circle_tangent_points(
                                     from, *center, *axis_x, *axis_y, *radius,
                                 )
@@ -3388,6 +3490,9 @@ impl Snapper {
                                     .unwrap_or(cv)
                             };
                             exact = candidate.is_some();
+                            if line_tan_from.is_some() && candidate.is_none() {
+                                continue;
+                            }
                             let world = candidate.unwrap_or_else(fallback);
                             let edge_d2 = wire
                                 .points
@@ -3424,7 +3529,7 @@ impl Snapper {
                                 let v_hat = n_hat.cross(u_hat).normalize_or_zero();
                                 let b = (a * minor_axis_ratio).max(1e-9);
 
-                                let candidate = self.from_point.and_then(|from| {
+                                let candidate = line_tan_from.and_then(|from| {
                                     planar_ellipse_tangent_points(
                                         from,
                                         c,
@@ -3446,11 +3551,40 @@ impl Snapper {
                                 let d_vec = cursor_world - c;
                                 let u_proj = d_vec.dot(u_hat);
                                 let v_proj = d_vec.dot(v_hat);
-                                let t = (v_proj / b).atan2(u_proj / a);
+                                let t_radial = (v_proj / b).atan2(u_proj / a);
+                                let mut t = t_radial;
+                                let a2_b2 = a * a - b * b;
+                                for _ in 0..4 {
+                                    let (st, ct) = t.sin_cos();
+                                    let g = 0.5 * a2_b2 * (2.0 * t).sin() - a * u_proj * st
+                                        + b * v_proj * ct;
+                                    let gp = a2_b2 * (2.0 * t).cos()
+                                        - a * u_proj * ct
+                                        - b * v_proj * st;
+                                    if gp >= -1e-12 {
+                                        break;
+                                    }
+                                    let step = g / gp;
+                                    t -= step;
+                                    if step.abs() < 1e-10 {
+                                        break;
+                                    }
+                                }
+                                let radial_pt =
+                                    c + u_hat * (a * t_radial.cos()) + v_hat * (b * t_radial.sin());
+                                let refined_pt =
+                                    c + u_hat * (a * t.cos()) + v_hat * (b * t.sin());
+                                let t_best = if (refined_pt - cursor_world).length_squared()
+                                    <= (radial_pt - cursor_world).length_squared()
+                                {
+                                    t
+                                } else {
+                                    t_radial
+                                };
 
                                 let fallback =
-                                    if is_ellipse_param_on_arc(t, *start_param, *end_param) {
-                                        c + u_hat * (a * t.cos()) + v_hat * (b * t.sin())
+                                    if is_ellipse_param_on_arc(t_best, *start_param, *end_param) {
+                                        c + u_hat * (a * t_best.cos()) + v_hat * (b * t_best.sin())
                                     } else {
                                         let p_start = c
                                             + u_hat * (a * start_param.cos())
@@ -3468,6 +3602,9 @@ impl Snapper {
                                     };
 
                                 exact = candidate.is_some();
+                                if line_tan_from.is_some() && candidate.is_none() {
+                                    continue;
+                                }
                                 let world = candidate.unwrap_or(fallback);
                                 let edge_d2 = if wire.points.len() >= 2 {
                                     wire.points
@@ -3529,9 +3666,20 @@ impl Snapper {
                                 ),
                                 radius: *radius as f64,
                             },
-                            TangentGeom::Arc { center, radius, .. } => TangentObject::Circle {
+                            TangentGeom::Arc {
+                                center,
+                                axis_x,
+                                axis_y,
+                                radius,
+                                start_angle,
+                                end_angle,
+                            } => TangentObject::Arc {
                                 center: glam::DVec3::from_array(*center),
+                                axis_x: glam::DVec3::from_array(*axis_x),
+                                axis_y: glam::DVec3::from_array(*axis_y),
                                 radius: *radius,
+                                start_angle: *start_angle,
+                                end_angle: *end_angle,
                             },
                             TangentGeom::PlanarCircle { center, radius, .. } => {
                                 TangentObject::Circle {
@@ -3544,13 +3692,28 @@ impl Snapper {
                                 major_axis,
                                 normal,
                                 minor_axis_ratio,
-                                ..
-                            } => TangentObject::Ellipse {
-                                center: glam::DVec3::from_array(*center),
-                                major_axis: glam::DVec3::from_array(*major_axis),
-                                normal: glam::DVec3::from_array(*normal),
-                                minor_axis_ratio: *minor_axis_ratio,
-                            },
+                                start_param,
+                                end_param,
+                            } => {
+                                let span = (*end_param - *start_param).abs();
+                                if span < 1e-9 || span >= std::f64::consts::TAU - 1e-9 {
+                                    TangentObject::Ellipse {
+                                        center: glam::DVec3::from_array(*center),
+                                        major_axis: glam::DVec3::from_array(*major_axis),
+                                        normal: glam::DVec3::from_array(*normal),
+                                        minor_axis_ratio: *minor_axis_ratio,
+                                    }
+                                } else {
+                                    TangentObject::EllipseArc {
+                                        center: glam::DVec3::from_array(*center),
+                                        major_axis: glam::DVec3::from_array(*major_axis),
+                                        normal: glam::DVec3::from_array(*normal),
+                                        minor_axis_ratio: *minor_axis_ratio,
+                                        start_param: *start_param,
+                                        end_param: *end_param,
+                                    }
+                                }
+                            }
                         };
                         best = Some(SnapResult {
                             world: world_pt,
@@ -7481,6 +7644,157 @@ mod ext_tests {
             .expect("a snap on the rim");
         assert_eq!(snap.snap_type, SnapType::Tangent);
         assert!((snap.world - tangent).length() < 1e-3);
+    }
+
+    #[test]
+    fn curved_tangent_snap_stays_on_cursor_side_of_ellipse() {
+        // When `tangent_lines` is true (ARC / CIRCLE_2P / CIRCLE_3P), Tangent
+        // snap must land on the curve under the cursor rather than jumping to
+        // the straight-line tangent from `from_point` on the opposite side.
+        let mut snapper = Snapper::default();
+        snapper.snap_enabled = true;
+        snapper.enabled = [SnapType::Tangent].into_iter().collect();
+        snapper.from_point = Some(DVec3::new(100.0, 0.0, 0.0));
+        snapper.tangent_lines = true;
+
+        let points = (0..=64)
+            .map(|i| {
+                let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                [50.0 * a.cos(), 25.0 * a.sin(), 0.0]
+            })
+            .collect();
+        let ellipse = WireModel {
+            aabb: [-50.0, -25.0, 50.0, 25.0],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points,
+                tangent_geoms: vec![TangentGeom::PlanarEllipse {
+                    center: [0.0, 0.0, 0.0],
+                    major_axis: [50.0, 0.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    minor_axis_ratio: 0.5,
+                    start_param: 0.0,
+                    end_param: std::f64::consts::TAU,
+                }],
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let wires = vec![ellipse];
+        let view_rot = Mat4::from_scale(Vec3::new(0.005, 0.005, 1.0));
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+        };
+
+        // Hover on the LEFT (far) side of the ellipse, opposite from `from_point`.
+        let left_rim = DVec3::new(-50.0, 0.0, 0.0);
+        let cursor = world_to_screen(left_rim, view_rot, DVec3::ZERO, bounds);
+        let hit = snapper
+            .snap(
+                left_rim,
+                cursor,
+                wires.as_slice(),
+                view_rot,
+                DVec3::ZERO,
+                bounds,
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+                None,
+            )
+            .expect("curved tangent snap on left rim");
+        assert_eq!(hit.snap_type, SnapType::Tangent);
+        assert!(
+            (hit.world - left_rim).length() < 1e-3,
+            "expected snap at left rim (-50, 0), got {:?}",
+            hit.world
+        );
+        assert!(
+            pulling_snap(Some(hit), cursor, snapper.osnap_radius_px).is_some(),
+            "curved tangent snap must pull under cursor so hover preview and click match"
+        );
+
+        // With `tangent_lines = false` (LINE), it still computes the straight-line
+        // tangent from `from_point` (at x = +25 on the right half).
+        snapper.tangent_lines = false;
+        let line_hit = snapper
+            .snap(
+                left_rim,
+                cursor,
+                wires.as_slice(),
+                view_rot,
+                DVec3::ZERO,
+                bounds,
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+                None,
+            )
+            .expect("line tangent snap");
+        assert_eq!(line_hit.snap_type, SnapType::Tangent);
+        assert!(
+            line_hit.world.x > 20.0,
+            "straight-line tangent from (100,0) should land on right half, got {:?}",
+            line_hit.world
+        );
+    }
+
+    #[test]
+    fn line_tangent_from_inside_arc_or_circle_does_not_snap() {
+        let mut snapper = Snapper::default();
+        snapper.snap_enabled = true;
+        snapper.enabled = [SnapType::Tangent].into_iter().collect();
+        // Start point inside the arc's circle (at center) -> no straight-line tangent exists.
+        snapper.from_point = Some(DVec3::new(0.0, 0.0, 0.0));
+        snapper.tangent_lines = false;
+
+        let points = (0..=32)
+            .map(|i| {
+                let a = i as f32 / 32.0 * std::f32::consts::PI;
+                [50.0 * a.cos(), 50.0 * a.sin(), 0.0]
+            })
+            .collect();
+        let arc_wire = WireModel {
+            aabb: [-50.0, 0.0, 50.0, 50.0],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points,
+                tangent_geoms: vec![TangentGeom::Arc {
+                    center: [0.0, 0.0, 0.0],
+                    axis_x: [1.0, 0.0, 0.0],
+                    axis_y: [0.0, 1.0, 0.0],
+                    radius: 50.0,
+                    start_angle: 0.0,
+                    end_angle: std::f64::consts::PI,
+                }],
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let wires = vec![arc_wire];
+        let view_rot = Mat4::from_scale(Vec3::new(0.005, 0.005, 1.0));
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+        };
+        let top = DVec3::new(0.0, 50.0, 0.0);
+        let cursor = world_to_screen(top, view_rot, DVec3::ZERO, bounds);
+        let hit = snapper.snap(
+            top,
+            cursor,
+            wires.as_slice(),
+            view_rot,
+            DVec3::ZERO,
+            bounds,
+            Vec3::ZERO,
+            (Vec3::X, Vec3::Y, Vec3::Z),
+            None,
+        );
+        assert!(
+            hit.is_none(),
+            "LINE tangent from inside an arc must not snap like Nearest, got {hit:?}"
+        );
     }
 
     #[test]

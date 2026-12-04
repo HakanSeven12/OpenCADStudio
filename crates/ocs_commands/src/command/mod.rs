@@ -2555,18 +2555,22 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Live preview with a deferred TAN/PER pick. Defaults to the tangent
-    /// preview when the deferred mode is Tangent; PER-aware commands override.
+    /// Live preview with a tangent or deferred TAN/PER pick. Defaults to
+    /// [`TangentInput::on_preview_wires_with_tangent`] when supported;
+    /// PER-aware commands override.
     fn on_preview_wires_with_deferred(
         &mut self,
         pt: DVec3,
         tangent: Option<TangentObject>,
         deferred: Option<DeferredPick>,
     ) -> Vec<WireModel> {
-        if matches!(deferred, Some(d) if d.mode == crate::snap::DeferredMode::Tangent) {
-            if let Some(command) = self.tangent_input_mut() {
-                return command.on_preview_wires_with_tangent(pt, tangent);
-            }
+        let resolved_tangent = tangent.or_else(|| {
+            deferred
+                .filter(|d| d.mode == crate::snap::DeferredMode::Tangent)
+                .and_then(|d| crate::snap::deferred::tangent_object_from_curve(&d.curve, d.at))
+        });
+        if let Some(command) = self.tangent_input_mut() {
+            return command.on_preview_wires_with_tangent(pt, resolved_tangent);
         }
         self.on_preview_wires(pt)
     }
@@ -2720,23 +2724,22 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Commit a picked point that may carry a deferred TAN/PER snap. The
-    /// default forwards Tangent mode to `on_point_with_tangent`, so commands
-    /// that only understand tangent picks keep working unchanged.
+    /// Commit a picked point that may carry a tangent or deferred TAN/PER snap.
+    /// The default forwards to [`TangentInput::on_point_with_tangent`] with any
+    /// direct or deferred-tangent target so tangent-aware commands keep working.
     fn on_point_with_deferred(
         &mut self,
         pt: DVec3,
         tangent: Option<TangentObject>,
         deferred: Option<DeferredPick>,
     ) -> Option<CmdResult> {
-        if let Some(d) = deferred {
-            if d.mode == crate::snap::DeferredMode::Tangent {
-                return self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, tangent.or_else(|| {
-                    crate::snap::deferred::tangent_object_from_curve(&d.curve, d.at)
-                })));
-            }
-        }
-        None
+        let resolved_tangent = tangent.or_else(|| {
+            deferred
+                .filter(|d| d.mode == crate::snap::DeferredMode::Tangent)
+                .and_then(|d| crate::snap::deferred::tangent_object_from_curve(&d.curve, d.at))
+        });
+        self.tangent_input_mut()
+            .and_then(|c| c.on_point_with_tangent(pt, resolved_tangent))
     }
 
     /// A point supplied by typed coordinate / direct-distance entry. `dir` is
@@ -3040,6 +3043,20 @@ pub fn preview_with_tangent(
     }
 }
 
+/// Outcome of solving a live tangent preview on a command step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PreviewTangentState {
+    /// This step does not solve a final tangent contact point yet; keep the
+    /// raw Tangent snap indicator under the cursor.
+    Unresolved,
+    /// Solved exact tangent contact point on the visible curve; place the
+    /// Tangent snap indicator at this point.
+    Contact(DVec3),
+    /// A tangent solve was attempted on this step, but no tangent contact
+    /// exists on the visible linework; suppress the Tangent snap indicator.
+    Rejected,
+}
+
 pub trait TangentInput: CadCommand {
     /// Called on every mouse-move with optional live tangent snap target under the cursor.
     /// Default: forwards to `on_preview_wires(pt)`.
@@ -3078,6 +3095,12 @@ pub trait TangentInput: CadCommand {
     /// tangent point from the last one.
     fn tangent_to_lines(&self) -> bool {
         false
+    }
+    /// Outcome of the latest live tangent preview: keep the raw indicator
+    /// (`Unresolved`), move it to the solved contact point (`Contact`), or
+    /// hide it when no tangent exists on the visible linework (`Rejected`).
+    fn preview_tangent_state(&self) -> PreviewTangentState {
+        PreviewTangentState::Unresolved
     }
 }
 

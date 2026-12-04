@@ -273,7 +273,8 @@ fn sphere_tangent_local(object: TangentObject, plane: WorkingPlane) -> TangentOb
             p1: plane.to_local(p1),
             p2: plane.to_local(p2),
         },
-        TangentObject::Circle { center, radius } => TangentObject::Circle {
+        TangentObject::Circle { center, radius }
+        | TangentObject::Arc { center, radius, .. } => TangentObject::Circle {
             center: plane.to_local(center),
             radius,
         },
@@ -282,6 +283,13 @@ fn sphere_tangent_local(object: TangentObject, plane: WorkingPlane) -> TangentOb
             major_axis,
             normal,
             minor_axis_ratio,
+        }
+        | TangentObject::EllipseArc {
+            center,
+            major_axis,
+            normal,
+            minor_axis_ratio,
+            ..
         } => TangentObject::Ellipse {
             center: plane.to_local(center),
             major_axis: plane.vector_to_local(major_axis),
@@ -297,11 +305,18 @@ fn sphere_tangent_curve(object: TangentObject) -> KernelCurve {
             start: [p1.x, p1.y],
             end: [p2.x, p2.y],
         }),
-        TangentObject::Circle { center, radius } => KernelCurve::Circle(KernelCircle {
+        TangentObject::Circle { center, radius }
+        | TangentObject::Arc { center, radius, .. } => KernelCurve::Circle(KernelCircle {
             centre: [center.x, center.y],
             radius,
         }),
         TangentObject::Ellipse {
+            center,
+            major_axis,
+            minor_axis_ratio,
+            ..
+        }
+        | TangentObject::EllipseArc {
             center,
             major_axis,
             minor_axis_ratio,

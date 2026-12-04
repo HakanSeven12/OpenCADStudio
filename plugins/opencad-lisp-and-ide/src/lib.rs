@@ -618,6 +618,58 @@ mod tests {
         }
     }
 
+    /// What a routine selects after a pick stays selected when it ends, and the routine
+    /// itself sees it as the selection.
+    #[test]
+    fn sssetfirst_after_a_pick_selects_when_the_routine_ends() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+               (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+               (entmake '((0 . "LINE") (10 5.0 0.0 0.0) (11 6.0 0.0 0.0)))
+               (defun c:ssfpick (/ s i)
+                 (getpoint "\nPick: ")
+                 (setq s (ssget "_X" '((0 . "LINE"))))
+                 (sssetfirst nil s)
+                 (setq ssf_seen (list (sslength (cadr (ssgetfirst)))
+                                      (if (setq i (ssget "_I")) (sslength i))))
+                 (princ))
+               (defun c:ssfclear () (getpoint "\nPick: ") (sssetfirst nil nil) (princ)))"#,
+        ));
+        let mut lines: Vec<Handle> = host.doc.entities().map(|e| e.common().handle).collect();
+        lines.sort_by_key(|h| h.value());
+        assert_eq!(lines.len(), 2);
+
+        // The real host drops the selection of a command that ends, then runs its script.
+        let finish = |host: &mut MockHost, step: CommandStep| {
+            host.selection.clear();
+            if let CommandStep::Dispatch(script) = step {
+                for line in script.lines() {
+                    plugin.dispatch(host, line);
+                }
+            }
+        };
+        assert!(plugin.dispatch(&mut host, "SSFPICK"));
+        let mut cmd = host.interactive_cmd.take().expect("the routine asks for a point");
+        let step = cmd.on_point([0.5, 0.0, 0.0]);
+        finish(&mut host, step);
+        let mut selected = host.selection.clone();
+        selected.sort_by_key(|h| h.value());
+        assert_eq!(selected, lines);
+
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ ssf_seen)"));
+        assert!(host.outputs.iter().any(|o| o.contains("(2 2)")), "{:?}", host.outputs);
+
+        assert!(plugin.dispatch(&mut host, "SSFCLEAR"));
+        let mut cmd = host.interactive_cmd.take().expect("the routine asks for a point");
+        let step = cmd.on_point([0.5, 0.0, 0.0]);
+        finish(&mut host, step);
+        assert!(host.selection.is_empty());
+    }
+
     #[test]
     fn test_opencad_lisp_radical_stream_load_and_dispatch() {
         let mut host = MockHost::new();

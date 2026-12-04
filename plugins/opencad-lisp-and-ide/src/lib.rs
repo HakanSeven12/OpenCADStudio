@@ -1620,6 +1620,35 @@ mod tests {
         );
     }
 
+    /// A routine keeps its own settings in a dictionary of DICTIONARYVAR records: make the
+    /// dictionary and the record, read the value, change it, read it again.
+    #[test]
+    fn dictionaryvar_records_keep_a_routines_settings() {
+        let mut host = MockHost::new();
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            r#"(progn
+               (defun dv_get (d v / e)
+                 (if (setq e (cdr (assoc -1 (dictsearch (namedobjdict) d))))
+                   (cdr (assoc 1 (dictsearch e v)))))
+               (defun dv_set (d v x / e r)
+                 (or (setq e (cdr (assoc -1 (dictsearch (namedobjdict) d))))
+                     (setq e (dictadd (namedobjdict) d
+                               (entmakex '((0 . "DICTIONARY") (100 . "AcDbDictionary"))))))
+                 (if (setq r (dictsearch e v))
+                   (entmod (subst (cons 1 x) (assoc 1 r) r))
+                   (dictadd e v
+                     (entmakex (list '(0 . "DICTIONARYVAR") '(100 . "DictionaryVariables")
+                                     '(280 . 0) (cons 1 x)))))
+                 x)
+               (list (dv_get "DV_TEST" "Linear")
+                     (dv_set "DV_TEST" "Linear" "1") (dv_get "DV_TEST" "Linear")
+                     (dv_set "DV_TEST" "Linear" "0") (dv_get "DV_TEST" "Linear")))"#,
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), r#"(nil "1" "1" "0" "0")"#);
+    }
+
     #[test]
     fn test_lisp_bulk_entmod_entdel_uses_v45_batching() {
         let mut host = MockHost::new();

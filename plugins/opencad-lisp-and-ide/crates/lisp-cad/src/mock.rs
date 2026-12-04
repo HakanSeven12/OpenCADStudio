@@ -351,7 +351,7 @@ impl CadBridge for MockCadBridge {
                 DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
                 _ => None,
             });
-        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
+        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD") | Some("DICTIONARYVAR")) {
             let handle = crate::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
             self.next_dict_obj_seq += 1;
             let mut record = Vec::with_capacity(elist.len() + 2);

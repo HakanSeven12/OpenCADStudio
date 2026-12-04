@@ -1,6 +1,6 @@
 //! The edge outline that highlights a solid is built for the size its edges
-//! show at: an edge line that covers a few pixels is outlined with the points
-//! that size can show, a longer one with every piece.
+//! show at: each edge line is outlined with the points that size can show,
+//! within half a pixel of its pieces.
 
 use super::Scene;
 use crate::scene::view::camera::Projection;
@@ -170,23 +170,41 @@ fn farthest(from: &[[[f64; 3]; 2]], to: &[[[f64; 3]; 2]]) -> f64 {
 
 /// A cylinder of radius 1, shown with its circles three pixels across and
 /// then four hundred: the small ones are outlined with a fraction of the
-/// segments.
+/// segments. The large ones keep every piece, each of which bends the circle
+/// by more than half a pixel, while the straight lines along the side are
+/// one segment each.
 #[test]
 fn edges_that_show_small_are_outlined_with_fewer_segments() {
     let (scene, references) = selected_references(cylinder());
     show_at(&scene, 200.0);
-    let large: usize = outlines(&scene)
-        .iter()
-        .map(|wire| segments(wire).len())
-        .sum();
-    let edges: usize = references
-        .iter()
-        .map(|handle| placed_edges(&scene, *handle).len())
-        .sum();
-    assert_eq!(
-        large, edges,
-        "a solid that shows large has every edge piece"
-    );
+    let along_the_side = |segment: &[[f64; 3]; 2]| (segment[0][2] - segment[1][2]).abs() > 1e-9;
+    let mut large = 0;
+    for wire in outlines(&scene) {
+        let outline = segments(&wire);
+        let edges = placed_edges(&scene, handle_of(&wire));
+        let circles = |segments: &[[[f64; 3]; 2]]| {
+            segments
+                .iter()
+                .filter(|segment| !along_the_side(segment))
+                .count()
+        };
+        assert_eq!(
+            circles(&outline),
+            circles(&edges),
+            "the circles of a solid that shows large keep every piece"
+        );
+        let side: Vec<_> = outline
+            .iter()
+            .filter(|segment| along_the_side(segment))
+            .collect();
+        assert!(
+            side.iter()
+                .all(|segment| (segment[0][2] - segment[1][2]).abs() > 3.0 - 1e-6),
+            "the straight lines along the side are {} segments, not one each",
+            side.len()
+        );
+        large += outline.len();
+    }
 
     show_at(&scene, 1.0);
     let small: usize = outlines(&scene)
@@ -255,11 +273,11 @@ fn moved_references_share_the_thinned_shape() {
     assert!(moved.iter().all(|wire| wire.points.is_empty()));
 }
 
-/// The edges of one solid are taken one by one: a cone cut near its tip has
-/// a base circle 120 px across, which keeps every piece, and a top circle
-/// 1 px across, which is thinned.
+/// A long edge is thinned by the same half pixel as a small one: a cone cut
+/// near its tip, its base circle 120 px across and its top circle 1 px
+/// across. Both keep the points their bends need, and no more.
 #[test]
-fn a_long_edge_keeps_every_piece_beside_a_small_one() {
+fn a_long_edge_is_thinned_like_a_small_one() {
     let frustum = solid(
         crate::scene::model::solid_model::cone_frustum_solid([0.0; 3], 100.0, 100.0, 1.0, 50.0)
             .expect("frustum"),
@@ -267,48 +285,43 @@ fn a_long_edge_keeps_every_piece_beside_a_small_one() {
     let (scene, references) = selected_references(frustum);
     let pixels = 0.6f64;
     show_at(&scene, pixels as f32);
-    // The pieces of the base circle are several pixels long, those of the
-    // top circle a fraction of one.
-    let long = |segment: &[[f64; 3]; 2]| {
-        (0..3)
-            .map(|axis| (segment[0][axis] - segment[1][axis]).powi(2))
-            .sum::<f64>()
-            .sqrt()
-            * pixels
-            > 2.0
-    };
+    // The base circle lies more than 2 px from the axis of its reference,
+    // the top circle within that.
     for wire in outlines(&scene) {
         let handle = handle_of(&wire);
         let outline = segments(&wire);
         let edges = placed_edges(&scene, handle);
-        let long_edges: Vec<_> = edges.iter().filter(|edge| long(edge)).collect();
+        let centre = {
+            let mut low = [f64::INFINITY; 2];
+            let mut high = [f64::NEG_INFINITY; 2];
+            for point in edges.iter().flatten() {
+                for axis in 0..2 {
+                    low[axis] = low[axis].min(point[axis]);
+                    high[axis] = high[axis].max(point[axis]);
+                }
+            }
+            [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5]
+        };
+        let on_base = |segment: &[[f64; 3]; 2]| {
+            segment.iter().all(|point| {
+                ((point[0] - centre[0]).powi(2) + (point[1] - centre[1]).powi(2)).sqrt() * pixels
+                    > 2.0
+            })
+        };
+        let base_edges = edges.iter().filter(|edge| on_base(edge)).count();
+        let base_outline = outline.iter().filter(|segment| on_base(segment)).count();
+        assert!(base_edges >= 24, "{handle:?}: the base circle has pieces");
         assert!(
-            long_edges.len() >= 12,
-            "{handle:?}: the base circle has pieces"
+            base_outline * 4 <= base_edges * 3 && base_outline >= 8,
+            "{handle:?}: {base_outline} segments for a base circle of {base_edges} pieces"
         );
-        for edge in &long_edges {
-            assert!(
-                // From either end: an outline does not say which way an
-                // edge runs.
-                outline.iter().any(|segment| {
-                    [[0, 1], [1, 0]].iter().any(|ends| {
-                        (0..2).all(|end| {
-                            (0..3).all(|axis| {
-                                (segment[ends[end]][axis] - edge[end][axis]).abs() < 1e-6
-                            })
-                        })
-                    })
-                }),
-                "{handle:?}: a piece of the long edge is gone: {edge:?}"
-            );
-        }
-        let short_edges = edges.len() - long_edges.len();
-        let short_outline = outline.iter().filter(|segment| !long(segment)).count();
-        assert!(short_edges >= 16, "{handle:?}: the top circle has pieces");
+        let half_pixel = 0.5 / pixels;
+        let off = farthest(&edges, &outline);
         assert!(
-            short_outline * 2 <= short_edges && short_outline >= 3,
-            "{handle:?}: {short_outline} segments for a top circle of {short_edges} pieces"
+            off <= half_pixel * 1.0001,
+            "{handle:?}: an edge point is {off} from its outline, half a pixel is {half_pixel}"
         );
+        assert!(farthest(&outline, &edges) <= 1e-6);
     }
     assert_eq!(references.len(), 6);
 }
@@ -409,7 +422,7 @@ fn a_view_that_is_being_zoomed_keeps_its_outlines_until_it_rests() {
         std::sync::Arc::ptr_eq(&rested, &zooming),
         "the outlines were built again in the middle of a zoom"
     );
-    // The view rests: the outlines of its scale, which thins nothing here.
+    // The view rests: the outlines of its scale, which keep more points.
     scene.view_state.nav_changed_at.set(None);
     assert!(!scene.navigating_lod());
     let after = scene.annotation_context_highlight_wires(&instance(&scene), true);
@@ -421,5 +434,8 @@ fn a_view_that_is_being_zoomed_keeps_its_outlines_until_it_rests() {
             .map(|wire| segments(wire).len())
             .sum()
     };
-    assert!(count(&after) > count(&rested) * 2, "every piece again");
+    assert!(
+        count(&after) > count(&rested) * 2,
+        "the points of the closer view"
+    );
 }

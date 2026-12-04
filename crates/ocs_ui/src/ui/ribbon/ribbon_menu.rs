@@ -480,12 +480,9 @@ impl Ribbon {
                     crate::tr!("ribbon-menu", "add-to-qat")
                 };
                 let mut rows = vec![plain(label, RibbonMenuMsg::QatToggle(item.clone()))];
-                // A dropdown goes on My Tools as its default command.
+                // A dropdown goes on My Tools as the whole dropdown.
                 if let QatItem::Command(command) = item {
-                    let command = self
-                        .ribbon_dropdown(command)
-                        .map_or(command.as_str(), |(_, _, _, default)| default)
-                        .to_string();
+                    let command = command.clone();
                     let label = if self.my_tools_has(&command) {
                         crate::tr!("ribbon-menu", "remove-from-my-tools")
                     } else {

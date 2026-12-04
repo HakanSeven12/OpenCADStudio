@@ -867,7 +867,8 @@ impl Ribbon {
             .filter(|panel| !panel.commands.is_empty())
             .collect();
         if !panels.is_empty() {
-            self.modules.push(Box::new(UserModule::new(&panels)));
+            let module = UserModule::new(&panels, |command| self.dropdown_item(command));
+            self.modules.push(Box::new(module));
         }
         if let Some(index) = active_id.and_then(|id| self.modules.iter().position(|m| m.id() == id))
         {
@@ -875,6 +876,24 @@ impl Ribbon {
         } else if self.active >= self.modules.len() {
             self.active = self.modules.len().saturating_sub(1);
         }
+    }
+
+    /// The ribbon dropdown `id` as a full-height dropdown, for My Tools.
+    fn dropdown_item(&self, id: &str) -> Option<crate::modules::RibbonItem> {
+        use crate::modules::RibbonItem;
+        let (dd, label, items, default) = self.ribbon_dropdown(id)?;
+        let icon = items
+            .iter()
+            .find(|(cmd, _, _)| *cmd == default)
+            .or(items.first())
+            .map(|(_, _, icon)| icon.clone())?;
+        Some(RibbonItem::LargeDropdown {
+            id: dd,
+            label,
+            icon,
+            items: items.to_vec(),
+            default,
+        })
     }
 
     /// The current layout (for saving into the app config).
@@ -3930,7 +3949,10 @@ struct UserModule {
 }
 
 impl UserModule {
-    fn new(panels: &[&CustomPanel]) -> Self {
+    fn new(
+        panels: &[&CustomPanel],
+        dropdown: impl Fn(&str) -> Option<crate::modules::RibbonItem>,
+    ) -> Self {
         use crate::modules::{IconKind, ModuleEvent, RibbonItem, ToolDef};
         // ponytail: labels are leaked to the 'static the ribbon types want;
         // a few bytes per edit of the user's panels.
@@ -3944,6 +3966,9 @@ impl UserModule {
                     .commands
                     .iter()
                     .map(|command| {
+                        if let Some(item) = dropdown(command) {
+                            return item;
+                        }
                         let verb = command
                             .split_whitespace()
                             .next()

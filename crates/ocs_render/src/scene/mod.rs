@@ -13108,7 +13108,8 @@ impl Scene {
         let has_temporary_hidden = self.session.visibility.object_isolation.is_active()
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
-            || !self.parametrics.hidden_dynamic_dimensions.is_empty();
+            || !self.parametrics.hidden_dynamic_dimensions.is_empty()
+            || self.session.visibility.mtext_editor_hidden.is_some();
         let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
         let walk_hides = |layer: LayerRef<'doc>| {
             layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))

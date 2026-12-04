@@ -234,6 +234,8 @@ pub enum MenuAction {
     Edit,
     Rename,
     Remove,
+    /// Empty the Recent list.
+    ClearRecent,
     /// List the blocks of a library drawing.
     ShowBlocks,
     /// Open a library or recent drawing for editing.
@@ -924,6 +926,13 @@ fn item_menu(tab: Tab, item: Item, in_drawing: bool, external: bool) -> Element<
             remove_enabled,
         ),
     ]);
+    if tab == Tab::Recent {
+        rows.push(entry(
+            crate::t!("Clear All").into_owned(),
+            MenuAction::ClearRecent,
+            true,
+        ));
+    }
     crate::ui::kit::menu::view(rows)
 }
 

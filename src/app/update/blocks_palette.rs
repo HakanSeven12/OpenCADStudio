@@ -700,6 +700,10 @@ impl OpenCADStudio {
                     )),
                 }
             }
+            MenuAction::ClearRecent => {
+                self.block_dialogs.block_palette.recent.clear();
+                self.persist_settings_if_changed();
+            }
             MenuAction::Remove => match self.block_dialogs.block_palette.tab {
                 Tab::Current => {
                     let name = item.name();

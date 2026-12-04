@@ -11,6 +11,10 @@ use crate::ui::window::layer_translator::LayerTranslatorMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_layer(&mut self, msg: LayerMsg) -> Task<Message> {
+        // A press on a selected row's linetype or lineweight keeps the
+        // selection after the release, so the value picked there goes to
+        // every selected layer (#236).
+        let narrow_on_release = matches!(msg, LayerMsg::Select(_));
         match msg {
             LayerMsg::FileRead(done) => self.finish_layer_file_read(*done),
             LayerMsg::ToggleVisible(name) => {
@@ -241,7 +245,7 @@ impl OpenCADStudio {
             LayerMsg::Delete => self.on_layer_delete(),
             LayerMsg::DeleteConfirm => self.on_layer_delete_confirm(),
             LayerMsg::SetCurrent => self.on_layer_set_current(),
-            LayerMsg::Select(name) => {
+            LayerMsg::Select(name) | LayerMsg::SelectToEdit(name) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -278,7 +282,7 @@ impl OpenCADStudio {
                     // combo (linetype / lineweight) on one of the selected rows
                     // keeps the selection and the edit stays bulk (#236).
                     panel.selected_multi = vec![idx];
-                } else if panel.selected_multi.len() > 1 {
+                } else if narrow_on_release && panel.selected_multi.len() > 1 {
                     // A row of the multi-selection: the press may start a drag
                     // of all of them, so the selection narrows on release.
                     panel.collapse_on_release = Some(idx);

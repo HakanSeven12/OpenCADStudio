@@ -343,6 +343,9 @@ impl OpenCADStudio {
         // the active pane. `p_full` keeps the canvas-space cursor
         // for screen overlays (cursor marker, snap glyph).
         let p_full = p;
+        // Idle moves too: a command started without moving the mouse places
+        // its dynamic input here.
+        self.tabs[i].last_cursor_screen = p_full;
         // Inside a floating viewport (MSPACE) the active "pane" is the
         // viewport's own screen rectangle and its own camera — the very
         // camera the GPU draws the content with. Routing picking / snap

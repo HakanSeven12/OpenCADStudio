@@ -3075,6 +3075,7 @@ mod tests {
             BlockPaletteMsg::Scrolled {
                 offset: 0.0,
                 height: 0.0,
+                width: 0.0,
             },
         ));
         let first = built(&app);
@@ -3085,6 +3086,7 @@ mod tests {
             BlockPaletteMsg::Scrolled {
                 offset: 5000.0,
                 height: 400.0,
+                width: 0.0,
             },
         ));
         let now = built(&app);

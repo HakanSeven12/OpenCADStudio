@@ -1263,18 +1263,14 @@ fn mleader_style_annotative(doc: &Document, handle: Option<Handle>) -> bool {
     let Some(h) = handle else {
         return false;
     };
-    doc.objects
-        .iter()
-        .any(|(oh, o)| matches!(o, ObjectType::MultiLeaderStyle(s) if *oh == h && s.is_annotative))
+    matches!(doc.objects.get(&h), Some(ObjectType::MultiLeaderStyle(s)) if s.is_annotative)
 }
 
 fn table_style_annotative(doc: &Document, handle: Option<Handle>) -> bool {
     let Some(handle) = handle else {
         return false;
     };
-    doc.objects.iter().any(|(object_handle, object)| {
-        matches!(object, ObjectType::TableStyle(style) if *object_handle == handle && style.annotative)
-    })
+    matches!(doc.objects.get(&handle), Some(ObjectType::TableStyle(style)) if style.annotative)
 }
 
 pub fn annotation_style_is_annotative(doc: &Document, entity: &EntityType) -> bool {

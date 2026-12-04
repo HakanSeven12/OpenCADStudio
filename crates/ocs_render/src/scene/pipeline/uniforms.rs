@@ -4,6 +4,10 @@ use iced::Rectangle;
 /// Face highlight strength when the visual style sets none: a soft sheen
 /// rather than a polished hotspot.
 pub const DEFAULT_HIGHLIGHT: f32 = 0.3;
+/// The face colour mode (`Uniforms::visual_style[0]`) that paints faces in
+/// the viewport background colour, as the Hidden and Sketchy styles do. Such
+/// a style draws no solid or gradient hatch fill.
+pub const BACKGROUND_FACE_COLOR_MODE: f32 = 2.0;
 
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]

@@ -22,6 +22,14 @@ struct Uniforms {
     _pad_eh:             f32,
     eye_low:             vec3<f32>,
     _pad_el:             f32,
+    _light_position_type: array<vec4<f32>, 4>,
+    _light_direction_intensity: array<vec4<f32>, 4>,
+    _light_color_hotspot: array<vec4<f32>, 4>,
+    _light_attenuation:  array<vec4<f32>, 4>,
+    _lighting:           vec4<f32>,
+    // x = the viewport's face colour mode: 2 paints faces in the background
+    // colour (Hidden, Sketchy), which leaves out solid and gradient fills.
+    visual_style:        vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -270,6 +278,12 @@ fn family_coverage(fam: LineFamily, scale: f32) -> f32 {
 }
 
 
+// A visual style that paints faces in the background colour draws no solid
+// or gradient fill: only the lines of pattern hatches remain.
+fn fills_left_out() -> bool {
+    return u32(max(u.visual_style.x, 0.0) + 0.5) == 2u;
+}
+
 // Entity transparency shows only while transparency display is on.
 fn shown(color: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(color.rgb, select(1.0, color.a, u.transparency_enable > 0.5));
@@ -285,6 +299,9 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
 
     let inst = instances[v.instance_index];
 
+    if inst.mode != 0u && fills_left_out() {
+        discard;
+    }
     // Mode dispatch.
     if inst.mode == 1u {
         return shown(inst.color);

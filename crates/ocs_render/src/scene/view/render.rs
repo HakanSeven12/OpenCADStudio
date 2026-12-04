@@ -5893,6 +5893,11 @@ impl Scene {
                 (style.brightness / 10.0).clamp(-1.0, 1.0),
             ];
             uniforms.visual_style_color = style.mono_color.unwrap_or([1.0, 1.0, 1.0, 1.0]);
+        } else if flags.hidden_line {
+            // Hidden Line with no style object of its own paints faces in the
+            // background colour, as the Hidden style does. Its meshes only
+            // write depth, so this leaves out the hatch fills alone.
+            uniforms.visual_style[0] = crate::scene::pipeline::uniforms::BACKGROUND_FACE_COLOR_MODE;
         }
         vp_mark("before-lighting");
         self.apply_document_lighting(&mut uniforms, lighting_block, &vp_frozen, inst);

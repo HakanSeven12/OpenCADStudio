@@ -254,6 +254,17 @@ impl OpenCADStudio {
             Message::DocTab(msg) => self.update_doc_tab(msg),
             Message::Window(msg) => self.update_window(msg),
             Message::CommandInput(s) => {
+                // Keys typed faster than a redraw (a keyboard macro) reach the
+                // field computed on the text it last drew: keep the text the
+                // other keys already added and append only the new part.
+                let (s, merged) = self.command_line.merge_stale_input(s);
+                let cursor_to_end = if merged {
+                    iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                        crate::ui::command_line::CMD_INPUT_ID,
+                    ))
+                } else {
+                    Task::none()
+                };
                 // Space submits (acts like Enter) so a command advances
                 // token-by-token, matching CAD convention. A leading `>` switches
                 // to literal-space mode so an argument containing spaces (a text
@@ -295,6 +306,7 @@ impl OpenCADStudio {
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }
+                let sweep = Task::batch(vec![sweep, cursor_to_end]);
                 let live_input = s.clone();
                 self.command_line.input = live_input.clone();
                 let i = self.active_tab;

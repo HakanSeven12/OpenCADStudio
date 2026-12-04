@@ -178,8 +178,75 @@ impl OpenCADStudio {
         true
     }
 
+    /// Run a plugin command's deferred step (`CmdResult::PluginStep`) with
+    /// tab `i` behind it, and return the step's result. The command is taken
+    /// out of the tab meanwhile; a stand-in keeps the command run open.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn run_plugin_step(&mut self, i: usize) -> CmdResult {
+        let Some(mut command) = self.tabs[i].active_cmd.take() else {
+            return CmdResult::Cancel;
+        };
+        self.tabs[i].active_cmd = Some(Box::new(
+            crate::app::plugin_host::PluginStepStandIn::of(command.as_ref()),
+        ));
+        let result = {
+            let mut host = crate::app::plugin_host::HostSession::new(self, i);
+            command
+                .plugin_command_mut()
+                .map_or(CmdResult::Cancel, |c| c.run_step(&mut host))
+        };
+        self.tabs[i].active_cmd = Some(command);
+        result
+    }
+
+    /// A control event of the plugin dialog's command on tab `i`, with the tab
+    /// behind it when the command takes one. Returns the dialog's answer and the
+    /// panel updates the command buffered; `None` when the tab has no command.
+    pub(crate) fn run_dialog_action(
+        &mut self,
+        i: usize,
+        event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> Option<(
+        ocs_plugin_api::dialog::DialogActionResponse,
+        Vec<(
+            String,
+            std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
+        )>,
+    )> {
+        let mut command = self.tabs.get_mut(i)?.active_cmd.take()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let hosted = if command.plugin_command().is_some_and(|c| c.is_plugin_command()) {
+            self.tabs[i].active_cmd = Some(Box::new(
+                crate::app::plugin_host::PluginStepStandIn::of(command.as_ref()),
+            ));
+            let mut host = crate::app::plugin_host::HostSession::new(self, i);
+            command
+                .plugin_command_mut()
+                .and_then(|c| c.dialog_action_hosted(&mut host, event.clone()))
+        } else {
+            None
+        };
+        #[cfg(target_arch = "wasm32")]
+        let hosted = None;
+        let response = hosted.unwrap_or_else(|| {
+            command.dialog_command_mut().map_or(
+                ocs_plugin_api::dialog::DialogActionResponse::None,
+                |c| c.on_dialog_action(event),
+            )
+        });
+        let updates = command
+            .plugin_command_mut()
+            .map_or(Vec::new(), |c| c.take_pending_panel_updates());
+        self.tabs[i].active_cmd = Some(command);
+        Some((response, updates))
+    }
+
     fn apply_cmd_result_outer(&mut self, mut result: CmdResult) -> Task<Message> {
         let i = self.active_tab;
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(result, CmdResult::PluginStep) {
+            result = self.run_plugin_step(i);
+        }
         // Text a plugin command printed while the host served its step comes
         // before whatever the step's result adds to the command line.
         #[cfg(not(target_arch = "wasm32"))]
@@ -207,6 +274,10 @@ impl OpenCADStudio {
                 let next_res = suspended.on_point(pt);
                 self.tabs[i].active_cmd = Some(suspended);
                 result = next_res;
+                #[cfg(not(target_arch = "wasm32"))]
+                if matches!(result, CmdResult::PluginStep) {
+                    result = self.run_plugin_step(i);
+                }
             } else {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
@@ -755,6 +826,8 @@ impl OpenCADStudio {
             CmdResult::Request(HostRequest::OpenAutoConstrainSettings) => {
                 self.handle_open_auto_constrain_settings();
             }
+            // Resolved by `apply_cmd_result_outer` before it gets here.
+            CmdResult::PluginStep => {}
             CmdResult::NeedPoint => {
                 if let Some(task) = self.handle_need_point() {
                     return task;

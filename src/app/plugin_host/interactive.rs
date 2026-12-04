@@ -256,6 +256,8 @@ pub(crate) struct PluginProcessInteractiveAdapter {
     accepts_drag_selection: Option<bool>,
     selection_rejects_locked_layers: Option<bool>,
     is_done: bool,
+    /// The event of the step the host runs next (`CmdResult::PluginStep`).
+    pending: Option<ocs_plugin_api::ipc::protocol::InteractiveEvent>,
 }
 
 impl PluginProcessInteractiveAdapter {
@@ -280,6 +282,34 @@ impl PluginProcessInteractiveAdapter {
             accepts_drag_selection,
             selection_rejects_locked_layers,
             is_done: false,
+            pending: None,
+        }
+    }
+
+    /// Keep `event` for the host to run as a step with the drawing behind
+    /// it: a plugin command may read system variables and change symbol
+    /// tables while it handles the event.
+    fn defer(
+        &mut self,
+        event: ocs_plugin_api::ipc::protocol::InteractiveEvent,
+    ) -> crate::command::CmdResult {
+        self.pending = Some(event);
+        crate::command::CmdResult::PluginStep
+    }
+
+    /// Note whether `result` ended the command, else read its next prompt.
+    fn after_step(&mut self, result: &crate::command::CmdResult) {
+        if matches!(
+            result,
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                | crate::command::CmdResult::Done
+                | crate::command::CmdResult::Script(_)
+                | crate::command::CmdResult::Cancel
+        ) {
+            self.is_done = true;
+        } else {
+            self.refresh();
         }
     }
 
@@ -327,45 +357,13 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     }
     fn on_point(&mut self, pt: glam::DVec3) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(self.command_id, InteractiveEvent::Point([pt.x, pt.y, pt.z]))
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
+        let ev = InteractiveEvent::Point([pt.x, pt.y, pt.z]);
+        self.defer(ev)
     }
     fn on_enter(&mut self) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(self.command_id, InteractiveEvent::Enter)
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
+        let ev = InteractiveEvent::Enter;
+        self.defer(ev)
     }
     fn on_undo_step(&mut self) -> Option<crate::command::CmdResult> {
         if self.is_done {
@@ -398,30 +396,11 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     }
     fn on_entity_pick(&mut self, handle: Handle, pt: glam::DVec3) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(
-                self.command_id,
-                InteractiveEvent::ObjectPick {
-                    handle,
-                    pt: [pt.x, pt.y, pt.z],
-                },
-            )
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
+        let ev = InteractiveEvent::ObjectPick {
+            handle,
+            pt: [pt.x, pt.y, pt.z],
+        };
+        self.defer(ev)
     }
     fn on_preview_wires(
         &mut self,
@@ -441,27 +420,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             return None;
         }
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(
-                self.command_id,
-                InteractiveEvent::TextInput(text.to_string()),
-            )
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        Some(result)
+        let ev = InteractiveEvent::TextInput(text.to_string());
+        Some(self.defer(ev))
     }
 
     fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
@@ -523,27 +483,8 @@ impl crate::command::SelectionGathering for PluginProcessInteractiveAdapter {
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(
-                self.command_id,
-                InteractiveEvent::SelectionComplete(handles),
-            )
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
+        let ev = InteractiveEvent::SelectionComplete(handles);
+        self.defer(ev)
     }
 }
 
@@ -578,24 +519,8 @@ impl crate::command::DialogCommand for PluginProcessInteractiveAdapter {
         response: ocs_plugin_api::dialog::DialogResponse,
     ) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(self.command_id, InteractiveEvent::DialogResponse(response))
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
+        let ev = InteractiveEvent::DialogResponse(response);
+        self.defer(ev)
     }
 }
 
@@ -626,6 +551,31 @@ impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
     }
     fn plugin_command_id(&self) -> Option<u64> {
         Some(self.command_id)
+    }
+    fn run_step(&mut self, host: &mut dyn ocs_plugin_api::host::HostApi) -> crate::command::CmdResult {
+        let Some(event) = self.pending.take() else {
+            return crate::command::CmdResult::NeedPoint;
+        };
+        let result = self
+            .process
+            .interactive_event_hosted(host, self.command_id, event)
+            .map(plugin_step_to_result)
+            .unwrap_or(crate::command::CmdResult::Cancel);
+        self.after_step(&result);
+        result
+    }
+    fn dialog_action_hosted(
+        &mut self,
+        host: &mut dyn ocs_plugin_api::host::HostApi,
+        event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> Option<ocs_plugin_api::dialog::DialogActionResponse> {
+        // A runner without `DialogAction` answers with an error; the host
+        // then falls back to the panel-action notification.
+        Some(
+            self.process
+                .dialog_action_hosted(host, self.command_id, event)
+                .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None),
+        )
     }
 }
 
@@ -724,5 +674,58 @@ fn plugin_step_to_result(step: ocs_plugin_api::host::CommandStep) -> crate::comm
         CommandStep::Done => CmdResult::Done,
         CommandStep::Dispatch(script) => CmdResult::Script(script),
         CommandStep::Cancel => CmdResult::Cancel,
+    }
+}
+
+/// Holds a plugin command's place in its tab while the host runs one of its
+/// steps (`CmdResult::PluginStep`) with the command taken out: the command run
+/// stays open and the step's table changes join the command's undo group.
+pub(crate) struct PluginStepStandIn {
+    prompt: String,
+    owner_plugin_id: Option<String>,
+    command_id: Option<u64>,
+}
+
+impl PluginStepStandIn {
+    pub(crate) fn of(command: &dyn crate::command::CadCommand) -> Self {
+        let plugin = command.plugin_command();
+        Self {
+            prompt: command.prompt(),
+            owner_plugin_id: plugin.and_then(|p| p.owner_plugin_id()).map(str::to_string),
+            command_id: plugin.and_then(|p| p.plugin_command_id()),
+        }
+    }
+}
+
+impl crate::command::CadCommand for PluginStepStandIn {
+    fn name(&self) -> &'static str {
+        "PLUGIN"
+    }
+    fn prompt(&self) -> String {
+        self.prompt.clone()
+    }
+    fn on_point(&mut self, _pt: glam::DVec3) -> crate::command::CmdResult {
+        crate::command::CmdResult::NeedPoint
+    }
+    fn on_enter(&mut self) -> crate::command::CmdResult {
+        crate::command::CmdResult::NeedPoint
+    }
+    fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+    fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+}
+
+impl crate::command::PluginCommand for PluginStepStandIn {
+    fn is_plugin_command(&self) -> bool {
+        true
+    }
+    fn owner_plugin_id(&self) -> Option<&str> {
+        self.owner_plugin_id.as_deref()
+    }
+    fn plugin_command_id(&self) -> Option<u64> {
+        self.command_id
     }
 }

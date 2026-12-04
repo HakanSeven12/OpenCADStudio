@@ -3829,9 +3829,17 @@ bg={bg_ms:.1}ms n={view_count}"
             self.pending_pick_label().is_some(),
             self.panels_shown.show_node_graph,
         );
+        // Under a pallet docked along the bottom the command line's bar has
+        // a band of its own below the drawing (`command_line_band`).
+        let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
         let center: Element<'_, Message> = if thumbnail_capture_clean {
             center
         } else {
+            let center: Element<'_, Message> = if band > 0.0 {
+                column![center, iced::widget::Space::new().width(Fill).height(band)].width(Fill).height(Fill).into()
+            } else {
+                center
+            };
             // The command line floats over the bottom of the drawing area
             // between the docks (not over a docked pallet, #3367), on the
             // Start page as over a drawing, so no band runs under it.
@@ -3855,7 +3863,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     .padding(iced::Padding {
                         top: 0.0,
                         right: (-2.0 * off.x).max(0.0),
-                        bottom: (2.0 - off.y).max(0.0),
+                        bottom: if band > 0.0 { 2.0 } else { (2.0 - off.y).max(0.0) },
                         left: (2.0 * off.x).max(0.0),
                     })
             };
@@ -3874,7 +3882,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let center_stack: Element<'_, Message> = row(parts).width(Fill).height(Fill).into();
         // A pallet docked along the bottom (the Traverse Editor) takes its
         // height from the drawing: the drawing ends above it.
-        let bottom = tab.dock_inset.map_or(0.0, |d| d.2);
+        let bottom = tab.dock_inset.map_or(0.0, |d| d.2) - band;
         let center_stack: Element<'_, Message> = if bottom > 0.0 {
             iced::widget::column![center_stack, iced::widget::Space::new().width(Fill).height(bottom)].width(Fill).height(Fill).into()
         } else {

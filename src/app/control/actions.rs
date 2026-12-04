@@ -4174,6 +4174,11 @@ impl OpenCADStudio {
                     "settings" => Message::Traverse(T::Settings),
                     "erase" => Message::Traverse(T::Erase),
                     "help" => Message::Traverse(T::Help),
+                    "dock" => Message::Traverse(T::Dock(match value {
+                        "bottom" => true,
+                        "float" => false,
+                        _ => return Err(bad()),
+                    })),
                     "close" => Message::Dock(crate::ui::dock::DockMsg::Close(crate::ui::dock::PanelId::TraverseEditor)),
                     "open_path" => Message::Traverse(T::OpenPath(value.into())),
                     "save_path" => Message::Traverse(T::SavePath(value.into())),

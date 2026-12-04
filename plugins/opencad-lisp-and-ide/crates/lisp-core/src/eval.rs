@@ -222,6 +222,7 @@ pub fn eval_with_depth(
         | Value::Ename(_)
         | Value::PickSet(_)
         | Value::SafeArray(_)
+        | Value::Variant(_)
         | Value::VlaObject(_)
         | Value::CatchError(_)
         | Value::File(_) => return Ok(expr.clone()),

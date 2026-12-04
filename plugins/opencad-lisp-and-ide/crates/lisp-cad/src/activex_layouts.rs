@@ -93,7 +93,7 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
         });
     }
     let objects = match &extra[0] {
-        Value::SafeArray(items) => items.to_vec(),
+        Value::SafeArray(a) => a.items.borrow().clone(),
         Value::VlaObject(_) => vec![extra[0].clone()],
         other => other.to_vec().ok_or_else(|| LispError::TypeError {
             expected: "array of objects",
@@ -128,5 +128,5 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
             .map_err(LispError::Cad)?;
         copies.push(Value::VlaObject(copy));
     }
-    Ok(Value::SafeArray(std::rc::Rc::new(copies)))
+    Ok(lisp_core::SafeArray::from_items(9, copies))
 }

@@ -10800,6 +10800,9 @@ ribbon-label =
         Körvonal
         rámutatáskor
 
+civil-entity =
+    .cogo-point = COGO Point
+
 civil-cmd =
     .specify-point-location = Adja meg a pont helyét (x,y,z), vagy nyomja meg az Entert a befejezéshez:
     .select-points-for-group = Válassza ki a pontcsoport COGO pontjait:
@@ -11751,6 +11754,3 @@ named-selection-target =
     .name = Name of the set
     .name-first = Name the set first
     .selection-set = Selection set
-
-civil-entity =
-    .cogo-point = COGO Point

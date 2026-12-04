@@ -10791,6 +10791,9 @@ ribbon-label =
         悬停
         轮廓
 
+civil-entity =
+    .cogo-point = COGO Point
+
 civil-cmd =
     .specify-point-location = 指定点的位置 (x,y,z)，或按 Enter 结束：
     .select-points-for-group = 为点组选择 COGO 点：
@@ -11742,6 +11745,3 @@ named-selection-target =
     .name = Name of the set
     .name-first = Name the set first
     .selection-set = Selection set
-
-civil-entity =
-    .cogo-point = COGO Point

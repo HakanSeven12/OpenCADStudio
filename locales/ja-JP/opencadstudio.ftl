@@ -10800,6 +10800,9 @@ ribbon-label =
         Hover
         Outline
 
+civil-entity =
+    .cogo-point = COGO Point
+
 civil-cmd =
     .specify-point-location = Specify location of point (x,y,z) or press Enter to end:
     .select-points-for-group = Select COGO points for the point group:
@@ -11751,6 +11754,3 @@ named-selection-target =
     .name = Name of the set
     .name-first = Name the set first
     .selection-set = Selection set
-
-civil-entity =
-    .cogo-point = COGO Point

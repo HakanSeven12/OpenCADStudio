@@ -3217,6 +3217,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Extend" => Some(("modify", "extend")),
         "Extended Data" => Some(("properties", "extended-data")),
         "Extended Entity" => Some(("properties", "extended-entity")),
+        "COGO Point" => Some(("civil-entity", "cogo-point")),
         "Extended Lighting" => Some(("properties", "extended-lighting")),
         "Extension" => Some(("common", "extension")),
         "Extension (DIMDLE)" => Some(("common", "extension-dimdle")),
@@ -8855,7 +8856,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Name of the set" => Some(("named-selection-target", "name")),
         "Name the set first" => Some(("named-selection-target", "name-first")),
         "Selection set" => Some(("named-selection-target", "selection-set")),
-        "COGO Point" => Some(("civil-entity", "cogo-point")),
         _ => None,
     }
 }

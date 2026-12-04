@@ -501,3 +501,39 @@ mod tests {
         assert_eq!(handles.len(), count, "{handles:?}");
     }
 }
+
+/// One symbol table operation in the host. During a command step the command's copy of the
+/// drawing is brought up to date afterwards, so `tblsearch`, `tblnext` and the VLA table
+/// objects see what the operation made, renamed or removed.
+pub(crate) fn table_op_synced(h: &mut dyn HostApi, operation: TableOperation) -> Result<Handle, String> {
+    let made = h.table_operation(operation)?;
+    if let Some(active) = active_interactive() {
+        let doc = host_document(h);
+        active.reserve_handles_below(doc.next_handle());
+        let pending_layers: Vec<String> = active
+            .coordinator
+            .pending_entities
+            .lock()
+            .map(|list| list.iter().map(|e| e.common().layer.trim().to_owned()).collect())
+            .unwrap_or_default();
+        edit_snapshot(|copy| {
+            copy.layers = doc.layers.clone();
+            copy.line_types = doc.line_types.clone();
+            copy.text_styles = doc.text_styles.clone();
+            copy.dim_styles = doc.dim_styles.clone();
+            copy.app_ids = doc.app_ids.clone();
+            copy.views = doc.views.clone();
+            copy.ucss = doc.ucss.clone();
+            copy.header.current_layer_name = doc.header.current_layer_name.clone();
+            // Layers the command's uncommitted objects brought along stay.
+            for name in pending_layers {
+                if !name.is_empty() && name != "0" && !copy.layers.contains(&name) {
+                    let mut l = ocs_plugin_api::host::codec::tables::Layer::new(&name);
+                    l.handle = copy.allocate_handle();
+                    let _ = copy.layers.add(l);
+                }
+            }
+        });
+    }
+    Ok(made)
+}

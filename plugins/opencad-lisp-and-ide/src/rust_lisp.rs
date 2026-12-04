@@ -4690,7 +4690,7 @@ impl CadBridge for OpenCadRustBridge {
             except: except.iter().map(|h| Handle::new(*h)).collect(),
             color,
         };
-        with_host(|h| h.table_operation(operation))
+        with_host(|h| block_objects::table_op_synced(h, operation))
             .map_err(|e| e.to_string())?
             .map(|_| ())
     }
@@ -4723,7 +4723,7 @@ impl CadBridge for OpenCadRustBridge {
         let operation = ocs_plugin_api::host::TableOperation::CustomPropertiesSet {
             properties: vec![(name.to_owned(), value.to_owned())],
         };
-        with_host(|h| h.table_operation(operation))
+        with_host(|h| block_objects::table_op_synced(h, operation))
             .map_err(|e| e.to_string())?
             .map(|_| ())
     }
@@ -4758,7 +4758,7 @@ impl CadBridge for OpenCadRustBridge {
             hyperlink_base,
             custom,
         };
-        with_host(|h| h.table_operation(operation))
+        with_host(|h| block_objects::table_op_synced(h, operation))
             .map_err(|e| e.to_string())?
             .map(|_| ())
     }
@@ -4873,7 +4873,7 @@ impl CadBridge for OpenCadRustBridge {
             });
         }
         for operation in operations {
-            with_host(|h| h.table_operation(operation)).map_err(|e| e.to_string())??;
+            with_host(|h| block_objects::table_op_synced(h, operation)).map_err(|e| e.to_string())??;
         }
         Ok(())
     }
@@ -4881,8 +4881,16 @@ impl CadBridge for OpenCadRustBridge {
     fn layout_names(&self) -> Vec<String> {
         use ocs_plugin_api::host::document::objects::ObjectType;
         with_host(|h| {
-            let mut layouts: Vec<(i16, String)> = h
-                .document()
+            // During a command step the cached document is the one from before the step;
+            // ask the host for its live copy so layouts made in this step are listed.
+            let live;
+            let doc = if active_interactive().is_some() {
+                live = block_objects::host_document(h);
+                &live
+            } else {
+                h.document()
+            };
+            let mut layouts: Vec<(i16, String)> = doc
                 .objects
                 .values()
                 .filter_map(|object| match object {
@@ -6450,11 +6458,13 @@ impl CadBridge for OpenCadRustBridge {
 
     fn add_layer_entry(&mut self, name: &str) -> Result<(), String> {
         let _ = crate::context::with_host(|h| {
-            if !h.document().layers.contains(name) {
-                let _ = h.add_layer(LayerConfig {
-                    name: name.to_string(),
-                    ..Default::default()
-                });
+            if !layer_in_host(h, name) {
+                let config = LayerConfig { name: name.to_string(), ..Default::default() };
+                if active_interactive().is_some() {
+                    let _ = block_objects::table_op_synced(h, ocs_plugin_api::host::TableOperation::LayerCreate { config });
+                } else {
+                    let _ = h.add_layer(config);
+                }
             }
         });
         Ok(())
@@ -6472,7 +6482,7 @@ impl CadBridge for OpenCadRustBridge {
             self.flush_host_writes_now();
         }
         let _ = crate::context::with_host(|h| {
-            if h.document().layers.contains(name) {
+            if layer_in_host(h, name) {
                 let cfg = LayerConfig {
                     name: name.to_string(),
                     color: color.map(|c| {
@@ -6483,7 +6493,11 @@ impl CadBridge for OpenCadRustBridge {
                     locked,
                     ..Default::default()
                 };
-                let _ = h.modify_layer(cfg);
+                if active_interactive().is_some() {
+                    let _ = block_objects::table_op_synced(h, ocs_plugin_api::host::TableOperation::LayerModify { config: cfg });
+                } else {
+                    let _ = h.modify_layer(cfg);
+                }
             }
         });
         Ok(())
@@ -7102,7 +7116,7 @@ fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
         .ok_or_else(|| "entmake LAYER needs a name (group 2)".to_string())?;
     let mut config = layer_config_from_dxf(elist);
     config.name = name;
-    with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
+    with_host(|h| block_objects::table_op_synced(h, ocs_plugin_api::host::TableOperation::LayerCreate { config }))
         .map_err(|e| e.to_string())?
         .map(|h| h.value())
 }
@@ -7147,9 +7161,19 @@ fn layer_config_from_dxf(elist: &[(i16, DxfValue)]) -> ocs_plugin_api::host::Lay
     config
 }
 
+/// Whether the host's drawing has the layer. During a command step `document()` is the
+/// command's own copy, which can be older than the host.
+fn layer_in_host(h: &mut dyn ocs_plugin_api::host::HostApi, name: &str) -> bool {
+    if active_interactive().is_some() {
+        block_objects::host_document(h).layers.contains(name)
+    } else {
+        h.document().layers.contains(name)
+    }
+}
+
 /// One symbol table operation in the host, its refusal as the error text.
 fn table_op(operation: ocs_plugin_api::host::TableOperation) -> Result<(), String> {
-    with_host(|h| h.table_operation(operation))
+    with_host(|h| block_objects::table_op_synced(h, operation))
         .map_err(|e| e.to_string())?
         .map(|_| ())
 }

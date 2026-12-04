@@ -21,6 +21,8 @@ pub enum InteractiveResponse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractionMode {
     Point,
+    /// `grread`: a point, or Enter as a key.
+    GrRead,
     EntityPick,
     Selection,
     Text { free_text: bool },
@@ -286,6 +288,8 @@ pub struct InteractiveCoordinator {
     /// Counts committed frames; a cursor move waits for it to advance so the preview matches the cursor.
     pub gr_frame: AtomicU64,
     pub gr_track_cursor: AtomicBool,
+    /// The worker's last answer was a cursor move, which the host awaits no step for.
+    answered_move: AtomicBool,
     /// How long one host event waits for the worker to reach its next input prompt (ms).
     step_timeout_ms: std::sync::atomic::AtomicU64,
 }
@@ -331,6 +335,7 @@ impl InteractiveCoordinator {
             gr_entity_wires: Mutex::new(Vec::new()),
             gr_frame: AtomicU64::new(0),
             gr_track_cursor: AtomicBool::new(false),
+            answered_move: AtomicBool::new(false),
             step_timeout_ms: std::sync::atomic::AtomicU64::new(DEFAULT_STEP_TIMEOUT_MS),
         }
     }
@@ -403,7 +408,7 @@ impl InteractiveCoordinator {
 
     pub fn handle_dialog_response(&self, response: ocs_plugin_api::dialog::DialogResponse) -> CommandStep {
         if self.is_done() || self.get_error().is_some() {
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
         if let Ok(mut d) = self.modal_dialog.lock() {
             *d = None;
@@ -821,30 +826,7 @@ impl InteractiveCoordinator {
                     CommandStep::NeedPoint
                 }
             }
-            Ok(WorkerInteractiveState::Finished) => {
-                if self.get_error().is_some() {
-                    return CommandStep::Cancel;
-                }
-                let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
-                let list = std::mem::take(&mut *entities);
-                if list.len() > 1 {
-                    dbg_trace(&format!("wait_for_step: returning CommitManyAndEnd({})", list.len()));
-                    CommandStep::CommitManyAndEnd(list)
-                } else if let Some(first) = list.into_iter().next() {
-                    dbg_trace("wait_for_step: returning CommitAndEnd(1)");
-                    CommandStep::CommitAndEnd(first)
-                } else {
-                    let mut cmds = self.queued_commands.lock().unwrap_or_else(|e| e.into_inner());
-                    if !cmds.is_empty() {
-                        let joined = cmds.drain(..).collect::<Vec<_>>().join("\n");
-                        dbg_trace(&format!("wait_for_step: returning Dispatch: {}", joined));
-                        CommandStep::Dispatch(joined)
-                    } else {
-                        dbg_trace("wait_for_step: returning Done");
-                        CommandStep::Done
-                    }
-                }
-            }
+            Ok(WorkerInteractiveState::Finished) => self.finished_step(),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !self.is_done() => {
                 // The worker is alive but has not reached its next prompt yet (slow host
                 // round trips, a long computation). Ending the command here would drop it
@@ -870,11 +852,53 @@ impl InteractiveCoordinator {
         }
     }
 
+    /// The step of a routine that ended.
+    fn finished_step(&self) -> CommandStep {
+        if self.get_error().is_some() {
+            return CommandStep::Cancel;
+        }
+        let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
+        let list = std::mem::take(&mut *entities);
+        if list.len() > 1 {
+            dbg_trace(&format!("wait_for_step: returning CommitManyAndEnd({})", list.len()));
+            CommandStep::CommitManyAndEnd(list)
+        } else if let Some(first) = list.into_iter().next() {
+            dbg_trace("wait_for_step: returning CommitAndEnd(1)");
+            CommandStep::CommitAndEnd(first)
+        } else {
+            let mut cmds = self.queued_commands.lock().unwrap_or_else(|e| e.into_inner());
+            if !cmds.is_empty() {
+                let joined = cmds.drain(..).collect::<Vec<_>>().join("\n");
+                dbg_trace(&format!("wait_for_step: returning Dispatch: {}", joined));
+                CommandStep::Dispatch(joined)
+            } else {
+                dbg_trace("wait_for_step: returning Done");
+                CommandStep::Done
+            }
+        }
+    }
+
+    /// The step for an input that came after the routine ended. A routine that ended on a
+    /// cursor move has not given its result to the host yet.
+    fn ended_step(&self) -> CommandStep {
+        if self.get_error().is_some() {
+            return CommandStep::Cancel;
+        }
+        let rx = self.status_rx.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(WorkerInteractiveState::Finished) => return self.finished_step(),
+                Ok(WorkerInteractiveState::WaitingForInput) => {}
+                Err(_) => return CommandStep::Cancel,
+            }
+        }
+    }
+
     pub fn handle_point(&self, pt: [f64; 3]) -> CommandStep {
         dbg_trace(&format!("handle_point: called with pt={:?}", pt));
         if self.is_done() || self.get_error().is_some() {
             dbg_trace(&format!("handle_point: early cancel, is_done={}, error={:?}", self.is_done(), self.get_error()));
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
         if self.has_modal_dialog() {
             dbg_trace("handle_point: ignored while modal dialog is open");
@@ -888,7 +912,7 @@ impl InteractiveCoordinator {
             }
         };
 
-        if mode == InteractionMode::Point {
+        if matches!(mode, InteractionMode::Point | InteractionMode::GrRead) {
             let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
             let _ = tx.send(InteractiveResponse::Point(pt));
             dbg_trace("handle_point: sent InteractiveResponse::Point to worker");
@@ -969,7 +993,7 @@ impl InteractiveCoordinator {
         dbg_trace(&format!("handle_object_pick: called with handle={:X}, pt={:?}", handle.value(), pt));
         if self.is_done() || self.get_error().is_some() {
             dbg_trace("handle_object_pick: is_done or error, returning Cancel");
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
         if self.has_modal_dialog() {
             dbg_trace("handle_object_pick: ignored while modal dialog is open");
@@ -1017,7 +1041,7 @@ impl InteractiveCoordinator {
                 }
                 CommandStep::NeedPoint
             }
-            InteractionMode::Point => {
+            InteractionMode::Point | InteractionMode::GrRead => {
                 let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = tx.send(InteractiveResponse::Point(pt));
                 self.wait_for_step()
@@ -1030,7 +1054,7 @@ impl InteractiveCoordinator {
         dbg_trace(&format!("handle_selection_complete: received {} handles from host", handles.len()));
         if self.is_done() || self.get_error().is_some() {
             dbg_trace("handle_selection_complete: is_done or error, returning Cancel");
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
 
         let mut should_finish = false;
@@ -1066,7 +1090,7 @@ impl InteractiveCoordinator {
         dbg_trace("handle_enter: called");
         if self.is_done() || self.get_error().is_some() {
             dbg_trace("handle_enter: is_done or error, returning Cancel");
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
         if self.has_modal_dialog() {
             dbg_trace("handle_enter: ignored while modal dialog is open");
@@ -1093,7 +1117,7 @@ impl InteractiveCoordinator {
                 dbg_trace(&format!("handle_enter: sending Selection with {} items to worker", list.len()));
                 let _ = tx.send(InteractiveResponse::Selection(list));
             }
-            InteractionMode::Text { .. } => {
+            InteractionMode::Text { .. } | InteractionMode::GrRead => {
                 dbg_trace("handle_enter: sending Enter to worker");
                 let _ = tx.send(InteractiveResponse::Enter);
             }
@@ -1120,7 +1144,7 @@ impl InteractiveCoordinator {
     pub fn handle_text_input(&self, text: &str) -> CommandStep {
         dbg_trace(&format!("handle_text_input: called with text={:?}", text));
         if self.is_done() || self.get_error().is_some() {
-            return CommandStep::Cancel;
+            return self.ended_step();
         }
         if self.has_modal_dialog() {
             dbg_trace("handle_text_input: ignored while modal dialog is open");
@@ -1390,6 +1414,9 @@ impl LispInteractiveBridge {
 
     fn check_advance_step(&self) {
         self.coordinator.commit_gr_frame();
+        if self.coordinator.answered_move.swap(false, Ordering::SeqCst) {
+            return;
+        }
         let mut started = self.has_started.lock().unwrap_or_else(|e| e.into_inner());
         if *started {
             self.coordinator.notify_waiting_for_input();
@@ -1667,13 +1694,17 @@ impl LispInteractiveBridge {
     }
 
     pub fn gr_read(&self, track: bool) -> Option<lisp_cad::GrReadEvent> {
-        self.coordinator.set_mode(InteractionMode::Point);
+        self.coordinator.set_prompt(String::new());
+        self.coordinator.set_mode(InteractionMode::GrRead);
         self.coordinator.gr_track_cursor.store(track, Ordering::SeqCst);
         self.check_advance_step();
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = match self.receive(&rx) {
-            Ok(InteractiveResponse::CursorMove(pt)) => Some(lisp_cad::GrReadEvent::CursorMove(pt)),
+            Ok(InteractiveResponse::CursorMove(pt)) => {
+                self.coordinator.answered_move.store(true, Ordering::SeqCst);
+                Some(lisp_cad::GrReadEvent::CursorMove(pt))
+            }
             Ok(InteractiveResponse::Point(pt)) => Some(lisp_cad::GrReadEvent::PointClick(pt)),
             Ok(InteractiveResponse::Enter) => Some(lisp_cad::GrReadEvent::Key(13)),
             Ok(InteractiveResponse::Text(t)) => {
@@ -1939,6 +1970,70 @@ mod tests {
         assert!(t.is_finished(), "worker did not leave its grread loop");
         assert_eq!(t.join().unwrap(), 5);
         drop(cmd);
+    }
+
+    /// A worker that previews one line per move in a `(grread t)` loop, as array routines do, and
+    /// ends on a click, on Enter, or (`end_on_move`) on a move beyond x = 100.
+    fn preview_until_click(
+        end_on_move: bool,
+    ) -> (Arc<LispInteractiveBridge>, Box<dyn InteractiveCommand>, std::thread::JoinHandle<Option<lisp_cad::GrReadEvent>>) {
+        use ocs_plugin_api::host::codec::entities::Line;
+        let (bridge, cmd) = LispInteractiveBridge::new("Old prompt: ".into(), InteractionMode::Point, 100, None);
+        let worker = Arc::clone(&bridge);
+        let thread = std::thread::spawn(move || {
+            worker.get_point(Some("Old prompt: "));
+            let last = loop {
+                match worker.gr_read(true) {
+                    Some(lisp_cad::GrReadEvent::CursorMove(p)) => {
+                        if let Ok(mut l) = worker.coordinator.pending_entities.lock() {
+                            l.clear();
+                        }
+                        worker.add_pending_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, p[0], p[1], 0.0)));
+                        if end_on_move && p[0] > 100.0 {
+                            break None;
+                        }
+                    }
+                    other => break other,
+                }
+            };
+            worker.finish();
+            last
+        });
+        (bridge, cmd, thread)
+    }
+
+    #[test]
+    fn the_click_that_ends_a_grread_preview_ends_the_command() {
+        let (_bridge, mut cmd, thread) = preview_until_click(false);
+        assert!(matches!(cmd.on_point([0.0; 3]), CommandStep::NeedPoint));
+        assert_eq!(cmd.prompt(), "", "grread has no prompt of its own");
+        for i in 1..=5 {
+            cmd.on_cursor_move([i as f64 * 10.0, 0.0, 0.0]);
+        }
+        let step = cmd.on_point([50.0, 0.0, 0.0]);
+        assert!(matches!(step, CommandStep::CommitAndEnd(_)), "the end click was answered with an earlier move's step");
+        assert!(matches!(thread.join().unwrap(), Some(lisp_cad::GrReadEvent::PointClick(_))));
+    }
+
+    #[test]
+    fn enter_reaches_grread_as_a_key() {
+        let (_bridge, mut cmd, thread) = preview_until_click(false);
+        cmd.on_point([0.0; 3]);
+        cmd.on_cursor_move([10.0, 0.0, 0.0]);
+        assert!(matches!(cmd.on_enter(), CommandStep::CommitAndEnd(_)));
+        assert!(matches!(thread.join().unwrap(), Some(lisp_cad::GrReadEvent::Key(13))));
+    }
+
+    /// The host asks for no step on a move, so the next input gets the result of a routine
+    /// that ended on one.
+    #[test]
+    fn a_routine_that_ends_on_a_move_keeps_its_result() {
+        let (_bridge, mut cmd, thread) = preview_until_click(true);
+        cmd.on_point([0.0; 3]);
+        cmd.on_cursor_move([200.0, 0.0, 0.0]);
+        thread.join().unwrap();
+        assert!(matches!(cmd.on_point([200.0, 0.0, 0.0]), CommandStep::CommitAndEnd(_)));
+        assert!(matches!(cmd.on_point([200.0, 0.0, 0.0]), CommandStep::Cancel));
     }
 
     #[test]

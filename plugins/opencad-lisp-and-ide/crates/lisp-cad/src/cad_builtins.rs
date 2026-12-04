@@ -195,8 +195,11 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
-        br.ent_mod(&records).map_err(LispError::Cad)?;
-        Ok(args[0].clone())
+        match br.ent_mod(&records) {
+            Err(e) if e == crate::bridge::ENTMOD_REFUSED => Ok(Value::Nil),
+            Err(e) => Err(LispError::Cad(e)),
+            Ok(()) => Ok(args[0].clone()),
+        }
     });
 
     let b = bridge.clone();
@@ -403,6 +406,22 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         run_ent_sel(&b, prompt)
     });
 
+    /// The nine symbol tables `tblsearch` and `tblnext` read.
+    fn is_symbol_table(name: &str) -> bool {
+        ["LAYER", "LTYPE", "VIEW", "STYLE", "BLOCK", "UCS", "APPID", "DIMSTYLE", "VPORT"]
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(name))
+    }
+    /// The reference's error for a table name it does not know, with the arguments.
+    fn bad_table_args(table: &Value, second: Option<&Value>) -> LispError {
+        let show = |v: &Value| match v {
+            Value::Str(s) => format!("{s:?}"),
+            other => other.to_string(),
+        };
+        let second = second.map_or_else(|| "nil".to_string(), show);
+        LispError::Eval(format!("invalid table function argument(s): {} {second}", show(table)))
+    }
+
     let b = bridge.clone();
     env.def_subr("TBLSEARCH", move |args, _| {
         if args.len() < 2 || args.len() > 3 {
@@ -418,6 +437,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "symbol name string", actual: other.to_string() }),
         };
+        if !is_symbol_table(tbl_name) {
+            return Err(bad_table_args(&args[0], args.get(1)));
+        }
         let br = b.lock().unwrap();
         match br.tbl_search(tbl_name, sym_name) {
             Some(records) => Ok(crate::dxf::dxf_to_lisp(&records)),
@@ -435,6 +457,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "table name string", actual: other.to_string() }),
         };
+        if !is_symbol_table(tbl_name) {
+            return Err(bad_table_args(&args[0], args.get(1)));
+        }
         let rewind = args.len() == 2 && args[1] != Value::Nil;
         let mut br = b.lock().unwrap();
         match br.tbl_next(tbl_name, rewind) {

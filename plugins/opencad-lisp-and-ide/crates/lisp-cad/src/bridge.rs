@@ -1,6 +1,9 @@
 /// What `CadBridge::set_var` answers for a value the variable does not take; setvar turns it
 /// into the reference's message with the name and the value.
 pub const SETVAR_REJECTED: &str = "variable setting rejected";
+/// What `ent_mod` returns for a change it refused without an error:
+/// `entmod` then gives nil, as in the reference.
+pub const ENTMOD_REFUSED: &str = "entmod refused";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum GrReadEvent {

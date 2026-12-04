@@ -109,6 +109,8 @@ pub enum TraverseMsg {
     Zoom(ZoomMode),
     Arcs(bool),
     Select(usize),
+    /// Select a row and open one of its cells for editing, its text selected.
+    Focus(usize, Cell),
     Edit(usize, Cell, String),
     Commit,
     SetSide(usize, Side),
@@ -686,6 +688,7 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
         let computed = typed.is_empty() && worked;
         let shown = if computed { value.clone() } else { typed };
         let input = text_input(if worked { &value } else { "" }, &shown)
+            .id(cell_id(k, c))
             .size(11)
             .font(if computed { iced::Font { style: iced::font::Style::Italic, ..iced::Font::DEFAULT } } else { iced::Font::DEFAULT })
             .padding([2, 4])
@@ -707,6 +710,7 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
     line = line.push(readonly(n, W_COORD, false)).push(readonly(e, W_COORD, false));
     for c in [Cell::Name, Cell::Description] {
         let input = text_input("", r.get(c))
+            .id(cell_id(k, c))
             .size(11)
             .padding([2, 4])
             .width(Length::Fill)
@@ -723,6 +727,11 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
             ..Default::default()
         })
         .into()
+}
+
+/// The text input of row `k`'s cell `c`.
+pub fn cell_id(k: usize, c: Cell) -> iced::widget::Id {
+    iced::widget::Id::from(format!("traverse-cell:{k}:{c:?}"))
 }
 
 fn grid_width(arcs: bool) -> f32 {

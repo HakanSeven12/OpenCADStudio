@@ -591,7 +591,23 @@ pub fn view_settings(state: &AdjustSettingsWindow, sizing: crate::ui::modal::Mod
                 curve(CurveMode::AtPi, CURVE_PI, "At PI", "The tangents meet at the PI"),
             ]
             .spacing(8),
-            crate::ui::kit::form::check(t!("Extend tangents to PI").into_owned(), true, None),
+            // Measured: greyed out (and ticked) while "Across chord" is
+            // chosen; the setting has no effect there.
+            {
+                let off = s.curves == CurveMode::AcrossChord;
+                let dim = move |th: &Theme| Color { a: if off { 0.45 } else { 1.0 }, ..crate::ui::style::chrome::muted(th) };
+                row![
+                    iced::widget::checkbox(true).size(14).style(move |th: &Theme, _| iced::widget::checkbox::Style {
+                        background: Background::Color(Color::TRANSPARENT),
+                        icon_color: dim(th),
+                        border: Border { width: 1.0, radius: 2.0.into(), color: dim(th) },
+                        text_color: None,
+                    }),
+                    text(t!("Extend tangents to PI").into_owned()).size(12).style(move |th: &Theme| iced::widget::text::Style { color: Some(dim(th)) }),
+                ]
+                .spacing(6)
+                .align_y(iced::Center)
+            },
         ]
         .spacing(8),
     );

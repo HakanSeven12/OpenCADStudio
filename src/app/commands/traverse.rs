@@ -315,7 +315,8 @@ impl OpenCADStudio {
                     }
                     (0.0, (wh - h).max(0.0), ww, h)
                 } else {
-                    let w = (ww * 0.5).min(1100.0);
+                    // As wide as its grid where the window allows, so it does not scroll.
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
                     self.palettes.traverse_float_at.unwrap_or(((ww - w - 8.0).max(0.0), (wh - h - self.command_line_band() - 8.0).max(0.0), w, h))
                 };
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
@@ -606,6 +607,8 @@ impl OpenCADStudio {
         drawn.resize(t.rows.len(), Drawn::default());
         let mut names: Vec<(usize, String)> = Vec::new();
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
+        // Lines and polylines this redraw adds, put under the points.
+        let mut new_lines: Vec<Handle> = Vec::new();
         let layer = {
             let doc = &self.tabs[i].scene.session.document;
             c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some())
@@ -678,6 +681,7 @@ impl OpenCADStudio {
                         line.common.layer = self.tabs[i].active_layer.clone();
                         let h = self.tabs[i].scene.add_entity(EntityType::Line(line));
                         drawn[k].line = Some(h.value());
+                        new_lines.push(h);
                     }
                 }
             }
@@ -713,6 +717,7 @@ impl OpenCADStudio {
                         pl.vertices = vertices;
                         pl.common.layer = self.tabs[i].active_layer.clone();
                         let h = self.tabs[i].scene.add_entity(EntityType::LwPolyline(pl));
+                        new_lines.push(h);
                         if r < polylines.len() {
                             polylines[r] = h.value();
                         } else {
@@ -728,6 +733,12 @@ impl OpenCADStudio {
                     self.tabs[i].scene.erase_entities(&extra);
                 }
             }
+        }
+        // Measured: the points' markers and labels draw over the
+        // traverse's lines (red over white at a station).
+        let points: Vec<Handle> = drawn.iter().filter_map(|d| d.point.map(Handle::new)).collect();
+        if !new_lines.is_empty() && !points.is_empty() {
+            self.apply_draw_order(i, &new_lines, None, Some((false, &points)));
         }
         if !changes.is_empty() {
             self.tabs[i].scene.bump_entities(&changes);
@@ -1000,7 +1011,11 @@ impl OpenCADStudio {
                         (Side::RadialArc, Some(_)) => s.radius.abs(),
                         _ => chord,
                     };
-                    let r = (0.5 * paper).min(0.25 * onto);
+                    // Measured: a side shot's arc is a fifth of that (0.5 m
+                    // at 1:5000, 1.0 for a 20 side at 1:100000) and blue.
+                    let shot = row.side == Side::SideShot;
+                    let r = if shot { (0.1 * paper).min(0.05 * onto) } else { (0.5 * paper).min(0.25 * onto) };
+                    let grey = if shot { document::types::Color::Rgb { r: 150, g: 181, b: 249 } } else { grey };
                     if turned > 1e-9 && r > 1e-9 {
                         let th = r / 8.0;
                         let total = (turned.to_degrees() * 3600.0).round() as i64;
@@ -1086,7 +1101,7 @@ impl OpenCADStudio {
             // A white line in the glow, along `path` (vertices as given).
             let mut glow = |path: &[[f64; 2]], bulge: f64| {
                 let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
-                    &[(7.0, [36, 54, 84]), (5.0, [40, 70, 126]), (3.0, [62, 96, 161]), (0.0, [255, 255, 255])]
+                    &[(6.0, [36, 54, 84]), (4.0, [40, 70, 126]), (2.0, [62, 96, 161]), (1.5, [255, 255, 255])]
                 } else {
                     &[(0.0, [255, 255, 255])]
                 };
@@ -1134,9 +1149,50 @@ impl OpenCADStudio {
             ents.push(line([x + 0.29 * h, y], [x, y + h]));
             ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
         }
+        // Measured: a label or angle text under about three pixels high
+        // shows as a filled bar as long as its text (a small block, not a
+        // dotted line); it is drawn again at each zoom.
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        self.palettes.traverse_labels_wpp = wpp;
+        if wpp > 0.0 {
+            for e in ents.iter_mut() {
+                let EntityType::Text(tx) = e else { continue };
+                if tx.height / wpp >= 3.0 {
+                    continue;
+                }
+                let f = if tx.style == angle_style { &angle_font } else { &font };
+                let w = crate::entities::text_support::text_local_bounds(f, &tx.value, 1.0, 1.0, 0.0)
+                    .map_or(0.6 * tx.value.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
+                    * tx.height;
+                let c = tx.alignment_point.unwrap_or(tx.insertion_point);
+                let (dx, dy) = (0.5 * w * tx.rotation.cos(), 0.5 * w * tx.rotation.sin());
+                let mut p = document::entities::LwPolyline::new();
+                p.vertices = vec![
+                    document::entities::LwVertex::new(Vector2::new(c.x - dx, c.y - dy)),
+                    document::entities::LwVertex::new(Vector2::new(c.x + dx, c.y + dy)),
+                ];
+                p.constant_width = tx.height + 2.0 * wpp;
+                p.common.color = tx.common.color;
+                *e = EntityType::LwPolyline(p);
+            }
+        }
         ents.extend(self.traverse_adjust_preview_entities());
         let wires = self.tabs[i].scene.wires_for_entities(&ents);
         self.tabs[i].scene.set_temp_graphics(wires);
+    }
+
+    /// The editor's labels are drawn for a scale (bars for tiny text, a
+    /// glow a few pixels wide): a zoom that changes it draws them again.
+    pub(crate) fn traverse_rescaled(&mut self, i: usize) {
+        let t = &self.palettes.traverse;
+        if t.tab != Some(self.tabs[i].id) || i != self.active_tab {
+            return;
+        }
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let was = self.palettes.traverse_labels_wpp;
+        if wpp > 0.0 && (was <= 0.0 || (wpp / was - 1.0).abs() > 0.02) {
+            self.traverse_labels();
+        }
     }
 
     /// Zoom Extents frames the traverse, Zoom Current Row the selected row's
@@ -1411,6 +1467,7 @@ impl OpenCADStudio {
             colors: p.colors,
             angular_color: p.angular_color,
             curves: if p.at_pi { CurveMode::AtPi } else { CurveMode::AcrossChord },
+            extend_tangents: p.extend_tangents,
         };
         let i = self.active_tab;
         let source = source.or_else(|| self.palettes.traverse_adjust_last.as_ref().map(|l| l.0.clone())).unwrap_or_default();
@@ -1722,6 +1779,7 @@ impl OpenCADStudio {
                 w.menu = None;
             }
             AdjustSettingsMsg::Curves(c) => s.curves = c,
+            AdjustSettingsMsg::ExtendTangents(v) => s.extend_tangents = v,
             AdjustSettingsMsg::ColorMenu(k) => w.menu = k,
             AdjustSettingsMsg::Help => self.command_line.push_info(crate::t!("COGO Adjustment Settings: the methods the window shows, the one it applies first, their colours and how arcs are adjusted.").as_ref()),
             AdjustSettingsMsg::Ok | AdjustSettingsMsg::Apply => {
@@ -1733,6 +1791,7 @@ impl OpenCADStudio {
                 p.colors = s.colors;
                 p.angular_color = s.angular_color;
                 p.at_pi = s.curves == CurveMode::AtPi;
+                p.extend_tangents = s.extend_tangents;
                 self.save_config();
                 if let Some(a) = self.palettes.traverse_adjust.as_mut() {
                     a.settings = s;

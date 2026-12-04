@@ -118,6 +118,7 @@ pub(in crate::app) mod table_cells;
 mod table_style_var;
 mod text_edit;
 mod text_layer;
+mod traverse;
 pub(crate) mod ucsfollow;
 mod user_command_edit;
 mod user_commands;

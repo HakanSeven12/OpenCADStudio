@@ -172,6 +172,8 @@ pub(super) const NAMES: &[&str] = &[
     "points_pallet",
     "points_settings",
     "points_tool_dialog",
+    "traverse_editor",
+    "traverse_adjust",
     "surface_list_dialog",
     "surface_dialog",
     "surface_detail_dialog",
@@ -4134,6 +4136,191 @@ impl OpenCADStudio {
                     "pick_in_drawing" => Message::SurfaceList(S::FromDrawing),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
+                }
+            }
+            // The Traverse Editor pallet, one "key=value" per call: "new",
+            // "open", "load" (Load from entity), "save", "save_as",
+            // "balance", "settings", "help", "open_path=<file>",
+            // "save_path=<file>", "cell=<row>:<column>:<text>" (columns
+            // side, occupied, angle, distance, radial, radius, delta,
+            // length, name, description), "commit", "select=<row>",
+            // "side=<row>:<Point|Line|Chord Arc|Radial Arc|Side Shot>",
+            // "row=<row>:<insert_before|insert_after|delete|move_up|
+            // move_down|renumber|copy|copy_selected>",
+            // "draw=both|points|lines", "zoom=extents|row|none",
+            // "arcs=on|off", "pick=<row>", "unsaved=save|discard|cancel";
+            // Traverse Editor Settings: "set=<auto_scale|decimal_dms|
+            // overwrite|erase_new|erase_open|erase_load|erase_close>:on|off",
+            // "settings_ok", "settings_cancel".
+            "traverse_editor" => {
+                use crate::modules::civil::traverse::{AngleFormat, Cell, Side};
+                use crate::ui::traverse_editor::{DrawMode, RowAction, SettingsMsg as SM, TraverseMsg as T, UnsavedAnswer as U, ZoomMode};
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                let on = |v: &str| matches!(v, "on" | "1" | "yes" | "true");
+                let row = |v: &str| v.parse::<usize>().map_err(|_| bad());
+                match key {
+                    "new" => Message::Traverse(T::New),
+                    "open" => Message::Traverse(T::Open),
+                    "load" => Message::Traverse(T::LoadFromEntity),
+                    "save" => Message::Traverse(T::Save),
+                    "save_as" => Message::Traverse(T::SaveAs),
+                    "balance" => Message::Traverse(T::Balance),
+                    "settings" => Message::Traverse(T::Settings),
+                    "help" => Message::Traverse(T::Help),
+                    "open_path" => Message::Traverse(T::OpenPath(value.into())),
+                    "save_path" => Message::Traverse(T::SavePath(value.into())),
+                    "commit" => Message::Traverse(T::Commit),
+                    "select" => Message::Traverse(T::Select(row(value)?)),
+                    "pick" => Message::Traverse(T::PickPoint(row(value)?)),
+                    "cell" => {
+                        let mut it = value.splitn(3, ':');
+                        let k = row(it.next().unwrap_or(""))?;
+                        let c = match it.next().unwrap_or("") {
+                            "side" => Cell::Side,
+                            "occupied" => Cell::Occupied,
+                            "angle" => Cell::Angle,
+                            "distance" => Cell::Distance,
+                            "radial" => Cell::Radial,
+                            "radius" => Cell::Radius,
+                            "delta" => Cell::Delta,
+                            "length" => Cell::Length,
+                            "name" => Cell::Name,
+                            "description" => Cell::Description,
+                            _ => return Err(bad()),
+                        };
+                        Message::Traverse(T::Edit(k, c, it.next().unwrap_or("").to_string()))
+                    }
+                    "side" => {
+                        let (k, name) = value.split_once(':').ok_or_else(bad)?;
+                        Message::Traverse(T::SetSide(row(k)?, Side::from_name(name).ok_or_else(bad)?))
+                    }
+                    "row" => {
+                        let (k, a) = value.split_once(':').ok_or_else(bad)?;
+                        let a = match a {
+                            "insert_before" => RowAction::InsertBefore,
+                            "insert_after" => RowAction::InsertAfter,
+                            "delete" => RowAction::Delete,
+                            "move_up" => RowAction::MoveUp,
+                            "move_down" => RowAction::MoveDown,
+                            "renumber" => RowAction::Renumber,
+                            "copy" => RowAction::Copy,
+                            "copy_selected" => RowAction::CopySelected,
+                            _ => return Err(bad()),
+                        };
+                        Message::Traverse(T::Row(row(k)?, a))
+                    }
+                    "draw" => Message::Traverse(T::Draw(match value {
+                        "both" => DrawMode::PointsAndLines,
+                        "points" => DrawMode::Points,
+                        "lines" => DrawMode::Lines,
+                        _ => return Err(bad()),
+                    })),
+                    "zoom" => Message::Traverse(T::Zoom(match value {
+                        "extents" => ZoomMode::Extents,
+                        "row" => ZoomMode::CurrentRow,
+                        "none" => ZoomMode::None,
+                        _ => return Err(bad()),
+                    })),
+                    "arcs" => Message::Traverse(T::Arcs(on(value))),
+                    "unsaved" => Message::TraverseUnsaved(match value {
+                        "save" => U::Save,
+                        "discard" => U::Discard,
+                        "cancel" => U::Cancel,
+                        _ => return Err(bad()),
+                    }),
+                    "set" => {
+                        let (f, v) = value.split_once(':').ok_or_else(bad)?;
+                        let v = on(v);
+                        Message::TraverseSettings(match f {
+                            "auto_scale" => SM::AutoScale(v),
+                            "decimal_dms" => SM::Format(if v { AngleFormat::DecimalDms } else { AngleFormat::Decimal }),
+                            "overwrite" => SM::Overwrite(v),
+                            "erase_new" => SM::EraseOnNew(v),
+                            "erase_open" => SM::EraseOnOpen(v),
+                            "erase_load" => SM::EraseOnLoad(v),
+                            "erase_close" => SM::EraseOnClose(v),
+                            _ => return Err(bad()),
+                        })
+                    }
+                    "settings_ok" => Message::TraverseSettings(SM::Ok),
+                    "settings_cancel" => Message::CloseModal,
+                    _ => return Err(bad()),
+                }
+            }
+            // Traverse Adjustment, one "key=value" per call: "source=<file>",
+            // "start=|end=|closure=<point>" (typed and left),
+            // "pick=start|end|closure", "angular=on|off",
+            // "apply=Compass|Transit|Crandall|Grant Line", "row=<n>",
+            // "report=<file>" (current method) or "report_all=<file>",
+            // "apply_path=<file>" (Apply Adjustment), "settings", "done";
+            // COGO Adjustment Settings: "include=<0-3>:on|off",
+            // "default=<0-3>", "color=<0-3>:<r>,<g>,<b>",
+            // "angular_color=<r>,<g>,<b>", "curves=chord|pi",
+            // "settings_ok", "settings_apply", "settings_cancel".
+            "traverse_adjust" => {
+                use crate::modules::civil::traverse::{CurveMode, Method};
+                use crate::ui::window::traverse_adjust::{AdjustMsg as A, AdjustSettingsMsg as S, PointField as F};
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                let rgb = |v: &str| -> Result<[u8; 3], _> {
+                    let p: Vec<u8> = v.split(',').filter_map(|c| c.trim().parse().ok()).collect();
+                    (p.len() == 3).then(|| [p[0], p[1], p[2]]).ok_or_else(bad)
+                };
+                let field = |v: &str| match v {
+                    "start" => Ok(F::Start),
+                    "end" => Ok(F::End),
+                    "closure" => Ok(F::Closure),
+                    _ => Err(bad()),
+                };
+                if key.starts_with("settings") || matches!(key, "include" | "default" | "color" | "angular_color" | "curves") {
+                    if key == "settings" {
+                        Message::TraverseAdjust(A::Settings)
+                    } else if key == "settings_cancel" {
+                        Message::CloseModal
+                    } else {
+                        Message::TraverseAdjustSettings(match key {
+                            "include" => {
+                                let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                                S::Include(k.parse().ok().filter(|k: &usize| *k < 4).ok_or_else(bad)?, v == "on")
+                            }
+                            "default" => S::Default(value.parse().ok().filter(|k: &usize| *k < 4).ok_or_else(bad)?),
+                            "color" => {
+                                let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                                S::Color(k.parse().ok().filter(|k: &usize| *k < 4).ok_or_else(bad)?, rgb(v)?)
+                            }
+                            "angular_color" => S::AngularColor(rgb(value)?),
+                            "curves" => S::Curves(if value == "pi" { CurveMode::AtPi } else { CurveMode::AcrossChord }),
+                            "settings_ok" => S::Ok,
+                            "settings_apply" => S::Apply,
+                            _ => return Err(bad()),
+                        })
+                    }
+                } else {
+                    match key {
+                        "source" => Message::TraverseAdjust(A::SourcePath(value.into())),
+                        "start" | "end" | "closure" => {
+                            let f = field(key)?;
+                            let set = match f {
+                                F::Start => A::Start(value.to_string()),
+                                F::End => A::End(value.to_string()),
+                                F::Closure => A::Closure(value.to_string()),
+                            };
+                            let _ = self.on_traverse_adjust(set);
+                            Message::TraverseAdjust(A::Commit(f))
+                        }
+                        "pick" => Message::TraverseAdjust(A::Pick(field(value)?)),
+                        "angular" => Message::TraverseAdjust(A::Angular(value == "on")),
+                        "apply" => Message::TraverseAdjust(A::Apply(Method::ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(value)).ok_or_else(bad)?)),
+                        "row" => Message::TraverseAdjust(A::SelectRow(value.parse().map_err(|_| bad())?)),
+                        "report" => Message::TraverseAdjust(A::ReportPath(value.into(), false)),
+                        "report_all" => Message::TraverseAdjust(A::ReportPath(value.into(), true)),
+                        "apply_path" => Message::TraverseAdjust(A::ApplyPath(value.into())),
+                        "done" => Message::TraverseAdjust(A::Done),
+                        _ => return Err(bad()),
+                    }
                 }
             }
             // The Create Points pallet: "expand=<n>" folds command group n

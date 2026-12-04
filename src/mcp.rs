@@ -73,6 +73,8 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.
 /// The Create Points pallet's Point Creation Settings window: `points_settings`.
+/// The Traverse Editor pallet and its windows: `traverse_editor`; Traverse
+/// Adjustment and its settings: `traverse_adjust`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 /// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
 /// `set_properties`, and `embed_image` gained optional `layout` targeting;

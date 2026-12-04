@@ -102,6 +102,10 @@ impl OpenCADStudio {
             Some(K::BlockDuplicate) => crate::t!("Point Blocks with Duplicate Point Numbers Found").into_owned(),
             Some(K::DuplicatePoint) => crate::t!("Duplicate Point Number").into_owned(),
             Some(K::PointSettings) => crate::t!("Point Creation Settings").into_owned(),
+            Some(K::TraverseSettings) => crate::t!("Traverse Editor Settings").into_owned(),
+            Some(K::TraverseUnsaved) => crate::t!("Traverse Editor").into_owned(),
+            Some(K::TraverseAdjust) => crate::t!("Traverse Adjustment").into_owned(),
+            Some(K::TraverseAdjustSettings) => crate::t!("COGO Adjustment Settings").into_owned(),
             Some(K::PointGroup) => format!(
                 "{} - {}",
                 crate::t!("Point Group Properties"),
@@ -821,6 +825,22 @@ impl OpenCADStudio {
             super::super::ModalKind::PointGroup => {
                 let state = self.point_ui.point_tools.point_group.as_ref()?;
                 sized_flow(ex, 780, 560, |flow| crate::ui::window::point_group::view(state, flow))
+            }
+            super::super::ModalKind::TraverseSettings => {
+                let state = self.palettes.traverse_settings.as_ref()?;
+                sized_flow(ex, 520, 520, |flow| crate::ui::traverse_editor::view_settings(state, flow))
+            }
+            super::super::ModalKind::TraverseUnsaved => {
+                let pending = self.palettes.traverse.pending?;
+                sized_flow(ex, 460, 240, |flow| crate::ui::traverse_editor::view_unsaved(pending, flow))
+            }
+            super::super::ModalKind::TraverseAdjust => {
+                let state = self.palettes.traverse_adjust.as_ref()?;
+                sized_flow(ex, 1080, 720, |flow| crate::ui::window::traverse_adjust::view(state, flow))
+            }
+            super::super::ModalKind::TraverseAdjustSettings => {
+                let state = self.palettes.traverse_adjust_settings.as_ref()?;
+                sized_flow(ex, 560, 520, |flow| crate::ui::window::traverse_adjust::view_settings(state, flow))
             }
             super::super::ModalKind::SurfaceDetail => {
                 let state = self.surface_detail.as_ref()?;

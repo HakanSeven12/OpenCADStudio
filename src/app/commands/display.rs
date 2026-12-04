@@ -847,6 +847,8 @@ fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     // A regen is a field evaluation event (FIELDEVAL bit 16).
     app.tabs[i].scene.update_fields(16, None);
     app.tabs[i].scene.populate_meshes_from_document();
+    // Temporary graphics (the Traverse Editor's labels) do not survive it.
+    app.tabs[i].scene.clear_temp_graphics();
     app.command_line
         .push_output(crate::t!("REGEN: regenerated model.").as_ref());
     Some(Task::none())

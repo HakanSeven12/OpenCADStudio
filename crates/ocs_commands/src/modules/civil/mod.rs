@@ -18,6 +18,8 @@ pub mod point_convert;
 pub mod point_pick;
 pub mod surface_pick;
 pub mod cloud_pick;
+pub mod traverse;
+pub mod traverse_pick;
 
 pub struct CivilModule;
 
@@ -43,6 +45,10 @@ pub const SURFACES_PENDING: &[&str] = &[
     "CREATESURFACEFROMTIN",
     "CREATESURFACEFROMGISDATA",
 ];
+
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["TRAVERSEEDITOR", "TRAVERSEADJUSTMENT"]
+});
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["CREATESURFACE", "CREATESURFACEFROMPOINTCLOUD", "SURFACEFROMPOINTCLOUD", "CREATESURFACEGRIDFROMDEM", "-CREATESURFACE", "CREATEDETACHEDGRADINGSURF", "CORRIDOREXTRACTSURFACES", "CREATECROPSURFACE"]
@@ -386,6 +392,16 @@ impl CadModule for CivilModule {
                                 ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
                             ],
                             // The face opens the list and keeps its own icon.
+                            default: "",
+                        },
+                        RibbonItem::LabeledDropdown {
+                            id: "TRAVERSE_DROPDOWN",
+                            label: "Traverse",
+                            icon: icon!("traverse"),
+                            items: vec![
+                                ("TRAVERSEEDITOR", "Traverse Editor", icon!("traverse/editor")),
+                                ("TRAVERSEADJUSTMENT", "Traverse Adjustment", icon!("traverse/adjust")),
+                            ],
                             default: "",
                         },
                     ],

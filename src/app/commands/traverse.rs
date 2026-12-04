@@ -36,7 +36,7 @@ fn default_point_label_style(doc: &document::Document) -> Option<Handle> {
     doc.objects.values().find_map(|o| match o {
         document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_SETTINGS_NODE" => {
             let d = a.decode();
-            if !d.strings.iter().any(|s| s == "AeccPoints") {
+            if d.strings.first().map(String::as_str) != Some("AeccPoints") {
                 return None;
             }
             let n = d.handles.len();
@@ -801,7 +801,6 @@ impl OpenCADStudio {
                 .fold(0.0_f64, f64::max);
             if wide > 1e-9 { 0.25 * len / wide } else { 0.05 * len }
         };
-        let mut label_h = Vec::new();
         for ((s, side), len) in legs.iter().zip(&lengths) {
             // Measured: a Radial Arc is labelled along its radius (the
             // radial direction and the radius), the others along the
@@ -815,7 +814,6 @@ impl OpenCADStudio {
             let bearing = trv::bearing_label(d);
             let distance = format!("{len:.3}");
             let h = height(if t.settings.label_auto_scale { len } else { mean }, &[&bearing, &distance]);
-            label_h.push(h);
             ents.push(text(bearing, mid, d, h, true));
             ents.push(text(distance, mid, d, h, false));
         }
@@ -824,7 +822,6 @@ impl OpenCADStudio {
             // the distance's side, as tall as a bearing label of that side.
             let first = lengths.first().copied().unwrap_or(mean).max(1e-6);
             let h = height(first, &["N 00°00'00\" E"]);
-            let _ = &label_h;
             let at = [p[0] + 0.5 * first * dir.cos(), p[1] + 0.5 * first * dir.sin()];
             ents.push(text(crate::t!("Initial Backsight").into_owned(), at, dir, h, false));
         }

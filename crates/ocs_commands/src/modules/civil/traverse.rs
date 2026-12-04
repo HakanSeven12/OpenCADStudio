@@ -1524,8 +1524,7 @@ fn report_route(info: &ReportInfo) -> String {
 
 /// The rows of the sides table for the results named `names`: the side
 /// shown on the first row of each side kept.
-fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names: &[&str], metric: bool) -> Vec<(String, String, [String; 7])> {
-    let (u, _) = units(metric);
+fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names: &[&str]) -> Vec<(String, String, [String; 7])> {
     let mut out = Vec::new();
     let mut label = String::new();
     for row in a.table(points) {
@@ -1536,7 +1535,6 @@ fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names:
             continue;
         }
         let (dx, dy, dd) = row.deltas.map_or_else(Default::default, |(d, _, l)| (format!("{:.4}", d[0]), format!("{:.4}", d[1]), format!("{l:.3}")));
-        let _ = u;
         out.push((
             std::mem::take(&mut label),
             row.method.clone(),
@@ -1657,7 +1655,7 @@ pub fn report_html(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &
             h.push_str(&format!("<th{}>{}</th>", if n { " class=\"n\"" } else { "" }, esc(&tr(c))));
         }
         h.push_str("</tr>\n");
-        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
+        for (side, method, v) in report_side_rows(a, points, names) {
             let c = a.all().find(|r| r.name == method).map_or([150, 150, 150], |r| if r.name == "Input" { [150, 150, 150] } else { color(r) });
             h.push_str(&format!("<tr><td>{}</td><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td>", esc(&side), ink(c), esc(&tr(&method)), esc(&v[0])));
             for x in &v[1..] {
@@ -1785,7 +1783,7 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
             put(pages, *y, tx[k], 7.5, true, &tr(c));
         }
         line(pages, y, 4.5);
-        for (side, method, v) in report_side_rows(a, points, names, info.metric) {
+        for (side, method, v) in report_side_rows(a, points, names) {
             put(pages, *y, tx[0], 7.0, false, &side);
             put(pages, *y, tx[1], 7.0, false, &tr(&method));
             for (k, x) in v.iter().enumerate() {

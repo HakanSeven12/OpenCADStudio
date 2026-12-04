@@ -534,6 +534,81 @@ fn selected(app: &OpenCADStudio) -> Vec<String> {
     names
 }
 
+/// The messages a click on `label` sends from the Layer manager as drawn.
+fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
+    let _one = crate::headless_ui_lock();
+    let view = app.tabs[app.active_tab].layers.view_panel(
+        130.0,
+        &std::collections::HashMap::new(),
+        1400.0,
+        crate::ui::dock::Chrome {
+            auto_collapse: false,
+            floating: false,
+            title_hovered: false,
+        },
+        None,
+    );
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(1400.0, 600.0),
+        view,
+    );
+    ui.click(label).expect(label);
+    ui.into_messages().collect()
+}
+
+/// #4243 beside #236: with every layer selected, a click on a layer's
+/// name leaves that layer alone selected.
+#[test]
+fn a_click_on_a_selected_layers_name_leaves_it_alone_selected() {
+    let mut app = app_with_zulu_alpha();
+    app.panels_shown.show_layers = true;
+    app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
+    let _ = app.update(Message::Layer(LayerMsg::Select("ZULU".into())));
+    let _ = app.update(Message::Layer(LayerMsg::DragEnd));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"]);
+    for message in layer_panel_click(&app, "ALPHA") {
+        let _ = app.update(message);
+    }
+    assert_eq!(selected(&app), ["ALPHA"]);
+}
+
+/// #236: with several layers selected, a click on the linetype of a
+/// selected row that does not show its fields keeps every row selected,
+/// and the lineweight then picked on that row goes to all of them. The
+/// click is made on the Layer manager as it is drawn, so the message its
+/// cell sends is the one tested.
+#[test]
+fn a_click_on_a_selected_layers_linetype_keeps_the_selection() {
+    use document::types::LineWeight;
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    app.panels_shown.show_layers = true;
+    app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
+    let _ = app.update(Message::Layer(LayerMsg::Select("ZULU".into())));
+    let _ = app.update(Message::Layer(LayerMsg::DragEnd));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"]);
+
+    // Rows by name: 0, ALPHA, ZULU. ZULU shows its fields, so the first
+    // "Continuous" drawn as text is the linetype of layer 0.
+    for message in layer_panel_click(&app, "Continuous") {
+        let _ = app.update(message);
+    }
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"], "the click keeps the rows");
+    let anchor = app.tabs[i]
+        .layers
+        .selected
+        .map(|r| app.tabs[i].layers.layers[r].name.clone());
+    assert_eq!(anchor.as_deref(), Some("0"), "layer 0 shows its fields");
+
+    let _ = app.update(Message::Layer(LayerMsg::LineweightSet(LineWeight::W0_50)));
+    for name in ["0", "ALPHA", "ZULU"] {
+        assert_eq!(row(&app, name).lineweight, LineWeight::W0_50, "{name}");
+    }
+}
+
 /// #2610: a click on a name selects; the keys then work the table until a
 /// click in the drawing.
 #[test]

@@ -2273,12 +2273,15 @@ fn layer_row<'a>(
             LINETYPE_MENU_W,
         )
     } else {
-        kit::one_line(text(layer.linetype.as_str()))
-            .size(ui_text::UI)
-            .line_height(ui_line())
-            .style(muted_style)
-            .width(w(LayerSortCol::Linetype))
-            .into()
+        mouse_area(
+            kit::one_line(text(layer.linetype.as_str()))
+                .size(ui_text::UI)
+                .line_height(ui_line())
+                .style(muted_style)
+                .width(w(LayerSortCol::Linetype)),
+        )
+        .on_press(Message::Layer(LayerMsg::SelectToEdit(lname.clone())))
+        .into()
     };
 
     // Lineweight cell
@@ -2298,12 +2301,15 @@ fn layer_row<'a>(
         .menu_style(kit::pick_menu_style)
         .into()
     } else {
-        kit::one_line(text(cur_lw_item.to_string()))
-            .size(ui_text::UI)
-            .line_height(ui_line())
-            .style(muted_style)
-            .width(w(LayerSortCol::Lineweight))
-            .into()
+        mouse_area(
+            kit::one_line(text(cur_lw_item.to_string()))
+                .size(ui_text::UI)
+                .line_height(ui_line())
+                .style(muted_style)
+                .width(w(LayerSortCol::Lineweight)),
+        )
+        .on_press(Message::Layer(LayerMsg::SelectToEdit(lname.clone())))
+        .into()
     };
 
     // Transparency cell: typing only fills the field; Enter or leaving it
@@ -3019,6 +3025,10 @@ pub enum LayerMsg {
     DeleteConfirm,
     SetCurrent,
     Select(String),
+    /// A press on the linetype or lineweight of a row that does not show
+    /// its fields: the row shows them and a selection it is part of stays,
+    /// so the value picked there goes to every selected layer (#236).
+    SelectToEdit(String),
     RenameStart(String),
     RenameEdit(String),
     ColorPickerToggle(String),

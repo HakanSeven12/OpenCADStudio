@@ -33,6 +33,8 @@ pub mod gpu_upload;
 pub mod hatch_gpu;
 #[cfg(test)]
 mod hatch_tone_tests;
+#[cfg(test)]
+mod hatch_visual_style_tests;
 pub mod image_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]

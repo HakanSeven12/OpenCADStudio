@@ -14,6 +14,16 @@ enum FileStream {
     Writer(File),
 }
 
+/// Text as a file opened in text mode stores it: on Windows every line feed
+/// is written as CR LF, as the reference does.
+fn text_mode(text: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) && text.contains('\n') {
+        std::borrow::Cow::Owned(text.replace('\n', "\r\n"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 static NEXT_FD: AtomicUsize = AtomicUsize::new(1);
 static FILE_TABLE: Mutex<Option<HashMap<usize, FileStream>>> = Mutex::new(None);
 
@@ -80,7 +90,7 @@ pub fn register(env: &mut Env) {
                             Value::Str(s) => s.clone(),
                             other => other.to_string(),
                         };
-                        let _ = file.write_all(text.as_bytes());
+                        let _ = file.write_all(text_mode(&text).as_bytes());
                         let _ = file.flush();
                         Ok(val.clone())
                     } else {
@@ -113,7 +123,7 @@ pub fn register(env: &mut Env) {
                 with_file_table(|table| {
                     if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
                         let text = val.to_string();
-                        let _ = file.write_all(text.as_bytes());
+                        let _ = file.write_all(text_mode(&text).as_bytes());
                         let _ = file.flush();
                         Ok(val.clone())
                     } else {
@@ -142,7 +152,7 @@ pub fn register(env: &mut Env) {
             let fd = *fd;
             return with_file_table(|table| {
                 if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                    let _ = file.write_all(text.as_bytes());
+                    let _ = file.write_all(text_mode(&text).as_bytes());
                     let _ = file.flush();
                     Ok(val.clone())
                 } else {
@@ -286,7 +296,8 @@ pub fn register(env: &mut Env) {
                 Value::File(fd) => {
                     with_file_table(|table| {
                         if let Some(FileStream::Writer(file)) = table.get_mut(fd) {
-                            writeln!(file, "{}", text).map_err(|e| LispError::Io(format!("write-line error: {}", e)))?;
+                            file.write_all(text_mode(&format!("{}\n", text)).as_bytes())
+                                .map_err(|e| LispError::Io(format!("write-line error: {}", e)))?;
                             file.flush().map_err(|e| LispError::Io(format!("flush error: {}", e)))?;
                             Ok(Value::Str(text.clone()))
                         } else {
@@ -364,6 +375,11 @@ pub fn register(env: &mut Env) {
                             let mut buf = [0u8; 1];
                             match reader.read(&mut buf) {
                                 Ok(0) => Ok(Value::Nil), // EOF
+                                // CR LF reads as one line feed, as in text mode.
+                                Ok(_) if buf[0] == b'\r' && reader.fill_buf().map_or(false, |b| b.first() == Some(&b'\n')) => {
+                                    reader.consume(1);
+                                    Ok(Value::Int(10))
+                                }
                                 Ok(_) => Ok(Value::Int(buf[0] as i64)),
                                 Err(e) => Err(LispError::Io(format!("read-char error: {}", e))),
                             }
@@ -408,7 +424,8 @@ pub fn register(env: &mut Env) {
                 Value::File(fd) => {
                     with_file_table(|table| {
                         if let Some(FileStream::Writer(file)) = table.get_mut(fd) {
-                            file.write_all(&[code]).map_err(|e| LispError::Io(format!("write-char error: {}", e)))?;
+                            let bytes: &[u8] = if code == b'\n' && cfg!(windows) { b"\r\n" } else { &[code] };
+                            file.write_all(bytes).map_err(|e| LispError::Io(format!("write-char error: {}", e)))?;
                             let _ = file.flush();
                             Ok(Value::Int(code as i64))
                         } else {

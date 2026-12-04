@@ -5642,7 +5642,7 @@ fn plugin_makes_and_extends_a_named_group() {
     use ocs_plugin_api::host::TableOperation as Op;
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    let mut add_line = |app: &mut OpenCADStudio, x: f64| {
+    let add_line = |app: &mut OpenCADStudio, x: f64| {
         let mut line = Line::default();
         line.end.x = x;
         app.tabs[0].scene.add_entity(EntityType::Line(line))
@@ -5697,7 +5697,7 @@ fn plugin_removes_from_and_deletes_a_named_group() {
     use ocs_plugin_api::host::TableOperation as Op;
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    let mut add_line = |app: &mut OpenCADStudio, x: f64| {
+    let add_line = |app: &mut OpenCADStudio, x: f64| {
         let mut line = Line::default();
         line.end.x = x;
         app.tabs[0].scene.add_entity(EntityType::Line(line))

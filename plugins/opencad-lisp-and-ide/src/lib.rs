@@ -668,6 +668,28 @@ mod tests {
     }
 
     #[test]
+    fn activex_constants_and_ldata_default() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let cases = [
+            ("(list acRed acByLayer acTrue acModelSpace acExtendNone acSelectionSetAll)", "(1 256 1 1 0 5)"),
+            ("(list acLnWtByLayer acLnWt025 acAttributeModeConstant acArrowNone)", "(-1 25 2 19)"),
+            ("(progn (vlax-ldata-put \"tdict\" \"k\" 1) (vlax-ldata-get \"tdict\" \"k\" 99))", "1"),
+            ("(vlax-ldata-get \"tdict\" \"nokey\" 99)", "99"),
+            ("(vlax-ldata-get \"tdict\" \"nokey\")", "nil"),
+            // Names match without regard to case; a key keeps its first spelling.
+            ("(progn (vlax-ldata-put \"TDict\" \"kB\" 2) (vlax-ldata-get \"tdict\" \"KB\"))", "2"),
+            ("(progn (vlax-ldata-put \"tdict\" \"z\" \"s\") (vlax-ldata-list \"TDICT\"))", "((\"k\" . 1) (\"kB\" . 2) (\"z\" . \"s\"))"),
+            ("(list (vlax-ldata-delete \"tdict\" \"Z\") (vlax-ldata-delete \"tdict\" \"Z\"))", "(T nil)"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
     fn view_variables_come_from_the_host_view() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
         let mut host = MockHost::new();

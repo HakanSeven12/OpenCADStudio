@@ -463,6 +463,9 @@ pub struct UserSettings {
     pub plot_styles_folder: Option<String>,
     /// The user's support files folder (patterns, linetypes, fonts).
     pub support_folder: Option<String>,
+    /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
+    /// drawing).
+    pub backup_folder: Option<String>,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1029,6 +1032,7 @@ impl Default for UserSettings {
             fonts_folder: None,
             plot_styles_folder: None,
             support_folder: None,
+            backup_folder: None,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

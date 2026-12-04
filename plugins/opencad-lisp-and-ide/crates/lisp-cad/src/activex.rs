@@ -231,10 +231,7 @@ pub(crate) fn val_to_f64(val: &Value) -> Result<f64, LispError> {
 }
 
 pub(crate) fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
-    let items = match val {
-        Value::SafeArray(items) => Some(items.to_vec()),
-        _ => val.to_vec(),
-    };
+    let items = crate::variants::com_plain(val).to_vec();
     let items = items.ok_or_else(|| LispError::TypeError {
         expected: "3D point list",
         actual: val.to_string(),
@@ -841,6 +838,7 @@ pub fn vlax_put_property(
     prop_upper: &str,
     val: &Value,
 ) -> Result<Value, LispError> {
+    let val = &crate::variants::com_plain(val);
     if handle == VLA_DOC {
         if prop_upper == "ACTIVELAYER" {
             let layer_name = match val {
@@ -1237,6 +1235,8 @@ pub fn vlax_invoke_method(
     extra: &[Value],
     env_rc: &mut Rc<RefCell<Env>>,
 ) -> Result<Value, LispError> {
+    let extra: Vec<Value> = extra.iter().map(crate::variants::com_plain).collect();
+    let extra = &extra[..];
     match handle {
         VLA_DOC => match method_upper {
             "SAVEAS" => activex_groups::save_as(br, extra),
@@ -1938,7 +1938,7 @@ fn invoke_entity_method(
                         }
                     };
                     let array = |pt: [f64; 3]| {
-                        Value::SafeArray(std::rc::Rc::new(pt.map(Value::Real).to_vec()))
+                        lisp_core::SafeArray::from_items(5, pt.map(Value::Real).to_vec())
                     };
                     Env::setq(env_rc, min_sym, array(min_pt));
                     Env::setq(env_rc, max_sym, array(max_pt));

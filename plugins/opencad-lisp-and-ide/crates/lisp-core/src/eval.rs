@@ -222,6 +222,7 @@ pub fn eval_with_depth(
         | Value::Ename(_)
         | Value::PickSet(_)
         | Value::SafeArray(_)
+        | Value::Variant(_)
         | Value::VlaObject(_)
         | Value::CatchError(_)
         | Value::File(_) => return Ok(expr.clone()),
@@ -1158,8 +1159,12 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
         }
     };
     let list_val = eval_with_depth(&c2.car, env, call_depth)?;
-    if !matches!(list_val, Value::Cons(_)) || !is_proper_list(&list_val) {
+    if list_val.is_nil() {
         return Ok(Value::Nil);
+    }
+    if !matches!(list_val, Value::Cons(_)) {
+        record_error_primitive("FOREACH");
+        return Err(LispError::Eval(format!("bad argument type: consp {list_val}")));
     }
 
     // Resolve the scope frame for `var_sym` once before iterating instead of walking the chain each step.
@@ -1175,6 +1180,10 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
             b = &bc.cdr;
         }
         curr = &item_cell.cdr;
+    }
+    if !curr.is_nil() {
+        record_error_primitive("FOREACH");
+        return Err(LispError::Eval(format!("bad argument type: consp {curr}")));
     }
     Ok(last_val)
 }

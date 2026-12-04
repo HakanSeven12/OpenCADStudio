@@ -60,7 +60,8 @@ impl Scene {
             return false;
         }
         let group_handle = updated.handle;
-        self.set_group_member_reactors(group_handle, &updated.entities, false);
+        // Only the removed entity loses its back-link; the others stay members.
+        self.set_group_member_reactors(group_handle, &[handle], false);
         self.session.document
             .objects
             .insert(group_handle, ObjectType::Group(updated));

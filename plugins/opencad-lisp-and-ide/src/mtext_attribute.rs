@@ -443,9 +443,9 @@ mod tests {
           (show "PUT" (list (cdr (assoc 10 (long e))) (cdr (assoc 11 (entget e)))))
         "#,
         );
-        assert!(out.contains("BEFORE=(:VLAX-FALSE T)"), "{out}");
+        assert!(out.contains("BEFORE=(:vlax-false T)"), "{out}");
         assert!(
-            out.contains(r#"ON=(:VLAX-TRUE 40.0 "First\\PSecond" :VLAX-TRUE (1.0 2.0 0.0))"#),
+            out.contains(r#"ON=(:vlax-true 40.0 "First\\PSecond" :vlax-true (1.0 2.0 0.0))"#),
             "{out}"
         );
         assert!(out.contains("MOVED=((11.0 2.0 0.0) 5.0 80.0)"), "{out}");
@@ -457,7 +457,7 @@ mod tests {
                (show "OFF" (list (vla-get-MTextAttribute o) (vla-get-TextString o) (assoc 101 (entget e))))"#,
         );
         assert!(
-            out.contains(r#"OFF=(:VLAX-FALSE "First Second" nil)"#),
+            out.contains(r#"OFF=(:vlax-false "First Second" nil)"#),
             "{out}"
         );
         let a = definition(&host);
@@ -495,7 +495,7 @@ mod tests {
         "#,
         );
         assert!(
-            out.contains(r#"GET=("One\\PTwo" :VLAX-TRUE 30.0)"#),
+            out.contains(r#"GET=("One\\PTwo" :vlax-true 30.0)"#),
             "{out}"
         );
         assert!(out.contains(r#"SET=("New\\PText" 15.0 1.0)"#), "{out}");

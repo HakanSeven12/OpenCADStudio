@@ -2418,11 +2418,39 @@ impl OpenCadRustBridge {
         })
     }
 
+    /// The drawing's own entries of the named object dictionary (ACAD_GROUP, ACAD_LAYOUT, ...)
+    /// under their real handles, so `dictsearch` / `dictnext` / `entget` reach them. Read only:
+    /// `dictadd` refuses a dictionary that scripts did not make. XRecords come from the host below.
+    fn mirror_drawing_dictionaries(&mut self) {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        let drawing: Vec<(String, u64)> = with_document(|doc| {
+            doc.named_objects_dictionary()
+                .map(|nod| {
+                    nod.entries
+                        .iter()
+                        .filter(|(_, h)| !matches!(doc.objects.get(h), Some(ObjectType::XRecord(_))))
+                        .map(|(key, h)| (key.clone(), h.value()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+        let list = self.dictionaries.entry(lisp_cad::activex::DICT_ROOT_HANDLE).or_default();
+        for (key, h) in drawing {
+            if !list.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
+                list.push((key, h));
+            }
+        }
+    }
+
     fn hydrate_host_dict(&mut self, dict_handle: u64) {
         if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
             && !self.dictionaries.contains_key(&dict_handle)
         {
             return;
+        }
+        if dict_handle == lisp_cad::activex::DICT_ROOT_HANDLE {
+            self.mirror_drawing_dictionaries();
         }
         let path = self.dict_path_for(dict_handle);
         let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
@@ -8565,8 +8593,8 @@ mod tests {
         let out = host.captured_output.lock().unwrap().join("|");
         for want in [
             r#"SI=("Plan" "c" 2)"#,
-            r#"BLOCK=(0 "" :VLAX-TRUE 0)"#,
-            r#"AFTER=(6 "PV" :VLAX-FALSE 1)"#,
+            r#"BLOCK=(0 "" :vlax-true 0)"#,
+            r#"AFTER=(6 "PV" :vlax-false 1)"#,
             "BAD=(T T T T T)",
             "AVAIL=(T T T)",
         ] {
@@ -11034,10 +11062,10 @@ NEGF=empty"))
         eval_lisp_expr(code, &mut host);
         let out = host.captured_output.lock().unwrap().join("");
         for want in [
-            "TITLE=(:VLAX-TRUE 0 0)",
-            "MID=(:VLAX-TRUE 1 1)",
-            "MERGED=(:VLAX-TRUE 2 0)",
-            "OUT=((:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil) (:VLAX-FALSE nil nil))",
+            "TITLE=(:vlax-true 0 0)",
+            "MID=(:vlax-true 1 1)",
+            "MERGED=(:vlax-true 2 0)",
+            "OUT=((:vlax-false nil nil) (:vlax-false nil nil) (:vlax-false nil nil))",
             "SET=(2 2 \"N1\")",
             "CAN=T",
             "BAD=T",

@@ -106,6 +106,23 @@ fn group_expansion_snapshot_follows_group_edits() {
 }
 
 #[test]
+fn removing_a_group_member_drops_only_its_own_back_link() {
+    let mut scene = Scene::new();
+    let members: Vec<Handle> = (0..3)
+        .map(|y| scene.add_entity(line((0.0, y as f64), (1.0, y as f64))))
+        .collect();
+    let group = scene.create_group("G".into(), members.clone());
+    let linked = |scene: &Scene, h: Handle| {
+        scene.session.document.get_entity(h).unwrap().common().reactors.contains(&group)
+    };
+    assert!(members.iter().all(|h| linked(&scene, *h)));
+
+    assert!(scene.remove_entity_from_group_named("G", members[1]));
+    assert!(!linked(&scene, members[1]), "the removed entity keeps no link to the group");
+    assert!(linked(&scene, members[0]) && linked(&scene, members[2]), "the members that stay keep theirs");
+}
+
+#[test]
 fn erase_refreshes_hover_generation_without_selection_change() {
     // Erasing the hovered-but-unselected entity must still drop the stale
     // hover overlay — via the hover generation, not the selection one.

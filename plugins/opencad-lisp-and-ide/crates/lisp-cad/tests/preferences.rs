@@ -15,7 +15,7 @@ fn drafting_preferences_start_at_the_defaults_and_keep_what_is_set() {
         ("(vla-get-ObjectName (vla-get-Preferences app))", "\"IAcadPreferences\""),
         ("(list (vla-get-AutoSnapMarkerColor d) (vla-get-AutoSnapMarkerSize d) (vla-get-AutoSnapApertureSize d))", "(2 5 10)"),
         ("(list (= :vlax-true (vla-get-AutoSnapMarker d)) (= :vlax-false (vla-get-AutoSnapAperture d)))", "(T T)"),
-        ("(progn (vla-put-AutoSnapMarkerSize d 9) (vla-put-AutoSnapMagnet d :vlax-false) (list (vla-get-AutoSnapMarkerSize d) (vla-get-AutoSnapMagnet d)))", "(9 :VLAX-FALSE)"),
+        ("(progn (vla-put-AutoSnapMarkerSize d 9) (vla-put-AutoSnapMagnet d :vlax-false) (list (vla-get-AutoSnapMarkerSize d) (vla-get-AutoSnapMagnet d)))", "(9 :vlax-false)"),
         ("(vlax-property-available-p d 'AutoSnapMarkerColor T)", "T"),
         ("(vlax-property-available-p app 'Preferences)", "T"),
         ("(vlax-property-available-p d 'Radius)", "nil"),

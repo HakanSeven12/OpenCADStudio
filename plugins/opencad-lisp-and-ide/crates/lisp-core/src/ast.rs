@@ -151,9 +151,25 @@ impl fmt::Debug for Symbol {
     }
 }
 
+impl Symbol {
+    /// The name as the reference prints it. Symbols are read in one case, but a few built-in
+    /// ones keep a lower-case name: `variant`, `safearray`, `:vlax-true`, `:vlax-false`,
+    /// `:vlax-null`.
+    pub fn print_name(&self) -> &'static str {
+        match self.as_str() {
+            "VARIANT" => "variant",
+            "SAFEARRAY" => "safearray",
+            ":VLAX-TRUE" => ":vlax-true",
+            ":VLAX-FALSE" => ":vlax-false",
+            ":VLAX-NULL" => ":vlax-null",
+            name => name,
+        }
+    }
+}
+
 impl fmt::Display for Symbol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str(self.print_name())
     }
 }
 
@@ -297,6 +313,75 @@ pub struct SubrDef {
     pub func: NativeFn,
 }
 
+/// A safearray: element type code, bounds per dimension, and the elements in row order
+/// (the first dimension outermost). Elements change in place, so every holder sees a fill.
+#[derive(Debug)]
+pub struct SafeArray {
+    pub vt: i64,
+    pub bounds: Vec<(i64, i64)>,
+    pub items: RefCell<Vec<Value>>,
+}
+
+impl SafeArray {
+    /// A one-dimensional array from index 0 holding `items`.
+    pub fn from_items(vt: i64, items: Vec<Value>) -> Value {
+        let upper = items.len() as i64 - 1;
+        Value::SafeArray(Rc::new(SafeArray { vt, bounds: vec![(0, upper)], items: RefCell::new(items) }))
+    }
+
+    /// The elements as nested lists, one level per dimension.
+    pub fn to_list(&self) -> Value {
+        fn level(items: &[Value], sizes: &[usize]) -> Value {
+            match sizes {
+                [] | [_] => Value::from_slice(items),
+                [_, rest @ ..] => {
+                    let step: usize = rest.iter().product();
+                    let rows: Vec<Value> = items.chunks(step.max(1)).map(|c| level(c, rest)).collect();
+                    Value::from_slice(&rows)
+                }
+            }
+        }
+        let sizes: Vec<usize> = self.bounds.iter().map(|(l, u)| (u - l + 1) as usize).collect();
+        level(&self.items.borrow(), &sizes)
+    }
+}
+
+impl PartialEq for SafeArray {
+    fn eq(&self, other: &Self) -> bool {
+        self.vt == other.vt && self.bounds == other.bounds && *self.items.borrow() == *other.items.borrow()
+    }
+}
+
+/// A variant: a value with its type code (vlax-vbLong, vlax-vbString, ...).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    pub vt: i64,
+    pub value: Value,
+}
+
+/// A number as the variant conversions write it: up to 15 significant digits, no trailing
+/// zeros, and an exponent such as `1E+20` for very large or small values.
+pub fn variant_number_text(x: f64) -> String {
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let sci = format!("{:.14e}", x);
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+    if !(-4..15).contains(&exp) {
+        let sign = if exp < 0 { '-' } else { '+' };
+        return format!("{mantissa}E{sign}{:02}", exp.abs());
+    }
+    let value: f64 = format!("{mantissa}e{exp}").parse().unwrap_or(x);
+    let text = format!("{value:.*}", (14 - exp).clamp(0, 20) as usize);
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text
+    }
+}
+
 /// All dynamically typed values in OpenCAD LISP.
 #[derive(Clone)]
 pub enum Value {
@@ -312,7 +397,9 @@ pub enum Value {
     Ename(u64),
     PickSet(u64),
     /// Array an ActiveX method returns. It is an atom: `vlax-safearray->list` makes the list.
-    SafeArray(Rc<Vec<Value>>),
+    SafeArray(Rc<SafeArray>),
+    /// A typed value for ActiveX calls (`vlax-make-variant`).
+    Variant(Rc<Variant>),
     VlaObject(u64),
     File(usize),
     CatchError(String),
@@ -372,6 +459,7 @@ impl Value {
             Value::Ename(_) => "ENAME",
             Value::PickSet(_) => "PICKSET",
             Value::SafeArray(_) => "SAFEARRAY",
+            Value::Variant(_) => "VARIANT",
             Value::VlaObject(_) => "VLA-OBJECT",
             Value::File(_) => "FILE",
             Value::CatchError(_) => "VL-CATCH-ALL-APPLY-ERROR",
@@ -469,6 +557,7 @@ impl PartialEq for Value {
             (Value::Ename(a), Value::Ename(b)) => a == b,
             (Value::PickSet(a), Value::PickSet(b)) => a == b,
             (Value::SafeArray(a), Value::SafeArray(b)) => a == b,
+            (Value::Variant(a), Value::Variant(b)) => a == b,
             (Value::VlaObject(a), Value::VlaObject(b)) => a == b,
             (Value::File(a), Value::File(b)) => a == b,
             (Value::CatchError(a), Value::CatchError(b)) => a == b,
@@ -541,6 +630,8 @@ pub fn escape_string(s: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\u{1b}' => out.push_str("\\e"),
+            // Other control characters print as three octal digits.
+            c if (c as u32) < 32 || c == '\u{7f}' => out.push_str(&format!("\\{:03o}", c as u32)),
             c => out.push(c),
         }
     }
@@ -584,6 +675,19 @@ impl fmt::Display for Value {
             Value::Ename(h) => write!(f, "<Entity name: {:08X}>", h),
             Value::PickSet(h) => write!(f, "<Selection set: {:08X}>", h),
             Value::SafeArray(_) => write!(f, "#<safearray...>"),
+            Value::Variant(v) => {
+                write!(f, "#<variant {} ", v.vt)?;
+                match &v.value {
+                    _ if v.vt == 1 || v.vt & 8192 != 0 => write!(f, "...")?,
+                    Value::Nil => {}
+                    Value::Str(s) => write!(f, "{s}")?,
+                    Value::Real(r) => write!(f, "{}", variant_number_text(*r))?,
+                    Value::Sym(s) if s.as_str() == ":VLAX-TRUE" => write!(f, "-1")?,
+                    Value::Sym(s) if s.as_str() == ":VLAX-FALSE" => write!(f, "0")?,
+                    other => write!(f, "{other}")?,
+                }
+                write!(f, ">")
+            }
             Value::VlaObject(h) => write!(f, "#<VLA-OBJECT {:08X}>", h),
             Value::File(h) => write!(f, "<File: {}>", h),
             Value::CatchError(msg) => write!(f, "#<VL-CATCH-ALL-APPLY-ERROR: {}>", msg),

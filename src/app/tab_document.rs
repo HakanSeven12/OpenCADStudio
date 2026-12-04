@@ -826,6 +826,8 @@ impl DocumentTab {
                     h.model_space_ucs_name.clear();
                 }
             }
+            let ucs = self.active_ucs.clone();
+            self.scene.session.set_active_vport_ucs(ucs.as_ref());
         } else {
             let (origin, x_axis, y_axis, elevation, ortho, named, base) = match &self.active_ucs {
                 Some(ucs) => (

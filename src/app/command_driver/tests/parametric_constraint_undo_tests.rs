@@ -738,6 +738,8 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows =
             vec![crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "target_len".to_string(),
                 formula: "8".to_string(),
             }];
@@ -994,6 +996,84 @@ mod parametric_constraint_undo_tests {
         assert_eq!(selected, std::collections::HashSet::from([a, b]));
     }
 
+    #[test]
+    fn property_links_follow_modal_rename_and_reject_invalid_sizes_atomically() {
+        use crate::entities::property_link::drawing_links;
+        use crate::ui::window::named_parameters::NamedParametersMsg;
+        use document::entities::{Dimension, DimensionLinear, MText};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let dim = DimensionLinear::horizontal(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
+        let dimension = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
+        let text = app.tabs[i]
+            .scene
+            .add_entity(EntityType::MText(Box::new(MText::with_value(
+                "Note",
+                Vector3::ZERO,
+            ))));
+        app.create_parameter(i, "base_size", "2");
+        app.create_parameter(i, "detail", "base_size * 2");
+
+        for (handle, field) in [
+            (dimension, "dim_arrow_size"),
+            (dimension, "dim_text_height"),
+            (text, "height"),
+        ] {
+            app.tabs[i].scene.session.deselect_all();
+            app.tabs[i].scene.select_entity(handle, true);
+            app.tabs[i].selected_handle = Some(handle);
+            app.refresh_properties();
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field,
+                value: "detail".into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
+            assert_eq!(
+                app.tabs[i]
+                    .properties
+                    .property_links
+                    .get(field)
+                    .and_then(Option::as_deref),
+                Some("detail")
+            );
+        }
+
+        let check = |app: &OpenCADStudio, name: &str, value: f64| {
+            let doc = &app.tabs[i].scene.session.document;
+            let links: Vec<_> = drawing_links(doc).collect();
+            assert_eq!(links.len(), 3);
+            assert!(links
+                .iter()
+                .all(|(_, link)| link.name == name && link.value == value));
+        };
+        check(&app, "detail", 4.0);
+        let _ = app.update(Message::NamedParameters(NamedParametersMsg::Open));
+        assert_eq!(app.named_parameter_editor_rows[1].property_readers, 3);
+        app.named_parameter_editor_rows[0].name = "base".into();
+        app.named_parameter_editor_rows[0].formula = "3".into();
+        app.named_parameter_editor_rows[1].name = "size".into();
+        app.apply_named_parameter_editor_rows();
+        check(&app, "size", 6.0);
+        app.undo_steps(1);
+        check(&app, "detail", 4.0);
+        app.redo_steps(1);
+        check(&app, "size", 6.0);
+
+        app.apply_parameter_input(i, "base", "0");
+        app.delete_parameter(i, "base");
+        check(&app, "size", 6.0);
+        assert_eq!(
+            app.tabs[i].scene.named_parameters().resolve("base"),
+            Ok(3.0)
+        );
+    }
+
     /// A row that fails to validate (here, a formula that doesn't parse)
     /// must not silently vanish or corrupt the table: it's reported as an
     /// error and simply isn't added, while a valid row alongside it still
@@ -1006,10 +1086,14 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows = vec![
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "good".to_string(),
                 formula: "10".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "bad".to_string(),
                 formula: "1 +".to_string(),
             },
@@ -1049,14 +1133,20 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows = vec![
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "x".to_string(),
                 formula: "1".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "x".to_string(),
                 formula: "2".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "y".to_string(),
                 formula: "3".to_string(),
             },

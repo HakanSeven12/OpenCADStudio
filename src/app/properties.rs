@@ -3710,6 +3710,29 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             panel.active_field = if same_target { active_field } else { None };
             panel.expanded_groups = expanded_groups;
             panel.collapsed_sections = collapsed_sections;
+            if let [handle] = new_handles.as_slice() {
+                let doc = &self.tabs[i].scene.session.document;
+                if let Some(entity) = doc.get_entity(*handle) {
+                    use crate::entities::property_link::{links, Target};
+                    if !self.tabs[i].scene.named_parameters().is_empty() {
+                        for row in panel.sections.iter().flat_map(|section| &section.props) {
+                            if let Some(target) = Target::for_field(entity, row.field) {
+                                if matches!(row.value, PropValue::EditText(_))
+                                    && (target != Target::MTextHeight
+                                        || !crate::entities::annotative::is_annotative(doc, entity))
+                                {
+                                    panel.property_links.insert(row.field, None);
+                                }
+                            }
+                        }
+                    }
+                    for link in links(doc, entity) {
+                        panel
+                            .property_links
+                            .insert(link.target.field(), Some(link.name.to_owned()));
+                    }
+                }
+            }
             panel.source_handles = new_handles;
             panel.prop_vertex = prop_vertex;
             panel.prop_vertex_indicator_active = prop_vertex_indicator_active;

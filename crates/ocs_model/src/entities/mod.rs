@@ -57,6 +57,7 @@ pub mod properties;
 pub mod prompt_values;
 pub mod proxy_graphics;
 pub mod raster_image;
+pub mod property_link;
 pub mod ray;
 pub mod revcloud;
 pub mod reverse;

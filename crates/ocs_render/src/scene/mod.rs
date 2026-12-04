@@ -6881,8 +6881,21 @@ impl Scene {
     /// because a block set may name a drawing-level parameter. Names that only
     /// formulas read are not consulted, so the rule errs toward keeping.
     pub fn drop_unread_named_parameters(&mut self, names: Vec<String>) {
+        // Constraint cleanup must preserve a source read by a property,
+        // including a source used through a derived parameter.
+        if names.is_empty() {
+            return;
+        }
+        let readers: Vec<_> = crate::entities::property_link::drawing_links(&self.session.document)
+            .map(|(_, link)| link.name)
+            .collect();
         let unread: Vec<String> = names
             .into_iter()
+            .filter(|name| {
+                !readers
+                    .iter()
+                    .any(|source| self.named_parameters().depends_on(source, name))
+            })
             .filter(|name| {
                 !self
                     .session.parametric_constraints

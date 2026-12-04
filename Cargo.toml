@@ -687,9 +687,3 @@ path = "tests/zoom_extents_xline.rs"
 [[test]]
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
-
-# Temporary: the pinned codec does not read the text components of a point
-# label style (number and description), so COGO points drew no labels.
-# Drop when opencaddocument moves past acadrust 4ea7a27d.
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "4ea7a27d65991c8d85e276f1a9a8e7debc876ed7" }

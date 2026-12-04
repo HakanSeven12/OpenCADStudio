@@ -841,8 +841,9 @@ impl ModalKind {
     /// shrinking it clips the buttons.
     /// A message box: sized to its message and not resizable (no maximize
     /// button).
+    /// A question or notice: its frame has only the close button.
     pub fn message_box(self) -> bool {
-        matches!(self, ModalKind::TraverseNotice)
+        self.fixed_size() && self != ModalKind::TraverseAdjust
     }
 
     pub fn fixed_size(self) -> bool {
@@ -862,6 +863,7 @@ impl ModalKind {
             | K::PdfPassword
             | K::PluginConsent
             | K::TraverseNotice
+            | K::TraverseUnsaved
             | K::TraverseAdjust
             | K::DataExtractionUnsaved => true,
             #[cfg(not(target_arch = "wasm32"))]

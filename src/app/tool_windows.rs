@@ -378,13 +378,11 @@ impl OpenCADStudio {
                 self.windows.keyboard_tool = Some(kind);
             }
             None => {
-                // A new tool: cascade it from the ones already open, and back
-                // into its own window when it was in one when last closed.
-                let offset = if geometry.0 == Vector::ZERO {
-                    Vector::new(CASCADE * cascade, CASCADE * cascade)
-                } else {
-                    geometry.0
-                };
+                // A new tool: cascade it from the ones already open. The
+                // frame's geometry is not its own: it is that of the dialog
+                // it was opened from (swapped in for the message), so it is
+                // measured afresh and opens at its own size, not that one's.
+                let offset = Vector::new(CASCADE * cascade, CASCADE * cascade);
                 // Desktop: a dialog opens in a window of its own.
                 #[cfg(not(target_arch = "wasm32"))]
                 let wants_window = self.windows.main_window.is_some();
@@ -397,8 +395,8 @@ impl OpenCADStudio {
                     kind,
                     tab,
                     offset,
-                    resize: geometry.1,
-                    content_size: geometry.2,
+                    resize: Vector::ZERO,
+                    content_size: None,
                     #[cfg(not(target_arch = "wasm32"))]
                     window: None,
                     #[cfg(not(target_arch = "wasm32"))]
@@ -1183,14 +1181,15 @@ impl OpenCADStudio {
                 true,
                 kind.fixed_size(),
                 false,
-                !kind.message_box(),
+                kind != ModalKind::TraverseNotice,
             );
             if let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
                 tool.window = Some(id);
             }
             self.windows.os_windows
                 .push(OsWindow::new(id, Detached::Tool(kind), placement, opener));
-            tasks.push(open.chain(own_window(id, self.windows.main_window)));
+            let own = own_window(id, self.windows.main_window);
+            tasks.push(if kind.message_box() { open.chain(own).chain(close_button_only(id)) } else { open.chain(own) });
         }
         let panels: Vec<(crate::ui::dock::PanelId, WindowPlacement)> = self
             .dock_ui.dock
@@ -1548,6 +1547,39 @@ fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Mes
             })
         })
         .discard()
+}
+
+/// A message box's frame keeps only its close button (Windows): no
+/// minimize or maximize, as the system's message boxes.
+#[cfg(target_os = "windows")]
+fn close_button_only(id: iced::window::Id) -> Task<Message> {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+    iced::window::run(id, |window| {
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+        let hwnd = handle.hwnd.get() as _;
+        // SAFETY: `hwnd` is a live window of this process.
+        unsafe {
+            let style = wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE);
+            wm::SetWindowLongPtrW(hwnd, wm::GWL_STYLE, style & !((wm::WS_MINIMIZEBOX | wm::WS_MAXIMIZEBOX) as isize));
+            wm::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE | wm::SWP_FRAMECHANGED,
+            );
+        }
+    })
+    .discard()
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+fn close_button_only(_id: iced::window::Id) -> Task<Message> {
+    Task::none()
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]

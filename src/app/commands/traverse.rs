@@ -46,6 +46,57 @@ fn default_point_label_style(doc: &document::Document) -> Option<Handle> {
     })
 }
 
+/// A layer of the drawing, added with `color` (Continuous) when missing.
+fn ensure_layer(doc: &mut document::Document, name: &str, color: i16) -> Option<u64> {
+    if !doc.layers.contains(name) {
+        let mut layer = document::tables::Layer::new(name);
+        layer.handle = doc.allocate_handle();
+        layer.color = document::types::Color::from_index(color);
+        layer.line_type = "Continuous".into();
+        let _ = doc.layers.add(layer);
+    }
+    doc.layers.get(name).map(|l| l.handle.value())
+}
+
+/// The point label style the editor's points take. A metric drawing gets
+/// the one a new metric drawing has (measured): "Point#-Elevation-Description"
+/// on layer V-NODE-TEXT (colour 11), each text 2.5 mm high by layer, the
+/// number over and the description under the elevation, which is to the
+/// right of the marker with two decimals. Other drawings take their
+/// default point label style.
+fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
+    const NAME: &str = "Point#-Elevation-Description";
+    if !metric(doc) {
+        return default_point_label_style(doc);
+    }
+    let named = doc.objects.values().find_map(|o| match o {
+        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" && a.decode().strings.first().is_some_and(|s| s == NAME) => Some(a.handle),
+        _ => None,
+    });
+    if named.is_some() {
+        return named;
+    }
+    let layer = ensure_layer(doc, "V-NODE-TEXT", 11)?;
+    c3d::add_point_label_style(doc, NAME, |s| {
+        s.settings.layer = Some(layer);
+        s.settings.dragged.stacked = Some(false);
+        for c in &mut s.components {
+            c.height = Some(0.0025);
+            c.border.gap = 0.00075;
+            c.x_offset = 0.0;
+            if c.contents.starts_with("<[16797697(") {
+                c.contents = "<[16797697(2593)]>".into();
+                c.text_color = Some(document::types::Color::ByLayer);
+            } else if c.contents.starts_with("<[33574914(") {
+                c.contents = "<[33574914(2098|2387|2433|2657|2593|2609)]>".into();
+            } else if c.contents.starts_with("<[67129348(") {
+                c.text_color = Some(document::types::Color::ByLayer);
+            }
+        }
+    })
+    .ok()
+}
+
 fn drawing_point(points: &[c3d::CogoPoint], s: &str) -> Option<[f64; 2]> {
     let s = s.trim();
     let n = s.parse::<u32>().ok();
@@ -246,6 +297,13 @@ impl OpenCADStudio {
                 self.palettes.traverse_settings = Some(SettingsWindow { settings: self.palettes.traverse.settings, conflict_open: false });
                 self.active_modal = Some(crate::app::ModalKind::TraverseSettings);
             }
+            TraverseMsg::Dock(bottom) => {
+                let (ww, wh) = self.dock_workspace_size();
+                let h = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map_or(280.0, |f| f.h).min(wh * 0.5);
+                let rect = if bottom { (0.0, (wh - h).max(0.0), ww) } else { (ww * 0.2, wh * 0.2, ww * 0.6) };
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, h));
+                self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
+            }
             TraverseMsg::Help => self.command_line.push_info(crate::t!("Traverse Editor: type a row per side; Point rows start the traverse at a coordinate or a COGO point, Lines and arcs turn clockwise from the back sight, a bearing (N45E) gives the direction itself.").as_ref()),
             TraverseMsg::ToggleMenu(menu) => t.menu = Some(menu),
             TraverseMsg::CloseMenu => {}
@@ -282,6 +340,13 @@ impl OpenCADStudio {
                     // works out the radius again.
                     if c == trv::Cell::Length && r.side == trv::Side::ChordArc && r.distance.trim().is_empty() && r.chord.is_some() {
                         r.radius.clear();
+                    }
+                    // Measured: once a Chord Arc with its chord and radius is
+                    // edited, a length kept from its file is worked out from
+                    // them again (shown in italics).
+                    if r.side == trv::Side::ChordArc && !matches!(c, trv::Cell::Length | trv::Cell::Delta) && !r.distance.trim().is_empty() && !r.radius.trim().is_empty() {
+                        r.length.clear();
+                        r.delta.clear();
                     }
                     t.dirty = true;
                 }
@@ -441,8 +506,10 @@ impl OpenCADStudio {
         t.saved = false;
         t.status = None;
         t.ensure_new_row();
+        // Measured: another traverse opened takes the previous one's side
+        // labels away (its points and their labels stay).
         let i = self.active_tab;
-        self.tabs[i].scene.keep_temp_graphics();
+        self.tabs[i].scene.set_temp_graphics(Vec::new());
     }
 
     /// After REGEN: the open editor's labels come back.
@@ -491,7 +558,18 @@ impl OpenCADStudio {
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
         let layer = {
             let doc = &self.tabs[i].scene.session.document;
-            c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some()).unwrap_or_else(|| self.tabs[i].active_layer.clone())
+            c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some())
+        };
+        // A metric drawing without a point creation layer puts them on
+        // V-NODE (colour 1), as a new metric drawing does (measured).
+        let layer = match layer {
+            Some(l) => l,
+            None if metric(&self.tabs[i].scene.session.document) && t.draw.points() => {
+                let doc = &mut self.tabs[i].scene.session.document;
+                ensure_layer(doc, "V-NODE", 1);
+                "V-NODE".to_string()
+            }
+            None => self.tabs[i].active_layer.clone(),
         };
         for (k, row) in t.rows.iter().enumerate() {
             let Some(Some(Ok(s))) = t.solved.get(k) else { continue };
@@ -652,10 +730,10 @@ impl OpenCADStudio {
                 self.command_line.push_error(&e.to_string());
             }
         }
-        // Measured: the editor's points carry the drawing's default point
-        // label style themselves (the _All Points group has none), so they
-        // are labelled with number, elevation and description.
-        if let Some(label) = default_point_label_style(doc) {
+        // Measured: the editor's points carry the drawing's point label
+        // style themselves (the _All Points group has none), so they are
+        // labelled with number, elevation and description.
+        if let Some(label) = traverse_point_label_style(doc) {
             let _ = c3d::set_cogo_point_label_style(doc, h, label);
         }
         Some((h, number))
@@ -1211,7 +1289,11 @@ impl OpenCADStudio {
         // Measured: start at the first point, end at the last side's point,
         // close on the start.
         w.start = t.points.first().map(|p| p.1.clone()).unwrap_or_default();
-        w.end = t.legs.iter().rev().find(|l| l.kind != Side::SideShot).map(|l| l.name.clone()).unwrap_or_default();
+        // Measured: the end shows the last side's point as coordinates
+        // ("1009.9924m,999.9898m").
+        let unit = if metric(&self.tabs[self.active_tab].scene.session.document) { "m" } else { "'" };
+        let Some(w) = self.palettes.traverse_adjust.as_mut() else { return };
+        w.end = t.legs.iter().rev().find(|l| l.kind != Side::SideShot).map(|l| format!("{:.4}{unit},{:.4}{unit}", l.end[0], l.end[1])).unwrap_or_default();
         w.closure = w.start.clone();
         // Reopened on the same traverse: the points it had (measured).
         if let Some((_, [s, e, c])) = self.palettes.traverse_adjust_last.as_ref().filter(|l| l.0 == source) {
@@ -1219,7 +1301,7 @@ impl OpenCADStudio {
             if known(s) {
                 w.start = s.clone();
             }
-            if known(e) {
+            if known(e) || trv::parse_xy(e).is_some() {
                 w.end = e.clone();
             }
             if known(c) || trv::parse_xy(c).is_some() {
@@ -1308,8 +1390,8 @@ impl OpenCADStudio {
         let value = [&w.start, &w.end, &w.closure][k].trim().to_string();
         let known = t.points.iter().any(|p| p.1.eq_ignore_ascii_case(&value)) || t.legs.iter().any(|l| l.name.eq_ignore_ascii_case(&value));
         let ok = match f {
-            PointField::Closure => known || trv::parse_xy(&value).is_some(),
-            _ => known,
+            PointField::Closure | PointField::End => known || trv::parse_xy(&value).is_some(),
+            PointField::Start => known,
         };
         if !ok {
             let message = match f {

@@ -426,7 +426,8 @@ fn dir(a: [f64; 2], b: [f64; 2]) -> f64 {
 pub fn parse_xy(text: &str) -> Option<[f64; 2]> {
     let parts: Vec<&str> = text.split([',', '\t']).collect();
     match parts[..] {
-        [x, y] => Some([number(x)?, number(y)?]),
+        // A coordinate may carry its unit ("1009.9924m").
+        [x, y] => Some([number(x.trim().trim_end_matches(['m', '\'']))?, number(y.trim().trim_end_matches(['m', '\'']))?]),
         _ => None,
     }
 }
@@ -1020,6 +1021,10 @@ pub struct Adjustment {
 
 /// The index after the leg that ends at point `name`.
 fn ends_at(t: &Traverse, name: &str) -> Option<usize> {
+    if let Some(p) = parse_xy(name) {
+        // Coordinates: the last side ending there.
+        return t.legs.iter().rposition(|l| l.kind != Side::SideShot && (l.end[0] - p[0]).hypot(l.end[1] - p[1]) < 1e-3).map(|i| i + 1);
+    }
     t.legs.iter().position(|l| l.name.eq_ignore_ascii_case(name) && l.kind != Side::SideShot).map(|i| i + 1)
 }
 

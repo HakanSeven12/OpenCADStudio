@@ -1065,9 +1065,20 @@ impl OpenCADStudio {
         let Some(f) = self.dock_ui.dock.float_rect(id) else { return 0.0 };
         let (ww, wh) = self.dock_workspace_size();
         if f.x <= 1.0 && f.w >= ww - 2.0 && f.y + f.h >= wh - 2.0 && f.h < wh * 0.7 {
-            f.h
+            f.h + self.command_line_band()
         } else {
             0.0
+        }
+    }
+
+    /// Room the command line's bar takes between the drawing and a pallet
+    /// docked along the bottom: there the bar sits under the drawing
+    /// instead of over its bottom, so nothing of the drawing is covered.
+    pub(crate) fn command_line_band(&self) -> f32 {
+        if self.prefs.command_line_hidden {
+            0.0
+        } else {
+            crate::ui::command_line::BAR_H + 2.0
         }
     }
 

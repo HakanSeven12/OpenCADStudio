@@ -101,6 +101,8 @@ pub enum TraverseMsg {
     Erase,
     Settings,
     Help,
+    /// Automation: dock the pallet along the bottom (`true`) or float it.
+    Dock(bool),
     ToggleMenu(Menu),
     CloseMenu,
     Draw(DrawMode),

@@ -833,7 +833,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::TraverseUnsaved => {
                 let pending = self.palettes.traverse.pending?;
-                sized_flow(ex, 460, 240, |flow| crate::ui::traverse_editor::view_unsaved(pending, flow))
+                sized_flow(ex, 780, 240, |flow| crate::ui::traverse_editor::view_unsaved(pending, flow))
             }
             super::super::ModalKind::TraverseNotice => {
                 let (_, message, icon) = self.palettes.traverse_notice.as_ref()?;

@@ -103,6 +103,37 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
     tokens
 }
 
+/// The xdata one entity can carry, in bytes.
+const XDATA_ROOM: i64 = 16383;
+
+/// The bytes one application's xdata groups take, as the reference counts
+/// them: 2 for the application, then 2 for each group code and its value
+/// (a string 2 + 2 per character, a binary chunk 1 + its bytes). An
+/// application with no groups takes nothing. `None` when a group does not
+/// carry the value its code needs.
+fn xdata_app_size(groups: &[(i16, DxfValue)]) -> Option<usize> {
+    if groups.is_empty() {
+        return Some(0);
+    }
+    let mut size = 2;
+    for (code, value) in groups {
+        let payload = match (code, value) {
+            (1000, DxfValue::Str(s)) => 2 + 2 * s.encode_utf16().count(),
+            (1003, DxfValue::Str(_)) => 2,
+            (1002, DxfValue::Str(s)) if s == "{" || s == "}" => 1,
+            (1004, DxfValue::Str(s)) if s.len() % 2 == 0 && s.chars().all(|c| c.is_ascii_hexdigit()) => 1 + s.len() / 2,
+            (1005, DxfValue::Str(_) | DxfValue::Handle(_)) => 8,
+            (1010..=1013, DxfValue::Point(_)) => 24,
+            (1040..=1042, DxfValue::Real(_) | DxfValue::Int(_)) => 8,
+            (1070, DxfValue::Int(_)) => 2,
+            (1071, DxfValue::Int(_)) => 4,
+            _ => return None,
+        };
+        size += 2 + payload;
+    }
+    Some(size)
+}
+
 pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     // Set auto-command registration hook for (defun c:NAME ...)
     let b_cmd = bridge.clone();
@@ -186,6 +217,56 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(ename, app_list.as_deref()).map_err(LispError::Cad)?;
         Ok(dxf_to_lisp(&records))
+    });
+
+    // `(xdroom ename)`: the xdata room left on an entity, 16383 bytes in all.
+    let b = bridge.clone();
+    env.def_subr("XDROOM", move |args, _| {
+        let [Value::Ename(h)] = args else {
+            return match args {
+                [other] => Err(LispError::TypeError { expected: "ename", actual: other.to_string() }),
+                _ => Err(LispError::WrongArgCount { expected: "1", actual: args.len() }),
+            };
+        };
+        let br = b.lock().unwrap();
+        let Ok(records) = br.ent_get(*h, Some(&["*".to_string()])) else {
+            return Ok(Value::Nil);
+        };
+        let used = records
+            .iter()
+            .find_map(|(c, v)| match (c, v) {
+                (-3, DxfValue::XData(apps)) => Some(apps.iter().map(|(_, g)| xdata_app_size(g).unwrap_or(0)).sum()),
+                _ => None,
+            })
+            .unwrap_or(0);
+        Ok(Value::Int(XDATA_ROOM - used as i64))
+    });
+
+    // `(xdsize '(-3 ("APP" groups...) ...))`, the -3 may be left out: the bytes
+    // the xdata takes. An application that is not registered gives nil.
+    let b = bridge.clone();
+    env.def_subr("XDSIZE", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        let bad = || LispError::Eval(format!("bad xdata list: {}", args[0]));
+        let list = match &args[0] {
+            Value::Cons(c) if matches!(c.car, Value::Int(-3)) => c.cdr.clone(),
+            other => other.clone(),
+        };
+        let apps = list.to_vec().filter(|a| !a.is_empty()).ok_or_else(bad)?;
+        let br = b.lock().unwrap();
+        let mut total = 0usize;
+        for app in apps {
+            let items = app.to_vec().ok_or_else(bad)?;
+            let Some(Value::Str(name)) = items.first() else { return Err(bad()) };
+            if br.tbl_search("APPID", name).is_none() {
+                return Ok(Value::Nil);
+            }
+            let groups = lisp_to_dxf(&Value::from_slice(&items[1..])).map_err(|_| bad())?;
+            total += xdata_app_size(&groups).ok_or_else(bad)?;
+        }
+        Ok(Value::Int(total as i64))
     });
 
     let b = bridge.clone();

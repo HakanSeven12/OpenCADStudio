@@ -837,18 +837,20 @@ impl<'a> HostSession<'a> {
             return false;
         };
         let xd = &mut entity.common_mut().extended_data;
-        // Drop any existing record for this app, then append the new one.
-        let kept: Vec<_> = xd
-            .records()
-            .iter()
-            .filter(|r| r.application_name != app)
-            .cloned()
-            .collect();
+        // Replace the app's record where it is (its place in the entity's
+        // order stays), or append it when the app has none yet.
+        let mut kept: Vec<_> = xd.records().to_vec();
+        match kept.iter().position(|r| r.application_name == app) {
+            Some(at) => {
+                kept.retain(|r| r.application_name != app);
+                kept.insert(at, record);
+            }
+            None => kept.push(record),
+        }
         xd.clear();
         for r in kept {
             xd.add_record(r);
         }
-        xd.add_record(record);
         // Drop stale verbatim EED for this app so the fresh record — not the
         // pre-edit bytes captured on a prior read — wins on the next save.
         // Otherwise a plugin's edit made after a save/reopen (which registered

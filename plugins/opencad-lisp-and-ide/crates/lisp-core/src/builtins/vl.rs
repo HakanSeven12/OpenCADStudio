@@ -1193,6 +1193,31 @@ pub fn register(env: &mut Env) {
         Ok(Value::T)
     });
 
+    // `(defun-q-list-ref 'name)`: the list a `defun-q` function is kept as.
+    env.def_subr("DEFUN-Q-LIST-REF", |args, env_rc| {
+        let [Value::Sym(sym)] = args else {
+            return match args {
+                [other] => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+                _ => Err(LispError::WrongArgCount { expected: "1", actual: args.len() }),
+            };
+        };
+        Ok(env_rc
+            .borrow()
+            .get(sym)
+            .filter(crate::eval::is_list_function)
+            .unwrap_or(Value::Nil))
+    });
+    // `(defun-q-list-set 'name '((args) body...))`: sets the function's list.
+    env.def_subr("DEFUN-Q-LIST-SET", |args, env_rc| {
+        let [Value::Sym(sym), list] = args else {
+            return match args {
+                [other, _] => Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
+                _ => Err(LispError::WrongArgCount { expected: "2", actual: args.len() }),
+            };
+        };
+        Env::setq(env_rc, *sym, list.clone());
+        Ok(Value::Sym(*sym))
+    });
     env.def_subr("VL-SYMBOL-VALUE", |args, env_rc| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount {

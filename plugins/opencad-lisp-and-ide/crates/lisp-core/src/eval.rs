@@ -332,6 +332,8 @@ pub fn eval_with_depth(
                 let maybe_f = env.borrow().get(op_sym);
                 if let Some(f) = maybe_f {
                     f
+                } else if op_sym.as_str() == "DEFUN-Q" {
+                    break 'eval_cons eval_defun_q(cdr, env);
                 } else {
                     match try_eval_dynamic_vla(op_sym.as_str(), cdr, env, call_depth) {
                         Ok(Some(vla_res)) => break 'eval_cons Ok(vla_res),
@@ -803,6 +805,40 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
     env.borrow_mut()
         .set_local(name_sym, Value::USubr(user_fn));
     Ok(Value::Sym(name_sym))
+}
+
+/// `(defun-q name (args / locals) body...)`: the function is kept as the list
+/// `((args / locals) body...)`, which `defun-q-list-ref` reads, `append`
+/// joins (`s::startup`) and a call runs like a lambda.
+#[inline(never)]
+fn eval_defun_q(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+    let Value::Cons(c) = cdr else {
+        return Err(LispError::WrongArgCount { expected: "at least 2 (name args body...)", actual: 0 });
+    };
+    let name = match &c.car {
+        Value::Sym(s) => *s,
+        other => {
+            return Err(LispError::TypeError { expected: "function name symbol", actual: other.to_string() })
+        }
+    };
+    let Value::Cons(rest) = &c.cdr else {
+        return Err(LispError::WrongArgCount { expected: "at least 2 (name args body...)", actual: 1 });
+    };
+    parse_param_list(&rest.car)?;
+    env.borrow_mut().set_local(name, c.cdr.clone());
+    Ok(Value::Sym(name))
+}
+
+/// Whether `func` is a function kept as a list, `((args / locals) body...)`.
+pub fn is_list_function(func: &Value) -> bool {
+    let Value::Cons(c) = func else { return false };
+    match &c.car {
+        Value::Nil => true,
+        params @ Value::Cons(_) => params
+            .to_vec()
+            .is_some_and(|items| items.iter().all(|v| matches!(v, Value::Sym(_)))),
+        _ => false,
+    }
 }
 
 #[inline(never)]
@@ -1504,6 +1540,10 @@ pub fn apply_with_depth(
             if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
                 let lambda_fn = eval_lambda(&c.cdr, env)?;
                 return apply_with_depth(&lambda_fn, args, env, call_depth);
+            }
+            if is_list_function(func) {
+                let list_fn = eval_lambda(func, env)?;
+                return apply_with_depth(&list_fn, args, env, call_depth);
             }
             Err(LispError::Eval(format!(
                 "bad function: {}",

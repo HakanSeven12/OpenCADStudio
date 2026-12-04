@@ -1146,7 +1146,9 @@ pub struct OpenCadRustBridge {
     pub defer_host_dirty: bool,
     pub host_geometry_dirty: std::sync::atomic::AtomicBool,
     pub(crate) write_batch: Mutex<HostWriteBatch>,
-    pub registered_apps: std::collections::HashSet<String>,
+    /// Names `regapp` took that the drawing may not list yet: it gets the
+    /// entry with the first xdata written for the name.
+    pub registered_apps: Vec<String>,
     pub active_host_command: Option<String>,
     pub init_dia_flag: bool,
     /// Pending `initget` bits and keyword string; consumed by the next get* call.
@@ -2573,7 +2575,7 @@ impl OpenCadRustBridge {
             defer_host_dirty: false,
             host_geometry_dirty: std::sync::atomic::AtomicBool::new(false),
             write_batch: Mutex::new(HostWriteBatch::default()),
-            registered_apps: std::collections::HashSet::new(),
+            registered_apps: Vec::new(),
             active_host_command: None,
             init_dia_flag: false,
             init_get_state: None,
@@ -3036,13 +3038,14 @@ fn entity_to_dxf_with_xdata(
 ) -> Vec<(i16, DxfValue)> {
     let mut dxf = entity_to_dxf(ent);
     if let Some(apps) = app_list {
-        let match_all = apps.iter().any(|a| a == "*");
+        // Each name is a wildcard pattern ("*", "MY*", "A,B"); records keep their order.
         let mut xdata_apps = Vec::new();
-        if match_all {
-            for rec in ent.common().extended_data.records() {
+        for rec in ent.common().extended_data.records() {
+            if apps.iter().any(|p| lisp_cad::dxf_wildcard_match(&rec.application_name, p)) {
                 xdata_apps.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
             }
-        } else {
+        }
+        if xdata_apps.is_empty() {
             for app_name in apps {
                 if let Some(rec) = host_opt.and_then(|host| host.read_record(h, app_name)) {
                     xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));
@@ -4889,13 +4892,11 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
-        let is_new = self.registered_apps.insert(name.to_ascii_uppercase());
-        let _ = with_host(|h| {
-            if !h.document().app_ids.contains(name) {
-                // Host APPID table
-            }
-        });
-        Ok(is_new)
+        if self.tbl_search("APPID", name).is_some() {
+            return Ok(false);
+        }
+        self.registered_apps.push(name.to_owned());
+        Ok(true)
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String> {
@@ -6294,7 +6295,10 @@ impl CadBridge for OpenCadRustBridge {
         if table.eq_ignore_ascii_case("BLOCK") && is_layout_block(symbol) {
             return None;
         }
-        table_record(table, symbol)
+        table_record(table, symbol).or_else(|| {
+            let mut registered = self.registered_apps.iter().filter(|_| table.eq_ignore_ascii_case("APPID"));
+            registered.find(|n| n.eq_ignore_ascii_case(symbol)).map(|n| appid_record(n))
+        })
     }
 
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
@@ -6304,6 +6308,7 @@ impl CadBridge for OpenCadRustBridge {
             *cursor = 0;
         }
         let at = *cursor;
+        let registered = &self.registered_apps;
         let all_entries = crate::context::with_host(|h| {
             let doc = h.document();
             let entries: Vec<Vec<(i16, DxfValue)>> = match tbl_upper.as_str() {
@@ -6318,7 +6323,10 @@ impl CadBridge for OpenCadRustBridge {
                 // Only the one at the cursor: a record lists the members of its block.
                 "BLOCK" => return doc.block_records.iter().filter(|b| !is_layout_block(&b.name)).nth(at).map(|b| block_objects::block_to_dxf(doc, b)).into_iter().collect(),
                 "DIMSTYLE" => doc.dim_styles.iter().map(|d| dimstyle_to_dxf(doc, d)).collect(),
-                "APPID" => doc.app_ids.iter().map(appid_to_dxf).collect(),
+                "APPID" => {
+                    let pending = registered.iter().filter(|n| !doc.app_ids.contains(n));
+                    doc.app_ids.iter().map(appid_to_dxf).chain(pending.map(|n| appid_record(n))).collect()
+                }
                 "VIEW" => doc.views.iter().map(view_to_dxf).collect(),
                 "VPORT" => doc.vports.iter().map(vport_to_dxf).collect(),
                 "UCS" => doc.ucss.iter().map(ucs_to_dxf).collect(),
@@ -7261,9 +7269,13 @@ fn dimstyle_to_dxf(doc: &CadDocument, ds: &ocs_plugin_api::host::codec::tables::
 }
 
 fn appid_to_dxf(app: &ocs_plugin_api::host::codec::tables::AppId) -> Vec<(i16, DxfValue)> {
+    appid_record(&app.name)
+}
+
+fn appid_record(name: &str) -> Vec<(i16, DxfValue)> {
     vec![
         (0, DxfValue::Str("APPID".into())),
-        (2, DxfValue::Str(app.name.clone())),
+        (2, DxfValue::Str(name.to_owned())),
         (70, DxfValue::Int(0)),
     ]
 }
@@ -10416,8 +10428,13 @@ mod tests {
         let mut bridge = OpenCadRustBridge::new();
         // 1. reg_app
         assert!(bridge.reg_app("SURVEY_DATA").unwrap());
-        // Second registration returns false
+        // Second registration returns false, whatever the case
         assert!(!bridge.reg_app("SURVEY_DATA").unwrap());
+        assert!(!bridge.reg_app("Survey_Data").unwrap());
+        // The name is in the table before any entity carries its xdata
+        let name = (2, DxfValue::Str("SURVEY_DATA".into()));
+        assert!(bridge.tbl_search("APPID", "survey_data").unwrap().contains(&name));
+        assert!(bridge.tbl_search("LAYER", "SURVEY_DATA").is_none());
 
         // 2. ExtendedDataRecord conversion
         let records = vec![

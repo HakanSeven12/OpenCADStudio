@@ -405,3 +405,62 @@ fn reregistering_a_changed_panel_keeps_it_open() {
         "the open panel closed when its plugin registered it again"
     );
 }
+
+/// Asks for a text, then shows a dialog, then asks for a point.
+#[derive(Default)]
+struct AsksThenShowsDialog {
+    step: u32,
+}
+
+impl ocs_plugin_api::host::InteractiveCommand for AsksThenShowsDialog {
+    fn prompt(&self) -> String {
+        if self.step < 2 { "How many: " } else { "Base point: " }.to_owned()
+    }
+    fn on_point(&mut self, _pt: [f64; 3]) -> ocs_plugin_api::host::CommandStep {
+        ocs_plugin_api::host::CommandStep::Done
+    }
+    fn on_enter(&mut self) -> ocs_plugin_api::host::CommandStep {
+        if self.step == 0 {
+            self.step = 1;
+        }
+        ocs_plugin_api::host::CommandStep::NeedPoint
+    }
+    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+        (self.step == 1).then(|| ocs_plugin_api::dialog::DialogDef::new("Settings"))
+    }
+    fn on_dialog_response(
+        &mut self,
+        _response: ocs_plugin_api::dialog::DialogResponse,
+    ) -> ocs_plugin_api::host::CommandStep {
+        self.step = 2;
+        ocs_plugin_api::host::CommandStep::NeedPoint
+    }
+}
+
+/// A dialog a plugin command shows after one of its prompts opens, and the
+/// answered prompt is not printed again.
+#[test]
+fn a_dialog_shown_after_a_prompt_opens() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    HostSession::new(&mut app, 0).start_interactive(Box::new(AsksThenShowsDialog::default()));
+    assert!(!app.dialog_open(crate::app::ModalKind::PluginDialog));
+    let asked = |app: &OpenCADStudio, prompt: &str| {
+        app.command_line.history.iter().filter(|e| e.text.contains(prompt)).count()
+    };
+    let before = asked(&app, "How many");
+
+    let step = app.tabs[0].active_cmd.as_mut().unwrap().on_enter();
+    let _ = app.apply_cmd_result(step);
+    assert!(app.dialog_open(crate::app::ModalKind::PluginDialog), "the dialog did not open");
+    assert_eq!(
+        app.plugins.plugin_dialog_state.as_ref().unwrap().def.title,
+        "Settings"
+    );
+    assert_eq!(asked(&app, "How many"), before);
+
+    let _ = app.on_plugin_dialog_submit();
+    assert!(!app.dialog_open(crate::app::ModalKind::PluginDialog));
+    assert!(app.tabs[0].active_cmd.is_some());
+    assert_eq!(asked(&app, "Base point"), 1);
+}

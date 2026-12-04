@@ -244,6 +244,8 @@ impl<'a> HostSession<'a> {
             }
             TableOperation::GroupCreate { name, members } => self.group_create(&name, &members),
             TableOperation::GroupAppend { name, members } => self.group_append(&name, &members),
+            TableOperation::GroupRemove { name, members } => self.group_remove(&name, &members),
+            TableOperation::GroupDelete { name } => self.group_delete(&name),
             TableOperation::DrawingSaveAs { path } => self.drawing_save_as(&path),
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)

@@ -335,6 +335,13 @@ mod tests {
             TableOperation::DrawingSaveAs {
                 path: "C:/Sheets/A-101.rev2.dwg".into(),
             },
+            TableOperation::GroupRemove {
+                name: "Row-1".into(),
+                members: vec![document::Handle::new(0x2C)],
+            },
+            TableOperation::GroupDelete {
+                name: "Row-1".into(),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

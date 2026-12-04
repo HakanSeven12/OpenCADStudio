@@ -5667,6 +5667,63 @@ fn plugin_makes_and_extends_a_named_group() {
     assert_eq!(members(&app, "Row-1"), Some(vec![a, b]), "undo takes the appended one out");
 }
 
+/// A plugin takes entities out of a named group and deletes a group, each in
+/// one undo step; members keep or lose their back-link to the group with them.
+#[test]
+fn plugin_removes_from_and_deletes_a_named_group() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut add_line = |app: &mut OpenCADStudio, x: f64| {
+        let mut line = Line::default();
+        line.end.x = x;
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (a, b, c) = (add_line(&mut app, 1.0), add_line(&mut app, 2.0), add_line(&mut app, 3.0));
+    app.finish_pending_history(0);
+    let depth = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.len();
+    let members = |app: &OpenCADStudio, name: &str| {
+        app.tabs[0]
+            .scene
+            .session
+            .groups()
+            .find(|g| g.name == name)
+            .map(|g| g.entities.clone())
+    };
+    let linked = |app: &OpenCADStudio, entity: Handle, group: Handle| {
+        app.tabs[0].scene.session.document.get_entity(entity).unwrap().common().reactors.contains(&group)
+    };
+    let run = |app: &mut OpenCADStudio, op: Op| {
+        let mut host = HostSession::new(app, 0);
+        let result = host.table_operation(op);
+        drop(host);
+        app.finish_pending_history(0);
+        result
+    };
+    let made = run(&mut app, Op::GroupCreate { name: "Row-1".into(), members: vec![a, b, c] }).unwrap();
+    let before = depth(&app);
+
+    assert_eq!(run(&mut app, Op::GroupRemove { name: "row-1".into(), members: vec![b] }), Ok(made));
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, c]));
+    assert!(!linked(&app, b, made) && linked(&app, a, made) && linked(&app, c, made));
+    assert_eq!(depth(&app), before + 1, "one undo step");
+    assert!(run(&mut app, Op::GroupRemove { name: "Row-1".into(), members: vec![a, b] }).is_err(), "b is not in it");
+    assert!(run(&mut app, Op::GroupRemove { name: "Nope".into(), members: vec![a] }).is_err());
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, c]), "a refusal removes nothing");
+
+    assert_eq!(run(&mut app, Op::GroupDelete { name: "ROW-1".into() }), Ok(made));
+    assert_eq!(members(&app, "Row-1"), None);
+    assert!(!linked(&app, a, made) && !linked(&app, c, made));
+    assert!(app.tabs[0].scene.session.document.get_entity(a).is_some(), "the entities stay");
+    assert!(run(&mut app, Op::GroupDelete { name: "Row-1".into() }).is_err());
+    assert_eq!(depth(&app), before + 2, "refusals record nothing");
+
+    app.undo_steps(1);
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, c]), "undo brings the group back");
+    app.undo_steps(1);
+    assert_eq!(members(&app, "Row-1"), Some(vec![a, b, c]));
+}
+
 /// A plugin saves the drawing under a new name; the tab then is that file.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

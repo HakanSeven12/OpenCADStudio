@@ -264,7 +264,10 @@
 /// (named groups) and `TableOperation::DrawingSaveAs` (save the drawing under
 /// a new name). A v42 host cannot decode them, so a plugin that sends them
 /// declares v43.
-pub const API_VERSION: u32 = 43;
+/// v44 appends `TableOperation::GroupRemove` and `TableOperation::GroupDelete`
+/// (take entities out of a named group, delete a group). A v43 host cannot
+/// decode them, so a plugin that sends them declares v44.
+pub const API_VERSION: u32 = 44;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

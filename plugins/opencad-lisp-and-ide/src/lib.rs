@@ -397,6 +397,37 @@ mod tests {
                     }
                     Ok(group.handle)
                 }
+                ocs_plugin_api::host::TableOperation::GroupRemove { name, members } => {
+                    use ocs_plugin_api::host::document::objects::ObjectType;
+                    let group = self
+                        .doc
+                        .objects
+                        .values_mut()
+                        .find_map(|o| match o {
+                            ObjectType::Group(g) if g.name.eq_ignore_ascii_case(&name) => Some(g),
+                            _ => None,
+                        })
+                        .ok_or("no such group")?;
+                    if members.iter().any(|h| !group.entities.contains(h)) {
+                        return Err("not in the group".into());
+                    }
+                    group.entities.retain(|h| !members.contains(h));
+                    Ok(group.handle)
+                }
+                ocs_plugin_api::host::TableOperation::GroupDelete { name } => {
+                    use ocs_plugin_api::host::document::objects::ObjectType;
+                    let handle = self
+                        .doc
+                        .objects
+                        .values()
+                        .find_map(|o| match o {
+                            ObjectType::Group(g) if g.name.eq_ignore_ascii_case(&name) => Some(g.handle),
+                            _ => None,
+                        })
+                        .ok_or("no such group")?;
+                    self.doc.objects.remove(&handle);
+                    Ok(handle)
+                }
                 ocs_plugin_api::host::TableOperation::DrawingSaveAs { path } => {
                     self.commands.push(format!("SAVEAS {path}"));
                     Ok(Handle::NULL)
@@ -949,6 +980,15 @@ mod tests {
         let (_, errors) = run(&mut host, r#"(vla-SaveAs doc "C:/Jobs/A.rev2.dwg")"#);
         assert!(errors.is_empty(), "{errors}");
         assert_eq!(host.commands.last().map(String::as_str), Some("SAVEAS C:/Jobs/A.rev2.dwg"));
+
+        // Take one out, refuse one that is not in it, then delete the group.
+        let (out, _) = run(&mut host, r#"(list
+              (progn (vla-RemoveItems grp (list (vlax-ename->vla-object e1))) (vla-get-Count grp))
+              (vl-catch-all-error-p (vl-catch-all-apply 'vla-RemoveItems (list grp (list (vlax-ename->vla-object e1)))))
+              (vla-get-Count grp)
+              (vlax-method-applicable-p grp 'RemoveItems)
+              (progn (vla-Delete grp) (vla-get-Count groups)))"#);
+        assert_eq!(out, "(1 T 1 T 0)");
     }
 
     #[test]

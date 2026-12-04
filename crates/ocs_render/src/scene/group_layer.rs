@@ -214,7 +214,6 @@ impl Scene {
     /// Dissolves all groups that contain any of the given handles.
     /// Returns the number of groups removed.
     pub fn delete_groups_containing(&mut self, handles: &[Handle]) -> usize {
-        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let to_delete: Vec<Handle> = self
             .session.document
             .objects
@@ -224,12 +223,31 @@ impl Scene {
                 _ => None,
             })
             .collect();
+        self.delete_group_objects(&to_delete)
+    }
+
+    /// Delete the group called `group_name`; its entities stay. False when
+    /// there is no such group.
+    pub fn delete_group_named(&mut self, group_name: &str) -> bool {
+        let Some(handle) = self
+            .session.groups()
+            .find(|g| g.name.eq_ignore_ascii_case(group_name))
+            .map(|g| g.handle)
+        else {
+            return false;
+        };
+        self.delete_group_objects(&[handle]) == 1
+    }
+
+    /// Remove these group objects, their dictionary entries and their members' back-links.
+    fn delete_group_objects(&mut self, to_delete: &[Handle]) -> usize {
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let count = to_delete.len();
         if count > 0 && self.session.is_recording_undo() {
             let before = self.session.document.objects.get(&group_dict_handle).cloned();
             self.session.record_undo_object_before(group_dict_handle, before);
         }
-        for gh in &to_delete {
+        for gh in to_delete {
             if let Some(ObjectType::Group(group)) = self.session.document.objects.get(gh) {
                 let members = group.entities.clone();
                 if self.session.is_recording_undo() {

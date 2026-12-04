@@ -593,10 +593,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::PickSet(h) => *h,
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
+        // As in the reference, a real index is cut to its whole part, and a
+        // negative one names no entity.
         let idx = match &args[1] {
-            Value::Int(n) => *n.max(&0) as usize,
-            other => return Err(LispError::TypeError { expected: "integer index", actual: other.to_string() }),
+            Value::Int(n) => *n as f64,
+            Value::Real(r) => r.trunc(),
+            other => return Err(LispError::TypeError { expected: "number index", actual: other.to_string() }),
         };
+        if idx < 0.0 {
+            return Ok(Value::Nil);
+        }
+        let idx = idx as usize;
 
         let br = b.lock().unwrap();
         match br.ss_name(ss, idx) {

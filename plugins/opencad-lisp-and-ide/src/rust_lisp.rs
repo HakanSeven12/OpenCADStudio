@@ -1138,6 +1138,9 @@ pub struct OpenCadRustBridge {
     pub undo_mark_depth: usize,
     pub deferred_end_undo_group: bool,
     pub registry: lisp_cad::registry::RegistryStore,
+    /// `vlax-ldata-*` values for this session: dictionary, key (as first
+    /// written), value. Names match without regard to case.
+    pub ldata: Vec<(String, String, String)>,
     pub table_obj_handles: HashMap<(String, String), u64>,
     pub table_obj_lookup: HashMap<u64, (String, String)>,
     pub next_table_obj_seq: u64,
@@ -2542,6 +2545,7 @@ impl OpenCadRustBridge {
             registry: registry_disk_path()
                 .map(|p| lisp_cad::registry::RegistryStore::load_from_file(&p))
                 .unwrap_or_default(),
+            ldata: Vec::new(),
             table_obj_handles: HashMap::new(),
             table_obj_lookup: HashMap::new(),
             next_table_obj_seq: 1,
@@ -4284,6 +4288,35 @@ fn run_dialog_loop(
 }
 
 impl CadBridge for OpenCadRustBridge {
+    fn ldata_put(&mut self, dict: &str, key: &str, val: &str) -> Result<(), String> {
+        let found = self.ldata.iter_mut().find(|(d, k, _)| d.eq_ignore_ascii_case(dict) && k.eq_ignore_ascii_case(key));
+        match found {
+            Some(entry) => entry.2 = val.to_string(),
+            None => self.ldata.push((dict.to_string(), key.to_string(), val.to_string())),
+        }
+        Ok(())
+    }
+
+    fn ldata_get(&self, dict: &str, key: &str) -> Option<String> {
+        self.ldata
+            .iter()
+            .find(|(d, k, _)| d.eq_ignore_ascii_case(dict) && k.eq_ignore_ascii_case(key))
+            .map(|(_, _, v)| v.clone())
+    }
+
+    fn ldata_list(&self, dict: &str) -> Vec<(String, String)> {
+        self.ldata
+            .iter()
+            .filter(|(d, _, _)| d.eq_ignore_ascii_case(dict))
+            .map(|(_, k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
+    fn ldata_delete(&mut self, dict: &str, key: &str) -> Result<(), String> {
+        self.ldata.retain(|(d, k, _)| !(d.eq_ignore_ascii_case(dict) && k.eq_ignore_ascii_case(key)));
+        Ok(())
+    }
+
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
         self.flush_host_dirty_now();
         let tokens: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();

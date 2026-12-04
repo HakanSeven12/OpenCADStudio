@@ -1280,8 +1280,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("VLAX-LDATA-GET", move |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount { expected: "2 (dict key)", actual: args.len() });
+        if !(2..=3).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "2-3 (dict key [default])", actual: args.len() });
         }
         let dict = match &args[0] {
             Value::Str(s) => s.as_str(),
@@ -1296,7 +1296,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         match br.ldata_get(dict, key) {
             Some(s) => Ok(lisp_core::parse_one(&s).unwrap_or(Value::Str(s))),
-            None => Ok(Value::Nil),
+            // A missing key gives the default, when there is one.
+            None => Ok(args.get(2).cloned().unwrap_or(Value::Nil)),
         }
     });
 
@@ -1316,6 +1317,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "key string/symbol", actual: other.to_string() }),
         };
         let mut br = b.lock().unwrap();
+        // Nothing to delete gives nil.
+        if br.ldata_get(dict, key).is_none() {
+            return Ok(Value::Nil);
+        }
         br.ldata_delete(dict, key).map_err(LispError::Cad)?;
         Ok(Value::T)
     });
@@ -1483,6 +1488,60 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         for (n, name) in (first..).zip(names) {
             env.set_local(lisp_core::Symbol::new(name), Value::Int(n));
         }
+    }
+    // More ActiveX enum values, as the reference defines them.
+    for (name, n) in [
+            ("ACBYBLOCK", 0), ("ACRED", 1), ("ACYELLOW", 2), ("ACGREEN", 3), ("ACCYAN", 4),
+            ("ACBLUE", 5), ("ACMAGENTA", 6), ("ACWHITE", 7), ("ACBYLAYER", 256), ("ACTRUE", 1),
+            ("ACFALSE", 0), ("ACMODELSPACE", 1), ("ACPAPERSPACE", 0), ("ACACTIVEVIEWPORT", 0),
+            ("ACALLVIEWPORTS", 1), ("ACEXTENDNONE", 0), ("ACEXTENDTHISENTITY", 1),
+            ("ACEXTENDOTHERENTITY", 2), ("ACEXTENDBOTH", 3), ("ACSELECTIONSETWINDOW", 0),
+            ("ACSELECTIONSETCROSSING", 1), ("ACSELECTIONSETFENCE", 2),
+            ("ACSELECTIONSETPREVIOUS", 3), ("ACSELECTIONSETLAST", 4), ("ACSELECTIONSETALL", 5),
+            ("ACSELECTIONSETWINDOWPOLYGON", 6), ("ACSELECTIONSETCROSSINGPOLYGON", 7),
+            ("ACLNWTBYLAYER", -1), ("ACLNWTBYBLOCK", -2), ("ACLNWTBYLWDEFAULT", -3),
+            ("ACLNWT000", 0), ("ACLNWT005", 5), ("ACLNWT009", 9), ("ACLNWT013", 13),
+            ("ACLNWT015", 15), ("ACLNWT018", 18), ("ACLNWT020", 20), ("ACLNWT025", 25),
+            ("ACLNWT030", 30), ("ACLNWT035", 35), ("ACLNWT040", 40), ("ACLNWT050", 50),
+            ("ACLNWT053", 53), ("ACLNWT060", 60), ("ACLNWT070", 70), ("ACLNWT080", 80),
+            ("ACLNWT090", 90), ("ACLNWT100", 100), ("ACLNWT106", 106), ("ACLNWT120", 120),
+            ("ACLNWT140", 140), ("ACLNWT158", 158), ("ACLNWT200", 200), ("ACLNWT211", 211),
+            ("ACATTRIBUTEMODENORMAL", 0), ("ACATTRIBUTEMODEINVISIBLE", 1),
+            ("ACATTRIBUTEMODECONSTANT", 2), ("ACATTRIBUTEMODEVERIFY", 4),
+            ("ACATTRIBUTEMODEPRESET", 8), ("ACATTRIBUTEMODELOCKPOSITION", 16),
+            ("ACATTRIBUTEMODEMULTIPLELINE", 32), ("ACHORIZONTALALIGNMENTLEFT", 0),
+            ("ACHORIZONTALALIGNMENTCENTER", 1), ("ACHORIZONTALALIGNMENTRIGHT", 2),
+            ("ACHORIZONTALALIGNMENTALIGNED", 3), ("ACHORIZONTALALIGNMENTMIDDLE", 4),
+            ("ACHORIZONTALALIGNMENTFIT", 5), ("ACVERTICALALIGNMENTBASELINE", 0),
+            ("ACVERTICALALIGNMENTBOTTOM", 1), ("ACVERTICALALIGNMENTMIDDLE", 2),
+            ("ACVERTICALALIGNMENTTOP", 3), ("ACTOPTOBOTTOM", 3), ("ACBOTTOMTOTOP", 4),
+            ("ACLEFTTORIGHT", 1), ("ACRIGHTTOLEFT", 2), ("ACBYSTYLE", 5), ("ACCENTERNONE", 2),
+            ("ACCENTERMARK", 0), ("ACCENTERLINE", 1), ("ACARROWDEFAULT", 0),
+            ("ACARROWCLOSEDBLANK", 1), ("ACARROWCLOSED", 2), ("ACARROWDOT", 3),
+            ("ACARROWARCHTICK", 4), ("ACARROWOBLIQUE", 5), ("ACARROWOPEN", 6), ("ACARROWORIGIN", 7),
+            ("ACARROWORIGIN2", 8), ("ACARROWOPEN90", 9), ("ACARROWOPEN30", 10),
+            ("ACARROWDOTSMALL", 11), ("ACARROWDOTBLANK", 12), ("ACARROWSMALL", 13),
+            ("ACARROWBOXBLANK", 14), ("ACARROWBOXFILLED", 15), ("ACARROWDATUMBLANK", 16),
+            ("ACARROWDATUMFILLED", 17), ("ACARROWINTEGRAL", 18), ("ACARROWNONE", 19),
+            ("ACARROWUSERDEFINED", 20), ("ACDIMLSCIENTIFIC", 1), ("ACDIMLDECIMAL", 2),
+            ("ACDIMLENGINEERING", 3), ("ACDIMLARCHITECTURAL", 4), ("ACDIMLFRACTIONAL", 5),
+            ("ACDIMLWINDOWSDESKTOP", 6), ("ACDEGREES", 0), ("ACDEGREEMINUTESECONDS", 1),
+            ("ACGRADS", 2), ("ACRADIANS", 3), ("ACSIMPLEMESH", 0), ("ACQUADSURFACEMESH", 5),
+            ("ACCUBICSURFACEMESH", 6), ("ACBEZIERSURFACEMESH", 8), ("ACSIMPLEPOLY", 0),
+            ("ACFITCURVEPOLY", 1), ("ACQUADSPLINEPOLY", 2), ("ACCUBICSPLINEPOLY", 3),
+            ("ACNATIVE", 64), ("ACTABLETOPTOBOTTOM", 0), ("ACTABLEBOTTOMTOTOP", 1),
+            ("ACTITLEROW", 2), ("ACHEADERROW", 4), ("ACDATAROW", 1), ("ACTABLESELECTWINDOW", 1),
+            ("ACTABLESELECTCROSSING", 2), ("ACMIDDLECENTER", 5), ("ACTOPLEFT", 1),
+            ("ACBOTTOMRIGHT", 9), ("ACMIDDLELEFT", 4), ("ACPREFERENCECLASSIC", 0),
+            ("ACPREFERENCECUSTOM", 1), ("ACNORM", 1), ("ACDISPLAY", 0), ("ACEXTENTS", 1),
+            ("ACLIMITS", 2), ("ACVIEW", 3), ("ACWINDOW", 4), ("ACLAYOUT", 5), ("ACON", 1),
+            ("ACOFF", 0), ("ACTRUECOLOR", 0), ("ACCOLORMETHODBYLAYER", 192),
+            ("ACCOLORMETHODBYBLOCK", 193), ("ACCOLORMETHODBYRGB", 194), ("ACCOLORMETHODBYACI", 195),
+            ("ACCOLORMETHODFOREGROUND", 197), ("ACPOLYLINELIGHT", 24), ("ACOPQMONOCHROME", 0),
+            ("ACKEYBOARDRUNNINGOBJSNAP", 0), ("ACZOOMSCALEDABSOLUTE", 0),
+            ("ACZOOMSCALEDRELATIVE", 1), ("ACZOOMSCALEDRELATIVEPSPACE", 2),
+    ] {
+        env.set_local(lisp_core::Symbol::new(name), Value::Int(n));
     }
 
     // Explicitly bind standard VLA-* / VLA-GET-* / VLA-PUT-* subrs so `(type vla-mirror)`,

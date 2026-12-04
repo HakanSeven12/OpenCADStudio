@@ -206,7 +206,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
-        br.ent_make(&records).map_err(LispError::Cad)?;
+        // As in the reference, a list that makes no entity gives nil, not an error.
+        if br.ent_make(&records).is_err() {
+            return Ok(Value::Nil);
+        }
         if let Some(name) = br.take_made_block_name() {
             return Ok(Value::Str(name));
         }
@@ -220,8 +223,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
-        let handle = br.ent_make(&records).map_err(LispError::Cad)?;
-        Ok(Value::Ename(handle))
+        Ok(match br.ent_make(&records) {
+            Ok(handle) => Value::Ename(handle),
+            Err(_) => Value::Nil,
+        })
     });
 
     let b = bridge.clone();
@@ -593,10 +598,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::PickSet(h) => *h,
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
+        // As in the reference, a real index is cut to its whole part, and a
+        // negative one names no entity.
         let idx = match &args[1] {
-            Value::Int(n) => *n.max(&0) as usize,
-            other => return Err(LispError::TypeError { expected: "integer index", actual: other.to_string() }),
+            Value::Int(n) => *n as f64,
+            Value::Real(r) => r.trunc(),
+            other => return Err(LispError::TypeError { expected: "number index", actual: other.to_string() }),
         };
+        if idx < 0.0 {
+            return Ok(Value::Nil);
+        }
+        let idx = idx as usize;
 
         let br = b.lock().unwrap();
         match br.ss_name(ss, idx) {
@@ -1668,7 +1680,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         let pt = crate::curve::curve_start_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1684,7 +1696,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         let pt = crate::curve::curve_end_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1700,7 +1712,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(Value::Real(crate::curve::curve_start_param(&info)))
     });
 
@@ -1715,7 +1727,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(Value::Real(crate::curve::curve_end_param(&info)))
     });
 
@@ -1735,7 +1747,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         if !crate::curve::curve_param_in_range(&info, param, true) {
             return Ok(Value::Nil);
         }
@@ -1759,8 +1771,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
-        if !crate::curve::curve_param_in_range(&info, param, true) {
+        let info = curve_info(&records, handle)?;
+        let is_line = matches!(info.geometry, crate::curve::CurveGeometry::Line { .. });
+        if !is_line && !crate::curve::curve_param_in_range(&info, param, true) {
             return Ok(Value::Nil);
         }
         let deriv = crate::curve::curve_first_deriv(&info, param);
@@ -1783,7 +1796,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         if !crate::curve::curve_dist_in_range(&info, dist) {
             return Ok(Value::Nil);
         }
@@ -1807,7 +1820,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         if !crate::curve::curve_param_in_range(&info, param, false) {
             return Ok(Value::Nil);
         }
@@ -1830,7 +1843,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         if !crate::curve::curve_dist_in_range(&info, dist) {
             return Ok(Value::Nil);
         }
@@ -1850,9 +1863,30 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let extend = args.get(2).is_some_and(|v| v.is_truthy());
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         let closest = crate::curve::curve_closest_point_to_ext(&info, pt, extend);
         Ok(Value::from_slice(&[Value::Real(closest[0]), Value::Real(closest[1]), Value::Real(closest[2])]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-GETCLOSESTPOINTTOPROJECTION", move |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount { expected: "3 or 4 (curve-obj point normal [extend])", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let pt = parse_point(&args[1]).ok_or_else(|| LispError::TypeError { expected: "point list", actual: args[1].to_string() })?;
+        let dir = parse_point(&args[2]).ok_or_else(|| LispError::TypeError { expected: "point list", actual: args[2].to_string() })?;
+        let extend = args.get(3).is_some_and(|v| v.is_truthy());
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = curve_info(&records, handle)?;
+        Ok(match crate::curve::curve_closest_point_to_projection(&info, pt, dir, extend) {
+            Some(p) => Value::from_slice(&[Value::Real(p[0]), Value::Real(p[1]), Value::Real(p[2])]),
+            None => Value::Nil,
+        })
     });
 
     let b = bridge.clone();
@@ -1866,7 +1900,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(if info.is_closed { Value::T } else { Value::Nil })
     });
 
@@ -1885,7 +1919,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         })?;
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         match crate::curve::curve_param_at_point(&info, pt) {
             Some(p) => Ok(Value::Real(p)),
             None => Ok(Value::Nil),
@@ -1907,7 +1941,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         })?;
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         match crate::curve::curve_dist_at_point(&info, pt) {
             Some(d) => Ok(Value::Real(d)),
             None => Ok(Value::Nil),
@@ -1925,7 +1959,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(Value::Real(crate::curve::curve_area(&info)))
     });
 
@@ -1945,8 +1979,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
-        if !crate::curve::curve_param_in_range(&info, param, true) {
+        let info = curve_info(&records, handle)?;
+        let is_line = matches!(info.geometry, crate::curve::CurveGeometry::Line { .. });
+        if !is_line && !crate::curve::curve_param_in_range(&info, param, true) {
             return Ok(Value::Nil);
         }
         let deriv = crate::curve::curve_second_deriv(&info, param);
@@ -1964,7 +1999,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(if crate::curve::curve_is_planar(&info) { Value::T } else { Value::Nil })
     });
 
@@ -1979,7 +2014,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-        let info = crate::curve::extract_curve_info(&records);
+        let info = curve_info(&records, handle)?;
         Ok(if crate::curve::curve_is_periodic(&info) { Value::T } else { Value::Nil })
     });
 
@@ -2885,6 +2920,17 @@ fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
         }
     }
     out
+}
+
+/// The curve of an entity list for `vlax-curve-*`; an entity that is not a curve
+/// is refused as the reference refuses it.
+fn curve_info(records: &[(i16, DxfValue)], handle: u64) -> Result<crate::curve::CurveInfo, LispError> {
+    let info = crate::curve::extract_curve_info(records);
+    if crate::curve::is_curve_type(&info.entity_type) {
+        Ok(info)
+    } else {
+        Err(LispError::Eval(format!("bad argument value: AcDbCurve {handle}")))
+    }
 }
 
 fn collect_osnap_segments(recs: &[(i16, DxfValue)], out: &mut Vec<([f64; 3], [f64; 3])>) {

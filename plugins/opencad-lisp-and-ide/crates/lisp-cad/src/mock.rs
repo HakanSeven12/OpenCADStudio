@@ -429,8 +429,7 @@ impl CadBridge for MockCadBridge {
         for handle in candidate_handles {
             if let Some(elist) = self.entities.get(&handle) {
                 // 1. Spatial check
-                let bbox = crate::dxf::get_entity_bbox(elist);
-                if !crate::dxf::check_spatial(&mode_upper, points, bbox) {
+                if !crate::dxf::check_spatial_entity(&mode_upper, points, elist) {
                     continue;
                 }
 

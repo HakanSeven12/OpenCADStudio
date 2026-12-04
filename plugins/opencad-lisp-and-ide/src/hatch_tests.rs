@@ -3,7 +3,7 @@ const HELPERS: &str = r#"
 (defun all (c e) (mapcar 'cdr (vl-remove-if-not '(lambda (p) (= (car p) c)) (entget e))))
 (defun one (c e) (cdr (assoc c (entget e))))
 (defun fails (f a) (if (vl-catch-all-error-p (vl-catch-all-apply f a)) "error" "done"))
-(defun make (l) (if (vl-catch-all-error-p (vl-catch-all-apply 'entmake (list l))) "refused" "made"))
+(defun make (l) (if (entmake l) "made" "refused"))
 (defun obj (l) (vlax-ename->vla-object (entmakex l)))
 (defun pline (closed pts)
   (obj (append (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(100 . "AcDbPolyline")

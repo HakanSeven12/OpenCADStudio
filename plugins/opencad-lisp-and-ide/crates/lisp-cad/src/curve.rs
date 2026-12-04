@@ -126,6 +126,18 @@ impl PolySegment {
         }
     }
 
+    /// The first derivative the reference gives for a polyline segment: the chord
+    /// vector of a straight one, the tangent scaled by the radius on an arc.
+    fn first_deriv_at_u(&self, u: f64) -> [f64; 3] {
+        match self {
+            PolySegment::Line { p1, p2, .. } => [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]],
+            PolySegment::Arc { radius, .. } => {
+                let t = self.unit_tangent_at_u(u);
+                [t[0] * radius, t[1] * radius, 0.0]
+            }
+        }
+    }
+
     fn second_deriv_at_u(&self, u: f64) -> [f64; 3] {
         let u = u.clamp(0.0, 1.0);
         match self {
@@ -136,9 +148,11 @@ impl PolySegment {
                 sweep,
                 ..
             } => {
+                // With respect to the angle: towards the centre on a counter-clockwise
+                // arc, away from it on a clockwise one (the reference's sign).
                 let ang = start_angle + u * sweep;
-                let s2 = sweep * sweep;
-                [-radius * s2 * ang.cos(), -radius * s2 * ang.sin(), 0.0]
+                let sign = if *sweep >= 0.0 { 1.0 } else { -1.0 };
+                [-radius * sign * ang.cos(), -radius * sign * ang.sin(), 0.0]
             }
         }
     }
@@ -397,11 +411,8 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
                 }
             }
 
-            // If not explicitly closed by flag 70, detect closure when last == first
-            if !is_closed && vertices.len() > 2 && dist(vertices[0].0, vertices[vertices.len() - 1].0) < 1e-6 {
-                is_closed = true;
-                vertices.pop();
-            }
+            // Only flag 70 closes a polyline: one that ends on its first vertex stays
+            // open, with a parameter for each segment (as in the reference).
 
             let fallback_point = vertices.first().map(|(p, _)| *p);
             let n = vertices.len();
@@ -524,17 +535,8 @@ pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
 pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
     match &info.geometry {
         CurveGeometry::Empty => [1.0, 0.0, 0.0],
-        CurveGeometry::Line { start, end, length } => {
-            if *length <= GEOM_EPS {
-                [1.0, 0.0, 0.0]
-            } else {
-                [
-                    (end[0] - start[0]) / length,
-                    (end[1] - start[1]) / length,
-                    (end[2] - start[2]) / length,
-                ]
-            }
-        }
+        // A line's derivative is the vector from its start to its end.
+        CurveGeometry::Line { start, end, .. } => [end[0] - start[0], end[1] - start[1], end[2] - start[2]],
         CurveGeometry::Arc {
             radius,
             start_angle,
@@ -563,11 +565,11 @@ pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
                 param.clamp(0.0, max_p)
             };
             if !*is_closed && p >= max_p {
-                return segments[segments.len() - 1].unit_tangent_at_u(1.0);
+                return segments[segments.len() - 1].first_deriv_at_u(1.0);
             }
             let idx = (p.floor() as usize).min(segments.len() - 1);
             let u = (p - idx as f64).clamp(0.0, 1.0);
-            segments[idx].unit_tangent_at_u(u)
+            segments[idx].first_deriv_at_u(u)
         }
     }
 }
@@ -837,7 +839,8 @@ pub fn curve_param_in_range(info: &CurveInfo, param: f64, allow_periodic_wrap: b
     if matches!(info.geometry, CurveGeometry::Empty) || !param.is_finite() {
         return false;
     }
-    if allow_periodic_wrap && curve_is_periodic(info) {
+    // Only a circle takes any parameter; a closed polyline, periodic as well, does not.
+    if allow_periodic_wrap && matches!(info.geometry, CurveGeometry::Circle { .. }) {
         return true;
     }
     let start = curve_start_param(info);
@@ -992,7 +995,62 @@ pub fn curve_area(info: &CurveInfo) -> f64 {
 }
 
 pub fn curve_is_periodic(info: &CurveInfo) -> bool {
-    matches!(info.geometry, CurveGeometry::Circle { .. })
+    match &info.geometry {
+        CurveGeometry::Circle { .. } => true,
+        CurveGeometry::Polyline { is_closed, segments, .. } => *is_closed && !segments.is_empty(),
+        _ => false,
+    }
+}
+
+/// The types the reference treats as curves for `vlax-curve-*`.
+pub fn is_curve_type(entity_type: &str) -> bool {
+    matches!(
+        entity_type,
+        "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "SPLINE" | "ELLIPSE" | "XLINE" | "RAY" | "LEADER" | "HELIX"
+    )
+}
+
+/// The normal of a planar curve's plane and a point on it (an entity in plan has
+/// normal Z at its elevation).
+fn curve_plane(info: &CurveInfo) -> ([f64; 3], [f64; 3]) {
+    let origin = match &info.geometry {
+        CurveGeometry::Line { start, .. } => *start,
+        CurveGeometry::Arc { center, .. } | CurveGeometry::Circle { center, .. } => *center,
+        CurveGeometry::Polyline { segments, fallback_point, .. } => match segments.first() {
+            Some(PolySegment::Line { p1, .. }) | Some(PolySegment::Arc { p1, .. }) => *p1,
+            None => fallback_point.unwrap_or([0.0; 3]),
+        },
+        CurveGeometry::Empty => [0.0; 3],
+    };
+    ([0.0, 0.0, 1.0], origin)
+}
+
+/// `vlax-curve-getClosestPointToProjection`: the point is moved along `dir` onto
+/// the curve's plane, then the closest point of the curve is taken. `None` when
+/// `dir` lies in the plane.
+pub fn curve_closest_point_to_projection(info: &CurveInfo, pt: [f64; 3], dir: [f64; 3], extend: bool) -> Option<[f64; 3]> {
+    let (n, origin) = match &info.geometry {
+        // A line has no plane of its own: use the plane through it that holds `dir`'s
+        // normal component, i.e. project onto the plane of the line and Z.
+        CurveGeometry::Line { start, end, .. } => {
+            let d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+            if d[2].abs() <= GEOM_EPS {
+                ([0.0, 0.0, 1.0], *start)
+            } else {
+                return Some(curve_closest_point_to_ext(info, pt, false));
+            }
+        }
+        _ => curve_plane(info),
+    };
+    let dn = dir[0] * n[0] + dir[1] * n[1] + dir[2] * n[2];
+    if dn.abs() <= GEOM_EPS {
+        return None;
+    }
+    let t = ((origin[0] - pt[0]) * n[0] + (origin[1] - pt[1]) * n[1] + (origin[2] - pt[2]) * n[2]) / dn;
+    let on_plane = [pt[0] + t * dir[0], pt[1] + t * dir[1], pt[2] + t * dir[2]];
+    // The reference stays on the curve here even with `extend`.
+    let _ = extend;
+    Some(curve_closest_point_to_ext(info, on_plane, false))
 }
 
 pub fn curve_is_planar(info: &CurveInfo) -> bool {

@@ -61,6 +61,7 @@ dependencies = [
  "ocs_constraints",
  "ocs_geom",
  "ocs_io",
+ "ocs_mcp",
  "ocs_model",
  "ocs_plugin_api",
  "ocs_prefs",
@@ -4961,6 +4962,26 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "ocs_mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "image",
+ "jsonschema 0.63.1",
+ "ocs_base",
+ "ocs_commands",
+ "ocs_io",
+ "ocs_model",
+ "ocs_render",
+ "serde",
+ "serde_json",
+ "serial_test",
+ "sha2 0.11.1",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

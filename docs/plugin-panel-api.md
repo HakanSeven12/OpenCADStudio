@@ -113,7 +113,8 @@ Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
   Choice, `[r,g,b]` for Color, the label text for Label. Automation reads
   typed state without parsing Rust debug output (closes the v21-era
   debug-stringification gap).
-- **`panel_action` MCP op** (`PANEL_ACTION` in `src/mcp_ops.rs`, armed on
+- **`panel_action` MCP op** (`PANEL_ACTION` in
+  `crates/ocs_mcp/src/mcp_ops.rs`, armed on
   the plugin_panel control deed; `panel_control` is a recursive
   control-type finder, `panel_action` dispatches): fires ONE control's
   real GUI interaction without a window — `click` on an action-less

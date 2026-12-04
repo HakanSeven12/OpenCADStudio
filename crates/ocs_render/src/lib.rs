@@ -10,6 +10,7 @@
 pub mod gpu_backend;
 pub mod scene;
 pub mod snap;
+pub mod tiling;
 
 // The foundations and the drawing model, under the paths the scene names
 // them by.

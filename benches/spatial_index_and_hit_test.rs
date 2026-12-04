@@ -173,7 +173,7 @@ fn build_3d_wires_fixture() -> (Arc<Vec<WireModel>>, Mat4, DVec3, Rectangle, Vec
             ),
         ];
         wires.push(WireModel {
-            name: (i + 1).to_string(),
+            name: (i + 1).to_string().into(),
             geom: Arc::new(WireGeom {
                 points,
                 key_vertices,

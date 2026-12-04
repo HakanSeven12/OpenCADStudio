@@ -781,7 +781,7 @@ pub static PLOT: OpDef = OpDef {
         ),
         opt(
             "shade",
-            Ty::EnumCi(crate::output::plot::SHADE_PLOT_MODES),
+            Ty::EnumCi(ocs_commands::output::plot::SHADE_PLOT_MODES),
             "Shaded viewport plot mode.",
         ),
         opt(
@@ -2176,7 +2176,7 @@ fn ty_schema(ty: &Ty) -> Value {
         Ty::Window => json!({"$ref": "#/$defs/window"}),
         Ty::Enum(v) | Ty::EnumCi(v) => json!({"type": "string", "enum": v}),
         Ty::ActionName => {
-            let names = crate::app::automation_action_names();
+            let names = ocs_commands::automation::ACTION_NAMES;
             json!({"type": "string", "enum": names})
         }
         Ty::ArrayOf(inner) => json!({"type": "array", "items": ty_schema(inner)}),
@@ -2440,7 +2440,7 @@ fn validate_type(ty: &Ty, val: &Value) -> Result<(), String> {
             let Some(s) = val.as_str() else {
                 return Err("expected action name string".into());
             };
-            if !crate::app::automation_action_names().contains(&s) {
+            if !ocs_commands::automation::ACTION_NAMES.contains(&s) {
                 return Err(format!("unknown action name: '{s}'"));
             }
         }
@@ -2458,14 +2458,14 @@ fn validate_type(ty: &Ty, val: &Value) -> Result<(), String> {
                 .filter(|a| !a.is_empty())
                 .ok_or("expected nonempty entities array")?;
             for (index, entity) in entities.iter().enumerate() {
-                crate::entity_creation::validate_entity(entity, &format!("/entities/{index}"))?;
+                ocs_commands::entity_creation::validate_entity(entity, &format!("/entities/{index}"))?;
             }
         }
         Ty::BatchSteps => {
             validate_execute_request(&json!({"op":"batch","steps":val}), "batch")?;
         }
         Ty::Raw(fragment) => {
-            crate::schema_validation::validate_static_schema(
+            ocs_base::schema_validation::validate_static_schema(
                 fragment,
                 || {
                     serde_json::from_str(fragment)
@@ -2490,7 +2490,7 @@ fn validate_parameter(ty: &Ty, val: &Value, path: &str) -> Result<(), String> {
             }
             Ok(())
         }
-        Ty::Raw(fragment) => crate::schema_validation::validate_static_schema(
+        Ty::Raw(fragment) => ocs_base::schema_validation::validate_static_schema(
             fragment,
             || serde_json::from_str(fragment).map_err(|e| format!("invalid inline schema: {e}")),
             val,
@@ -2654,7 +2654,7 @@ fn request_envelope_validator() -> Result<&'static jsonschema::Validator, String
     static VALIDATOR: std::sync::OnceLock<Result<jsonschema::Validator, String>> =
         std::sync::OnceLock::new();
     VALIDATOR
-        .get_or_init(|| crate::schema_validation::compile_validator(&request_envelope_schema()))
+        .get_or_init(|| ocs_base::schema_validation::compile_validator(&request_envelope_schema()))
         .as_ref()
         .map_err(Clone::clone)
 }
@@ -2718,7 +2718,7 @@ pub fn batch_bindings(step: &Value, index: usize) -> Result<Vec<&str>, String> {
 
 pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationResult, String> {
     let envelope = request_envelope_validator()?;
-    crate::schema_validation::validate_with_validator(envelope, request, "")?;
+    ocs_base::schema_validation::validate_with_validator(envelope, request, "")?;
     if request["request_id"]
         .as_str()
         .is_some_and(|id| id.len() > 128)
@@ -2759,7 +2759,7 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
                 obj.remove("bindings");
             }
             if !is_read_step {
-                crate::schema_validation::validate_with_validator(
+                ocs_base::schema_validation::validate_with_validator(
                     envelope,
                     &literal,
                     &format!("/steps/{index}"),

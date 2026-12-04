@@ -1,6 +1,6 @@
 name: MCP conformance
 
-# Strict third-party proof for the MCP bridge (src/mcp.rs): run the official
+# Strict third-party proof for the MCP bridge (crates/ocs_mcp/src/mcp.rs): run the official
 # MCP Inspector CLI against a fresh release build and assert the stable
 # surface. Headless-safe methods only — anything touching the drawing needs
 # a live desktop GUI and stays in unit tests plus the pinned schema digest.

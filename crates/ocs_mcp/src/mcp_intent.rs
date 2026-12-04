@@ -477,7 +477,7 @@ mod tests {
 
         let schema = &generated("ocs_render")["inputSchema"];
         assert!(
-            crate::schema_validation::validate_shape(
+            ocs_base::schema_validation::validate_shape(
                 schema,
                 &json!({"layout":"Sheet1","aspect_fit":true,"renderer":"gpu"}),
                 ""
@@ -485,18 +485,18 @@ mod tests {
             .is_ok()
         );
         assert!(
-            crate::schema_validation::validate_shape(schema, &json!({"layout":42}), "").is_err()
+            ocs_base::schema_validation::validate_shape(schema, &json!({"layout":42}), "").is_err()
         );
         assert!(
-            crate::schema_validation::validate_shape(schema, &json!({"aspect_fit":"yes"}), "")
+            ocs_base::schema_validation::validate_shape(schema, &json!({"aspect_fit":"yes"}), "")
                 .is_err()
         );
         assert!(
-            crate::schema_validation::validate_shape(schema, &json!({"renderer":"vulkan"}), "")
+            ocs_base::schema_validation::validate_shape(schema, &json!({"renderer":"vulkan"}), "")
                 .is_err()
         );
         assert!(
-            crate::schema_validation::validate_shape(schema, &json!({"document_id":1}), "")
+            ocs_base::schema_validation::validate_shape(schema, &json!({"document_id":1}), "")
                 .is_ok()
         );
     }
@@ -624,7 +624,7 @@ mod tests {
                 IntentKind::Read | IntentKind::Capture => {
                     assert!(schema["properties"].get("request_id").is_none());
                     assert!(
-                        crate::schema_validation::validate_shape(
+                        ocs_base::schema_validation::validate_shape(
                             &schema,
                             &json!({"request_id":"not-an-execute-intent"}),
                             ""
@@ -654,7 +654,7 @@ mod tests {
             }
             let public = Value::Object(public);
             let tool = generated(descriptor.name);
-            crate::schema_validation::validate_shape(&tool["inputSchema"], &public, "")
+            ocs_base::schema_validation::validate_shape(&tool["inputSchema"], &public, "")
                 .unwrap_or_else(|error| panic!("{} public example: {error}", descriptor.name));
             let description = tool["description"].as_str().unwrap().to_string();
             assert!(
@@ -677,7 +677,7 @@ mod tests {
                 }
                 IntentKind::Read => {
                     let request = json!({"ocs_session_id":"s","op":op.name,"parameters":public});
-                    crate::schema_validation::validate_shape(&read_schema, &request, "")
+                    ocs_base::schema_validation::validate_shape(&read_schema, &request, "")
                         .unwrap_or_else(|error| panic!("{} example: {error}", descriptor.name));
                 }
                 IntentKind::Capture => unreachable!(),

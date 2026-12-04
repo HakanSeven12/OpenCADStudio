@@ -6,6 +6,7 @@
 
 #![recursion_limit = "512"]
 
+pub mod automation;
 pub mod command;
 pub mod entity_creation;
 pub mod loader;

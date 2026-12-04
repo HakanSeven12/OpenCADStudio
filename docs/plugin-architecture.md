@@ -1106,8 +1106,8 @@ Done:
 - [x] Spawn and per-call IPC timeouts so a stuck runner cannot freeze the host.
 - [x] External automation (`--mcp` — local stdio MCP/JSON-RPC server for AI
       clients; `--serve` — headless JSON automation server; both drive OCS
-      from a separate process without the GUI, per `src/cli.rs`/`src/mcp.rs`/
-      `app::serve`). This closes the "drive OCS headless from a process" goal
+      from a separate process without the GUI, per `src/cli.rs`/
+      `crates/ocs_mcp/src/mcp.rs`/`app::serve`). This closes the "drive OCS headless from a process" goal
       of issue #29; this line previously and incorrectly listed it as not yet
       started.
 - [x] Batched record walks + dirty regions + deterministic attach (v13).

@@ -258,6 +258,7 @@ impl OpenCADStudio {
             }
             TraverseMsg::Edit(k, c, v) => {
                 let previous = t.editing;
+                let snapshot = t.rows.get(k).cloned();
                 if let Some(r) = t.rows.get_mut(k) {
                     r.set(c, v);
                     // Measured: a new length on a Chord Arc with a kept chord
@@ -271,6 +272,10 @@ impl OpenCADStudio {
                 t.selected = k;
                 if previous.is_some_and(|p| p.0 != k) {
                     self.traverse_redraw();
+                }
+                let t = &mut self.palettes.traverse;
+                if t.before.as_ref().is_none_or(|b| b.0 != k) {
+                    t.before = snapshot.map(|s| (k, s));
                 }
             }
             TraverseMsg::Commit => {
@@ -413,6 +418,7 @@ impl OpenCADStudio {
         t.solved.clear();
         t.selected = 0;
         t.editing = None;
+        t.before = None;
         t.path = path;
         t.dirty = false;
         t.saved = false;
@@ -457,6 +463,9 @@ impl OpenCADStudio {
         let points = c3d::cogo_points(&self.tabs[i].scene.session.document);
         let lookup = |s: &str| drawing_point(&points, s);
         self.palettes.traverse.solve(&lookup);
+        if let Some(message) = self.palettes.traverse.refuse_no_solution(&lookup) {
+            self.traverse_notice("", &message, false);
+        }
         let t = self.palettes.traverse.clone();
         let mut drawn = t.drawn.clone();
         drawn.resize(t.rows.len(), Drawn::default());

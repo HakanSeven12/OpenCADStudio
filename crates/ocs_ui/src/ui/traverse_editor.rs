@@ -162,6 +162,9 @@ pub struct TraverseEditor {
     pub selected: usize,
     /// The cell typed into last (committed on Enter or on leaving it).
     pub editing: Option<(usize, Cell)>,
+    /// The row being typed into as it was before (put back when what is
+    /// typed leaves it without a solution).
+    pub before: Option<(usize, Row)>,
     pub solved: Vec<Option<RowResult>>,
     /// Each row's point as last shown (a row that stops solving keeps it).
     pub shown: Vec<Option<[f64; 2]>>,
@@ -190,6 +193,7 @@ impl Default for TraverseEditor {
             rows: vec![Row { side: Side::Point, ..Default::default() }],
             selected: 0,
             editing: None,
+            before: None,
             solved: Vec::new(),
             shown: Vec::new(),
             path: None,
@@ -239,6 +243,24 @@ impl TraverseEditor {
                 None => {}
             }
         }
+    }
+
+    /// Measured: a row left without a solution once typed (radius too small,
+    /// arc length too long or too short) gets a message box and keeps the
+    /// values it had. Returns the message.
+    pub fn refuse_no_solution(&mut self, lookup: &dyn Fn(&str) -> Option<[f64; 2]>) -> Option<String> {
+        let k = self.before.as_ref()?.0;
+        if self.editing.is_some_and(|e| e.0 == k) {
+            return None;
+        }
+        let (_, row) = self.before.take()?;
+        let message = match self.error(k)? {
+            RowError::RadiusTooSmall | RowError::ArcTooLong | RowError::ArcTooShort => self.error(k)?.message(),
+            _ => return None,
+        };
+        self.rows[k] = row;
+        self.solve(lookup);
+        Some(message)
     }
 
     fn error(&self, k: usize) -> Option<&RowError> {

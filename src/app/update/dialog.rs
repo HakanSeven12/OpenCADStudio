@@ -101,22 +101,29 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn open_unsaved_dialog_window(&mut self) -> Task<Message> {
         self.active_modal = Some(crate::app::ModalKind::Unsaved);
-        // The unsaved-changes prompt renders inside the main window, so bring
-        // that window to the foreground — a close signal can arrive while the
-        // app is backgrounded, leaving the prompt unseen behind other windows.
-        // `gain_focus` alone is ignored by most Linux WMs (focus-stealing
-        // prevention), so pair it with an urgency hint so the window is at
-        // least flagged for attention when the compositor blocks the raise.
-        let focus = match self.windows.main_window {
-            Some(id) => Task::batch([
-                iced::window::gain_focus(id),
-                iced::window::request_user_attention(
-                    id,
-                    Some(iced::window::UserAttention::Critical),
-                ),
-            ]),
-            None => Task::none(),
-        };
+        // Native prompts open in their own window after measurement. A main
+        // window gain_focus task can run after that window opens and steal its
+        // keyboard, including when two tabs are closed independently. Let the
+        // new window take focus on opening; only raise an existing prompt.
+        #[cfg(not(target_arch = "wasm32"))]
+        let target = self.tool_ui.tool_windows.iter()
+            .find(|tool| tool.kind == crate::app::ModalKind::Unsaved)
+            .and_then(|tool| tool.window)
+            .or_else(|| self.windows.main_window.filter(|_| {
+                self.tool_ui.tool_windows.iter().any(|tool| {
+                    tool.kind == crate::app::ModalKind::Unsaved && tool.in_canvas()
+                })
+            }));
+        #[cfg(target_arch = "wasm32")]
+        let target = self.windows.main_window;
+        // Keep the urgency hint for backgrounded applications even before
+        // the new prompt has its own window.
+        let focus = Task::batch([
+            target.map(iced::window::gain_focus).unwrap_or_else(Task::none),
+            target.or(self.windows.main_window).map(|id| {
+                iced::window::request_user_attention(id, Some(iced::window::UserAttention::Critical))
+            }).unwrap_or_else(Task::none),
+        ]);
         // A previously focused command input must not capture the answer.
         Task::batch([focus, self.unfocus_widgets()])
     }

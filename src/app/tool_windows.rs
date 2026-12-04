@@ -1946,6 +1946,91 @@ pub(in crate::app) mod tests {
         assert_eq!(app.point_ui.point_mode_buf, Some(32));
     }
 
+    /// Queued and separately clicked closes must never raise the main window
+    /// while the next native question is opening.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn sequential_unsaved_questions_keep_keyboard_focus() {
+        use iced::event::Status;
+        use iced::keyboard::{key::NativeCode, key::Physical, Event, Key, Location, Modifiers};
+
+        for native in [false, true] {
+          for queued in [false, true] {
+            let mut app = OpenCADStudio::new_for_test();
+            let first = app.push_test_document();
+            let second = app.push_test_document();
+            for tab in &mut app.tabs {
+                if tab.id == first || tab.id == second {
+                    tab.dirty = true;
+                }
+            }
+            let main = iced::window::Id::unique();
+            if native {
+                app.windows.main_window = Some(main);
+            }
+            let open = if queued {
+                Message::DocTab(crate::ui::messages::DocTabMsg::CloseAll)
+            } else {
+                Message::Tab(TabMsg::Close(first))
+            };
+            let opening_targets = focus_targets(app.update_root(open));
+            if native {
+                assert!(!opening_targets.contains(&main), "opening must not race dialog focus");
+            }
+            let target = if native {
+                dialog_window(&mut app, ModalKind::Unsaved).id
+            } else {
+                main
+            };
+            let send_n = |app: &mut OpenCADStudio| {
+                let key = Key::Character("n".into());
+                let event = iced::Event::Keyboard(Event::KeyPressed {
+                    key: key.clone(), modified_key: key,
+                    physical_key: Physical::Unidentified(NativeCode::Unidentified),
+                    location: Location::Standard, modifiers: Modifiers::empty(),
+                    text: Some("n".into()), repeat: false,
+                });
+                let message = crate::app::view::window_event_with_context(
+                    event, Status::Ignored, target, target == main,
+                ).expect("key reaches listener");
+                focus_targets(app.update_root(message))
+            };
+            let targets = send_n(&mut app);
+            assert!(!app.tabs.iter().any(|tab| tab.id == first));
+            assert!(app.tabs.iter().any(|tab| tab.id == second));
+            if !queued {
+                assert!(!app.tool_open(ModalKind::Unsaved));
+                let targets = focus_targets(app.update_root(Message::Tab(TabMsg::Close(second))));
+                if native {
+                    assert!(!targets.contains(&main), "second independent close must not race focus");
+                }
+            }
+            assert!(app.tool_open(ModalKind::Unsaved));
+            if native {
+                if queued {
+                    assert!(!targets.contains(&main), "must not focus command window while the next prompt opens");
+                }
+                let new_target = dialog_window(&mut app, ModalKind::Unsaved).id;
+                let event = iced::Event::Keyboard(Event::KeyPressed {
+                    key: Key::Character("n".into()), modified_key: Key::Character("n".into()),
+                    physical_key: Physical::Unidentified(NativeCode::Unidentified),
+                    location: Location::Standard, modifiers: Modifiers::empty(),
+                    text: Some("n".into()), repeat: false,
+                });
+                let message = crate::app::view::window_event_with_context(
+                    event, Status::Ignored, new_target, false,
+                ).expect("key reaches next dialog");
+                let _ = app.update_root(message);
+            } else {
+                assert_eq!(app.windows.keyboard_tool, Some(ModalKind::Unsaved));
+                let _ = send_n(&mut app);
+            }
+            assert!(!app.tabs.iter().any(|tab| tab.id == second));
+            assert_eq!(app.command_line.input, "");
+          }
+        }
+    }
+
     /// Real events traverse the listener and both kinds of tool window.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

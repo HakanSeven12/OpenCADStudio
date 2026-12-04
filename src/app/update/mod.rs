@@ -522,7 +522,13 @@ impl OpenCADStudio {
             Some(TraverseSettings) => self.palettes.traverse_settings = None,
             // ✕ is Cancel: nothing is done and the rows stay.
             Some(TraverseUnsaved) => self.palettes.traverse.pending = None,
-            Some(TraverseAdjust) => self.palettes.traverse_adjust = None,
+            Some(TraverseNotice) => self.palettes.traverse_notice = None,
+            Some(TraverseAdjust) => {
+                self.palettes.traverse_adjust = None;
+                // The adjustment's preview leaves with the window.
+                let i = self.active_tab;
+                self.tabs[i].scene.set_temp_graphics(Vec::new());
+            }
             // Settings close back onto the adjustment window.
             Some(TraverseAdjustSettings) => {
                 self.palettes.traverse_adjust_settings = None;

@@ -920,6 +920,8 @@ pub(crate) struct Palettes {
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
     /// Traverse Editor Settings while open.
     pub(crate) traverse_settings: Option<crate::ui::traverse_editor::SettingsWindow>,
+    /// Why Load Balance Tool did not start, while shown.
+    pub(crate) traverse_notice: Option<String>,
     /// The Traverse Adjustment window and its settings while open.
     pub(crate) traverse_adjust: Option<crate::ui::window::traverse_adjust::AdjustWindow>,
     pub(crate) traverse_adjust_settings: Option<crate::ui::window::traverse_adjust::AdjustSettingsWindow>,
@@ -2757,6 +2759,7 @@ impl OpenCADStudio {
                 points_menu: Default::default(),
                 traverse: Default::default(),
                 traverse_settings: None,
+                traverse_notice: None,
                 traverse_adjust: None,
                 traverse_adjust_settings: None,
                 graphic_attributes: Default::default(),

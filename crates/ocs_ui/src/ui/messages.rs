@@ -225,6 +225,8 @@ pub enum ModalKind {
     TraverseSettings,
     /// The Traverse Editor's unsaved changes question.
     TraverseUnsaved,
+    /// Load Balance Tool could not start (a message and OK).
+    TraverseNotice,
     /// The Traverse Adjustment window.
     TraverseAdjust,
     /// COGO Adjustment Settings of Traverse Adjustment.

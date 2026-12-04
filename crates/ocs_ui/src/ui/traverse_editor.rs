@@ -313,6 +313,16 @@ impl TraverseEditor {
     /// A cell's text and whether it was worked out (shown in italics).
     pub fn shown_cell(&self, k: usize, c: Cell) -> (String, bool) {
         let Some(r) = self.rows.get(k) else { return (String::new(), false) };
+        // A later Point row shows how far it is from the station before it
+        // (measured: read only, full precision).
+        if r.side == Side::Point && c == Cell::Distance {
+            let here = self.result(k).map(|s| s.end);
+            let before = (0..k).rev().find(|j| self.rows[*j].side != Side::SideShot).and_then(|j| self.result(j)).map(|s| s.end);
+            return match (here, before) {
+                (Some(a), Some(b)) => (format!("{}", (a[0] - b[0]).hypot(a[1] - b[1])), true),
+                _ => (String::new(), false),
+            };
+        }
         let typed = r.get(c).to_string();
         if !typed.trim().is_empty() || !r.side.is_arc() {
             return (typed, false);
@@ -571,7 +581,8 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
     let mut line = row![num, container(side).width(Length::Fixed(width(Cell::Side))).center_y(Length::Fixed(ROW_H))].align_y(iced::Center);
     for c in [Cell::Occupied, Cell::Angle, Cell::Distance, Cell::Radial, Cell::Radius, Cell::Delta, Cell::Length] {
         if !c.editable(r.side) {
-            line = line.push(Space::new().width(width(c)));
+            let (value, worked) = state.shown_cell(k, c);
+            line = if worked { line.push(readonly(value, width(c), true)) } else { line.push(Space::new().width(width(c))) };
             continue;
         }
         let (value, worked) = state.shown_cell(k, c);

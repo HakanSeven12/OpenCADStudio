@@ -455,6 +455,12 @@ pub fn solve(rows: &[Row], format: AngleFormat, lookup: &dyn Fn(&str) -> Option<
                     station = Some(s.end);
                     back = s.direction;
                 }
+                // After a radial arc the next row looks back toward the arc's
+                // centre (measured: S, R30, Δ90 then angle 0 runs west).
+                Side::RadialArc if s.center.is_some() => {
+                    station = Some(s.end);
+                    back = dir(s.end, s.center.unwrap_or(s.end));
+                }
                 _ => {
                     station = Some(s.end);
                     back = norm(s.direction + PI);
@@ -658,16 +664,25 @@ pub fn read_trv2(text: &str) -> Result<TrvFile, TrvError> {
         }
         let f = split_csv(line);
         let cell = |i: usize| f.get(i).map(|v| v.split('\\').next().unwrap_or("").replace('\t', ",")).unwrap_or_default();
-        let Some(side) = Side::from_name(&cell(0)) else { continue };
+        // Both arcs are "Arc" in the file: a radial direction makes it a
+        // Radial Arc, else a Chord Arc (measured).
+        let side = match cell(0).as_str() {
+            "Arc" if !cell(5).trim().is_empty() => Side::RadialArc,
+            "Arc" => Side::ChordArc,
+            name => match Side::from_name(name) {
+                Some(side) => side,
+                None => continue,
+            },
+        };
         rows.push(Row {
             side,
             angle: cell(1),
             distance: cell(2),
             occupied: cell(3),
-            radial: cell(4),
-            radius: cell(5),
-            delta: cell(6),
-            length: cell(7),
+            radial: cell(5),
+            radius: cell(6),
+            delta: cell(7),
+            length: cell(8),
             name: f.get(9).cloned().unwrap_or_default(),
             description: f.get(10).cloned().unwrap_or_default(),
         });
@@ -726,22 +741,36 @@ pub fn write_trv2(file: &TrvFile, solved: &[Option<RowResult>]) -> String {
             }
         };
         let num = |t: &str| number(t).map(|v| v.to_string());
+        // A bearing keeps its own value, 90° less its azimuth, unwrapped
+        // (measured: N 1.5707963…, S -1.5707963…, N45E 0.785…).
+        let bearing = |t: &str| parse_bearing(t, file.format).map(|d| (90.0 - azimuth(d)).to_radians());
         let angle_value = s.map(|s| match row.side {
             Side::Point => norm(s.direction + PI),
-            _ => norm(s.direction),
+            _ => bearing(&row.angle).unwrap_or_else(|| norm(s.direction)),
         });
         let occupied_value = s.map(|s| format!("{}\t{}", s.end[0], s.end[1]));
-        let radial_value = s.and_then(|s| s.center.map(|c| norm(dir(s.start, c))));
+        let radial_value = s.and_then(|s| s.center.map(|c| bearing(&row.radial).unwrap_or_else(|| norm(dir(s.start, c)))));
+        // An arc's worked-out Δ and length are written too (measured:
+        // "47.124 / 47.124" for a length the row did not type).
+        let arc = row.side.is_arc().then_some(s).flatten();
+        let delta_text = match (row.delta.trim().is_empty(), arc) {
+            (true, Some(s)) => dms_text(s.delta),
+            _ => row.delta.clone(),
+        };
+        let length_text = match (row.length.trim().is_empty(), arc) {
+            (true, Some(s)) => format!("{:.3}", s.length),
+            _ => row.length.clone(),
+        };
         let fields = [
-            row.side.name().to_string(),
+            if row.side.is_arc() { "Arc".to_string() } else { row.side.name().to_string() },
             tv(&row.angle, angle_value.map(|v| v.to_string())),
             tv(&row.distance, num(&row.distance)),
             tv(&row.occupied, occupied_value),
+            String::new(),
             tv(&row.radial, radial_value.map(|v| v.to_string())),
             tv(&row.radius, num(&row.radius)),
-            tv(&row.delta, s.map(|s| s.delta.to_radians().to_string())),
-            tv(&row.length, num(&row.length)),
-            String::new(),
+            tv(&delta_text, s.map(|s| s.delta.to_radians().to_string())),
+            tv(&length_text, s.map(|s| s.length.to_string()).or_else(|| num(&row.length))),
             csv(&row.name),
             csv(&row.description),
             String::new(),

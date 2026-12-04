@@ -159,7 +159,7 @@ impl SnapshotCache {
         let Some(mut dirty) = self.dirty.borrow_mut().take() else {
             return;
         };
-        dirty.refreshed.retain(|h| dirty.refreshed_set.contains(h));
+        dirty.refreshed.retain(|h| dirty.refreshed_set.remove(h));
         if dirty.refreshed.is_empty() {
             let _ = self.ready.set(dirty.doc);
             return;

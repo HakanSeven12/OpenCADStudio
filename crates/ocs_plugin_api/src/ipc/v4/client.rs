@@ -2061,7 +2061,7 @@ mod tests {
     }
 
     #[test]
-    fn v4_client_v43_entity_batch_roundtrip() {
+    fn v4_client_v45_entity_batch_roundtrip() {
         let (host_stream, mut runner_stream) = connect_pair();
         let client = V4Client::from_stream_for_test(host_stream);
 

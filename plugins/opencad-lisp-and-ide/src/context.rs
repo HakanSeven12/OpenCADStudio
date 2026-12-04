@@ -262,15 +262,16 @@ impl HostApi for DebugHost {
         }
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+            let len = entities.len();
             if let Ok(PluginResponse::Bools(results)) =
-                s.request(PluginRequest::UpdateEntities(entities.clone()))
+                s.request(PluginRequest::UpdateEntities(entities))
             {
                 let _ = s.request(PluginRequest::SetDirty);
                 let _ = s.request(PluginRequest::BumpGeometry);
                 unsafe { *self.doc.get() = None; }
                 return results;
             }
-            return vec![false; entities.len()];
+            return vec![false; len];
         }
         let doc = self.ensure_doc();
         entities
@@ -308,15 +309,16 @@ impl HostApi for DebugHost {
         }
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+            let len = handles.len();
             if let Ok(PluginResponse::Bools(results)) =
-                s.request(PluginRequest::RemoveEntities { handles: handles.clone() })
+                s.request(PluginRequest::RemoveEntities { handles })
             {
                 let _ = s.request(PluginRequest::SetDirty);
                 let _ = s.request(PluginRequest::BumpGeometry);
                 unsafe { *self.doc.get() = None; }
                 return results;
             }
-            return vec![false; handles.len()];
+            return vec![false; len];
         }
         let doc = self.ensure_doc();
         handles

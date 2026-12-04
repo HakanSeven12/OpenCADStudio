@@ -4201,12 +4201,12 @@ fn run_dialog_loop(
 
 impl CadBridge for OpenCadRustBridge {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
-        self.flush_host_dirty_now();
         let tokens: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();
         self.execute_command_args(&tokens)
     }
 
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
+        self.flush_host_dirty_now();
         let Some((norm_args, prev_active)) = self.normalize_and_track_command(args) else {
             self.executed_commands.push(args.join(" "));
             return Ok(());
@@ -4443,6 +4443,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn block_members(&self, name: &str) -> Option<Vec<u64>> {
+        self.flush_host_writes_now();
         with_document(|doc| doc.block_records.get(name).map(|b| block_objects::members(doc, b)))
             .ok()
             .flatten()
@@ -4474,6 +4475,7 @@ impl CadBridge for OpenCadRustBridge {
         definition: &str,
         insert: u64,
     ) -> Result<Vec<lisp_cad::bridge::DynamicProperty>, String> {
+        self.flush_host_writes_now();
         with_document(|doc| dynamic_blocks::properties(doc, definition, insert))?
     }
 
@@ -4483,6 +4485,7 @@ impl CadBridge for OpenCadRustBridge {
         parameter: u64,
         state: &str,
     ) -> Result<(), String> {
+        self.flush_host_writes_now();
         let shown = dynamic_blocks::set_visibility_state(insert, parameter, state)?;
         // An edit of the insert that still waits for the host must not bring the old block back.
         if let Some(&at) = self.deferred_entmods_index.get(&Handle::new(insert)) {
@@ -4494,6 +4497,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn extension_dictionary(&self, owner: u64) -> Option<u64> {
+        self.flush_host_writes_now();
         with_document(|doc| dynamic_blocks::extension_dictionary(doc, owner))
             .ok()
             .flatten()
@@ -4504,6 +4508,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn block_delete(&mut self, name: &str) -> Result<(), String> {
+        self.flush_host_writes_now();
         block_objects::delete_block(name)
     }
 
@@ -4637,21 +4642,40 @@ impl CadBridge for OpenCadRustBridge {
         }
 
         if result.is_none() {
-            let needs_flush = {
+            let (buffered_ent, needs_flush, has_pending) = {
                 let batch = self.write_batch.lock().unwrap();
                 match batch.lookup(h) {
                     BatchLookup::Deleted => {
                         return Err(format!("Entity handle {} not found", handle));
                     }
-                    BatchLookup::Updated(_) if app_list.is_some() => true,
-                    BatchLookup::Updated(ent) => return Ok(entity_to_dxf(ent)),
-                    BatchLookup::NotBuffered => false,
+                    BatchLookup::Updated(_) if app_list.is_some() => (None, true, false),
+                    BatchLookup::Updated(ent) => (Some(ent.clone()), false, false),
+                    BatchLookup::NotBuffered => (None, false, batch.has_pending_writes()),
                 }
             };
+            if let Some(ent) = buffered_ent {
+                let mut dxf = entity_to_dxf(&ent);
+                let layouts = with_host(|host| entity_header::Layouts::of(host.document()))
+                    .unwrap_or_default();
+                entity_header::add(&mut dxf, &ent, &layouts);
+                return Ok(dxf);
+            }
             if needs_flush {
                 self.flush_host_writes_now();
             }
+            let mut retry_after_flush = false;
             let _ = with_host(|host| {
+                // If writes are buffered and `h` is not a plain top-level entity (e.g., a
+                // nested ATTRIB / SEQEND whose parent INSERT may be buffered), flush first
+                // so `insert_child_to_dxf` sees the latest INSERT state.
+                if has_pending
+                    && !host.document().get_entity(h).is_some_and(|e| {
+                        !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_))
+                    })
+                {
+                    retry_after_flush = true;
+                    return;
+                }
                 // An ATTRIB inside an INSERT is read from the INSERT, so 330 and edits are right.
                 if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
                     result = Some(dxf);
@@ -4663,6 +4687,24 @@ impl CadBridge for OpenCadRustBridge {
                     result = dynamic_blocks::object_to_dxf(host.document(), handle);
                 }
             });
+            if retry_after_flush {
+                self.flush_host_writes_now();
+                let _ = with_host(|host| {
+                    if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
+                        result = Some(dxf);
+                    } else if let Some(ent) = host.document().get_entity(h) {
+                        let mut dxf = entity_to_dxf_with_xdata(ent, h, app_list, Some(host));
+                        entity_header::add(
+                            &mut dxf,
+                            ent,
+                            &entity_header::Layouts::of(host.document()),
+                        );
+                        result = Some(dxf);
+                    } else {
+                        result = dynamic_blocks::object_to_dxf(host.document(), handle);
+                    }
+                });
+            }
         }
 
         result.ok_or_else(|| format!("Entity handle {} not found", handle))
@@ -4782,38 +4824,70 @@ impl CadBridge for OpenCadRustBridge {
 
         let defer = self.defer_host_dirty;
         if defer && attrib_idx.is_none() && xdata_apps.is_none() {
-            if self
-                .write_batch
-                .lock()
-                .unwrap()
-                .edit_if_buffered(handle, |ent| {
-                    apply_elist_to_entity(ent, elist, None, None);
+            let target_layer = elist.iter().find(|(c, _)| *c == 8).and_then(|(_, v)| match v {
+                DxfValue::Str(s) if !s.trim().is_empty() => Some(s.as_str()),
+                _ => None,
+            });
+            let buffered_action = {
+                let mut batch = self.write_batch.lock().unwrap();
+                match batch.lookup(handle) {
+                    BatchLookup::Deleted => Some(true),
+                    BatchLookup::Updated(ent)
+                        if target_layer.is_none_or(|l| l.eq_ignore_ascii_case(&ent.common().layer)) =>
+                    {
+                        batch.edit_if_buffered(handle, |e| {
+                            apply_elist_to_entity(e, elist, None, None);
+                        });
+                        Some(true)
+                    }
+                    // Layer change on an already-buffered entity falls through to the direct
+                    // path so locked/novel target layers are enforced authoritatively.
+                    BatchLookup::Updated(_) => Some(false),
+                    BatchLookup::NotBuffered => None,
+                }
+            };
+            if let Some(handled) = buffered_action {
+                if handled {
+                    return Ok(());
+                }
+            } else {
+                let existing = with_host(|h| {
+                    let Some(ent) = h.document().get_entity(handle) else {
+                        return Ok(None);
+                    };
+                    if h.document()
+                        .layers
+                        .get(&ent.common().layer)
+                        .is_some_and(|l| l.is_locked())
+                    {
+                        return Ok(None);
+                    }
+                    // Moving onto a locked or not-yet-registered layer rides the direct path
+                    // so subsequent lock checks and `tblsearch` see the host's truth.
+                    if let Some(new_layer) = target_layer {
+                        if !new_layer.eq_ignore_ascii_case(&ent.common().layer) {
+                            match h.document().layers.get(new_layer) {
+                                Some(l) if !l.is_locked() => {}
+                                _ => return Err(()),
+                            }
+                        }
+                    }
+                    Ok(Some(ent.clone()))
                 })
-            {
-                return Ok(());
-            }
-            let existing = with_host(|h| {
-                let ent = h.document().get_entity(handle)?;
-                if h.document()
-                    .layers
-                    .get(&ent.common().layer)
-                    .is_some_and(|l| l.is_locked())
-                {
-                    return None;
-                }
-                Some(ent.clone())
-            })
-            .map_err(|e| e.to_string())?;
-            if let Some(mut ent) = existing {
-                apply_elist_to_entity(&mut ent, elist, None, None);
-                let need_flush = self.write_batch.lock().unwrap().queue_update(handle, ent);
-                self.host_geometry_dirty
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                if need_flush {
-                    self.flush_host_writes_now();
+                .map_err(|e| e.to_string())?;
+                if let Ok(maybe_ent) = existing {
+                    if let Some(mut ent) = maybe_ent {
+                        apply_elist_to_entity(&mut ent, elist, None, None);
+                        let need_flush = self.write_batch.lock().unwrap().queue_update(handle, ent);
+                        self.host_geometry_dirty
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        if need_flush {
+                            self.flush_host_writes_now();
+                        }
+                    }
+                    return Ok(());
                 }
             }
-            return Ok(());
         }
 
         if defer {
@@ -5934,6 +6008,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn effective_block_name(&self, insert: u64) -> Option<String> {
+        self.flush_host_writes_now();
         with_document(|doc| {
             let handle = Handle::new(insert);
             let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
@@ -6052,6 +6127,10 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn rename_layer(&mut self, from: &str, to: &str) -> Result<(), String> {
+        self.flush_host_writes_now();
+        if let Ok(mut batch) = self.write_batch.lock() {
+            batch.clear_known_layers();
+        }
         table_op(ocs_plugin_api::host::TableOperation::LayerRename { from: from.into(), to: to.into() })
     }
 
@@ -6076,6 +6155,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn copy_entity_to_layout_block(&mut self, handle: u64, block: &str) -> Result<u64, String> {
+        self.flush_host_writes_now();
         match with_document(|doc| layout_copy::copy(doc, handle, block))?? {
             layout_copy::Copy::Existing(h) => Ok(h),
             layout_copy::Copy::Add(entity) => self.commit_entity(*entity, None),
@@ -6101,6 +6181,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn group_members(&self, name: &str) -> Option<Vec<u64>> {
+        self.flush_host_writes_now();
         with_document(|doc| {
             doc.objects.values().find_map(|o| match o {
                 ocs_plugin_api::host::document::objects::ObjectType::Group(g)
@@ -6120,11 +6201,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn append_to_group(&mut self, name: &str, handles: &[u64]) -> Result<(), String> {
+        self.flush_host_writes_now();
         let members = handles.iter().map(|h| ocs_plugin_api::host::Handle::new(*h)).collect();
         table_op(ocs_plugin_api::host::TableOperation::GroupAppend { name: name.to_owned(), members })
     }
 
     fn remove_from_group(&mut self, name: &str, handles: &[u64]) -> Result<(), String> {
+        self.flush_host_writes_now();
         let members = handles.iter().map(|h| ocs_plugin_api::host::Handle::new(*h)).collect();
         table_op(ocs_plugin_api::host::TableOperation::GroupRemove { name: name.to_owned(), members })
     }
@@ -6134,6 +6217,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn save_document_as(&mut self, path: &str) -> Result<(), String> {
+        self.flush_host_dirty_now();
         table_op(ocs_plugin_api::host::TableOperation::DrawingSaveAs { path: path.to_owned() })
     }
 

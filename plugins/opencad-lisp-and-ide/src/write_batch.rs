@@ -1,7 +1,7 @@
 //! Write-coalescing buffer for non-interactive managed LISP evaluations.
 //!
 //! Buffers pending `entmod` updates and `entdel` removals on disjoint handle
-//! sets so tight loops commit in single API v43 IPC frames
+//! sets so tight loops commit in single API v45 IPC frames
 //! (`HostApi::update_entities` and `HostApi::remove_entities`) instead of one
 //! round-trip per entity.
 
@@ -50,6 +50,10 @@ impl HostWriteBatch {
         self.known_layers.clear();
     }
 
+    pub(crate) fn has_pending_writes(&self) -> bool {
+        !self.updates_index.is_empty() || !self.deletes_set.is_empty()
+    }
+
     pub(crate) fn lookup(&self, handle: Handle) -> BatchLookup<'_> {
         if self.deletes_set.contains(&handle) {
             return BatchLookup::Deleted;
@@ -85,6 +89,10 @@ impl HostWriteBatch {
 
     /// Queue an entity replacement; returns `true` when the chunk limit is reached.
     pub(crate) fn queue_update(&mut self, handle: Handle, entity: EntityType) -> bool {
+        if let Some(&idx) = self.updates_index.get(&handle) {
+            self.updates[idx] = Some(entity);
+            return self.updates.len() >= HOST_BATCH_FLUSH_LIMIT;
+        }
         let idx = self.updates.len();
         self.updates.push(Some(entity));
         self.updates_index.insert(handle, idx);

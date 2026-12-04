@@ -345,6 +345,7 @@ mod tests {
             }))
         }
         fn execute_command(&mut self, cmd: &str) -> bool {
+            self.batch_calls.push(format!("execute_command:{}", cmd.trim()));
             self.commands.push(cmd.to_string());
             self.shared_commands.lock().unwrap().push(cmd.to_string());
             true
@@ -1468,7 +1469,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lisp_bulk_entmod_entdel_uses_v43_batching() {
+    fn test_lisp_bulk_entmod_entdel_uses_v45_batching() {
         let mut host = MockHost::new();
 
         // 1. Create 30 lines directly
@@ -1535,6 +1536,62 @@ mod tests {
             host.batch_calls.iter().filter(|c| c.as_str() == "remove_entity").count(),
             0
         );
+    }
+
+    #[test]
+    fn test_lisp_write_batch_flushes_before_command_and_enforces_locked_layer_move() {
+        let mut host = MockHost::new();
+        host.add_layer(ocs_plugin_api::host::LayerConfig {
+            name: "LOCKED_L".to_string(),
+            locked: Some(true),
+            ..Default::default()
+        });
+
+        // 1. Create a line, entmod it, and immediately invoke (command ...):
+        //    update_entities must flush BEFORE execute_command runs.
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _e (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))) \
+               (setq _d (entget _e)) \
+               (entmod (subst '(10 5.0 0.0 0.0) (assoc 10 _d) _d)) \
+               (command \"_.ZOOM\" \"_E\") \
+               T)",
+            &mut host
+        ));
+        let upd_pos = host
+            .batch_calls
+            .iter()
+            .position(|c| c == "update_entities:1")
+            .expect("buffered entmod should flush before (command ...)");
+        let cmd_pos = host
+            .batch_calls
+            .iter()
+            .position(|c| c.starts_with("execute_command:"))
+            .expect("command should dispatch to host");
+        assert!(
+            upd_pos < cmd_pos,
+            "update_entities must flush before execute_command: {:?}",
+            host.batch_calls
+        );
+
+        // 2. Moving an entity onto a locked layer via entmod must commit directly
+        //    so a subsequent entmod and entdel in the same turn are refused.
+        host.outputs.clear();
+        assert!(
+            rust_lisp::eval_lisp_expr(
+                "(progn \
+                   (setq _d (entget _e)) \
+                   (entmod (subst '(8 . \"LOCKED_L\") (assoc 8 _d) _d)) \
+                   (entmod (append (entget _e) '((62 . 1)))) \
+                   (entdel _e) \
+                   (list (cdr (assoc 8 (entget _e))) (cdr (assoc 62 (entget _e)))))",
+                &mut host
+            ),
+            "eval failed: {:?}",
+            host.errors
+        );
+        assert_eq!(host.doc.entities().count(), 1, "entity on locked layer must not be deleted");
+        assert_eq!(host.outputs.last().unwrap().trim(), "(\"LOCKED_L\" nil)");
     }
 }
 

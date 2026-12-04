@@ -343,7 +343,7 @@ impl<'a> HostSession<'a> {
     }
 
     /// Replace several existing entities in one host pass, preserving each
-    /// entity's handle and owning block (API v43). Valid items ride a single
+    /// entity's handle and owning block (API v45). Valid items ride a single
     /// batched scene write and one document-view / grip refresh.
     pub fn update_entities(&mut self, entities: Vec<EntityType>) -> Vec<bool> {
         if entities.is_empty() {
@@ -648,7 +648,7 @@ impl<'a> HostSession<'a> {
         self.remove_entity_inner(handle)
     }
 
-    /// Delete several entities in one host pass (API v43), keeping render
+    /// Delete several entities in one host pass (API v45), keeping render
     /// caches, block-record member lists, dirty regions, and undo designations
     /// in sync with a single scene erase and one document-view refresh.
     pub fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {

@@ -2743,10 +2743,10 @@ pub trait HostApi {
         false
     }
 
-    // ---- Batched entity writes (API v43, additive; appended at ABI tail). ----
+    // ---- Batched entity writes (API v45, additive; appended at ABI tail). ----
 
     /// Replace several existing entities in one host pass, preserving each
-    /// entity's handle and owning block (API v43, additive). Returns one
+    /// entity's handle and owning block (API v45, additive). Returns one
     /// outcome per input entity in request order (`false` for unknown handles,
     /// locked layers, or rejected mutations). Unlike
     /// [`HostApi::update_entities_transaction`], this does not open its own
@@ -2755,7 +2755,7 @@ pub trait HostApi {
         entities.into_iter().map(|e| self.update_entity(e)).collect()
     }
 
-    /// Delete several entities in one host pass (API v43, additive). Returns
+    /// Delete several entities in one host pass (API v45, additive). Returns
     /// one outcome per input handle in request order (`true` when the entity
     /// was removed, `false` when absent or on a locked layer).
     fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {

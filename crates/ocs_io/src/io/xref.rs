@@ -2439,6 +2439,30 @@ fn merge_source_entities(
     maps: &XrefSymbolMaps,
 ) -> (usize, HashMap<Handle, Handle>) {
     let source_ms_handle = source.header.model_space_block_handle;
+    // Clip objects are owned by occurrences, not by their block definition.
+    // Reuse the clipboard's object graph capture/remapping, retaining raw
+    // matrices and inversion records rather than recreating a planar boundary.
+    let clip_owners: Vec<_> = source
+        .entities()
+        .filter(|entity| {
+            matches!(entity, EntityType::Insert(_)) && entity.common().xdictionary_handle.is_some()
+        })
+        .cloned()
+        .collect();
+    let clips: Vec<_> =
+        ocs_session::clipboard::ClipboardDeps::capture_extension_objects(source, &clip_owners)
+            .into_iter()
+            .filter(|capture| {
+                capture.attribute_index.is_none()
+                    && capture.objects.iter().any(|(_, object)| {
+                        matches!(object, document::objects::ObjectType::SpatialFilter(_))
+                    })
+            })
+            .collect();
+    let clip_handles: HashSet<_> = clips
+        .iter()
+        .map(|capture| capture.src_entity_handle)
+        .collect();
     let mut entity_handle_map: HashMap<Handle, Handle> = HashMap::default();
     let mut unremapped = 0usize;
     for (old_h, mut entity) in ordered_source_entities(source) {
@@ -2461,10 +2485,35 @@ fn merge_source_entities(
             continue;
         };
         entity.common_mut().owner_handle = new_owner;
+        if clip_handles.contains(&old_h) {
+            // The source root is a foreign handle until its own graph is copied.
+            entity.common_mut().xdictionary_handle = None;
+        }
         // Clear the foreign handle so document assigns a new one.
         set_handle(&mut entity, Handle::NULL);
         if let Ok(new_h) = target.add_entity(entity) {
             entity_handle_map.insert(old_h, new_h);
+        }
+    }
+    let mut records: std::collections::HashMap<_, _> = maps
+        .br_handles
+        .iter()
+        .map(|(&old, &new)| (old, new))
+        .collect();
+    records.extend(entity_handle_map.iter().map(|(&old, &new)| (old, new)));
+    for capture in clips {
+        let Some(&owner) = entity_handle_map.get(&capture.src_entity_handle) else {
+            continue;
+        };
+        if let Some(root) = ocs_session::clipboard::kernel::recreate_ext_subtree(
+            target,
+            &capture,
+            Some(owner),
+            &records,
+        ) {
+            if let Some(entity) = target.get_entity_mut(owner) {
+                entity.common_mut().xdictionary_handle = Some(root);
+            }
         }
     }
     (unremapped, entity_handle_map)
@@ -6428,7 +6477,6 @@ mod web_registry_tests {
         }
         assert_eq!(std::fs::read(host.join(&n1)).unwrap(), b"first");
         assert_eq!(std::fs::read(host.join(&n2)).unwrap(), b"second");
-
 
         let _ = std::fs::remove_dir_all(&root);
     }

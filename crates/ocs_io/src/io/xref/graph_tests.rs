@@ -3,6 +3,102 @@ use crate::io::test_support::*;
 use document::entities::{Insert, Line};
 
 #[test]
+fn xref_import_keeps_owned_instance_clip_and_inversion_record() {
+    use document::objects::{
+        Dictionary, ObjectType, SpatialFilter, XRecord, XRecordEntry, XRecordValue,
+    };
+    use document::tables::BlockRecord;
+    use document::types::{Vector2, Vector3};
+    let mut child = Document::new();
+    let mut tile = BlockRecord::new("TILE");
+    tile.handle = child.allocate_handle();
+    child.block_records.add(tile).unwrap();
+    let insert = child
+        .add_entity(EntityType::Insert(Insert::new("TILE", Vector3::ZERO)))
+        .unwrap();
+    let root = child.ensure_extension_dictionary(insert);
+    let parent = child.allocate_handle();
+    let spatial = child.allocate_handle();
+    let mut dictionary = Dictionary::new();
+    (dictionary.handle, dictionary.owner) = (parent, root);
+    dictionary.add_entry("SPATIAL", spatial);
+    child
+        .objects
+        .insert(parent, ObjectType::Dictionary(dictionary));
+    let Some(ObjectType::Dictionary(dictionary)) = child.objects.get_mut(&root) else {
+        panic!()
+    };
+    dictionary.add_entry("ACAD_FILTER", parent);
+    let mut filter = SpatialFilter::new();
+    (filter.handle, filter.owner) = (spatial, parent);
+    filter.boundary_points = vec![Vector2::new(0., 0.), Vector2::new(4., 3.)];
+    filter.display_enabled = false;
+    child
+        .objects
+        .insert(spatial, ObjectType::SpatialFilter(filter.clone()));
+    let owned = child.ensure_extension_dictionary(spatial);
+    let record = child.allocate_handle();
+    let mut xrecord = XRecord::new();
+    (xrecord.handle, xrecord.owner) = (record, owned);
+    xrecord
+        .entries
+        .push(XRecordEntry::new(10, XRecordValue::Point3D(1., 2., 3.)));
+    let Some(ObjectType::Dictionary(dictionary)) = child.objects.get_mut(&owned) else {
+        panic!()
+    };
+    dictionary.add_entry("ACAD_XREC_ROUNDTRIP", record);
+    child
+        .objects
+        .insert(record, ObjectType::XRecord(xrecord.clone()));
+    let mut host = source(&[("CHILD", false)]).document.clone();
+    let owner = host.block_records.get("CHILD").unwrap().handle;
+    merge_xref_display_block(&mut host, "CHILD", owner, child);
+    let imported = host
+        .entities()
+        .find_map(|e| match e {
+            EntityType::Insert(i) if i.block_name == "CHILD|TILE" => Some(i),
+            _ => None,
+        })
+        .unwrap();
+    let root = imported
+        .common
+        .xdictionary_handle
+        .expect("imported clip root");
+    let Some(ObjectType::Dictionary(root)) = host.objects.get(&root) else {
+        panic!("clip root was not copied")
+    };
+    assert_eq!(root.owner, imported.common.handle);
+    let parent = root
+        .entries
+        .iter()
+        .find(|(k, _)| k == "ACAD_FILTER")
+        .unwrap()
+        .1;
+    let Some(ObjectType::Dictionary(parent)) = host.objects.get(&parent) else {
+        panic!()
+    };
+    let spatial = parent
+        .entries
+        .iter()
+        .find(|(k, _)| k == "SPATIAL")
+        .unwrap()
+        .1;
+    let Some(ObjectType::SpatialFilter(copied)) = host.objects.get(&spatial) else {
+        panic!()
+    };
+    assert_eq!(copied.owner, parent.handle);
+    assert_eq!(copied.boundary_points, filter.boundary_points);
+    assert!(!copied.display_enabled);
+    let record = host
+        .xrecord(spatial, "ACAD_XREC_ROUNDTRIP")
+        .expect("owned inversion record");
+    assert_eq!(record.entries, xrecord.entries);
+    let imported_handle = imported.common.handle;
+    host.remove_entity(imported_handle);
+    assert!(!host.objects.contains_key(&spatial));
+}
+
+#[test]
 fn diamond_and_repeated_placements_are_not_cycles() {
     let root = source(&[("B", false), ("C", false)]);
     let mut access = Access::default();

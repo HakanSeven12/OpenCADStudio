@@ -36,6 +36,7 @@ Each workspace crate has a layer too. A crate may depend on the crates of a lowe
 The crates [`TARGET.md`](TARGET.md) plans are in `CRATES`; the others are in `OTHER_CRATES`. The same-layer pairs allowed are:
 
 - `ocs_render` uses `ocs_session`: rendering reads a session.
+- `ocs_io` uses `ocs_session`: source import reuses its document-only owned-object copy kernel to remap instance clip graphs. The session remains independent of file IO, rendering, commands and UI.
 - `ocs_base` uses `ocs_plugin_api`: the base sets the language of the plugin processes.
 - `ocs_solid` uses `ocs_geom`: solids are built on the geometry crate.
 - In tests only, `ocs_render` uses `ocs_io`: the renderer's tests save and reopen drawings.

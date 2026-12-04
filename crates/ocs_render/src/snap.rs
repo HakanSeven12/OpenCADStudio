@@ -3382,15 +3382,9 @@ impl Snapper {
                                         t1
                                     }
                                 } else {
-                                    let dx = cursor_screen.x - sc.x;
-                                    let dy = cursor_screen.y - sc.y;
-                                    let dl = (dx * dx + dy * dy).sqrt();
-                                    let (nx, ny) = if dl > 1e-6 {
-                                        (dx / dl, -dy / dl)
-                                    } else {
-                                        (1.0, 0.0)
-                                    };
-                                    Vec3::new(cv.x + r * nx, cv.y + r * ny, cv.z)
+                                    // From-point lies inside or on the circle: no
+                                    // straight-line tangent exists (do not snap like Nearest).
+                                    continue;
                                 }
                             } else {
                                 let dx = cursor_screen.x - sc.x;
@@ -3443,6 +3437,9 @@ impl Snapper {
                                     .unwrap_or_else(|| DVec3::from_array(*center))
                             };
                             exact = candidate.is_some();
+                            if line_tan_from.is_some() && candidate.is_none() {
+                                continue;
+                            }
                             let world = candidate.unwrap_or_else(fallback);
                             let edge_d2 = wire
                                 .points
@@ -3493,6 +3490,9 @@ impl Snapper {
                                     .unwrap_or(cv)
                             };
                             exact = candidate.is_some();
+                            if line_tan_from.is_some() && candidate.is_none() {
+                                continue;
+                            }
                             let world = candidate.unwrap_or_else(fallback);
                             let edge_d2 = wire
                                 .points
@@ -3602,6 +3602,9 @@ impl Snapper {
                                     };
 
                                 exact = candidate.is_some();
+                                if line_tan_from.is_some() && candidate.is_none() {
+                                    continue;
+                                }
                                 let world = candidate.unwrap_or(fallback);
                                 let edge_d2 = if wire.points.len() >= 2 {
                                     wire.points
@@ -7733,6 +7736,64 @@ mod ext_tests {
             line_hit.world.x > 20.0,
             "straight-line tangent from (100,0) should land on right half, got {:?}",
             line_hit.world
+        );
+    }
+
+    #[test]
+    fn line_tangent_from_inside_arc_or_circle_does_not_snap() {
+        let mut snapper = Snapper::default();
+        snapper.snap_enabled = true;
+        snapper.enabled = [SnapType::Tangent].into_iter().collect();
+        // Start point inside the arc's circle (at center) -> no straight-line tangent exists.
+        snapper.from_point = Some(DVec3::new(0.0, 0.0, 0.0));
+        snapper.tangent_lines = false;
+
+        let points = (0..=32)
+            .map(|i| {
+                let a = i as f32 / 32.0 * std::f32::consts::PI;
+                [50.0 * a.cos(), 50.0 * a.sin(), 0.0]
+            })
+            .collect();
+        let arc_wire = WireModel {
+            aabb: [-50.0, 0.0, 50.0, 50.0],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points,
+                tangent_geoms: vec![TangentGeom::Arc {
+                    center: [0.0, 0.0, 0.0],
+                    axis_x: [1.0, 0.0, 0.0],
+                    axis_y: [0.0, 1.0, 0.0],
+                    radius: 50.0,
+                    start_angle: 0.0,
+                    end_angle: std::f64::consts::PI,
+                }],
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let wires = vec![arc_wire];
+        let view_rot = Mat4::from_scale(Vec3::new(0.005, 0.005, 1.0));
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+        };
+        let top = DVec3::new(0.0, 50.0, 0.0);
+        let cursor = world_to_screen(top, view_rot, DVec3::ZERO, bounds);
+        let hit = snapper.snap(
+            top,
+            cursor,
+            wires.as_slice(),
+            view_rot,
+            DVec3::ZERO,
+            bounds,
+            Vec3::ZERO,
+            (Vec3::X, Vec3::Y, Vec3::Z),
+            None,
+        );
+        assert!(
+            hit.is_none(),
+            "LINE tangent from inside an arc must not snap like Nearest, got {hit:?}"
         );
     }
 

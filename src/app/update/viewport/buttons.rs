@@ -1106,7 +1106,7 @@ impl OpenCADStudio {
             let tangent_obj_at_click;
             let deferred_at_click;
             let nearest_at_click = self.snapper.is_on(crate::snap::SnapType::Nearest);
-            let mut unsnapped_click_pt = glam::DVec3::ZERO;
+            let unsnapped_click_pt;
 
             let world_pt = {
                 // Cursor → model point (viewport camera inside a viewport,

@@ -4214,7 +4214,7 @@ impl OpenCadRustBridge {
                 if self.pending_insert.take().is_some() {
                     return Err("entmake: an INSERT (66 . 1) must end with ATTRIB entities and SEQEND".into());
                 }
-                if self.pending_block.is_some() && !matches!(obj_type, Some("DICTIONARY") | Some("XRECORD")) {
+                if self.pending_block.is_some() && !matches!(obj_type, Some("DICTIONARY") | Some("XRECORD") | Some("DICTIONARYVAR")) {
                     let layer = self.current_layer();
                     let e = dxf_to_entity(elist, &layer, self.current_color)?;
                     return self.place_made_entity(e).map(Some);
@@ -4232,7 +4232,7 @@ impl OpenCadRustBridge {
                 DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
                 _ => None,
             });
-        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
+        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD") | Some("DICTIONARYVAR")) {
             let handle = lisp_cad::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
             self.next_dict_obj_seq += 1;
             let mut record = Vec::with_capacity(elist.len() + 2);

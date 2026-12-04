@@ -78,3 +78,8 @@ fn dotted_lists_name_their_tail() {
         ("(foreach x '(1 2) x)", "2"),
     ]);
 }
+
+#[test]
+fn arx_names_no_loaded_modules() {
+    run_all(&[("(arx)", "nil"), ("(vl-position \"some.arx\" (arx))", "nil")]);
+}

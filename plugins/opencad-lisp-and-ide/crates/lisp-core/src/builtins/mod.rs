@@ -23,6 +23,8 @@ pub fn register_all(env: &mut Env) {
     env.def_subr("VER", |_, _| {
         Ok(Value::Str("OpenCAD LISP 2026 (opencad-lisp-engine native Rust engine v0.2.0)".into()))
     });
+    // Names of the loaded extension modules: none here, so a routine that looks for one skips it.
+    env.def_subr("ARX", |_, _| Ok(Value::Nil));
     env.def_subr("VL-VERSION", |_, _| {
         Ok(Value::Str("OpenCAD LISP 2026 (opencad-lisp-engine native Rust engine v0.2.0)".into()))
     });

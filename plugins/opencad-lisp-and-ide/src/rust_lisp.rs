@@ -5871,7 +5871,7 @@ impl CadBridge for OpenCadRustBridge {
                 "LTYPE" => doc.line_types.get(symbol).map(ltype_to_dxf),
                 "STYLE" => doc.text_styles.get(symbol).map(style_to_dxf),
                 "BLOCK" => doc.block_records.get(symbol).map(|b| block_objects::block_to_dxf(doc, b)),
-                "DIMSTYLE" => doc.dim_styles.get(symbol).map(dimstyle_to_dxf),
+                "DIMSTYLE" => doc.dim_styles.get(symbol).map(|d| dimstyle_to_dxf(doc, d)),
                 "APPID" => doc.app_ids.get(symbol).map(appid_to_dxf),
                 "VIEW" => doc.views.get(symbol).map(view_to_dxf),
                 "VPORT" => doc.vports.get(symbol).map(vport_to_dxf),
@@ -5896,7 +5896,7 @@ impl CadBridge for OpenCadRustBridge {
                 "STYLE" => doc.text_styles.iter().map(style_to_dxf).collect(),
                 // Only the one at the cursor: a record lists the members of its block.
                 "BLOCK" => return doc.block_records.iter().nth(at).map(|b| block_objects::block_to_dxf(doc, b)).into_iter().collect(),
-                "DIMSTYLE" => doc.dim_styles.iter().map(dimstyle_to_dxf).collect(),
+                "DIMSTYLE" => doc.dim_styles.iter().map(|d| dimstyle_to_dxf(doc, d)).collect(),
                 "APPID" => doc.app_ids.iter().map(appid_to_dxf).collect(),
                 "VIEW" => doc.views.iter().map(view_to_dxf).collect(),
                 "VPORT" => doc.vports.iter().map(vport_to_dxf).collect(),
@@ -6717,14 +6717,89 @@ fn style_to_dxf(st: &ocs_plugin_api::host::codec::tables::TextStyle) -> Vec<(i16
     ]
 }
 
-fn dimstyle_to_dxf(ds: &ocs_plugin_api::host::codec::tables::DimStyle) -> Vec<(i16, DxfValue)> {
-    vec![
-        (0, DxfValue::Str("DIMSTYLE".into())),
-        (2, DxfValue::Str(ds.name.clone())),
+/// A dimension style as `tblsearch` lists it: every variable, in the
+/// reference's order, the text style by its entity name.
+fn dimstyle_to_dxf(doc: &CadDocument, ds: &ocs_plugin_api::host::codec::tables::DimStyle) -> Vec<(i16, DxfValue)> {
+    let s = |t: &str| DxfValue::Str(t.to_string());
+    let r = DxfValue::Real;
+    let i = |n: i16| DxfValue::Int(i64::from(n));
+    let b = |v: bool| DxfValue::Int(i64::from(v));
+    let mut text_style = ds.dimtxsty_handle;
+    if text_style.is_null() {
+        if let Some(st) = doc.text_styles.get(&ds.dimtxsty) {
+            text_style = st.handle;
+        }
+    }
+    let mut list = vec![
+        (0, s("DIMSTYLE")),
+        (2, s(&ds.name)),
         (70, DxfValue::Int(0)),
-        (40, DxfValue::Real(1.0)),
-        (41, DxfValue::Real(0.18)),
-    ]
+        (3, s(&ds.dimpost)),
+        (4, s(&ds.dimapost)),
+        (5, s(&ds.dimblk_name)),
+        (6, s(&ds.dimblk1_name)),
+        (7, s(&ds.dimblk2_name)),
+        (40, r(ds.dimscale)),
+        (41, r(ds.dimasz)),
+        (42, r(ds.dimexo)),
+        (43, r(ds.dimdli)),
+        (44, r(ds.dimexe)),
+        (45, r(ds.dimrnd)),
+        (46, r(ds.dimdle)),
+        (47, r(ds.dimtp)),
+        (48, r(ds.dimtm)),
+        (140, r(ds.dimtxt)),
+        (141, r(ds.dimcen)),
+        (142, r(ds.dimtsz)),
+        (143, r(ds.dimaltf)),
+        (144, r(ds.dimlfac)),
+        (145, r(ds.dimtvp)),
+        (146, r(ds.dimtfac)),
+        (147, r(ds.dimgap)),
+        (71, b(ds.dimtol)),
+        (72, b(ds.dimlim)),
+        (73, b(ds.dimtih)),
+        (74, b(ds.dimtoh)),
+        (75, b(ds.dimse1)),
+        (76, b(ds.dimse2)),
+        (77, i(ds.dimtad)),
+        (78, i(ds.dimzin)),
+        (170, b(ds.dimalt)),
+        (171, i(ds.dimaltd)),
+        (172, b(ds.dimtofl)),
+        (173, b(ds.dimsah)),
+        (174, b(ds.dimtix)),
+        (175, b(ds.dimsoxd)),
+        (176, i(ds.dimclrd)),
+        (177, i(ds.dimclre)),
+        (178, i(ds.dimclrt)),
+        (270, i(ds.dimunit)),
+        (271, i(ds.dimdec)),
+        (272, i(ds.dimtdec)),
+        (273, i(ds.dimaltu)),
+        (274, i(ds.dimalttd)),
+    ];
+    if !text_style.is_null() {
+        list.push((340, DxfValue::Handle(text_style.value())));
+    }
+    list.extend([
+        (275, i(ds.dimaunit)),
+        (280, i(ds.dimjust)),
+        (281, b(ds.dimsd1)),
+        (282, b(ds.dimsd2)),
+        (283, i(ds.dimtolj)),
+        (284, i(ds.dimtzin)),
+        (285, i(ds.dimaltz)),
+        (286, i(ds.dimalttz)),
+        // The old DIMFIT, from DIMATFIT and DIMTMOVE.
+        (287, i(match ds.dimtmove {
+            1 => 4,
+            2 => 5,
+            _ => ds.dimatfit,
+        })),
+        (288, b(ds.dimupt)),
+    ]);
+    list
 }
 
 fn appid_to_dxf(app: &ocs_plugin_api::host::codec::tables::AppId) -> Vec<(i16, DxfValue)> {

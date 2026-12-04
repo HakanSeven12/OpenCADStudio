@@ -724,6 +724,33 @@ mod tests {
     }
 
     #[test]
+    fn tblsearch_lists_a_dimension_style() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let mut ds = DimStyle::new("Site");
+        ds.dimtxt = 4.572;
+        ds.dimzin = 0;
+        ds.dimpost = "<> m".into();
+        ds.dimatfit = 3;
+        ds.dimtmove = 1;
+        let _ = host.doc.dim_styles.add(ds);
+        let cases = [
+            ("(length (tblsearch \"DIMSTYLE\" \"Site\"))", "58"),
+            (
+                "(mapcar '(lambda (c) (cdr (assoc c (tblsearch \"DIMSTYLE\" \"Site\")))) '(2 3 140 78 287))",
+                "(\"Site\" \"<> m\" 4.572 0 4)",
+            ),
+            ("(cdr (assoc 78 (tblnext \"DIMSTYLE\" T)))", "8"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
     fn view_variables_come_from_the_host_view() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
         let mut host = MockHost::new();

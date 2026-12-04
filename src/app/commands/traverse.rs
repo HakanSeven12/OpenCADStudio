@@ -388,6 +388,14 @@ impl OpenCADStudio {
 
     /// Erase traverse graphics: the temporary labels; the COGO points,
     /// polylines and lines the editor drew stay in the drawing (measured).
+    /// After REGEN: the open editor's labels come back.
+    pub(crate) fn traverse_after_regen(&mut self) {
+        let i = self.active_tab;
+        if self.palettes.traverse.open && self.palettes.traverse.tab == Some(self.tabs[i].id) {
+            self.traverse_labels();
+        }
+    }
+
     fn traverse_notice(&mut self, message: &str) {
         self.palettes.traverse_notice = Some(message.to_string());
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);

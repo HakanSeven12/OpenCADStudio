@@ -227,6 +227,7 @@ impl OpenCADStudio {
                 .as_ref(),
             );
         }
+        let task = Task::batch([task, self.traverse_sync_tab()]);
         let settled = self.settle_tool_windows();
         #[cfg(not(target_arch = "wasm32"))]
         let settled = if self.present_next_docx_drop() {

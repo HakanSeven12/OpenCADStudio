@@ -162,6 +162,9 @@ pub struct TraverseEditor {
     pub selected: usize,
     /// The cell typed into last (committed on Enter or on leaving it).
     pub editing: Option<(usize, Cell)>,
+    /// The row being typed into as it was before (put back when what is
+    /// typed leaves it without a solution).
+    pub before: Option<(usize, Row)>,
     pub solved: Vec<Option<RowResult>>,
     /// Each row's point as last shown (a row that stops solving keeps it).
     pub shown: Vec<Option<[f64; 2]>>,
@@ -190,6 +193,7 @@ impl Default for TraverseEditor {
             rows: vec![Row { side: Side::Point, ..Default::default() }],
             selected: 0,
             editing: None,
+            before: None,
             solved: Vec::new(),
             shown: Vec::new(),
             path: None,
@@ -222,6 +226,14 @@ impl TraverseEditor {
     /// Solves the rows; `lookup` finds a drawing point by number or name.
     pub fn solve(&mut self, lookup: &dyn Fn(&str) -> Option<[f64; 2]>) {
         self.solved = trv::solve(&self.rows, self.settings.format, lookup);
+        // A Chord Arc solved from radius and length keeps its chord.
+        for (r, s) in self.rows.iter_mut().zip(&self.solved) {
+            if let (Side::ChordArc, None, Some(Ok(s))) = (r.side, r.chord, s) {
+                if r.distance.trim().is_empty() && trv::number(&r.length).is_some() {
+                    r.chord = Some(s.chord);
+                }
+            }
+        }
         self.shown.resize(self.rows.len(), None);
         self.status = None;
         for (k, r) in self.solved.iter().enumerate() {
@@ -231,6 +243,24 @@ impl TraverseEditor {
                 None => {}
             }
         }
+    }
+
+    /// Measured: a row left without a solution once typed (radius too small,
+    /// arc length too long or too short) gets a message box and keeps the
+    /// values it had. Returns the message.
+    pub fn refuse_no_solution(&mut self, lookup: &dyn Fn(&str) -> Option<[f64; 2]>) -> Option<String> {
+        let k = self.before.as_ref()?.0;
+        if self.editing.is_some_and(|e| e.0 == k) {
+            return None;
+        }
+        let (_, row) = self.before.take()?;
+        let message = match self.error(k)? {
+            RowError::RadiusTooSmall | RowError::ArcTooLong | RowError::ArcTooShort => self.error(k)?.message(),
+            _ => return None,
+        };
+        self.rows[k] = row;
+        self.solve(lookup);
+        Some(message)
     }
 
     fn error(&self, k: usize) -> Option<&RowError> {
@@ -287,10 +317,12 @@ impl TraverseEditor {
     /// The rows as text, one line per row, cells tab-separated (Copy to
     /// Clipboard: all rows; Copy Selected: the selected one).
     pub fn clipboard_text(&self, only: Option<usize>) -> String {
-        let mut out = String::new();
+        // Measured: the shown columns (no Arc columns with "Lines"), tab
+        // separated, a line per row joined by a line feed, none after the last.
+        let arcs = self.arcs;
+        let keep = |i: usize| arcs || !(4..8).contains(&i);
         let head = ["Side", "Occupied Point", "Angle", "Distance", "Radial", "Radius", "Δ Angle", "Length", "North", "East", "Name", "Description"];
-        out.push_str(&head.join("\t"));
-        out.push_str("\r\n");
+        let mut lines = vec![head.iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, h)| *h).collect::<Vec<_>>().join("\t")];
         for (k, r) in self.rows.iter().enumerate() {
             if only.is_some_and(|o| o != k) || (r.is_blank() && r.side != Side::Point) {
                 continue;
@@ -310,10 +342,9 @@ impl TraverseEditor {
                 r.name.clone(),
                 r.description.clone(),
             ];
-            out.push_str(&cells.join("\t"));
-            out.push_str("\r\n");
+            lines.push(cells.iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, c)| c.as_str()).collect::<Vec<_>>().join("\t"));
         }
-        out
+        lines.join("\n")
     }
 
     /// A cell's text and whether it was worked out (shown in italics).
@@ -338,7 +369,6 @@ impl TraverseEditor {
             Cell::Delta => (trv::dms_text(s.delta), true),
             Cell::Length => (format!("{:.3}", s.length), true),
             Cell::Radius if r.side == Side::ChordArc => (format!("{:.3}", s.radius), true),
-            Cell::Distance if r.side == Side::ChordArc => (format!("{:.3}", s.chord), true),
             _ => (typed, false),
         }
     }
@@ -468,7 +498,7 @@ fn toolbar<'a>(state: &'a TraverseEditor) -> Element<'a, Message> {
 }
 
 /// The two header rows: groups over the columns.
-fn header<'a>() -> Element<'a, Message> {
+fn header<'a>(arcs: bool) -> Element<'a, Message> {
     let group = |label: &'static str, w: f32| -> Element<'a, Message> {
         container(text(t!(label).into_owned()).size(10).style(|th: &Theme| iced::widget::text::Style { color: Some(chrome::accent(th)) }))
             .width(Length::Fixed(w))
@@ -480,29 +510,32 @@ fn header<'a>() -> Element<'a, Message> {
             })
             .into()
     };
-    let groups = row![
+    // "Lines" hides the Arc columns (measured); arcs still draw.
+    let mut groups = row![
         Space::new().width(W_NUM + width(Cell::Side) + width(Cell::Occupied)),
         group("Point Line Chord", width(Cell::Angle) + width(Cell::Distance)),
-        group("Arc", width(Cell::Radial) + width(Cell::Radius) + width(Cell::Delta) + width(Cell::Length)),
-        group("Coordinate", 2.0 * W_COORD),
-        group("COGO Point", width(Cell::Name) + width(Cell::Description)),
     ];
+    if arcs {
+        groups = groups.push(group("Arc", width(Cell::Radial) + width(Cell::Radius) + width(Cell::Delta) + width(Cell::Length)));
+    }
+    let groups = groups.push(group("Coordinate", 2.0 * W_COORD)).push(group("COGO Point", width(Cell::Name) + width(Cell::Description)));
     let col = |label: &'static str, w: f32| -> Element<'a, Message> { container(caption(t!(label).into_owned())).width(Length::Fixed(w)).into() };
-    let names = row![
+    let mut names = row![
         Space::new().width(W_NUM),
         col("Side", width(Cell::Side)),
         col("Occupied Point", width(Cell::Occupied)),
         col("Angle", width(Cell::Angle)),
         col("Distance", width(Cell::Distance)),
-        col("Radial", width(Cell::Radial)),
-        col("Radius", width(Cell::Radius)),
-        col("Δ Angle", width(Cell::Delta)),
-        col("Length", width(Cell::Length)),
+    ];
+    if arcs {
+        names = names.push(col("Radial", width(Cell::Radial))).push(col("Radius", width(Cell::Radius))).push(col("Δ Angle", width(Cell::Delta))).push(col("Length", width(Cell::Length)));
+    }
+    let names = names.extend([
         col("North", W_COORD),
         col("East", W_COORD),
         col("Name", width(Cell::Name)),
         col("Description", width(Cell::Description)),
-    ];
+    ]);
     container(column![groups, names])
         .style(|th: &Theme| container::Style {
             background: Some(Background::Color(chrome::surface_raised(th))),
@@ -586,6 +619,9 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
         .width(Length::Fixed(width(Cell::Side) - 4.0));
     let mut line = row![num, container(side).width(Length::Fixed(width(Cell::Side))).center_y(Length::Fixed(ROW_H))].align_y(iced::Center);
     for c in [Cell::Occupied, Cell::Angle, Cell::Distance, Cell::Radial, Cell::Radius, Cell::Delta, Cell::Length] {
+        if !state.arcs && matches!(c, Cell::Radial | Cell::Radius | Cell::Delta | Cell::Length) {
+            continue;
+        }
         if !c.editable(r.side) {
             let (value, worked) = state.shown_cell(k, c);
             line = if worked { line.push(readonly(value, width(c), true)) } else { line.push(Space::new().width(width(c))) };
@@ -633,8 +669,9 @@ fn grid_row<'a>(state: &'a TraverseEditor, k: usize) -> Element<'a, Message> {
         .into()
 }
 
-fn grid_width() -> f32 {
-    W_NUM + Cell::ALL.iter().filter(|c| **c != Cell::Name && **c != Cell::Description).map(|c| width(*c)).sum::<f32>() + 2.0 * W_COORD + width(Cell::Name) + width(Cell::Description)
+fn grid_width(arcs: bool) -> f32 {
+    let shown = |c: &Cell| arcs || !matches!(c, Cell::Radial | Cell::Radius | Cell::Delta | Cell::Length);
+    W_NUM + Cell::ALL.iter().filter(|c| **c != Cell::Name && **c != Cell::Description && shown(c)).map(|c| width(*c)).sum::<f32>() + 2.0 * W_COORD + width(Cell::Name) + width(Cell::Description)
 }
 
 /// The pallet.
@@ -644,7 +681,7 @@ pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, 
     for k in 0..state.rows.len() {
         rows = rows.push(grid_row(state, k));
     }
-    let grid = column![header(), scrollable(rows).height(Length::Fill)].width(Length::Fixed(grid_width()));
+    let grid = column![header(state.arcs), scrollable(rows).height(Length::Fill)].width(Length::Fixed(grid_width(state.arcs)));
     let grid = scrollable(grid).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())).height(Length::Fill);
     let status: Element<'_, Message> = match &state.status {
         Some((s, error)) => {
@@ -751,12 +788,12 @@ pub fn view_unsaved(pending: Pending, sizing: crate::ui::modal::ModalSizing) -> 
 }
 
 /// Why Load Balance Tool did not start, with OK.
-pub fn view_notice(message: &str, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+pub fn view_notice(message: &str, icon: bool, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     use crate::ui::style::form::dialog_button;
-    let badge = crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning);
     let lead = text(t!(message).into_owned()).size(12.5);
     let foot = row![Space::new().width(Length::Fill), dialog_button(t!("OK"), Message::CloseModal, true)].spacing(6).align_y(iced::Center);
-    column![row![badge, lead].spacing(10).align_y(iced::Center), foot].spacing(16).padding([14, 14]).width(sizing.width).into()
+    let body = if icon { row![crate::ui::icons::tinted(crate::ui::icons::WARNING, 22.0, chrome::warning), lead] } else { row![lead] };
+    column![body.spacing(10).align_y(iced::Center), foot].spacing(16).padding([14, 14]).width(sizing.width).into()
 }
 
 /// An answer to the unsaved changes question.

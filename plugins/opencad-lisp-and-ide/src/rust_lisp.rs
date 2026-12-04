@@ -5932,6 +5932,15 @@ impl CadBridge for OpenCadRustBridge {
                     }
                 }
             }
+            // Not in the header: ask the host. A host that serves the step (hosted
+            // interactive event) answers with the live value; an older host answers
+            // None and the session table below is used as before.
+            let known = self.sysvars.get(&key);
+            if let Ok(Some(v)) =
+                with_host(|h| h.system_variable(&key).map(|sv| typed_host_value(sv, known)))
+            {
+                return Ok(v);
+            }
             return self
                 .sysvars
                 .get(&key)

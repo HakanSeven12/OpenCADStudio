@@ -2868,7 +2868,7 @@ fn serve_tile_resource(
         None => [-100.0, -100.0, 100.0, 100.0],
     };
 
-    let tile_bounds = crate::app::control::vision::compute_tile_bounds(base_bounds, level, x, y)?;
+    let tile_bounds = crate::tiling::compute_tile_bounds(base_bounds, level, x, y)?;
     let path = private_capture_dir()?.join(format!("ocs-tile-{}.png", random_id()?));
     let _capture_guard = TempCaptureFile(path.clone());
     let mut req = json!({
@@ -3031,7 +3031,7 @@ fn read_resource(
                         }
                     }
                 }
-                let manifest = crate::app::control::vision::compute_pyramid_manifest(
+                let manifest = crate::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 let manifest_val = serde_json::to_value(&manifest).map_err(|e| e.to_string())?;
@@ -3367,7 +3367,7 @@ fn call_tool(
                         requested_layout,
                     )
                     .map_err(CallError::Tool)?;
-                    let tb = crate::app::control::vision::compute_tile_bounds(
+                    let tb = crate::tiling::compute_tile_bounds(
                         base_bounds,
                         level as u32,
                         x as u32,
@@ -3566,7 +3566,7 @@ fn call_tool(
                     .and_then(Value::as_str)
                     .unwrap_or("Millimeters")
                     .to_string();
-                let manifest = crate::app::control::vision::compute_pyramid_manifest(
+                let manifest = crate::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 if let Ok(mut manifest_val) = serde_json::to_value(&manifest) {
@@ -5887,7 +5887,7 @@ mod tests {
         assert_eq!(props["pyramid_manifest"]["type"], "boolean");
 
         // 2. Insert pyramid manifest and tile
-        let manifest = crate::app::control::vision::compute_pyramid_manifest(
+        let manifest = crate::tiling::compute_pyramid_manifest(
             "sess1",
             "Millimeters",
             [0.0, 0.0, 500.0, 300.0],

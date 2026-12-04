@@ -1105,6 +1105,8 @@ impl OpenCADStudio {
             let snapped;
             let tangent_obj_at_click;
             let deferred_at_click;
+            let nearest_at_click = self.snapper.is_on(crate::snap::SnapType::Nearest);
+            let mut unsnapped_click_pt = glam::DVec3::ZERO;
 
             let world_pt = {
                 // Cursor → model point (viewport camera inside a viewport,
@@ -1403,6 +1405,44 @@ impl OpenCADStudio {
                         pt = r;
                     }
                 }
+                // Unsnapped equivalent of this click (used if a curved Tangent
+                // snap has no valid contact on visible linework and Nearest is off).
+                unsnapped_click_pt = {
+                    let mut u = raw;
+                    let clamp_u = self.tabs[i].active_ucs.is_none() && !uses_command_cursor_plane;
+                    if clamp_u {
+                        u.z = 0.0;
+                    }
+                    if let (Some(dir), Some(base)) = (axis_lock, self.point_input.last_point) {
+                        u = axis_lock_apply(u, base, dir);
+                        if clamp_u {
+                            u.z = 0.0;
+                        }
+                    } else if let Some(h) = otrack {
+                        u = h.aligned;
+                        if clamp_u {
+                            u.z = 0.0;
+                        }
+                    } else if !free_point && !needs_entity_click && !uses_command_cursor_plane {
+                        if let Some((point, _)) = self
+                            .point_input
+                            .last_point
+                            .and_then(|base| self.drafting_point(i, p, u, base, view_rot, eye, bounds))
+                        {
+                            u = point;
+                        }
+                    }
+                    if !needs_entity_click
+                        && self.tabs[i].active_cmd.is_some()
+                        && self.tabs[i].dyn_fields.iter().any(|f| f.buffer.is_some())
+                    {
+                        self.tabs[i].last_cursor_world = u;
+                        if let Some(r) = self.dyn_resolve_point() {
+                            u = r;
+                        }
+                    }
+                    u
+                };
                 if entity_click_takes_points {
                     snap_hit.map_or(raw, |hit| hit.world)
                 } else {
@@ -1914,11 +1954,23 @@ impl OpenCADStudio {
                     }
                     handled
                 } else {
-                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(world_pt));
+                    let rejected_curved_tangent = tangent_obj_at_click.is_some()
+                        && !nearest_at_click
+                        && self.tabs[i]
+                            .active_cmd
+                            .as_ref()
+                            .is_some_and(|c| c.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+                    let fallback_pt = if rejected_curved_tangent {
+                        self.point_input.last_point = Some(unsnapped_click_pt);
+                        unsnapped_click_pt
+                    } else {
+                        world_pt
+                    };
+                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(fallback_pt));
                     self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .map(|c| c.on_point(world_pt))
+                        .map(|c| c.on_point(fallback_pt))
                 }
             };
 

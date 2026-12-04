@@ -2310,15 +2310,11 @@ impl crate::command::TangentInput for ArcCommand {
                 self.step = ArcStep::End3 { s, m: pick };
                 Some(CmdResult::NeedPoint)
             }
-            ArcStep::End3 { s, m } => {
-                let solved = solve_arc_3_inputs(s, m, pick, self.plane).or_else(|| {
-                    tangent.and_then(|_| solve_arc_3_inputs(s, m, ArcPick::Point(pt), self.plane))
-                });
-                match solved {
-                    Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
-                    None => Some(CmdResult::NeedPoint),
-                }
-            }
+            ArcStep::End3 { s, m } => match solve_arc_3_inputs(s, m, pick, self.plane) {
+                Some((c, r, sa, ea)) => Some(arc_result(c, r, sa, ea, self.plane)),
+                None if tangent.is_some() => None,
+                None => Some(CmdResult::NeedPoint),
+            },
             ArcStep::CenterFirst => {
                 self.step = ArcStep::StartAfterCenter { c: pt };
                 Some(CmdResult::NeedPoint)
@@ -2622,13 +2618,14 @@ impl crate::command::TangentInput for Arc3PCommand {
             return Some(CmdResult::NeedPoint);
         }
         let (p1, p2, p3) = (self.picks[0], self.picks[1], self.picks[2]);
-        let solved = solve_arc_3_inputs(p1, p2, p3, self.plane).or_else(|| {
-            tangent.and_then(|_| solve_arc_3_inputs(p1, p2, ArcPick::Point(pt), self.plane))
-        });
-        match solved {
+        match solve_arc_3_inputs(p1, p2, p3, self.plane) {
             None => {
                 self.picks.pop();
-                Some(CmdResult::NeedPoint)
+                if tangent.is_some() {
+                    None
+                } else {
+                    Some(CmdResult::NeedPoint)
+                }
             } // collinear or no solution — retry
             Some((center, radius, start, end)) => {
                 Some(arc_result(center, radius, start, end, self.plane))
@@ -4132,12 +4129,11 @@ impl crate::command::TangentInput for ArcContCommand {
         tangent: Option<TangentObject>,
     ) -> Option<CmdResult> {
         if let Some(target) = tangent {
-            if let Some((center, radius, sa, ea, tgt_pt)) =
-                solve_tangent_continue(self.s, self.tangent, target, pt, self.ctrl, self.plane)
-            {
-                self.resolved_end = Some(tgt_pt);
-                return Some(arc_result(center, radius, sa, ea, self.plane));
-            }
+            return solve_tangent_continue(self.s, self.tangent, target, pt, self.ctrl, self.plane)
+                .map(|(center, radius, sa, ea, tgt_pt)| {
+                    self.resolved_end = Some(tgt_pt);
+                    arc_result(center, radius, sa, ea, self.plane)
+                });
         }
         match arc_continue(self.s, self.tangent, pt, self.ctrl, self.plane) {
             Some((center, radius, sa, ea)) => {
@@ -5246,6 +5242,11 @@ mod acad_flow_tests {
             arc.tangent_input().map(|t| t.preview_tangent_state()),
             Some(PreviewTangentState::Rejected)
         );
+        // Click with rejected tangent returns None so the viewport falls back
+        // to the unsnapped cursor instead of snapping to nearest on the line.
+        assert!(arc
+            .on_point_with_deferred(DVec3::new(12.0, 0.0, 0.0), Some(short_line), None)
+            .is_none());
 
         // ArcContCommand against short line [5, 10]..[20, 10] (contact (0, 10) is off segment)
         let short_top_line = TangentObject::Line {
@@ -5262,6 +5263,9 @@ mod acad_flow_tests {
             arc_cont.tangent_input().map(|t| t.preview_tangent_state()),
             Some(PreviewTangentState::Rejected)
         );
+        assert!(arc_cont
+            .on_point_with_deferred(DVec3::new(8.0, 10.0, 0.0), Some(short_top_line), None)
+            .is_none());
 
         // 2. Trimmed circular arc spanning only [0.1, 0.8] (neither (0, 5) nor (0, -5) visible)
         let trimmed_arc = TangentObject::Arc {

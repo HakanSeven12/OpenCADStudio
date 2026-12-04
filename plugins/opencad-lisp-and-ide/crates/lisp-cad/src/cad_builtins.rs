@@ -203,7 +203,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
-        br.ent_make(&records).map_err(LispError::Cad)?;
+        // As in the reference, a list that makes no entity gives nil, not an error.
+        if br.ent_make(&records).is_err() {
+            return Ok(Value::Nil);
+        }
         if let Some(name) = br.take_made_block_name() {
             return Ok(Value::Str(name));
         }
@@ -217,8 +220,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
-        let handle = br.ent_make(&records).map_err(LispError::Cad)?;
-        Ok(Value::Ename(handle))
+        Ok(match br.ent_make(&records) {
+            Ok(handle) => Value::Ename(handle),
+            Err(_) => Value::Nil,
+        })
     });
 
     let b = bridge.clone();

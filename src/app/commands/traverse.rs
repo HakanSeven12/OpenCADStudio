@@ -753,7 +753,8 @@ impl OpenCADStudio {
             lo = [lo[0].min(p[0]), lo[1].min(p[1])];
             hi = [hi[0].max(p[0]), hi[1].max(p[1])];
         }
-        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.08).max(1.0);
+        // Measured margin: 12% of the larger side (room for the labels).
+        let pad = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.12).max(1.0);
         // The pallet floats over the bottom of the drawing: the traverse is
         // framed in what is left above it.
         let (_, wh) = self.dock_workspace_size();

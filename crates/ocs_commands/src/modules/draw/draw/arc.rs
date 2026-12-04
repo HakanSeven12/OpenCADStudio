@@ -950,50 +950,78 @@ pub fn solve_ellipse_line_ccp(
 /// Scans the full perimeter t ∈ [0, 2π) to find all valid tangent circles passing through p1 and p2,
 /// and selects the one closest to `hint`.
 pub fn solve_ellipse_ppc(ell: &Ellipse2D, p1: DVec2, p2: DVec2, hint: DVec2) -> Option<DVec2> {
-    let d_vec = p2 - p1;
-    let d_len = d_vec.length();
-    if d_len < 1e-9 {
+    if (p2 - p1).length_squared() < 1e-18 {
         return None;
     }
-    let m = (p1 + p2) * 0.5;
-    let n_bisect = DVec2::new(-d_vec.y, d_vec.x) / d_len;
 
-    let eval_t = |t: f64| -> Option<(f64, DVec2, f64, DVec2)> {
+    // A circle tangent to the ellipse at `pt` with normal `n_hat` has center
+    // `C = pt + lambda * n_hat`. Requiring `|C - p_i|^2 = lambda^2` gives
+    // `lambda = -|pt - p_i|^2 / (2 * (pt - p_i) · n_hat)`. Equating the two
+    // lambdas and clearing denominators yields a smooth, pole-free residual
+    // with no singularity when `n_hat` is parallel to the perpendicular
+    // bisector of `(p1, p2)`.
+    let eval_res = |t: f64| -> f64 {
         let pt = ell.point_at(t);
         let n_hat = ell.normal_at(t);
-        let delta = m - pt;
-        let det = n_hat.y * n_bisect.x - n_hat.x * n_bisect.y;
-        if det.abs() < 1e-6 {
+        let w1 = pt - p1;
+        let w2 = pt - p2;
+        w1.length_squared() * w2.dot(n_hat) - w2.length_squared() * w1.dot(n_hat)
+    };
+
+    let build_candidate = |t: f64| -> Option<(DVec2, f64, DVec2)> {
+        let pt = ell.point_at(t);
+        let n_hat = ell.normal_at(t);
+        let w1 = pt - p1;
+        let w2 = pt - p2;
+        let d1 = w1.dot(n_hat);
+        let d2 = w2.dot(n_hat);
+        let lambda = if d1.abs() >= d2.abs() {
+            if d1.abs() < 1e-9 {
+                return None;
+            }
+            -w1.length_squared() / (2.0 * d1)
+        } else {
+            if d2.abs() < 1e-9 {
+                return None;
+            }
+            -w2.length_squared() / (2.0 * d2)
+        };
+        let r = lambda.abs();
+        if !r.is_finite() || r <= 1e-4 || r >= 1e8 {
             return None;
         }
-        let lambda = (-delta.x * n_bisect.y + delta.y * n_bisect.x) / det;
         let center = pt + n_hat * lambda;
-        let r_p = (center - p1).length();
-        let r_t = lambda.abs();
-        let res = r_t - r_p;
-        Some((res, pt, lambda.abs(), center))
+        let err1 = ((center - p1).length() - r).abs();
+        let err2 = ((center - p2).length() - r).abs();
+        if err1 < 1e-3 && err2 < 1e-3 {
+            Some((pt, r, center))
+        } else {
+            None
+        }
     };
 
     let n_steps = 144;
     let dt = std::f64::consts::TAU / (n_steps as f64);
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<(DVec2, f64, DVec2)> = Vec::new();
+    let mut push_unique = |cand: (DVec2, f64, DVec2)| {
+        if !candidates
+            .iter()
+            .any(|(pt, _, _)| (*pt - cand.0).length_squared() < 1e-8)
+        {
+            candidates.push(cand);
+        }
+    };
 
     for i in 0..n_steps {
         let t_a = i as f64 * dt;
         let t_b = (i + 1) as f64 * dt;
+        let res_a = eval_res(t_a);
+        let res_b = eval_res(t_b);
 
-        let Some((res_a, _, _, _)) = eval_t(t_a) else {
-            continue;
-        };
-        let Some((res_b, _, _, _)) = eval_t(t_b) else {
-            continue;
-        };
-
-        let n_hat_a = ell.normal_at(t_a);
-        let det_a = n_hat_a.y * n_bisect.x - n_hat_a.x * n_bisect.y;
-        let n_hat_b = ell.normal_at(t_b);
-        let det_b = n_hat_b.y * n_bisect.x - n_hat_b.x * n_bisect.y;
-        if det_a.signum() != det_b.signum() {
+        if res_a.abs() < 1e-12 {
+            if let Some(cand) = build_candidate(t_a) {
+                push_unique(cand);
+            }
             continue;
         }
 
@@ -1001,13 +1029,11 @@ pub fn solve_ellipse_ppc(ell: &Ellipse2D, p1: DVec2, p2: DVec2, hint: DVec2) -> 
             let mut lo = t_a;
             let mut hi = t_b;
             let mut best_t = (lo + hi) * 0.5;
-            for _ in 0..16 {
+            for _ in 0..24 {
                 let mid = (lo + hi) * 0.5;
-                let Some((res_m, _, _, _)) = eval_t(mid) else {
-                    break;
-                };
+                let res_m = eval_res(mid);
                 best_t = mid;
-                if res_m.abs() < 1e-8 {
+                if res_m.abs() < 1e-12 {
                     break;
                 }
                 if res_m.signum() == res_a.signum() {
@@ -1016,10 +1042,8 @@ pub fn solve_ellipse_ppc(ell: &Ellipse2D, p1: DVec2, p2: DVec2, hint: DVec2) -> 
                     hi = mid;
                 }
             }
-            if let Some((res, pt, r, center)) = eval_t(best_t) {
-                if res.abs() < 1e-3 && r.is_finite() && r > 1e-4 {
-                    candidates.push((pt, r, center));
-                }
+            if let Some(cand) = build_candidate(best_t) {
+                push_unique(cand);
             }
         }
     }
@@ -3698,66 +3722,81 @@ pub fn solve_tangent_continue(
         TangentObject::Ellipse { .. } => {
             let ell = target_to_ellipse2d(target, plane)?;
 
-            let eval_t = |t: f64| -> Option<(f64, DVec2, f64, DVec2)> {
-                let pt = ell.point_at(t);
-                let n_hat = ell.normal_at(t);
-                let delta = pt - s2;
-                let det = n2.y * n_hat.x - n2.x * n_hat.y;
-                if det.abs() < 1e-6 {
-                    return None;
-                }
-                let r = (-delta.x * n_hat.y + delta.y * n_hat.x) / det;
-                let lambda = (n2.x * delta.y - n2.y * delta.x) / det;
-                let center = s2 + n2 * r;
-                let res = r.abs() - lambda.abs();
-                Some((res, pt, r.abs(), center))
-            };
-
+            // Center lies on both `s2 + r * n2` and `pt + sign * r * n_hat`
+            // (for `sign ∈ {+1, -1}`), i.e. `r * (n2 - sign * n_hat) = pt - s2`.
+            // Solving `(n2 - sign * n_hat) × (pt - s2) = 0` is smooth and free
+            // of the `n2 × n_hat == 0` singularity when the ellipse normal is
+            // parallel to `n2`.
             let n_steps = 144;
             let dt = std::f64::consts::TAU / (n_steps as f64);
-            let mut candidates = Vec::new();
-
-            for i in 0..n_steps {
-                let t_a = i as f64 * dt;
-                let t_b = (i + 1) as f64 * dt;
-
-                let Some((res_a, _, _, _)) = eval_t(t_a) else {
-                    continue;
-                };
-                let Some((res_b, _, _, _)) = eval_t(t_b) else {
-                    continue;
-                };
-
-                let n_hat_a = ell.normal_at(t_a);
-                let det_a = n2.y * n_hat_a.x - n2.x * n_hat_a.y;
-                let n_hat_b = ell.normal_at(t_b);
-                let det_b = n2.y * n_hat_b.x - n2.x * n_hat_b.y;
-                if det_a.signum() != det_b.signum() {
-                    continue;
+            let mut candidates: Vec<DVec2> = Vec::new();
+            let mut push_unique = |pt: DVec2| {
+                if !candidates
+                    .iter()
+                    .any(|p| (*p - pt).length_squared() < 1e-8)
+                {
+                    candidates.push(pt);
                 }
+            };
 
-                if res_a.signum() != res_b.signum() {
-                    let mut lo = t_a;
-                    let mut hi = t_b;
-                    let mut best_t = (lo + hi) * 0.5;
-                    for _ in 0..16 {
-                        let mid = (lo + hi) * 0.5;
-                        let Some((res_m, _, _, _)) = eval_t(mid) else {
-                            break;
-                        };
-                        best_t = mid;
-                        if res_m.abs() < 1e-8 {
-                            break;
-                        }
-                        if res_m.signum() == res_a.signum() {
-                            lo = mid;
-                        } else {
-                            hi = mid;
-                        }
+            for sign in [1.0_f64, -1.0_f64] {
+                let eval_g = |t: f64| -> f64 {
+                    let pt = ell.point_at(t);
+                    let n_hat = ell.normal_at(t);
+                    let v = n2 - n_hat * sign;
+                    let delta = pt - s2;
+                    v.x * delta.y - v.y * delta.x
+                };
+                let try_root = |t: f64| -> Option<DVec2> {
+                    let pt = ell.point_at(t);
+                    let n_hat = ell.normal_at(t);
+                    let v = n2 - n_hat * sign;
+                    let v_len_sq = v.length_squared();
+                    if v_len_sq <= 1e-12 {
+                        return None;
                     }
-                    if let Some((res, pt, r, _center)) = eval_t(best_t) {
-                        if res.abs() < 1e-3 && r.is_finite() && r > 1e-4 && r < 1e8 {
-                            candidates.push(pt);
+                    let delta = pt - s2;
+                    let r = delta.dot(v) / v_len_sq;
+                    if !r.is_finite() || r.abs() <= 1e-4 || r.abs() >= 1e8 {
+                        return None;
+                    }
+                    let center = s2 + n2 * r;
+                    let err = ((center - pt).length() - r.abs()).abs();
+                    (err < 1e-3).then_some(pt)
+                };
+
+                for i in 0..n_steps {
+                    let t_a = i as f64 * dt;
+                    let t_b = (i + 1) as f64 * dt;
+                    let g_a = eval_g(t_a);
+                    let g_b = eval_g(t_b);
+
+                    if g_a.abs() < 1e-12 {
+                        if let Some(pt) = try_root(t_a) {
+                            push_unique(pt);
+                        }
+                        continue;
+                    }
+
+                    if g_a.signum() != g_b.signum() {
+                        let mut lo = t_a;
+                        let mut hi = t_b;
+                        let mut best_t = (lo + hi) * 0.5;
+                        for _ in 0..24 {
+                            let mid = (lo + hi) * 0.5;
+                            let g_m = eval_g(mid);
+                            best_t = mid;
+                            if g_m.abs() < 1e-12 {
+                                break;
+                            }
+                            if g_m.signum() == g_a.signum() {
+                                lo = mid;
+                            } else {
+                                hi = mid;
+                            }
+                        }
+                        if let Some(pt) = try_root(best_t) {
+                            push_unique(pt);
                         }
                     }
                 }
@@ -4815,6 +4854,70 @@ mod acad_flow_tests {
             .and_then(|d| d.resolved_anchor())
             .expect("ArcCont must report resolved tangent endpoint");
         assert!((resolved.y - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn solve_ellipse_ppc_finds_symmetric_top_and_bottom_solutions() {
+        let ell = Ellipse2D::new(DVec2::ZERO, DVec2::new(10.0, 0.0), 1.0, 0.5);
+        // Exact symmetric chord: perpendicular bisector is vertical (x = 0),
+        // parallel to the ellipse normal at top (0, 5) and bottom (0, -5).
+        for (p1, p2) in [
+            (DVec2::new(-15.0, 0.0), DVec2::new(15.0, 0.0)),
+            (DVec2::new(-14.8, 0.0), DVec2::new(15.0, 0.0)),
+        ] {
+            let top = solve_ellipse_ppc(&ell, p1, p2, DVec2::new(0.0, 5.0))
+                .expect("top tangent solution must exist");
+            assert!(
+                top.y > 4.8,
+                "hint on top must pick top solution, got {top:?} for chord {p1:?}..{p2:?}"
+            );
+            let bottom = solve_ellipse_ppc(&ell, p1, p2, DVec2::new(0.0, -5.0))
+                .expect("bottom tangent solution must exist");
+            assert!(
+                bottom.y < -4.8,
+                "hint on bottom must pick bottom solution, got {bottom:?} for chord {p1:?}..{p2:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn solve_tangent_continue_ellipse_finds_symmetric_top_and_bottom_solutions() {
+        let plane = WorkingPlane::default();
+        for cx in [0.0, 0.2] {
+            let ell = TangentObject::Ellipse {
+                center: DVec3::new(cx, 10.0, 0.0),
+                major_axis: DVec3::new(6.0, 0.0, 0.0),
+                normal: DVec3::Z,
+                minor_axis_ratio: 0.5, // semi-minor = 3 -> bottom y=7, top y=13
+            };
+            let (_, r_top, _, _, tgt_top) = solve_tangent_continue(
+                DVec3::ZERO,
+                DVec3::X,
+                ell,
+                DVec3::new(cx, 13.0, 0.0),
+                false,
+                plane,
+            )
+            .expect("top tangent continue solution must exist");
+            assert!(
+                tgt_top.y > 12.5,
+                "top hint must stay on top of ellipse (cx={cx}), got {tgt_top:?} (r={r_top})"
+            );
+
+            let (_, r_bot, _, _, tgt_bot) = solve_tangent_continue(
+                DVec3::ZERO,
+                DVec3::X,
+                ell,
+                DVec3::new(cx, 7.0, 0.0),
+                false,
+                plane,
+            )
+            .expect("bottom tangent continue solution must exist");
+            assert!(
+                tgt_bot.y < 7.5,
+                "bottom hint must stay on bottom of ellipse (cx={cx}), got {tgt_bot:?} (r={r_bot})"
+            );
+        }
     }
 }
 

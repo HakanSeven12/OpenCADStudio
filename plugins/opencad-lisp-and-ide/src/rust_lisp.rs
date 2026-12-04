@@ -2186,8 +2186,17 @@ fn add_stream_entity(entity: EntityType) {
     }
 }
 
+/// Dimension style variables the plugin keeps in its header. The host's SETVAR lays them
+/// over the current dimension style as overrides for the next dimensions.
+const DIM_STYLE_SETVARS: &[&str] = &[
+    "DIMSCALE", "DIMASZ", "DIMEXO", "DIMDLI", "DIMEXE", "DIMRND", "DIMDLE", "DIMTXT", "DIMCEN",
+    "DIMTSZ", "DIMLFAC", "DIMTVP", "DIMGAP", "DIMZIN", "DIMTAD", "DIMADEC", "DIMDEC", "DIMAUNIT",
+    "DIMFRAC", "DIMLUNIT", "DIMTMOVE", "DIMJUST", "DIMLWD", "DIMLWE", "DIMTOL", "DIMLIM",
+    "DIMTIH", "DIMTOH", "DIMALT",
+];
+
 pub fn is_host_setvar_supported(key: &str) -> bool {
-    matches!(
+    DIM_STYLE_SETVARS.contains(&key) || matches!(
         key,
         "PERSPECTIVE"
             | "GRIDMODE"

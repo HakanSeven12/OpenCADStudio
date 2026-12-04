@@ -718,6 +718,27 @@ mod tests {
     }
 
     #[test]
+    fn dimension_style_variables_reach_the_host() {
+        // The next dimensions take DIM* variables from the host's SETVAR, which lays them
+        // over the current dimension style; the header alone is not enough.
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        for (expr, want) in [
+            ("(setvar \"DIMTXT\" 7.0)", "7.0"),
+            ("(setvar \"DIMASZ\" 3.5)", "3.5"),
+            ("(setvar \"DIMDEC\" 1)", "1"),
+            ("(setvar \"DIMTAD\" 1)", "1"),
+        ] {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+        for want in ["SETVAR DIMTXT", "SETVAR DIMASZ", "SETVAR DIMDEC 1", "SETVAR DIMTAD 1"] {
+            assert!(host.commands.iter().any(|c| c.trim().starts_with(want)), "{want}: {:?}", host.commands);
+        }
+    }
+
+    #[test]
     fn angbase_is_set_in_radians() {
         let mut host = MockHost::new();
         let plugin = OpenCadLispPlugin;

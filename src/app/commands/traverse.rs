@@ -727,8 +727,11 @@ impl OpenCADStudio {
         // The pallet floats over the bottom of the drawing: the traverse is
         // framed in what is left above it.
         let (_, wh) = self.dock_workspace_size();
-        if let Some(f) = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).filter(|f| wh > 0.0 && f.y > wh * 0.2) {
-            let covered = f64::from(((wh - f.y) / wh).clamp(0.0, 0.7));
+        // Its top as drawn: a pallet placed in a smaller window is kept on
+        // screen (see `dock_float_frame`).
+        let top = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map(|f| f.y.min(wh - f.h).max(0.0));
+        if let Some(top) = top.filter(|y| wh > 0.0 && *y > wh * 0.2) {
+            let covered = f64::from(((wh - top) / wh).clamp(0.0, 0.7));
             let h = hi[1] - lo[1] + 2.0 * pad;
             lo[1] -= h * covered / (1.0 - covered);
         }

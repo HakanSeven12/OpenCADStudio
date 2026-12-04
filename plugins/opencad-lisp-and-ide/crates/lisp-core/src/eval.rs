@@ -824,7 +824,7 @@ fn eval_defun_q(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispEr
         return Err(LispError::WrongArgCount { expected: "at least 2 (name args body...)", actual: 1 });
     };
     parse_param_list(&rest.car)?;
-    env.borrow_mut().set_local(name, c.cdr.clone());
+    Env::setq(env, name, c.cdr.clone());
     Ok(Value::Sym(name))
 }
 
@@ -1540,7 +1540,7 @@ pub fn apply_with_depth(
                 return apply_with_depth(&lambda_fn, args, env, call_depth);
             }
             if is_list_function(func) {
-                let list_fn = eval_lambda(func, env)?;
+                let list_fn = eval_lambda(func)?;
                 return apply_with_depth(&list_fn, args, env, call_depth);
             }
             Err(LispError::Eval(format!(

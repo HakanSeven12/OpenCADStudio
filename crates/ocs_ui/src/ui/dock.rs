@@ -637,9 +637,11 @@ pub struct DockState {
     pub floating: Vec<FloatPanel>,
     /// Per-panel settings, keyed by `PanelId`: the width a pallet floats at
     /// (and starts a new group with) and its floating auto-hide.
+    #[serde(with = "panel_keyed")]
     pub panels: BTreeMap<PanelId, DockPanel>,
     /// Desktop: pallets shown in a window of their own, and where that window
     /// was. Out of the layout above while they are here.
+    #[serde(with = "panel_keyed")]
     pub detached: BTreeMap<PanelId, crate::ui::dock::WindowPlacement>,
     /// Desktop: where each dialog's window of its own last was, by dialog
     /// name.
@@ -649,6 +651,45 @@ pub struct DockState {
     /// as icons and names).
     #[serde(alias = "strip_labels", deserialize_with = "strip_names_compat")]
     pub strip_names: StripNames,
+}
+
+/// A map keyed by pallet, written with string keys: a plugin pallet's
+/// `Plugin(n)` is not a string on its own, and JSON refuses any other key,
+/// which made the whole settings file fail to save (#4196). It is written as
+/// `"plugin:n"`; a key this build does not know is dropped on reading.
+mod panel_keyed {
+    use super::PanelId;
+    use serde::de::IntoDeserializer;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    fn key(id: PanelId) -> String {
+        match id {
+            PanelId::Plugin(n) => format!("plugin:{n}"),
+            _ => serde_json::to_value(id).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+        }
+    }
+
+    pub fn serialize<S: Serializer, V: Serialize>(map: &BTreeMap<PanelId, V>, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(map.iter().map(|(id, v)| (key(*id), v)))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, V: Deserialize<'de>>(d: D) -> Result<BTreeMap<PanelId, V>, D::Error> {
+        let raw = BTreeMap::<String, V>::deserialize(d)?;
+        Ok(raw
+            .into_iter()
+            .filter_map(|(k, v)| {
+                let id = match k.strip_prefix("plugin:") {
+                    Some(n) => PanelId::Plugin(n.parse().ok()?),
+                    None => {
+                        let de: serde::de::value::StrDeserializer<serde::de::value::Error> = k.as_str().into_deserializer();
+                        PanelId::deserialize(de).ok()?
+                    }
+                };
+                Some((id, v))
+            })
+            .collect())
+    }
 }
 
 /// What a palette strip shows for each pallet. Names read upward on both
@@ -2292,6 +2333,17 @@ mod tests {
         state.resize_float(PanelId::Count, FloatEdge::N, start, 0.0, -500.0);
         let f = state.float_rect(PanelId::Count).unwrap();
         assert_eq!((f.y, f.h), (0.0, 400.0));
+    }
+
+    #[test]
+    fn plugin_pallet_settings_save_and_load() {
+        let mut state = DockState::default();
+        state.panels.insert(PanelId::Plugin(7), DockPanel::default());
+        state.panels.insert(PanelId::Count, DockPanel::default());
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(json.contains("\"plugin:7\"") && json.contains("\"count\""));
+        let back: DockState = serde_json::from_str(&json).unwrap();
+        assert!(back.panels.contains_key(&PanelId::Plugin(7)) && back.panels.contains_key(&PanelId::Count));
     }
 
     #[test]

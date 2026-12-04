@@ -2148,6 +2148,49 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn circle_3p_deferred_dispatch_with_direct_tangent() {
+        let mut cmd = Circle3PCommand::new();
+        let line1 = TangentObject::Line {
+            p1: DVec3::new(-20.0, 0.0, 0.0),
+            p2: DVec3::new(20.0, 0.0, 0.0),
+        };
+        let line2 = TangentObject::Line {
+            p1: DVec3::new(0.0, -20.0, 0.0),
+            p2: DVec3::new(0.0, 20.0, 0.0),
+        };
+        let line3 = TangentObject::Line {
+            p1: DVec3::new(10.0, -20.0, 0.0),
+            p2: DVec3::new(10.0, 20.0, 0.0),
+        };
+
+        assert!(matches!(
+            cmd.on_point_with_deferred(DVec3::new(5.0, 0.0, 0.0), Some(line1), None),
+            Some(CmdResult::NeedPoint)
+        ));
+        assert!(matches!(
+            cmd.on_point_with_deferred(DVec3::new(0.0, 5.0, 0.0), Some(line2), None),
+            Some(CmdResult::NeedPoint)
+        ));
+        let preview =
+            cmd.on_preview_wires_with_deferred(DVec3::new(10.0, 5.0, 0.0), Some(line3), None);
+        assert!(
+            !preview.is_empty(),
+            "Circle3P live preview via on_preview_wires_with_deferred must emit circle preview"
+        );
+        let res = cmd
+            .on_point_with_deferred(DVec3::new(10.0, 5.0, 0.0), Some(line3), None)
+            .expect("Circle3P must commit via on_point_with_deferred");
+        match res {
+            CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Circle(c))) => {
+                assert!((c.radius - 5.0).abs() < 1e-3, "expected R=5, got {}", c.radius);
+                assert!((c.center.x - 5.0).abs() < 1e-3, "expected cx=5, got {}", c.center.x);
+                assert!((c.center.y - 5.0).abs() < 1e-3, "expected cy=5, got {}", c.center.y);
+            }
+            _ => panic!("expected CommitAndExit Circle"),
+        }
+    }
 }
 
 inventory::submit!(crate::command::CommandStart {

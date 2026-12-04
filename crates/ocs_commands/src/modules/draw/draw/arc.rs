@@ -2077,6 +2077,12 @@ impl crate::command::ModifierKeys for ArcCommand {
 }
 
 impl crate::command::TangentInput for ArcCommand {
+    fn tangent_to_lines(&self) -> bool {
+        matches!(
+            self.step,
+            ArcStep::Start | ArcStep::Second { .. } | ArcStep::End3 { .. }
+        )
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2368,6 +2374,9 @@ impl crate::command::PointStepDetails for Arc3PCommand {
 }
 
 impl crate::command::TangentInput for Arc3PCommand {
+    fn tangent_to_lines(&self) -> bool {
+        true
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -3847,6 +3856,9 @@ impl crate::command::ModifierKeys for ArcContCommand {
 }
 
 impl crate::command::TangentInput for ArcContCommand {
+    fn tangent_to_lines(&self) -> bool {
+        true
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -4653,6 +4665,156 @@ mod acad_flow_tests {
             (dist_to_circle - (arc.radius + 2.0)).abs() < 1e-3
                 || (dist_to_circle - (arc.radius - 2.0).abs()).abs() < 1e-3
         );
+    }
+
+    #[test]
+    fn arc_commands_enable_tangent_to_lines() {
+        let mut arc = ArcCommand::new();
+        assert!(arc.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+        let line = TangentObject::Line {
+            p1: DVec3::new(-10.0, 0.0, 0.0),
+            p2: DVec3::new(10.0, 0.0, 0.0),
+        };
+        assert!(matches!(
+            arc.on_point_with_deferred(DVec3::new(0.0, 0.0, 0.0), Some(line), None),
+            Some(CmdResult::NeedPoint)
+        ));
+        assert!(arc.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+        assert!(matches!(
+            arc.on_point_with_deferred(DVec3::new(2.0, 2.0, 0.0), None, None),
+            Some(CmdResult::NeedPoint)
+        ));
+        assert!(arc.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+
+        let mut arc_center = ArcCommand::new();
+        let _ = arc_center.on_text_input("C");
+        assert!(!arc_center.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+
+        let arc_3p = Arc3PCommand::new();
+        assert!(arc_3p.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+
+        let arc_cont = ArcContCommand::new(DVec3::ZERO, DVec3::X);
+        assert!(arc_cont.tangent_input().is_some_and(|t| t.tangent_to_lines()));
+    }
+
+    #[test]
+    fn arc_command_deferred_dispatch_line_and_ellipse_tangency() {
+        let mut cmd = ArcCommand::new();
+        let line = TangentObject::Line {
+            p1: DVec3::new(-20.0, 0.0, 0.0),
+            p2: DVec3::new(20.0, 0.0, 0.0),
+        };
+        let ellipse = TangentObject::Ellipse {
+            center: DVec3::new(0.0, 12.0, 0.0),
+            major_axis: DVec3::new(4.0, 0.0, 0.0),
+            normal: DVec3::Z,
+            minor_axis_ratio: 0.5, // semi-minor = 2.0 -> bottom point at (0, 10, 0)
+        };
+
+        // Pick 1: regular Tangent snap on line (deferred: None, matching Snapper::snap)
+        let r1 = cmd.on_point_with_deferred(DVec3::new(0.0, 0.0, 0.0), Some(line), None);
+        assert!(matches!(r1, Some(CmdResult::NeedPoint)));
+
+        // Pick 2: plain point (no tangent, no deferred)
+        let r2 = cmd.on_point_with_deferred(DVec3::new(4.0, 5.0, 0.0), None, None);
+        assert!(matches!(r2, Some(CmdResult::NeedPoint)));
+
+        // Live preview on Pick 3 with direct Tangent snap on ellipse (deferred: None)
+        let preview =
+            cmd.on_preview_wires_with_deferred(DVec3::new(0.0, 10.0, 0.0), Some(ellipse), None);
+        assert!(
+            preview
+                .iter()
+                .any(|w| w.tangent_geoms.iter().any(|g| matches!(g, TangentGeom::Arc { .. }))),
+            "Live preview via on_preview_wires_with_deferred must emit an arc wire"
+        );
+
+        // Pick 3: commit via on_point_with_deferred (deferred: None)
+        let r3 = cmd.on_point_with_deferred(DVec3::new(0.0, 10.0, 0.0), Some(ellipse), None);
+        let arc = committed_arc(r3.expect("arc command must commit via on_point_with_deferred"));
+        let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
+        assert!(
+            (center.y.abs() - arc.radius).abs() < 1e-3,
+            "arc must be tangent to y=0 line: center={center:?}, r={}",
+            arc.radius
+        );
+    }
+
+    #[test]
+    fn arc_3p_deferred_dispatch_with_deferred_pick_and_direct_tangent() {
+        let mut cmd = Arc3PCommand::new();
+        let deferred_circle = crate::snap::DeferredPick {
+            mode: crate::snap::DeferredMode::Tangent,
+            curve: crate::snap::DeferredCurve::Circle {
+                center: DVec3::new(-10.0, 0.0, 0.0),
+                axis_x: DVec3::X,
+                axis_y: DVec3::Y,
+                radius: 4.0,
+            },
+            at: DVec3::new(-6.0, 0.0, 0.0),
+        };
+        let circle2 = TangentObject::Circle {
+            center: DVec3::new(10.0, 0.0, 0.0),
+            radius: 4.0,
+        };
+
+        // Pick 1: DeferredPick with tangent=None should convert curve to TangentObject
+        let r1 = cmd.on_point_with_deferred(deferred_circle.at, None, Some(deferred_circle));
+        assert!(matches!(r1, Some(CmdResult::NeedPoint)));
+        // Pick 2: plain point
+        let r2 = cmd.on_point_with_deferred(DVec3::new(0.0, 6.0, 0.0), None, None);
+        assert!(matches!(r2, Some(CmdResult::NeedPoint)));
+        // Preview + Pick 3: direct TangentObject with deferred=None
+        let preview =
+            cmd.on_preview_wires_with_deferred(DVec3::new(6.0, 0.0, 0.0), Some(circle2), None);
+        assert!(
+            preview
+                .iter()
+                .any(|w| w.tangent_geoms.iter().any(|g| matches!(g, TangentGeom::Arc { .. }))),
+            "Arc3P live preview via on_preview_wires_with_deferred must emit an arc wire"
+        );
+        let r3 = cmd.on_point_with_deferred(DVec3::new(6.0, 0.0, 0.0), Some(circle2), None);
+        let arc = committed_arc(r3.expect("Arc3P must commit via on_point_with_deferred"));
+        let center = DVec3::new(arc.center.x, arc.center.y, arc.center.z);
+        let d1 = center.distance(DVec3::new(-10.0, 0.0, 0.0));
+        let d2 = center.distance(DVec3::new(10.0, 0.0, 0.0));
+        assert!(
+            (d1 - (arc.radius + 4.0)).abs() < 1e-2 || (d1 - (arc.radius - 4.0).abs()).abs() < 1e-2
+        );
+        assert!(
+            (d2 - (arc.radius + 4.0)).abs() < 1e-2 || (d2 - (arc.radius - 4.0).abs()).abs() < 1e-2
+        );
+    }
+
+    #[test]
+    fn arc_cont_deferred_dispatch_tangent_to_line_and_circle() {
+        // Tangent to line y = 10 from origin with horizontal start tangent (+X)
+        let mut cmd = ArcContCommand::new(DVec3::ZERO, DVec3::X);
+        let line = TangentObject::Line {
+            p1: DVec3::new(-20.0, 10.0, 0.0),
+            p2: DVec3::new(20.0, 10.0, 0.0),
+        };
+        let preview =
+            cmd.on_preview_wires_with_deferred(DVec3::new(4.0, 10.0, 0.0), Some(line), None);
+        assert!(
+            preview
+                .iter()
+                .any(|w| w.tangent_geoms.iter().any(|g| matches!(g, TangentGeom::Arc { .. }))),
+            "ArcCont live preview via on_preview_wires_with_deferred must emit an arc wire"
+        );
+        let res = cmd.on_point_with_deferred(DVec3::new(4.0, 10.0, 0.0), Some(line), None);
+        let arc = committed_arc(res.expect("ArcCont must commit via on_point_with_deferred"));
+        assert!((arc.radius - 5.0).abs() < 1e-3, "expected R=5, got {}", arc.radius);
+        assert!(
+            (arc.center.y - 5.0).abs() < 1e-3,
+            "expected center y=5, got {}",
+            arc.center.y
+        );
+        let resolved = cmd
+            .point_step_details()
+            .and_then(|d| d.resolved_anchor())
+            .expect("ArcCont must report resolved tangent endpoint");
+        assert!((resolved.y - 10.0).abs() < 1e-3);
     }
 }
 

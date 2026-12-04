@@ -269,6 +269,125 @@ fn glob_match(actual: &str, pattern: &str) -> bool {
     lisp_core::builtins::string::wc_single(actual, pattern, true)
 }
 
+/// Like [`dxf_wildcard_match`], but with the case kept: the reference compares the
+/// text of an entity (group 1) as written, and names without case.
+fn dxf_wildcard_match_case(actual: &str, pattern: &str) -> bool {
+    let pattern = pattern.trim();
+    if pattern == "*" {
+        return true;
+    }
+    let mut has_positive = false;
+    for sub_pat in lisp_core::builtins::string::split_wc_patterns(pattern) {
+        let sub = sub_pat.trim();
+        if sub.is_empty() {
+            continue;
+        }
+        let (negated, pat_body) = match sub.strip_prefix('~') {
+            Some(rest) => (true, rest),
+            None => (false, sub),
+        };
+        let matched = lisp_core::builtins::string::wc_single(actual, pat_body, false);
+        if negated {
+            if matched {
+                return false;
+            }
+        } else {
+            has_positive = true;
+            if matched {
+                return true;
+            }
+        }
+    }
+    !has_positive
+}
+
+/// The value the reference filters on when an entity does not list a group: it
+/// leaves out a colour, linetype, lineweight, linetype scale, visibility or space
+/// that has its default value.
+fn default_group(code: i16) -> Option<DxfValue> {
+    match code {
+        62 => Some(DxfValue::Int(256)),
+        6 => Some(DxfValue::Str("BYLAYER".into())),
+        370 => Some(DxfValue::Int(-1)),
+        48 => Some(DxfValue::Real(1.0)),
+        60 | 67 => Some(DxfValue::Int(0)),
+        _ => None,
+    }
+}
+
+/// One filter group against an entity list.
+fn group_matches(elist: &[(i16, DxfValue)], code: i16, op: &str, target: &DxfValue) -> bool {
+    if let (-3, DxfValue::XData(wanted)) = (code, target) {
+        // Each application named in the filter (wildcards allowed) must have xdata
+        // on the entity; the values in the filter are not compared.
+        let apps: Vec<&str> = elist
+            .iter()
+            .filter_map(|(c, v)| match (c, v) {
+                (-3, DxfValue::XData(have)) => Some(have.iter().map(|(n, _)| n.as_str())),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        return wanted.iter().all(|(pattern, _)| apps.iter().any(|a| dxf_wildcard_match(a, pattern)));
+    }
+    let compare = |v: &DxfValue| match (code, v, target) {
+        (1, DxfValue::Str(a), DxfValue::Str(t)) if op == "=" || op.is_empty() => dxf_wildcard_match_case(a, t),
+        (1, DxfValue::Str(a), DxfValue::Str(t)) if matches!(op, "!=" | "/=" | "<>") => !dxf_wildcard_match_case(a, t),
+        _ => compare_dxf_values(v, op, target),
+    };
+    let mut listed = false;
+    for (c, v) in elist {
+        if *c == code {
+            listed = true;
+            if compare(v) {
+                return true;
+            }
+        }
+    }
+    !listed && default_group(code).is_some_and(|d| compare(&d))
+}
+
+/// Whether the `-4` groupings of a filter are well formed, as the reference needs
+/// them: each `<AND`/`<OR`/`<XOR`/`<NOT` closed by its own closer, NOT around one
+/// test, XOR around two, AND and OR around at least one. A filter that is not
+/// selects nothing.
+pub fn filter_is_well_formed(filter: &[(i16, DxfValue)]) -> bool {
+    let mut open: Vec<(String, usize)> = Vec::new();
+    for (code, val) in filter {
+        if *code == -4 {
+            let s = match val {
+                DxfValue::Str(s) => s.trim().to_ascii_uppercase(),
+                _ => return false,
+            };
+            if let Some(kind) = s.strip_prefix('<').filter(|k| matches!(*k, "AND" | "OR" | "XOR" | "NOT")) {
+                open.push((kind.to_string(), 0));
+                continue;
+            }
+            if let Some(kind) = s.strip_suffix('>').filter(|k| matches!(*k, "AND" | "OR" | "XOR" | "NOT")) {
+                let Some((was, n)) = open.pop() else { return false };
+                let fits = match kind {
+                    "NOT" => n == 1,
+                    "XOR" => n == 2,
+                    _ => n >= 1,
+                };
+                if was != kind || !fits {
+                    return false;
+                }
+                if let Some((_, m)) = open.last_mut() {
+                    *m += 1;
+                }
+                continue;
+            }
+            // A relational operator: it belongs to the group after it.
+            continue;
+        }
+        if let Some((_, m)) = open.last_mut() {
+            *m += 1;
+        }
+    }
+    open.is_empty()
+}
+
 fn compare_point_coords(a: [f64; 3], op: &str, t: [f64; 3]) -> bool {
     if op.contains(',') {
         let parts: Vec<&str> = op.split(',').map(|s| s.trim()).collect();
@@ -335,6 +454,9 @@ pub fn eval_dxf_filter(elist: &[(i16, DxfValue)], filter: &[(i16, DxfValue)]) ->
     if filter.is_empty() {
         return true;
     }
+    if !filter_is_well_formed(filter) {
+        return false;
+    }
     eval_filter_slice(elist, filter, 0).0
 }
 
@@ -380,10 +502,7 @@ fn eval_filter_slice(
             continue;
         }
 
-        let matched = elist
-            .iter()
-            .any(|(c, v)| *c == *code && compare_dxf_values(v, &op, val));
-        results.push(matched);
+        results.push(group_matches(elist, *code, &op, val));
         idx += 1;
     }
 
@@ -434,10 +553,7 @@ fn eval_filter_block(
             continue;
         }
 
-        let matched = elist
-            .iter()
-            .any(|(c, v)| *c == *code && compare_dxf_values(v, &op, val));
-        results.push(matched);
+        results.push(group_matches(elist, *code, &op, val));
         idx += 1;
     }
 
@@ -608,6 +724,40 @@ pub fn check_spatial(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_groupings_must_be_well_formed() {
+        let g = |s: &str| (-4, DxfValue::Str(s.into()));
+        let line = (0, DxfValue::Str("LINE".into()));
+        let text = (0, DxfValue::Str("TEXT".into()));
+        assert!(filter_is_well_formed(&[g("<NOT"), line.clone(), g("NOT>")]));
+        assert!(filter_is_well_formed(&[g("<xor"), line.clone(), text.clone(), g("xor>")]));
+        assert!(filter_is_well_formed(&[g("<OR"), g("<AND"), line.clone(), g("AND>"), text.clone(), g("OR>")]));
+        assert!(filter_is_well_formed(&[g(">"), (40, DxfValue::Real(1.0))]));
+        assert!(!filter_is_well_formed(&[g("<NOT"), line.clone(), text.clone(), g("NOT>")]));
+        assert!(!filter_is_well_formed(&[g("<XOR"), line.clone(), g("XOR>")]));
+        assert!(!filter_is_well_formed(&[g("<OR"), line.clone()]));
+        assert!(!filter_is_well_formed(&[g("<AND"), line.clone(), g("OR>")]));
+        assert!(!filter_is_well_formed(&[g("<AND"), g("AND>")]));
+    }
+
+    #[test]
+    fn filter_reads_defaults_case_and_xdata_names() {
+        let ent = vec![
+            (0, DxfValue::Str("TEXT".into())),
+            (1, DxfValue::Str("Abc".into())),
+            (-3, DxfValue::XData(vec![("MYAPP".into(), vec![])])),
+        ];
+        let f = |code: i16, v: DxfValue| eval_dxf_filter(&ent, &[(code, v)]);
+        assert!(f(62, DxfValue::Int(256)));
+        assert!(f(6, DxfValue::Str("ByLayer".into())));
+        assert!(!f(62, DxfValue::Int(1)));
+        assert!(f(1, DxfValue::Str("Abc".into())));
+        assert!(!f(1, DxfValue::Str("abc".into())));
+        assert!(f(0, DxfValue::Str("text".into())));
+        assert!(f(-3, DxfValue::XData(vec![("MY*".into(), vec![])])));
+        assert!(!f(-3, DxfValue::XData(vec![("OTHER".into(), vec![])])));
+    }
 
     #[test]
     fn test_negated_only_pattern_matches_everything_else() {

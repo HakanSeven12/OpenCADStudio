@@ -2808,7 +2808,8 @@ pub fn parse_ssget_mode(mode: &str) -> ParsedSsgetMode {
         parsed.primary = "L".to_string();
     } else if remaining == "I" {
         parsed.primary = "I".to_string();
-    } else if remaining == "X" {
+    } else if remaining == "X" || remaining == "A" {
+        // "A" (All) selects what "X" does in a drawing without frozen layers.
         parsed.primary = "X".to_string();
     } else {
         parsed.primary = String::new(); // Interactive selection
@@ -3241,6 +3242,7 @@ fn apply_elist_to_entity(
         }
     }
 
+    apply_header_groups(ent, elist);
     for (code, val) in elist {
         match *code {
             8 => {
@@ -4997,17 +4999,7 @@ impl CadBridge for OpenCadRustBridge {
                         for ent in canvas_entities(host.document()) {
                             let mut elist = entity_list(ent, &layouts);
                             if let Some(apps) = app_list {
-                                let mut xdata_apps = Vec::new();
-                                for app_name in apps {
-                                    if let Some(rec) = host.read_record(ent.common().handle, app_name) {
-                                        xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));
-                                    } else if let Some(rec) = ent.common().extended_data.get_record(app_name) {
-                                        xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));
-                                    }
-                                }
-                                if !xdata_apps.is_empty() {
-                                    elist.push((-3, DxfValue::XData(xdata_apps)));
-                                }
+                                add_filter_xdata(&mut elist, host, ent, apps);
                             }
                             candidates.push((ent.common().handle.value(), elist));
                         }
@@ -5018,11 +5010,13 @@ impl CadBridge for OpenCadRustBridge {
             let layouts = with_host(|host| entity_header::Layouts::of(host.document())).unwrap_or_default();
             if let Some(bridge) = active_interactive() {
                 if let Ok(list) = bridge.coordinator.pending_entities.lock() {
-                    for ent in list.iter() {
+                    // Newest first, as in the reference (see below).
+                    for ent in list.iter().rev() {
                         candidates.push((ent.common().handle.value(), entity_list(ent, &layouts)));
                     }
                 }
             }
+            let made_in_command = candidates.len();
             let _ = with_host(|host| {
                 for ent in canvas_entities(host.document()) {
                     // An entity made in this command can be both pending and in the document.
@@ -5031,21 +5025,14 @@ impl CadBridge for OpenCadRustBridge {
                     }
                     let mut elist = entity_list(ent, &layouts);
                     if let Some(apps) = app_list {
-                        let mut xdata_apps = Vec::new();
-                        for app_name in apps {
-                            if let Some(rec) = host.read_record(ent.common().handle, app_name) {
-                                xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));
-                            } else if let Some(rec) = ent.common().extended_data.get_record(app_name) {
-                                xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));
-                            }
-                        }
-                        if !xdata_apps.is_empty() {
-                            elist.push((-3, DxfValue::XData(xdata_apps)));
-                        }
+                        add_filter_xdata(&mut elist, host, ent, apps);
                     }
                     candidates.push((ent.common().handle.value(), elist));
                 }
             });
+            // The reference lists "X", window, crossing, polygon and fence selections
+            // newest entity first; routines that number or process in order rely on it.
+            candidates[made_in_command..].reverse();
 
             if candidates.is_empty() && (points.is_none() || points.unwrap().is_empty()) {
                 let _ = with_host(|host| {
@@ -6622,6 +6609,43 @@ fn dxf_to_entity(
     default_layer: &str,
     default_color: Option<ocs_plugin_api::host::codec::types::Color>,
 ) -> Result<EntityType, String> {
+    let mut ent = dxf_to_entity_shape(elist, default_layer, default_color)?;
+    apply_header_groups(&mut ent, elist);
+    Ok(ent)
+}
+
+/// The linetype (6), linetype scale (48) and lineweight (370) of an entity list,
+/// for entmake and entmod.
+fn apply_header_groups(ent: &mut EntityType, elist: &[(i16, DxfValue)]) {
+    let common = ent.common_mut();
+    for (code, val) in elist {
+        match *code {
+            6 => {
+                if let DxfValue::Str(lt) = val {
+                    common.linetype = if lt.eq_ignore_ascii_case("BYLAYER") { String::new() } else { lt.clone() };
+                    common.linetype_handle = None;
+                }
+            }
+            48 => {
+                if let Some(x) = dxf_to_f64(val) {
+                    common.linetype_scale = x;
+                }
+            }
+            370 => {
+                if let Some(n) = dxf_to_i64(val) {
+                    common.line_weight = ocs_plugin_api::host::codec::types::LineWeight::from_value(n as i16);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn dxf_to_entity_shape(
+    elist: &[(i16, DxfValue)],
+    default_layer: &str,
+    default_color: Option<ocs_plugin_api::host::codec::types::Color>,
+) -> Result<EntityType, String> {
     let mut etype = "";
     let mut layer = default_layer.to_string();
     let mut color: Option<i16> = None;
@@ -7145,6 +7169,27 @@ fn with_document<R: Send>(f: impl FnOnce(&CadDocument) -> R + Send) -> Result<R,
 }
 
 /// The list entget gives: `entity_to_dxf` with the entity name, owner, layout and subclass groups.
+/// The xdata an ssget filter asks about (`-3` names, wildcards allowed), added to
+/// an entity list so the filter can test it.
+fn add_filter_xdata(elist: &mut Vec<(i16, DxfValue)>, host: &dyn HostApi, ent: &EntityType, apps: &[String]) {
+    let mut found: Vec<(String, Vec<(i16, DxfValue)>)> = Vec::new();
+    for app_name in apps {
+        if let Some(rec) = host.read_record(ent.common().handle, app_name) {
+            found.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
+        }
+        for rec in ent.common().extended_data.records() {
+            if lisp_cad::dxf_wildcard_match(&rec.application_name, app_name)
+                && !found.iter().any(|(n, _)| n.eq_ignore_ascii_case(&rec.application_name))
+            {
+                found.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
+            }
+        }
+    }
+    if !found.is_empty() {
+        elist.push((-3, DxfValue::XData(found)));
+    }
+}
+
 fn entity_list(ent: &EntityType, layouts: &entity_header::Layouts) -> Vec<(i16, DxfValue)> {
     let mut list = entity_to_dxf(ent);
     entity_header::add(&mut list, ent, layouts);
@@ -7155,8 +7200,21 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
     list.push((5, DxfValue::Handle(ent.common().handle.value())));
     list.push((8, DxfValue::Str(ent.common().layer.clone())));
-    if let ocs_plugin_api::host::codec::types::Color::Index(idx) = ent.common().color {
-        list.push((62, DxfValue::Int(idx as i64)));
+    // As in the reference, header groups at their default value are left out.
+    let common = ent.common();
+    if !common.linetype.is_empty() && !common.linetype.eq_ignore_ascii_case("BYLAYER") {
+        list.push((6, DxfValue::Str(common.linetype.clone())));
+    }
+    match common.color {
+        ocs_plugin_api::host::codec::types::Color::Index(idx) => list.push((62, DxfValue::Int(idx as i64))),
+        ocs_plugin_api::host::codec::types::Color::ByBlock => list.push((62, DxfValue::Int(0))),
+        _ => {}
+    }
+    if common.line_weight != ocs_plugin_api::host::codec::types::LineWeight::ByLayer {
+        list.push((370, DxfValue::Int(common.line_weight.value() as i64)));
+    }
+    if (common.linetype_scale - 1.0).abs() > 1e-12 {
+        list.push((48, DxfValue::Real(common.linetype_scale)));
     }
 
     match ent {
@@ -8579,6 +8637,47 @@ mod tests {
         );
         assert_eq!(check_initget_kword(1, &yn, "Yes/No", "y"), Ok(Some("Yes".into())));
         assert_eq!(check_initget_kword(1, &[], "", ""), Ok(None));
+    }
+
+    #[test]
+    fn ssget_filters_defaults_order_and_header_groups() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (regapp "SSAPP")
+          (setq c1 (entmakex '((0 . "CIRCLE") (6 . "Continuous") (370 . 25) (48 . 2.0) (10 20.0 0.0 0.0) (40 . 2.0)))
+                t1 (entmakex '((0 . "TEXT") (62 . 0) (10 0.0 20.0 0.0) (40 . 2.5) (1 . "Abc")))
+                l1 (entmakex '((0 . "LINE") (62 . 1) (10 0.0 0.0 0.0) (11 10.0 0.0 0.0) (-3 ("SSAPP" (1000 . "Hi"))))))
+          (defun n (f) (if (setq s (ssget "_X" f)) (sslength s) 0))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (show "C1" (mapcar '(lambda (g) (cdr (assoc g (entget c1)))) '(6 62 370 48)))
+          (show "T1" (cdr (assoc 62 (entget t1))))
+          (show "DEFAULTS" (list (n '((62 . 256))) (n '((6 . "BYLAYER"))) (n '((62 . 0))) (n '((6 . "Continuous")))
+                                 (n '((-4 . "<NOT") (62 . 256) (-4 . "NOT>"))) (n '((370 . -1))) (n '((48 . 1.0)))))
+          (show "CASE" (list (n '((1 . "Abc"))) (n '((1 . "abc"))) (n '((1 . "~abc"))) (n '((0 . "text")))))
+          (show "MALFORMED" (list (n '((-4 . "<NOT") (0 . "LINE") (0 . "TEXT") (-4 . "NOT>")))
+                                  (n '((-4 . "<XOR") (0 . "LINE") (-4 . "XOR>")))
+                                  (n '((-4 . "<OR") (0 . "LINE")))
+                                  (n '((-4 . "<AND") (0 . "LINE") (-4 . "OR>")))))
+          (setq a (ssget "_A"))
+          (show "ORDER" (list (sslength a) (equal (ssname a 0) l1) (equal (ssname a 2) c1)))
+          (show "INDEX" (list (equal (ssname a 1.9) t1) (ssname a -1)))
+          (entmod (list (cons -1 l1) '(6 . "Continuous") '(370 . 50)))
+          (show "MOD" (mapcar '(lambda (g) (cdr (assoc g (entget l1)))) '(6 370)))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("");
+        for want in [
+            r#"C1=("Continuous" nil 25 2.0)"#,
+            "T1=0",
+            "DEFAULTS=(1 2 1 1 2 2 2)",
+            "CASE=(1 0 1 1)",
+            "MALFORMED=(0 0 0 0)",
+            "ORDER=(3 T T)",
+            "INDEX=(T nil)",
+            r#"MOD=("Continuous" 50)"#,
+        ] {
+            assert!(out.contains(want), "{want} not in {out}");
+        }
     }
 
     #[test]

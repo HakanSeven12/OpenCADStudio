@@ -894,6 +894,11 @@ fn apply_dimspace(
         .session.document
         .get_entity(base_h)
         .and_then(crate::entities::dimension::as_dimension);
+    let measured = match base {
+        Some(Dimension::Linear(d)) => d.first_point,
+        Some(Dimension::Aligned(d)) => d.first_point,
+        _ => return false,
+    };
     let (axis, normal, definition, auto_spacing) = match base {
         Some(dimension @ Dimension::Linear(d)) => {
             let spacing = dimension_auto_spacing(
@@ -940,9 +945,33 @@ fn apply_dimspace(
     };
 
     let effective_spacing = requested_spacing.unwrap_or(auto_spacing);
+    // The dimensions stack away from what the base measures, nearest first.
+    let coordinate = |point: document::types::Vector3| {
+        point.x * frame.perpendicular[0]
+            + point.y * frame.perpendicular[1]
+            + point.z * frame.perpendicular[2]
+    };
+    let side = if frame.coordinate >= coordinate(measured) {
+        1.0
+    } else {
+        -1.0
+    };
+    let mut others: Vec<(Handle, f64)> = others
+        .iter()
+        .map(|&h| {
+            let place = match scene.session.document.get_entity(h) {
+                Some(document::EntityType::Dimension(dim)) => {
+                    side * (coordinate(dim.base().definition_point) - frame.coordinate)
+                }
+                _ => 0.0,
+            };
+            (h, place)
+        })
+        .collect();
+    others.sort_by(|first, second| first.1.total_cmp(&second.1));
     let mut changes = Vec::new();
-    for (idx, &h) in others.iter().enumerate() {
-        let target = frame.coordinate + effective_spacing * (idx + 1) as f64;
+    for (idx, &(h, _)) in others.iter().enumerate() {
+        let target = frame.coordinate + side * effective_spacing * (idx + 1) as f64;
         let changed = match scene.session.document.get_entity_mut(h) {
             Some(document::EntityType::Dimension(dim)) => slide_dimension_line(dim, frame, target),
             _ => false,
@@ -983,7 +1012,8 @@ fn dimension_auto_spacing(
             } else {
                 annotation_multiplier.max(1.0e-9)
             };
-            (style.dimdli.abs() * scale).max(1.0e-6)
+            // Auto: twice the base dimension's text height.
+            (2.0 * style.dimtxt.abs() * scale).max(1.0e-6)
         })
         .unwrap_or(3.75)
 }

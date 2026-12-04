@@ -849,23 +849,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_qdim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::annotate::qdim::QdimCommand;
-    let document = &app.tabs[i].scene.session.document;
-    let dim_spacing = document
-        .dim_styles
-        .iter()
-        .find(|style| {
-            style
-                .name
-                .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
-        })
-        .map(|style| style.dimdli)
-        .unwrap_or_else(|| {
-            if document.header.measurement == 1 {
-                3.75
-            } else {
-                0.38
-            }
-        });
+    // Spaced like DIMBASELINE: by the drawing's DIMDLI.
+    let dim_spacing = app.current_dimdli(i);
     let selection = app.tabs[i]
         .scene
         .selected_entities()

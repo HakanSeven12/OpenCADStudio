@@ -1485,6 +1485,11 @@ impl OpenCADStudio {
                 }
                 doc.dim_styles.add_or_replace(style);
                 set_dim_style_extras(doc, handle, extras);
+                // The header holds the current style: a change to it (its
+                // baseline spacing included) is the drawing's from now on.
+                if name.eq_ignore_ascii_case(&doc.header.current_dimstyle_name) {
+                    crate::scene::creation_style::sync_header_dim_vars(doc);
+                }
                 self.ds_refresh_dimensions(&name);
                 for member in family {
                     self.ds_refresh_dimensions(&member);
@@ -1504,6 +1509,8 @@ impl OpenCADStudio {
             Mode::Override => {
                 let current = self.ds_current();
                 if let Some(base) = self.ds_style(&current).cloned() {
+                    // An overridden baseline spacing is the drawing's DIMDLI.
+                    self.tabs[i].scene.session.document.header.dim_line_increment = style.dimdli;
                     let mut pairs = crate::entities::dim_override::diff_pairs(&base, &style);
                     let base_extras = dim_style_extras(&self.tabs[i].scene.session.document, base.handle);
                     if extras.dimtaln != base_extras.dimtaln {

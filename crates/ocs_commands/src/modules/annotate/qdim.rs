@@ -294,10 +294,39 @@ impl QdimCommand {
                         .map(|point| point.sources.clone())
                         .unwrap_or_default(),
                 };
-                points
+                // The shortest dimension sits on the picked line; each longer
+                // one steps out by the spacing, away from the geometry.
+                let across = |point: DVec3| if horizontal { point.y } else { point.x };
+                let along = |point: DVec3| if horizontal { point.x } else { point.y };
+                let (low, high) = points.iter().fold((f64::MAX, f64::MIN), |(low, high), point| {
+                    (low.min(across(point.point)), high.max(across(point.point)))
+                });
+                let direction = if across(place) >= (low + high) * 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let mut others: Vec<&Candidate> = points
                     .iter()
                     .filter(|point| point.point.distance(datum) > tolerance)
-                    .map(|point| self.linear_dimension(&datum_candidate, point, place, horizontal))
+                    .collect();
+                others.sort_by(|first, second| {
+                    (along(first.point) - along(datum))
+                        .abs()
+                        .total_cmp(&(along(second.point) - along(datum)).abs())
+                });
+                others
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, point)| {
+                        let offset = direction * index as f64 * self.dim_spacing;
+                        let shifted = if horizontal {
+                            DVec3::new(place.x, place.y + offset, 0.0)
+                        } else {
+                            DVec3::new(place.x + offset, place.y, 0.0)
+                        };
+                        self.linear_dimension(&datum_candidate, point, shifted, horizontal)
+                    })
                     .collect()
             }
             Mode::Ordinate => points

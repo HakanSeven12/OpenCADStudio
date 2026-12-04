@@ -30,25 +30,16 @@ impl OpenCADStudio {
 
     /// The offset between baseline and distributed dimensions: the
     /// drawing's DIMDLI (the current style's unless DIM's Offset changed it).
-    fn current_dimdli(&self, i: usize) -> f64 {
+    pub(crate) fn current_dimdli(&self, i: usize) -> f64 {
         let document = &self.tabs[i].scene.session.document;
-        if !document.dim_styles.is_empty() {
-            return crate::scene::creation_style::drawing_dimdli(document);
+        let dimdli = crate::scene::creation_style::drawing_dimdli(document);
+        if dimdli > 0.0 {
+            dimdli
+        } else if document.header.measurement == 1 {
+            3.75
+        } else {
+            0.38
         }
-        document
-            .dim_styles
-            .iter()
-            .find(|style| {
-                style
-                    .name
-                    .eq_ignore_ascii_case(&document.header.current_dimstyle_name)
-            })
-            .map(|style| style.dimdli)
-            .unwrap_or(if document.header.measurement == 1 {
-                3.75
-            } else {
-                0.38
-            })
     }
 
     fn recent_dimension(&self, i: usize) -> Option<document::EntityType> {

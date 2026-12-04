@@ -2388,11 +2388,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 } else {
                     current.push(level);
                 }
-                let level = if entry.ranges[level as usize].1 == 0 {
-                    0
-                } else {
-                    level as usize
-                };
+                let level = mesh_gpu::drawn_level(entry, level);
                 let (start, count) = entry.ranges[level];
                 match per_level[level].last_mut() {
                     Some(last) if last.0 + last.1 == start => last.1 += count,

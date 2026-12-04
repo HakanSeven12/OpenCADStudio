@@ -1482,6 +1482,15 @@ pub fn lod_level(pixels: f32, previous: Option<u8>) -> u8 {
     previous
 }
 
+/// The level `entry` draws when `level` is due: a part without that level
+/// draws the next finer one it has.
+pub fn drawn_level(entry: &MeshLodEntry, level: u8) -> usize {
+    (0..=usize::from(level).min(2))
+        .rev()
+        .find(|&level| entry.ranges[level].1 != 0)
+        .unwrap_or(0)
+}
+
 /// Projected diagonal, in pixels, of a world box under the eye-relative
 /// view-projection `view_rot`; infinite when part of it is behind the eye.
 pub fn projected_diagonal(
@@ -3061,7 +3070,23 @@ pub fn build_mesh_batch_filtered(
 
 #[cfg(test)]
 mod lod_selection_tests {
-    use super::{instance_lod_boxes, lod_level, projected_diagonal};
+    use super::{drawn_level, instance_lod_boxes, lod_level, projected_diagonal, MeshLodEntry};
+
+    #[test]
+    fn a_part_without_a_level_draws_the_next_finer_one() {
+        let part = |ranges| MeshLodEntry {
+            aabb: [0.0; 6],
+            ranges,
+        };
+        let all = part([(0, 30), (0, 12), (0, 6)]);
+        assert_eq!(drawn_level(&all, 2), 2);
+        assert_eq!(drawn_level(&all, 1), 1);
+        let no_level_2 = part([(0, 30), (0, 12), (0, 0)]);
+        assert_eq!(drawn_level(&no_level_2, 2), 1);
+        let none = part([(0, 30), (0, 0), (0, 0)]);
+        assert_eq!(drawn_level(&none, 2), 0);
+        assert_eq!(drawn_level(&none, 1), 0);
+    }
 
     /// The largest size the boxes of [`instance_lod_boxes`] measure.
     fn largest_size(

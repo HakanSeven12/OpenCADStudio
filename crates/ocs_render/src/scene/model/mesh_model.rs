@@ -503,8 +503,11 @@ impl MeshLodSet {
 /// saves less than the extra index buffers cost.
 pub const MIN_LOD_TRIANGLES: usize = 2048;
 
-/// Display LODs 1 and 2 of `mesh`: about ½ and ¼ of its triangles over the
-/// same vertex buffer (same vertices and normals, fewer triangles).
+/// Display LODs 1 and 2 of `mesh`: as few triangles as keep within 0.5%
+/// and 2% of the mesh's size of its surface, over the same vertex buffer
+/// (same vertices and normals, fewer triangles). Level 1 is drawn below
+/// 200 pixels and level 2 below 50 (`LOD_THRESHOLDS`), so either stays
+/// within about a pixel of the full mesh where it is drawn.
 ///
 /// Solid tessellations split vertices per triangle, so corners are first
 /// welded by position for the simplifier to see one surface; each kept
@@ -593,17 +596,17 @@ pub fn simplified_lods(mesh: &MeshModel) -> Vec<DisplayLod> {
     }
     let mut lods = Vec::new();
     let mut previous = triangles;
-    for (fraction, target_error) in [(0.5_f64, 0.005_f32), (0.25, 0.02)] {
+    for target_error in [0.005_f32, 0.02] {
         let mut lod = DisplayLod {
             source: (mesh.verts.len(), triangles),
             ..DisplayLod::default()
         };
         for (first, indices) in &groups {
-            let target = ((indices.len() as f64 * fraction) as usize / 3 * 3).max(3);
+            // No triangle count to stop at: the error bound alone decides.
             let kept = meshopt::simplify::simplify_decoder(
                 indices,
                 &positions,
-                target,
+                3,
                 target_error,
                 meshopt::SimplifyOptions::LockBorder,
                 None,

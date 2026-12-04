@@ -7,13 +7,15 @@ fn ifc_warning_is_visible_and_create_remains_enabled() {
     let model = Arc::new(crate::ifc_plan::load_model(crate::ifc_plan::TWO_WALLS_FIXTURE).unwrap());
     let mut state = IfcPlanDialog::new("two-walls.ifc".into());
     let cancel = crate::t!("Cancel").into_owned();
-    let mut loading = Simulator::with_size(
-        iced::Settings::default(),
-        (430., 285.),
-        view(&state, ModalSizing::INTRINSIC),
-    );
-    let cancel_bounds = loading.find(cancel.as_str()).unwrap().bounds();
-    let height = cancel_bounds.y + cancel_bounds.height + 16.;
+    let height = {
+        let mut loading = Simulator::with_size(
+            iced::Settings::default(),
+            (430., 285.),
+            view(&state, ModalSizing::INTRINSIC),
+        );
+        let cancel_bounds = loading.find(cancel.as_str()).unwrap().bounds();
+        cancel_bounds.y + cancel_bounds.height + 16.
+    };
     state.set_model(model);
     state.pending = false;
     state.warning = Some(crate::tr!("ifc2plan", "geometry-warning"));

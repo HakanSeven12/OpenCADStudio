@@ -2229,9 +2229,6 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         cap: f32,
         ascent: f32,
         advance: f32,
-        // Distance from the line top to its baseline for rules that position
-        // the baseline within a slot. Other rules specify the baseline gap.
-        baseline_depth: Option<f32>,
     }
     // A blank paragraph inherits the previous line's cap height.
     let mut last_cap = entity_h;
@@ -2282,28 +2279,21 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             // Symbols and stacked numerators can extend above the nominal cap.
             let ascent = ascent.max(cap);
             let font_spacing = base_font.line_spacing();
-            let (advance, baseline_depth) = match spacing {
-                Some(ParaLineSpacing::Exact(e)) => (
-                    entity_h * e * (5.0 / 3.0) * font_spacing,
-                    Some(e * entity_h),
-                ),
-                Some(ParaLineSpacing::Multiple(m)) => (cap * m * (5.0 / 3.0) * font_spacing, None),
+            let advance = match spacing {
+                Some(ParaLineSpacing::Exact(e)) => entity_h * e * (5.0 / 3.0) * font_spacing,
+                Some(ParaLineSpacing::Multiple(m)) => cap * m * (5.0 / 3.0) * font_spacing,
                 Some(ParaLineSpacing::AtLeast(a)) => {
-                    ((entity_h * a).max(cap) * (5.0 / 3.0) * font_spacing, None)
+                    (entity_h * a).max(cap) * (5.0 / 3.0) * font_spacing
                 }
-                None if opts.exact_line_spacing => (line_h, None),
-                None => {
-                    // The top-to-top pitch is the line's character height plus
-                    // one third of each of the run and entity heights as leading.
-                    let pitch = (cap + (cap + entity_h) / 3.0) * ls_factor * font_spacing;
-                    (pitch, Some(cap))
-                }
+                None if opts.exact_line_spacing => line_h,
+                // The top-to-top pitch is the line's character height plus
+                // one third of each of the run and entity heights as leading.
+                None => (cap + (cap + entity_h) / 3.0) * ls_factor * font_spacing,
             };
             LineMetrics {
                 cap,
                 ascent,
                 advance,
-                baseline_depth,
             }
         })
         .collect();

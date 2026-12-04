@@ -1567,15 +1567,15 @@ mod tests {
         assert!(rust_lisp::eval_lisp_expr(
             "(progn \
                (setq _r (namedobjdict)) \
-               (setq _d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
-               (dictadd _r \"OCS_TEST_DICT\" _d) \
+               (setq _i16d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
+               (dictadd _r \"OCS_TEST_DICT\" _i16d) \
                (setq _x1 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"One\") (40 . 10.0)))) \
                (setq _x2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Two\") (40 . 20.0)))) \
-               (dictadd _d \"K1\" _x1) \
-               (dictadd _d \"K2\" _x2) \
-               (setq _e1 (dictsearch _d \"k1\" T)) \
+               (dictadd _i16d \"K1\" _x1) \
+               (dictadd _i16d \"K2\" _x2) \
+               (setq _e1 (dictsearch _i16d \"k1\" T)) \
                (entmod (subst '(1 . \"OneMod\") (assoc 1 _e1) _e1)) \
-               (strcat (cdr (assoc 1 (dictsearch _d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _d)))))",
+               (strcat (cdr (assoc 1 (dictsearch _i16d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _i16d)))))",
             &mut host
         ));
         assert_eq!(host.outputs.last().unwrap().trim(), "\"OneMod|Two\"");
@@ -1607,9 +1607,9 @@ mod tests {
         assert!(rust_lisp::eval_lisp_expr(
             "(progn \
                (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))) \
-               (list (dictrename _d \"K2\" \"K2_REN\") \
-                     (not (null (dictremove _d \"K2_REN\"))) \
-                     (dictsearch _d \"K2_REN\") \
+               (list (dictrename _i16d \"K2\" \"K2_REN\") \
+                     (not (null (dictremove _i16d \"K2_REN\"))) \
+                     (dictsearch _i16d \"K2_REN\") \
                      (osnap '(4.8 1.0 0.0) \"MID\") \
                      (cvunit 1.0 \"inch\" \"mm\")))",
             &mut host
@@ -1703,9 +1703,9 @@ mod tests {
         //    update_entities must flush BEFORE execute_command runs.
         assert!(rust_lisp::eval_lisp_expr(
             "(progn \
-               (setq _e (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))) \
-               (setq _d (entget _e)) \
-               (entmod (subst '(10 5.0 0.0 0.0) (assoc 10 _d) _d)) \
+               (setq _wbe (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0)))) \
+               (setq _wbd (entget _wbe)) \
+               (entmod (subst '(10 5.0 0.0 0.0) (assoc 10 _wbd) _wbd)) \
                (command \"_.ZOOM\" \"_E\") \
                T)",
             &mut host
@@ -1732,11 +1732,11 @@ mod tests {
         assert!(
             rust_lisp::eval_lisp_expr(
                 "(progn \
-                   (setq _d (entget _e)) \
-                   (entmod (subst '(8 . \"LOCKED_L\") (assoc 8 _d) _d)) \
-                   (entmod (append (entget _e) '((62 . 1)))) \
-                   (entdel _e) \
-                   (list (cdr (assoc 8 (entget _e))) (cdr (assoc 62 (entget _e)))))",
+                   (setq _wbd (entget _wbe)) \
+                   (entmod (subst '(8 . \"LOCKED_L\") (assoc 8 _wbd) _wbd)) \
+                   (entmod (append (entget _wbe) '((62 . 1)))) \
+                   (entdel _wbe) \
+                   (list (cdr (assoc 8 (entget _wbe))) (cdr (assoc 62 (entget _wbe)))))",
                 &mut host
             ),
             "eval failed: {:?}",

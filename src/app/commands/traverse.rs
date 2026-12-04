@@ -386,8 +386,6 @@ impl OpenCADStudio {
         self.tabs[i].scene.keep_temp_graphics();
     }
 
-    /// Erase traverse graphics: the temporary labels; the COGO points,
-    /// polylines and lines the editor drew stay in the drawing (measured).
     /// After REGEN: the open editor's labels come back.
     pub(crate) fn traverse_after_regen(&mut self) {
         let i = self.active_tab;
@@ -401,6 +399,8 @@ impl OpenCADStudio {
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }
 
+    /// Erase traverse graphics: the temporary labels; the COGO points,
+    /// polylines and lines the editor drew stay in the drawing (measured).
     fn traverse_erase(&mut self) {
         let i = self.active_tab;
         self.tabs[i].scene.clear_temp_graphics();

@@ -1148,9 +1148,7 @@ fn misclosure(legs: &[Leg], idx: &[usize], closure: [f64; 2]) -> f64 {
 fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2], rounded: bool) -> Summary {
     let sides: Vec<&Leg> = legs.iter().filter(|l| l.kind != Side::SideShot).collect();
     let mut p = start;
-    let mut poly = vec![p];
     let mut perimeter = 0.0;
-    let mut relaid: Vec<Leg> = Vec::new();
     for l in &sides {
         let (d, len) = if rounded {
             let az = (azimuth(l.direction()) * 3600.0).round() / 3600.0;
@@ -1158,16 +1156,20 @@ fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2], rounded
         } else {
             (l.direction(), l.length())
         };
-        let q = if rounded { at(p, d, len) } else { l.end };
-        relaid.push(Leg { start: if rounded { p } else { l.start }, end: q, ..(*l).clone() });
+        p = if rounded { at(p, d, len) } else { l.end };
         perimeter += len;
-        p = q;
-        poly.push(p);
     }
     let e = sub(p, closure);
     let error = e[0].hypot(e[1]);
-    let idx: Vec<usize> = (0..relaid.len()).collect();
-    let misclosure = misclosure(&relaid, &idx, closure);
+    // Precision and error come from the sides as written (bearings to whole
+    // seconds, lengths to millimetres); the misclosure and the area from
+    // the coordinates themselves (measured: Compass -0.0000 (d) and
+    // 10001.00 sq.m where the written sides leave 0.001 m).
+    let actual: Vec<Leg> = sides.iter().map(|l| (*l).clone()).collect();
+    let idx: Vec<usize> = (0..actual.len()).collect();
+    let misclosure = misclosure(&actual, &idx, closure);
+    let mut poly = vec![start];
+    poly.extend(actual.iter().map(|l| l.end));
     let mut a = 0.0;
     for i in 0..poly.len() {
         let (u, w) = (poly[i], poly[(i + 1) % poly.len()]);

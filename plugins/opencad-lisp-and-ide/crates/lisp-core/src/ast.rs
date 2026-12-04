@@ -235,14 +235,14 @@ impl PartialEq for Cons {
     }
 }
 
-/// A user-defined function closure created by `(defun ...)` or `(lambda ...)`.
+/// A user-defined function created by `(defun ...)` or `(lambda ...)`. It keeps no environment:
+/// variables have dynamic scope, so a call runs on top of its caller's frame.
 #[derive(Clone)]
 pub struct UserFunction {
     pub name: Option<Symbol>,
     pub params: Vec<Symbol>,
     pub locals: Vec<Symbol>,
     pub body: Vec<Value>,
-    pub env: Rc<RefCell<Env>>,
 }
 
 impl UserFunction {

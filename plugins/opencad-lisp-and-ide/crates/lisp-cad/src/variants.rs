@@ -318,7 +318,13 @@ pub fn register(env: &mut Env) {
             }
             bounds.push((lo, hi));
         }
-        let count: usize = bounds.iter().map(|(lo, hi)| (hi - lo + 1) as usize).product();
+        // A script runs inside the host: refuse an array too large to allocate instead of
+        // aborting the whole program.
+        let count = bounds
+            .iter()
+            .try_fold(1usize, |n, (lo, hi)| usize::try_from(hi - lo + 1).ok().and_then(|d| n.checked_mul(d)))
+            .filter(|&n| n <= 1 << 24)
+            .ok_or_else(|| LispError::Eval("ActiveX Server returned an error: Out of memory".to_string()))?;
         let items = vec![empty_element(vt); count];
         Ok(Value::SafeArray(Rc::new(SafeArray { vt, bounds, items: RefCell::new(items) })))
     });

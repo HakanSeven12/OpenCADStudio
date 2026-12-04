@@ -12,7 +12,8 @@ fn ifc_warning_is_visible_and_create_remains_enabled() {
         (430., 285.),
         view(&state, ModalSizing::INTRINSIC),
     );
-    let height = loading.find(cancel.as_str()).unwrap().bounds().bottom() + 16.;
+    let cancel_bounds = loading.find(cancel.as_str()).unwrap().bounds();
+    let height = cancel_bounds.y + cancel_bounds.height + 16.;
     state.set_model(model);
     state.pending = false;
     state.warning = Some(crate::tr!("ifc2plan", "geometry-warning"));

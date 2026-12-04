@@ -324,6 +324,9 @@ mod tests {
                     }
                 }
                 ocs_plugin_api::host::TableOperation::LayerRename { from, to } => {
+                    if from == "0" {
+                        return Err("layer \"0\" cannot be renamed".to_string());
+                    }
                     if let Some(mut layer) = self.doc.layers.remove(&from) {
                         layer.name = to.clone();
                         let _ = self.doc.layers.add(layer);
@@ -453,6 +456,19 @@ mod tests {
                         }
                     }
                     Ok(Handle::NULL)
+                }
+                ocs_plugin_api::host::TableOperation::TextStyleModify { config } => {
+                    let style = self.doc.text_styles.get_mut(&config.name).ok_or("no such style")?;
+                    if let Some(h) = config.height {
+                        style.height = h;
+                    }
+                    if let Some(w) = config.width_factor {
+                        style.width_factor = w;
+                    }
+                    if let Some(a) = config.oblique_angle {
+                        style.oblique_angle = a;
+                    }
+                    Ok(Handle::new(1))
                 }
                 ocs_plugin_api::host::TableOperation::LayerViewportColor { layers, layout, except, color, .. } => {
                     if layers.starts_with("Nothing") {
@@ -742,6 +758,68 @@ mod tests {
         assert!(layer.flags.locked, "70 bit 4 = locked");
         assert!(layer.flags.off, "negative 62 = off");
         assert_eq!(layer.color, ocs_plugin_api::host::codec::types::Color::Index(3));
+    }
+
+    #[test]
+    fn table_records_change_through_entmod_and_skip_internal_entries() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, expr: &str| {
+            host.outputs.clear();
+            host.errors.clear();
+            assert!(plugin.dispatch(host, &format!("(princ {expr})")), "{expr}");
+            host.outputs.first().cloned().unwrap_or_default()
+        };
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(entmake '((0 . "LAYER") (100 . "AcDbSymbolTableRecord") (100 . "AcDbLayerTableRecord") (2 . "TbA") (70 . 0) (62 . 3) (6 . "Continuous")))"#
+        ));
+
+        // Colour through entmod, then a rename that keeps the ename.
+        assert!(plugin.dispatch(&mut host, r#"(setq e (tblobjname "LAYER" "TbA"))"#));
+        show(&mut host, r#"(entmod (subst '(62 . 5) (assoc 62 (entget e)) (entget e)))"#);
+        assert!(host.errors.is_empty(), "{:?}", host.errors);
+        assert_eq!(
+            host.doc.layers.get("TbA").map(|l| l.color),
+            Some(ocs_plugin_api::host::codec::types::Color::Index(5))
+        );
+        show(&mut host, r#"(entmod (subst '(2 . "TbB") (assoc 2 (entget e)) (entget e)))"#);
+        assert!(host.doc.layers.get("TbB").is_some(), "renamed: {:?}", host.errors);
+        assert_eq!(show(&mut host, r#"(cdr (assoc 2 (entget e)))"#), "TbB");
+        assert_eq!(show(&mut host, r#"(equal e (tblobjname "LAYER" "TbB"))"#), "T");
+
+        // The record lists the real handle and the record classes.
+        let groups = show(&mut host, r#"(mapcar 'car (entget e))"#);
+        assert!(groups.starts_with("(-1 0 5 100 100 2 70"), "{groups}");
+
+        // Text style oblique angle through entmod.
+        assert!(plugin.dispatch(&mut host, r#"(setq s (tblobjname "STYLE" "Standard"))"#));
+        show(&mut host, r#"(entmod (subst (cons 50 0.25) (assoc 50 (entget s)) (entget s)))"#);
+        assert_eq!(show(&mut host, r#"(cdr (assoc 50 (tblsearch "STYLE" "Standard")))"#), "0.25");
+
+        // A list without the name, or renaming layer 0, gives nil.
+        assert_eq!(show(&mut host, r#"(entmod (list (cons -1 s) '(0 . "STYLE") '(40 . 3.0)))"#), "nil");
+        assert_eq!(
+            show(&mut host, r#"(progn (setq z (entget (tblobjname "LAYER" "0"))) (entmod (subst '(2 . "Zero") (assoc 2 z) z)))"#),
+            "nil"
+        );
+
+        // Layout blocks and ByBlock/ByLayer are not listed; tblobjname finds them.
+        assert_eq!(show(&mut host, r#"(tblsearch "BLOCK" "*Model_Space")"#), "nil");
+        assert_eq!(show(&mut host, r#"(type (tblobjname "BLOCK" "*Model_Space"))"#), "ENAME");
+        assert_eq!(
+            show(&mut host, r#"(progn (setq l nil r (tblnext "LTYPE" T)) (while r (setq l (cons (cdr (assoc 2 r)) l) r (tblnext "LTYPE"))) (vl-position "ByLayer" l))"#),
+            "nil"
+        );
+
+        // An unknown table is an error with the arguments.
+        show(&mut host, r#"(tblnext "NOSUCHTABLE" T)"#);
+        assert!(
+            host.errors.iter().any(|e| e.contains("invalid table function argument(s): \"NOSUCHTABLE\" T")),
+            "{:?}",
+            host.errors
+        );
     }
 
     #[test]

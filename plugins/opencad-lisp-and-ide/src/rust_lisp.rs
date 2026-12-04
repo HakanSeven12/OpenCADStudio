@@ -4074,6 +4074,128 @@ impl OpenCadRustBridge {
     }
 }
 
+/// A symbol table record as `tblsearch` lists it, the layout blocks included.
+fn table_record(table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
+    let tbl_upper = table.to_ascii_uppercase();
+    crate::context::with_host(|h| {
+        let doc = h.document();
+        match tbl_upper.as_str() {
+            "LAYER" => doc.layers.get(symbol).map(layer_to_dxf),
+            "LTYPE" => doc.line_types.get(symbol).map(ltype_to_dxf),
+            "STYLE" => doc.text_styles.get(symbol).map(style_to_dxf),
+            "BLOCK" => doc.block_records.get(symbol).map(|b| block_objects::block_to_dxf(doc, b)),
+            "DIMSTYLE" => doc.dim_styles.get(symbol).map(dimstyle_to_dxf),
+            "APPID" => doc.app_ids.get(symbol).map(appid_to_dxf),
+            "VIEW" => doc.views.get(symbol).map(view_to_dxf),
+            "VPORT" => doc.vports.get(symbol).map(vport_to_dxf),
+            "UCS" => doc.ucss.get(symbol).map(ucs_to_dxf),
+            _ => None,
+        }
+    }).unwrap_or(None)
+}
+
+impl OpenCadRustBridge {
+    /// `entmod` of a record `tblobjname` gave: layers and text styles change
+    /// through the host's table operations, a new group 2 renames.
+    /// A list without the name (group 2), or a change the host refuses
+    /// (renaming layer 0), gives nil, as in the reference.
+    fn mod_table_record(&mut self, handle: u64, table: &str, name: &str, elist: &[(i16, DxfValue)]) -> Result<(), String> {
+        if !elist.iter().any(|(c, _)| *c == 2) {
+            return Err(lisp_cad::bridge::ENTMOD_REFUSED.to_owned());
+        }
+        self.change_table_record(handle, table, name, elist)
+            .map_err(|_| lisp_cad::bridge::ENTMOD_REFUSED.to_owned())
+    }
+
+    fn change_table_record(&mut self, handle: u64, table: &str, name: &str, elist: &[(i16, DxfValue)]) -> Result<(), String> {
+        use ocs_plugin_api::host::TableOperation;
+        let current = with_document(|doc| match table {
+            "LAYER" => doc.layers.get(name).map(|l| l.name.clone()),
+            "STYLE" => doc.text_styles.get(name).map(|s| s.name.clone()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
+        .ok_or_else(|| format!("entmod of a {table} record is not supported"))?;
+        let new_name = elist.iter().find_map(|(c, v)| match (c, v) {
+            (2, DxfValue::Str(s)) if !s.trim().is_empty() && s.trim() != current => Some(s.trim().to_owned()),
+            _ => None,
+        });
+        if let Some(to) = &new_name {
+            table_op(if table == "LAYER" {
+                TableOperation::LayerRename { from: current.clone(), to: to.clone() }
+            } else {
+                TableOperation::StyleRename {
+                    kind: ocs_plugin_api::host::TableStyleKind::Text,
+                    from: current.clone(),
+                    to: to.clone(),
+                }
+            })?;
+            let key = (table.to_owned(), to.to_ascii_uppercase());
+            self.table_obj_handles.remove(&(table.to_owned(), name.to_owned()));
+            self.table_obj_handles.insert(key.clone(), handle);
+            self.table_obj_lookup.insert(handle, key);
+        }
+        let target = new_name.unwrap_or(current);
+        if table == "LAYER" {
+            let mut config = layer_config_from_dxf(elist);
+            config.name = target;
+            let unchanged = ocs_plugin_api::host::LayerConfig { name: config.name.clone(), ..Default::default() };
+            if config != unchanged {
+                table_op(TableOperation::LayerModify { config })?;
+            }
+        } else {
+            let real = |code: i16| {
+                elist.iter().find_map(|(c, v)| match v {
+                    DxfValue::Real(r) if *c == code => Some(*r),
+                    DxfValue::Int(n) if *c == code => Some(*n as f64),
+                    _ => None,
+                })
+            };
+            let generation = elist.iter().find_map(|(c, v)| match v {
+                DxfValue::Int(n) if *c == 71 => Some(*n),
+                _ => None,
+            });
+            let config = ocs_plugin_api::host::TextStyleConfig {
+                name: target,
+                height: real(40),
+                width_factor: real(41),
+                oblique_angle: real(50),
+                backward: generation.map(|g| g & 2 != 0),
+                upside_down: generation.map(|g| g & 4 != 0),
+                ..Default::default()
+            };
+            let unchanged = ocs_plugin_api::host::TextStyleConfig { name: config.name.clone(), ..Default::default() };
+            if config != unchanged {
+                table_op(TableOperation::TextStyleModify { config })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `*Model_Space` and the `*Paper_Space` blocks, which `tblsearch` and
+/// `tblnext` do not list.
+fn is_layout_block(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.starts_with("*MODEL_SPACE") || upper.starts_with("*PAPER_SPACE")
+}
+
+/// The handle and record class of a symbol table entry.
+fn table_record_handle(doc: &CadDocument, table: &str, name: &str) -> Option<(u64, &'static str)> {
+    Some(match table {
+        "LAYER" => (doc.layers.get(name)?.handle.value(), "AcDbLayerTableRecord"),
+        "LTYPE" => (doc.line_types.get(name)?.handle.value(), "AcDbLinetypeTableRecord"),
+        "STYLE" => (doc.text_styles.get(name)?.handle.value(), "AcDbTextStyleTableRecord"),
+        "DIMSTYLE" => (doc.dim_styles.get(name)?.handle.value(), "AcDbDimStyleTableRecord"),
+        "APPID" => (doc.app_ids.get(name)?.handle.value(), "AcDbRegAppTableRecord"),
+        "VIEW" => (doc.views.get(name)?.handle.value(), "AcDbViewTableRecord"),
+        "VPORT" => (doc.vports.get(name)?.handle.value(), "AcDbViewportTableRecord"),
+        "UCS" => (doc.ucss.get(name)?.handle.value(), "AcDbUCSTableRecord"),
+        _ => return None,
+    })
+}
+
 /// Handle space for entities that exist only inside an unfinished BLOCK or INSERT sequence.
 const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
 
@@ -4503,9 +4625,31 @@ impl CadBridge for OpenCadRustBridge {
         }
 
         if let Some((tbl, sym)) = self.table_obj_lookup.get(&handle) {
-            let mut rec = self
-                .tbl_search(tbl, sym)
+            let mut rec = table_record(tbl, sym)
                 .ok_or_else(|| format!("Table object handle {:X} not found", handle))?;
+            let record = with_document(|doc| table_record_handle(doc, tbl, sym)).ok().flatten();
+            if let (Some((real, class)), Some(kind)) = (record, rec.first().cloned()) {
+                let mut out = vec![
+                    (-1, DxfValue::Handle(handle)),
+                    kind,
+                    (5, DxfValue::Handle(real)),
+                    (100, DxfValue::Str("AcDbSymbolTableRecord".into())),
+                    (100, DxfValue::Str(class.into())),
+                ];
+                out.extend(rec.into_iter().skip(1));
+                if tbl == "LAYER" {
+                    let extra = with_document(|doc| {
+                        doc.layers.get(sym).map(|l| (l.is_plottable, l.line_weight.value()))
+                    })
+                    .ok()
+                    .flatten();
+                    if let Some((plot, weight)) = extra {
+                        out.push((290, DxfValue::Int(i64::from(plot))));
+                        out.push((370, DxfValue::Int(weight as i64)));
+                    }
+                }
+                return Ok(out);
+            }
             if !rec.iter().any(|(c, _)| *c == -1) {
                 rec.insert(0, (-1, DxfValue::Handle(handle)));
             }
@@ -4583,6 +4727,9 @@ impl CadBridge for OpenCadRustBridge {
                 _ => None,
             })
             .ok_or_else(|| "No entity handle specified in entmod list".to_string())?;
+        if let Some((table, name)) = self.table_obj_lookup.get(&handle_val).cloned() {
+            return self.mod_table_record(handle_val, &table, &name, elist);
+        }
         let mut handle = Handle::new(handle_val);
         let mut attrib_idx: Option<usize> = None;
 
@@ -5698,22 +5845,10 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn tbl_search(&self, table: &str, symbol: &str) -> Option<Vec<(i16, DxfValue)>> {
-        let tbl_upper = table.to_ascii_uppercase();
-        crate::context::with_host(|h| {
-            let doc = h.document();
-            match tbl_upper.as_str() {
-                "LAYER" => doc.layers.get(symbol).map(layer_to_dxf),
-                "LTYPE" => doc.line_types.get(symbol).map(ltype_to_dxf),
-                "STYLE" => doc.text_styles.get(symbol).map(style_to_dxf),
-                "BLOCK" => doc.block_records.get(symbol).map(|b| block_objects::block_to_dxf(doc, b)),
-                "DIMSTYLE" => doc.dim_styles.get(symbol).map(dimstyle_to_dxf),
-                "APPID" => doc.app_ids.get(symbol).map(appid_to_dxf),
-                "VIEW" => doc.views.get(symbol).map(view_to_dxf),
-                "VPORT" => doc.vports.get(symbol).map(vport_to_dxf),
-                "UCS" => doc.ucss.get(symbol).map(ucs_to_dxf),
-                _ => None,
-            }
-        }).unwrap_or(None)
+        if table.eq_ignore_ascii_case("BLOCK") && is_layout_block(symbol) {
+            return None;
+        }
+        table_record(table, symbol)
     }
 
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
@@ -5727,10 +5862,15 @@ impl CadBridge for OpenCadRustBridge {
             let doc = h.document();
             let entries: Vec<Vec<(i16, DxfValue)>> = match tbl_upper.as_str() {
                 "LAYER" => doc.layers.iter().map(layer_to_dxf).collect(),
-                "LTYPE" => doc.line_types.iter().map(ltype_to_dxf).collect(),
+                "LTYPE" => doc
+                    .line_types
+                    .iter()
+                    .filter(|lt| !lt.name.eq_ignore_ascii_case("ByBlock") && !lt.name.eq_ignore_ascii_case("ByLayer"))
+                    .map(ltype_to_dxf)
+                    .collect(),
                 "STYLE" => doc.text_styles.iter().map(style_to_dxf).collect(),
                 // Only the one at the cursor: a record lists the members of its block.
-                "BLOCK" => return doc.block_records.iter().nth(at).map(|b| block_objects::block_to_dxf(doc, b)).into_iter().collect(),
+                "BLOCK" => return doc.block_records.iter().filter(|b| !is_layout_block(&b.name)).nth(at).map(|b| block_objects::block_to_dxf(doc, b)).into_iter().collect(),
                 "DIMSTYLE" => doc.dim_styles.iter().map(dimstyle_to_dxf).collect(),
                 "APPID" => doc.app_ids.iter().map(appid_to_dxf).collect(),
                 "VIEW" => doc.views.iter().map(view_to_dxf).collect(),
@@ -6127,7 +6267,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
-        self.tbl_search(table, symbol)?;
+        table_record(table, symbol)?;
         let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
         if let Some(&h) = self.table_obj_handles.get(&key) {
             return Some(h);
@@ -6454,6 +6594,23 @@ fn refused_reference(elist: &[(i16, DxfValue)], obj_type: Option<&str>) -> Optio
 /// a new layer table record. 70: 1 frozen, 4 locked; 62 < 0 = off;
 /// 420 true colour; 370 lineweight; 290 plot flag.
 fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+    let name = elist
+        .iter()
+        .find_map(|(c, v)| match (c, v) {
+            (2, DxfValue::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+            _ => None,
+        })
+        .ok_or_else(|| "entmake LAYER needs a name (group 2)".to_string())?;
+    let mut config = layer_config_from_dxf(elist);
+    config.name = name;
+    with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
+        .map_err(|e| e.to_string())?
+        .map(|h| h.value())
+}
+
+/// The layer settings a LAYER group list gives: flags, colour (negative =
+/// off), true colour, linetype, lineweight and plotting. The name is left empty.
+fn layer_config_from_dxf(elist: &[(i16, DxfValue)]) -> ocs_plugin_api::host::LayerConfig {
     use ocs_plugin_api::host::codec::types::Color;
     let int = |code: i16| {
         elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
@@ -6462,14 +6619,7 @@ fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
             _ => None,
         })
     };
-    let name = elist
-        .iter()
-        .find_map(|(c, v)| match (c, v) {
-            (2, DxfValue::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
-            _ => None,
-        })
-        .ok_or_else(|| "entmake LAYER needs a name (group 2)".to_string())?;
-    let mut config = ocs_plugin_api::host::LayerConfig { name, ..Default::default() };
+    let mut config = ocs_plugin_api::host::LayerConfig::default();
     if let Some(flags) = int(70) {
         config.frozen = Some(flags & 1 != 0);
         config.locked = Some(flags & 4 != 0);
@@ -6495,9 +6645,7 @@ fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
     if let Some(plot) = int(290) {
         config.plottable = Some(plot != 0);
     }
-    with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
-        .map_err(|e| e.to_string())?
-        .map(|h| h.value())
+    config
 }
 
 /// One symbol table operation in the host, its refusal as the error text.
@@ -6541,11 +6689,11 @@ fn style_to_dxf(st: &ocs_plugin_api::host::codec::tables::TextStyle) -> Vec<(i16
     vec![
         (0, DxfValue::Str("STYLE".into())),
         (2, DxfValue::Str(st.name.clone())),
-        (70, DxfValue::Int(0)),
+        (70, DxfValue::Int(if st.is_vertical { 4 } else { 0 })),
         (40, DxfValue::Real(st.height)),
         (41, DxfValue::Real(st.width_factor)),
-        (50, DxfValue::Real(0.0)),
-        (71, DxfValue::Int(0)),
+        (50, DxfValue::Real(st.oblique_angle)),
+        (71, DxfValue::Int(i64::from(st.flags.backward) * 2 + i64::from(st.flags.upside_down) * 4)),
         (42, DxfValue::Real(st.last_height)),
         (3, DxfValue::Str(st.font_file.clone())),
         (4, DxfValue::Str(String::new())),

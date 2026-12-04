@@ -82,6 +82,8 @@ pub enum RibbonMenuMsg {
     /// Add a separator after the Quick Access item at this index, or take
     /// away the one there.
     QatSeparatorAfter(usize),
+    /// Move the Quick Access item at the first index to the second.
+    QatMove(usize, usize),
     /// Show the Quick Access Toolbar here while the ribbon is open.
     QatPlace(super::QatPosition),
     /// Hide the Quick Access Toolbar (`true`) or show it again.
@@ -156,6 +158,16 @@ impl Ribbon {
                 }
                 // What a reload would drop (one at an end, two in a row)
                 // goes now, so the toolbar shows what is saved.
+                self.layout.tidy_qat_separators();
+                true
+            }
+            RibbonMenuMsg::QatMove(from, to) => {
+                self.menu = None;
+                let qat = &mut self.layout.qat;
+                if from < qat.len() {
+                    let item = qat.remove(from);
+                    qat.insert(to.min(qat.len()), item);
+                }
                 self.layout.tidy_qat_separators();
                 true
             }
@@ -498,6 +510,28 @@ impl Ribbon {
                     crate::tr!("ribbon-menu", "remove-from-qat"),
                     RibbonMenuMsg::QatRemove(*index),
                 )];
+                // Reordering in place, without taking an item off and on.
+                let last = qat.len().saturating_sub(1);
+                if *index > 0 {
+                    rows.push(plain(
+                        crate::tr!("ribbon-menu", "qat-move-to-start"),
+                        RibbonMenuMsg::QatMove(*index, 0),
+                    ));
+                    rows.push(plain(
+                        crate::tr!("ribbon-menu", "qat-move-left"),
+                        RibbonMenuMsg::QatMove(*index, index - 1),
+                    ));
+                }
+                if *index < last {
+                    rows.push(plain(
+                        crate::tr!("ribbon-menu", "qat-move-right"),
+                        RibbonMenuMsg::QatMove(*index, index + 1),
+                    ));
+                    rows.push(plain(
+                        crate::tr!("ribbon-menu", "qat-move-to-end"),
+                        RibbonMenuMsg::QatMove(*index, last),
+                    ));
+                }
                 if separator_after {
                     rows.push(plain(
                         crate::tr!("ribbon-menu", "remove-separator"),

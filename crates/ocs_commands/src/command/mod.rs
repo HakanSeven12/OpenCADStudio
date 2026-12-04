@@ -3082,6 +3082,13 @@ pub trait TangentInput: CadCommand {
     fn tangent_to_lines(&self) -> bool {
         false
     }
+    /// Solved tangent contact point for the latest live preview (e.g. the
+    /// endpoint of a proposed tangent arc on the hovered target). When `Some`,
+    /// the viewport places the Tangent snap indicator at this exact contact
+    /// point instead of the raw cursor-on-curve projection.
+    fn preview_tangent_point(&self) -> Option<DVec3> {
+        None
+    }
 }
 
 /// Whether what a command commits keeps its own style or layer instead of the current ones.

@@ -1420,6 +1420,17 @@ pub fn solve_arc_3_inputs(
     p3: ArcPick,
     plane: WorkingPlane,
 ) -> Option<(DVec3, f64, f64, f64)> {
+    solve_arc_3_inputs_with_end(p1, p2, p3, plane).map(|(arc, _)| arc)
+}
+
+/// Like [`solve_arc_3_inputs`], also returning the solved tangent contact point
+/// for `p3` when `p3` is a tangent constraint.
+fn solve_arc_3_inputs_with_end(
+    p1: ArcPick,
+    p2: ArcPick,
+    p3: ArcPick,
+    plane: WorkingPlane,
+) -> Option<((DVec3, f64, f64, f64), Option<DVec3>)> {
     match (p1, p2, p3) {
         // Case 1: Two tangents and one point (Apollonius CCP)
         // (Tangent, Point, Tangent) -> bridging arc through middle point!
@@ -1435,7 +1446,7 @@ pub fn solve_arc_3_inputs(
             },
         ) => {
             if let Some((w1, w2)) = solve_tangent_ccp(t1, h1, t2, h2, mid, plane) {
-                return arc_through_points(w1, mid, w2, plane);
+                return arc_through_points(w1, mid, w2, plane).map(|arc| (arc, Some(w2)));
             }
         }
         // (Tangent, Tangent, Point)
@@ -1451,7 +1462,7 @@ pub fn solve_arc_3_inputs(
             ArcPick::Point(end),
         ) => {
             if let Some((w1, w2)) = solve_tangent_ccp(t1, h1, t2, h2, end, plane) {
-                return arc_through_points(w1, end, w2, plane);
+                return arc_through_points(w1, end, w2, plane).map(|arc| (arc, None));
             }
         }
         // (Point, Tangent, Tangent)
@@ -1467,7 +1478,7 @@ pub fn solve_arc_3_inputs(
             },
         ) => {
             if let Some((w1, w2)) = solve_tangent_ccp(t1, h1, t2, h2, start, plane) {
-                return arc_through_points(w1, start, w2, plane);
+                return arc_through_points(w1, start, w2, plane).map(|arc| (arc, Some(w2)));
             }
         }
 
@@ -1482,7 +1493,7 @@ pub fn solve_arc_3_inputs(
             ArcPick::Point(end),
         ) => {
             if let Some(w1) = solve_tangent_ppc(t1, h1, mid, end, plane) {
-                return arc_through_points(w1, mid, end, plane);
+                return arc_through_points(w1, mid, end, plane).map(|arc| (arc, None));
             }
         }
         // (Point, Point, Tangent)
@@ -1495,7 +1506,7 @@ pub fn solve_arc_3_inputs(
             },
         ) => {
             if let Some(w1) = solve_tangent_ppc(t1, h1, start, mid, plane) {
-                return arc_through_points(start, mid, w1, plane);
+                return arc_through_points(start, mid, w1, plane).map(|arc| (arc, Some(w1)));
             }
         }
         // (Point, Tangent, Point)
@@ -1508,7 +1519,7 @@ pub fn solve_arc_3_inputs(
             ArcPick::Point(end),
         ) => {
             if let Some(w1) = solve_tangent_ppc(t1, h1, start, end, plane) {
-                return arc_through_points(start, w1, end, plane);
+                return arc_through_points(start, w1, end, plane).map(|arc| (arc, None));
             }
         }
 
@@ -1521,7 +1532,7 @@ pub fn solve_arc_3_inputs(
     if has_tangent {
         None
     } else {
-        arc_through_points(p1.point(), p2.point(), p3.point(), plane)
+        arc_through_points(p1.point(), p2.point(), p3.point(), plane).map(|arc| (arc, None))
     }
 }
 
@@ -1748,6 +1759,8 @@ pub struct ArcCommand {
     /// Last pointer position at the end step: a typed arc length runs from
     /// the start point towards it.
     cursor: Option<DVec3>,
+    /// Solved tangent endpoint of the latest live preview arc.
+    preview_tangent_pt: Option<DVec3>,
 }
 
 impl Default for ArcCommand {
@@ -1763,6 +1776,7 @@ impl ArcCommand {
             cw: false,
             plane: WorkingPlane::default(),
             cursor: None,
+            preview_tangent_pt: None,
         }
     }
 
@@ -2107,6 +2121,9 @@ impl crate::command::TangentInput for ArcCommand {
             ArcStep::Start | ArcStep::Second { .. } | ArcStep::End3 { .. }
         )
     }
+    fn preview_tangent_point(&self) -> Option<DVec3> {
+        self.preview_tangent_pt
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2172,6 +2189,7 @@ impl crate::command::TangentInput for ArcCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
+        self.preview_tangent_pt = None;
         match self.step {
             ArcStep::Start | ArcStep::CenterFirst => Vec::new(),
             ArcStep::Second { s } => {
@@ -2197,7 +2215,9 @@ impl crate::command::TangentInput for ArcCommand {
                     WireModel::CYAN,
                     false,
                 );
-                self.preview(solve_arc_3_inputs(s, m, p3, self.plane), fallback)
+                let solved = solve_arc_3_inputs_with_end(s, m, p3, self.plane);
+                self.preview_tangent_pt = solved.and_then(|(_, end_pt)| end_pt);
+                self.preview(solved.map(|(arc, _)| arc), fallback)
                     .into_iter()
                     .collect()
             }
@@ -2322,6 +2342,7 @@ impl crate::command::DynamicInput for ArcCommand {
 pub struct Arc3PCommand {
     picks: Vec<ArcPick>,
     plane: WorkingPlane,
+    preview_tangent_pt: Option<DVec3>,
 }
 
 impl Default for Arc3PCommand {
@@ -2335,6 +2356,7 @@ impl Arc3PCommand {
         Self {
             picks: Vec::new(),
             plane: WorkingPlane::default(),
+            preview_tangent_pt: None,
         }
     }
 }
@@ -2401,6 +2423,9 @@ impl crate::command::TangentInput for Arc3PCommand {
     fn tangent_to_lines(&self) -> bool {
         true
     }
+    fn preview_tangent_point(&self) -> Option<DVec3> {
+        self.preview_tangent_pt
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -2430,6 +2455,7 @@ impl crate::command::TangentInput for Arc3PCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
+        self.preview_tangent_pt = None;
         match self.picks.len() {
             0 => Vec::new(),
             1 => {
@@ -2442,9 +2468,10 @@ impl crate::command::TangentInput for Arc3PCommand {
                     Some(target) => ArcPick::Tangent { target, hit: pt },
                     None => ArcPick::Point(pt),
                 };
-                if let Some((center, radius, start, end)) =
-                    solve_arc_3_inputs(p1, p2, p3, self.plane)
+                if let Some(((center, radius, start, end), end_pt)) =
+                    solve_arc_3_inputs_with_end(p1, p2, p3, self.plane)
                 {
+                    self.preview_tangent_pt = end_pt;
                     arc_preview(center, radius, start, end, self.plane)
                         .into_iter()
                         .collect()
@@ -3824,6 +3851,7 @@ pub struct ArcContCommand {
     ctrl: bool,
     plane: WorkingPlane,
     resolved_end: Option<DVec3>,
+    preview_tangent_pt: Option<DVec3>,
 }
 
 impl ArcContCommand {
@@ -3834,6 +3862,7 @@ impl ArcContCommand {
             ctrl: false,
             plane: WorkingPlane::default(),
             resolved_end: None,
+            preview_tangent_pt: None,
         }
     }
 }
@@ -3898,6 +3927,9 @@ impl crate::command::TangentInput for ArcContCommand {
     fn tangent_to_lines(&self) -> bool {
         true
     }
+    fn preview_tangent_point(&self) -> Option<DVec3> {
+        self.preview_tangent_pt
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -3924,10 +3956,12 @@ impl crate::command::TangentInput for ArcContCommand {
         pt: DVec3,
         tangent: Option<TangentObject>,
     ) -> Vec<WireModel> {
+        self.preview_tangent_pt = None;
         if let Some(target) = tangent {
-            if let Some((center, radius, sa, ea, _tgt_pt)) =
+            if let Some((center, radius, sa, ea, tgt_pt)) =
                 solve_tangent_continue(self.s, self.tangent, target, pt, self.ctrl, self.plane)
             {
+                self.preview_tangent_pt = Some(tgt_pt);
                 return arc_preview(center, radius, sa, ea, self.plane)
                     .into_iter()
                     .collect();
@@ -4918,6 +4952,78 @@ mod acad_flow_tests {
                 "bottom hint must stay on bottom of ellipse (cx={cx}), got {tgt_bot:?} (r={r_bot})"
             );
         }
+    }
+
+    #[test]
+    fn preview_tangent_point_reports_proposed_arc_endpoint() {
+        // ArcCommand: P1=(-15, 0), P2=(15, 0), Pick 3 hovering near top-right
+        // of horizontal ellipse (a=10, b=5) -> exact tangent endpoint is (0, 5).
+        let ellipse = TangentObject::Ellipse {
+            center: DVec3::ZERO,
+            major_axis: DVec3::new(10.0, 0.0, 0.0),
+            normal: DVec3::Z,
+            minor_axis_ratio: 0.5,
+        };
+        let mut arc = ArcCommand::new();
+        arc.on_point_with_deferred(DVec3::new(-15.0, 0.0, 0.0), None, None);
+        arc.on_point_with_deferred(DVec3::new(15.0, 0.0, 0.0), None, None);
+        let _ = arc.on_preview_wires_with_deferred(
+            DVec3::new(4.0, 4.5, 0.0),
+            Some(ellipse),
+            None,
+        );
+        let pt = arc
+            .tangent_input()
+            .and_then(|t| t.preview_tangent_point())
+            .expect("ArcCommand must report solved tangent endpoint");
+        assert!(
+            (pt - DVec3::new(0.0, 5.0, 0.0)).length() < 1e-3,
+            "expected solved endpoint (0, 5, 0), got {pt:?}"
+        );
+        // Hovering a non-tangent point clears it.
+        let _ = arc.on_preview_wires_with_deferred(DVec3::new(0.0, 8.0, 0.0), None, None);
+        assert!(arc
+            .tangent_input()
+            .and_then(|t| t.preview_tangent_point())
+            .is_none());
+
+        // Arc3PCommand: same geometry.
+        let mut arc_3p = Arc3PCommand::new();
+        arc_3p.on_point_with_deferred(DVec3::new(-15.0, 0.0, 0.0), None, None);
+        arc_3p.on_point_with_deferred(DVec3::new(15.0, 0.0, 0.0), None, None);
+        let _ = arc_3p.on_preview_wires_with_deferred(
+            DVec3::new(-3.0, -4.7, 0.0),
+            Some(ellipse),
+            None,
+        );
+        let pt_3p = arc_3p
+            .tangent_input()
+            .and_then(|t| t.preview_tangent_point())
+            .expect("Arc3PCommand must report solved tangent endpoint");
+        assert!(
+            (pt_3p - DVec3::new(0.0, -5.0, 0.0)).length() < 1e-3,
+            "expected solved endpoint (0, -5, 0), got {pt_3p:?}"
+        );
+
+        // ArcContCommand: continuing from origin (+X) tangent to line y = 10 -> endpoint (0, 10).
+        let line = TangentObject::Line {
+            p1: DVec3::new(-20.0, 10.0, 0.0),
+            p2: DVec3::new(20.0, 10.0, 0.0),
+        };
+        let mut arc_cont = ArcContCommand::new(DVec3::ZERO, DVec3::X);
+        let _ = arc_cont.on_preview_wires_with_deferred(
+            DVec3::new(6.0, 10.0, 0.0),
+            Some(line),
+            None,
+        );
+        let pt_cont = arc_cont
+            .tangent_input()
+            .and_then(|t| t.preview_tangent_point())
+            .expect("ArcContCommand must report solved tangent endpoint");
+        assert!(
+            (pt_cont - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-3,
+            "expected solved endpoint (0, 10, 0), got {pt_cont:?}"
+        );
     }
 }
 

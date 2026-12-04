@@ -2399,6 +2399,21 @@ impl OpenCADStudio {
                         live_tangent,
                         live_deferred,
                     ));
+                    if live_tangent.is_some() {
+                        if let Some(contact_world) = cmd
+                            .tangent_input()
+                            .and_then(|t| t.preview_tangent_point())
+                        {
+                            let screen = proj(contact_world);
+                            if screen.x.is_finite() && screen.y.is_finite() {
+                                if let Some(s) = tab.snap_result.as_mut() {
+                                    if s.snap_type == crate::snap::SnapType::Tangent {
+                                        s.screen = screen;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if !cmd.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
                         let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, effective));
                         p.extend(tab.scene.wires_for_entities(&entities));
@@ -2636,6 +2651,21 @@ impl OpenCADStudio {
                         live_tangent,
                         live_deferred,
                     );
+                    if live_tangent.is_some() {
+                        if let Some(contact_world) = cmd
+                            .tangent_input()
+                            .and_then(|t| t.preview_tangent_point())
+                        {
+                            let screen = proj(contact_world);
+                            if screen.x.is_finite() && screen.y.is_finite() {
+                                if let Some(s) = tab.snap_result.as_mut() {
+                                    if s.snap_type == crate::snap::SnapType::Tangent {
+                                        s.screen = screen;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // STRETCH replaces its source entities while the pointer moves.
                     // Without the edited-entity overlay, its source hide-set makes
                     // the selected lines disappear until the final click.

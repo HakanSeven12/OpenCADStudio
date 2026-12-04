@@ -129,20 +129,19 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
     var alpha = smoothstep(0.5 - aa, 0.5 + aa, sd_center);
 
     if footprint > 1.0 && in.pen <= 0.0 {
-        // Full coverage of the strongest sample in the footprint: minified
-        // filled text reads solid (see text.wgsl).
+        // Average coverage over the pixel footprint so thin strokes survive minification.
         let samples = select(4, 2, footprint <= 4.0);
-        var cover = 0.0;
+        var sum = 0.0;
         for (var y = 0; y < samples; y += 1) {
             for (var x = 0; x < samples; x += 1) {
                 let offset = (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(samples) - 0.5;
                 let sd = textureSampleLevel(
                     atlas_tex, atlas_samp, uv + uv_dx * offset.x + uv_dy * offset.y, 0.0
                 ).r;
-                cover = max(cover, smoothstep(0.5 - aa, 0.5 + aa, sd));
+                sum += smoothstep(0.5 - aa, 0.5 + aa, sd);
             }
         }
-        alpha = cover;
+        alpha = sum / f32(samples * samples);
     }
     if in.pen > 0.0 {
         // Stroke fonts have no width of their own: the centreline draws one

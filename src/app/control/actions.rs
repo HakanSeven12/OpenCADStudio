@@ -4169,7 +4169,7 @@ impl OpenCADStudio {
                     "closure" => Ok(F::Closure),
                     _ => Err(bad()),
                 };
-                if key.starts_with("settings") || matches!(key, "include" | "default" | "color" | "angular_color" | "curves") {
+                if key.starts_with("settings") || matches!(key, "include" | "default" | "color" | "angular_color" | "curves" | "extend_tangents") {
                     if key == "settings" {
                         Message::TraverseAdjust(A::Settings)
                     } else if key == "settings_cancel" {
@@ -4187,6 +4187,7 @@ impl OpenCADStudio {
                             }
                             "angular_color" => S::AngularColor(rgb(value)?),
                             "curves" => S::Curves(if value == "pi" { CurveMode::AtPi } else { CurveMode::AcrossChord }),
+                            "extend_tangents" => S::ExtendTangents(value == "on"),
                             "settings_ok" => S::Ok,
                             "settings_apply" => S::Apply,
                             _ => return Err(bad()),

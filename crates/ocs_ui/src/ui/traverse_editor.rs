@@ -739,6 +739,12 @@ fn grid_width(arcs: bool) -> f32 {
     W_NUM + Cell::ALL.iter().filter(|c| **c != Cell::Name && **c != Cell::Description && shown(c)).map(|c| width(*c)).sum::<f32>() + 2.0 * W_COORD + width(Cell::Name) + width(Cell::Description)
 }
 
+/// The pallet's width that shows the whole grid: the grid plus its title
+/// strip, side tools and margins.
+pub fn content_width(arcs: bool) -> f32 {
+    grid_width(arcs) + 100.0
+}
+
 /// The pallet.
 pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::TraverseEditor, t!("Traverse Editor").into_owned(), chrome_);

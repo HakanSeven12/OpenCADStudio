@@ -315,7 +315,8 @@ impl OpenCADStudio {
                     }
                     (0.0, (wh - h).max(0.0), ww, h)
                 } else {
-                    let w = (ww * 0.5).min(1100.0);
+                    // As wide as its grid where the window allows, so it does not scroll.
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
                     self.palettes.traverse_float_at.unwrap_or(((ww - w - 8.0).max(0.0), (wh - h - self.command_line_band() - 8.0).max(0.0), w, h))
                 };
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
@@ -606,6 +607,8 @@ impl OpenCADStudio {
         drawn.resize(t.rows.len(), Drawn::default());
         let mut names: Vec<(usize, String)> = Vec::new();
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
+        // Lines and polylines this redraw adds, put under the points.
+        let mut new_lines: Vec<Handle> = Vec::new();
         let layer = {
             let doc = &self.tabs[i].scene.session.document;
             c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some())
@@ -678,6 +681,7 @@ impl OpenCADStudio {
                         line.common.layer = self.tabs[i].active_layer.clone();
                         let h = self.tabs[i].scene.add_entity(EntityType::Line(line));
                         drawn[k].line = Some(h.value());
+                        new_lines.push(h);
                     }
                 }
             }
@@ -713,6 +717,7 @@ impl OpenCADStudio {
                         pl.vertices = vertices;
                         pl.common.layer = self.tabs[i].active_layer.clone();
                         let h = self.tabs[i].scene.add_entity(EntityType::LwPolyline(pl));
+                        new_lines.push(h);
                         if r < polylines.len() {
                             polylines[r] = h.value();
                         } else {
@@ -728,6 +733,12 @@ impl OpenCADStudio {
                     self.tabs[i].scene.erase_entities(&extra);
                 }
             }
+        }
+        // Measured: the points' markers and labels draw over the
+        // traverse's lines (red over white at a station).
+        let points: Vec<Handle> = drawn.iter().filter_map(|d| d.point.map(Handle::new)).collect();
+        if !new_lines.is_empty() && !points.is_empty() {
+            self.apply_draw_order(i, &new_lines, None, Some((false, &points)));
         }
         if !changes.is_empty() {
             self.tabs[i].scene.bump_entities(&changes);
@@ -1000,7 +1011,11 @@ impl OpenCADStudio {
                         (Side::RadialArc, Some(_)) => s.radius.abs(),
                         _ => chord,
                     };
-                    let r = (0.5 * paper).min(0.25 * onto);
+                    // Measured: a side shot's arc is a fifth of that (0.5 m
+                    // at 1:5000, 1.0 for a 20 side at 1:100000) and blue.
+                    let shot = row.side == Side::SideShot;
+                    let r = if shot { (0.1 * paper).min(0.05 * onto) } else { (0.5 * paper).min(0.25 * onto) };
+                    let grey = if shot { document::types::Color::Rgb { r: 150, g: 181, b: 249 } } else { grey };
                     if turned > 1e-9 && r > 1e-9 {
                         let th = r / 8.0;
                         let total = (turned.to_degrees() * 3600.0).round() as i64;
@@ -1411,6 +1426,7 @@ impl OpenCADStudio {
             colors: p.colors,
             angular_color: p.angular_color,
             curves: if p.at_pi { CurveMode::AtPi } else { CurveMode::AcrossChord },
+            extend_tangents: p.extend_tangents,
         };
         let i = self.active_tab;
         let source = source.or_else(|| self.palettes.traverse_adjust_last.as_ref().map(|l| l.0.clone())).unwrap_or_default();
@@ -1722,6 +1738,7 @@ impl OpenCADStudio {
                 w.menu = None;
             }
             AdjustSettingsMsg::Curves(c) => s.curves = c,
+            AdjustSettingsMsg::ExtendTangents(v) => s.extend_tangents = v,
             AdjustSettingsMsg::ColorMenu(k) => w.menu = k,
             AdjustSettingsMsg::Help => self.command_line.push_info(crate::t!("COGO Adjustment Settings: the methods the window shows, the one it applies first, their colours and how arcs are adjusted.").as_ref()),
             AdjustSettingsMsg::Ok | AdjustSettingsMsg::Apply => {
@@ -1733,6 +1750,7 @@ impl OpenCADStudio {
                 p.colors = s.colors;
                 p.angular_color = s.angular_color;
                 p.at_pi = s.curves == CurveMode::AtPi;
+                p.extend_tangents = s.extend_tangents;
                 self.save_config();
                 if let Some(a) = self.palettes.traverse_adjust.as_mut() {
                     a.settings = s;

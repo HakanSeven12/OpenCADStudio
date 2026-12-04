@@ -24,6 +24,7 @@ pub struct AdjustSettings {
     pub colors: [[u8; 3]; 4],
     pub angular_color: [u8; 3],
     pub curves: CurveMode,
+    pub extend_tangents: bool,
 }
 
 impl Default for AdjustSettings {
@@ -34,6 +35,7 @@ impl Default for AdjustSettings {
             colors: Method::ALL.map(|m| m.color()),
             angular_color: trv::ANGULAR_COLOR,
             curves: CurveMode::AcrossChord,
+            extend_tangents: true,
         }
     }
 }
@@ -125,6 +127,7 @@ pub enum AdjustSettingsMsg {
     Color(usize, [u8; 3]),
     AngularColor([u8; 3]),
     Curves(CurveMode),
+    ExtendTangents(bool),
     ColorMenu(Option<usize>),
     Ok,
     Apply,
@@ -591,13 +594,14 @@ pub fn view_settings(state: &AdjustSettingsWindow, sizing: crate::ui::modal::Mod
                 curve(CurveMode::AtPi, CURVE_PI, "At PI", "The tangents meet at the PI"),
             ]
             .spacing(8),
-            // Measured: greyed out (and ticked) while "Across chord" is
-            // chosen; the setting has no effect there.
+            // Measured: greyed out while "Across chord" is chosen, open
+            // with "At PI".
             {
                 let off = s.curves == CurveMode::AcrossChord;
+                let on = s.extend_tangents;
                 let dim = move |th: &Theme| Color { a: if off { 0.45 } else { 1.0 }, ..crate::ui::style::chrome::muted(th) };
                 row![
-                    iced::widget::checkbox(true).size(14).style(move |th: &Theme, _| iced::widget::checkbox::Style {
+                    iced::widget::checkbox(on).on_toggle_maybe((!off).then_some(move |v: bool| m(AdjustSettingsMsg::ExtendTangents(v)))).size(14).style(move |th: &Theme, _| iced::widget::checkbox::Style {
                         background: Background::Color(Color::TRANSPARENT),
                         icon_color: dim(th),
                         border: Border { width: 1.0, radius: 2.0.into(), color: dim(th) },

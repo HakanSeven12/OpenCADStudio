@@ -867,13 +867,9 @@ fn clip_to_view(frame: &ProfileViewFrame, run: &[document::types::Vector2]) -> V
     out
 }
 
-/// A civil label component's text height when it does not set its own:
-/// 2.5 mm plotted, in the drawing's unit (0.0025 in a metre drawing,
-/// 0.0082 in a feet drawing; measured: a feet point label is as tall
-/// against its marker as a metre one).
-fn default_plotted_height(document: &document::Document) -> f64 {
-    crate::entities::units::insunits_to_mm(document.header.insertion_units).filter(|mm| *mm > 0.0).map_or(0.0025, |mm| 2.5 / mm)
-}
+/// Civil 3D's text height when a label component does not set its own
+/// (2.5 mm plotted).
+const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 
 /// What a Civil 3D object draws, styled by its style's display
 /// components. `None` for classes this module does not draw; an object its
@@ -1466,43 +1462,15 @@ fn label_font(document: &document::Document) -> String {
 /// drawing's "1:1000" is often stored converted as 1 = 1.
 fn drawing_scale(document: &document::Document) -> f64 {
     let header = &document.header;
-    let name = header.current_annotation_scale.as_str();
-    name.split_once([':', '/'])
+    header
+        .current_annotation_scale
+        .split_once([':', '/'])
         .and_then(|(paper, drawing)| {
             let (paper, drawing) = (paper.trim().parse::<f64>().ok()?, drawing.trim().parse::<f64>().ok()?);
             (paper > 0.0 && drawing > 0.0).then(|| drawing / paper)
         })
-        .or_else(|| imperial_ratio(name))
         .or_else(|| (header.annotation_scale_value > 1e-9).then(|| 1.0 / header.annotation_scale_value))
         .unwrap_or(1.0)
-}
-
-/// An imperial scale's ratio from its name: `1" = 40'` is 480 (a plotted
-/// foot shows 480 drawing feet), `1/4" = 1'-0"` is 48.
-fn imperial_ratio(name: &str) -> Option<f64> {
-    let inches = |side: &str| -> Option<f64> {
-        let mut total = 0.0;
-        let mut any = false;
-        for part in side.split('-').map(str::trim).filter(|p| !p.is_empty()) {
-            let (number, per) = if let Some(n) = part.strip_suffix('\'') {
-                (n, 12.0)
-            } else if let Some(n) = part.strip_suffix('"') {
-                (n, 1.0)
-            } else {
-                return None;
-            };
-            let value = match number.trim().split_once('/') {
-                Some((a, b)) => a.trim().parse::<f64>().ok()? / b.trim().parse::<f64>().ok()?,
-                None => number.trim().parse::<f64>().ok()?,
-            };
-            total += value * per;
-            any = true;
-        }
-        any.then_some(total)
-    };
-    let (paper, drawing) = name.split_once('=')?;
-    let (paper, drawing) = (inches(paper)?, inches(drawing)?);
-    (paper > 0.0 && drawing > 0.0).then(|| drawing / paper)
 }
 
 /// Label text without its MTEXT formatting: braces and `\X...;` codes
@@ -1580,7 +1548,7 @@ fn place(
         if lines.is_empty() {
             continue;
         }
-        let height = component.height.unwrap_or_else(|| default_plotted_height(document)) * scale;
+        let height = component.height.unwrap_or(DEFAULT_PLOTTED_HEIGHT) * scale;
         let (x, y) = (component.x_offset * scale, component.y_offset * scale);
         let mut at = anchor + Vector2::new(x * fc - y * fs, x * fs + y * fc);
         let mut angle = frame + component.rotation;

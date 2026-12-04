@@ -32,6 +32,8 @@ pub struct Prefs {
     pub colors: [[u8; 3]; 4],
     pub angular_color: [u8; 3],
     pub at_pi: bool,
+    /// "Extend tangents to PI" (used with adjusting at the PI).
+    pub extend_tangents: bool,
     pub angular: bool,
 }
 
@@ -54,6 +56,7 @@ impl Default for Prefs {
             colors: Method::ALL.map(|m| m.color()),
             angular_color: ANGULAR_COLOR,
             at_pi: false,
+            extend_tangents: true,
             angular: false,
         }
     }

@@ -542,6 +542,16 @@ pub trait CadBridge: Send + Sync {
         Err("groups cannot be changed in this host".into())
     }
 
+    /// Take these entities out of group `name`.
+    fn remove_from_group(&mut self, _name: &str, _handles: &[u64]) -> Result<(), String> {
+        Err("groups cannot be changed in this host".into())
+    }
+
+    /// Delete group `name`; its entities stay.
+    fn delete_group(&mut self, _name: &str) -> Result<(), String> {
+        Err("groups cannot be changed in this host".into())
+    }
+
     /// Save the drawing to `path`, which then is its file.
     fn save_document_as(&mut self, _path: &str) -> Result<(), String> {
         Err("the drawing cannot be saved from LISP in this host".into())

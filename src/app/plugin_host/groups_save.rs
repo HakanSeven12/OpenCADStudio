@@ -73,6 +73,46 @@ impl<'a> HostSession<'a> {
         Ok(group_handle)
     }
 
+    /// `TableOperation::GroupRemove`.
+    pub(super) fn group_remove(
+        &mut self,
+        name: &str,
+        members: &[Handle],
+    ) -> Result<Handle, String> {
+        let group = self
+            .group_named(name.trim())
+            .ok_or_else(|| format!("no group named \"{}\"", name.trim()))?;
+        let (group_handle, group_name) = (group.handle, group.name.clone());
+        let present: std::collections::HashSet<Handle> =
+            group.entities.iter().copied().collect();
+        if let Some(stranger) = members.iter().find(|handle| !present.contains(handle)) {
+            return Err(format!("{stranger:?} is not in group \"{group_name}\""));
+        }
+        if members.is_empty() {
+            return Ok(group_handle);
+        }
+        self.push_undo("Group Remove");
+        for handle in members {
+            self.app.tabs[self.tab]
+                .scene
+                .remove_entity_from_group_named(&group_name, *handle);
+        }
+        self.finish_group_change();
+        Ok(group_handle)
+    }
+
+    /// `TableOperation::GroupDelete`.
+    pub(super) fn group_delete(&mut self, name: &str) -> Result<Handle, String> {
+        let group_handle = self
+            .group_named(name.trim())
+            .map(|group| group.handle)
+            .ok_or_else(|| format!("no group named \"{}\"", name.trim()))?;
+        self.push_undo("Group Delete");
+        self.app.tabs[self.tab].scene.delete_group_named(name.trim());
+        self.finish_group_change();
+        Ok(group_handle)
+    }
+
     fn finish_group_change(&mut self) {
         self.app.tabs[self.tab].dirty = true;
         self.publish_document_view();

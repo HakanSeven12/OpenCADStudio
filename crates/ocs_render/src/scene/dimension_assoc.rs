@@ -2005,31 +2005,37 @@ impl Scene {
                     }
                 }
                 Dimension::Angular3Pt(angular) => {
+                    // An angle is measured in the dimension's plane: a source
+                    // out of it (a 3D line) is projected, as DIMANGULAR picks it.
+                    let flat = |point| onto_plane(point, angular.definition_point, angular.base.normal);
                     if let Some(point) = resolved[0] {
-                        angular.angle_vertex = point;
+                        angular.angle_vertex = flat(point);
                     }
                     if let Some(point) = resolved[1] {
-                        angular.first_point = point;
+                        angular.first_point = flat(point);
                     }
                     if let Some(point) = resolved[2] {
-                        angular.second_point = point;
+                        angular.second_point = flat(point);
                     }
                     angular.base.definition_point = angular.definition_point;
+                    angular.base.actual_measurement = angular.measurement_radians();
                 }
                 Dimension::Angular2Ln(angular) => {
+                    let flat = |point| onto_plane(point, angular.dimension_arc, angular.base.normal);
                     if let Some(point) = resolved[0] {
-                        angular.first_point = point;
+                        angular.first_point = flat(point);
                     }
                     if let Some(point) = resolved[1] {
-                        angular.second_point = point;
+                        angular.second_point = flat(point);
                     }
                     if let Some(point) = resolved[2] {
-                        angular.angle_vertex = point;
+                        angular.angle_vertex = flat(point);
                     }
                     if let Some(point) = resolved[3] {
-                        angular.definition_point = point;
+                        angular.definition_point = flat(point);
                     }
                     angular.base.definition_point = angular.dimension_arc;
+                    angular.base.actual_measurement = angular.measurement_radians();
                 }
                 Dimension::Radius(radius) => {
                     let Some((radial, angle)) = radial_source else {
@@ -2494,6 +2500,17 @@ mod tests {
 }
 
 /// Average displacement of the dimension's resolved definition points.
+/// `point` moved along `normal` onto the plane through `origin`.
+fn onto_plane(point: Vector3, origin: Vector3, normal: Vector3) -> Vector3 {
+    let length = (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z).sqrt();
+    if length <= 1e-12 {
+        return point;
+    }
+    let (x, y, z) = (normal.x / length, normal.y / length, normal.z / length);
+    let height = (point.x - origin.x) * x + (point.y - origin.y) * y + (point.z - origin.z) * z;
+    Vector3::new(point.x - x * height, point.y - y * height, point.z - z * height)
+}
+
 fn centroid_shift(before: [Option<Vector3>; 2], after: [Option<Vector3>; 2]) -> Vector3 {
     let mut delta = Vector3::new(0.0, 0.0, 0.0);
     let mut count = 0.0;

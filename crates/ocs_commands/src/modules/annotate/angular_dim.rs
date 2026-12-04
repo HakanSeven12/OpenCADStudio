@@ -620,12 +620,11 @@ impl CadCommand for AngularDimensionCommand {
         let Some(entity) = self.picked_entity.take() else {
             return CmdResult::NeedPoint;
         };
-        let Some(curve) = picked_curve(&entity, point) else {
+        let Some(curve) = picked_curve(&entity, point)
+            .and_then(|curve| curve_on_plane(curve, self.plane))
+        else {
             return CmdResult::NeedPoint;
         };
-        if !curve_is_coplanar(&curve, self.plane) {
-            return CmdResult::NeedPoint;
-        }
 
         match (&self.step, curve) {
             (
@@ -1164,35 +1163,66 @@ fn polyline_segment(
     })
 }
 
-fn curve_is_coplanar(curve: &PickedCurve, plane: WorkingPlane) -> bool {
-    let (points, normal): (Vec<DVec3>, Option<DVec3>) = match curve {
+/// The picked curve as the dimension measures it: projected onto the working
+/// plane, so a 3D line or a curve at another elevation is measured as seen
+/// in the current UCS. An arc, circle or polyline segment whose own plane is
+/// tilted against the working plane is refused, as is a line that projects
+/// to a point.
+fn curve_on_plane(curve: PickedCurve, plane: WorkingPlane) -> Option<PickedCurve> {
+    let flat = |point: DVec3| {
+        let local = plane.to_local(point);
+        plane.to_world(DVec3::new(local.x, local.y, 0.0))
+    };
+    let aligned = |normal: DVec3| normal.normalize_or_zero().dot(plane.z).abs() >= 1.0 - 1.0e-7;
+    Some(match curve {
         PickedCurve::Line {
-            start, end, normal, ..
-        } => (vec![*start, *end], *normal),
+            start,
+            end,
+            refs,
+            normal,
+        } => {
+            if normal.is_some_and(|normal| !aligned(normal)) {
+                return None;
+            }
+            let (start, end) = (flat(start), flat(end));
+            if start.distance_squared(end) <= 1.0e-24 {
+                return None;
+            }
+            PickedCurve::Line {
+                start,
+                end,
+                refs,
+                normal,
+            }
+        }
         PickedCurve::Arc {
             center,
             first,
             second,
+            refs,
             normal,
-            ..
-        } => (vec![*center, *first, *second], Some(*normal)),
-        PickedCurve::Circle { center, normal } => (vec![*center], Some(*normal)),
-    };
-    if let Some(normal) = normal {
-        let alignment = normal.normalize_or_zero().dot(plane.z).abs();
-        if alignment < 1.0 - 1.0e-7 {
-            return false;
+        } => {
+            if !aligned(normal) {
+                return None;
+            }
+            PickedCurve::Arc {
+                center: flat(center),
+                first: flat(first),
+                second: flat(second),
+                refs,
+                normal,
+            }
         }
-    }
-    let local: Vec<_> = points
-        .into_iter()
-        .map(|point| plane.to_local(point))
-        .collect();
-    let scale = local
-        .iter()
-        .map(|point| point.x.abs().max(point.y.abs()).max(1.0))
-        .fold(1.0, f64::max);
-    local.iter().all(|point| point.z.abs() <= 1.0e-9 * scale)
+        PickedCurve::Circle { center, normal } => {
+            if !aligned(normal) {
+                return None;
+            }
+            PickedCurve::Circle {
+                center: flat(center),
+                normal,
+            }
+        }
+    })
 }
 
 fn lines_parallel_in_plane(

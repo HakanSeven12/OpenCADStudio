@@ -1308,6 +1308,10 @@ mod mtext_mask;
 #[path = "spline.rs"]
 mod spline;
 
+/// ELLIPSE groups (entget / entmake / entmod).
+#[path = "ellipse.rs"]
+mod ellipse;
+
 /// HATCH groups (entget / entmake / entmod).
 #[path = "hatch.rs"]
 mod hatch;
@@ -3436,6 +3440,7 @@ fn apply_elist_to_entity(
         }
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         EntityType::Spline(s) => spline::apply(s, elist),
+        EntityType::Ellipse(e) => ellipse::apply(e, elist),
         EntityType::Wipeout(w) => wipeout::apply(w, elist),
         EntityType::MultiLeader(ml) => mleader::apply(ml, elist),
         EntityType::Hatch(h) => {
@@ -6919,6 +6924,13 @@ fn dxf_to_entity_shape(
             spline.common.color = col;
         }
         Ok(EntityType::Spline(spline))
+    } else if etype.eq_ignore_ascii_case("ELLIPSE") {
+        let mut e = ellipse::from_elist(elist)?;
+        e.common.layer = layer;
+        if let Some(col) = ent_color {
+            e.common.color = col;
+        }
+        Ok(EntityType::Ellipse(e))
     } else if etype.eq_ignore_ascii_case("WIPEOUT") {
         let mut wipeout = wipeout::from_elist(elist)?;
         wipeout.common.layer = layer;
@@ -7463,6 +7475,10 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Spline(e) => {
             list.insert(0, (0, DxfValue::Str("SPLINE".into())));
             spline::push_groups(e, &mut list);
+        }
+        EntityType::Ellipse(e) => {
+            list.insert(0, (0, DxfValue::Str("ELLIPSE".into())));
+            ellipse::push_groups(e, &mut list);
         }
         EntityType::MultiLeader(e) => {
             list.insert(0, (0, DxfValue::Str("MULTILEADER".into())));

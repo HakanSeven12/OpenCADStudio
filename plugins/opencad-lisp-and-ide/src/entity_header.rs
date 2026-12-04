@@ -65,6 +65,7 @@ fn subclasses(ent: &EntityType) -> &'static [(&'static str, Option<i16>)] {
         EntityType::Solid(_) => &[("AcDbTrace", None)],
         EntityType::Insert(_) => &[("AcDbBlockReference", None)],
         EntityType::Spline(_) => &[("AcDbSpline", None)],
+        EntityType::Ellipse(_) => &[("AcDbEllipse", None)],
         EntityType::Wipeout(_) => &[("AcDbWipeout", None)],
         EntityType::Table(_) => &[("AcDbBlockReference", None)],
         _ => &[],

@@ -3154,7 +3154,7 @@ fn collect_osnap_candidates(
                         pts.push(crate::curve::curve_closest_point_to(&info, query));
                     }
                 }
-                crate::curve::CurveGeometry::Empty => {}
+                crate::curve::CurveGeometry::Empty | crate::curve::CurveGeometry::Parametric(_) => {}
             }
         }
         _ => {}

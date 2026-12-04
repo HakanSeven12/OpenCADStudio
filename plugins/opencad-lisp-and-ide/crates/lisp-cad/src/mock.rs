@@ -228,7 +228,15 @@ impl CadBridge for MockCadBridge {
     }
 
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
-        Ok(self.registered_apps.insert(name.to_ascii_uppercase()))
+        let added = self.registered_apps.insert(name.to_ascii_uppercase());
+        if added && self.tbl_search("APPID", name).is_none() {
+            self.tables.entry("APPID".into()).or_default().push(vec![
+                (0, DxfValue::Str("APPID".into())),
+                (2, DxfValue::Str(name.into())),
+                (70, DxfValue::Int(0)),
+            ]);
+        }
+        Ok(added)
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String> {
@@ -279,9 +287,6 @@ impl CadBridge for MockCadBridge {
         match app_list {
             None => Ok(elist.into_iter().filter(|(code, _)| *code != -3).collect()),
             Some(apps) => {
-                let match_all = apps.iter().any(|a| a == "*");
-                let app_names: std::collections::HashSet<String> =
-                    apps.iter().map(|a| a.to_ascii_uppercase()).collect();
                 let filtered = elist
                     .into_iter()
                     .filter_map(|(code, val)| {
@@ -290,7 +295,7 @@ impl CadBridge for MockCadBridge {
                                 let kept: Vec<_> = xapps
                                     .into_iter()
                                     .filter(|(name, _)| {
-                                        match_all || app_names.contains(&name.to_ascii_uppercase())
+                                        apps.iter().any(|p| crate::dxf::dxf_wildcard_match(name, p))
                                     })
                                     .collect();
                                 if !kept.is_empty() {

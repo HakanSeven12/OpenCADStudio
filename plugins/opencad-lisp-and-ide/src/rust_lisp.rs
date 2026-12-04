@@ -3025,13 +3025,14 @@ fn entity_to_dxf_with_xdata(
 ) -> Vec<(i16, DxfValue)> {
     let mut dxf = entity_to_dxf(ent);
     if let Some(apps) = app_list {
-        let match_all = apps.iter().any(|a| a == "*");
+        // Each name is a wildcard pattern ("*", "MY*", "A,B"); records keep their order.
         let mut xdata_apps = Vec::new();
-        if match_all {
-            for rec in ent.common().extended_data.records() {
+        for rec in ent.common().extended_data.records() {
+            if apps.iter().any(|p| lisp_cad::dxf_wildcard_match(&rec.application_name, p)) {
                 xdata_apps.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
             }
-        } else {
+        }
+        if xdata_apps.is_empty() {
             for app_name in apps {
                 if let Some(rec) = host_opt.and_then(|host| host.read_record(h, app_name)) {
                     xdata_apps.push((app_name.clone(), xdata_record_to_dxf(rec)));

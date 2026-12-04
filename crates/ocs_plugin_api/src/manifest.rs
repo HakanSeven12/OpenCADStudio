@@ -272,7 +272,10 @@
 /// scripts commit entity updates and removals in single IPC frames instead of
 /// one round-trip per entity. A v44 host cannot decode the new wire variants,
 /// so a plugin that sends them declares v45.
-pub const API_VERSION: u32 = 45;
+/// v46 appends `TableOperation::CivilPointStylesSet` (a civil point group's
+/// point and label styles, a COGO point's label style). A v45 host cannot
+/// decode it, so a plugin that sends it declares v46.
+pub const API_VERSION: u32 = 46;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

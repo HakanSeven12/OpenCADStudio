@@ -342,6 +342,11 @@ mod tests {
             TableOperation::GroupDelete {
                 name: "Row-1".into(),
             },
+            TableOperation::CivilPointStylesSet {
+                object: document::Handle::new(0x2D),
+                style: None,
+                label_style: Some(document::Handle::new(0x2E)),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

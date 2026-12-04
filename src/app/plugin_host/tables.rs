@@ -253,6 +253,11 @@ impl<'a> HostSession<'a> {
             TableOperation::DrawingOpen { path, layout } => {
                 self.drawing_open(path.trim(), layout.as_deref())
             }
+            TableOperation::CivilPointStylesSet {
+                object,
+                style,
+                label_style,
+            } => self.civil_point_styles_set(object, style, label_style),
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -881,6 +886,56 @@ impl<'a> HostSession<'a> {
                 Ok(Handle::NULL)
             }
         }
+    }
+
+    /// `TableOperation::CivilPointStylesSet`: the styles a point group's
+    /// properties (or a COGO point's label style) set, in one undo step.
+    fn civil_point_styles_set(
+        &mut self,
+        object: Handle,
+        style: Option<Handle>,
+        label_style: Option<Handle>,
+    ) -> Result<Handle, String> {
+        use document::classes::civil as c3d;
+        use document::objects::ObjectType;
+        let doc = &self.app.tabs[self.tab].scene.session.document;
+        // A point group keeps the style it is not given.
+        let group = match doc.objects.get(&object) {
+            Some(ObjectType::Arch(a)) if a.dxf_name == "AECC_POINT_PG" => {
+                let refs = a.decode().handles;
+                Some((
+                    style.map_or(refs.get(1).copied().unwrap_or(0), |h| h.value()),
+                    label_style.map_or(refs.first().copied().unwrap_or(0), |h| h.value()),
+                ))
+            }
+            _ => None,
+        };
+        let point_label = match (group, style, label_style) {
+            (Some(_), _, _) => None,
+            (None, Some(_), _) => {
+                return Err("a COGO point takes a label style only; its point group gives the point style".to_owned())
+            }
+            (None, None, None) => return Err("no style given".to_owned()),
+            (None, None, Some(label)) => Some(label),
+        };
+        let own_scope = !self.undo_group_open();
+        self.push_undo("Civil point styles");
+        let doc = &mut self.app.tabs[self.tab].scene.session.document;
+        let result = match (group, point_label) {
+            (Some((style, label)), _) => c3d::set_point_group_styles(doc, object, style, label),
+            (None, Some(label)) => c3d::set_cogo_point_label_style(doc, object, label),
+            (None, None) => unreachable!("checked above"),
+        };
+        if let Err(error) = result {
+            if own_scope {
+                self.app.discard_last_undo_entry(self.tab);
+            }
+            return Err(error.to_string());
+        }
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab].scene.bump_geometry();
+        self.publish_document_view();
+        Ok(object)
     }
 
     /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for

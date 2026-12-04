@@ -406,6 +406,17 @@ pub enum TableOperation {
     /// Delete the group called `name`; its entities stay. Refused for an
     /// unknown group. Returns the deleted group's handle (API v44).
     GroupDelete { name: String },
+    /// Give the civil point group `object` its point style and point label
+    /// style, or the COGO point `object` its label style, as their properties
+    /// do. The styles are the handles of `AECC_POINT_STYLE` and
+    /// `AECC_LABEL_COLLECTOR_STYLE` objects; `None` keeps a group's style as
+    /// it is. A COGO point takes no point style (its group gives it). One
+    /// undo step; returns `object` (API v46).
+    CivilPointStylesSet {
+        object: Handle,
+        style: Option<Handle>,
+        label_style: Option<Handle>,
+    },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

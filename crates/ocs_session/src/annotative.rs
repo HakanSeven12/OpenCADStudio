@@ -245,13 +245,15 @@ fn promote_default_context(doc: &mut Document, entity: Handle, coll_h: Handle, o
     let Some(next) = as_dict(doc, coll_h).and_then(|c| c.entries.first().map(|(_, h)| *h)) else {
         return;
     };
-    let new_scale = match doc.objects.get_mut(&next) {
+    let next_leaf = match doc.objects.get_mut(&next) {
         Some(ObjectType::ObjectContextData(leaf)) => {
+            let cloned = leaf.clone();
             leaf.is_default = true;
-            leaf.scale
+            cloned
         }
         _ => return,
     };
+    let new_scale = next_leaf.scale;
     let inverse = |doc: &Document, scale: Handle| match doc.objects.get(&scale) {
         Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
         _ => None,
@@ -267,7 +269,8 @@ fn promote_default_context(doc: &mut Document, entity: Handle, coll_h: Handle, o
     let Some(current) = doc.get_entity(entity) else {
         return;
     };
-    let mut placed = entity_for_annotation_context(doc, current, Some(new_scale)).into_owned();
+    let mut placed = current.clone();
+    apply_object_context(doc, &mut placed, &next_leaf);
     match &mut placed {
         EntityType::Text(text) => text.height *= ratio,
         EntityType::MText(mtext) => {
@@ -316,6 +319,13 @@ pub fn reset_annotation_context_positions(
         return false;
     };
     let source_handle = source.handle;
+    let sync_default = source.is_default && !matches!(source.kind, ObjectContextKind::Dim(_));
+    if sync_default {
+        sync_annotation_context_from_entity(doc, entity, scale_handle);
+    }
+    let Some(ObjectType::ObjectContextData(source)) = doc.objects.get(&source_handle) else {
+        return false;
+    };
     let source_kind = source.kind.clone();
     let targets: Vec<Handle> = annotation_scales_dict(doc, entity)
         .and_then(|collection| as_dict(doc, collection))
@@ -716,8 +726,21 @@ pub fn entity_for_annotation_context<'a>(
     else {
         return Cow::Borrowed(entity);
     };
+    // For the default scale representation (`is_default`), the entity's own
+    // geometry is authoritative — matching AutoCAD when third-party tools move
+    // or explode an entity without updating its default context leaf.
+    // Dimensions still apply their context because `DimContext` carries
+    // per-scale fit overrides (e.g. DIMTMOVE) not stored on the base entity.
+    if context.is_default && !matches!(context.kind, ObjectContextKind::Dim(_)) {
+        return Cow::Borrowed(entity);
+    }
     let mut placed = entity.clone();
-    match (&context.kind, &mut placed) {
+    apply_object_context(doc, &mut placed, context);
+    Cow::Owned(placed)
+}
+
+fn apply_object_context(doc: &Document, placed: &mut EntityType, context: &ObjectContextData) {
+    match (&context.kind, placed) {
         (
             ObjectContextKind::BlkRef {
                 rotation,
@@ -807,7 +830,6 @@ pub fn entity_for_annotation_context<'a>(
         }
         _ => {}
     }
-    Cow::Owned(placed)
 }
 
 fn sync_mtext_context(context: &mut MTextContext, entity: &document::entities::MText) {
@@ -1088,7 +1110,12 @@ pub fn transform_annotation_contexts(
                 .entries
                 .iter()
                 .filter_map(|(_, leaf_handle)| match doc.objects.get(leaf_handle) {
-                    Some(ObjectType::ObjectContextData(leaf)) => Some((leaf.handle, leaf.scale)),
+                    Some(ObjectType::ObjectContextData(leaf)) => Some((
+                        leaf.handle,
+                        leaf.scale,
+                        leaf.is_default,
+                        matches!(leaf.kind, ObjectContextKind::Dim(_)),
+                    )),
                     _ => None,
                 })
                 .collect()
@@ -1099,8 +1126,18 @@ pub fn transform_annotation_contexts(
     }
 
     let mut changed = false;
-    for (_, scale) in leaves {
-        let mut placed = entity_for_annotation_context(doc, &base_entity, Some(scale)).into_owned();
+    for (leaf_handle, scale, is_default, is_dim) in leaves {
+        if is_default && !is_dim {
+            // `base_entity` already carries the transformed default
+            // representation, so synchronize the default leaf directly without
+            // applying `t` a second time.
+            changed |= sync_annotation_context_from_entity(doc, entity_handle, Some(scale));
+            continue;
+        }
+        let mut placed = base_entity.clone();
+        if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get(&leaf_handle) {
+            apply_object_context(doc, &mut placed, leaf);
+        }
         crate::entities::dispatch::apply_transform(&mut placed, t);
 
         // The entity translator keeps the compatibility break list in sync,

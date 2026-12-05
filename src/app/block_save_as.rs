@@ -408,7 +408,7 @@ pub(super) fn copy_definition(
                 {
                     target
                         .block_visibility_params
-                        .insert(new, parameter.clone());
+                        .insert(new, *(parameter.clone()));
                 }
             }
             ObjectType::BlockVisibilityParameter(parameter) => {
@@ -436,7 +436,7 @@ pub(super) fn copy_definition(
                 }
                 target
                     .block_visibility_params
-                    .insert(new, parameter.clone());
+                    .insert(new, *(parameter.clone()));
             }
             ObjectType::SortEntitiesTable(table) => {
                 let source_block = table.block_owner_handle;

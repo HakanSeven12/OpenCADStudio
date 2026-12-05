@@ -906,7 +906,7 @@ impl OpenCADStudio {
                     }
                     document
                         .objects
-                        .insert(handle, ObjectType::Material(material));
+                        .insert(handle, ObjectType::Material(Box::new(material)));
                     handle
                 }
             };

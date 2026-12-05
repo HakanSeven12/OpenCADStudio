@@ -352,7 +352,7 @@ impl ObjectKind {
                         &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 5.0, 0.0)],
                         None,
                         glam::Mat4::IDENTITY,
-                        style.as_ref(),
+                        (style.as_ref()).map(|b| &**b),
                         1.0,
                     ),
                 ))

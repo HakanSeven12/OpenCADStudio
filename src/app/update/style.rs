@@ -119,7 +119,7 @@ impl OpenCADStudio {
     ) -> Option<&mut document::objects::TableStyle> {
         use document::objects::ObjectType;
         let name = self.table_style_manager.tablestyle_selected.clone();
-        self.tabs[tab]
+        (self.tabs[tab]
             .scene
             .session.document
             .objects
@@ -127,7 +127,7 @@ impl OpenCADStudio {
             .find_map(|o| match o {
                 ObjectType::TableStyle(s) if s.name == name => Some(s),
                 _ => None,
-            })
+            })).map(|b| &mut **b)
     }
 
     /// Gives the selected table style its named cell styles (a style made
@@ -860,7 +860,7 @@ impl OpenCADStudio {
                 template.insertion_point = document::types::Vector3::ZERO;
                 document
                     .objects
-                    .insert(handle, ObjectType::TableTemplate(template));
+                    .insert(handle, ObjectType::TableTemplate(Box::new(template)));
                 let old = match document.objects.get_mut(&style_handle) {
                     Some(ObjectType::TableStyle(style)) => {
                         let old = style.template();

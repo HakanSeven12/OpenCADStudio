@@ -769,7 +769,7 @@ pub fn create_with_frame_points(
         name: name.into(),
     };
     let data = match kind {
-        Kind::Array => DynamicBlockData::ArrayAction(BlockArrayAction {
+        Kind::Array => DynamicBlockData::ArrayAction(Box::new(BlockArrayAction {
             action,
             connections: [
                 connection("Base"),
@@ -779,10 +779,10 @@ pub fn create_with_frame_points(
             ],
             column_offset,
             row_offset,
-        }),
+        })),
         Kind::Stretch => {
             let (points, handles) = stretch_binding.unwrap();
-            DynamicBlockData::StretchAction(BlockStretchAction {
+            DynamicBlockData::StretchAction(Box::new(BlockStretchAction {
                 action,
                 connections: move_connections(&p, xy_key_point),
                 points,
@@ -793,11 +793,11 @@ pub fn create_with_frame_points(
                     angle_offset: 0.,
                     flags: 0,
                 },
-            })
+            }))
         }
         Kind::PolarStretch => {
             let (points, bindings) = polar_binding.unwrap();
-            DynamicBlockData::PolarStretchAction(BlockPolarStretchAction {
+            DynamicBlockData::PolarStretchAction(Box::new(BlockPolarStretchAction {
                 action,
                 connections: polar_connections(&p, xy_key_point),
                 points,
@@ -807,9 +807,9 @@ pub fn create_with_frame_points(
                 distance_multiplier: 1.,
                 angle_offset: 0.,
                 extra: vec![],
-            })
+            }))
         }
-        Kind::Move => DynamicBlockData::MoveAction(BlockMoveAction {
+        Kind::Move => DynamicBlockData::MoveAction(Box::new(BlockMoveAction {
             action,
             connections: move_connections(&p, xy_key_point),
             offsets: BlockActionOffsets {
@@ -817,8 +817,8 @@ pub fn create_with_frame_points(
                 angle_offset: 0.,
                 flags: 0,
             },
-        }),
-        Kind::Flip => DynamicBlockData::FlipAction(BlockFlipAction {
+        })),
+        Kind::Flip => DynamicBlockData::FlipAction(Box::new(BlockFlipAction {
             action,
             connections: [
                 connection("Flip"),
@@ -826,8 +826,8 @@ pub fn create_with_frame_points(
                 connection("UpdatedBase"),
                 connection("UpdatedEnd"),
             ],
-        }),
-        Kind::Rotate => DynamicBlockData::RotateAction(BlockBasePointAction {
+        })),
+        Kind::Rotate => DynamicBlockData::RotateAction(Box::new(BlockBasePointAction {
             action: BlockActionWithBasePoint {
                 action,
                 offset: Vector3::ZERO,
@@ -837,8 +837,8 @@ pub fn create_with_frame_points(
             },
             connections: vec![connection("AngleDelta")],
             dwg_tail_byte: 0,
-        }),
-        Kind::Scale => DynamicBlockData::ScaleAction(BlockBasePointAction {
+        })),
+        Kind::Scale => DynamicBlockData::ScaleAction(Box::new(BlockBasePointAction {
             action: BlockActionWithBasePoint {
                 action,
                 offset: Vector3::ZERO,
@@ -852,7 +852,7 @@ pub fn create_with_frame_points(
                 connection("YScale"),
             ],
             dwg_tail_byte: 0,
-        }),
+        })),
     };
     staged.objects.insert(
         handle,

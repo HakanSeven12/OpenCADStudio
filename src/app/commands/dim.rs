@@ -774,7 +774,7 @@ fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         .collect();
     let new_cmd = style
         .map_or_else(MLeaderCommand::new, |style| {
-            MLeaderCommand::with_style(style, multiplier)
+            MLeaderCommand::with_style(*(style), multiplier)
         })
         .with_drawing_resources(block_sources, layers, text_styles)
         .with_layer(app.mleader_layer(i));

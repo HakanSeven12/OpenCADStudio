@@ -97,7 +97,7 @@ pub(crate) fn ensure_standard_styles(doc: &mut document::Document) {
     }) {
         let mut s = TableStyle::standard();
         s.handle = doc.allocate_handle();
-        doc.objects.insert(s.handle, ObjectType::TableStyle(s));
+        doc.objects.insert(s.handle, ObjectType::TableStyle(Box::new(s)));
     }
     if !has(doc, |o| match o {
         ObjectType::MultiLeaderStyle(s) => Some(&s.name),
@@ -106,7 +106,7 @@ pub(crate) fn ensure_standard_styles(doc: &mut document::Document) {
         let mut s = MultiLeaderStyle::standard();
         s.handle = doc.allocate_handle();
         doc.objects
-            .insert(s.handle, ObjectType::MultiLeaderStyle(s));
+            .insert(s.handle, ObjectType::MultiLeaderStyle(Box::new(s)));
     }
     sync_mleaderstyle_dictionary(doc);
 
@@ -269,14 +269,14 @@ impl OpenCADStudio {
                 let mut s = TableStyle::standard();
                 s.name = name.to_string();
                 s.handle = handle;
-                doc.objects.insert(handle, ObjectType::TableStyle(s));
+                doc.objects.insert(handle, ObjectType::TableStyle(Box::new(s)));
             }
             StyleKind::MLeader => {
                 let mut s = MultiLeaderStyle::new(name);
                 s.description = name.to_string();
                 s.align_space = s.text_height;
                 s.handle = handle;
-                doc.objects.insert(handle, ObjectType::MultiLeaderStyle(s));
+                doc.objects.insert(handle, ObjectType::MultiLeaderStyle(Box::new(s)));
             }
             StyleKind::MLine => {
                 let mut s = MLineStyle::standard();
@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
                         _ => None,
                     },
                 )
-                .collect();
+                .map(|b| *b).collect();
 
             let mut changed_mleaders = Vec::new();
 

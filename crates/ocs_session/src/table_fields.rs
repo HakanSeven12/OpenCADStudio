@@ -33,7 +33,7 @@ pub fn table_fields(doc: &Document, table: &Table) -> Vec<Field> {
         }
         if let Some(ObjectType::Field(field)) = doc.objects.get(&handle) {
             stack.extend(field.child_fields.iter().copied());
-            let mut field = field.clone();
+            let mut field = (**field).clone();
             field.handle = handle;
             out.push(field);
         }

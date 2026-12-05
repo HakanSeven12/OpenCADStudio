@@ -1548,13 +1548,13 @@ fn purge_keeps_text_styles_used_only_by_leader_and_table_styles() {
         leader_style.text_style_handle = Some(leader_text_handle);
         doc.objects.insert(
             leader_style.handle,
-            ObjectType::MultiLeaderStyle(leader_style),
+            ObjectType::MultiLeaderStyle(Box::new(leader_style)),
         );
         let mut table_style = TableStyle::new("BO_TABLE");
         table_style.handle = doc.allocate_handle();
         table_style.data_row_style.text_style_name = "TABLE_TEXT".to_string();
         doc.objects
-            .insert(table_style.handle, ObjectType::TableStyle(table_style));
+            .insert(table_style.handle, ObjectType::TableStyle(Box::new(table_style)));
     }
     // ALL would purge the unused styles first and their text styles with them.
     let _ = app.dispatch_command("PURGE STYLES");

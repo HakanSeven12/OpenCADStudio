@@ -292,7 +292,7 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
         dxf_data: Vec::new(),
     };
     doc.objects
-        .insert(proxy_handle, ObjectType::ProxyObject(proxy));
+        .insert(proxy_handle, ObjectType::ProxyObject(Box::new(proxy)));
 
     let reg_handle = doc.allocate_handle();
     let reg = RegisteredClassObject {
@@ -317,7 +317,7 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
         raw_dwg_version: None,
     };
     doc.objects
-        .insert(reg_handle, ObjectType::RegisteredClass(reg));
+        .insert(reg_handle, ObjectType::RegisteredClass(Box::new(reg)));
 
     let sort_handle = doc.allocate_handle();
     let mut sort_table = SortEntitiesTable::for_block(doc.header.model_space_block_handle);

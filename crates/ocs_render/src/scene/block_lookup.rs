@@ -46,7 +46,7 @@ pub fn parameters(
         .iter()
         .filter_map(|n| match document.objects.get(&n.expression) {
             Some(ObjectType::DynamicBlock(o)) if o.owner == graph => match &o.data {
-                DynamicBlockData::LookupParameter(p) => Some((o.handle, p)),
+                DynamicBlockData::LookupParameter(p) => Some((o.handle, &**p)),
                 _ => None,
             },
             _ => None,
@@ -116,7 +116,7 @@ pub fn create(
             graph,
             "BLOCKLOOKUPPARAMETER",
             "AcDbBlockLookUpParameter",
-            DynamicBlockData::LookupParameter(parameter),
+            DynamicBlockData::LookupParameter(Box::new(parameter)),
         )),
     );
     let grip = BlockGrip {
@@ -239,7 +239,7 @@ pub fn table(
         .find_map(|o| match o {
             ObjectType::DynamicBlock(o) if o.owner == graph => match &o.data {
                 DynamicBlockData::LookupAction(a) if a.action.element.eval.node_id == p.index => {
-                    Some((o.handle, a.clone()))
+                    Some((o.handle, (**a).clone()))
                 }
                 _ => None,
             },
@@ -818,7 +818,7 @@ fn apply_table_inner(
                 graph,
                 "BLOCKLOOKUPACTION",
                 "AcDbBlockLookupAction",
-                DynamicBlockData::LookupAction(edited.clone()),
+                DynamicBlockData::LookupAction(Box::new(edited.clone())),
             )),
         );
         h
@@ -832,7 +832,7 @@ fn apply_table_inner(
     )
     .map_err(str::to_string)?;
     if let Some(ObjectType::DynamicBlock(o)) = document.objects.get_mut(&handle) {
-        o.data = DynamicBlockData::LookupAction(edited);
+        o.data = DynamicBlockData::LookupAction(Box::new(edited));
     }
     for (handle, id, old_index) in lookup_handles {
         if outputs.contains(&id) || old_index == node_id {
@@ -955,7 +955,7 @@ pub fn renamed_input_tables(
         let rows = (0..original.row_count as usize)
             .map(|row| expressions::rewritable_row(&original_properties, original, row))
             .collect::<Vec<_>>();
-        let mut edited = original.clone();
+        let mut edited = (**original).clone();
         for (index, source) in edited.expressions.iter_mut().enumerate() {
             if !rows[index / original.columns.len()] {
                 continue;

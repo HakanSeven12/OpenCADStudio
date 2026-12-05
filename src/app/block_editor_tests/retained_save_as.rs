@@ -62,7 +62,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
     let mut object = AssociativeObject::new("ACDBASSOCVALUEDEPENDENCY", "AcDbAssocValueDependency");
     object.handle = dependency;
     object.owner = width;
-    object.data = Data::ValueDependency(document::objects::AssocValueDependency {
+    object.data = Data::ValueDependency(Box::new(document::objects::AssocValueDependency {
         dependency: document::objects::AssocDependency {
             class_version: 2,
             is_read_dependency: true,
@@ -76,7 +76,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
             value: document::objects::AssocEvalValue::Real(5.),
         },
         ..Default::default()
-    });
+    }));
     app.tabs[i]
         .scene
         .session.document

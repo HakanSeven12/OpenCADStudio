@@ -4167,14 +4167,14 @@ fn base(transform: [f64; 16]) -> SolidHistoryNodeBase {
 }
 
 pub fn box_op(transform: [f64; 16], length: f64, width: f64, height: f64) -> SolidHistoryOperation {
-    SolidHistoryOperation::Box(SolidHistoryBox {
+    SolidHistoryOperation::Box(Box::new(SolidHistoryBox {
         base: base(transform),
         operation_major: 1,
         length,
         width,
         height,
         ..SolidHistoryBox::default()
-    })
+    }))
 }
 
 pub fn wedge_op(
@@ -4183,18 +4183,18 @@ pub fn wedge_op(
     width: f64,
     height: f64,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Wedge(SolidHistoryBox {
+    SolidHistoryOperation::Wedge(Box::new(SolidHistoryBox {
         base: base(transform),
         operation_major: 1,
         length,
         width,
         height,
         ..SolidHistoryBox::default()
-    })
+    }))
 }
 
 pub fn cylinder_op(transform: [f64; 16], radius: f64, height: f64) -> SolidHistoryOperation {
-    SolidHistoryOperation::Cylinder(SolidHistoryCylinder {
+    SolidHistoryOperation::Cylinder(Box::new(SolidHistoryCylinder {
         base: base(transform),
         operation_major: 1,
         height,
@@ -4202,7 +4202,7 @@ pub fn cylinder_op(transform: [f64; 16], radius: f64, height: f64) -> SolidHisto
         minor_radius: radius,
         x_radius: radius,
         ..SolidHistoryCylinder::default()
-    })
+    }))
 }
 
 pub fn elliptical_cylinder_op(
@@ -4211,7 +4211,7 @@ pub fn elliptical_cylinder_op(
     minor_radius: f64,
     height: f64,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Cylinder(SolidHistoryCylinder {
+    SolidHistoryOperation::Cylinder(Box::new(SolidHistoryCylinder {
         base: base(transform),
         operation_major: 1,
         height,
@@ -4219,7 +4219,7 @@ pub fn elliptical_cylinder_op(
         minor_radius,
         x_radius: major_radius,
         ..SolidHistoryCylinder::default()
-    })
+    }))
 }
 
 pub fn cone_op(
@@ -4229,7 +4229,7 @@ pub fn cone_op(
     top_radius: f64,
     height: f64,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Cone(SolidHistoryCone {
+    SolidHistoryOperation::Cone(Box::new(SolidHistoryCone {
         base: base(transform),
         operation_major: 1,
         height,
@@ -4237,16 +4237,16 @@ pub fn cone_op(
         base_y_radius,
         top_radius,
         ..SolidHistoryCone::default()
-    })
+    }))
 }
 
 pub fn sphere_op(transform: [f64; 16], radius: f64) -> SolidHistoryOperation {
-    SolidHistoryOperation::Sphere(SolidHistorySphere {
+    SolidHistoryOperation::Sphere(Box::new(SolidHistorySphere {
         base: base(transform),
         operation_major: 1,
         radius,
         ..SolidHistorySphere::default()
-    })
+    }))
 }
 
 pub fn torus_op(
@@ -4254,13 +4254,13 @@ pub fn torus_op(
     major_radius: f64,
     minor_radius: f64,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Torus(SolidHistoryTorus {
+    SolidHistoryOperation::Torus(Box::new(SolidHistoryTorus {
         base: base(transform),
         operation_major: 1,
         major_radius,
         minor_radius,
         ..SolidHistoryTorus::default()
-    })
+    }))
 }
 
 pub fn pyramid_op(
@@ -4271,7 +4271,7 @@ pub fn pyramid_op(
     sides: usize,
     inscribed: bool,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Pyramid(SolidHistoryPyramid {
+    SolidHistoryOperation::Pyramid(Box::new(SolidHistoryPyramid {
         base: base(transform),
         operation_major: 1,
         operation_minor: if inscribed { -1 } else { 0 },
@@ -4280,7 +4280,7 @@ pub fn pyramid_op(
         radius,
         top_radius,
         ..SolidHistoryPyramid::default()
-    })
+    }))
 }
 
 pub fn brep_op(body: &Brep) -> SolidHistoryOperation {
@@ -4291,23 +4291,23 @@ pub fn brep_op(body: &Brep) -> SolidHistoryOperation {
             solid.acis_data
         })
         .unwrap_or_default();
-    SolidHistoryOperation::Brep(SolidHistoryBrep {
+    SolidHistoryOperation::Brep(Box::new(SolidHistoryBrep {
         base: base(glam::DMat4::IDENTITY.to_cols_array()),
         operation_major: 1,
         acis_data,
         ..SolidHistoryBrep::default()
-    })
+    }))
 }
 
 pub fn fillet_op(edges: Vec<i32>, radius: f64) -> SolidHistoryOperation {
-    SolidHistoryOperation::Fillet(SolidHistoryFillet {
+    SolidHistoryOperation::Fillet(Box::new(SolidHistoryFillet {
         base: base(glam::DMat4::IDENTITY.to_cols_array()),
         operation_major: 1,
         method: 0,
         edges,
         radii: vec![radius],
         ..SolidHistoryFillet::default()
-    })
+    }))
 }
 
 pub fn chamfer_op(
@@ -4316,7 +4316,7 @@ pub fn chamfer_op(
     base_distance: f64,
     other_distance: f64,
 ) -> SolidHistoryOperation {
-    SolidHistoryOperation::Chamfer(SolidHistoryChamfer {
+    SolidHistoryOperation::Chamfer(Box::new(SolidHistoryChamfer {
         base: base(glam::DMat4::IDENTITY.to_cols_array()),
         operation_major: 1,
         method: 0,
@@ -4325,7 +4325,7 @@ pub fn chamfer_op(
         edges,
         base_face,
         ..SolidHistoryChamfer::default()
-    })
+    }))
 }
 
 /// Box and wedge histories are framed at the centre of their bounding box,

@@ -225,7 +225,7 @@ impl ClipboardDeps {
                     .iter()
                     .any(|s: &document::objects::MultiLeaderStyle| s.handle == style.handle)
                 {
-                    mleader_styles.push(style.clone());
+                    mleader_styles.push(*(style.clone()));
                 }
             }
             for h in kernel::mleader_handles(&mut m)

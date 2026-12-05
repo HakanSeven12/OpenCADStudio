@@ -10954,7 +10954,7 @@ mod tests {
             let mut layout = Layout::new(name);
             layout.handle = Handle::new(handle);
             layout.tab_order = tab_order;
-            document.objects.insert(layout.handle, ObjectType::Layout(layout));
+            document.objects.insert(layout.handle, ObjectType::Layout(Box::new(layout)));
         }
         let code = r#"
             (vl-load-com)

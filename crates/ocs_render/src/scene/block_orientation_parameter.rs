@@ -302,7 +302,7 @@ pub fn create_with_label(
         ..Default::default()
     };
     let data = match kind {
-        Kind::Rotation => DynamicBlockData::RotationParameter(BlockRotationParameter {
+        Kind::Rotation => DynamicBlockData::RotationParameter(Box::new(BlockRotationParameter {
             parameter: native,
             definition_base_angle_point: reference,
             angle_name: label,
@@ -315,12 +315,12 @@ pub fn create_with_label(
                     ..Default::default()
                 }),
             ..Default::default()
-        }),
-        Kind::Alignment => DynamicBlockData::AlignmentParameter(BlockAlignmentParameter {
+        })),
+        Kind::Alignment => DynamicBlockData::AlignmentParameter(Box::new(BlockAlignmentParameter {
             parameter: native,
             align_perpendicular: false,
-        }),
-        Kind::Flip => DynamicBlockData::FlipParameter(BlockFlipParameter {
+        })),
+        Kind::Flip => DynamicBlockData::FlipParameter(Box::new(BlockFlipParameter {
             parameter: native,
             flip_label: label,
             // Unset labels use UI defaults without persisting a UI language.
@@ -330,7 +330,7 @@ pub fn create_with_label(
             flags_96: slots.eval + 1,
             tooltip: "UpdatedFlip".into(),
             ..Default::default()
-        }),
+        })),
     };
     document.objects.insert(
         handles[0],
@@ -347,15 +347,15 @@ pub fn create_with_label(
     };
     let data = match kind {
         Kind::Rotation => DynamicBlockData::RotationGrip(grip),
-        Kind::Alignment => DynamicBlockData::AlignmentGrip(BlockOrientedGrip {
+        Kind::Alignment => DynamicBlockData::AlignmentGrip(Box::new(BlockOrientedGrip {
             grip,
             orientation: end - base,
-        }),
-        Kind::Flip => DynamicBlockData::FlipGrip(BlockFlipGrip {
+        })),
+        Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
             grip,
             combined_state: slots.eval + 2,
             orientation: end - base,
-        }),
+        })),
     };
     document.objects.insert(
         handles[1],

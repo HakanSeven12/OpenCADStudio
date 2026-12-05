@@ -1818,7 +1818,7 @@ fn local_undo_preserves_imported_native_networks_when_constraints_are_unchanged(
         reactors: vec![dictionary_handle],
         dxf_name: "ASSOCNETWORK".into(),
         cpp_class_name: "AcDbAssocNetwork".into(),
-        data: AssociativeData::Network(AssocNetwork::default()),
+        data: AssociativeData::Network(Box::new(AssocNetwork::default())),
         ..Default::default()
     };
     doc.objects

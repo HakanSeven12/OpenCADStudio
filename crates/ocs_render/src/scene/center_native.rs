@@ -452,7 +452,7 @@ fn export_one(document: &mut Document, handle: Handle) {
                 action,
                 "ACDBASSOCGEOMDEPENDENCY",
                 "AcDbAssocGeomDependency",
-                AssociativeData::GeomDependency(AssocGeomDependency {
+                AssociativeData::GeomDependency(Box::new(AssocGeomDependency {
                     dependency: AssocDependency {
                         class_version: 2,
                         is_read_dependency: true,
@@ -467,7 +467,7 @@ fn export_one(document: &mut Document, handle: Handle) {
                     enabled: true,
                     persistent_subent: subent(source.segment),
                     ..Default::default()
-                }),
+                })),
             ),
         );
         if let Some(entity) = document.get_entity_mut(source.handle) {

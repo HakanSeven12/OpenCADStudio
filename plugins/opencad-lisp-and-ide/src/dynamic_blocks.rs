@@ -577,7 +577,7 @@ pub(crate) mod tests {
         };
         doc.block_visibility_params.insert(parameter, p.clone());
         doc.objects
-            .insert(parameter, ObjectType::BlockVisibilityParameter(p));
+            .insert(parameter, ObjectType::BlockVisibilityParameter(Box::new(p)));
         let mut object = DynamicBlockObject::new("ACAD_EVALUATION_GRAPH", "AcDbEvalGraph");
         object.handle = graph;
         object.data = DynamicBlockData::EvaluationGraph(BlockEvaluationGraph {

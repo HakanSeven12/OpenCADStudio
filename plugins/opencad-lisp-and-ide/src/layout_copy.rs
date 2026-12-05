@@ -5,10 +5,10 @@ use ocs_plugin_api::host::document::objects::{Layout, ObjectType};
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, TableOperation};
 
 fn layout<'a>(doc: &'a CadDocument, name: &str) -> Option<&'a Layout> {
-    doc.objects.values().find_map(|object| match object {
+    (doc.objects.values().find_map(|object| match object {
         ObjectType::Layout(l) if l.name.eq_ignore_ascii_case(name) => Some(l),
         _ => None,
-    })
+    })).map(|b| &**b)
 }
 
 fn record_name(doc: &CadDocument, handle: Handle) -> Option<String> {

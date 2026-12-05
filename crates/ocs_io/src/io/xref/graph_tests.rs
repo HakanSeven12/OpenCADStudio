@@ -35,7 +35,7 @@ fn xref_import_keeps_owned_instance_clip_and_inversion_record() {
     filter.display_enabled = false;
     child
         .objects
-        .insert(spatial, ObjectType::SpatialFilter(filter.clone()));
+        .insert(spatial, ObjectType::SpatialFilter(Box::new(filter.clone())));
     let owned = child.ensure_extension_dictionary(spatial);
     let record = child.allocate_handle();
     let mut xrecord = XRecord::new();

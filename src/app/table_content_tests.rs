@@ -73,7 +73,7 @@ fn fixture() -> (OpenCADStudio, Handle) {
         .insert(xdict, ObjectType::Dictionary(dictionary));
     doc.objects.insert(record, ObjectType::XRecord(roundtrip));
     doc.objects
-        .insert(content_handle, ObjectType::TableContent(copy));
+        .insert(content_handle, ObjectType::TableContent(Box::new(copy)));
     if let Some(entity) = doc.get_entity_mut(handle) {
         entity.common_mut().xdictionary_handle = Some(xdict);
     }
@@ -276,7 +276,7 @@ fn table_scaling_keeps_shared_style_dimensions_on_other_instances() {
     shared.horizontal_margin = 1.0;
     shared.vertical_margin = 1.0;
     doc.objects
-        .insert(style_handle, ObjectType::TableStyle(shared.clone()));
+        .insert(style_handle, ObjectType::TableStyle(Box::new(shared.clone())));
     let Some(EntityType::Table(source)) = doc.get_entity_mut(h) else {
         panic!("table");
     };
@@ -308,7 +308,7 @@ fn table_scaling_keeps_shared_style_dimensions_on_other_instances() {
     let Some(ObjectType::TableStyle(unchanged)) = doc.objects.get(&style_handle) else {
         panic!("style");
     };
-    assert_eq!(unchanged, &shared);
+    assert_eq!(&**unchanged, &shared);
 }
 
 fn assert_table_scaling_picture_width(doc: &Document, handle: Handle, width: f64) {

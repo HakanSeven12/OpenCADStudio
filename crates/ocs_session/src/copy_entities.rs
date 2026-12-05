@@ -765,7 +765,7 @@ impl Session {
         for (new_h, obj) in clones {
             created.push(new_h);
             match obj {
-                document::objects::ObjectType::Field(f) => fields.push(f),
+                document::objects::ObjectType::Field(f) => fields.push(*f),
                 obj => {
                     doc.objects.insert(new_h, obj);
                 }

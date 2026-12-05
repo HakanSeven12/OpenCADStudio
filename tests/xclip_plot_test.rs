@@ -56,7 +56,7 @@ fn xclip_in_paper_and_viewport() {
     scene
         .session.document
         .objects
-        .insert(h_spatial1, ObjectType::SpatialFilter(sf1));
+        .insert(h_spatial1, ObjectType::SpatialFilter(Box::new(sf1)));
 
     scene.set_current_layout("Layout1".into());
 
@@ -136,7 +136,7 @@ fn xclip_extension_dictionary_resolution() {
     scene
         .session.document
         .objects
-        .insert(h_spatial, ObjectType::SpatialFilter(sf));
+        .insert(h_spatial, ObjectType::SpatialFilter(Box::new(sf)));
 
     let resolved = insert_spatial_filter(&scene.session.document, &ins);
     assert!(resolved.is_some(), "SpatialFilter should be resolved through a DictionaryWithDefault with loosely written keys");
@@ -217,7 +217,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     scene
         .session.document
         .objects
-        .insert(h_spatial1, ObjectType::SpatialFilter(sf1));
+        .insert(h_spatial1, ObjectType::SpatialFilter(Box::new(sf1)));
 
     let mut ins1 = Insert::new(block_name, Vector3::new(0.0, 0.0, 0.0));
     ins1.common.xdictionary_handle = Some(h_xdict1);
@@ -258,7 +258,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     scene
         .session.document
         .objects
-        .insert(h_spatial2, ObjectType::SpatialFilter(sf2));
+        .insert(h_spatial2, ObjectType::SpatialFilter(Box::new(sf2)));
 
     let mut ins2 = Insert::new(block_name, Vector3::new(500.0, 0.0, 0.0));
     ins2.common.xdictionary_handle = Some(h_xdict2);

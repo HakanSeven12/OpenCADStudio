@@ -28,7 +28,7 @@ pub fn cell_picture(
     let style = table
         .table_style_handle
         .and_then(|h| match doc.objects.get(&h) {
-            Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+            Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
             _ => None,
         });
     let up = resolved_flow_up(table, style);

@@ -2145,7 +2145,7 @@ impl Scene {
                 table
                     .table_style_handle
                     .and_then(|h| match self.session.document.objects.get(&h)? {
-                        document::objects::ObjectType::TableStyle(style) => Some(style),
+                        document::objects::ObjectType::TableStyle(style) => Some(&**style),
                         _ => None,
                     });
             crate::entities::table::table_cell_inside(table, style, point, margin)

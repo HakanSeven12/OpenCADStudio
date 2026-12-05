@@ -29,7 +29,7 @@ fn extrusion_history(
     if let EntityType::Region(region) = entity {
         let mut base = SolidHistoryNodeBase::new(1);
         base.transform = glam::DMat4::IDENTITY.to_cols_array();
-        return Some(SolidHistoryOperation::Extrusion(SolidHistorySweep {
+        return Some(SolidHistoryOperation::Extrusion(Box::new(SolidHistorySweep {
             base,
             operation_major: 1,
             sweep_entity: Some(EmbeddedEntity::Region(region.clone())),
@@ -42,7 +42,7 @@ fn extrusion_history(
             // Group 295: the profile frame is given (see extrusion_history).
             flags_294_296: [false, true, false],
             ..SolidHistorySweep::default()
-        }));
+        })));
     }
     sweep_model::extrusion_history(entity, None, direction.to_array(), 0.0, anchor.to_array())
 }

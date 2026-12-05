@@ -42,7 +42,7 @@ fn bind_raw_network(document: &mut Document, owner: Handle) -> Bound {
             reactors: vec![dictionary],
             dxf_name: "ACDBASSOCNETWORK".to_string(),
             cpp_class_name: "AcDbAssocNetwork".to_string(),
-            data: AssociativeData::Network(AssocNetwork {
+            data: AssociativeData::Network(Box::new(AssocNetwork {
                 action: AssocAction {
                     class_version: 2,
                     ..Default::default()
@@ -53,7 +53,7 @@ fn bind_raw_network(document: &mut Document, owner: Handle) -> Bound {
                     dependency: variable,
                 }],
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );
@@ -65,7 +65,7 @@ fn bind_raw_network(document: &mut Document, owner: Handle) -> Bound {
             reactors: vec![raw],
             dxf_name: "ACDBASSOCVARIABLE".to_string(),
             cpp_class_name: "AcDbAssocVariable".to_string(),
-            data: AssociativeData::Variable(AssocVariable {
+            data: AssociativeData::Variable(Box::new(AssocVariable {
                 action: AssocAction {
                     class_version: 2,
                     owning_network: network,
@@ -80,7 +80,7 @@ fn bind_raw_network(document: &mut Document, owner: Handle) -> Bound {
                     value: AssocEvalValue::Real(1.0),
                 },
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );

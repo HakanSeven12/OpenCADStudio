@@ -841,7 +841,7 @@ mod tests {
         mleader_style.arrowhead_handle = Some(target);
         scene.session.document.objects.insert(
             mleader_style.handle,
-            ObjectType::MultiLeaderStyle(mleader_style),
+            ObjectType::MultiLeaderStyle(Box::new(mleader_style)),
         );
 
         // A DGN line-style symbol block: the linetype name reaches the

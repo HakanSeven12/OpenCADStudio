@@ -43,7 +43,7 @@ fn setup(
         .into_iter()
         .find(|p| p.handle == handle)
         .unwrap();
-    (doc, definition, parameter, action)
+    (doc, definition, parameter, *(action))
 }
 
 #[test]

@@ -14,7 +14,7 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
     let style = scene.session.document.allocate_handle();
     scene.session.document.objects.insert(
         style,
-        document::objects::ObjectType::TableStyle(document::objects::TableStyle::standard()),
+        document::objects::ObjectType::TableStyle(Box::new(document::objects::TableStyle::standard())),
     );
     let mut table = Table::new(Vector3::ZERO, 1, 2);
     table.table_style_handle = Some(style);

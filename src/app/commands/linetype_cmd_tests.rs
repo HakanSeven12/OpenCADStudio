@@ -531,7 +531,7 @@ fn delete_refuses_each_kind_of_use() {
             style.line_type_handle = Some(fence_handle(app));
             doc_mut(app)
                 .objects
-                .insert(handle, ObjectType::MultiLeaderStyle(style));
+                .insert(handle, ObjectType::MultiLeaderStyle(Box::new(style)));
         }),
         ("table cell border", |app| {
             let mut table = Table::new(Vector3::ZERO, 2, 2);

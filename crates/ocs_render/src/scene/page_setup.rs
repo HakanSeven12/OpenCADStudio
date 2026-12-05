@@ -79,7 +79,7 @@ pub fn document_page_setups(document: &Document) -> Vec<(String, PlotSettings)> 
     dict.entries
         .iter()
         .filter_map(|(name, handle)| match document.objects.get(handle) {
-            Some(ObjectType::PlotSettings(ps)) => Some((name.clone(), ps.clone())),
+            Some(ObjectType::PlotSettings(ps)) => Some((name.clone(), (**ps).clone())),
             _ => None,
         })
         .collect()
@@ -126,7 +126,7 @@ impl Scene {
         };
         let h = d.entries.iter().find(|(k, _)| k == name).map(|(_, h)| *h)?;
         match self.session.document.objects.get(&h)? {
-            ObjectType::PlotSettings(ps) => Some(ps.clone()),
+            ObjectType::PlotSettings(ps) => Some(*(ps.clone())),
             _ => None,
         }
     }
@@ -199,13 +199,13 @@ impl Scene {
             ps.handle = h;
             self.session.document
                 .objects
-                .insert(h, ObjectType::PlotSettings(ps));
+                .insert(h, ObjectType::PlotSettings(Box::new(ps)));
         } else {
             ps.handle = self.session.document.allocate_handle();
             let h = ps.handle;
             self.session.document
                 .objects
-                .insert(h, ObjectType::PlotSettings(ps));
+                .insert(h, ObjectType::PlotSettings(Box::new(ps)));
             if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
                 d.entries.push((name.to_string(), h));
             }

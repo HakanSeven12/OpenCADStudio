@@ -184,14 +184,14 @@ fn mleader_style_by_name(
     doc: &document::Document,
     name: &str,
 ) -> Option<document::objects::MultiLeaderStyle> {
-    doc.objects.values().find_map(|object| match object {
+    (doc.objects.values().find_map(|object| match object {
         document::objects::ObjectType::MultiLeaderStyle(style)
             if style.name.eq_ignore_ascii_case(name) =>
         {
             Some(style.clone())
         }
         _ => None,
-    })
+    })).map(|b| *b)
 }
 
 /// The name a multileader's style handle stands for; a null or dangling
@@ -973,7 +973,7 @@ fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                         .scene
                         .session.document
                         .objects
-                        .insert(nh, ObjectType::TableStyle(style));
+                        .insert(nh, ObjectType::TableStyle(Box::new(style)));
                     app.tabs[i].dirty = true;
                     app.command_line.push_output(
                         crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
@@ -1906,7 +1906,7 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                         .scene
                         .session.document
                         .objects
-                        .insert(handle, ObjectType::MultiLeaderStyle(style));
+                        .insert(handle, ObjectType::MultiLeaderStyle(Box::new(style)));
                     crate::app::style_ops::sync_mleaderstyle_dictionary(
                         &mut app.tabs[i].scene.session.document,
                     );

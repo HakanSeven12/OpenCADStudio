@@ -604,7 +604,7 @@ impl OpenCADStudio {
                     table
                         .table_style_handle
                         .and_then(|h| match scene.session.document.objects.get(&h) {
-                            Some(document::objects::ObjectType::TableStyle(s)) => Some(s),
+                            Some(document::objects::ObjectType::TableStyle(s)) => Some(&**s),
                             _ => None,
                         });
                 crate::modules::annotate::table_cmd::table_cell_at(table, style, world)

@@ -1781,7 +1781,7 @@ impl OpenCADStudio {
                 Some(document::EntityType::Table(table)) => {
                     let style = table.table_style_handle.and_then(|handle| {
                         match document.objects.get(&handle) {
-                            Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+                            Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
                             _ => None,
                         }
                     });
@@ -2117,7 +2117,7 @@ mod tests {
         let handle = document.allocate_handle();
         document
             .objects
-            .insert(handle, document::objects::ObjectType::TableStyle(style));
+            .insert(handle, document::objects::ObjectType::TableStyle(Box::new(style)));
         let mut t = table();
         t.table_style_handle = Some(handle);
         for row in &mut t.rows {
@@ -2181,7 +2181,7 @@ mod tests {
             let style_handle = document.allocate_handle();
             document.objects.insert(
                 style_handle,
-                document::objects::ObjectType::TableStyle(style),
+                document::objects::ObjectType::TableStyle(Box::new(style)),
             );
             let mut t = Table::new(Vector3::ZERO, 5, 5);
             t.table_style_handle = Some(style_handle);
@@ -2333,7 +2333,7 @@ mod tests {
             let field = document.allocate_handle();
             document.objects.insert(
                 style_handle,
-                document::objects::ObjectType::TableStyle(style),
+                document::objects::ObjectType::TableStyle(Box::new(style)),
             );
             // a title, a header and data in columns 1, 2 and 3 wide; the last
             // row's cells hold fields
@@ -2443,7 +2443,7 @@ mod tests {
             let field = document.allocate_handle();
             document.objects.insert(
                 style_handle,
-                document::objects::ObjectType::TableStyle(style),
+                document::objects::ObjectType::TableStyle(Box::new(style)),
             );
             // title, header, data, fields, data; the last column is merged
             // over the first three rows and its hidden cells are empty

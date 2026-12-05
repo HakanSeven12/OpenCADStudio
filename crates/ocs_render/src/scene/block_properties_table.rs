@@ -56,7 +56,7 @@ pub fn table(
     if found.next().is_some() {
         return Err("A block can contain only one Block Properties Table.");
     }
-    let mut view = parse(handle, table)?;
+    let mut view = parse(handle, *(table))?;
     for column in &mut view.columns {
         column.node_id = super::block_actions::all_parameters(document, definition)
             .iter()
@@ -355,7 +355,7 @@ pub fn apply(
                 graph,
                 "BLOCKPROPERTIESTABLE",
                 "AcDbBlockPropertiesTable",
-                DynamicBlockData::PropertiesTable(table),
+                DynamicBlockData::PropertiesTable(Box::new(table)),
             )),
         );
         authoring::append_single(&mut working, graph, slots, handle);

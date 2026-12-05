@@ -332,12 +332,12 @@ impl OpenCADStudio {
                                     let current = if field == "tbl_title_suppressed" {
                                         crate::entities::table::resolved_title_suppressed(
                                             table,
-                                            table_style,
+                                            (table_style).map(|b| &**b),
                                         )
                                     } else {
                                         crate::entities::table::resolved_header_suppressed(
                                             table,
-                                            table_style,
+                                            (table_style).map(|b| &**b),
                                         )
                                     };
                                     !current

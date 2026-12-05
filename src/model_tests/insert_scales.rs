@@ -143,7 +143,7 @@ fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handl
     coll.add_entry("*A2", leaf_100_h);
 
     let mk_blkref = |h: Handle, scale: Handle, is_default: bool, pos: Vector3, s: f64| {
-        ObjectType::ObjectContextData(ObjectContextData {
+        ObjectType::ObjectContextData(Box::new(ObjectContextData {
             handle: h,
             owner_handle: coll_h,
             reactors: vec![coll_h],
@@ -158,7 +158,7 @@ fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handl
                 insertion: pos,
                 scale_factor: Vector3::new(s, s, s),
             },
-        })
+        }))
     };
 
     scene

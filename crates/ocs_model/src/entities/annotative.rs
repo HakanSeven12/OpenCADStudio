@@ -62,7 +62,7 @@ pub fn active_context_in(
             }
         }
     }
-    default.or(first)
+    (default.or(first)).map(|b| &**b)
 }
 
 pub fn context_ratio_in(
@@ -873,7 +873,7 @@ pub fn create_annotation_context(
         kind,
     };
     doc.objects
-        .insert(leaf_h, ObjectType::ObjectContextData(leaf));
+        .insert(leaf_h, ObjectType::ObjectContextData(Box::new(leaf)));
     if let Some(ObjectType::Dictionary(coll)) = doc.objects.get_mut(&coll_h) {
         coll.add_entry(key, leaf_h);
     }

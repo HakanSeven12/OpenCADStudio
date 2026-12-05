@@ -695,7 +695,7 @@ pub fn update(
     let values_in_action = action(document, array.action).is_some_and(|a| !a.values.is_empty());
     if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
         let array_body = match &mut object.data {
-            AssociativeData::ArrayActionBody(body) => Some(body),
+            AssociativeData::ArrayActionBody(body) => Some(&mut **body),
             AssociativeData::ArrayModifyActionBody(modify) => Some(&mut modify.body),
             _ => None,
         };
@@ -830,7 +830,7 @@ fn set_item_state(
 ) {
     if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
         let body = match &mut object.data {
-            AssociativeData::ArrayActionBody(body) => Some(body),
+            AssociativeData::ArrayActionBody(body) => Some(&mut **body),
             AssociativeData::ArrayModifyActionBody(modify) => Some(&mut modify.body),
             _ => None,
         };
@@ -1163,7 +1163,7 @@ pub fn block_network(document: &mut Document, owner: Handle) -> Handle {
                 root_holder,
                 "ACDBASSOCNETWORK",
                 "AcDbAssocNetwork",
-                AssociativeData::Network(network),
+                AssociativeData::Network(Box::new(network)),
             );
             if let ObjectType::Associative(object) = &mut object {
                 object.reactors.push(root_holder);
@@ -1181,14 +1181,14 @@ pub fn block_network(document: &mut Document, owner: Handle) -> Handle {
         holder,
         "ACDBASSOCNETWORK",
         "AcDbAssocNetwork",
-        AssociativeData::Network(document::objects::AssocNetwork {
+        AssociativeData::Network(Box::new(document::objects::AssocNetwork {
             action: AssocAction {
                 class_version: 2,
                 owning_network: root,
                 ..Default::default()
             },
             ..Default::default()
-        }),
+        })),
     );
     if let ObjectType::Associative(object) = &mut object {
         object.reactors.push(holder);
@@ -1683,7 +1683,7 @@ pub fn create(
             action,
             "ACDBASSOCARRAYACTIONBODY",
             "AcDbAssocArrayActionBody",
-            AssociativeData::ArrayActionBody(AssocArrayActionBody {
+            AssociativeData::ArrayActionBody(Box::new(AssocArrayActionBody {
                 action_body: AssocActionBody { version: 2 },
                 version: 1,
                 parameter_block: parameter_block.to_string(),
@@ -1691,7 +1691,7 @@ pub fn create(
                 items,
                 transform: DMat4::from_translation(base).transpose().to_cols_array(),
                 ..Default::default()
-            }),
+            })),
         ),
     );
     let action_index = match document.objects.get_mut(&network) {

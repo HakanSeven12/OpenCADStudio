@@ -3449,7 +3449,7 @@ impl Scene {
     fn geolocation(&self) -> Option<&document::objects::GeoData> {
         use document::objects::ObjectType;
 
-        crate::entities::object_data::geo_objects(&self.caches.object_data_cache)
+        (crate::entities::object_data::geo_objects(&self.caches.object_data_cache)
             .iter()
             .find_map(|handle| match self.session.document.objects.get(handle) {
                 Some(ObjectType::GeoData(value))
@@ -3462,7 +3462,7 @@ impl Scene {
                     Some(value)
                 }
                 _ => None,
-            })
+            })).map(|b| &**b)
     }
 
     fn build_lighting_cache(

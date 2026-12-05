@@ -124,7 +124,7 @@ pub(crate) fn purge_pass(
         .objects
         .values()
         .filter_map(|o| match o {
-            document::objects::ObjectType::TableStyle(style) => Some(style),
+            document::objects::ObjectType::TableStyle(style) => Some(&**style),
             _ => None,
         })
         .flat_map(|style| {

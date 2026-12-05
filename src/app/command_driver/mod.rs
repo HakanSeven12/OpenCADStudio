@@ -519,7 +519,7 @@ impl OpenCADStudio {
                             .objects
                             .get(&style_handle)
                             .and_then(|object| match object {
-                                document::objects::ObjectType::TableStyle(style) => Some(style),
+                                document::objects::ObjectType::TableStyle(style) => Some(&**style),
                                 _ => None,
                             })
                     });
@@ -540,7 +540,7 @@ impl OpenCADStudio {
                 .objects
                 .get(&style_handle)
                 .and_then(|object| match object {
-                    document::objects::ObjectType::TableStyle(style) => Some(style),
+                    document::objects::ObjectType::TableStyle(style) => Some(&**style),
                     _ => None,
                 })
         });
@@ -2545,7 +2545,7 @@ impl OpenCADStudio {
                             .objects
                             .get(&style_handle)
                             .and_then(|object| match object {
-                                document::objects::ObjectType::TableStyle(style) => Some(style),
+                                document::objects::ObjectType::TableStyle(style) => Some(&**style),
                                 _ => None,
                             })
                     });

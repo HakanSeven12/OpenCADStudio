@@ -59,7 +59,7 @@ impl Scene {
             return;
         };
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
-            *layout = document::objects::Layout {
+            *layout = Box::new(document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
                 name: to.name.clone(),
@@ -70,7 +70,7 @@ impl Scene {
                 reactors: to.reactors.clone(),
                 xdictionary_handle: to.xdictionary_handle,
                 ..from.clone()
-            };
+            });
         }
         // The copy gets its own clone of the source's extension dictionary
         // (records other tools keep on the layout), as AutoCAD's copy does.
@@ -122,7 +122,7 @@ impl Scene {
             return;
         };
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
-            *layout = document::objects::Layout {
+            *layout = Box::new(document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
                 name: to.name.clone(),
@@ -137,7 +137,7 @@ impl Scene {
                 plot_view_handle: to.plot_view_handle,
                 visual_style_handle: to.visual_style_handle,
                 ..from
-            };
+            });
         }
         if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(from.viewport).cloned() {
             let mut sheet = *sheet;
@@ -880,7 +880,7 @@ pub fn paper_entities_of(document: &document::Document, name: &str) -> Vec<Handl
 /// The layout object called `name`.
 fn layout_named(document: &document::Document, name: &str) -> Option<document::objects::Layout> {
     document.objects.values().find_map(|object| match object {
-        ObjectType::Layout(layout) if layout.name == name => Some(layout.clone()),
+        ObjectType::Layout(layout) if layout.name == name => Some((**layout).clone()),
         _ => None,
     })
 }

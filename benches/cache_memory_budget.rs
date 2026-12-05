@@ -509,7 +509,7 @@ fn material_texture_retention() -> Report {
         let handle = Handle::new(u64::from(i) + 1);
         document
             .objects
-            .insert(handle, ObjectType::Material(material));
+            .insert(handle, ObjectType::Material(Box::new(material)));
         let mut line = Line::new();
         line.common.material_flags = 3;
         line.common.material_handle = Some(handle);

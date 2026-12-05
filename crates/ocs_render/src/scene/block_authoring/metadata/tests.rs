@@ -145,7 +145,7 @@ fn block_parameter_metadata_all_native_fields_persist_without_graph_changes() {
     let visibility = block_visibility::parameter(&doc, def).unwrap();
     assert_eq!(
         doc.objects.get(&visibility.handle),
-        Some(&ObjectType::BlockVisibilityParameter(visibility.clone()))
+        Some(&ObjectType::BlockVisibilityParameter(Box::new(visibility.clone())))
     );
 }
 #[test]

@@ -57,7 +57,7 @@ fn copy_name(style: &TableStyle, source: &str) -> String {
 impl OpenCADStudio {
     fn ts_style(&self) -> Option<&TableStyle> {
         use document::objects::ObjectType;
-        self.tabs[self.active_tab]
+        (self.tabs[self.active_tab]
             .scene
             .session.document
             .objects
@@ -67,7 +67,7 @@ impl OpenCADStudio {
                     Some(style)
                 }
                 _ => None,
-            })
+            })).map(|b| &**b)
     }
 
     pub(super) fn on_table_style_cells(&mut self, message: TsCellMsg) -> Task<Message> {

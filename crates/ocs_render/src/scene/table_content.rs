@@ -42,9 +42,9 @@ pub fn sync_table_content_object(
         return None;
     };
     copy.common = target.common.clone();
-    if copy == *target {
+    if copy == *(*target) {
         return None;
     }
-    let before = std::mem::replace(target, copy);
+    let before = std::mem::replace(target, Box::new(copy));
     Some((content, ObjectType::TableContent(before)))
 }

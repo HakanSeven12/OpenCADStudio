@@ -330,7 +330,7 @@ fn lookup_reverse_selection_evaluates_saved_reference_geometry() {
     let ObjectType::DynamicBlock(object) = unsupported.objects.get_mut(&handle).unwrap() else {
         panic!()
     };
-    object.data = DynamicBlockData::LookupAction(malformed);
+    object.data = DynamicBlockData::LookupAction(Box::new(malformed));
     let before = unsupported.clone();
     assert!(evaluate_reference_choice(&unsupported, insert, "Large").is_err());
     assert_eq!(unsupported, before);

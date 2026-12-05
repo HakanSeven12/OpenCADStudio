@@ -158,7 +158,7 @@ pub fn store(document: &mut Document, parameter: BlockVisibilityParameter) {
         .insert(parameter.handle, parameter.clone());
     document.objects.insert(
         parameter.handle,
-        ObjectType::BlockVisibilityParameter(parameter),
+        ObjectType::BlockVisibilityParameter(Box::new(parameter)),
     );
 }
 
@@ -361,7 +361,7 @@ fn edit<R>(
     };
     let mut edited = current.clone();
     let result = change(&mut edited);
-    store(document, edited);
+    store(document, *(edited));
     Some(result)
 }
 

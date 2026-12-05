@@ -1408,7 +1408,7 @@ impl OpenCADStudio {
                     .table_style_handle
                     .and_then(|handle| doc.objects.get(&handle))
                     .and_then(|object| match object {
-                        document::objects::ObjectType::TableStyle(style) => Some(style),
+                        document::objects::ObjectType::TableStyle(style) => Some(&**style),
                         _ => None,
                     });
                 let selected = selected_style

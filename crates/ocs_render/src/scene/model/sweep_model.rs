@@ -338,7 +338,7 @@ pub fn revolve_history(
         .try_normalize()?;
     let mut base = SolidHistoryNodeBase::new(1);
     base.transform = transform.to_cols_array();
-    Some(SolidHistoryOperation::Revolve(SolidHistoryRevolve {
+    Some(SolidHistoryOperation::Revolve(Box::new(SolidHistoryRevolve {
         base,
         operation_major: 1,
         axis_point: Vector3::new(axis_point.x, axis_point.y, axis_point.z),
@@ -348,7 +348,7 @@ pub fn revolve_history(
         flag_290: true,
         sweep_entity: Some(sweep_entity),
         ..SolidHistoryRevolve::default()
-    }))
+    })))
 }
 
 /// SWEEP as an exact B-rep along straight and circular path pieces.
@@ -431,13 +431,13 @@ pub fn loft_history(profiles: &[EntityType]) -> Option<SolidHistoryOperation> {
     }
     let mut base = SolidHistoryNodeBase::new(1);
     base.transform = glam::DMat4::IDENTITY.to_cols_array();
-    Some(SolidHistoryOperation::Loft(SolidHistoryLoft {
+    Some(SolidHistoryOperation::Loft(Box::new(SolidHistoryLoft {
         base,
         operation_major: 1,
         cross_sections,
         guides: Vec::new(),
         ..SolidHistoryLoft::default()
-    }))
+    })))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -493,7 +493,7 @@ pub fn extrusion_history(
     };
     let sweep_entity = embedded_in_place(sweep_entity, &sweep_entity_transform);
     let path_entity = path_entity.map(|entity| embedded_in_place(entity, &path_entity_transform));
-    Some(SolidHistoryOperation::Extrusion(SolidHistorySweep {
+    Some(SolidHistoryOperation::Extrusion(Box::new(SolidHistorySweep {
         base,
         operation_major: 1,
         direction: Vector3::new(direction[0], direction[1], direction[2]),
@@ -511,7 +511,7 @@ pub fn extrusion_history(
         // a tapered extrusion (ErrorStatus 53).
         flags_294_296: [false, true, false],
         ..SolidHistorySweep::default()
-    }))
+    })))
 }
 
 pub fn sweep_history(
@@ -523,7 +523,7 @@ pub fn sweep_history(
     let mut base = SolidHistoryNodeBase::new(1);
     base.transform = glam::DMat4::IDENTITY.to_cols_array();
     let (sweep_entity, sweep_entity_transform) = embedded_planar_entity(profile)?;
-    Some(SolidHistoryOperation::Sweep(SolidHistorySweep {
+    Some(SolidHistoryOperation::Sweep(Box::new(SolidHistorySweep {
         base,
         operation_major: 1,
         sweep_entity: Some(sweep_entity),
@@ -534,7 +534,7 @@ pub fn sweep_history(
         path_entity_transform: glam::DMat4::IDENTITY.to_cols_array(),
         reference_point: Vector3::new(reference_point[0], reference_point[1], reference_point[2]),
         ..SolidHistorySweep::default()
-    }))
+    })))
 }
 
 /// Builds a history-backed wall solid along a supported planar curve.
@@ -585,7 +585,7 @@ pub fn polysolid(
     };
     let mut base = SolidHistoryNodeBase::new(1);
     base.transform = glam::DMat4::IDENTITY.to_cols_array();
-    let operation = SolidHistoryOperation::Sweep(SolidHistorySweep {
+    let operation = SolidHistoryOperation::Sweep(Box::new(SolidHistorySweep {
         base,
         operation_major: 1,
         direction: Vector3::new(normal.x * height, normal.y * height, normal.z * height),
@@ -596,7 +596,7 @@ pub fn polysolid(
         path_entity_transform: glam::DMat4::IDENTITY.to_cols_array(),
         reference_point: Vector3::new(start.x, start.y, start.z),
         ..SolidHistorySweep::default()
-    });
+    }));
     let body = ocs_solid::rebuild_body(&operation).ok()?;
     Some((body, operation))
 }

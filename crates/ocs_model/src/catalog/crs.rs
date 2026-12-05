@@ -409,7 +409,7 @@ pub fn model_space_geo_data(document: &Document) -> Option<&GeoData> {
         .objects
         .get(&model_space_geo_data_handle(document)?)?
     {
-        ObjectType::GeoData(geo) => Some(geo),
+        ObjectType::GeoData(geo) => Some(&**geo),
         _ => None,
     }
 }
@@ -448,7 +448,7 @@ pub fn set_document_crs(document: &mut Document, crs: &CrsDefinition) -> Result<
     geo.reactors = vec![dictionary];
     geo.version = 3;
     geo.host_block = model_space;
-    document.objects.insert(handle, ObjectType::GeoData(geo));
+    document.objects.insert(handle, ObjectType::GeoData(Box::new(geo)));
     // Replace a stale entry in place instead of appending a shadowing
     // duplicate under the same key.
     if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&dictionary) {

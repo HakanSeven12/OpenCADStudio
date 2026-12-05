@@ -333,7 +333,7 @@ pub fn set_insert_clip(
     filter.inverse_block_transform = inverse;
     filter.clip_bound_transform = Matrix4::identity();
     doc.objects
-        .insert(spatial, ObjectType::SpatialFilter(filter));
+        .insert(spatial, ObjectType::SpatialFilter(Box::new(filter)));
     match doc.objects.get_mut(&acad_filter) {
         Some(ObjectType::Dictionary(parent)) => parent.add_entry("SPATIAL", spatial),
         Some(ObjectType::DictionaryWithDefault(parent)) => {
@@ -1239,7 +1239,7 @@ mod tests {
         sf.handle = h_spatial;
         sf.display_enabled = true;
         sf.boundary_points = vec![Vector2::new(0.0, 0.0), Vector2::new(10.0, 10.0)];
-        doc.objects.insert(h_spatial, ObjectType::SpatialFilter(sf));
+        doc.objects.insert(h_spatial, ObjectType::SpatialFilter(Box::new(sf)));
 
         // Identity-transform insert (origin, unit scale, no rotation).
         let mut ins = Insert::new("BLK", Vector3::new(0.0, 0.0, 0.0));

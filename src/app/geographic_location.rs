@@ -220,7 +220,7 @@ mod tests {
             geo.up_direction.z = 1.0;
             geo.horizontal_unit_scale = 1.25;
             geo.coordinate_system_datum = "S-JTSK".to_string();
-            geo.clone()
+            (**geo).clone()
         };
         open_and_apply(&mut app, "EPSG:4326");
         assert_eq!(

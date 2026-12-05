@@ -1896,7 +1896,7 @@ mod tests {
             let mut layout = Layout::new("Test");
             layout.handle = handle;
             layout.plot_style_sheet = name.clone();
-            doc.objects.insert(handle, ObjectType::Layout(layout));
+            doc.objects.insert(handle, ObjectType::Layout(Box::new(layout)));
         };
         let mut nested = Document::new();
         with_table(&mut nested);
@@ -2066,7 +2066,7 @@ mod tests {
         layout.handle = layout_handle;
         layout.plot_style_sheet = "PlotStyles/preserved.ctb".into();
         root.objects
-            .insert(layout_handle, ObjectType::Layout(layout));
+            .insert(layout_handle, ObjectType::Layout(Box::new(layout)));
         std::fs::write(
             project.join("root.dwg"),
             crate::io::save_to_bytes(&root, "dwg", root.version).unwrap(),

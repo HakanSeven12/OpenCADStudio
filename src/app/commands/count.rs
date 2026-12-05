@@ -1087,7 +1087,7 @@ mod count_table_tests {
         style.data_row_style.text_height = 2.5;
         style.vertical_margin = 1.0;
         doc.objects
-            .insert(style_handle, ObjectType::TableStyle(style));
+            .insert(style_handle, ObjectType::TableStyle(Box::new(style)));
         app.place_count_table(i, [100.0, 0.0, 0.0], Vec::new());
         let table = count_table(&app, i);
         let handle = table.common.handle;
@@ -1157,7 +1157,7 @@ mod count_table_tests {
         style.header_row_style.text_height = 2.5;
         style.data_row_style.text_height = 2.5;
         style.vertical_margin = 1.0;
-        doc.objects.insert(handle, ObjectType::TableStyle(style));
+        doc.objects.insert(handle, ObjectType::TableStyle(Box::new(style)));
         app.place_count_table(i, [100.0, 0.0, 0.0], Vec::new());
         let table = count_table(&app, i);
         assert_eq!(table.table_style_handle, Some(handle), "current table style");

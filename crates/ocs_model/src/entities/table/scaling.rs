@@ -21,7 +21,7 @@ pub fn prepare(
     let ts = table
         .table_style_handle
         .and_then(|h| match doc.objects.get(&h) {
-            Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+            Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
             _ => None,
         });
     let (hm, vm) = resolved_table_margins(table, ts);

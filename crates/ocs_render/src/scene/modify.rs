@@ -3841,8 +3841,8 @@ mod copy_field_tests {
         };
         doc.objects.insert(root_h, ObjectType::Dictionary(root));
         doc.objects.insert(fields_h, ObjectType::Dictionary(fields));
-        doc.objects.insert(text_h, ObjectType::Field(text));
-        doc.objects.insert(child_h, ObjectType::Field(child));
+        doc.objects.insert(text_h, ObjectType::Field(Box::new(text)));
+        doc.objects.insert(child_h, ObjectType::Field(Box::new(child)));
         (root_h, text_h, child_h)
     }
 

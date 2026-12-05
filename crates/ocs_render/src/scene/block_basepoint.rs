@@ -109,7 +109,7 @@ pub fn create(
             graph,
             "BLOCKBASEPOINTPARAMETER",
             "AcDbBlockBasepointParameter",
-            DynamicBlockData::BasePointParameter(native),
+            DynamicBlockData::BasePointParameter(Box::new(native)),
         )),
     );
     authoring::append_single(document, graph, slots, handle);

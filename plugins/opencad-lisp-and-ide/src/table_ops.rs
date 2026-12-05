@@ -17,15 +17,15 @@ const TITLE: i64 = 2;
 const HEADER: i64 = 4;
 
 pub(crate) fn style_named<'a>(doc: &'a Document, name: &str) -> Option<&'a TableStyle> {
-    doc.objects.values().find_map(|object| match object {
+    (doc.objects.values().find_map(|object| match object {
         ObjectType::TableStyle(style) if style.name.eq_ignore_ascii_case(name) => Some(style),
         _ => None,
-    })
+    })).map(|b| &**b)
 }
 
 fn style_of<'a>(doc: &'a Document, table: &Table) -> Option<&'a TableStyle> {
     match doc.objects.get(&table.table_style_handle?) {
-        Some(ObjectType::TableStyle(style)) => Some(style),
+        Some(ObjectType::TableStyle(style)) => Some(&**style),
         _ => None,
     }
 }

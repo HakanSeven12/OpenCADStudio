@@ -456,18 +456,18 @@ pub fn set(
                     },
                 };
                 if config.kind == Kind::Linear {
-                    DynamicBlockData::LinearGrip(oriented)
+                    DynamicBlockData::LinearGrip(Box::new(oriented))
                 } else {
-                    DynamicBlockData::AlignmentGrip(oriented)
+                    DynamicBlockData::AlignmentGrip(Box::new(oriented))
                 }
             }
             Kind::Polar => DynamicBlockData::PolarGrip(native),
             Kind::Rotation => DynamicBlockData::RotationGrip(native),
-            Kind::Flip => DynamicBlockData::FlipGrip(BlockFlipGrip {
+            Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
                 grip: native,
                 combined_state: flip,
                 orientation: config.end - config.base,
-            }),
+            })),
             Kind::Lookup => DynamicBlockData::LookupGrip(native),
             Kind::Table => DynamicBlockData::PropertiesTableGrip(native),
             Kind::Visibility => DynamicBlockData::VisibilityGrip(native),
@@ -486,7 +486,7 @@ pub fn set(
         };
         let mut native = native.clone();
         native.property_info_count = ids[0];
-        crate::scene::block_visibility::store(&mut staged, native);
+        crate::scene::block_visibility::store(&mut staged, *(native));
     } else {
         let ObjectType::DynamicBlock(object) = staged.objects.get_mut(&parameter).unwrap() else {
             unreachable!()

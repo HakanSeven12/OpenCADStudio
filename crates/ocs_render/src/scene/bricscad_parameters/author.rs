@@ -2072,13 +2072,13 @@ fn ensure_network(document: &mut Document, owner: Handle) -> Result<Handle> {
             reactors: vec![dictionary],
             dxf_name: "ACDBASSOCNETWORK".into(),
             cpp_class_name: "AcDbAssocNetwork".into(),
-            data: AssociativeData::Network(AssocNetwork {
+            data: AssociativeData::Network(Box::new(AssocNetwork {
                 action: AssocAction {
                     class_version: 2,
                     ..Default::default()
                 },
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );
@@ -2122,7 +2122,7 @@ fn new_variable(
             owner: network,
             dxf_name: "ACDBASSOCVARIABLE".into(),
             cpp_class_name: "AcDbAssocVariable".into(),
-            data: AssociativeData::Variable(AssocVariable {
+            data: AssociativeData::Variable(Box::new(AssocVariable {
                 action: AssocAction {
                     class_version: 2,
                     owning_network: network,
@@ -2136,7 +2136,7 @@ fn new_variable(
                 description: description.to_string(),
                 value,
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );
@@ -2205,7 +2205,7 @@ fn set_expression(document: &mut Document, variable: Handle, expression: &str, r
                 owner: variable,
                 dxf_name: "ACDBASSOCVALUEDEPENDENCY".into(),
                 cpp_class_name: "AcDbAssocValueDependency".into(),
-                data: AssociativeData::ValueDependency(AssocValueDependency {
+                data: AssociativeData::ValueDependency(Box::new(AssocValueDependency {
                     dependency: AssocDependency {
                         class_version: 2,
                         is_read_dependency: true,
@@ -2217,7 +2217,7 @@ fn set_expression(document: &mut Document, variable: Handle, expression: &str, r
                     },
                     value,
                     ..Default::default()
-                }),
+                })),
                 ..Default::default()
             }),
         );

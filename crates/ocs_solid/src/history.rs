@@ -1563,13 +1563,13 @@ mod tests {
 
     fn cube(id: i32, size: [f64; 3]) -> SolidHistoryTree {
         SolidHistoryTree {
-            operation: SolidHistoryOperation::Box(SolidHistoryBox {
+            operation: SolidHistoryOperation::Box(Box::new(SolidHistoryBox {
                 base: SolidHistoryNodeBase::new(id),
                 length: size[0],
                 width: size[1],
                 height: size[2],
                 ..SolidHistoryBox::default()
-            }),
+            })),
             operands: Vec::new(),
         }
     }
@@ -1577,13 +1577,13 @@ mod tests {
     #[test]
     fn a_boolean_step_rebuilds_from_both_operands() {
         let mut tree = SolidHistoryTree {
-            operation: SolidHistoryOperation::Boolean(SolidHistoryBoolean {
+            operation: SolidHistoryOperation::Boolean(Box::new(SolidHistoryBoolean {
                 base: SolidHistoryNodeBase::new(3),
                 operation: SolidHistoryBoolean::SUBTRACT,
                 first_operand: 1,
                 second_operand: 2,
                 ..SolidHistoryBoolean::default()
-            }),
+            })),
             operands: vec![cube(1, [4.0, 4.0, 4.0]), cube(2, [2.0, 2.0, 8.0])],
         };
         let body = rebuild_history_tree(&tree).expect("a box with a square hole");

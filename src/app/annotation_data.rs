@@ -250,7 +250,7 @@ fn link_fallback_name(link: &DataLink) -> String {
 pub(crate) fn add_data_link(doc: &mut Document, name: &str, mut link: DataLink) -> Handle {
     stamp_data_link(&mut link);
     let handle = doc.allocate_handle();
-    let mut object = ClassObject::new(ClassObjectData::DataLink(link));
+    let mut object = ClassObject::new(ClassObjectData::DataLink(Box::new(link)));
     object.handle = handle;
     doc.objects.insert(handle, ObjectType::ClassObject(object));
     put_data_link_entry(doc, handle, name);
@@ -786,13 +786,13 @@ fn table_style_choices(doc: &Document) -> Vec<crate::modules::annotate::table_cm
                 Some(crate::modules::annotate::table_cmd::StyleChoice {
                     name: style.name.clone(),
                     handle: *handle,
-                    style: style_copy,
-                    template: style.template().and_then(|template| {
+                    style: *(style_copy),
+                    template: (style.template().and_then(|template| {
                         match doc.objects.get(&template) {
                             Some(ObjectType::TableTemplate(table)) => Some(table.clone()),
                             _ => None,
                         }
-                    }),
+                    })).map(|b| *b),
                 })
             }
             _ => None,

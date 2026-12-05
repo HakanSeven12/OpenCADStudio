@@ -133,7 +133,7 @@ impl OpenCADStudio {
     /// Mutable access to the currently selected multileader style.
     pub(in crate::app) fn mleaderstyle_mut(&mut self, tab: usize) -> Option<&mut MultiLeaderStyle> {
         let name = self.style_dialogs.mleaderstyle_selected.clone();
-        self.tabs[tab]
+        (self.tabs[tab]
             .scene
             .session.document
             .objects
@@ -141,12 +141,12 @@ impl OpenCADStudio {
             .find_map(|o| match o {
                 ObjectType::MultiLeaderStyle(s) if s.name == name => Some(s),
                 _ => None,
-            })
+            })).map(|b| &mut **b)
     }
 
     fn mleaderstyle_ref(&self, tab: usize) -> Option<&MultiLeaderStyle> {
         let name = &self.style_dialogs.mleaderstyle_selected;
-        self.tabs[tab]
+        (self.tabs[tab]
             .scene
             .session.document
             .objects
@@ -154,7 +154,7 @@ impl OpenCADStudio {
             .find_map(|o| match o {
                 ObjectType::MultiLeaderStyle(s) if &s.name == name => Some(s),
                 _ => None,
-            })
+            })).map(|b| &**b)
     }
 
     /// Fill the editor's typed values from the selected multileader style.
@@ -443,7 +443,7 @@ impl OpenCADStudio {
         let doc = &mut self.tabs[i].scene.session.document;
         match m.backup {
             Some(style) => {
-                doc.objects.insert(m.handle, ObjectType::MultiLeaderStyle(style));
+                doc.objects.insert(m.handle, ObjectType::MultiLeaderStyle(Box::new(style)));
             }
             None => {
                 crate::app::style_ops::remove_object(doc, m.handle);
@@ -861,7 +861,7 @@ impl OpenCADStudio {
             .scene
             .session.document
             .objects
-            .insert(handle, ObjectType::MultiLeaderStyle(style));
+            .insert(handle, ObjectType::MultiLeaderStyle(Box::new(style)));
     }
 
     fn mleader_style_ok(&mut self) -> Task<Message> {

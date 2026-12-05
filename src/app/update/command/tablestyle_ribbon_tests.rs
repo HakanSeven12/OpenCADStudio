@@ -15,7 +15,7 @@ fn tablestyle_ribbon_pick_writes_header_and_dirties() {
     extra.handle = app.tabs[i].scene.session.document.allocate_handle();
     app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
-        document::objects::ObjectType::TableStyle(extra),
+        document::objects::ObjectType::TableStyle(Box::new(extra)),
     );
     app.tabs[i].dirty = false;
     let _ = app.on_ribbon_style_changed(StyleKey::TableStyle, "EXTRA".to_string());
@@ -40,7 +40,7 @@ fn tablestyle_pick_flows_into_table_insert() {
     extra.handle = app.tabs[i].scene.session.document.allocate_handle();
     app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
-        document::objects::ObjectType::TableStyle(extra),
+        document::objects::ObjectType::TableStyle(Box::new(extra)),
     );
     let _ = app.on_ribbon_style_changed(StyleKey::TableStyle, "EXTRA".to_string());
     app.open_table_insert();
@@ -144,7 +144,7 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
     extra.handle = app.tabs[i].scene.session.document.allocate_handle();
     app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
-        document::objects::ObjectType::TableStyle(extra),
+        document::objects::ObjectType::TableStyle(Box::new(extra)),
     );
     let prev_table_style = app.tabs[i]
         .scene

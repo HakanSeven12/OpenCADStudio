@@ -431,7 +431,7 @@ pub fn create_with(
         ..Default::default()
     };
     let data = match kind {
-        Kind::Linear => DynamicBlockData::LinearParameter(BlockLinearParameter {
+        Kind::Linear => DynamicBlockData::LinearParameter(Box::new(BlockLinearParameter {
             parameter: native,
             distance_name,
             distance: values[0],
@@ -439,8 +439,8 @@ pub fn create_with(
                 .map(ValueSet::record)
                 .unwrap_or_else(default_value_set),
             ..Default::default()
-        }),
-        Kind::Polar => DynamicBlockData::PolarParameter(BlockPolarParameter {
+        })),
+        Kind::Polar => DynamicBlockData::PolarParameter(Box::new(BlockPolarParameter {
             parameter: native,
             distance_name,
             angle_name,
@@ -452,8 +452,8 @@ pub fn create_with(
                 ..Default::default()
             },
             ..Default::default()
-        }),
-        Kind::XY => DynamicBlockData::XYParameter(BlockXYParameter {
+        })),
+        Kind::XY => DynamicBlockData::XYParameter(Box::new(BlockXYParameter {
             parameter: native,
             x_label,
             y_label,
@@ -462,7 +462,7 @@ pub fn create_with(
             x_value_set: default_value_set(),
             y_value_set: default_value_set(),
             ..Default::default()
-        }),
+        })),
     };
     document.objects.insert(
         parameter,
@@ -480,10 +480,10 @@ pub fn create_with(
         Kind::Linear => {
             let d = end - base;
             let length = d.x.hypot(d.y);
-            DynamicBlockData::LinearGrip(BlockOrientedGrip {
+            DynamicBlockData::LinearGrip(Box::new(BlockOrientedGrip {
                 grip: native_grip,
                 orientation: Vector3::new(d.x / length, d.y / length, 0.0),
-            })
+            }))
         }
         Kind::Polar => DynamicBlockData::PolarGrip(native_grip),
         Kind::XY => DynamicBlockData::XYGrip(native_grip),

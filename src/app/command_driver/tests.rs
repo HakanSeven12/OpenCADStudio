@@ -388,7 +388,7 @@ mod mission_m100_tests {
     }
 
     fn style(app: &OpenCADStudio, name: &str) -> document::objects::MultiLeaderStyle {
-        app.tabs[app.active_tab]
+        *(app.tabs[app.active_tab]
             .scene
             .session.document
             .objects
@@ -401,7 +401,7 @@ mod mission_m100_tests {
                 }
                 _ => None,
             })
-            .expect("style")
+            .expect("style"))
     }
 
     fn leader(app: &OpenCADStudio, handle: document::Handle) -> document::entities::MultiLeader {
@@ -911,7 +911,7 @@ mod table_style_tests {
     use document::objects::ObjectType;
 
     fn style(app: &OpenCADStudio, name: &str) -> document::objects::TableStyle {
-        app.tabs[app.active_tab]
+        *(app.tabs[app.active_tab]
             .scene
             .session.document
             .objects
@@ -922,7 +922,7 @@ mod table_style_tests {
                 }
                 _ => None,
             })
-            .expect("the style exists")
+            .expect("the style exists"))
     }
 
     /// TABLESTYLE could create a style and make it current but every style it

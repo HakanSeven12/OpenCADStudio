@@ -1714,7 +1714,7 @@ impl OpenCADStudio {
                             styles: styles.clone(),
                             selected: &self.table_style_manager.tablestyle_selected,
                             current: &tab.scene.session.document.header.current_table_style_name,
-                            style: selected_style,
+                            style: (selected_style).map(|b| &**b),
                             tab: self.table_style_manager.tablestyle_tab,
                             compare_name: compare_name.clone(),
                             compare_opts: compare_opts.clone(),
@@ -1755,7 +1755,7 @@ impl OpenCADStudio {
                                 .and_then(|style| style.template())
                                 .and_then(|handle| tab.scene.session.document.objects.get(&handle))
                                 .and_then(|object| match object {
-                                    ObjectType::TableTemplate(table) => Some(table),
+                                    ObjectType::TableTemplate(table) => Some(&**table),
                                     _ => None,
                                 }),
                             rename_active: self.style_manager.style_rename.as_deref(),
@@ -1879,7 +1879,7 @@ impl OpenCADStudio {
                             in_use: in_use.clone(),
                             selected: &self.style_dialogs.mleaderstyle_selected,
                             current: &tab.active_mleader_style,
-                            style,
+                            style: style.map(|b| &**b),
                             landing_distance: &self.mleader_style_dialog.mls_landing_distance,
                             landing_gap: &self.mleader_style_dialog.mls_landing_gap,
                             arrowhead_size: &self.mleader_style_dialog.mls_arrowhead_size,

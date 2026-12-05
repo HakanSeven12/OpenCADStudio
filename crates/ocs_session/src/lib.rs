@@ -97,7 +97,7 @@ impl Session {
             }
         }
         let found = self.document.objects.iter().find_map(|(handle, object)| match object {
-            ObjectType::Layout(layout) if matches(&layout.name) => Some((*handle, layout)),
+            ObjectType::Layout(layout) if matches(&layout.name) => Some((*handle, &**layout)),
             _ => None,
         });
         if let Some((handle, _)) = found {

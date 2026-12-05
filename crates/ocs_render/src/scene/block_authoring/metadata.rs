@@ -475,7 +475,7 @@ fn text_mut(object: &mut ObjectType, field: Field) -> Option<&mut String> {
 }
 fn sync_visibility(document: &mut Document, handle: Handle) {
     if let Some(ObjectType::BlockVisibilityParameter(parameter)) = document.objects.get(&handle) {
-        super::super::block_visibility::store(document, parameter.clone());
+        super::super::block_visibility::store(document, *(parameter.clone()));
     }
 }
 pub fn set_text(
@@ -533,7 +533,7 @@ pub fn set_text(
         let ObjectType::DynamicBlock(object) = document.objects.get_mut(&table).unwrap() else {
             unreachable!()
         };
-        object.data = Data::LookupAction(edited);
+        object.data = Data::LookupAction(Box::new(edited));
     }
     sync_visibility(document, handle);
     Ok(true)

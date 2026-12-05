@@ -204,7 +204,7 @@ pub fn merge_mleader_styles(
                 *h = h.and_then(|h| map.get(&h).copied());
             }
             let h = s.handle;
-            doc.objects.insert(h, ObjectType::MultiLeaderStyle(s));
+            doc.objects.insert(h, ObjectType::MultiLeaderStyle(Box::new(s)));
             h
         });
         map.insert(source.handle, target);

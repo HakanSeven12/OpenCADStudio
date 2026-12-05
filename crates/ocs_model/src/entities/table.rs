@@ -565,7 +565,7 @@ pub fn data_text_height(table: &Table, document: &document::Document) -> f64 {
     table
         .table_style_handle
         .and_then(|handle| match document.objects.get(&handle) {
-            Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+            Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
             _ => None,
         })
         .map_or(0.18, |style| style.data_row_style.text_height)
@@ -1411,7 +1411,7 @@ fn cell_formula_parts_with(
         return None;
     };
     let field = |h| match document.objects.get(&h) {
-        Some(document::objects::ObjectType::Field(f)) => Some(f),
+        Some(document::objects::ObjectType::Field(f)) => Some(&**f),
         _ => None,
     };
     let mut current = field(content.field_handle?)?;
@@ -1665,7 +1665,7 @@ pub fn block_cell_inserts(
             .objects
             .get(&handle)
             .and_then(|object| match object {
-                document::objects::ObjectType::TableStyle(style) => Some(style),
+                document::objects::ObjectType::TableStyle(style) => Some(&**style),
                 _ => None,
             })
     });
@@ -1834,7 +1834,7 @@ pub fn block_cell_inserts(
                     table,
                     table.table_style_handle.and_then(|handle| {
                         match document.objects.get(&handle) {
-                            Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+                            Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
                             _ => None,
                         }
                     }),
@@ -2122,7 +2122,7 @@ impl RenderConvertible for Table {
         let table_style: Option<&document::objects::TableStyle> =
             self.table_style_handle.and_then(|h| {
                 document.objects.get(&h).and_then(|obj| match obj {
-                    document::objects::ObjectType::TableStyle(ts) => Some(ts),
+                    document::objects::ObjectType::TableStyle(ts) => Some(&**ts),
                     _ => None,
                 })
             });
@@ -2411,7 +2411,7 @@ pub fn tessellate_table(
     let table_style: Option<&document::objects::TableStyle> =
         tab.table_style_handle.and_then(|h| {
             document.objects.get(&h).and_then(|obj| match obj {
-                document::objects::ObjectType::TableStyle(ts) => Some(ts),
+                document::objects::ObjectType::TableStyle(ts) => Some(&**ts),
                 _ => None,
             })
         });
@@ -5281,7 +5281,7 @@ pub fn table_indicator(
     let table_style: Option<&document::objects::TableStyle> =
         tab.table_style_handle
             .and_then(|h| match document.objects.get(&h)? {
-                document::objects::ObjectType::TableStyle(ts) => Some(ts),
+                document::objects::ObjectType::TableStyle(ts) => Some(&**ts),
                 _ => None,
             });
     let (h, down) = table_axes(tab);
@@ -5696,7 +5696,7 @@ mod tests {
         let handle = document.allocate_handle();
         document
             .objects
-            .insert(handle, document::objects::ObjectType::TableStyle(style));
+            .insert(handle, document::objects::ObjectType::TableStyle(Box::new(style)));
         let mut table = Table::new(Vector3::ZERO, 3, 1);
         table.table_style_handle = Some(handle);
         table.columns[0].width = 60.0;
@@ -5742,7 +5742,7 @@ mod tests {
             let handle = document.allocate_handle();
             document
                 .objects
-                .insert(handle, document::objects::ObjectType::TableStyle(style));
+                .insert(handle, document::objects::ObjectType::TableStyle(Box::new(style)));
             let mut table = Table::new(Vector3::ZERO, rows, 1);
             table.table_style_handle = Some(handle);
             // Cells large enough for the text, so the band is not shrunk to fit them.
@@ -5779,7 +5779,7 @@ mod tests {
         let margin = standard.vertical_margin;
         document
             .objects
-            .insert(style, document::objects::ObjectType::TableStyle(standard));
+            .insert(style, document::objects::ObjectType::TableStyle(Box::new(standard)));
         let mut table = Table::new(Vector3::ZERO, 1, 1);
         table.table_style_handle = Some(style);
         table.columns[0].width = 12.27;
@@ -6893,7 +6893,7 @@ pub fn commit_fill_fields(
             continue;
         }
         let field = |handle| match document.objects.get(&handle) {
-            Some(ObjectType::Field(field)) => Some(field),
+            Some(ObjectType::Field(field)) => Some(&**field),
             _ => None,
         };
         let Some(container) = field(container) else {
@@ -6952,7 +6952,7 @@ fn moved_nested_formula_code(
     use document::objects::ObjectType;
     let _ = table;
     let field = |h| match document.objects.get(&h) {
-        Some(ObjectType::Field(f)) => Some(f),
+        Some(ObjectType::Field(f)) => Some(&**f),
         _ => None,
     };
     let container = field(container)?;
@@ -8273,7 +8273,7 @@ fn cell_text_extents(
         table
             .table_style_handle
             .and_then(|handle| match document.objects.get(&handle) {
-                Some(document::objects::ObjectType::TableStyle(style)) => Some(style),
+                Some(document::objects::ObjectType::TableStyle(style)) => Some(&**style),
                 _ => None,
             });
     let title_suppressed = resolved_title_suppressed(table, table_style);
@@ -8455,9 +8455,9 @@ pub fn store_cell_geometry(
                 Some(document::objects::ObjectType::TableStyle(style)) => Some(style.clone()),
                 _ => None,
             });
-    let (h_margin, v_margin) = resolved_table_margins(table, table_style.as_ref());
-    let title_suppressed = resolved_title_suppressed(table, table_style.as_ref());
-    let header_suppressed = resolved_header_suppressed(table, table_style.as_ref());
+    let (h_margin, v_margin) = resolved_table_margins(table, (table_style.as_ref()).map(|b| &**b));
+    let title_suppressed = resolved_title_suppressed(table, (table_style.as_ref()).map(|b| &**b));
+    let header_suppressed = resolved_header_suppressed(table, (table_style.as_ref()).map(|b| &**b));
     let mut placed = Vec::new();
     for extent in cell_text_extents(table, document, false) {
         let row = &table.rows[extent.row];

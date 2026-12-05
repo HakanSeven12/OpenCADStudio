@@ -616,7 +616,7 @@ impl OpenCADStudio {
                 self.add_solid_model(
                     empty_solid3d(),
                     body,
-                    document::objects::SolidHistoryOperation::Sweep(record),
+                    document::objects::SolidHistoryOperation::Sweep(Box::new(record)),
                 )
             };
             if created.is_null() {
@@ -746,7 +746,7 @@ impl OpenCADStudio {
                     if !handle.is_null() {
                         self.tabs[i].scene.create_solid_history(
                             handle,
-                            document::objects::SolidHistoryOperation::Loft(record),
+                            document::objects::SolidHistoryOperation::Loft(Box::new(record)),
                         );
                         // An associative surface keeps reading its cross
                         // sections (each section a single object).
@@ -777,7 +777,7 @@ impl OpenCADStudio {
                     self.add_solid_model(
                         empty_solid3d(),
                         body,
-                        document::objects::SolidHistoryOperation::Loft(record),
+                        document::objects::SolidHistoryOperation::Loft(Box::new(record)),
                     )
                 };
                 if created.is_null() {

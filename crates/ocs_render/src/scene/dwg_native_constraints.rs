@@ -1188,7 +1188,7 @@ impl Allocator<'_> {
             group_handle,
             "ACDBASSOCGEOMDEPENDENCY",
             "AcDbAssocGeomDependency",
-            AssociativeData::GeomDependency(AssocGeomDependency {
+            AssociativeData::GeomDependency(Box::new(AssocGeomDependency {
                 dependency: AssocDependency {
                     class_version: 2,
                     is_read_dependency: true,
@@ -1214,7 +1214,7 @@ impl Allocator<'_> {
                     class_code: 1,
                     ..Default::default()
                 },
-            }),
+            })),
         )
     }
 
@@ -1242,7 +1242,7 @@ impl Allocator<'_> {
             network_handle,
             "ACDBASSOCVARIABLE",
             "AcDbAssocVariable",
-            AssociativeData::Variable(AssocVariable {
+            AssociativeData::Variable(Box::new(AssocVariable {
                 action: AssocAction {
                     class_version: 2,
                     owning_network: network_handle,
@@ -1259,7 +1259,7 @@ impl Allocator<'_> {
                 cached_value: String::new(),
                 flag: false,
                 dependencies: Vec::new(),
-            }),
+            })),
         );
         self.variables.insert(name.to_string(), handle);
         self.variable_actions.push(handle);
@@ -1278,7 +1278,7 @@ impl Allocator<'_> {
             group_handle,
             "ACDBASSOCVALUEDEPENDENCY",
             "AcDbAssocValueDependency",
-            AssociativeData::ValueDependency(AssocValueDependency {
+            AssociativeData::ValueDependency(Box::new(AssocValueDependency {
                 dependency: AssocDependency {
                     class_version: 2,
                     is_read_dependency: true,
@@ -1292,7 +1292,7 @@ impl Allocator<'_> {
                 class_version: 0,
                 name: String::new(),
                 value,
-            }),
+            })),
         );
         if let Some(ObjectType::Associative(variable)) =
             self.document.objects.get_mut(&variable_handle)
@@ -3077,7 +3077,7 @@ fn source_reads(
             action,
             "ACDBASSOCGEOMDEPENDENCY",
             "AcDbAssocGeomDependency",
-            AssociativeData::GeomDependency(AssocGeomDependency {
+            AssociativeData::GeomDependency(Box::new(AssocGeomDependency {
                 dependency,
                 class_version: 0,
                 enabled: true,
@@ -3088,7 +3088,7 @@ fn source_reads(
                     values: vec![0, 2, ids[index]],
                     leading_flag: false,
                 },
-            }),
+            })),
         ));
     }
     Some(pairs)
@@ -3335,7 +3335,7 @@ fn materialize_source_surface_actions(
             action,
             dxf,
             class,
-            AssociativeData::SurfaceActionBody(AssocSurfaceActionBody {
+            AssociativeData::SurfaceActionBody(Box::new(AssocSurfaceActionBody {
                 kind,
                 action_body: AssocActionBody { version: 2 },
                 surface_body: AssocSurfaceBody {
@@ -3347,7 +3347,7 @@ fn materialize_source_surface_actions(
                     grip_status: 0,
                 },
                 ..Default::default()
-            }),
+            })),
         ));
         for (handle, owner, dxf, class, data) in objects {
             allocator.insert_associative_at(handle, owner, dxf, class, data);
@@ -3506,12 +3506,12 @@ fn materialize_swept_surface_actions(
                     variable,
                     "ACDBASSOCVALUEDEPENDENCY",
                     "AcDbAssocValueDependency",
-                    AssociativeData::ValueDependency(AssocValueDependency {
+                    AssociativeData::ValueDependency(Box::new(AssocValueDependency {
                         dependency: dependency(named, true, index as i32 + 1, 0),
                         class_version: 0,
                         name: String::new(),
                         value: Allocator::numeric_eval(named_value),
-                    }),
+                    })),
                 ));
                 reactors.push((named, reads));
                 variable_dependencies.push(AssocVariableDependency {
@@ -3524,7 +3524,7 @@ fn materialize_swept_surface_actions(
                 network,
                 "ACDBASSOCVARIABLE",
                 "AcDbAssocVariable",
-                AssociativeData::Variable(AssocVariable {
+                AssociativeData::Variable(Box::new(AssocVariable {
                     action: AssocAction {
                         class_version: 2,
                         owning_network: network,
@@ -3541,19 +3541,19 @@ fn materialize_swept_surface_actions(
                     cached_value: String::new(),
                     flag: false,
                     dependencies: variable_dependencies,
-                }),
+                })),
             ));
             objects.push((
                 read_by_action,
                 action,
                 "ACDBASSOCVALUEDEPENDENCY",
                 "AcDbAssocValueDependency",
-                AssociativeData::ValueDependency(AssocValueDependency {
+                AssociativeData::ValueDependency(Box::new(AssocValueDependency {
                     dependency: dependency(variable, true, dependencies.len() as i32 + 1, 0),
                     class_version: 0,
                     name: String::new(),
                     value: Allocator::numeric_eval(value),
-                }),
+                })),
             ));
             reactors.push((variable, read_by_action));
             dependencies.push(read_by_action);
@@ -3606,7 +3606,7 @@ fn materialize_swept_surface_actions(
             action,
             "ACDBASSOCSWEPTSURFACEACTIONBODY",
             "AcDbAssocSweptSurfaceActionBody",
-            AssociativeData::SurfaceActionBody(AssocSurfaceActionBody {
+            AssociativeData::SurfaceActionBody(Box::new(AssocSurfaceActionBody {
                 kind: AssocSurfaceActionKind::Swept,
                 action_body: AssocActionBody { version: 2 },
                 surface_body: AssocSurfaceBody {
@@ -3618,7 +3618,7 @@ fn materialize_swept_surface_actions(
                     grip_status: 0,
                 },
                 ..Default::default()
-            }),
+            })),
         ));
         objects.push((
             written,
@@ -3991,7 +3991,7 @@ fn materialize_scope(
             network_handle,
             "ASSOC2DCONSTRAINTGROUP",
             "AcDbAssoc2dConstraintGroup",
-            AssociativeData::ConstraintGroup(group),
+            AssociativeData::ConstraintGroup(Box::new(group)),
         );
     }
 
@@ -4095,7 +4095,7 @@ fn materialize_scope(
         holder_handle,
         "ACDBASSOCNETWORK",
         "AcDbAssocNetwork",
-        AssociativeData::Network(network),
+        AssociativeData::Network(Box::new(network)),
     );
     if let Some(ObjectType::Associative(network)) =
         allocator.document.objects.get_mut(&network_handle)
@@ -4150,13 +4150,13 @@ impl Scene {
             object.handle = root;
             object.owner = dictionary;
             object.reactors.push(dictionary);
-            object.data = AssociativeData::Network(AssocNetwork {
+            object.data = AssociativeData::Network(Box::new(AssocNetwork {
                 action: AssocAction {
                     class_version: 2,
                     ..Default::default()
                 },
                 ..Default::default()
-            });
+            }));
             document
                 .objects
                 .insert(root, ObjectType::Associative(object));
@@ -4389,7 +4389,7 @@ impl Scene {
             reactors: vec![global_dictionary],
             dxf_name: "ACDBASSOCNETWORK".to_string(),
             cpp_class_name: "AcDbAssocNetwork".to_string(),
-            data: AssociativeData::Network(AssocNetwork {
+            data: AssociativeData::Network(Box::new(AssocNetwork {
                 action: AssocAction {
                     class_version: 2,
                     ..Default::default()
@@ -4404,7 +4404,7 @@ impl Scene {
                     })
                     .collect(),
                 owned_actions: Vec::new(),
-            }),
+            })),
             ..Default::default()
         };
         self.session.document

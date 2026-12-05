@@ -37,7 +37,7 @@ pub fn parameters(
         .iter()
         .filter_map(|node| match document.objects.get(&node.expression) {
             Some(ObjectType::DynamicBlock(object)) if object.owner == graph => match &object.data {
-                DynamicBlockData::PointParameter(parameter) => Some((object.handle, parameter)),
+                DynamicBlockData::PointParameter(parameter) => Some((object.handle, &**parameter)),
                 _ => None,
             },
             _ => None,
@@ -123,7 +123,7 @@ pub fn create(
             graph,
             "BLOCKPOINTPARAMETER",
             "AcDbBlockPointParameter",
-            DynamicBlockData::PointParameter(native),
+            DynamicBlockData::PointParameter(Box::new(native)),
         )),
     );
     document.objects.insert(

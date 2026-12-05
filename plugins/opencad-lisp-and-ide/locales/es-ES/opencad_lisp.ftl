@@ -96,7 +96,7 @@ toolbar-switch-to-cad = Ir a CAD
 toolbar-transparency-tip = Alternar transparencia de ventana
 toolbar-settings = Ajustes
 toolbar-settings-tip = Abrir ajustes del IDE
-toolbar-help = Ayuda ▾
+toolbar-help = Ayuda
 toolbar-help-tip = Ayuda y tutoriales
 
 ## Editor, Context Menu & Autocomplete

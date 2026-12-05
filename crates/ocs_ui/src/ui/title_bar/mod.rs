@@ -20,7 +20,7 @@ pub use platform::{
 
 use iced::widget::{button, column, container, mouse_area, row, stack, text, Space};
 use iced::window::Direction;
-use iced::{mouse, Background, Element, Fill, Length, Padding, Theme};
+use iced::{mouse, Background, Color, Element, Fill, Length, Padding, Theme};
 
 use crate::ui::message::Message;
 use crate::ui::kit::{tooltip, TipPosition};
@@ -363,6 +363,9 @@ fn system_hover(button: Button) -> bool {
     false
 }
 
+/// The hovered close button's background (Windows 11 and Breeze).
+const CLOSE_RED: Color = Color::from_rgb(0.769, 0.169, 0.110);
+
 /// One window button in the desktop's `style`.
 fn caption<'a>(style: ButtonStyle, which: Button, maximized: bool) -> Element<'a, Message> {
     let (msg, tip) = match which {
@@ -407,14 +410,16 @@ fn caption<'a>(style: ButtonStyle, which: Button, maximized: bool) -> Element<'a
         let background = match style {
             ButtonStyle::Adwaita if lit => Some(chrome::border(theme)),
             ButtonStyle::Adwaita => Some(chrome::hover(theme)),
-            _ if red => Some(chrome::danger(theme)),
+            // The system's close red, not the theme's danger colour: a
+            // theme can make that white, which hides the light icon. (#4291)
+            _ if red => Some(CLOSE_RED),
             _ if lit => Some(chrome::hover(theme)),
             _ => None,
         };
         button::Style {
             background: background.map(Background::Color),
             text_color: if red {
-                chrome::strong(theme)
+                Color::WHITE
             } else {
                 chrome::text(theme)
             },

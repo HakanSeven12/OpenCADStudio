@@ -1,8 +1,8 @@
 use super::*;
 use crate::ifc_plan;
+use crate::ui::messages::TabMsg;
 use crate::ui::window::ifc_plan::{IfcPlanDialog, IfcPlanMsg, IfcXrefTarget};
 use crate::ui::window::import_dialogs::ImportDialogMsg;
-use crate::ui::messages::TabMsg;
 
 fn message(event: IfcPlanMsg) -> Message {
     Message::ImportDialog(ImportDialogMsg::IfcPlan(event))
@@ -34,7 +34,8 @@ impl OpenCADStudio {
 
         #[cfg(target_arch = "wasm32")]
         if self
-            .dialogs.import_dialogs
+            .dialogs
+            .import_dialogs
             .ifc_plan
             .as_ref()
             .is_some_and(|state| state.xref.is_some())
@@ -53,7 +54,8 @@ impl OpenCADStudio {
 
         #[cfg(target_os = "windows")]
         if let Some(owner) = self
-            .tool_ui.tool_windows
+            .tool_ui
+            .tool_windows
             .iter()
             .find(|tool| tool.kind == IfcPlan)
             .and_then(|tool| tool.window)
@@ -137,7 +139,8 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 let bytes = crate::scene::model::pdf_raster::source_bytes(&path);
                 let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
-                ifc_plan::load_model(&bytes).map(std::sync::Arc::new)
+                ifc_plan::load_model_for_source(&bytes, ifc_plan::source_basename(&path))
+                    .map(std::sync::Arc::new)
             },
             move |result| {
                 Message::ToolWindowTask(
@@ -153,7 +156,8 @@ impl OpenCADStudio {
         match event {
             IfcPlanMsg::Picked(ticket, Some(path)) if self.window_read_current(ticket, IfcPlan) => {
                 if let Some((tab_id, generation)) = self
-                    .dialogs.import_dialogs
+                    .dialogs
+                    .import_dialogs
                     .ifc_plan
                     .as_ref()
                     .and_then(|state| state.xref.as_ref())
@@ -179,7 +183,8 @@ impl OpenCADStudio {
             _ => {}
         }
         let Some(state) = self
-            .dialogs.import_dialogs
+            .dialogs
+            .import_dialogs
             .ifc_plan
             .as_mut()
             .filter(|_| self.active_modal == Some(IfcPlan))
@@ -192,7 +197,16 @@ impl OpenCADStudio {
             IfcPlanMsg::Loaded(_, result) => {
                 state.pending = false;
                 match result {
-                    Ok(model) => state.set_model(model),
+                    Ok(model) => {
+                        for warning in &model.preparation_warnings {
+                            self.command_line
+                                .push_output(&format!("IFC preparation: {warning}"));
+                        }
+                        let has_preparation_warnings = !model.preparation_warnings.is_empty();
+                        state.set_model(model);
+                        state.warning = has_preparation_warnings
+                            .then(|| crate::tr!("ifc2plan", "geometry-warning"));
+                    }
                     Err(error) => state.error = Some(error),
                 }
             }
@@ -241,7 +255,7 @@ impl OpenCADStudio {
                 return crate::app::update::background_task(
                     "IFC2PLAN",
                     move || {
-                        ifc_plan::entities(&model, &filename, elevation, depth)
+                        ifc_plan::cad_plan(&model, &filename, elevation, depth)
                             .map(std::sync::Arc::new)
                     },
                     move |result| message(IfcPlanMsg::Generated(ticket, result)),
@@ -250,7 +264,18 @@ impl OpenCADStudio {
             IfcPlanMsg::Generated(_, result) => {
                 state.pending = false;
                 match result {
-                    Ok(entities) => {
+                    Ok(plan) => {
+                        let plan = std::sync::Arc::unwrap_or_clone(plan);
+                        for warning in &plan.warnings {
+                            self.command_line
+                                .push_output(&format!("IFC projection: {warning}"));
+                        }
+                        state.warning = (!plan.warnings.is_empty()
+                            || state
+                                .model
+                                .as_ref()
+                                .is_some_and(|m| !m.preparation_warnings.is_empty()))
+                        .then(|| crate::tr!("ifc2plan", "geometry-warning"));
                         self.dialogs.import_dialogs.previous_ifc_plan = state.previous();
                         self.close_active_modal();
                         let task = self.update(Message::Tab(TabMsg::New));
@@ -268,8 +293,8 @@ impl OpenCADStudio {
                             layer.line_weight = document::types::LineWeight::from_value(weight);
                             let _ = scene.session.document.layers.add(layer);
                         }
-                        let count = entities.len();
-                        scene.add_entities(std::sync::Arc::unwrap_or_clone(entities));
+                        let count = plan.entities.len();
+                        scene.add_entities(plan.entities);
                         scene.fit_all();
                         self.tabs[i].dirty = true;
                         self.refresh_layer_panel();

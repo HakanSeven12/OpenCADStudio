@@ -1,5 +1,6 @@
 use super::*;
 use crate::ifc_plan::{self, PlanModel};
+use bim_drawing::input::ProjectionProfile;
 use document::{
     objects::{AssociativeData, ObjectType},
     tables::{AppId, Layer},
@@ -24,6 +25,7 @@ pub struct View {
     storey: String,
     cut: f64,
     depth: f64,
+    profile: ProjectionProfile,
 }
 
 impl View {
@@ -51,13 +53,18 @@ impl View {
             storey,
             cut,
             depth,
+            profile: ProjectionProfile::SharedV2,
         })
     }
 
     pub fn set_on_insert(&self, insert: &mut document::entities::Insert) {
         let mut record = ExtendedDataRecord::new(VIEW_APP);
+        let version = match self.profile {
+            ProjectionProfile::OcsLegacyV1 => "v1",
+            ProjectionProfile::SharedV2 => "v2",
+        };
         for value in [
-            "v1".into(),
+            version.into(),
             self.project.clone(),
             self.storey.clone(),
             self.cut.to_string(),
@@ -65,24 +72,36 @@ impl View {
         ] {
             record.add_value(XDataValue::String(value));
         }
+        if self.profile == ProjectionProfile::SharedV2 {
+            record.add_value(XDataValue::String("bim-drawing.downward-plan/2".into()));
+        }
         insert.common.extended_data.upsert_record(record);
     }
 
     fn from_insert(insert: &document::entities::Insert) -> Option<Self> {
         let record = insert.common.extended_data.get_record(VIEW_APP)?;
-        let [XDataValue::String(version), XDataValue::String(project), XDataValue::String(storey), XDataValue::String(cut), XDataValue::String(depth)] =
-            record.values.as_slice()
+        let (values, profile) = match record.values.as_slice() {
+            [XDataValue::String(version), ..] if version == "v1" && record.values.len() == 5 => {
+                (record.values.as_slice(), ProjectionProfile::OcsLegacyV1)
+            }
+            [XDataValue::String(version), _, _, _, _, XDataValue::String(profile)]
+                if version == "v2" && profile == "bim-drawing.downward-plan/2" =>
+            {
+                (&record.values[..5], ProjectionProfile::SharedV2)
+            }
+            _ => return None,
+        };
+        let [XDataValue::String(_), XDataValue::String(project), XDataValue::String(storey), XDataValue::String(cut), XDataValue::String(depth)] =
+            values
         else {
             return None;
         };
-        if version != "v1" {
-            return None;
-        }
         Some(Self {
             project: project.clone(),
             storey: storey.clone(),
             cut: cut.parse().ok()?,
             depth: depth.parse().ok()?,
+            profile,
         })
     }
 
@@ -123,19 +142,51 @@ fn register_app(doc: &mut Document, name: &str) {
     }
 }
 
-pub fn views(doc: &Document) -> HashMap<Handle, View> {
-    doc.entities()
-        .filter_map(|entity| {
-            let EntityType::Insert(insert) = entity else {
-                return None;
-            };
-            let block = doc.block_records.get(&insert.block_name)?;
-            ((block.flags.is_xref || block.flags.is_xref_overlay)
-                && is_ifc(Path::new(&block.xref_path)))
-            .then_some(())?;
-            Some((block.handle, View::from_insert(insert)?))
+/// Every IFC block is dispatched explicitly, including invalid or missing view metadata.
+pub fn view_requests(doc: &Document) -> HashMap<Handle, Result<View, String>> {
+    let mut requests: HashMap<_, _> = doc
+        .block_records
+        .iter()
+        .filter(|b| (b.flags.is_xref || b.flags.is_xref_overlay) && is_ifc(Path::new(&b.xref_path)))
+        .map(|b| {
+            (
+                b.handle,
+                Err("Missing IFC projection profile metadata.".into()),
+            )
         })
+        .collect();
+    let mut seen = HashSet::default();
+    for entity in doc.entities() {
+        let EntityType::Insert(insert) = entity else {
+            continue;
+        };
+        let Some(block) = doc.block_records.get(&insert.block_name) else {
+            continue;
+        };
+        let Some(request) = requests.get_mut(&block.handle) else {
+            continue;
+        };
+        let next = View::from_insert(insert)
+            .ok_or_else(|| "Unsupported or invalid IFC projection profile metadata.".to_owned());
+        if seen.insert(block.handle) {
+            *request = next;
+        } else if request.is_ok() && next.as_ref().ok() != request.as_ref().ok() {
+            *request =
+                Err("Conflicting IFC projection profile metadata for the same reference.".into());
+        }
+    }
+    requests
+}
+
+pub fn views(doc: &Document) -> HashMap<Handle, View> {
+    view_requests(doc)
+        .into_iter()
+        .filter_map(|(id, view)| view.ok().map(|v| (id, v)))
         .collect()
+}
+
+pub(super) fn failed_read(raw: &str, base: &Path, error: &str) -> XrefRead {
+    read_result(Some(base.join(raw)), Some(Err(error.to_owned())))
 }
 
 type SourceModel = OnceLock<Result<PlanModel, String>>;
@@ -185,7 +236,10 @@ impl ReadBatch {
                 } else {
                     Arc::new(std::fs::read(path).map_err(|error| error.to_string())?)
                 };
-                ifc_plan::load_model(&bytes)
+                ifc_plan::load_model_for_source(
+                    &bytes,
+                    ifc_plan::source_basename(&path.to_string_lossy()),
+                )
             });
             generate(model.as_ref().map_err(String::clone)?, path, view)
         });
@@ -248,11 +302,17 @@ fn handle(hash: Sha256, kind: u64) -> Handle {
 
 fn generate(model: &PlanModel, path: &Path, view: &View) -> Result<document::ReadOutcome, String> {
     let basename = path.file_name().unwrap_or_default().to_string_lossy();
-    let entities = ifc_plan::entities(model, &basename, view.elevation(model)?, view.depth)?;
+    let plan = ifc_plan::cad_plan_with_profile(
+        model,
+        &basename,
+        view.elevation(model)?,
+        view.depth,
+        view.profile,
+    )?;
     let mut ids_seen = HashMap::default();
-    let mut ambiguous = HashSet::default();
+    let mut ambiguous: HashSet<String> = model.ambiguous_global_ids().map(str::to_owned).collect();
     let mut lines = Vec::new();
-    for entity in entities {
+    for entity in plan.entities {
         let EntityType::Line(line) = entity else {
             return Err("Unexpected entity in IFC slice".into());
         };
@@ -297,7 +357,10 @@ fn generate(model: &PlanModel, path: &Path, view: &View) -> Result<document::Rea
         .map(|(ids, mut shape)| {
             shape.sort_unstable();
             let mut hash = Sha256::new();
-            hash.update(b"ocs-ifc-slice-v1\0");
+            hash.update(match view.profile {
+                ProjectionProfile::OcsLegacyV1 => b"ocs-ifc-slice-v1\0".as_slice(),
+                ProjectionProfile::SharedV2 => b"ocs-ifc-slice-shared-v2\0".as_slice(),
+            });
             hash.update(view.project.as_bytes());
             hash.update(view.storey.as_bytes());
             hash.update(view.cut.to_le_bytes());
@@ -332,6 +395,12 @@ fn generate(model: &PlanModel, path: &Path, view: &View) -> Result<document::Rea
 
     let mut doc = Document::new();
     doc.header.insertion_units = 4;
+    for warning in model.preparation_warnings.iter().chain(&plan.warnings) {
+        doc.notifications.notify(
+            document::notification::NotificationType::Warning,
+            warning.clone(),
+        );
+    }
     register_app(&mut doc, ifc_plan::source::APPLICATION);
     for (name, weight) in ifc_plan::LAYERS {
         let mut layer = Layer::new(name);
@@ -400,11 +469,7 @@ pub fn source_keys(doc: &Document, block: Handle) -> Option<HashMap<Handle, Hand
 
 /// The references of `dimension` (or of every dimension) that point into an
 /// IFC XREF (of `block`, or of any) by a path: the ones reported unresolved.
-pub fn unresolved(
-    doc: &Document,
-    dimension: Option<Handle>,
-    block: Option<Handle>,
-) -> usize {
+pub fn unresolved(doc: &Document, dimension: Option<Handle>, block: Option<Handle>) -> usize {
     // Only a reference that names a path into an XREF can count, and most
     // dimensions have none: find those first, so the Properties panel does
     // not walk every entity of the drawing for each selected dimension
@@ -478,3 +543,6 @@ pub(super) fn warn_unresolved(
         }
     }
 }
+
+#[cfg(test)]
+mod compatibility_tests;

@@ -8155,6 +8155,7 @@ dgn-import =
     .nothing-to-import = DGN 模型中沒有可匯入的內容。
 
 ifc2plan =
+    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD 與 IFC 檔案
     .web-source-registered = 已提供 IFC 來源「{ $name }」。執行 XRELOAD 以更新其參考。
     .title = IFC 樓層平面圖

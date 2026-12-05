@@ -8138,6 +8138,7 @@ dgn-import =
     .nothing-to-import = A DGN-modell nem tartalmaz importálható elemet.
 
 ifc2plan =
+    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD- és IFC-fájlok
     .web-source-registered = A(z) "{ $name }" IFC-forrás megadva. A hivatkozásai frissítéséhez futtassa az XRELOAD parancsot.
     .title = IFC-alaprajz

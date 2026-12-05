@@ -8159,6 +8159,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = IFC 원본 "{ $name }"이(가) 제공되었습니다. 참조를 업데이트하려면 XRELOAD를 실행하십시오.
     .title = IFC 평면도

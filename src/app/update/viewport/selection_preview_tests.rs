@@ -1591,3 +1591,48 @@ fn line_snaps_to_box_edge_midpoint() {
         hit.world
     );
 }
+
+/// With Ctrl held and no command, the rollover over a solid rings the face a
+/// Ctrl+click there would pick, not the whole solid; without Ctrl the whole
+/// solid is highlighted as before.
+#[test]
+fn ctrl_rollover_over_a_solid_rings_one_face() {
+    use document::entities::{AcisData, Solid3D};
+    let hover = |ctrl: bool| {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.theme.model_space.selection_preview = 1;
+        let body = crate::scene::model::solid_model::box_solid([0.0; 3], 20.0, 10.0, 15.0).expect("box");
+        let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+        let mut solid = Solid3D::new();
+        solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
+        let handle = app.tabs[i].scene.add_entity(document::EntityType::Solid3D(solid));
+        app.tabs[i].scene.populate_meshes_from_document();
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let _ = app.run_command_line("ZOOM EXTENTS");
+        app.keys.ctrl_down = ctrl;
+        app.pointer_pulses.hover_dwell = Some(HoverDwell {
+            last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 * 2),
+            point: iced::Point::new(400.0, 300.0),
+            tile_size: (800.0, 600.0),
+            tab: i,
+            camera_generation: app.tabs[i].scene.epochs.camera_generation,
+        });
+        let _ = app.on_hover_dwell_tick();
+        let scene = &app.tabs[i].scene;
+        (handle, scene.highlights.hover_highlight, scene.part_hover_wires().to_vec())
+    };
+    let (handle, whole, ring) = hover(true);
+    assert_eq!(whole, None, "Ctrl: the whole solid is not highlighted");
+    // The top face's outline: its four edges, all on top.
+    assert_eq!(ring.len(), 4, "Ctrl: the top face's four edges");
+    let top = 7.5_f32;
+    for wire in &ring {
+        assert!(wire.is_halo());
+        assert!(wire.points.iter().filter(|p| p[0].is_finite()).all(|p| (p[2] - top).abs() < 1e-3));
+    }
+    let (_, whole, ring) = hover(false);
+    assert_eq!(whole, Some(handle), "no Ctrl: the solid itself");
+    assert!(ring.is_empty());
+}

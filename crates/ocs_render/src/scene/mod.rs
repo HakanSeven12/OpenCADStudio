@@ -12705,6 +12705,12 @@ impl Scene {
         self.bump_hover();
     }
 
+    /// The halo of the solid part a Ctrl+click would pick (see
+    /// [`Self::set_part_hover`]).
+    pub fn part_hover_wires(&self) -> &[WireModel] {
+        &self.highlights.part_hover_wires
+    }
+
     /// Ring the face or edge of the solid at `at` (object, point on it) that
     /// a Ctrl+click there would pick; `None` clears it.
     pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {

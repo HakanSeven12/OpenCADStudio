@@ -829,12 +829,24 @@ impl CadCommand for RevCloudCommand {
         Some(self)
     }
 
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
     fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
         Some(self)
     }
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for RevCloudCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.stage, Stage::Create)
+            && self.creation == CreationMode::Rectangular
+            && !self.points.is_empty()
     }
 }
 

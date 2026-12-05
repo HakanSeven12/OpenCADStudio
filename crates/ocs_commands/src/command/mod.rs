@@ -2829,6 +2829,13 @@ pub trait PointStepDetails {
     fn wants_raw_point(&self) -> bool {
         false
     }
+    /// The step picks the opposite corner of an axis-aligned rectangle
+    /// (REVCLOUD Rectangular): Ortho/Polar would pin it to an axis through
+    /// the first corner and flatten the rectangle, so the host skips them.
+    /// Object snap still applies. Default `false`. (#4280)
+    fn picks_rectangle_corner(&self) -> bool {
+        false
+    }
     /// The command's current anchor (rubber-band origin) after a commit, so the
     /// host can sync `last_point` when the command replaced the picked
     /// coordinate — e.g. LINE resolving a deferred tangent to the true tangent

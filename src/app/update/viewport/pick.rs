@@ -106,6 +106,12 @@ impl OpenCADStudio {
         if !ortho && !self.prefs.polar {
             return None;
         }
+        // A rectangle's opposite corner stays free, or it flattens (#4280).
+        if self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
+            command.point_step_details().is_some_and(|c| c.picks_rectangle_corner())
+        }) {
+            return None;
+        }
         let xf = self.tabs[tab].ucs_xform();
         let (_, ux, uy, uz) = xf.axes();
         // A cursor on another level than `base` is lifted onto its plane.

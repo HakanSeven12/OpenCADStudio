@@ -1026,6 +1026,9 @@ pub fn normalize_block_origins(doc: &mut Document) {
     // Evaluated dynamic origins share coordinates with reference parameter
     // caches and authoring frames. Translating only their bodies would move
     // grips on reopen and change the next evaluation's coordinate basis.
+    // Published owners: an unowned definition otherwise scans every object
+    // per INSERT (minutes on a large drawing).
+    let owners = crate::entities::dictionary_owners::DictionaryOwners::publish(doc);
     let dynamic_origins: std::collections::BTreeSet<_> = doc
         .entities()
         .filter_map(|entity| match entity {
@@ -1038,6 +1041,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
             _ => None,
         })
         .collect();
+    drop(owners);
 
     let blocks: Vec<_> = doc
         .block_records

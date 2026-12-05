@@ -262,7 +262,8 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
             if resolved.is_upside_down {
                 rot += std::f32::consts::PI;
             }
-            Some(layout_mtext(&MTextRenderOpts {
+            let h_anchor = attachment_column(ctx.text_attachment_point) as f32 * 0.5;
+            let opts = MTextRenderOpts {
                 layer_color: None,
                 // Not an MTEXT: text in a fixed box, never columnar.
                 columns: Default::default(),
@@ -274,7 +275,7 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                 style: &resolved,
                 // Side-anchored on the leader-facing edge so the text reads
                 // outward; flips live with the leader/text side.
-                attach_h_anchor: attachment_column(ctx.text_attachment_point) as f32 * 0.5,
+                attach_h_anchor: h_anchor,
                 v_anchor: mleader_v_anchor(if text_sign >= 0.0 {
                     ctx.text_left_attachment
                 } else {
@@ -289,7 +290,37 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                 vertical_text: false,
                 want_glyph_boxes: false,
                 break_long_words: false,
-            }))
+            };
+            let fixed_width = opts.rect_w > 0.0;
+            let block_w = if fixed_width {
+                0.0
+            } else {
+                layout_mtext(&opts).line_widths.iter().cloned().fold(0.0_f32, f32::max)
+            };
+            // Justify aligns the lines inside the attachment-placed block.
+            match mleader_justify_text(
+                &ctx.text_string,
+                &mleader_justify(ml),
+                h_anchor,
+                false,
+                fixed_width,
+                block_w,
+            ) {
+                Some((value, shift)) => {
+                    let (c, s) = (rot.cos() as f64, rot.sin() as f64);
+                    let shift = shift as f64;
+                    Some(layout_mtext(&MTextRenderOpts {
+                        value: &value,
+                        insertion: [
+                            text_loc.x + c * shift,
+                            text_loc.y + s * shift,
+                            text_loc.z,
+                        ],
+                        ..opts
+                    }))
+                }
+                None => Some(layout_mtext(&opts)),
+            }
         } else {
             None
         };
@@ -1275,7 +1306,8 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
             choice(
                 t!("Justify").as_ref(),
                 "text_alignment",
-                text_align_str(&ml.text_alignment),
+                // The value the lines are drawn with.
+                text_align_str(&mleader_justify(ml)),
                 &["Left", "Center", "Right"],
             ),
             choice(
@@ -1852,6 +1884,80 @@ pub fn attachment_column(
     point: document::entities::multileader::TextAttachmentPointType,
 ) -> usize {
     (point as usize - 1) % 3
+}
+
+/// True when MTEXT content sets a paragraph alignment itself (`\pqc;`,
+/// `\pxi1,qr;`, …). Such text keeps its own alignment over the
+/// MultiLeader's Justify.
+fn mtext_sets_paragraph_align(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if b[i] == b'\\' {
+            if b[i + 1] == b'p' {
+                let body = &b[i + 2..];
+                let end = body.iter().position(|&c| c == b';').unwrap_or(body.len());
+                if body[..end].contains(&b'q') {
+                    return true;
+                }
+            }
+            // Skip the escaped character (`\\` included).
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// The Justify a MultiLeader's lines are drawn with. Only an explicit
+/// override (the Properties Justify sets one) departs from the attachment
+/// column: exporters leave the stored value at its Left default under a
+/// centred or right attachment, and those labels keep reading as attached.
+pub fn mleader_justify(ml: &MultiLeader) -> TextAlignmentType {
+    if ml
+        .property_override_flags
+        .contains(MultiLeaderPropertyOverrideFlags::TEXT_ALIGNMENT)
+    {
+        return ml.context.text_alignment;
+    }
+    match attachment_column(ml.context.text_attachment_point) {
+        0 => TextAlignmentType::Left,
+        1 => TextAlignmentType::Center,
+        _ => TextAlignmentType::Right,
+    }
+}
+
+/// The MultiLeader's Justify (Left / Center / Right) aligns each line inside
+/// the text block, while the attachment point keeps placing the block. When
+/// it differs from the attachment column, returns the text with a leading
+/// paragraph alignment code, plus the reading-axis offset to add to the
+/// layout insertion when the block has no fixed width (the layout then
+/// anchors each line at the insertion, so the insertion moves to the line's
+/// anchor inside a block as wide as its longest line): call it with
+/// `block_w` from a first layout pass of the unchanged text.
+pub fn mleader_justify_text(
+    text: &str,
+    alignment: &TextAlignmentType,
+    h_anchor: f32,
+    vertical: bool,
+    fixed_width: bool,
+    block_w: f32,
+) -> Option<(String, f32)> {
+    let (code, anchor) = match alignment {
+        TextAlignmentType::Left => ('l', 0.0_f32),
+        TextAlignmentType::Center => ('c', 0.5),
+        TextAlignmentType::Right => ('r', 1.0),
+    };
+    if vertical || (anchor - h_anchor).abs() < 1e-6 || mtext_sets_paragraph_align(text) {
+        return None;
+    }
+    let shift = if fixed_width {
+        0.0
+    } else {
+        block_w * (anchor - h_anchor)
+    };
+    Some((format!("\\pxq{code};{text}"), shift))
 }
 
 /// MIRROR of the content, as AutoCAD does it. MTEXT stays readable whatever

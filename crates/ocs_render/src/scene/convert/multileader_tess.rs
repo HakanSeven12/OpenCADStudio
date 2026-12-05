@@ -796,10 +796,34 @@ impl MultiLeaderFrameTess for MultiLeader {
             // decorations, stacked fractions, …) reaches the stroke output.
             // Stroke origins are already in offset-relative space because we
             // pass the snapped insertion.
-            let layout = layout_mtext(&MTextRenderOpts {
-                insertion: [local_ins_x as f64, local_ins_y as f64, z as f64],
-                ..mtext_opts
-            });
+            //
+            // Justify aligns each line inside the block the attachment point
+            // placed; without a fixed width the block is as wide as its
+            // longest line, so only the glyph insertion slides along the
+            // reading axis (the landing, underline and frame keep `local_ins`).
+            let justified = mleader_justify_text(
+                &ctx.text_string,
+                &mleader_justify(ml),
+                h_anchor,
+                mtext_opts.vertical_text,
+                mtext_opts.rect_w > 0.0,
+                block_w as f32,
+            );
+            let layout = match &justified {
+                Some((value, shift)) => layout_mtext(&MTextRenderOpts {
+                    value,
+                    insertion: [
+                        (local_ins_x + cos_r * shift) as f64,
+                        (local_ins_y + sin_r * shift) as f64,
+                        z as f64,
+                    ],
+                    ..mtext_opts
+                }),
+                None => layout_mtext(&MTextRenderOpts {
+                    insertion: [local_ins_x as f64, local_ins_y as f64, z as f64],
+                    ..mtext_opts
+                }),
+            };
             let line_widths = &layout.line_widths;
             let max_line_w = line_widths.iter().cloned().fold(0.0_f32, f32::max);
             let line_h = layout.line_height;

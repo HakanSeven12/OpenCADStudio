@@ -1103,3 +1103,72 @@ fn panel_shows_the_drawn_text_and_arrowhead_size() {
     assert!(shown(&ml, "text_height").contains("0.72"));
     assert!(shown(&ml, "arrowhead_size").contains("0.6"));
 }
+
+/// Ink x-extents of the upper and lower line of a two-line label.
+fn two_line_extents(wires: &[WireModel]) -> ([f32; 2], [f32; 2]) {
+    let pts: Vec<[f32; 3]> = wires
+        .iter()
+        .flat_map(|w| w.text_verts.iter().map(|v| v.pos))
+        .collect();
+    assert!(!pts.is_empty(), "no glyphs drawn");
+    let (lo, hi) = pts
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    let mid = 0.5 * (lo + hi);
+    let span = |upper: bool| {
+        pts.iter()
+            .filter(|p| (p[1] > mid) == upper)
+            .fold([f32::MAX, f32::MIN], |[a, b], p| [a.min(p[0]), b.max(p[0])])
+    };
+    (span(true), span(false))
+}
+
+#[test]
+fn justify_aligns_lines_inside_the_attachment_block() {
+    use document::entities::multileader::TextAttachmentPointType;
+    // Glyph quads, not ink: a quad's padding and the font's side bearings
+    // differ between W and I by a fraction of the height.
+    let tol = 0.3 * H as f32;
+    let label = |point, align| {
+        let mut ml = landed_leader(r"WWWWWWWWWW\PII", TextAttachmentType::MiddleOfText);
+        ml.context.text_attachment_point = point;
+        ml.context.text_alignment = align;
+        ml.text_alignment = align;
+        ml.property_override_flags
+            .insert(MultiLeaderPropertyOverrideFlags::TEXT_ALIGNMENT);
+        two_line_extents(&tess(&ml))
+    };
+
+    for point in [
+        TextAttachmentPointType::TopLeft,
+        TextAttachmentPointType::TopCenter,
+        TextAttachmentPointType::TopRight,
+    ] {
+        let (l1, l2) = label(point, TextAlignmentType::Left);
+        let (c1, c2) = label(point, TextAlignmentType::Center);
+        let (r1, r2) = label(point, TextAlignmentType::Right);
+        // The long line spans the block: the attachment point alone places it.
+        for (a, b) in [(l1, c1), (l1, r1)] {
+            assert!(
+                (a[0] - b[0]).abs() < tol && (a[1] - b[1]).abs() < tol,
+                "{point:?}: block moved {a:?} -> {b:?}"
+            );
+        }
+        // The short line follows Justify inside it.
+        assert!((l2[0] - l1[0]).abs() < tol, "{point:?} Left: {l1:?} / {l2:?}");
+        assert!((r2[1] - r1[1]).abs() < tol, "{point:?} Right: {r1:?} / {r2:?}");
+        assert!(
+            ((c2[0] + c2[1]) - (c1[0] + c1[1])).abs() < 2.0 * tol,
+            "{point:?} Center: {c1:?} / {c2:?}"
+        );
+        assert!(r2[0] - l2[0] > 3.0 * H as f32, "{point:?}: short line did not move");
+    }
+
+    // An inline paragraph alignment keeps priority over Justify.
+    let mut ml = landed_leader(r"\pxqr;WWWWWWWWWW\PII", TextAttachmentType::MiddleOfText);
+    ml.context.text_alignment = TextAlignmentType::Left;
+    ml.property_override_flags
+        .insert(MultiLeaderPropertyOverrideFlags::TEXT_ALIGNMENT);
+    let (a1, a2) = two_line_extents(&tess(&ml));
+    assert!((a2[1] - a1[1]).abs() < tol, r"inline \pqr lost: {a1:?} / {a2:?}");
+}

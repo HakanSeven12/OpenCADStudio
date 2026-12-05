@@ -17,7 +17,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::mpsc::{Receiver, Sender, TryRecvError},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -113,7 +113,7 @@ const CACHE_TTL_MS: u64 = 3_600_000;
 const RESOURCE_TTL_MS: u64 = 60_000;
 const TASK_TTL_MS: u64 = 3_600_000;
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";
-const READ_OPS: &[&str] = &[
+pub(crate) const READ_OPS: &[&str] = &[
     "state",
     "hello",
     "query",
@@ -157,7 +157,7 @@ const READ_OPS: &[&str] = &[
     "compare_captures",
     "plugin_panels",
 ];
-const EXECUTE_OPS: &[&str] = &[
+pub(crate) const EXECUTE_OPS: &[&str] = &[
     "new",
     "open",
     "activate",
@@ -380,13 +380,24 @@ struct GuiClient {
     dismissed: VecDeque<String>,
 }
 
-/// Reader-thread inbox for stdin lines. The reader never writes: the main
-/// loop (and, during waits, the wait loop) is the only consumer, so stdout
-/// stays single-writer. Non-cancel lines met during a wait are stowed in
+/// One JSON-RPC message for the main loop, and where its answer goes.
+/// `reply: None` is a stdin line, answered on stdout. `Some` is a message
+/// posted over HTTP (`crate::mcp_http`): the answer goes back on that
+/// channel, `None` meaning "no answer" (a notification, or a cancelled
+/// request).
+pub(crate) struct Inbound {
+    pub(crate) line: String,
+    pub(crate) reply: Option<Sender<Option<Value>>>,
+}
+
+/// Inbox for incoming messages, fed by the stdin reader thread or the HTTP
+/// connections. Senders never write output: the main loop (and, during
+/// waits, the wait loop) is the only consumer, so stdout stays
+/// single-writer. Non-cancel messages met during a wait are stowed in
 /// `backlog` and handled in order once the wait ends.
 struct CancelPump {
-    rx: Receiver<Result<String, String>>,
-    backlog: VecDeque<String>,
+    rx: Receiver<Result<Inbound, String>>,
+    backlog: VecDeque<Inbound>,
 }
 
 enum PumpEvent {
@@ -395,12 +406,12 @@ enum PumpEvent {
 }
 
 impl CancelPump {
-    fn next(&mut self) -> Option<String> {
-        if let Some(line) = self.backlog.pop_front() {
-            return Some(line);
+    fn next(&mut self) -> Option<Inbound> {
+        if let Some(inbound) = self.backlog.pop_front() {
+            return Some(inbound);
         }
         match self.rx.recv() {
-            Ok(Ok(line)) => Some(line),
+            Ok(Ok(inbound)) => Some(inbound),
             Ok(Err(error)) => {
                 eprintln!("MCP input error: {error}");
                 None
@@ -415,11 +426,16 @@ impl CancelPump {
         let deadline = Instant::now() + quantum;
         loop {
             match self.rx.try_recv() {
-                Ok(Ok(line)) => {
-                    if mkey.is_some_and(|key| is_cancel_for(&line, key)) {
+                Ok(Ok(inbound)) => {
+                    if mkey.is_some_and(|key| is_cancel_for(&inbound.line, key)) {
+                        // A notification gets no answer; over HTTP that
+                        // is a 202 for the POST that carried it.
+                        if let Some(reply) = inbound.reply {
+                            let _ = reply.send(None);
+                        }
                         return PumpEvent::Cancelled;
                     }
-                    self.backlog.push_back(line);
+                    self.backlog.push_back(inbound);
                 }
                 // Reader gone or input broken: end the wait quietly; the
                 // main loop observes the closed channel right after.
@@ -1926,6 +1942,35 @@ impl GuiClient {
         }
     }
 
+    /// Managed mode (`crate::mcp_managed`): check a request an agent sent and
+    /// rewrite its file fields before the editor sees it. Outside managed
+    /// mode nothing changes.
+    fn guard(
+        &mut self,
+        request: &mut Map<String, Value>,
+        pump: &mut CancelPump,
+    ) -> Result<(), CallError> {
+        let mode = crate::mcp_managed::Mode::from_env();
+        if !mode.managed() {
+            return Ok(());
+        }
+        let client_id = self.client_id.clone();
+        let mut read = |query: Value| -> Result<Value, String> {
+            let answer = self
+                .request(query, 30.0, &mut *pump, None)
+                .map_err(String::from)?;
+            if answer["ok"] == false {
+                return Err(answer["error"]
+                    .as_str()
+                    .unwrap_or("the editor refused a read")
+                    .to_string());
+            }
+            Ok(answer)
+        };
+        crate::mcp_managed::guard(&mode, request, &client_id, &mut read)
+            .map_err(|error| CallError::Tool(format!("managed mode: {error}")))
+    }
+
     fn request(
         &mut self,
         request: Value,
@@ -2209,14 +2254,21 @@ impl GuiClient {
                     if !step_is_read {
                         step.insert("request_id".into(), Value::String(step_id.clone()));
                     }
-                    self.request(
-                        Value::Object(step),
-                        deadline
-                            .saturating_duration_since(Instant::now())
-                            .as_secs_f64(),
-                        pump,
-                        mcp_id,
-                    )
+                    // Managed mode checks each step as it runs: a binding can
+                    // only be known once its source step has answered.
+                    match self.guard(&mut step, pump) {
+                        Ok(()) => self.request(
+                            Value::Object(step),
+                            deadline
+                                .saturating_duration_since(Instant::now())
+                                .as_secs_f64(),
+                            pump,
+                            mcp_id,
+                        ),
+                        Err(error) => Ok(json!({
+                            "ok":false,"status":"failed","code":"managed_mode","error":error.message()
+                        })),
+                    }
                 }
             };
             let response = match response {
@@ -3276,8 +3328,9 @@ fn call_tool(
                 .cloned()
                 .unwrap_or_default();
             request.insert("op".into(), Value::String(op.into()));
-            let response =
-                client(clients, session_id)?.request(Value::Object(request), 30.0, pump, mcp_id)?;
+            let gui = client(clients, session_id)?;
+            gui.guard(&mut request, pump)?;
+            let response = gui.request(Value::Object(request), 30.0, pump, mcp_id)?;
             if matches!(op, "hello" | "capabilities") {
                 Ok(with_bridge_identity(response))
             } else {
@@ -3301,6 +3354,14 @@ fn call_tool(
                 return Err("request_id must not exceed 128 bytes".to_string().into());
             }
             if op == "batch" {
+                // Managed mode confines a file of steps before the adapter
+                // reads it; the steps are checked one by one as they run.
+                let mode = crate::mcp_managed::Mode::from_env();
+                if mode.managed() {
+                    let object = request.as_object_mut().expect("request is an object");
+                    crate::mcp_managed::confine_field(&mode, object, "steps_file")
+                        .map_err(|error| CallError::Tool(format!("managed mode: {error}")))?;
+                }
                 hydrate_batch_steps_file(&mut request).map_err(CallError::Tool)?;
             }
             let val_res = validate_execute_request(&request, &op)?;
@@ -3308,6 +3369,7 @@ fn call_tool(
             let wait = arguments["wait_seconds"].as_f64().unwrap_or(30.0);
             let detail = arguments["response_detail"].as_str().unwrap_or("compact");
             let gui = client(clients, session_id)?;
+            gui.guard(request.as_object_mut().expect("request is an object"), pump)?;
             let mut response = if is_batch {
                 gui.execute_batch(request, wait, pump, mcp_id)?
             } else {
@@ -4515,38 +4577,50 @@ fn schema_sync_enabled() -> bool {
 /// `notifications/cancelled` mid-wait (see [`CancelPump`]). The reader never
 /// writes: this loop is the only stdout writer.
 pub fn run() {
-    if schema_sync_enabled() && sync_agent_tool_schemas() {
-        eprintln!("MCP agent schemas synchronized");
-    }
-    let exe_stamp = exe_fingerprint();
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
-    let mut clients = HashMap::new();
-    let mut tasks = TaskStore::default();
-    let mut resources = ResourceStore::default();
-    let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+    let (tx, rx) = std::sync::mpsc::channel::<Result<Inbound, String>>();
     let stdin = io::stdin();
     thread::spawn(move || {
         for line in
             ocs_io::io::line_read::lines_capped(stdin.lock(), ocs_io::io::line_read::MAX_LINE_BYTES)
         {
-            if tx.send(line.map_err(|error| error.to_string())).is_err() {
+            let inbound = line
+                .map(|line| Inbound { line, reply: None })
+                .map_err(|error| error.to_string());
+            if tx.send(inbound).is_err() {
                 break;
             }
         }
     });
+    serve_messages(rx, true);
+}
+
+/// The one JSON-RPC loop behind every transport: answer each message in
+/// arrival order until every sender is gone. `stdio` also exits when the
+/// binary was rebuilt, so the client respawns a fresh bridge; an HTTP server
+/// has nobody to respawn it, so it keeps serving.
+pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool) {
+    if schema_sync_enabled() && sync_agent_tool_schemas() {
+        eprintln!("MCP agent schemas synchronized");
+    }
+    let exe_stamp = if stdio { exe_fingerprint() } else { None };
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    let mut clients = HashMap::new();
+    let mut tasks = TaskStore::default();
+    let mut resources = ResourceStore::default();
     let mut pump = CancelPump {
         rx,
         backlog: VecDeque::new(),
     };
     loop {
-        let Some(line) = pump.next() else {
+        let Some(inbound) = pump.next() else {
             break;
         };
         // Serve the in-flight request with the old schema first (it was made
         // against it), then exit so the client respawns a fresh bridge. This
         // ordering means a rebuild never fails a call that is already running.
-        let superseded = exe_superseded(&exe_stamp);
+        let superseded = stdio && exe_superseded(&exe_stamp);
+        let line = inbound.line;
         let response = if line.trim().is_empty() {
             None
         } else {
@@ -4565,7 +4639,10 @@ pub fn run() {
                 Err(error) => Some(rpc_error(Value::Null, -32700, error)),
             }
         };
-        if let Some(response) = response {
+        if let Some(reply) = inbound.reply {
+            // The HTTP connection may have gone; its answer is then moot.
+            let _ = reply.send(response);
+        } else if let Some(response) = response {
             // Serialize once: write_fmt on a Value Display streams every
             // JSON token through the (line-buffered) stdout lock as its own
             // write, so big replies pay hundreds of pipe writes. One String

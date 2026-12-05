@@ -157,7 +157,44 @@ fn normalize_language_tag(input: Option<&str>) -> String {
         "de" | "german" | "deutsch" => "de-DE".to_string(),
         "es" | "spanish" | "espanol" | "español" => "es-ES".to_string(),
         "it" | "italian" | "italiano" => "it-IT".to_string(),
-        _ => raw.to_string(),
+        _ if is_language_tag(&raw) => raw.to_string(),
+        // The tag names dictionary files (`<tag>.dic` in the system
+        // dictionary folders) and is handed to `hunspell -d`, so a path
+        // (`/home/x/notes`, `../../etc/passwd`) or an option must never get
+        // that far: anything that is not a tag falls back.
+        _ => "en-US".to_string(),
+    }
+}
+
+/// A language tag as BCP-47 and locale names write it (`en-US`, `de_DE`,
+/// `sr-Latn-RS`): a letter, then letters, digits, `-` or `_`.
+fn is_language_tag(tag: &str) -> bool {
+    tag.len() <= 35
+        && tag.starts_with(|c: char| c.is_ascii_alphabetic())
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::normalize_language_tag;
+
+    #[test]
+    fn only_language_tags_reach_the_dictionaries() {
+        assert_eq!(normalize_language_tag(Some("nl-NL")), "nl-NL");
+        assert_eq!(normalize_language_tag(Some(" de_DE ")), "de_DE");
+        assert_eq!(normalize_language_tag(Some("french")), "fr-FR");
+        for odd in [
+            "/etc/passwd",
+            "../../etc/passwd",
+            "-d",
+            "en US",
+            "nl/../x",
+            "C:\\dict",
+        ] {
+            assert_eq!(normalize_language_tag(Some(odd)), "en-US", "{odd}");
+        }
     }
 }
 

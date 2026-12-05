@@ -2036,8 +2036,20 @@ pub fn materialize(
             unreachable!()
         };
         let old = crate::scene::render_graph::block_base_point(doc, &original.block_name);
-        let location = basepoint.point;
-        let delta = v(location - old);
+        let source_name = doc
+            .block_records
+            .iter()
+            .find(|b| b.handle == def)
+            .unwrap()
+            .name
+            .as_str();
+        let def_origin = crate::scene::render_graph::block_base_point(doc, source_name);
+        let param_location = basepoint.point;
+        let evaluated_origin = match crate::scene::block_basepoint::parameter(doc, def) {
+            Some((_, baseline_bp)) => def_origin + (param_location - baseline_bp.point),
+            None => def_origin,
+        };
+        let delta = v(evaluated_origin - old);
         let scale = DVec3::new(original.x_scale(), original.y_scale(), original.z_scale());
         // The INSERT point is stored in its own OCS. Moving it with the
         // evaluated origin keeps the transformed block geometry in place.
@@ -2063,7 +2075,7 @@ pub fn materialize(
                 .next()
                 .filter(|_| record.entries_complete && points.next().is_none())
                 .ok_or("The reference parameter cache has no finite endpoint.")?;
-            let value = XRecordValue::Point3D(location.x, location.y, location.z);
+            let value = XRecordValue::Point3D(param_location.x, param_location.y, param_location.z);
             if point.value != value {
                 point.value = value;
                 record.raw_data.clear();

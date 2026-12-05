@@ -28,6 +28,21 @@ pub fn marker_graphic(
     }
     graphic
 }
+fn set_block_origin(document: &mut Document, definition: Handle, origin: Vector3) {
+    let Some(record) = document
+        .block_records
+        .iter_mut()
+        .find(|record| record.handle == definition)
+    else {
+        return;
+    };
+    record.base_point = origin;
+    let marker = record.block_entity_handle;
+    if let Some(document::EntityType::Block(block)) = document.get_entity_mut(marker) {
+        block.base_point = origin;
+    }
+}
+
 pub fn create(
     document: &mut Document,
     definition: Handle,
@@ -58,6 +73,7 @@ pub fn create(
         p.parameter.definition_point = location;
         p.point = location;
         p.base_point = location;
+        set_block_origin(document, definition, location);
         move_attributes(document, &name, old_base, location);
         return Ok(handle);
     }
@@ -97,6 +113,7 @@ pub fn create(
         )),
     );
     authoring::append_single(document, graph, slots, handle);
+    set_block_origin(document, definition, location);
     move_attributes(document, &name, old_base, location);
     Ok(handle)
 }
@@ -139,11 +156,19 @@ pub fn reframe(document: &mut Document, definition: Handle, transform: &Transfor
     let Some((handle, _)) = parameter(document, definition) else {
         return 0;
     };
+    let old_origin = document
+        .block_records
+        .iter()
+        .find(|record| record.handle == definition)
+        .map(|record| super::render_graph::block_base_point(document, &record.name));
     if let Some(ObjectType::DynamicBlock(object)) = document.objects.get_mut(&handle) {
         if let DynamicBlockData::BasePointParameter(p) = &mut object.data {
             p.parameter.definition_point = transform.apply(p.parameter.definition_point);
             p.point = transform.apply(p.point);
             p.base_point = transform.apply(p.base_point);
+            if let Some(origin) = old_origin {
+                set_block_origin(document, definition, transform.apply(origin));
+            }
             return 1;
         }
     }

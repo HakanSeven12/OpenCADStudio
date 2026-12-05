@@ -113,10 +113,9 @@ fn lookup_basepoint_native_roundtrip_rebinding_and_preservation() {
     let edited = draft(&document, definition, parameter);
     let action = apply_table(&mut document, definition, parameter, edited).unwrap();
     assert_eq!(document.entities().count(), original.entities().count());
-    assert_eq!(
-        document.block_records.get("LOOKUP"),
-        original.block_records.get("LOOKUP")
-    );
+    let mut expected_record = original.block_records.get("LOOKUP").unwrap().clone();
+    expected_record.base_point = Vector3::new(3.0, 4.0, 0.0);
+    assert_eq!(document.block_records.get("LOOKUP"), Some(&expected_record));
     let gh = graph_handle(&document, definition).unwrap();
     for (h, o) in &original.objects {
         if *h != gh {
@@ -908,5 +907,106 @@ fn property_table_rows_preserve_independent_transported_linear_input() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn imported_basepoint_parameter_does_not_shift_zero_origin_block_insert() {
+    let mut scene = Scene::new();
+    scene.define_block_raw(
+        "OUTER",
+        Vector3::ZERO,
+        vec![EntityType::Insert(
+            Insert::new("INNER", Vector3::ZERO).with_scale(0.5, 0.5, 1.0),
+        )],
+    );
+    scene.define_block_raw(
+        "INNER",
+        Vector3::ZERO,
+        vec![EntityType::Line(Line::from_points(
+            Vector3::ZERO,
+            Vector3::new(10.0, 0.0, 0.0),
+        ))],
+    );
+    for name in ["OUTER", "INNER"] {
+        let def = scene.session.document.block_records.get(name).unwrap().handle;
+        block_basepoint::create(
+            &mut scene.session.document,
+            def,
+            Vector3::new(-1070.0, -0.0856, 0.0),
+        )
+        .unwrap();
+        // Reset the block record / BLOCK entity origin back to ZERO, matching
+        // third-party DWGs that carry a non-zero BLOCKBASEPOINTPARAMETER on a
+        // zero-origin block.
+        let marker = scene
+            .session
+            .document
+            .block_records
+            .get(name)
+            .unwrap()
+            .block_entity_handle;
+        if let Some(EntityType::Block(block)) = scene.session.document.get_entity_mut(marker) {
+            block.base_point = Vector3::ZERO;
+        }
+        scene
+            .session
+            .document
+            .block_records
+            .get_mut(name)
+            .unwrap()
+            .base_point = Vector3::ZERO;
+    }
+
+    let insert = Insert::new("OUTER", Vector3::new(2300.0, 400.0, 0.0));
+    let expected = Vector3::new(2300.0, 400.0, 0.0);
+    assert!(
+        (render_graph::insert_transform(&scene.session.document, &insert).apply(Vector3::ZERO)
+            - expected)
+            .length()
+            < 1e-9
+    );
+
+    let handle = scene
+        .session
+        .document
+        .add_entity(EntityType::Insert(insert))
+        .unwrap();
+    for ext in ["dwg", "dxf"] {
+        let bytes = crate::io::save_to_bytes(
+            &scene.session.document,
+            ext,
+            scene.session.document.version,
+        )
+        .unwrap();
+        let loaded = crate::io::load_bytes_finalized(
+            std::path::Path::new(&format!("imported_bp.{ext}")),
+            bytes,
+        )
+        .unwrap();
+        let EntityType::Insert(reloaded_insert) = loaded.get_entity(handle).unwrap() else {
+            panic!()
+        };
+        let actual = render_graph::insert_transform(&loaded, reloaded_insert).apply(Vector3::ZERO);
+        assert!(
+            (actual - expected).length() < 1e-9,
+            "{ext}: expected {expected:?}, got {actual:?}"
+        );
+        let EntityType::Insert(nested) = loaded
+            .block_records
+            .get("OUTER")
+            .unwrap()
+            .entity_handles
+            .iter()
+            .find_map(|h| loaded.get_entity(*h))
+            .unwrap()
+        else {
+            panic!()
+        };
+        let nested_actual = render_graph::insert_transform(&loaded, nested).apply(Vector3::ZERO);
+        assert!(
+            nested_actual.length() < 1e-9,
+            "{ext}: nested origin expected ZERO, got {nested_actual:?}"
+        );
     }
 }

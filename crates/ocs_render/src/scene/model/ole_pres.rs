@@ -5,9 +5,42 @@
 // bytes tagged by kind. This module only decodes them: rasters through the
 // `image` crate, metafiles through the `gdi` player.
 
+use std::collections::VecDeque;
+use std::hash::Hasher;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use document::entities::{extract_presentation, OlePresentation};
+use rustc_hash::FxHasher;
 
 use super::gdi;
+
+type Fingerprint = (usize, u64, u64);
+type WholeKey = (bool, Fingerprint, usize);
+type PictureCache = VecDeque<(Fingerprint, Arc<Picture>)>;
+type WholeCache = VecDeque<(WholeKey, WholeRaster)>;
+
+const MAX_PICTURE_ENTRIES: usize = 8;
+const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_WHOLE_ENTRIES: usize = 12;
+const MAX_WHOLE_BYTES: usize = 64 * 1024 * 1024;
+
+fn fingerprint(bytes: &[u8]) -> Fingerprint {
+    let mut h1 = FxHasher::default();
+    h1.write(bytes);
+    let mut h2 = FxHasher::default();
+    h2.write_u64(0x9e37_79b9_7f4a_7c15);
+    h2.write_usize(bytes.len());
+    h2.write(bytes);
+    (bytes.len(), h1.finish(), h2.finish())
+}
+
+/// Cached whole-picture RGBA buffer shared across zoomed-in region rebuilds.
+#[derive(Clone)]
+pub struct WholeRaster {
+    pub pixels: Arc<Vec<u8>>,
+    pub width: u32,
+    pub height: u32,
+}
 
 /// An OLE2FRAME's picture: pixels as stored, or a metafile the `gdi` player
 /// can draw at any size.
@@ -15,6 +48,42 @@ pub enum Picture {
     Pixels(Vec<u8>, u32, u32),
     Emf(Vec<u8>),
     Wmf(Vec<u8>),
+}
+
+impl Picture {
+    fn byte_len(&self) -> usize {
+        match self {
+            Picture::Pixels(b, ..) | Picture::Emf(b) | Picture::Wmf(b) => b.len(),
+        }
+    }
+}
+
+/// Memoised [`picture`] lookup so zoom/pan reseeds skip Compound File parsing
+/// and `WMFC` chunk reassembly for an unchanged OLE payload.
+pub fn picture_cached(data: &[u8]) -> Option<Arc<Picture>> {
+    static CACHE: OnceLock<Mutex<PictureCache>> = OnceLock::new();
+    let key = fingerprint(data);
+    let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
+            let (_, hit) = guard.remove(pos).expect("index found");
+            let out = Arc::clone(&hit);
+            guard.push_back((key, hit));
+            return Some(out);
+        }
+    }
+    let decoded = Arc::new(picture(data)?);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    guard.retain(|(k, _)| *k != key);
+    guard.push_back((key, Arc::clone(&decoded)));
+    while guard.len() > 1
+        && (guard.len() > MAX_PICTURE_ENTRIES
+            || guard.iter().map(|(_, p)| p.byte_len()).sum::<usize>() > MAX_PICTURE_BYTES)
+    {
+        guard.pop_front();
+    }
+    Some(decoded)
 }
 
 /// The picture of an OLE2FRAME data blob.
@@ -44,6 +113,54 @@ impl Picture {
         !matches!(self, Picture::Pixels(..))
     }
 
+    /// The whole picture drawn at `long_side`, memoised across zoom/pan steps
+    /// so zoomed-in region updates reuse the `TARGET_DIM` backdrop in O(1).
+    pub fn render_whole(&self, long_side: usize) -> Option<WholeRaster> {
+        static CACHE: OnceLock<Mutex<WholeCache>> = OnceLock::new();
+        let (is_wmf, bytes) = match self {
+            Picture::Pixels(pixels, width, height) => {
+                return Some(WholeRaster {
+                    pixels: Arc::new(pixels.clone()),
+                    width: *width,
+                    height: *height,
+                });
+            }
+            Picture::Emf(bytes) => (false, bytes),
+            Picture::Wmf(bytes) => (true, bytes),
+        };
+        let clamped = long_side.clamp(1, gdi::TARGET_DIM);
+        let key = (is_wmf, fingerprint(bytes), clamped);
+        let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
+        {
+            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
+                let (_, hit) = guard.remove(pos).expect("index found");
+                let out = hit.clone();
+                guard.push_back((key, hit));
+                return Some(out);
+            }
+        }
+        let rendered = self.render(gdi::Target {
+            long_side: clamped,
+            region: None,
+        })?;
+        let whole = WholeRaster {
+            pixels: Arc::new(rendered.pixels),
+            width: rendered.width,
+            height: rendered.height,
+        };
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|(k, _)| *k != key);
+        guard.push_back((key, whole.clone()));
+        while guard.len() > 1
+            && (guard.len() > MAX_WHOLE_ENTRIES
+                || guard.iter().map(|(_, r)| r.pixels.len()).sum::<usize>() > MAX_WHOLE_BYTES)
+        {
+            guard.pop_front();
+        }
+        Some(whole)
+    }
+
     /// The picture drawn at `target`. Stored pixels come as they are, whole,
     /// whatever the target asks.
     pub fn render(&self, target: gdi::Target) -> Option<gdi::Rendered> {
@@ -64,4 +181,23 @@ impl Picture {
 pub fn decode(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     let rendered = picture(data)?.render(gdi::Target::DEFAULT)?;
     Some((rendered.pixels, rendered.width, rendered.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_metafile_raster_is_reused_for_same_target_side() {
+        let pic = Picture::Emf(gdi::test_hairline_emf(None));
+        let first = pic.render_whole(800).expect("renders");
+        let second = pic.render_whole(800).expect("cached");
+        assert!(
+            Arc::ptr_eq(&first.pixels, &second.pixels),
+            "repeat whole render at the same side reuses cached pixels"
+        );
+        let other = pic.render_whole(400).expect("different side");
+        assert_eq!((other.width, other.height), (400, 400));
+        assert!(!Arc::ptr_eq(&first.pixels, &other.pixels));
+    }
 }

@@ -129,6 +129,7 @@ pub enum Obj {
 
 /// Playback device context.
 pub struct Dc {
+    pub map_mode: u32,
     pub world: Xform,
     pub win_org: (f32, f32),
     pub win_ext: (f32, f32),
@@ -156,6 +157,7 @@ pub struct Dc {
 }
 
 struct DcSnapshot {
+    map_mode: u32,
     world: Xform,
     win_org: (f32, f32),
     win_ext: (f32, f32),
@@ -181,6 +183,7 @@ impl Default for Dc {
 impl Dc {
     pub fn new() -> Self {
         Dc {
+            map_mode: 1, // MM_TEXT
             world: Xform::IDENTITY,
             win_org: (0.0, 0.0),
             win_ext: (1.0, 1.0),
@@ -249,6 +252,7 @@ impl Dc {
 
     pub fn save(&mut self, canvas: &Canvas) {
         self.saved.push(DcSnapshot {
+            map_mode: self.map_mode,
             world: self.world,
             win_org: self.win_org,
             win_ext: self.win_ext,
@@ -268,6 +272,7 @@ impl Dc {
 
     pub fn restore(&mut self, canvas: &mut Canvas) {
         if let Some(s) = self.saved.pop() {
+            self.map_mode = s.map_mode;
             self.world = s.world;
             self.win_org = s.win_org;
             self.win_ext = s.win_ext;
@@ -282,6 +287,23 @@ impl Dc {
             self.text_align = s.text_align;
             self.pos = s.pos;
             canvas.clip = s.clip;
+        }
+    }
+
+    /// Restore to a GDI `iSavedDC` level (negative = relative pop count,
+    /// positive = 1-based stack level).
+    pub fn restore_to(&mut self, saved_dc: i32, canvas: &mut Canvas) {
+        if saved_dc < 0 {
+            for _ in 0..saved_dc.unsigned_abs() {
+                self.restore(canvas);
+            }
+        } else if saved_dc > 0 {
+            let target_len = (saved_dc - 1) as usize;
+            if target_len < self.saved.len() {
+                while self.saved.len() > target_len {
+                    self.restore(canvas);
+                }
+            }
         }
     }
 }

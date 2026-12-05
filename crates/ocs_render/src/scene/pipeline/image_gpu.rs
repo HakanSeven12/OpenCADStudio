@@ -147,7 +147,7 @@ impl ImageGpu {
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
                 mag_filter,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }))
         };
@@ -405,23 +405,48 @@ fn mip_chain(
         }
         let (pw, ph) = (*pw as usize, *ph as usize);
         let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
-        let mut next = Vec::with_capacity(nw * nh * 4);
+        let mut next = vec![0u8; nw * nh * 4];
         for y in 0..nh {
+            let y0 = (2 * y).min(ph - 1) * pw;
+            let y1 = (2 * y + 1).min(ph - 1) * pw;
+            let row_out = y * nw * 4;
             for x in 0..nw {
-                let block = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
-                    let at = (((2 * y + dy).min(ph - 1)) * pw + (2 * x + dx).min(pw - 1)) * 4;
-                    [prev[at], prev[at + 1], prev[at + 2], prev[at + 3]]
-                });
-                if block.iter().all(|p| p[3] == block[0][3]) {
-                    let mut sum = [0u32; 4];
-                    for p in &block {
-                        for c in 0..4 {
-                            sum[c] += p[c] as u32;
+                let x0 = (2 * x).min(pw - 1);
+                let x1 = (2 * x + 1).min(pw - 1);
+                let i00 = (y0 + x0) * 4;
+                let i10 = (y0 + x1) * 4;
+                let i01 = (y1 + x0) * 4;
+                let i11 = (y1 + x1) * 4;
+                let a0 = prev[i00 + 3];
+                let out = row_out + x * 4;
+                if prev[i10 + 3] == a0 && prev[i01 + 3] == a0 && prev[i11 + 3] == a0 {
+                    next[out] = ((prev[i00] as u32
+                        + prev[i10] as u32
+                        + prev[i01] as u32
+                        + prev[i11] as u32
+                        + 2)
+                        >> 2) as u8;
+                    next[out + 1] = ((prev[i00 + 1] as u32
+                        + prev[i10 + 1] as u32
+                        + prev[i01 + 1] as u32
+                        + prev[i11 + 1] as u32
+                        + 2)
+                        >> 2) as u8;
+                    next[out + 2] = ((prev[i00 + 2] as u32
+                        + prev[i10 + 2] as u32
+                        + prev[i01 + 2] as u32
+                        + prev[i11 + 2] as u32
+                        + 2)
+                        >> 2) as u8;
+                    next[out + 3] = a0;
+                } else {
+                    let mut best = i00;
+                    for idx in [i10, i01, i11] {
+                        if prev[idx + 3] >= prev[best + 3] {
+                            best = idx;
                         }
                     }
-                    next.extend(sum.map(|v| ((v + 2) / 4) as u8));
-                } else {
-                    next.extend(*block.iter().max_by_key(|p| p[3]).expect("four pixels"));
+                    next[out..out + 4].copy_from_slice(&prev[best..best + 4]);
                 }
             }
         }

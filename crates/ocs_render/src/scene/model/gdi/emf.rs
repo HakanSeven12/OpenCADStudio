@@ -165,13 +165,16 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     if data.len() < 88 || u32_at(data, 0) != 1 || &data[40..44] != b" EMF" {
         return None;
     }
-    // Header bounds: the device-space box the picture occupies.
+    // Header bounds: the device-space box the picture occupies, plus device metrics
+    // used by fixed physical mapping modes (MM_LOMETRIC..MM_TWIPS).
     let (bl, bt, br, bb) = (
         i32_at(data, 8) as f32,
         i32_at(data, 12) as f32,
         i32_at(data, 16) as f32,
         i32_at(data, 20) as f32,
     );
+    let (dev_x, dev_y) = (i32_at(data, 72) as f32, i32_at(data, 76) as f32);
+    let (mm_x, mm_y) = (i32_at(data, 80) as f32, i32_at(data, 84) as f32);
     let super::Frame {
         mut canvas,
         dev_scale,
@@ -205,26 +208,44 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
         match ty {
             14 => break, // EOF
             9 if rec.len() >= 16 => {
-                let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                if cx != 0.0 && cy != 0.0 {
-                    p.dc.win_ext = (cx, cy);
+                if matches!(p.dc.map_mode, 7 | 8) {
+                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                    if cx != 0.0 && cy != 0.0 {
+                        p.dc.win_ext = (cx, cy);
+                    }
                 }
             }
             10 if rec.len() >= 16 => p.dc.win_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
             11 if rec.len() >= 16 => {
-                let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                if cx != 0.0 && cy != 0.0 {
-                    p.dc.vp_ext = (cx, cy);
+                if matches!(p.dc.map_mode, 7 | 8) {
+                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                    if cx != 0.0 && cy != 0.0 {
+                        p.dc.vp_ext = (cx, cy);
+                    }
                 }
             }
             12 if rec.len() >= 16 => p.dc.vp_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
             17 if rec.len() >= 12 => {
-                // MM_TEXT resets to the identity logical→device mapping.
-                if u32_at(rec, 8) == 1 {
-                    p.dc.win_org = (0.0, 0.0);
-                    p.dc.win_ext = (1.0, 1.0);
-                    p.dc.vp_org = (0.0, 0.0);
-                    p.dc.vp_ext = (1.0, 1.0);
+                let mode = u32_at(rec, 8);
+                p.dc.map_mode = mode;
+                match mode {
+                    1 => {
+                        // MM_TEXT: 1 logical unit = 1 device pixel.
+                        p.dc.win_ext = (1.0, 1.0);
+                        p.dc.vp_ext = (1.0, 1.0);
+                    }
+                    2..=6 if dev_x > 0.0 && dev_y > 0.0 && mm_x > 0.0 && mm_y > 0.0 => {
+                        let (wx, wy) = match mode {
+                            2 => (mm_x * 10.0, -mm_y * 10.0),               // MM_LOMETRIC
+                            3 => (mm_x * 100.0, -mm_y * 100.0),             // MM_HIMETRIC
+                            4 => (mm_x * 100.0 / 25.4, -mm_y * 100.0 / 25.4), // MM_LOENGLISH
+                            5 => (mm_x * 1000.0 / 25.4, -mm_y * 1000.0 / 25.4), // MM_HIENGLISH
+                            _ => (mm_x * 1440.0 / 25.4, -mm_y * 1440.0 / 25.4), // MM_TWIPS
+                        };
+                        p.dc.win_ext = (wx, wy);
+                        p.dc.vp_ext = (dev_x, dev_y);
+                    }
+                    _ => {}
                 }
             }
             18 if rec.len() >= 12 => p.dc.bk_mode = u32_at(rec, 8),
@@ -248,16 +269,42 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                 c.2 = c.2.min(a[0].max(b[0]));
                 c.3 = c.3.min(a[1].max(b[1]));
             }
+            31 if rec.len() >= 24 => {
+                if matches!(p.dc.map_mode, 7 | 8) {
+                    let (xn, xd, yn, yd) = (
+                        i32_at(rec, 8) as f32,
+                        i32_at(rec, 12) as f32,
+                        i32_at(rec, 16) as f32,
+                        i32_at(rec, 20) as f32,
+                    );
+                    if xd != 0.0 && yd != 0.0 {
+                        let (nx, ny) = (p.dc.vp_ext.0 * xn / xd, p.dc.vp_ext.1 * yn / yd);
+                        if nx != 0.0 && ny != 0.0 {
+                            p.dc.vp_ext = (nx, ny);
+                        }
+                    }
+                }
+            }
+            32 if rec.len() >= 24 => {
+                if matches!(p.dc.map_mode, 7 | 8) {
+                    let (xn, xd, yn, yd) = (
+                        i32_at(rec, 8) as f32,
+                        i32_at(rec, 12) as f32,
+                        i32_at(rec, 16) as f32,
+                        i32_at(rec, 20) as f32,
+                    );
+                    if xd != 0.0 && yd != 0.0 {
+                        let (nx, ny) = (p.dc.win_ext.0 * xn / xd, p.dc.win_ext.1 * yn / yd);
+                        if nx != 0.0 && ny != 0.0 {
+                            p.dc.win_ext = (nx, ny);
+                        }
+                    }
+                }
+            }
             33 => p.dc.save(&canvas),
             34 => {
-                let n = if rec.len() >= 12 {
-                    i32_at(rec, 8).unsigned_abs().max(1)
-                } else {
-                    1
-                };
-                for _ in 0..n {
-                    p.dc.restore(&mut canvas);
-                }
+                let saved_dc = if rec.len() >= 12 { i32_at(rec, 8) } else { -1 };
+                p.dc.restore_to(saved_dc, &mut canvas);
             }
             35 if rec.len() >= 32 => p.dc.world = xform_at(rec, 8),
             36 if rec.len() >= 36 => {
@@ -395,9 +442,9 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                             };
                             let a = p.dc.to_canvas(xd, yd);
                             let b = p.dc.to_canvas(xd + cxd, yd + cyd);
-                            canvas.blit(
+                            canvas.blit_rop(
                                 &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0],
-                                b[1],
+                                b[1], rop,
                             );
                         }
                     }
@@ -461,13 +508,15 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                     u32_at(rec, 56) as usize,
                     u32_at(rec, 60) as usize,
                 );
+                let rop = u32_at(rec, 68);
                 let (cxd, cyd) = (i32_at(rec, 72) as f32, i32_at(rec, 76) as f32);
                 if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits) {
                     if let Some((px, w, h)) = dib::decode(bmi, bits) {
                         let a = p.dc.to_canvas(xd, yd);
                         let b = p.dc.to_canvas(xd + cxd, yd + cyd);
-                        canvas.blit(
+                        canvas.blit_rop(
                             &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0], b[1],
+                            rop,
                         );
                     }
                 }
@@ -531,7 +580,7 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                     text::decode_ansi(&rec[off_str..end], &p.dc.font)
                 };
                 let dx: Option<Vec<f32>> = if off_dx != 0 && off_dx + n * 4 <= rec.len() {
-                    Some((0..n).map(|i| u32_at(rec, off_dx + i * 4) as f32).collect())
+                    Some((0..n).map(|i| i32_at(rec, off_dx + i * 4) as f32).collect())
                 } else {
                     None
                 };
@@ -872,5 +921,123 @@ pub(super) mod size_tests {
         assert_eq!(rgb(&r, 100, 100), [0, 0, 0]);
         assert_eq!(rgb(&r, 100, 99), [255, 255, 255]);
         assert_eq!(rgb(&r, 100, 101), [255, 255, 255]);
+    }
+
+    fn i32_pair(ty: u32, a: i32, b: i32) -> Vec<u8> {
+        let mut body = a.to_le_bytes().to_vec();
+        body.extend_from_slice(&b.to_le_bytes());
+        record(ty, &body)
+    }
+
+    #[test]
+    fn set_window_ext_is_ignored_in_mm_text() {
+        // Office EMFs emit EMR_SETWINDOWEXTEX without EMR_SETMAPMODE (leaving MM_TEXT active).
+        // Per GDI, window/viewport extents do not apply in MM_TEXT, so coordinates remain device pixels.
+        let records = vec![
+            i32_pair(9, 4632, 6883), // EMR_SETWINDOWEXTEX — must be ignored in MM_TEXT
+            point(27, 10, 50),       // EMR_MOVETOEX
+            point(54, 90, 50),       // EMR_LINETO
+        ];
+        let r = render(
+            &emf_with(&records),
+            Target {
+                long_side: 100,
+                region: None,
+            },
+        )
+        .expect("renders");
+        assert_eq!(rgb(&r, 50, 50), [0, 0, 0]);
+    }
+
+    #[test]
+    fn set_map_mode_anisotropic_unlocks_extents_and_save_restore_restores_mode() {
+        let records = vec![
+            record(33, &[]),                     // EMR_SAVEDC (level 1, MM_TEXT)
+            record(17, &8u32.to_le_bytes()),     // EMR_SETMAPMODE(MM_ANISOTROPIC = 8)
+            i32_pair(9, 200, 200),               // EMR_SETWINDOWEXTEX(200, 200)
+            i32_pair(11, 100, 100),              // EMR_SETVIEWPORTEXTEX(100, 100)
+            point(27, 20, 40),                   // maps to (10, 20)
+            point(54, 180, 40),                  // maps to (90, 20)
+            record(34, &(-1i32).to_le_bytes()),   // EMR_RESTOREDC(-1) -> back to MM_TEXT
+            i32_pair(9, 4632, 6883),             // ignored again in MM_TEXT
+            point(27, 10, 70),                   // stays at y = 70
+            point(54, 90, 70),
+        ];
+        let r = render(
+            &emf_with(&records),
+            Target {
+                long_side: 100,
+                region: None,
+            },
+        )
+        .expect("renders");
+        assert_eq!(rgb(&r, 50, 20), [0, 0, 0]);
+        assert_eq!(rgb(&r, 50, 70), [0, 0, 0]);
+    }
+
+    #[test]
+    fn stretch_dibits_srcpaint_and_srcand_blits_masked_bitmap() {
+        // Construct two 1x1 32-bpp DIBs over an opaque green rectangle background:
+        // pass 1 (SRCPAINT) with black (0,0,0) leaves background untouched;
+        // pass 2 (SRCAND) with white (255,255,255) preserves background;
+        // whereas masked region (mask=255,255,255 then color=255,0,0) paints pure red.
+        let mut green_brush = 1u32.to_le_bytes().to_vec();
+        green_brush.extend_from_slice(&0u32.to_le_bytes()); // BS_SOLID
+        green_brush.extend_from_slice(&0x0000_FF00u32.to_le_bytes()); // green
+        green_brush.extend_from_slice(&0u32.to_le_bytes()); // lbHatch (rec.len() == 24)
+        let mut rect = vec![0u8; 16];
+        rect[8..12].copy_from_slice(&100i32.to_le_bytes());
+        rect[12..16].copy_from_slice(&100i32.to_le_bytes());
+
+        let make_dib_rec = |x: i32, y: i32, w: i32, h: i32, rop: u32, bgra: [u8; 4]| {
+            let mut body = vec![0u8; 72];
+            body[16..20].copy_from_slice(&x.to_le_bytes());
+            body[20..24].copy_from_slice(&y.to_le_bytes());
+            body[24..28].copy_from_slice(&0i32.to_le_bytes()); // xSrc
+            body[28..32].copy_from_slice(&0i32.to_le_bytes()); // ySrc
+            body[32..36].copy_from_slice(&1i32.to_le_bytes()); // cxSrc
+            body[36..40].copy_from_slice(&1i32.to_le_bytes()); // cySrc
+            body[40..44].copy_from_slice(&80u32.to_le_bytes()); // offBmiSrc
+            body[44..48].copy_from_slice(&40u32.to_le_bytes()); // cbBmiSrc
+            body[48..52].copy_from_slice(&120u32.to_le_bytes()); // offBitsSrc
+            body[52..56].copy_from_slice(&4u32.to_le_bytes()); // cbBitsSrc
+            body[56..60].copy_from_slice(&0u32.to_le_bytes()); // iUsageSrc (DIB_RGB_COLORS)
+            body[60..64].copy_from_slice(&rop.to_le_bytes());
+            body[64..68].copy_from_slice(&w.to_le_bytes());
+            body[68..72].copy_from_slice(&h.to_le_bytes());
+            // BITMAPINFOHEADER (40 bytes at record offset 80)
+            body.extend_from_slice(&40u32.to_le_bytes());
+            body.extend_from_slice(&1i32.to_le_bytes());
+            body.extend_from_slice(&1i32.to_le_bytes());
+            body.extend_from_slice(&1u16.to_le_bytes());
+            body.extend_from_slice(&32u16.to_le_bytes());
+            body.extend_from_slice(&0u32.to_le_bytes());
+            body.extend_from_slice(&4u32.to_le_bytes());
+            body.extend_from_slice(&[0u8; 16]);
+            body.extend_from_slice(&bgra);
+            record(81, &body)
+        };
+
+        let records = vec![
+            record(39, &green_brush),
+            record(37, &1u32.to_le_bytes()),
+            record(43, &rect), // EMR_RECTANGLE fills 0..100 green
+            // Masked transparent region at (10,10..30,30): SRCPAINT(0) + SRCAND(255) keeps green
+            make_dib_rec(10, 10, 20, 20, 0x00EE_0086, [0, 0, 0, 255]),
+            make_dib_rec(10, 10, 20, 20, 0x0088_00C6, [255, 255, 255, 255]),
+            // Opaque foreground region at (50,50..70,70): SRCPAINT(255) + SRCAND(red) yields red
+            make_dib_rec(50, 50, 20, 20, 0x00EE_0086, [255, 255, 255, 255]),
+            make_dib_rec(50, 50, 20, 20, 0x0088_00C6, [0, 0, 255, 255]),
+        ];
+        let r = render(
+            &emf_with(&records),
+            Target {
+                long_side: 100,
+                region: None,
+            },
+        )
+        .expect("renders");
+        assert_eq!(rgb(&r, 20, 20), [0, 255, 0], "transparent mask preserves green");
+        assert_eq!(rgb(&r, 60, 60), [255, 0, 0], "foreground mask draws pure red");
     }
 }

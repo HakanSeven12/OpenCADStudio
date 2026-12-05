@@ -33,6 +33,8 @@ enum Step {
 pub struct SymmetricConstraintCommand {
     step: Step,
     picked_entity: Option<EntityType>,
+    /// The halos of the picks kept so far, until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for SymmetricConstraintCommand {
@@ -46,6 +48,7 @@ impl SymmetricConstraintCommand {
         Self {
             step: Step::ObjectOrTwoPoints,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -251,6 +254,7 @@ impl CadCommand for SymmetricConstraintCommand {
                     return Self::invalid_object();
                 };
                 self.step = Step::SecondObject(first);
+                self.first_halo.extend(crate::command::pick_halo(&entity, point));
                 CmdResult::NeedPoint
             }
             Step::SecondObject(first) => {
@@ -261,6 +265,7 @@ impl CadCommand for SymmetricConstraintCommand {
                     return Self::invalid_object();
                 }
                 self.step = Step::ObjectAxis(first, second);
+                self.first_halo.extend(crate::command::pick_halo(&entity, point));
                 CmdResult::NeedPoint
             }
             Step::FirstPoint | Step::SecondPoint(_) => {
@@ -269,6 +274,7 @@ impl CadCommand for SymmetricConstraintCommand {
                     return Self::invalid_point();
                 }
                 let picked = Self::point_pick(Some(handle), point);
+                self.first_halo.extend(crate::command::pick_halo(&entity, point));
                 match self.step {
                     Step::FirstPoint => {
                         self.step = Step::SecondPoint(picked);
@@ -341,6 +347,10 @@ impl CadCommand for SymmetricConstraintCommand {
         CmdResult::Cancel
     }
 
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
@@ -376,6 +386,12 @@ impl crate::command::EntityPickOptions for SymmetricConstraintCommand {
     }
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         Some(crate::scene::sub_select::PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for SymmetricConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

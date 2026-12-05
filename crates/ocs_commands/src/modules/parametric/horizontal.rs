@@ -23,6 +23,8 @@ pub struct HorizontalConstraintCommand {
     kind: ConstraintKind,
     step: Step,
     picked_entity: Option<EntityType>,
+    /// The halos of the picks kept so far, until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
     plane: WorkingPlane,
 }
 
@@ -46,6 +48,7 @@ impl HorizontalConstraintCommand {
             kind,
             step: Step::ObjectOrTwoPoints,
             picked_entity: None,
+            first_halo: Vec::new(),
             plane: WorkingPlane::default(),
         }
     }
@@ -301,6 +304,7 @@ impl CadCommand for HorizontalConstraintCommand {
                 match self.step {
                     Step::FirstPoint => {
                         self.step = Step::SecondPoint(pick);
+                        self.first_halo.extend(crate::command::pick_halo(&entity, point));
                         CmdResult::NeedPoint
                     }
                     Step::SecondPoint(first) => self.finish_points(first, pick),
@@ -334,6 +338,10 @@ impl CadCommand for HorizontalConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
@@ -426,6 +434,12 @@ mod tests {
         assert_eq!(first.point, DVec3::new(1.0, 2.0, 0.0));
         assert_eq!(second.point, DVec3::new(4.0, 5.0, 0.0));
         assert!((direction - Vector3::UNIT_X).length() < 1.0e-12);
+    }
+}
+
+impl crate::command::PreviewExtras for HorizontalConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

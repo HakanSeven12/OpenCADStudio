@@ -22,6 +22,8 @@ struct TangentPick {
 pub struct TangentConstraintCommand {
     first: Option<TangentPick>,
     picked_entity: Option<EntityType>,
+    /// The first pick\'s selection halo, kept until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for TangentConstraintCommand {
@@ -35,6 +37,7 @@ impl TangentConstraintCommand {
         Self {
             first: None,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -132,6 +135,7 @@ impl CadCommand for TangentConstraintCommand {
         };
         let Some(first) = self.first else {
             self.first = Some(pick);
+            self.first_halo = crate::command::pick_halo(&entity, point).into_iter().collect();
             return CmdResult::NeedPoint;
         };
         if first.reference == pick.reference || !Self::pair_supported(first.operand, pick.operand) {
@@ -154,6 +158,10 @@ impl CadCommand for TangentConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
@@ -188,6 +196,12 @@ impl crate::command::EntityPickOptions for TangentConstraintCommand {
     }
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         Some(crate::scene::sub_select::PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for TangentConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

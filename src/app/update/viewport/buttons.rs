@@ -720,6 +720,30 @@ impl OpenCADStudio {
             }
         }
 
+        // Ctrl+click on any other solid, surface or region picks the face or
+        // edge under the cursor; only that part is selected and glows.
+        if self.keys.ctrl_down
+            && self.tabs[i].active_cmd.is_none()
+            && self.tabs[i].scene.session.current_layout == "Model"
+        {
+            let (view_rot, eye) = {
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
+                (cam.view_proj_rte(bounds), cam.eye())
+            };
+            let hit = self.tabs[i].scene.solid_click_hit_point(p, view_rot, eye, bounds);
+            if let Some((handle, point)) = hit.filter(|(handle, _)| !self.tabs[i].scene.is_layer_locked(*handle)) {
+                if self.tabs[i].scene.toggle_sub_part(handle, point) {
+                    self.tabs[i]
+                        .scene
+                        .selection
+                        .borrow_mut()
+                        .clear_left_selection_gesture();
+                    self.refresh_properties();
+                    return Task::none();
+                }
+            }
+        }
+
         // A command step that takes a point or a pick commits on the press,
         // so the cursor moving before the button comes up cannot move it.
         // Selection steps and drag-fence picks still wait for the release.

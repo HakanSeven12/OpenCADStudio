@@ -2604,7 +2604,12 @@ impl OpenCADStudio {
                         // Live shift state drives TRIM/EXTEND's
                         // shift-swap preview (#336).
                         if let Some(c) = c.modifier_keys_mut() { c.set_shift(shift) }
-                        c.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(hover_handle, hover_point))
+                        match c.hover_entity_mut() {
+                            Some(c) => c.on_hover_entity(hover_handle, hover_point),
+                            // Without its own hover a command's kept wires (a
+                            // first pick's halo) stay up while the cursor moves.
+                            None => c.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()),
+                        }
                     })
                     .unwrap_or_default();
                 // on_hover_entity returns WCS wires; shift to the

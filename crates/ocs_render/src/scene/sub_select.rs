@@ -64,6 +64,24 @@ fn segment_points(curve: &PlanarCurve, index: usize) -> Vec<[f64; 3]> {
 }
 
 /// The segment of `curve` nearest `point`.
+/// The polyline segment of `entity` nearest `point`, or the whole curve of
+/// an object without segments (a line, an arc, a circle): the part a pick at
+/// `point` names.
+pub fn picked_segment_points(entity: &EntityType, point: DVec3) -> Option<Vec<[f64; 3]>> {
+    let points = match plain_polyline(entity) {
+        Some((curve, _)) => segment_points(&curve, nearest_segment(&curve, point)?),
+        None => crate::entities::curve::entity_curve(entity)?.tessellate(8.0),
+    };
+    (points.len() >= 2).then_some(points)
+}
+
+/// The polyline segment `index` of `entity`, or `None` for another object.
+pub fn segment_index_points(entity: &EntityType, index: usize) -> Option<Vec<[f64; 3]>> {
+    let (curve, _) = plain_polyline(entity)?;
+    let points = segment_points(&curve, index);
+    (points.len() >= 2).then_some(points)
+}
+
 fn nearest_segment(curve: &PlanarCurve, point: DVec3) -> Option<usize> {
     (0..vertex_count(curve))
         .filter_map(|index| {
@@ -88,12 +106,114 @@ fn nearest_segment(curve: &PlanarCurve, point: DVec3) -> Option<usize> {
 /// ([`Scene::part_hover_halo`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartPick {
-    /// A face of a solid.
+    /// A face of a solid, surface or mesh.
     Face,
-    /// An edge of a solid.
+    /// An edge of a solid, surface or mesh.
     Edge,
+    /// The edge under the cursor when it is close to one, else the face.
+    EdgeOrFace,
     /// A segment of a polyline.
     Segment,
+}
+
+/// Within this share of its face's size from an edge, an edge-or-face pick
+/// takes the edge when the view's scale is unknown.
+const EDGE_SHARE: f64 = 0.1;
+
+/// Within this many pixels of an edge an edge-or-face pick takes the edge.
+const EDGE_PIXELS: f64 = 6.0;
+
+fn point_segment_distance(p: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-300)).clamp(0.0, 1.0);
+    p.distance(a + (b - a) * t)
+}
+
+fn polyline_distance(p: DVec3, points: &[[f64; 3]]) -> f64 {
+    points
+        .windows(2)
+        .map(|pair| point_segment_distance(p, DVec3::from_array(pair[0]), DVec3::from_array(pair[1])))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The size of an outline: its box diagonal.
+fn outline_size(points: &[[f64; 3]]) -> f64 {
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    for p in points {
+        lo = lo.min(DVec3::from_array(*p));
+        hi = hi.max(DVec3::from_array(*p));
+    }
+    (hi - lo).length()
+}
+
+/// The face or edge of `body` a pick at `point` names, by index (an edge's
+/// with [`ocs_session::SUB_PART_EDGE`] set).
+fn brep_part_at(body: &ocs_solid::model::Brep, point: DVec3, part: PartPick, reach: Option<f64>) -> Option<u32> {
+    let p = point.to_array();
+    let edge = || ocs_solid::model::nearest_edge(body, p);
+    let face = || ocs_solid::model::face_at_point(body, p, f64::INFINITY);
+    match part {
+        PartPick::Edge => edge().map(|edge| edge | ocs_session::SUB_PART_EDGE),
+        PartPick::EdgeOrFace => {
+            let face = face();
+            let size = face
+                .map(|face| crate::scene::model::solid_model::face_outline(body, face))
+                .unwrap_or_default()
+                .iter()
+                .map(|outline| outline_size(outline))
+                .fold(0.0, f64::max);
+            let reach = reach.unwrap_or(EDGE_SHARE * size).min(EDGE_SHARE * size * 3.0);
+            let close = edge().filter(|&edge| {
+                ocs_solid::model::edge_points(body, edge, 48)
+                    .is_some_and(|points| polyline_distance(point, &points) <= reach)
+            });
+            match close {
+                Some(edge) => Some(edge | ocs_session::SUB_PART_EDGE),
+                None => face,
+            }
+        }
+        _ => face(),
+    }
+}
+
+/// The outline of part `part` of `body` ([`brep_part_at`]).
+fn brep_part_points(body: &ocs_solid::model::Brep, part: u32) -> Vec<Vec<[f64; 3]>> {
+    if part & ocs_session::SUB_PART_EDGE != 0 {
+        ocs_solid::model::edge_points(body, part & !ocs_session::SUB_PART_EDGE, 48).into_iter().collect()
+    } else {
+        crate::scene::model::solid_model::face_outline(body, part)
+    }
+}
+
+/// The distance from `p` to triangle `abc`.
+fn point_triangle_distance(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
+    let normal = (b - a).cross(c - a);
+    let area2 = normal.length_squared();
+    if area2 > 1e-300 {
+        let q = p - normal * ((p - a).dot(normal) / area2);
+        let inside = [(a, b), (b, c), (c, a)]
+            .iter()
+            .all(|&(u, v)| (v - u).cross(q - u).dot(normal) >= 0.0);
+        if inside {
+            return p.distance(q);
+        }
+    }
+    point_segment_distance(p, a, b)
+        .min(point_segment_distance(p, b, c))
+        .min(point_segment_distance(p, c, a))
+}
+
+/// The face or edge of subdivision mesh `mesh` a pick at `point` names, as
+/// the mesh commands resolve it, outlined as the mesh is drawn.
+fn mesh_part_points(mesh: &document::entities::Mesh, point: DVec3, part: PartPick) -> Option<Vec<[f64; 3]>> {
+    use crate::entities::mesh_edit::{self, Part};
+    let picked = match part {
+        PartPick::Edge => mesh_edit::pick_edge(mesh, point).map(Part::Edge),
+        PartPick::EdgeOrFace => mesh_edit::pick_part(mesh, point),
+        _ => mesh_edit::pick_face(mesh, point).map(Part::Face),
+    }?;
+    let points = crate::entities::mesh::display_part_outline(mesh, picked);
+    (points.iter().filter(|p| p[0].is_finite()).count() >= 2).then_some(points)
 }
 
 /// Whether segments `a`-`b` and `c`-`d` cross or touch.
@@ -110,47 +230,47 @@ impl Scene {
     /// The `part` of `handle` nearest `point` (a surface point for a solid),
     /// as a hover halo: what a part-picking command is about to take.
     pub fn part_hover_halo(&mut self, handle: Handle, point: DVec3, part: PartPick) -> Vec<crate::scene::WireModel> {
+        self.part_halo(handle, point, part, crate::scene::WireModel::HOVER)
+    }
+
+    /// How near an edge, in world units, a pick takes the edge.
+    fn edge_reach(&self) -> Option<f64> {
+        self.world_per_pixel().map(|w| EDGE_PIXELS * f64::from(w))
+    }
+
+    /// The halo, in `color`, of the part of `handle` a pick at `point` names.
+    pub fn part_halo(
+        &mut self,
+        handle: Handle,
+        point: DVec3,
+        part: PartPick,
+        color: [f32; 4],
+    ) -> Vec<crate::scene::WireModel> {
         use crate::scene::WireModel;
         let name = handle.value().to_string();
-        if part == PartPick::Segment {
-            // An object without segments (a line, an arc, a circle) is the
-            // part itself.
-            let Some((curve, _)) = self.session.document.get_entity(handle).and_then(plain_polyline) else {
-                return self
-                    .session
-                    .document
-                    .get_entity(handle)
-                    .and_then(crate::entities::curve::entity_curve)
-                    .map(|curve| curve.tessellate(8.0))
-                    .filter(|points| points.len() >= 2)
-                    .map(|points| vec![WireModel::halo(&name, points, WireModel::HOVER)])
-                    .unwrap_or_default();
-            };
-            return nearest_segment(&curve, point)
-                .map(|index| segment_points(&curve, index))
-                .filter(|points| points.len() >= 2)
-                .map(|points| vec![WireModel::halo(&name, points, WireModel::HOVER)])
-                .unwrap_or_default();
+        let entity = self.session.document.get_entity(handle);
+        let points = match (part, entity) {
+            (PartPick::Segment, Some(entity)) => picked_segment_points(entity, point),
+            (_, Some(EntityType::Mesh(mesh))) => mesh_part_points(mesh, point, part),
+            _ => None,
+        };
+        if let Some(points) = points {
+            return vec![WireModel::halo(&name, points, color)];
         }
+        if part == PartPick::Segment {
+            return Vec::new();
+        }
+        let reach = self.edge_reach();
         self.restore_solid_models(&[handle]);
         let Some(body) = self.models.solid_models.get(&handle) else {
             return Vec::new();
         };
-        let p = point.to_array();
-        let outlines = if part == PartPick::Edge {
-            ocs_solid::model::nearest_edge(body, p)
-                .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
-                .into_iter()
-                .collect()
-        } else {
-            ocs_solid::model::face_at_point(body, p, f64::INFINITY)
-                .map(|face| crate::scene::model::solid_model::face_outline(body, face))
-                .unwrap_or_default()
-        };
-        outlines
+        brep_part_at(body, point, part, reach)
+            .map(|part| brep_part_points(body, part))
+            .unwrap_or_default()
             .into_iter()
             .filter(|points| points.len() >= 2)
-            .map(|points| WireModel::halo(&name, points, WireModel::HOVER))
+            .map(|points| WireModel::halo(&name, points, color))
             .collect()
     }
 
@@ -180,6 +300,58 @@ impl Scene {
         }
         self.session.bump_selection_set();
         true
+    }
+
+    /// Ctrl+click on a solid: toggle the face or edge under `point` and keep
+    /// the solid selected while any part of it is. `false` when `handle` is
+    /// not a solid, surface or region, or nothing of it is there.
+    pub fn toggle_sub_part(&mut self, handle: Handle, point: DVec3) -> bool {
+        if !matches!(
+            self.session.document.get_entity(handle),
+            Some(EntityType::Solid3D(_) | EntityType::Region(_) | EntityType::Surface(_))
+        ) {
+            return false;
+        }
+        let reach = self.edge_reach();
+        self.restore_solid_models(&[handle]);
+        let Some(part) = self
+            .models
+            .solid_models
+            .get(&handle)
+            .and_then(|body| brep_part_at(body, point, PartPick::EdgeOrFace, reach))
+        else {
+            return false;
+        };
+        if !self.session.selection_set.selected.contains(&handle) {
+            self.session.selection_set.sub_parts.remove(&handle);
+        }
+        let parts = self.session.selection_set.sub_parts.entry(handle).or_default();
+        if parts.remove(&part).is_none() {
+            parts.insert(part, point.to_array());
+        }
+        if parts.is_empty() {
+            self.session.selection_set.sub_parts.remove(&handle);
+            self.deselect_entity(handle);
+        } else {
+            self.select_entity(handle, false);
+        }
+        self.session.bump_selection_set();
+        true
+    }
+
+    /// World points of the picked faces and edges of `handle`,
+    /// NaN-separated, for the selection highlight.
+    pub fn picked_part_points(&self, handle: Handle) -> Option<Vec<[f64; 3]>> {
+        let parts = self.session.picked_parts(handle)?;
+        let body = self.models.solid_models.get(&handle)?;
+        let mut points = Vec::new();
+        for &part in parts.keys() {
+            for outline in brep_part_points(body, part) {
+                points.extend(outline);
+                points.push([f64::NAN; 3]);
+            }
+        }
+        Some(points)
     }
 
     /// Ctrl+window: the segments of polyline `handle` a selection box
@@ -397,5 +569,48 @@ mod tests {
         let handle = scene.add_entity(polyline());
         assert!(!scene.add_box_sub_segments(handle, to_screen, [15.0, -1.0], [25.0, 1.0], false));
         assert!(!scene.session.selection_set.selected.contains(&handle));
+    }
+}
+
+#[cfg(test)]
+mod mesh_part_tests {
+    use super::*;
+    use document::entities::{Mesh, MeshFace};
+    use document::types::Vector3;
+
+    /// Two unit squares side by side on the XY plane.
+    fn two_squares() -> Mesh {
+        let mut mesh = Mesh::new();
+        mesh.vertices = [[0., 0.], [1., 0.], [2., 0.], [0., 1.], [1., 1.], [2., 1.]]
+            .iter()
+            .map(|p| Vector3::new(p[0], p[1], 0.0))
+            .collect();
+        mesh.faces = vec![MeshFace::new(vec![0, 1, 4, 3]), MeshFace::new(vec![1, 2, 5, 4])];
+        mesh
+    }
+
+    #[test]
+    fn a_mesh_pick_names_the_face_or_edge_under_it() {
+        let mesh = two_squares();
+        let finite = |points: &[[f64; 3]]| points.iter().filter(|p| p[0].is_finite()).count();
+        let face = mesh_part_points(&mesh, DVec3::new(1.5, 0.5, 0.0), PartPick::Face).unwrap();
+        assert_eq!(finite(&face), 8, "the second square's four sides");
+        assert!(face.iter().filter(|p| p[0].is_finite()).all(|p| p[0] >= 1.0));
+        let edge = mesh_part_points(&mesh, DVec3::new(1.5, 0.95, 0.0), PartPick::Edge).unwrap();
+        assert_eq!(finite(&edge), 2);
+        assert!(edge.iter().filter(|p| p[0].is_finite()).all(|p| p[1] == 1.0));
+        // Edge-or-face takes the edge only close to it.
+        let near = mesh_part_points(&mesh, DVec3::new(1.5, 0.98, 0.0), PartPick::EdgeOrFace).unwrap();
+        assert_eq!(finite(&near), 2);
+        let middle = mesh_part_points(&mesh, DVec3::new(1.5, 0.5, 0.0), PartPick::EdgeOrFace).unwrap();
+        assert_eq!(finite(&middle), 8);
+
+        // Smoothed, the face's outline follows the drawn surface: the edges
+        // around the faces it became, all inside the cage face's span.
+        let mut smooth = two_squares();
+        smooth.subdivision_level = 2;
+        let face = mesh_part_points(&smooth, DVec3::new(1.5, 0.5, 0.0), PartPick::Face).unwrap();
+        assert_eq!(finite(&face), 2 * 16, "four sides of four edges each");
+        assert!(face.iter().filter(|p| p[0].is_finite()).all(|p| p[0] >= 1.0 - 1e-9));
     }
 }

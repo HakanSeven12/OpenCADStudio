@@ -16,6 +16,8 @@ pub struct PerpendicularPick {
 pub struct PerpendicularConstraintCommand {
     first: Option<PerpendicularPick>,
     picked_entity: Option<EntityType>,
+    /// The first pick\'s selection halo, kept until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for PerpendicularConstraintCommand {
@@ -29,6 +31,7 @@ impl PerpendicularConstraintCommand {
         Self {
             first: None,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -178,6 +181,7 @@ impl CadCommand for PerpendicularConstraintCommand {
         };
         let Some(first) = self.first else {
             self.first = Some(pick);
+            self.first_halo = crate::command::pick_halo(&entity, point).into_iter().collect();
             return CmdResult::NeedPoint;
         };
         if first.reference == pick.reference {
@@ -202,6 +206,10 @@ impl CadCommand for PerpendicularConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
@@ -236,6 +244,12 @@ impl crate::command::EntityPickOptions for PerpendicularConstraintCommand {
     }
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         Some(crate::scene::sub_select::PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for PerpendicularConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

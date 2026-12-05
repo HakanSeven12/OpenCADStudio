@@ -41,6 +41,8 @@ enum Step {
 pub struct CoincidentConstraintCommand {
     step: Step,
     picked_entity: Option<EntityType>,
+    /// The halos of the picks kept so far, until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for CoincidentConstraintCommand {
@@ -54,6 +56,7 @@ impl CoincidentConstraintCommand {
         Self {
             step: Step::First,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -200,7 +203,7 @@ impl CadCommand for CoincidentConstraintCommand {
             .as_ref()
             .is_some_and(|entity| Self::picked_constraint_point(entity, point));
         let is_curve = self.picked_entity.as_ref().is_some_and(Self::valid_curve);
-        self.picked_entity = None;
+        let entity = self.picked_entity.take();
 
         match self.step.clone() {
             Step::FirstObject if is_curve => {
@@ -208,10 +211,14 @@ impl CadCommand for CoincidentConstraintCommand {
                     curve: Self::curve_pick(handle, point),
                     multiple: false,
                 };
+                self.first_halo =
+                    entity.as_ref().and_then(|e| crate::command::pick_halo(e, point)).into_iter().collect();
                 CmdResult::NeedPoint
             }
             Step::First if is_point => {
                 self.step = Step::Second(Self::point_pick(Some(handle), point));
+                self.first_halo =
+                    entity.as_ref().and_then(|e| crate::command::pick_halo(e, point)).into_iter().collect();
                 CmdResult::NeedPoint
             }
             Step::First if is_curve => {
@@ -219,6 +226,8 @@ impl CadCommand for CoincidentConstraintCommand {
                     curve: Self::curve_pick(handle, point),
                     multiple: false,
                 };
+                self.first_halo =
+                    entity.as_ref().and_then(|e| crate::command::pick_halo(e, point)).into_iter().collect();
                 CmdResult::NeedPoint
             }
             Step::Second(first) if is_point => CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
@@ -269,6 +278,10 @@ impl CadCommand for CoincidentConstraintCommand {
     }
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
         Some(self)
     }
 
@@ -337,6 +350,12 @@ impl crate::command::SelectionOptions for CoincidentConstraintCommand {
 }
 
 // ── Autocomplete registry ─────────────────────────────────
+impl crate::command::PreviewExtras for CoincidentConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
+    }
+}
+
 inventory::submit!(crate::command::CommandRegistration {
     names: &["CCONSTRAINT", "GCCOINCIDENT"]
 });

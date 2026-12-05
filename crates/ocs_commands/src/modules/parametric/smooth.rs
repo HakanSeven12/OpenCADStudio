@@ -26,6 +26,8 @@ struct SmoothTarget {
 pub struct SmoothConstraintCommand {
     source: Option<ParametricRef>,
     picked_entity: Option<EntityType>,
+    /// The first pick\'s selection halo, kept until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for SmoothConstraintCommand {
@@ -39,6 +41,7 @@ impl SmoothConstraintCommand {
         Self {
             source: None,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -201,6 +204,7 @@ impl CadCommand for SmoothConstraintCommand {
                 return Self::invalid_source();
             };
             self.source = Some(source);
+            self.first_halo = crate::command::pick_halo(&entity, point).into_iter().collect();
             return CmdResult::NeedPoint;
         };
         let Some(target) = Self::target_reference(&entity, handle, point) else {
@@ -231,6 +235,10 @@ impl CadCommand for SmoothConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
@@ -265,6 +273,12 @@ impl crate::command::EntityPickOptions for SmoothConstraintCommand {
     }
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         Some(crate::scene::sub_select::PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for SmoothConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

@@ -595,6 +595,20 @@ impl OpenCADStudio {
         i: usize,
         handles: &[document::Handle],
     ) {
+        // Faces picked on a solid (Ctrl+click) are deleted from it; the solid
+        // stays.
+        let mut handles = handles.to_vec();
+        self.picked_face_edits(i, &mut handles, |picks, handle| {
+            Some(crate::command::SolidEditRequest {
+                handle,
+                picks,
+                action: crate::command::SolidEditAction::DeleteFaces,
+            })
+        });
+        if handles.is_empty() {
+            return;
+        }
+        let handles = &handles[..];
         let remains: Vec<document::EntityType> = handles
             .iter()
             .filter_map(|h| self.tabs[i].scene.polyline_without_picked_segments(*h))

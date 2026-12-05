@@ -9,6 +9,8 @@ use crate::command::result::DocumentEdit;
 pub struct ConcentricConstraintCommand {
     first: Option<ParametricRef>,
     picked_entity: Option<EntityType>,
+    /// The first pick\'s selection halo, kept until the command ends.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
 }
 
 impl Default for ConcentricConstraintCommand {
@@ -22,6 +24,7 @@ impl ConcentricConstraintCommand {
         Self {
             first: None,
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -29,6 +32,7 @@ impl ConcentricConstraintCommand {
         Self {
             first: Some(first),
             picked_entity: None,
+            first_halo: Vec::new(),
         }
     }
 
@@ -131,6 +135,7 @@ impl CadCommand for ConcentricConstraintCommand {
         };
         let Some(first) = self.first else {
             self.first = Some(reference);
+            self.first_halo = crate::command::pick_halo(&entity, point).into_iter().collect();
             return CmdResult::NeedPoint;
         };
         if first == reference {
@@ -153,6 +158,10 @@ impl CadCommand for ConcentricConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
@@ -187,6 +196,12 @@ impl crate::command::EntityPickOptions for ConcentricConstraintCommand {
     }
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         Some(crate::scene::sub_select::PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for ConcentricConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

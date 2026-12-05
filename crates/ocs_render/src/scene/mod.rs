@@ -12,6 +12,7 @@ pub mod analysis;
 pub mod view_spec;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
+pub use ocs_session::SUB_PART_EDGE;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
@@ -89,6 +90,8 @@ mod resident_patch_shorter_runs_tests;
 mod solid_box_select_tests;
 #[cfg(test)]
 mod solid_highlight_outline_tests;
+#[cfg(test)]
+mod sub_part_tests;
 #[cfg(test)]
 mod solid_outline_detail_tests;
 pub use camera_ops::{add_background, copy_background, erase_background};
@@ -2939,6 +2942,7 @@ pub use ocs_session::{
 type AnnotationSelectedEntry = (
     HashSet<Handle>,
     HashMap<Handle, std::collections::BTreeSet<usize>>,
+    HashMap<Handle, std::collections::BTreeMap<u32, [f64; 3]>>,
     Arc<Vec<WireModel>>,
 );
 
@@ -3792,6 +3796,9 @@ pub struct Highlights {
     /// would align the UCS to, with the solid and face it outlines.
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
+    /// The face or edge of a solid a Ctrl+click would pick, and its halo.
+    part_hover: Option<(Handle, u64)>,
+    part_hover_wires: Vec<WireModel>,
     /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
     /// the picks they were built from.
     picked_face_key: u64,
@@ -3818,6 +3825,8 @@ impl Highlights {
             constraint_hover_wires: Vec::new(),
             ducs_face: None,
             ducs_face_wires: Vec::new(),
+            part_hover: None,
+            part_hover_wires: Vec::new(),
             picked_face_key: 0,
             picked_face_wires: Vec::new(),
             cv_net_wires: HashMap::default(),
@@ -6063,6 +6072,7 @@ impl Scene {
                 .iter()
                 .copied()
                 .filter(|handle| self.session.picked_segments(*handle).is_none())
+                .filter(|handle| self.session.picked_parts(*handle).is_none())
                 .filter(|handle| Some(*handle) != cells)
                 .collect()
         } else {
@@ -12620,6 +12630,21 @@ impl Scene {
     }
 
     /// [`Self::set_picked_faces`] for picks of faces, or of edges (`edges`).
+    /// The selection halos of the parts a command picked (object, pick
+    /// point, part), under `key`.
+    pub fn set_picked_part_points(
+        &mut self,
+        key: u64,
+        parts: &[(Handle, glam::DVec3, crate::scene::sub_select::PartPick)],
+    ) {
+        self.highlights.picked_face_key = key;
+        self.highlights.picked_face_wires = parts
+            .iter()
+            .flat_map(|&(handle, point, part)| self.part_halo(handle, point, part, WireModel::SELECTED))
+            .collect();
+        self.bump_hover();
+    }
+
     pub fn set_picked_parts(&mut self, key: u64, parts: Option<(Handle, &[u32])>, edges: bool) {
         self.highlights.picked_face_key = key;
         self.highlights.picked_face_wires = parts
@@ -12642,6 +12667,31 @@ impl Scene {
                 )
             })
             .unwrap_or_default();
+        self.bump_hover();
+    }
+
+    /// Ring the face or edge of the solid at `at` (object, point on it) that
+    /// a Ctrl+click there would pick; `None` clears it.
+    pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
+        let wires = at.map_or(Vec::new(), |(handle, point)| {
+            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::HOVER)
+        });
+        let key = at.map(|(handle, _)| {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for wire in &wires {
+                wire.points.len().hash(&mut hasher);
+                for point in wire.points.iter().take(4) {
+                    point.map(f32::to_bits).hash(&mut hasher);
+                }
+            }
+            (handle, hasher.finish())
+        });
+        if key == self.highlights.part_hover {
+            return;
+        }
+        self.highlights.part_hover = key;
+        self.highlights.part_hover_wires = wires;
         self.bump_hover();
     }
 

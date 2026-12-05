@@ -824,6 +824,32 @@ pub fn entity_halo(entity: &EntityType, color: [f32; 4]) -> Option<WireModel> {
     (points.len() >= 2).then(|| WireModel::halo(&entity.common().handle.value().to_string(), points, color))
 }
 
+/// The selection halo of a pick at `point` on `entity`: the polyline segment
+/// under it, or the whole object — the part its hover ringed.
+pub fn pick_halo(entity: &EntityType, point: DVec3) -> Option<WireModel> {
+    let points = crate::scene::sub_select::picked_segment_points(entity, point)?;
+    Some(WireModel::halo(&entity.common().handle.value().to_string(), points, WireModel::SELECTED))
+}
+
+/// The selection halo of a constraint reference on `entity`: its segment,
+/// the segment holding its point, or the whole object.
+pub fn reference_halo(
+    entity: &EntityType,
+    reference: crate::scene::parametric_constraints::ParametricRef,
+) -> Option<WireModel> {
+    if let Some(index) = reference.segment_index() {
+        let points = crate::scene::sub_select::segment_index_points(entity, index)?;
+        return Some(WireModel::halo(&entity.common().handle.value().to_string(), points, WireModel::SELECTED));
+    }
+    let point = reference
+        .marker
+        .and_then(|marker| crate::scene::parametric_constraints::resolve_point(entity, marker));
+    match point {
+        Some(point) => pick_halo(entity, DVec3::new(point.x, point.y, point.z)),
+        None => entity_halo(entity, WireModel::SELECTED),
+    }
+}
+
 pub fn keyword_matches(label: &str, keyword: &str, typed: &str) -> bool {
     let typed = typed.trim().to_uppercase();
     if typed.is_empty() {
@@ -3220,6 +3246,11 @@ pub trait EntityPickOptions {
     /// object. `None` for a pick of whole objects.
     fn entity_pick_part(&self) -> Option<crate::scene::sub_select::PartPick> {
         None
+    }
+    /// The parts picked so far (object, pick point, part): each keeps a
+    /// selection halo on that part alone while the command runs.
+    fn entity_picked_parts(&self) -> Vec<(Handle, DVec3, crate::scene::sub_select::PartPick)> {
+        Vec::new()
     }
 }
 

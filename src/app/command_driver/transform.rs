@@ -2,6 +2,54 @@ use super::*;
 use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
+    /// Carry out on the faces picked of each partly selected solid in
+    /// `handles` the solid edit `edit` makes of them, taking those solids out
+    /// of `handles`; a solid picked only by edges, which these edits cannot
+    /// move, is left as it is. `true` when any was taken out.
+    pub(in crate::app) fn picked_face_edits(
+        &mut self,
+        i: usize,
+        handles: &mut Vec<Handle>,
+        edit: impl Fn(Vec<crate::command::FacePick>, Handle) -> Option<crate::command::SolidEditRequest>,
+    ) -> bool {
+        let mut requests = Vec::new();
+        let mut edges_only = false;
+        handles.retain(|&handle| {
+            let Some(parts) = self.tabs[i].scene.session.picked_parts(handle) else {
+                return true;
+            };
+            let picks: Vec<_> = parts
+                .iter()
+                .filter(|(part, _)| **part & crate::scene::SUB_PART_EDGE == 0)
+                .map(|(_, point)| crate::command::FacePick::Add(glam::DVec3::from_array(*point)))
+                .collect();
+            if picks.is_empty() {
+                edges_only = true;
+                return false;
+            }
+            match edit(picks, handle) {
+                Some(request) => {
+                    requests.push(request);
+                    false
+                }
+                None => true,
+            }
+        });
+        if edges_only {
+            self.command_line
+                .push_error(crate::t!("Picked solid edges are not moved; pick faces instead.").as_ref());
+        }
+        let taken = edges_only || !requests.is_empty();
+        for request in requests {
+            let handle = request.handle;
+            let _ = self.solid_edit(request);
+            // The edit renumbers the faces: the part pick is spent.
+            self.tabs[i].scene.session.selection_set.sub_parts.remove(&handle);
+            self.tabs[i].scene.deselect_entity(handle);
+        }
+        taken
+    }
+
     pub(super) fn handle_transform_selected(
         &mut self,
         mut handles: Vec<Handle>,
@@ -12,6 +60,23 @@ impl OpenCADStudio {
             !self.tabs[i].scene.is_layer_locked(*handle)
                 && !self.tabs[i].scene.native_edit_disabled(*handle)
         });
+        // Faces picked on a solid (Ctrl+click) move or turn on their own;
+        // the solid reshapes around them.
+        let face_edits = self.picked_face_edits(i, &mut handles, |picks, handle| {
+            use crate::command::{EntityTransform, SolidEditAction};
+            let action = match transform {
+                EntityTransform::Translate(delta) => SolidEditAction::MoveFaces { from: glam::DVec3::ZERO, to: delta },
+                EntityTransform::Rotate { center, axis, angle_rad } => {
+                    SolidEditAction::RotateFaces { origin: center, axis, angle: angle_rad }
+                }
+                _ => return None,
+            };
+            Some(crate::command::SolidEditRequest { handle, picks, action })
+        });
+        if face_edits {
+            self.tabs[i].scene.clear_preview_wire();
+            self.tabs[i].snap_result = None;
+        }
         if handles.is_empty() {
             self.tabs[i].active_cmd = None;
             return Some(Task::none());

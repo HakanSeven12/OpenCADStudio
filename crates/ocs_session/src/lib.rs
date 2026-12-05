@@ -33,6 +33,7 @@ mod scale_list;
 mod layout_state;
 mod selection;
 mod sub_select;
+pub use sub_select::SUB_PART_EDGE;
 
 use ocs_model::entities;
 
@@ -141,6 +142,10 @@ pub struct SelectionSet {
     /// Polylines only part of which is selected (Ctrl+click): the picked
     /// segment indices.
     pub sub_segments: HashMap<Handle, std::collections::BTreeSet<usize>>,
+    /// Solids only part of which is selected (Ctrl+click): each picked face
+    /// or edge by its index (an edge's with [`SUB_PART_EDGE`] set) and the
+    /// point it was picked at.
+    pub sub_parts: HashMap<Handle, std::collections::BTreeMap<u32, [f64; 3]>>,
     pub selected_order: Vec<Handle>,
     /// The parametric-constraint glyph currently selected in the viewport.
     /// Entity selection changes clear it so the two selections stay exclusive.
@@ -167,6 +172,7 @@ impl SelectionSet {
             selected: HashSet::default(),
             previous_selected: Vec::new(),
             sub_segments: HashMap::default(),
+            sub_parts: HashMap::default(),
             selected_order: Vec::new(),
             selected_constraint: None,
             table_cells: None,

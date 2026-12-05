@@ -320,6 +320,28 @@ impl super::OpenCADStudio {
             }
             hasher.finish() | 1
         });
+        if picks.is_none() {
+            // Other part picks (surface edges, mesh faces): each keeps the
+            // halo of what it named.
+            let parts = tab
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.entity_pick_options())
+                .map_or(Vec::new(), |c| c.entity_picked_parts());
+            let key = if parts.is_empty() {
+                0
+            } else {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                for (handle, point, part) in &parts {
+                    (handle.value(), point.to_array().map(f64::to_bits), *part as u8).hash(&mut hasher);
+                }
+                hasher.finish() | 1
+            };
+            if key != tab.scene.picked_faces_key() {
+                tab.scene.set_picked_part_points(key, &parts);
+            }
+            return;
+        }
         if key == tab.scene.picked_faces_key() {
             return;
         }

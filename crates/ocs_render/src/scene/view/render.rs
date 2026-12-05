@@ -5509,10 +5509,13 @@ impl Scene {
         mix(frozen_sig);
 
         if selected_part {
-            if let Some((selected, segments, wires)) =
+            if let Some((selected, segments, parts, wires)) =
                 self.caches.annotation_selected_cache.borrow().get(&key)
             {
-                if selected == &self.session.selection_set.selected && segments == &self.session.selection_set.sub_segments {
+                if selected == &self.session.selection_set.selected
+                    && segments == &self.session.selection_set.sub_segments
+                    && parts == &self.session.selection_set.sub_parts
+                {
                     return Arc::clone(wires);
                 }
             }
@@ -5564,7 +5567,7 @@ impl Scene {
                 WireModel::HOVER
             };
             if let Some(points) = selected
-                .then(|| self.picked_segment_points(handle))
+                .then(|| self.picked_segment_points(handle).or_else(|| self.picked_part_points(handle)))
                 .flatten()
             {
                 wires.push(WireModel::solid_f64(
@@ -5711,6 +5714,7 @@ impl Scene {
                 (
                     self.session.selection_set.selected.clone(),
                     self.session.selection_set.sub_segments.clone(),
+                    self.session.selection_set.sub_parts.clone(),
                     Arc::clone(&wires),
                 ),
             );
@@ -6376,6 +6380,7 @@ impl Scene {
                 && command_preview.is_empty()
                 && self.highlights.constraint_hover_wires.is_empty()
                 && self.highlights.ducs_face_wires.is_empty()
+                && self.highlights.part_hover_wires.is_empty()
                 && self.highlights.picked_face_wires.is_empty()
                 && self.highlights.cv_net_wires.is_empty()
                 && cloud_2d_wires.is_empty()
@@ -6397,6 +6402,7 @@ impl Scene {
             v.extend(command_preview.iter().cloned());
             v.extend(self.highlights.constraint_hover_wires.iter().cloned());
             v.extend(self.highlights.ducs_face_wires.iter().cloned());
+            v.extend(self.highlights.part_hover_wires.iter().cloned());
             v.extend(self.highlights.picked_face_wires.iter().cloned());
             v.extend(self.highlights.cv_net_wires.values().flatten().cloned());
             v.extend(cloud_2d_wires);

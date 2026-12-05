@@ -1052,6 +1052,87 @@ pub fn smoothed_cage(
     (refined.vertices, refined.faces, refined.creases)
 }
 
+/// The outline of cage part `part` of `mesh` as it is drawn at its smoothness level: the edges
+/// around the faces a cage face became, or the edges a cage edge became (those its two faces'
+/// regions share), NaN-separated.
+pub fn display_part_outline(mesh: &Mesh, part: crate::entities::mesh_edit::Part) -> Vec<[f64; 3]> {
+    use crate::entities::mesh_edit::Part;
+    use std::collections::HashMap;
+    let cage = |a: usize, b: usize| -> Vec<[f64; 3]> {
+        [a, b].iter().filter_map(|&i| mesh.vertices.get(i)).map(|v| [v.x, v.y, v.z]).collect()
+    };
+    let mut refined = base_refined_mesh(mesh);
+    // The base mesh drops faces with fewer than three valid corners.
+    let valid = |face: &document::entities::MeshFace| face.vertices.iter().filter(|&&v| v < mesh.vertices.len()).count() >= 3;
+    let base_index = |f: usize| -> Option<usize> {
+        mesh.faces.get(f).filter(|face| valid(face))?;
+        Some(mesh.faces[..f].iter().filter(|face| valid(face)).count())
+    };
+    let cage_faces: Vec<usize> = match part {
+        Part::Face(face) => vec![face],
+        Part::Edge((a, b)) => (0..mesh.faces.len())
+            .filter(|&f| {
+                let loop_ = &mesh.faces[f].vertices;
+                (0..loop_.len()).any(|k| edge_key(loop_[k], loop_[(k + 1) % loop_.len()]) == edge_key(a, b))
+            })
+            .collect(),
+    };
+    let mut ranges: Vec<(usize, usize)> = cage_faces.iter().filter_map(|&f| base_index(f)).map(|i| (i, i + 1)).collect();
+    for _ in 0..mesh.subdivision_level.clamp(0, 4) {
+        // Each face becomes one quad per corner, in face order.
+        let mut starts = Vec::with_capacity(refined.faces.len() + 1);
+        let mut total = 0;
+        for face in &refined.faces {
+            starts.push(total);
+            total += face.len();
+        }
+        starts.push(total);
+        refined = subdivide_catmull_clark(&refined, mesh.blend_crease);
+        if refined.faces.len() != total {
+            ranges.clear();
+            break;
+        }
+        for range in &mut ranges {
+            *range = (starts[range.0], starts[range.1]);
+        }
+    }
+    // The edges each region's faces use once: its boundary.
+    let boundaries: Vec<HashMap<(usize, usize), (usize, usize)>> = ranges
+        .iter()
+        .map(|&(start, end)| {
+            let mut uses: HashMap<(usize, usize), ((usize, usize), u32)> = HashMap::new();
+            for face in &refined.faces[start..end] {
+                for k in 0..face.len() {
+                    let (a, b) = (face[k], face[(k + 1) % face.len()]);
+                    uses.entry(edge_key(a, b)).or_insert(((a, b), 0)).1 += 1;
+                }
+            }
+            uses.into_iter().filter(|(_, (_, n))| *n == 1).map(|(key, (edge, _))| (key, edge)).collect()
+        })
+        .collect();
+    let edges: Vec<(usize, usize)> = match (part, boundaries.as_slice()) {
+        (Part::Face(_), [region]) => region.values().copied().collect(),
+        (Part::Edge(_), [first, second]) => first.iter().filter(|(key, _)| second.contains_key(key)).map(|(_, e)| *e).collect(),
+        (Part::Edge((a, b)), _) => return cage(a, b),
+        (Part::Face(face), _) => {
+            let loop_ = mesh.faces.get(face).map_or(&[][..], |face| &face.vertices[..]);
+            let mut points: Vec<[f64; 3]> =
+                loop_.iter().filter_map(|&i| mesh.vertices.get(i)).map(|v| [v.x, v.y, v.z]).collect();
+            if let Some(&first) = points.first() {
+                points.push(first);
+            }
+            return points;
+        }
+    };
+    let mut points = Vec::with_capacity(edges.len() * 3);
+    for (a, b) in edges {
+        if let (Some(&p), Some(&q)) = (refined.vertices.get(a), refined.vertices.get(b)) {
+            points.extend([p, q, [f64::NAN; 3]]);
+        }
+    }
+    points
+}
+
 pub fn display_mesh(mesh: &Mesh) -> RefinedMesh {
     let mut refined = base_refined_mesh(mesh);
     for _ in 0..mesh.subdivision_level.clamp(0, 4) {

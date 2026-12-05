@@ -22,6 +22,7 @@ impl Session {
         self.selection_set.selected_constraint = None;
         self.selection_set.table_cells = None;
         self.selection_set.sub_segments.clear();
+        self.selection_set.sub_parts.clear();
         if self.selection_set.selected.is_empty() {
             return;
         }

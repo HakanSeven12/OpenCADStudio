@@ -888,6 +888,21 @@ impl OpenCADStudio {
                 }
             }
         }
+        // Ctrl held over a solid with no command running: the face or edge a
+        // Ctrl+click would pick glows, not the whole solid.
+        let part = (preview_enabled && self.keys.ctrl_down && self.tabs[i].active_cmd.is_none())
+            .then(|| self.tabs[i].scene.solid_click_hit_point(p, view_rot, eye, bounds))
+            .flatten()
+            .filter(|(handle, _)| {
+                matches!(
+                    self.tabs[i].scene.session.document.get_entity(*handle),
+                    Some(document::EntityType::Solid3D(_) | document::EntityType::Region(_) | document::EntityType::Surface(_))
+                )
+            });
+        self.tabs[i].scene.set_part_hover(part);
+        if part.is_some() {
+            hovered = None;
+        }
         if preview_enabled {
             self.tabs[i].scene.set_hover_highlight(hovered);
         } else {

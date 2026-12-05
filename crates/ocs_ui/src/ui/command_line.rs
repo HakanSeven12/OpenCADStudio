@@ -245,8 +245,8 @@ pub struct CommandLine {
     /// The text input's own value: set to `input` each time the field is
     /// drawn and to each value the field publishes. Keys that arrive in one
     /// event batch are computed by the field on this value, not on `input`;
-    /// see `merge_stale_input`.
-    pub rendered_input: std::cell::RefCell<String>,
+    /// see `merge_stale_input`. `None` until the field is first drawn.
+    pub rendered_input: std::cell::RefCell<Option<String>>,
     /// Depth of active QUIET MACHINE REPLAYS (`CommandRequest::RunQuiet`,
     /// API v13): while > 0, `push` suppresses Command/Output/Info echo so a
     /// plugin's constraint/SETVAR replays leave no machinery noise in the
@@ -470,7 +470,11 @@ impl CommandLine {
         // The field accumulates its own keys within a batch, so its value
         // follows every value it publishes, not only the drawn text.
         let mut widget = self.rendered_input.borrow_mut();
-        let base = std::mem::replace(&mut *widget, new_value.clone());
+        // A field never drawn has no stale text (input fed without a frame).
+        let Some(base) = widget.as_mut().map(|drawn| std::mem::replace(drawn, new_value.clone()))
+        else {
+            return (new_value, false);
+        };
         if self.input == base || new_value.len() <= base.len() {
             return (new_value, false);
         }
@@ -1305,7 +1309,7 @@ impl CommandLine {
         } else {
             Default::default()
         };
-        self.rendered_input.replace(self.input.clone());
+        self.rendered_input.replace(Some(self.input.clone()));
         let mut input = text_input(&placeholder, &self.input).id(cmd_input_id());
         if !dyn_capturing {
             input = input
@@ -2106,6 +2110,7 @@ mod tests {
         // key events, but the field still shows the empty text of the last
         // frame and publishes "Y" from it, then "YI" from its own copy.
         let mut line = CommandLine::new();
+        line.rendered_input.replace(Some(String::new()));
         line.input = "LA".to_string();
         let (merged, changed) = line.merge_stale_input("Y".to_string());
         assert_eq!(merged, "LAY");
@@ -2118,13 +2123,21 @@ mod tests {
         // Typed slowly the field has rendered the model first: nothing to merge.
         let mut line = CommandLine::new();
         line.input = "LA".to_string();
-        line.rendered_input.replace("LA".to_string());
+        line.rendered_input.replace(Some("LA".to_string()));
         let (merged, changed) = line.merge_stale_input("LAY".to_string());
         assert_eq!(merged, "LAY");
         assert!(!changed);
         let (merged, changed) = line.merge_stale_input("L".to_string());
         assert_eq!(merged, "L");
         assert!(!changed);
+
+        // Input fed with no frame drawn (scripts, tests) is taken as is.
+        let mut line = CommandLine::new();
+        let (merged, changed) = line.merge_stale_input("12,0".to_string());
+        assert_eq!((merged.as_str(), changed), ("12,0", false));
+        line.input.clear();
+        let (merged, changed) = line.merge_stale_input("12,10".to_string());
+        assert_eq!((merged.as_str(), changed), ("12,10", false));
     }
 
     #[test]

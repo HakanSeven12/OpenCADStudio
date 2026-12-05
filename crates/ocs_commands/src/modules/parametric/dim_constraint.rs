@@ -171,6 +171,8 @@ pub struct DimConstraintCommand {
     axis: DimConstraintAxis,
     step: Step,
     picked_entity: Option<EntityType>,
+    /// The first line's selection halo while the second pick is asked.
+    first_halo: Vec<crate::scene::model::wire_model::WireModel>,
     /// The next free `dN` the host reserved for this constraint.
     default_name: String,
     /// Angular precision (DIMADEC) for `Dimension text = 27`.
@@ -198,6 +200,7 @@ impl DimConstraintCommand {
                 _ => Step::First,
             },
             picked_entity: None,
+            first_halo: Vec::new(),
             default_name,
             angle_decimals: 0,
             name_format: 2,
@@ -834,6 +837,259 @@ impl CadCommand for DimConstraintCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
+        let picked = self.picked_entity.clone();
+        let before = std::mem::discriminant(&self.step);
+        let result = self.pick_step(handle, point);
+        // A line picked for a two-pick step keeps its halo until the step
+        // after; any other step drops it.
+        if matches!(
+            self.step,
+            Step::LinePoint { .. } | Step::TwoLinesSecond { .. } | Step::AngularSecond { .. }
+        ) {
+            if before != std::mem::discriminant(&self.step) {
+                self.first_halo =
+                    picked.and_then(|e| crate::command::pick_halo(&e, point)).into_iter().collect();
+            }
+        } else {
+            self.first_halo.clear();
+        }
+        result
+    }
+
+    fn on_point(&mut self, point: DVec3) -> CmdResult {
+        match self.step {
+            Step::First | Step::Second { .. } | Step::PointLinePoint | Step::LinePoint { .. } => {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
+                    handle: None,
+                    point,
+                    whole_curve: false,
+                }))
+            }
+            Step::AngularVertex | Step::AngularPoint1 { .. } | Step::AngularPoint2 { .. } => {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
+                    handle: None,
+                    point,
+                    whole_curve: false,
+                }))
+            }
+            Step::Object
+            | Step::PointLineLine { .. }
+            | Step::LineFirst
+            | Step::TwoLinesFirst
+            | Step::TwoLinesSecond { .. }
+            | Step::AngularFirst
+            | Step::AngularSecond { .. } => Self::report(Self::NO_OBJECT),
+            Step::AngularLocation { data } => {
+                let Some((measured, sector)) = Self::angular_frame(&data, point) else {
+                    return Self::report(Self::NO_POINT);
+                };
+                self.step = Step::AngularValue {
+                    data,
+                    location: point,
+                    sector,
+                    measured,
+                };
+                CmdResult::ReportMeasurement(format!(
+                    "Dimension text = {}",
+                    self.angle_display(measured)
+                ))
+            }
+            Step::Location {
+                first,
+                second,
+                first_point,
+                second_point,
+                direction,
+            } => {
+                let (kind, axis) = self.decide(first_point, second_point, point, direction);
+                let measured = Self::measured(kind, first_point, second_point, axis);
+                self.step = Step::Value {
+                    first,
+                    second,
+                    first_point,
+                    second_point,
+                    location: point,
+                    axis,
+                    kind,
+                    measured,
+                    direction,
+                };
+                CmdResult::ReportMeasurement(format!("Dimension text = {measured:.4}"))
+            }
+            Step::RadialObject => Self::report(Self::NO_OBJECT),
+            Step::RadialLocation { target } => {
+                let measured = self.radial_measured(&target);
+                self.step = Step::RadialValue {
+                    target,
+                    location: point,
+                    measured,
+                };
+                CmdResult::NeedPoint
+            }
+            Step::TwoLinesParallel { .. } => CmdResult::NeedPoint,
+            // The value is edited where the dimension was placed; a click
+            // elsewhere ends the edit with the value shown, like Enter.
+            Step::Value { .. } | Step::AngularValue { .. } | Step::RadialValue { .. } => {
+                self.on_enter()
+            }
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match self.step {
+            Step::First => {
+                self.step = Step::Object;
+                CmdResult::NeedPoint
+            }
+            // Enter takes the 3Point default.
+            Step::AngularFirst => {
+                self.step = Step::AngularVertex;
+                CmdResult::NeedPoint
+            }
+            Step::AngularValue { measured, .. } => self
+                .build_angular(self.default_name.clone(), measured_expression(measured))
+                .unwrap_or(CmdResult::Cancel),
+            Step::PointLinePoint => {
+                self.step = Step::LineFirst;
+                CmdResult::NeedPoint
+            }
+            Step::Value { measured, .. } => self
+                .build(self.default_name.clone(), measured_expression(measured))
+                .unwrap_or(CmdResult::Cancel),
+            Step::RadialValue { measured, .. } => self
+                .build_radial(self.default_name.clone(), measured_expression(measured))
+                .unwrap_or(CmdResult::Cancel),
+            _ => CmdResult::Cancel,
+        }
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+
+    fn constraint_pick_mut(&mut self) -> Option<&mut dyn crate::command::ConstraintPick> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for DimConstraintCommand {
+    fn previews_a_constraint(&self) -> bool {
+        true
+    }
+
+    /// The dimension follows the cursor, then stays where it was placed
+    /// while its value is asked.
+    fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
+        let entity = match self.step {
+            Step::Location {
+                first_point,
+                second_point,
+                direction,
+                ..
+            } => {
+                let (kind, axis) = self.decide(first_point, second_point, cursor, direction);
+                self.distance_entity(kind, first_point, second_point, axis, cursor)
+            }
+            Step::Value {
+                first_point,
+                second_point,
+                location,
+                axis,
+                kind,
+                ..
+            } => self.distance_entity(kind, first_point, second_point, axis, location),
+            Step::AngularLocation { data } => self.angular_entity(&data, cursor),
+            Step::AngularValue { data, location, .. } => self.angular_entity(&data, location),
+            Step::RadialLocation { target } => self.radial_entity(&target, cursor),
+            Step::RadialValue {
+                target, location, ..
+            } => self.radial_entity(&target, location),
+            _ => return None,
+        };
+        Some(entity.map(DimensionPreview::current_style).into_iter().collect())
+    }
+}
+
+/// The dimensions a constraint is shown with before it is made.
+impl DimConstraintCommand {
+    fn distance_entity(
+        &self,
+        kind: ConstraintKind,
+        first: DVec3,
+        second: DVec3,
+        axis: DVec3,
+        location: DVec3,
+    ) -> Option<EntityType> {
+        let measured = Self::measured(kind, first, second, axis);
+        if measured <= 1.0e-12 {
+            return None;
+        }
+        let text = self.preview_text(measured);
+        Some(if kind == ConstraintKind::Distance {
+            aligned::aligned_dimension_entity(first, second, location, text)
+        } else {
+            linear::linear_dimension_entity(first, second, location, axis, text)
+        })
+    }
+
+    fn angular_entity(&self, data: &AngularData, location: DVec3) -> Option<EntityType> {
+        let (measured, _) = Self::angular_frame(data, location)?;
+        let text = self.preview_text(measured);
+        match data {
+            AngularData::Lines { first, second } => angular::angular_two_line_entity(
+                first.ends[0].1,
+                first.ends[1].1,
+                second.ends[0].1,
+                second.ends[1].1,
+                location,
+                text,
+            ),
+            AngularData::Points {
+                vertex,
+                first,
+                second,
+            } => angular::angular_three_point_entity(vertex.1, first.1, second.1, location, text),
+        }
+    }
+
+    fn radial_entity(&self, target: &RadialTarget, location: DVec3) -> Option<EntityType> {
+        let text = self.preview_text(self.radial_measured(target));
+        let entity = if self.axis == DimConstraintAxis::Diameter {
+            radial::diameter_constraint_entity
+        } else {
+            radial::radius_constraint_entity
+        };
+        entity(target.center, target.radius, location, text)
+    }
+}
+
+impl DimConstraintCommand {
+    /// The pick at the current step.
+    fn pick_step(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         match self.step {
             // The host resolves the constraint point and hands it back
             // through `accept_constraint_point`.
@@ -1036,231 +1292,11 @@ impl CadCommand for DimConstraintCommand {
             | Step::RadialValue { .. } => self.on_point(point),
         }
     }
-
-    fn on_point(&mut self, point: DVec3) -> CmdResult {
-        match self.step {
-            Step::First | Step::Second { .. } | Step::PointLinePoint | Step::LinePoint { .. } => {
-                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
-                    handle: None,
-                    point,
-                    whole_curve: false,
-                }))
-            }
-            Step::AngularVertex | Step::AngularPoint1 { .. } | Step::AngularPoint2 { .. } => {
-                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
-                    handle: None,
-                    point,
-                    whole_curve: false,
-                }))
-            }
-            Step::Object
-            | Step::PointLineLine { .. }
-            | Step::LineFirst
-            | Step::TwoLinesFirst
-            | Step::TwoLinesSecond { .. }
-            | Step::AngularFirst
-            | Step::AngularSecond { .. } => Self::report(Self::NO_OBJECT),
-            Step::AngularLocation { data } => {
-                let Some((measured, sector)) = Self::angular_frame(&data, point) else {
-                    return Self::report(Self::NO_POINT);
-                };
-                self.step = Step::AngularValue {
-                    data,
-                    location: point,
-                    sector,
-                    measured,
-                };
-                CmdResult::ReportMeasurement(format!(
-                    "Dimension text = {}",
-                    self.angle_display(measured)
-                ))
-            }
-            Step::Location {
-                first,
-                second,
-                first_point,
-                second_point,
-                direction,
-            } => {
-                let (kind, axis) = self.decide(first_point, second_point, point, direction);
-                let measured = Self::measured(kind, first_point, second_point, axis);
-                self.step = Step::Value {
-                    first,
-                    second,
-                    first_point,
-                    second_point,
-                    location: point,
-                    axis,
-                    kind,
-                    measured,
-                    direction,
-                };
-                CmdResult::ReportMeasurement(format!("Dimension text = {measured:.4}"))
-            }
-            Step::RadialObject => Self::report(Self::NO_OBJECT),
-            Step::RadialLocation { target } => {
-                let measured = self.radial_measured(&target);
-                self.step = Step::RadialValue {
-                    target,
-                    location: point,
-                    measured,
-                };
-                CmdResult::NeedPoint
-            }
-            Step::TwoLinesParallel { .. } => CmdResult::NeedPoint,
-            // The value is edited where the dimension was placed; a click
-            // elsewhere ends the edit with the value shown, like Enter.
-            Step::Value { .. } | Step::AngularValue { .. } | Step::RadialValue { .. } => {
-                self.on_enter()
-            }
-        }
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        match self.step {
-            Step::First => {
-                self.step = Step::Object;
-                CmdResult::NeedPoint
-            }
-            // Enter takes the 3Point default.
-            Step::AngularFirst => {
-                self.step = Step::AngularVertex;
-                CmdResult::NeedPoint
-            }
-            Step::AngularValue { measured, .. } => self
-                .build_angular(self.default_name.clone(), measured_expression(measured))
-                .unwrap_or(CmdResult::Cancel),
-            Step::PointLinePoint => {
-                self.step = Step::LineFirst;
-                CmdResult::NeedPoint
-            }
-            Step::Value { measured, .. } => self
-                .build(self.default_name.clone(), measured_expression(measured))
-                .unwrap_or(CmdResult::Cancel),
-            Step::RadialValue { measured, .. } => self
-                .build_radial(self.default_name.clone(), measured_expression(measured))
-                .unwrap_or(CmdResult::Cancel),
-            _ => CmdResult::Cancel,
-        }
-    }
-
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    fn constraint_pick_mut(&mut self) -> Option<&mut dyn crate::command::ConstraintPick> {
-        Some(self)
-    }
-
-    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
-        Some(self)
-    }
-
-    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
-        Some(self)
-    }
-
-    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
-        Some(self)
-    }
-
-    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
-        Some(self)
-    }
-
-    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
-        Some(self)
-    }
 }
 
-impl crate::command::DimensionInput for DimConstraintCommand {
-    fn previews_a_constraint(&self) -> bool {
-        true
-    }
-
-    /// The dimension follows the cursor, then stays where it was placed
-    /// while its value is asked.
-    fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
-        let entity = match self.step {
-            Step::Location {
-                first_point,
-                second_point,
-                direction,
-                ..
-            } => {
-                let (kind, axis) = self.decide(first_point, second_point, cursor, direction);
-                self.distance_entity(kind, first_point, second_point, axis, cursor)
-            }
-            Step::Value {
-                first_point,
-                second_point,
-                location,
-                axis,
-                kind,
-                ..
-            } => self.distance_entity(kind, first_point, second_point, axis, location),
-            Step::AngularLocation { data } => self.angular_entity(&data, cursor),
-            Step::AngularValue { data, location, .. } => self.angular_entity(&data, location),
-            Step::RadialLocation { target } => self.radial_entity(&target, cursor),
-            Step::RadialValue {
-                target, location, ..
-            } => self.radial_entity(&target, location),
-            _ => return None,
-        };
-        Some(entity.map(DimensionPreview::current_style).into_iter().collect())
-    }
-}
-
-/// The dimensions a constraint is shown with before it is made.
-impl DimConstraintCommand {
-    fn distance_entity(
-        &self,
-        kind: ConstraintKind,
-        first: DVec3,
-        second: DVec3,
-        axis: DVec3,
-        location: DVec3,
-    ) -> Option<EntityType> {
-        let measured = Self::measured(kind, first, second, axis);
-        if measured <= 1.0e-12 {
-            return None;
-        }
-        let text = self.preview_text(measured);
-        Some(if kind == ConstraintKind::Distance {
-            aligned::aligned_dimension_entity(first, second, location, text)
-        } else {
-            linear::linear_dimension_entity(first, second, location, axis, text)
-        })
-    }
-
-    fn angular_entity(&self, data: &AngularData, location: DVec3) -> Option<EntityType> {
-        let (measured, _) = Self::angular_frame(data, location)?;
-        let text = self.preview_text(measured);
-        match data {
-            AngularData::Lines { first, second } => angular::angular_two_line_entity(
-                first.ends[0].1,
-                first.ends[1].1,
-                second.ends[0].1,
-                second.ends[1].1,
-                location,
-                text,
-            ),
-            AngularData::Points {
-                vertex,
-                first,
-                second,
-            } => angular::angular_three_point_entity(vertex.1, first.1, second.1, location, text),
-        }
-    }
-
-    fn radial_entity(&self, target: &RadialTarget, location: DVec3) -> Option<EntityType> {
-        let text = self.preview_text(self.radial_measured(target));
-        let entity = if self.axis == DimConstraintAxis::Diameter {
-            radial::diameter_constraint_entity
-        } else {
-            radial::radius_constraint_entity
-        };
-        entity(target.center, target.radius, location, text)
+impl crate::command::PreviewExtras for DimConstraintCommand {
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        self.first_halo.clone()
     }
 }
 

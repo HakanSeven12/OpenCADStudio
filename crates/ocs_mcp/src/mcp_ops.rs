@@ -450,6 +450,11 @@ pub static POINTER: OpDef = OpDef {
             Ty::Str,
             "Keys held throughout: \"ctrl\", \"shift\" or \"ctrl+shift\".",
         ),
+        opt(
+            "settle",
+            Ty::Bool,
+            "true: after the events the cursor rests, so the rollover it would show is picked while the keys are still held.",
+        ),
     ],
     rules: &[],
     rest_envelope: false,

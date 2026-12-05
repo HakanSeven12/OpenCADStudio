@@ -103,8 +103,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The action list gained the actions it handled but did not list: `layout_switch`,
 /// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
+/// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "afe01a0806055e84ef5946e56cb1c9e5b05e2fe256898f96f1a367c5c62882a5";
+const TOOL_SCHEMA_DIGEST: &str = "8dadcb10db23351e0314be1799a0f40d0651d6b4171f45d20f7b9d046d954f77";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

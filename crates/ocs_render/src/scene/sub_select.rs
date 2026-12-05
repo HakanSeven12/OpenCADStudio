@@ -185,24 +185,6 @@ fn brep_part_points(body: &ocs_solid::model::Brep, part: u32) -> Vec<Vec<[f64; 3
     }
 }
 
-/// The distance from `p` to triangle `abc`.
-fn point_triangle_distance(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
-    let normal = (b - a).cross(c - a);
-    let area2 = normal.length_squared();
-    if area2 > 1e-300 {
-        let q = p - normal * ((p - a).dot(normal) / area2);
-        let inside = [(a, b), (b, c), (c, a)]
-            .iter()
-            .all(|&(u, v)| (v - u).cross(q - u).dot(normal) >= 0.0);
-        if inside {
-            return p.distance(q);
-        }
-    }
-    point_segment_distance(p, a, b)
-        .min(point_segment_distance(p, b, c))
-        .min(point_segment_distance(p, c, a))
-}
-
 /// The face or edge of subdivision mesh `mesh` a pick at `point` names, as
 /// the mesh commands resolve it, outlined as the mesh is drawn.
 fn mesh_part_points(mesh: &document::entities::Mesh, point: DVec3, part: PartPick) -> Option<Vec<[f64; 3]>> {

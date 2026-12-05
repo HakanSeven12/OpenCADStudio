@@ -1751,6 +1751,15 @@ impl OpenCADStudio {
                 "dragging_grip":tab.active_grip.is_some(),
             }));
         }
+        // The cursor rests: the rollover it would show after the dwell is
+        // picked now, while the modifier keys are still down.
+        if outcome.is_ok() && req["settle"].as_bool() == Some(true) {
+            if let Some(dwell) = self.pointer_pulses.hover_dwell.as_mut() {
+                dwell.last_move_at = iced::time::Instant::now()
+                    - std::time::Duration::from_millis(crate::app::HOVER_DWELL_MS as u64 + 1);
+                tasks.push(self.on_hover_dwell_tick());
+            }
+        }
         (self.keys.ctrl_down, self.keys.shift_down) = saved;
         outcome?;
         self.set_control_result(json!({"steps":steps}));

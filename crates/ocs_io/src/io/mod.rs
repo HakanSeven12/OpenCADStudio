@@ -2390,6 +2390,7 @@ where
     let dimensions_started = iced_core::time::Instant::now();
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
+    fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
     let ext = temp_path
         .extension()
@@ -2847,8 +2848,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         }
     }
     let attributes_ms = crate::perf::elapsed_ms(attributes_started);
-    sync_justified_text_insertion(&mut doc);
-    sync_justified_attribute_insertion(&mut doc);
+    fill_justified_insertions(&mut doc);
     if perf {
         crate::perf_record!(
             "[perf] save-prepare styles={:.1} dimensions={:.1} attributes={:.1} entities={} objects={}",
@@ -2900,6 +2900,17 @@ fn list_layout_viewports(doc: &mut Document) {
     }
 }
 
+/// The insertion point of every justified TEXT, ATTDEF and ATTRIB that still
+/// holds its alignment point is filled in before the file is written. Both
+/// save routes run it: the desktop save (`save_owned_as_version_inner`) and
+/// the prepared copy of the web save (`prepare_document_for_save`) — the
+/// desktop route had gone without it, so a centred text made here opened
+/// left-aligned from its centre in other programs (#3845).
+fn fill_justified_insertions(doc: &mut Document) {
+    sync_justified_text_insertion(doc);
+    sync_justified_attribute_insertion(doc);
+}
+
 /// A justified TEXT is drawn from its alignment point, but readers that do not
 /// lay text out (viewers, DWG consumers) draw it from the insertion point,
 /// which must be the left end of the baseline. Text placed here kept the
@@ -2923,10 +2934,14 @@ fn sync_justified_text_insertion(doc: &mut Document) {
             }
             let a = t.alignment_point?;
             let same = (a.x - t.insertion_point.x).hypot(a.y - t.insertion_point.y) <= 1e-9;
+            // Only a stale text is laid out: a drawing from another program
+            // carries computed insertion points, and every save passes here.
+            if !same {
+                return None;
+            }
             let origin = crate::entities::text::text_run_placement_at_scale(t, doc, 1.0).origin;
             let moved = (origin[0] - a.x).hypot(origin[1] - a.y) > 1e-9;
-            (same && moved && origin.iter().all(|v| v.is_finite()))
-                .then(|| (t.common.handle, origin))
+            (moved && origin.iter().all(|v| v.is_finite())).then_some((t.common.handle, origin))
         })
         .collect();
     for (handle, [x, y]) in stale {
@@ -2942,59 +2957,93 @@ fn sync_justified_text_insertion(doc: &mut Document) {
 /// as its insertion point too. A DWG reader draws it from that point, so a
 /// centred attribute shows shifted right of its place. Only that stale case
 /// is filled in; a computed insertion point is kept.
+///
+/// The text is measured with the font its style resolves to in `doc`: the
+/// desktop save runs on a worker thread, which never saw the style fonts the
+/// editor seeds for its own thread, and would measure every style with the
+/// fallback font.
 fn sync_justified_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start, definition_text_start, insertion_is_derived,
+        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
     };
     use document::types::Vector3;
+    let fonts: rustc_hash::FxHashMap<String, String> = doc
+        .text_styles
+        .iter()
+        .map(|style| {
+            (
+                style.name.to_ascii_lowercase(),
+                crate::entities::text_support::resolve_text_style(&style.name, doc).font_name,
+            )
+        })
+        .collect();
+    let font = |style: &str| -> &str {
+        let key = match style.trim() {
+            "" => "standard".to_string(),
+            name => name.to_ascii_lowercase(),
+        };
+        fonts.get(&key).map_or("", String::as_str)
+    };
     let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-9 * (1.0 + b.length());
-    let fill = |insertion: Vector3, alignment: Vector3, start: Vector3| {
-        (same(insertion, alignment)
-            && !same(start, alignment)
-            && start.x.is_finite()
-            && start.y.is_finite())
-        .then_some(start)
+    // The text is laid out only when the insertion point is still the
+    // alignment point; a drawing from another program skips it.
+    let fill = |insertion: Vector3, alignment: Vector3, start: &dyn Fn() -> Vector3| {
+        if !same(insertion, alignment) {
+            return None;
+        }
+        let start = start();
+        (!same(start, alignment) && start.x.is_finite() && start.y.is_finite()).then_some(start)
     };
     let attribute_start = |a: &document::entities::AttributeEntity| {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-            .then(|| fill(a.insertion_point, a.alignment_point, attribute_text_start(a)))
+            .then(|| {
+                fill(a.insertion_point, a.alignment_point, &|| {
+                    attribute_text_start_in_font(a, font(&a.text_style))
+                })
+            })
             .flatten()
     };
     let definition_start = |a: &document::entities::AttributeDefinition| {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-            .then(|| fill(a.insertion_point, a.alignment_point, definition_text_start(a)))
+            .then(|| {
+                fill(a.insertion_point, a.alignment_point, &|| {
+                    definition_text_start_in_font(a, font(&a.text_style))
+                })
+            })
             .flatten()
     };
-    // Only what changes is taken mutably.
-    let handles: Vec<document::Handle> = doc
-        .entities()
-        .filter(|e| match e {
-            EntityType::AttributeDefinition(a) => definition_start(a).is_some(),
-            EntityType::AttributeEntity(a) => attribute_start(a).is_some(),
-            EntityType::Insert(insert) => {
-                insert.attributes.iter().any(|a| attribute_start(a).is_some())
-            }
-            _ => false,
-        })
-        .map(|e| e.common().handle)
-        .collect();
-    for handle in handles {
-        match doc.get_entity_mut(handle) {
-            Some(EntityType::AttributeDefinition(a)) => {
+    // Worked out on the shared document first; only what changes is then
+    // taken mutably. An ATTRIB of an INSERT is found by its place in the list.
+    let mut starts: Vec<(document::Handle, Option<usize>, Vector3)> = Vec::new();
+    for entity in doc.entities() {
+        match entity {
+            EntityType::AttributeDefinition(a) => {
                 if let Some(start) = definition_start(a) {
-                    a.insertion_point = start;
+                    starts.push((a.common.handle, None, start));
                 }
             }
-            Some(EntityType::AttributeEntity(a)) => {
+            EntityType::AttributeEntity(a) => {
                 if let Some(start) = attribute_start(a) {
-                    a.insertion_point = start;
+                    starts.push((a.common.handle, None, start));
                 }
             }
-            Some(EntityType::Insert(insert)) => {
-                for a in &mut insert.attributes {
+            EntityType::Insert(insert) => {
+                for (index, a) in insert.attributes.iter().enumerate() {
                     if let Some(start) = attribute_start(a) {
-                        a.insertion_point = start;
+                        starts.push((insert.common.handle, Some(index), start));
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+    for (handle, index, start) in starts {
+        match (doc.get_entity_mut(handle), index) {
+            (Some(EntityType::AttributeDefinition(a)), None) => a.insertion_point = start,
+            (Some(EntityType::AttributeEntity(a)), None) => a.insertion_point = start,
+            (Some(EntityType::Insert(insert)), Some(index)) => {
+                if let Some(a) = insert.attributes.get_mut(index) {
+                    a.insertion_point = start;
                 }
             }
             _ => {}
@@ -4224,5 +4273,127 @@ mod justified_attribute_save_tests {
             })
             .expect("attdef");
         assert!(def.insertion_point.x < at.x - 0.5, "ATTDEF too: {:?}", def.insertion_point);
+    }
+
+    /// #3845: the desktop save (`save_as_version`, on a thread of its own as
+    /// the editor's save worker) writes the baseline start of a centred ATTRIB,
+    /// ATTDEF and TEXT made with the alignment point in both, measured with
+    /// the font of the attribute's own style; the alignment point stays.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn desktop_save_writes_the_baseline_start_of_centred_text_and_attributes() {
+        use document::entities::{
+            Block, Text, TextHorizontalAlignment as THA, TextVerticalAlignment as TVA,
+        };
+        let mut doc = Document::new();
+        let mut style = document::tables::TextStyle::new("Labels");
+        style.font_file = "arial.ttf".to_owned();
+        style.handle = doc.allocate_handle();
+        doc.text_styles.add(style).unwrap();
+        let font = crate::entities::text_support::resolve_text_style("Labels", &doc).font_name;
+
+        let mut record = document::tables::BlockRecord::new("CABINET");
+        record.handle = doc.allocate_handle();
+        doc.block_records.add(record).unwrap();
+        let owner = doc.block_records.get("CABINET").unwrap().handle;
+        let mut marker = Block::new("CABINET", Vector3::ZERO);
+        marker.common.handle = doc.allocate_handle();
+        marker.common.owner_handle = owner;
+        doc.add_entity(EntityType::Block(marker)).unwrap();
+        let centre = Vector3::new(0.0, 200.0, 0.0);
+        let mut def = AttributeDefinition::new("CAB".into(), "Cabinet".into(), String::new());
+        def.horizontal_alignment = HA::Center;
+        def.vertical_alignment = VA::Middle;
+        def.height = 60.0;
+        def.text_style = "Labels".into();
+        def.insertion_point = centre;
+        def.alignment_point = centre;
+        def.common.handle = doc.allocate_handle();
+        def.common.owner_handle = owner;
+        let expected_def = crate::entities::attribute::definition_text_start_in_font(&def, &font);
+        doc.add_entity(EntityType::AttributeDefinition(def))
+            .unwrap();
+
+        let at = Vector3::new(30000.0, 29710.0, 0.0);
+        let mut insert = Insert::new("CABINET", Vector3::new(30000.0, 29510.0, 0.0));
+        let mut value = AttributeEntity::new("CAB".into(), "CAB 3.1".into());
+        centred(&mut value, at);
+        value.height = 60.0;
+        value.text_style = "Labels".into();
+        let expected_value =
+            crate::entities::attribute::attribute_text_start_in_font(&value, &font);
+        insert.attributes.push(value);
+        doc.add_entity(EntityType::Insert(insert)).unwrap();
+
+        let mut text = Text::with_value("Symbol", at).with_height(60.0);
+        text.style = "Labels".into();
+        text.horizontal_alignment = THA::Center;
+        text.vertical_alignment = TVA::Middle;
+        text.alignment_point = Some(at);
+        doc.add_entity(EntityType::Text(text)).unwrap();
+
+        assert!(
+            expected_value.x < at.x - 50.0,
+            "a 7-letter value is wide: {expected_value:?}"
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("cabinet.dwg");
+        let to_save = doc.clone();
+        let saving = path.clone();
+        std::thread::spawn(move || {
+            save_as_version(&to_save, &saving, document::DxfVersion::AC1032).unwrap()
+        })
+        .join()
+        .unwrap();
+
+        let saved = load_file(&path).unwrap();
+        let near = |a: Vector3, b: Vector3| (a - b).length() < 1e-6;
+        let insert = saved
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Insert(i) => Some(i.clone()),
+                _ => None,
+            })
+            .expect("insert");
+        let value = &insert.attributes[0];
+        assert!(
+            near(value.alignment_point, at),
+            "the alignment point stays: {value:?}"
+        );
+        assert!(
+            near(value.insertion_point, expected_value),
+            "ATTRIB starts at {:?}, measured in its style's font {:?}",
+            value.insertion_point,
+            expected_value
+        );
+        let def = saved
+            .entities()
+            .find_map(|e| match e {
+                EntityType::AttributeDefinition(d) => Some(d.clone()),
+                _ => None,
+            })
+            .expect("attdef");
+        assert!(
+            near(def.insertion_point, expected_def),
+            "ATTDEF starts at {:?}, expected {:?}",
+            def.insertion_point,
+            expected_def
+        );
+        let text = saved
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .expect("text");
+        assert!(
+            text.insertion_point.x < at.x - 50.0 && text.insertion_point.y < at.y - 10.0,
+            "TEXT starts left of and below its centre: {:?}",
+            text.insertion_point
+        );
+        assert!(
+            near(text.alignment_point.unwrap(), at),
+            "the TEXT alignment point stays"
+        );
     }
 }

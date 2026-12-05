@@ -194,7 +194,8 @@ by the same loop as stdio; one process is one MCP session.
 | The body is JSON. | `400` with a JSON-RPC parse error (`-32700`) |
 
 The checks run in this order, so a client that has not passed Host, Origin and
-token learns nothing else. At most 8 connections are served at once. The
+token learns nothing else; only a request that cannot be read at all (a bad
+request line, header or `Content-Length`) gets `400` or `431` before them. At most 8 connections are served at once. The
 request line and headers must arrive within 5 s (each line at most 8 KiB, all
 of them at most 64 KiB, else `431`), and the body within 15 s; a connection
 that misses a deadline is closed.

@@ -60,6 +60,7 @@ windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Window
 libc = "0.2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1"
 getrandom = "0.4"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 proj4wkt = { version = "0.2", default-features = false }

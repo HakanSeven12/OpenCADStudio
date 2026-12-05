@@ -798,6 +798,7 @@ fn proxy_preview_wires(
 ) -> Vec<WireModel> {
     use crate::scene::convert::proxy_graphics::{ProxyColor, ProxyStyle, LT_BYBLOCK, LT_BYLAYER};
     use std::collections::BTreeMap;
+    use std::sync::Arc;
     if dec.is_empty() {
         return Vec::new();
     }
@@ -872,9 +873,9 @@ fn proxy_preview_wires(
         };
         (color, aci, pattern_length, pattern, lw_px)
     };
-    let wire = |style: &ProxyStyle, lines: Vec<[f64; 3]>, tris: Vec<[f64; 3]>| {
+    let wire = |style: &ProxyStyle, lines: &[[f64; 3]], tris: Vec<[f64; 3]>| {
         let (color, aci, pattern_length, pattern, lw_px) = resolve(style);
-        let (pts, pts_low) = convert::tessellate::points_to_ds(lines);
+        let (pts, pts_low) = convert::tessellate::points_to_ds(lines.iter().copied());
         let mut w = WireModel::solid(name.clone(), pts, color, sel);
         w.points_low = pts_low.into();
         let (tris, tris_low) = convert::tessellate::points_to_ds(tris);
@@ -887,16 +888,15 @@ fn proxy_preview_wires(
         w
     };
 
-    let mut lines: BTreeMap<ProxyStyle, Vec<[f64; 3]>> = BTreeMap::new();
-    let mut push_run = |style: ProxyStyle, run: &[[f64; 3]]| {
-        let buf = lines.entry(style).or_default();
-        if !buf.is_empty() {
-            buf.push(nan);
-        }
-        buf.extend_from_slice(run);
+    // Per-style run lists; the separators between runs are inserted on the
+    // join below, so a style with a single run — a civil surface's whole edge
+    // set arrives as one cache-shared buffer — joins without a copy.
+    let mut lines: BTreeMap<ProxyStyle, Vec<Arc<Vec<[f64; 3]>>>> = BTreeMap::new();
+    let mut push_run = |style: ProxyStyle, run: Arc<Vec<[f64; 3]>>| {
+        lines.entry(style).or_default().push(run);
     };
     for poly in &dec.polylines {
-        push_run(poly.style, &poly.points);
+        push_run(poly.style, Arc::clone(&poly.points));
     }
     // Text labels: the glyph strokes, grouped with the lines of their style.
     for t in &dec.texts {
@@ -941,7 +941,7 @@ fn proxy_preview_wires(
                     ]
                 })
                 .collect();
-            push_run(t.style, &run);
+            push_run(t.style, Arc::new(run));
         }
     }
     let mut fills: BTreeMap<ProxyStyle, Vec<[f64; 3]>> = BTreeMap::new();
@@ -953,13 +953,26 @@ fn proxy_preview_wires(
     }
     let mut wires: Vec<WireModel> = lines
         .into_iter()
-        .filter(|(_, pts)| pts.len() >= 2)
-        .map(|(style, pts)| wire(&style, pts, Vec::new()))
+        .filter_map(|(style, runs)| match runs.as_slice() {
+            // One run draws in place: no grouping copy of the shared buffer.
+            [run] => (run.len() >= 2).then(|| wire(&style, run, Vec::new())),
+            runs => {
+                let cap = runs.iter().map(|run| run.len() + 1).sum::<usize>() - 1;
+                let mut buf = Vec::with_capacity(cap);
+                for run in runs {
+                    if !buf.is_empty() {
+                        buf.push(nan);
+                    }
+                    buf.extend_from_slice(run);
+                }
+                (buf.len() >= 2).then(|| wire(&style, &buf, Vec::new()))
+            }
+        })
         .collect();
     wires.extend(
         fills
             .into_iter()
-            .map(|(style, tris)| wire(&style, Vec::new(), tris)),
+            .map(|(style, tris)| wire(&style, &[], tris)),
     );
     wires
 }
@@ -2603,5 +2616,94 @@ mod viewport_colour_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod proxy_wire_grouping_tests {
+    use super::*;
+    use crate::scene::convert::tessellate::points_to_ds;
+    use std::sync::Arc;
+
+    fn entity() -> EntityType {
+        let mut common = document::entities::EntityCommon::default();
+        common.handle = document::types::Handle::new(1);
+        EntityType::Extended(Box::new(document::entities::ExtendedEntity {
+            common,
+            data: document::entities::ExtendedEntityData::Arch(document::classes::arch::ArchEntityData {
+                dxf_name: "TEST".into(),
+                cpp_class_name: String::new(),
+                kind: document::classes::arch::ArchKind::Other,
+                profiles: Vec::new(),
+                dwg_type_code: 0,
+                dwg_handle_bits: 0,
+                dwg_source_version: None,
+                raw_dwg_data: None,
+                raw_dxf_codes: None,
+                fields: Vec::new(),
+                preview: Vec::new(),
+            }),
+        }))
+    }
+
+    fn wires_for(document: &document::Document, dec: &convert::proxy_graphics::Decoded) -> Vec<WireModel> {
+        proxy_preview_wires(
+            document,
+            &entity(),
+            dec,
+            ProxyInherit {
+                color: [0.0, 0.0, 0.0, 1.0],
+                aci: 0,
+                pattern_length: 0.0,
+                pattern: [0.0; 8],
+                line_weight_px: 1.0,
+            },
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            false,
+            Default::default(),
+        )
+    }
+
+    fn run(points: &[(f64, f64)]) -> convert::proxy_graphics::ProxyPolyline {
+        convert::proxy_graphics::ProxyPolyline {
+            points: Arc::new(points.iter().map(|&(x, y)| [x, y, 0.0]).collect()),
+            style: convert::proxy_graphics::ProxyStyle::default(),
+        }
+    }
+
+    /// A style with a single polyline draws that shared buffer in place —
+    /// the same points the old grouping copy produced.
+    #[test]
+    fn single_run_draws_in_place() {
+        let mut document = document::Document::new();
+        let mut dec = convert::proxy_graphics::Decoded::default();
+        dec.polylines.push(run(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]));
+        dec.polylines.push(run(&[(2.0, 2.0), (3.0, 2.0)]));
+        dec.polylines[1].style.color = convert::proxy_graphics::ProxyColor::Aci(1);
+        let wires = wires_for(&document, &dec);
+        assert_eq!(wires.len(), 2);
+        let (want, _) = points_to_ds(dec.polylines[0].points.iter().copied());
+        assert_eq!(wires[0].points, want);
+        let (want_second, _) = points_to_ds(dec.polylines[1].points.iter().copied());
+        assert_eq!(wires[1].points, want_second);
+    }
+
+    /// Polylines sharing a style join into one NaN-separated buffer, exactly
+    /// as the per-style copy did.
+    #[test]
+    fn shared_styles_still_join_with_separators() {
+        let mut document = document::Document::new();
+        let mut dec = convert::proxy_graphics::Decoded::default();
+        dec.polylines.push(run(&[(0.0, 0.0), (1.0, 0.0)]));
+        dec.polylines.push(run(&[(2.0, 0.0), (3.0, 0.0)]));
+        let wires = wires_for(&document, &dec);
+        assert_eq!(wires.len(), 1);
+        let mut joined = dec.polylines[0].points.as_ref().clone();
+        joined.push([f64::NAN; 3]);
+        joined.extend(dec.polylines[1].points.iter());
+        let (want, _) = points_to_ds(joined.iter().copied());
+        let bits = |v: &[[f32; 3]]| v.iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>();
+        assert_eq!(bits(&wires[0].points), bits(&want));
     }
 }

@@ -39,6 +39,7 @@
 //!   current one); 31 pop it.
 
 use glam::{DMat4, DVec3};
+use std::sync::Arc;
 
 /// The colour a preview primitive draws in, from its colour traits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -83,8 +84,13 @@ impl Default for ProxyStyle {
 
 /// A poly-line lifted from a proxy-graphics blob, in world coordinates. Arcs,
 /// circles, closed poly-gons and shell faces are pre-flattened into points.
+///
+/// The points are `Arc`-shared: a civil surface's edge set (megabytes, cached
+/// by the record it decoded from) moves from the cache to the wire pipeline
+/// as a refcount bump instead of a full copy, and the wire grouping reads it
+/// in place. Most polylines have the buffer to themselves.
 pub struct ProxyPolyline {
-    pub points: Vec<[f64; 3]>,
+    pub points: Arc<Vec<[f64; 3]>>,
     pub style: ProxyStyle,
 }
 
@@ -237,7 +243,7 @@ impl State {
             pts.push(pts[0]);
         }
         self.out.polylines.push(ProxyPolyline {
-            points: pts,
+            points: Arc::new(pts),
             style: self.style,
         });
     }
@@ -272,7 +278,7 @@ impl State {
         self.push_fill(&pts);
         for (k, _) in visible.iter().enumerate().filter(|(_, shown)| **shown) {
             self.out.polylines.push(ProxyPolyline {
-                points: vec![pts[k], pts[(k + 1) % pts.len()]],
+                points: Arc::new(vec![pts[k], pts[(k + 1) % pts.len()]]),
                 style: self.style,
             });
         }

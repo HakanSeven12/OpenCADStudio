@@ -50,7 +50,6 @@ pub struct IdeApp {
     pub autocomplete_matches: Vec<String>,
     pub settings: IdeSettings,
     pub settings_open: bool,
-    pub help_menu_open: bool,
     pub open_menu: Option<TopMenu>,
     pub settings_tab: SettingsTab,
     pub active_color_target: SyntaxColorTarget,
@@ -72,29 +71,14 @@ pub struct IdeApp {
     pub rx: Option<Receiver<PluginToIde>>,
 }
 
-/// Locate `tutorials/index.html` next to the running executable, in parent
-/// directories (for `target/{debug,release}` runs), or in the crate root.
-fn find_tutorials_index() -> Option<std::path::PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent();
-        for _ in 0..4 {
-            let Some(d) = dir else { break };
-            let candidate = d.join("tutorials").join("index.html");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-            dir = d.parent();
-        }
-    }
+/// The help page, built into the plugin so it opens wherever the plugin is installed.
+const HELP_PAGE: &[u8] = include_bytes!("../../docs/help.html");
 
-    let manifest_candidate = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tutorials")
-        .join("index.html");
-    if manifest_candidate.is_file() {
-        return Some(manifest_candidate);
-    }
-
-    None
+/// Write the help page to the temp folder and open it in the default browser.
+fn open_help_page() -> std::io::Result<()> {
+    let path = std::env::temp_dir().join("opencad-lisp-help.html");
+    std::fs::write(&path, HELP_PAGE)?;
+    open_in_browser(&path)
 }
 
 /// Open a local HTML file in the user's default web browser.
@@ -524,7 +508,6 @@ impl IdeApp {
             autocomplete_matches: Vec::new(),
             settings,
             settings_open: false,
-            help_menu_open: false,
             open_menu: None,
             settings_tab: SettingsTab::General,
             active_color_target,
@@ -567,12 +550,10 @@ impl IdeApp {
                 | IdeMessage::MouseMoved(_)
                 | IdeMessage::WindowResized(_)
                 | IdeMessage::ToggleMenu(_)
-                | IdeMessage::ToggleHelpMenu
                 | IdeMessage::CloseMenus
                 | IdeMessage::CloseContextMenu
         ) {
             self.open_menu = None;
-            self.help_menu_open = false;
         }
         match message {
             IdeMessage::Tick => {
@@ -1945,7 +1926,6 @@ impl IdeApp {
                 Task::none()
             }
             IdeMessage::ToggleSettings => {
-                self.help_menu_open = false;
                 self.settings_open = !self.settings_open;
                 self.settings_backup_status = None;
                 if !self.settings_open {
@@ -1953,13 +1933,7 @@ impl IdeApp {
                 }
                 Task::none()
             }
-            IdeMessage::ToggleHelpMenu => {
-                self.open_menu = None;
-                self.help_menu_open = !self.help_menu_open;
-                Task::none()
-            }
             IdeMessage::ToggleMenu(menu) => {
-                self.help_menu_open = false;
                 self.context_menu = None;
                 self.open_menu = if self.open_menu == Some(menu) {
                     None
@@ -1970,26 +1944,17 @@ impl IdeApp {
             }
             IdeMessage::CloseMenus => {
                 self.open_menu = None;
-                self.help_menu_open = false;
                 Task::none()
             }
-            IdeMessage::OpenTutorials => {
-                self.help_menu_open = false;
-                if let Some(path) = find_tutorials_index() {
-                    if let Err(err) = open_in_browser(&path) {
-                        let path_str = path.display().to_string();
-                        let err_str = err.to_string();
-                        let msg = crate::i18n::tr_args(
-                            "console-tutorials-open-failed",
-                            &[
-                                ("path", path_str.as_str().into()),
-                                ("error", err_str.as_str().into()),
-                            ],
-                        );
-                        self.append_to_console(&format!("{msg}\n"));
-                    }
-                } else {
-                    self.append_to_console(&format!("{}\n", crate::i18n::tr("console-tutorials-not-found")));
+            IdeMessage::OpenHelp => {
+                self.open_menu = None;
+                if let Err(err) = open_help_page() {
+                    let err_str = err.to_string();
+                    let msg = crate::i18n::tr_args(
+                        "console-help-open-failed",
+                        &[("error", err_str.as_str().into())],
+                    );
+                    self.append_to_console(&format!("{msg}\n"));
                 }
                 Task::none()
             }
@@ -2503,8 +2468,7 @@ impl IdeApp {
             }
             IdeMessage::CloseContextMenu => {
                 let had_menu = self.context_menu.take().is_some()
-                    || self.open_menu.take().is_some()
-                    || std::mem::take(&mut self.help_menu_open);
+                    || self.open_menu.take().is_some();
                 if !had_menu && self.find_replace.is_open {
                     self.find_replace.is_open = false;
                     return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
@@ -3126,7 +3090,6 @@ impl IdeApp {
             self.visible_lines(),
             &self.settings,
             self.settings_open,
-            self.help_menu_open,
             self.open_menu,
             self.settings_tab,
             self.active_color_target,

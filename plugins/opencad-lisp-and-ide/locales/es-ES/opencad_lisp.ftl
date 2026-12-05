@@ -98,7 +98,6 @@ toolbar-settings = Ajustes
 toolbar-settings-tip = Abrir ajustes del IDE
 toolbar-help = Ayuda ▾
 toolbar-help-tip = Ayuda y tutoriales
-toolbar-tutorials = Tutoriales
 
 ## Editor, Context Menu & Autocomplete
 editor-no-open-file = Ningún archivo abierto
@@ -313,8 +312,7 @@ console-ide-saved = [IDE] Guardado { $file }
 console-repl-mode-switched = [Modo REPL cambiado a { $mode }]
 console-cleared = === Consola limpiada ===
 console-loading-script = --- Cargando script: { $file } ---
-console-tutorials-open-failed = No se pudieron abrir los tutoriales ({ $path }): { $error }
-console-tutorials-not-found = No se encontró el archivo index.html de tutoriales.
+console-help-open-failed = No se pudo abrir la página de ayuda: { $error }
 
 ## Settings Color Swatch Tooltips
 color-dark-red-default = Rojo oscuro (predeterminado)

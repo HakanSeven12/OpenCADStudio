@@ -83,6 +83,7 @@ pub(crate) use log_file::{
 };
 mod anno_scale_prompt;
 mod surface_list;
+mod import_points;
 pub(super) mod point_tools;
 pub(super) mod surfaces;
 mod dem_files;

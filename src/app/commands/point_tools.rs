@@ -784,7 +784,7 @@ impl OpenCADStudio {
 
 /// The layer a tool's COGO points go on: the point creation layer of the
 /// drawing's settings, else the current layer (as CREATEPOINTMANUAL).
-fn point_layer(doc: &document::Document, current: String) -> String {
+pub(super) fn point_layer(doc: &document::Document, current: String) -> String {
     c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some()).unwrap_or(current)
 }
 

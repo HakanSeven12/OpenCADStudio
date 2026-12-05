@@ -79,12 +79,13 @@ impl Pipeline {
                     count: None,
                 },
                 // The depth of the filled meshes, which hides 2D behind them
-                // (`behind_meshes` in draw_order.wgsl).
+                // (`behind_meshes` in draw_order.wgsl). Bound as unfilterable
+                // float: the GLSL backend cannot `textureLoad` a depth texture.
                 wgpu::BindGroupLayoutEntry {
                     binding: 7,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },

@@ -40,7 +40,9 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
 // A fragment on a mesh's face is not behind it: that pass leaves the faces a
 // few pixels' slope further back. Overlays drawn over everything (selection,
 // previews) turn this off.
-@group(0) @binding(7) var mesh_depth: texture_depth_2d;
+// A plain float texture, not `texture_depth_2d`: GLSL (OpenGL, WebGL) has no
+// `textureLoad` from a depth texture.
+@group(0) @binding(7) var mesh_depth: texture_2d<f32>;
 override hidden_by_meshes: bool = true;
 
 fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
@@ -52,5 +54,5 @@ fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
     if any(pixel < vec2<i32>(0)) || any(pixel >= size) {
         return false;
     }
-    return raw.x / raw.y > textureLoad(mesh_depth, pixel, 0);
+    return raw.x / raw.y > textureLoad(mesh_depth, pixel, 0).x;
 }

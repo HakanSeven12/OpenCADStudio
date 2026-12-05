@@ -129,7 +129,7 @@ pub fn cad_plan_with_profile(
         return Err("The cut height and viewing depth fall outside the supported range.".into());
     }
     let geometry =
-        shared_projection::drawing_lines_with_profile(model, file, cut_elevation, depth, profile)?;
+        shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?;
     let point = |p: [f64; 3]| Vector3::new(p[0], p[1], p[2]);
     let file = &file[..file.floor_char_boundary(250)];
     let entities = geometry

@@ -80,7 +80,3 @@ and a UTF-8 BOM. It is not generated with the new projection implementation.
 host dimension associations, moved-wall reload and DWG/DXF save/reopen for both
 persisted profiles. The legacy cases assert original pre-migration keys before
 creating associations. UI warning/readiness tests live in `ocs_ui`.
-
-On Bjorn's Windows computer, heavy commands must run through the shared build
-runner documented by the workspace's AGENTS.md. These commands do not start a
-development server or replace an existing review bundle.

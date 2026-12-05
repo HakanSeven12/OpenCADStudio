@@ -18,7 +18,6 @@ pub(super) struct ProjectedLines {
 
 pub(super) fn drawing_lines_with_profile(
     model: &PlanModel,
-    _file: &str,
     cut: f64,
     depth: f64,
     profile: ProjectionProfile,
@@ -36,13 +35,8 @@ pub(super) fn drawing_lines_with_profile(
     )
 }
 #[cfg(test)]
-fn drawing_lines(
-    model: &PlanModel,
-    file: &str,
-    cut: f64,
-    depth: f64,
-) -> Result<Vec<PlanLine>, String> {
-    drawing_lines_with_profile(model, file, cut, depth, ProjectionProfile::SharedV2)
+fn drawing_lines(model: &PlanModel, cut: f64, depth: f64) -> Result<Vec<PlanLine>, String> {
+    drawing_lines_with_profile(model, cut, depth, ProjectionProfile::SharedV2)
         .map(|p| p.lines)
 }
 #[cfg(test)]
@@ -316,7 +310,7 @@ mod tests {
                 })
                 .collect();
             let all = selected_lines(&model, cut, depth, GeometrySelection::All).unwrap();
-            let filtered = drawing_lines(&model, file, cut, depth).unwrap();
+            let filtered = drawing_lines(&model, cut, depth).unwrap();
             for output in [&all, &filtered] {
                 assert_covered(&before, output);
                 assert_covered(output, &before);
@@ -336,14 +330,14 @@ mod tests {
     #[test]
     fn shared_prepared_reuses_model_and_new_result_ids() {
         let model = load_model_for_source(super::super::TWO_WALLS_FIXTURE, "walls.ifc").unwrap();
-        assert!(!drawing_lines(&model, "walls.ifc", 0.8, 3.)
+        assert!(!drawing_lines(&model, 0.8, 3.)
             .unwrap()
             .is_empty());
-        assert!(!drawing_lines(&model, "walls.ifc", 2.4, 3.)
+        assert!(!drawing_lines(&model, 2.4, 3.)
             .unwrap()
             .is_empty());
         assert_ne!(fresh_result_id().unwrap(), fresh_result_id().unwrap());
-        assert!(drawing_lines(&model, "walls.ifc", 1.2, 0.).is_err());
+        assert!(drawing_lines(&model, 1.2, 0.).is_err());
     }
     #[test]
     fn shared_missing_globalid_keeps_step_xdata() {

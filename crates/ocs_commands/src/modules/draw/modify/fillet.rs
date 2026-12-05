@@ -1326,7 +1326,16 @@ fn compute_fillet_entities(
             };
             let et = EntityType::LwPolyline(new_poly);
             // Return same rebuilt poly for both slots; caller uses only h1.
-            Some((et.clone(), et, None))
+            // The arc is already in the polyline as a bulge; it is handed
+            // back on its own for No trim, which adds only the arc.
+            let arc = maybe_arc.map(|arc| match arc {
+                EntityType::Arc(mut a) => {
+                    a.normal = p1.normal;
+                    EntityType::Arc(a)
+                }
+                other => other,
+            });
+            Some((et.clone(), et, arc))
         }
         // ── LwPoly × LwPoly (different entities) ──────────────────────────
         (
@@ -2473,7 +2482,8 @@ impl CadCommand for FilletCommand {
                             let new_e1 = restore_infinite(original1.as_ref(), new_e1);
                             let new_e2 = restore_infinite(original2.as_ref(), new_e2);
                             let mut first_replacements = vec![new_e1];
-                            if let Some(arc) = maybe_arc {
+                            // A polyline corner carries its fillet as a bulge.
+                            if let Some(arc) = maybe_arc.filter(|_| !same_entity) {
                                 first_replacements.push(arc);
                             }
                             let replacements = if same_entity {
@@ -2746,7 +2756,7 @@ impl FilletCommand {
                                 false,
                             ));
                         }
-                        if let Some(arc) = maybe_arc {
+                        if let Some(arc) = maybe_arc.filter(|_| !self.trim || handle != h1) {
                             out.push(WireModel::solid(
                                 "fillet_arc".into(),
                                 entity_pts(&arc),

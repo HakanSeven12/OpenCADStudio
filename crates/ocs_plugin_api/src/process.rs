@@ -22,7 +22,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -653,6 +653,21 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
 
 static HOST_LANGUAGE: Mutex<String> = Mutex::new(String::new());
 
+// One desktop host drains all the plugin queues. Reader threads and output
+// pumps set this after enqueueing; a burst needs only one host update.
+static BACKGROUND_WORK: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn note_background_work() {
+    BACKGROUND_WORK.store(true, Ordering::Release);
+}
+
+/// Take the signal that a runner has queued work or disconnected. The desktop
+/// timer calls this before scheduling the drain, so work arriving during that
+/// drain leaves a fresh signal for the next tick.
+pub fn take_background_work() -> bool {
+    BACKGROUND_WORK.swap(false, Ordering::AcqRel)
+}
+
 /// The UI language plugin runners started from now on are told
 /// ([`crate::host_language`]).
 pub fn set_host_language(tag: &str) {
@@ -993,6 +1008,9 @@ impl PluginProcess {
                 Err(_) => break,
             }
         }
+        if out.len() == MAX_IO_LINES_PER_DRAIN {
+            note_background_work();
+        }
         out
     }
 
@@ -1169,6 +1187,7 @@ impl PluginProcess {
             held.append(&mut host.messages);
             let excess = held.len().saturating_sub(HELD_MESSAGE_LIMIT);
             held.drain(..excess);
+            note_background_work();
         }
         result
     }
@@ -1192,6 +1211,7 @@ impl PluginProcess {
             held.append(&mut step_host.null.messages);
             let excess = held.len().saturating_sub(HELD_MESSAGE_LIMIT);
             held.drain(..excess);
+            note_background_work();
         }
         result
     }
@@ -1822,11 +1842,14 @@ fn pump_stream_lines(
             }
         }
         let id = plugin_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let _ = io_tx.try_send(PluginIoLine {
+        let queued = io_tx.try_send(PluginIoLine {
             source,
             plugin_id: id,
             text,
         });
+        if queued.is_ok() {
+            note_background_work();
+        }
     }
 
     let mut buffer: Vec<u8> = Vec::new();

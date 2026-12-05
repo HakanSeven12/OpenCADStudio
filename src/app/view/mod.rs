@@ -4768,9 +4768,9 @@ impl OpenCADStudio {
         let single_instance = crate::io::single_instance::subscribe().map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
-        // Drain plugin-to-host requests on a timer when any plugin is loaded.
-        // This lets long-lived plugin sessions (e.g. the Python REPL) mutate the
-        // host document without requiring a user-generated message.
+        // Bound the rate of plugin work on the main thread. An iced message
+        // redraws the window even if the queue was empty, so idle V4 runners
+        // only send a drain message when their reader or output pump signals.
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_drain = if crate::plugin::external::with_manager(|mgr| !mgr.ids().is_empty()) {
             let interval = if self.plugins.plugin_dialog_state.is_some() {
@@ -4778,8 +4778,19 @@ impl OpenCADStudio {
             } else {
                 std::time::Duration::from_millis(100)
             };
-            every(interval)
-                .map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
+            let ticks = every(interval);
+            if self.plugins.plugin_restart_pending
+                || crate::plugin::external::with_manager(|mgr| mgr.has_legacy_runners())
+            {
+                // Wait for dialogs/commands to finish before a language
+                // restart, and keep checking liveness for legacy runners.
+                ticks.map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
+            } else {
+                ticks.filter_map(|_| {
+                    ocs_plugin_api::process::take_background_work()
+                        .then_some(Message::Platform(PlatformMsg::DrainPluginRequests))
+                })
+            }
         } else {
             Subscription::none()
         };

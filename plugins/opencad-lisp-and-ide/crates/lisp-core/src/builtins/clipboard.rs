@@ -22,13 +22,37 @@ mod platform {
     #[link(name = "kernel32")]
     extern "system" {
         fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> *mut c_void;
+        fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
         fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
+        fn GlobalSize(hMem: *mut c_void) -> usize;
         fn GlobalUnlock(hMem: *mut c_void) -> i32;
+    }
+
+    struct GlobalLockGuard(*mut c_void);
+    impl Drop for GlobalLockGuard {
+        fn drop(&mut self) {
+            // SAFETY: Constructed only after a successful `GlobalLock`.
+            unsafe {
+                GlobalUnlock(self.0);
+            }
+        }
+    }
+
+    struct GlobalAllocGuard(Option<*mut c_void>);
+    impl Drop for GlobalAllocGuard {
+        fn drop(&mut self) {
+            if let Some(h) = self.0 {
+                // SAFETY: `h` was allocated by `GlobalAlloc` and not transferred to Windows.
+                unsafe {
+                    GlobalFree(h);
+                }
+            }
+        }
     }
 
     pub fn get_text() -> Result<Option<String>, String> {
         // SAFETY: Standard Win32 clipboard API calls guarded by `ClipGuard` to always close
-        // the clipboard handle; `GlobalLock` pointer is checked non-null and NUL-terminated.
+        // the clipboard handle; `GlobalLock` pointer is checked non-null and bounded by `GlobalSize`.
         unsafe {
             if OpenClipboard(std::ptr::null_mut()) == 0 {
                 return Err("Failed to open clipboard".to_string());
@@ -53,18 +77,19 @@ mod platform {
                 return Ok(None);
             }
 
+            let max_units = GlobalSize(handle) / std::mem::size_of::<u16>();
             let ptr = GlobalLock(handle) as *const u16;
             if ptr.is_null() {
                 return Ok(None);
             }
+            let _lock_guard = GlobalLockGuard(handle);
 
             let mut len = 0;
-            while *ptr.add(len) != 0 {
+            while len < max_units && *ptr.add(len) != 0 {
                 len += 1;
             }
             let slice = std::slice::from_raw_parts(ptr, len);
             let text = String::from_utf16_lossy(slice);
-            GlobalUnlock(handle);
 
             Ok(Some(text))
         }
@@ -72,7 +97,7 @@ mod platform {
 
     pub fn set_text(text: &str) -> Result<(), String> {
         // SAFETY: Standard Win32 clipboard API calls; allocated global memory matches the exact
-        // byte length of `utf16` and ownership transfers to Windows on successful `SetClipboardData`.
+        // byte length of `utf16`, is freed on error, and ownership transfers on `SetClipboardData`.
         unsafe {
             if OpenClipboard(std::ptr::null_mut()) == 0 {
                 return Err("Failed to open clipboard".to_string());
@@ -97,18 +122,22 @@ mod platform {
             if handle.is_null() {
                 return Err("Failed to allocate global memory for clipboard".to_string());
             }
+            let mut alloc_guard = GlobalAllocGuard(Some(handle));
 
-            let dest = GlobalLock(handle) as *mut u16;
-            if dest.is_null() {
-                return Err("Failed to lock global memory".to_string());
+            {
+                let dest = GlobalLock(handle) as *mut u16;
+                if dest.is_null() {
+                    return Err("Failed to lock global memory".to_string());
+                }
+                let _lock_guard = GlobalLockGuard(handle);
+                std::ptr::copy_nonoverlapping(utf16.as_ptr(), dest, utf16.len());
             }
-
-            std::ptr::copy_nonoverlapping(utf16.as_ptr(), dest, utf16.len());
-            GlobalUnlock(handle);
 
             if SetClipboardData(CF_UNICODETEXT, handle).is_null() {
                 return Err("Failed to set clipboard data".to_string());
             }
+            // Ownership transferred to the clipboard; do not call `GlobalFree`.
+            alloc_guard.0 = None;
 
             Ok(())
         }

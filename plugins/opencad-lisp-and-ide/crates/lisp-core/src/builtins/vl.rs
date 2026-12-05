@@ -1301,17 +1301,24 @@ pub fn register(env: &mut Env) {
             return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
         }
         fn storable(v: &Value) -> bool {
-            match v {
-                Value::Cons(c) => storable(&c.car) && storable(&c.cdr),
-                Value::SafeArray(_)
-                | Value::PickSet(_)
-                | Value::File(_)
-                | Value::Subr(_)
-                | Value::USubr(_)
-                | Value::VlaObject(_)
-                | Value::CatchError(_) => false,
-                _ => true,
+            let mut stack = vec![v];
+            while let Some(curr) = stack.pop() {
+                match curr {
+                    Value::Cons(c) => {
+                        stack.push(&c.cdr);
+                        stack.push(&c.car);
+                    }
+                    Value::SafeArray(_)
+                    | Value::PickSet(_)
+                    | Value::File(_)
+                    | Value::Subr(_)
+                    | Value::USubr(_)
+                    | Value::VlaObject(_)
+                    | Value::CatchError(_) => return false,
+                    _ => {}
+                }
             }
+            true
         }
         Ok(if storable(&args[0]) { Value::T } else { Value::Nil })
     });

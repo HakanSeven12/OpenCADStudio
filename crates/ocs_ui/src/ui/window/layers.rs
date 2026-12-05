@@ -1439,6 +1439,14 @@ impl LayerPanel {
                 ),
                 None,
             ),
+            // Over the rows' eye buttons, right after the name (#4269).
+            with_column_menu(
+                iced::widget::Space::new()
+                    .width(COL_EYE)
+                    .height(Fill)
+                    .into(),
+                None,
+            ),
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
@@ -1484,20 +1492,11 @@ impl LayerPanel {
         for cell in vp_headers {
             header_row = header_row.push(cell);
         }
-        // Over the rows' eye buttons, after the same filler the rows have.
-        header_row = header_row
-            .width(Fill)
-            .push(with_column_menu(
-                iced::widget::Space::new().width(Fill).height(Fill).into(),
-                None,
-            ))
-            .push(with_column_menu(
-                iced::widget::Space::new()
-                    .width(COL_EYE)
-                    .height(Fill)
-                    .into(),
-                None,
-            ));
+        // The same filler the rows end with.
+        header_row = header_row.width(Fill).push(with_column_menu(
+            iced::widget::Space::new().width(Fill).height(Fill).into(),
+            None,
+        ));
 
         let col_header = container(header_row)
             .style(|theme: &Theme| container::Style {
@@ -2359,6 +2358,17 @@ fn layer_row<'a>(
         objects_text.into()
     };
 
+    // The eye: this layer's objects lit in the drawing, the selection kept.
+    let eye = button(if eye_on {
+        crate::ui::icons::themed_primary(crate::ui::icons::EYE, km::BAR_ICON)
+    } else {
+        crate::ui::icons::themed_disabled(crate::ui::icons::EYE, km::BAR_ICON)
+    })
+    .on_press(Message::Layer(LayerMsg::Eye(lname.clone())))
+    .width(km::BAR_BUTTON)
+    .height(km::BAR_BUTTON)
+    .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0)
+    .style(kit::flat_button_style(eye_on));
     let mut row_content = row![
         // A double click on the status makes the layer current.
         mouse_area(
@@ -2370,6 +2380,7 @@ fn layer_row<'a>(
         )
         .on_double_click(Message::Layer(LayerMsg::SetCurrent)),
         name_cell,
+        container(eye).width(COL_EYE).align_x(iced::Center),
     ]
     .spacing(km::TOOL_GAP)
     .width(Fill)
@@ -2503,19 +2514,7 @@ fn layer_row<'a>(
         row_content = row_content.push(group);
     }
 
-    // The eye: this layer's objects lit in the drawing, the selection kept.
-    let eye = button(if eye_on {
-        crate::ui::icons::themed_primary(crate::ui::icons::EYE, km::BAR_ICON)
-    } else {
-        crate::ui::icons::themed_disabled(crate::ui::icons::EYE, km::BAR_ICON)
-    })
-    .on_press(Message::Layer(LayerMsg::Eye(lname.clone())))
-    .width(km::BAR_BUTTON)
-    .height(km::BAR_BUTTON)
-    .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0)
-    .style(kit::flat_button_style(eye_on));
     row_content = row_content.push(iced::widget::Space::new().width(Fill));
-    row_content = row_content.push(container(eye).width(COL_EYE).align_x(iced::Center));
 
     mouse_area(
         container(row_content)
@@ -2683,7 +2682,7 @@ fn vp_group_width(active: bool) -> f32 {
 pub const COL_MIN_W: f32 = 24.0;
 
 /// The width the table's rows need: the status and Name columns, the
-/// `columns` shown, `viewports` viewport columns and the eye, with the
+/// eye, the `columns` shown and `viewports` viewport columns, with the
 /// gaps and the row's side padding between and around them.
 fn table_content_width(
     name_col_w: f32,
@@ -2697,7 +2696,7 @@ fn table_content_width(
         .map(|col| gap + column_width(widths, *col))
         .sum();
     let vps = viewports as f32 * (gap + COL_ICON * 2.0 + gap);
-    // The filler before the eye is a cell of its own, so two gaps.
+    // The eye and the closing filler are cells of their own, so two gaps.
     km::CELL_PAD_X * 2.0 + COL_STATUS + gap + name_col_w + movable + vps + gap * 2.0 + COL_EYE
 }
 
@@ -2715,7 +2714,7 @@ const TREE_W: f32 = 210.0;
 const COL_OBJECTS: f32 = 60.0;
 /// The status column (current, used, empty).
 const COL_STATUS: f32 = 36.0;
-/// The eye button at the row's end.
+/// The eye button right after the layer name.
 const COL_EYE: f32 = 30.0;
 /// Width of the tree's node list on a medium pallet's toolbar.
 const NODE_PICKER_W: f32 = 130.0;

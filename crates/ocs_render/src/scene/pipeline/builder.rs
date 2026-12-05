@@ -670,6 +670,39 @@ impl Pipeline {
             wgpu::CompareFunction::Always,
             0.0,
         );
+        // Sample-count-one, depth-free twin for the direct preview overlay,
+        // so a preview holding block references no longer re-renders the
+        // whole drawing on every cursor move.
+        let block_wire_preview_overlay_pipeline =
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                label: Some("block_wire_preview_overlay.pipeline"),
+                layout: Some(&block_wire_layout),
+                vertex: wgpu::VertexState {
+                    module: &block_wire_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: block_wire_buffers,
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &block_wire_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: over_meshes_options(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         // ── Hatch pipeline ─────────────────────────────────────────────────
         // Binding 0 carries the fill plane; boundary and family data are
@@ -1911,6 +1944,13 @@ impl Pipeline {
             &content_stencil,
         );
 
+        let text_preview_overlay_pipeline =
+            text_gpu::create_overlay_pipeline(device, &frame_bgl, &text_atlas_bgl, format);
+        let circle_preview_overlay_pipeline =
+            circle_gpu::create_overlay_pipeline(device, &frame_bgl, format);
+        let ellipse_preview_overlay_pipeline =
+            ellipse_gpu::create_overlay_pipeline(device, &frame_bgl, format);
+
         let (circle_pipeline, circle_xray_pipeline) = circle_gpu::create_pipelines(
             device,
             &frame_bgl,
@@ -2145,6 +2185,10 @@ impl Pipeline {
             block_wire_black_pipeline,
             wire_xray_pipeline,
             wire_preview_overlay_pipeline,
+            block_wire_preview_overlay_pipeline,
+            circle_preview_overlay_pipeline,
+            ellipse_preview_overlay_pipeline,
+            text_preview_overlay_pipeline,
             preview_overlay_direct: false,
             circle_pipeline,
             circle_xray_pipeline,

@@ -202,6 +202,53 @@ pub fn create_pipelines(
     (ellipse_pipeline, ellipse_xray_pipeline)
 }
 
+/// Sample-count-one, depth-free ellipse pipeline for the direct preview overlay
+/// drawn after the cached scene blit (a MOVE / COPY drag then never re-renders
+/// the whole drawing just because the preview holds ellipses).
+pub fn create_overlay_pipeline(
+    device: &wgpu::Device,
+    frame_bgl: &wgpu::BindGroupLayout,
+    color_format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
+        label: Some("ellipse.overlay.wgsl"),
+        source: wgpu::ShaderSource::Wgsl(draw_order_shader!("ellipse.wgsl").into()),
+    });
+    let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+        label: Some("ellipse.overlay.pipeline.layout"),
+        bind_group_layouts: &[Some(frame_bgl)],
+        immediate_size: 0,
+    });
+    crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+        label: Some("ellipse_preview_overlay.pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[EllipseInstance::layout()],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: super::over_meshes_options(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Helper to extract an analytical ellipse instance from a single `TangentGeom`.
 pub fn extract_ellipse_instance_from_geom(
     geom: &crate::display::wire_model::TangentGeom,

@@ -557,6 +557,7 @@ impl OpenCADStudio {
             // Nothing placed yet — the grip simply stays hot.
             return Task::none();
         }
+        self.flush_rigid_grip_drag();
         // A typed `<angle` holds for this placement only.
         self.keys.angle_override = None;
         if self.tabs[i].grip_copy {
@@ -617,6 +618,8 @@ impl OpenCADStudio {
             self.grip_edit.grip_reference_wires.clear();
             self.grip_edit.grip_text_verts = Vec::new();
             self.grip_edit.grip_text_slide = false;
+            self.grip_edit.grip_rigid_translate = false;
+            self.grip_edit.grip_rigid_deferred = false;
             for &handle in &handles {
                 self.tabs[i].scene.previews.preview_hidden.remove(&handle);
             }
@@ -761,6 +764,8 @@ impl OpenCADStudio {
         self.grip_edit.grip_reference_wires.clear();
         self.grip_edit.grip_text_verts = Vec::new();
         self.grip_edit.grip_text_slide = false;
+        self.grip_edit.grip_rigid_translate = false;
+        self.grip_edit.grip_rigid_deferred = false;
         for &handle in &handles {
             self.tabs[i].scene.previews.preview_hidden.remove(&handle);
         }

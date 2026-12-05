@@ -979,9 +979,12 @@ impl Primitive {
             // Upload simple wire previews before checking the base-scene cache.
             // Their dedicated overlay pass can then follow a cached resolve
             // without making the resident geometry dirty on every cursor move.
-            let preview_wires_preuploaded = !vp.preview_wires.is_empty()
+            // Preview text (MOVE / COPY of annotation, text grips) rides the
+            // same direct overlay; before, any glyph in the preview forced a
+            // full re-render of the whole drawing on every cursor move.
+            let preview_wires_preuploaded = (!vp.preview_wires.is_empty()
+                || !vp.preview_text_verts.is_empty())
                 && vp.preview_hatches.is_empty()
-                && vp.preview_text_verts.is_empty()
                 && vp.clip_boundary_ndc.is_empty();
             if preview_wires_preuploaded {
                 let Some(draw_depths) = vp.draw_depths.upgrade() else {
@@ -990,29 +993,30 @@ impl Primitive {
                     continue;
                 };
                 inner.upload_preview_wires(device, queue, &vp.preview_wires[..], &draw_depths);
-                // No preview text this frame; drop the last frame's glyphs.
-                inner.text_preview_gpu.clear();
+                inner.upload_preview_text(device, queue, &vp.preview_text_verts[..]);
                 // The direct pass draws straight into `surface_dest`, so it
                 // lines up with the cached scene only when that rectangle is
                 // the whole pixel-aligned raster (not cropped off the window).
-                // Instanced block previews cannot use the direct wire overlay.
+                // Block wires, circles, ellipses and glyphs have overlay
+                // pipelines of their own, so they no longer force a full pass.
                 inner.preview_overlay_direct = placement.surface_matches_raster()
-                    && inner
-                        .gpu_preview_block_wires
-                        .iter()
-                        .all(|wire| wire.instance_count == 0)
-                    && inner
-                        .gpu_preview_circles
-                        .iter()
-                        .all(|circle| circle.instance_count == 0)
-                    && inner
-                        .gpu_preview_ellipses
-                        .iter()
-                        .all(|ellipse| ellipse.instance_count == 0)
-                    && inner
+                    && (inner
                         .gpu_preview_wires
                         .iter()
-                        .any(|wire| wire.instance_count > 0);
+                        .any(|wire| wire.instance_count > 0)
+                        || inner
+                            .gpu_preview_block_wires
+                            .iter()
+                            .any(|wire| wire.instance_count > 0)
+                        || inner
+                            .gpu_preview_circles
+                            .iter()
+                            .any(|circle| circle.instance_count > 0)
+                        || inner
+                            .gpu_preview_ellipses
+                            .iter()
+                            .any(|ellipse| ellipse.instance_count > 0)
+                        || !inner.text_preview_gpu.is_empty());
             } else {
                 inner.preview_overlay_direct = false;
             }
@@ -2634,12 +2638,15 @@ fn render_signature(
     // dragged entity — so hashing every vertex is cheap. Hash the high AND low
     // halves of the double-single position: a sub-unit slide at UTM scale shifts
     // only the low residual, so hashing the high f32 alone would miss it.
-    vp.preview_text_verts.len().hash(&mut h);
-    for v in vp.preview_text_verts.iter() {
-        v.pos[0].to_bits().hash(&mut h);
-        v.pos[1].to_bits().hash(&mut h);
-        v.pos_low[0].to_bits().hash(&mut h);
-        v.pos_low[1].to_bits().hash(&mut h);
+    // Drawn by the direct overlay pass: not part of the cached base scene.
+    if !direct_wire_preview {
+        vp.preview_text_verts.len().hash(&mut h);
+        for v in vp.preview_text_verts.iter() {
+            v.pos[0].to_bits().hash(&mut h);
+            v.pos[1].to_bits().hash(&mut h);
+            v.pos_low[0].to_bits().hash(&mut h);
+            v.pos_low[1].to_bits().hash(&mut h);
+        }
     }
     h.finish()
 }

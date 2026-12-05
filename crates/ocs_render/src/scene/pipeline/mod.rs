@@ -197,6 +197,12 @@ pub struct Pipeline {
     wire_xray_pipeline: wgpu::RenderPipeline,
     /// Sample-count-one preview pipeline composited after the cached scene blit.
     wire_preview_overlay_pipeline: wgpu::RenderPipeline,
+    /// Sample-count-one twins of the block-wire / circle / ellipse / glyph
+    /// pipelines, so previews holding those also stay in the direct overlay.
+    block_wire_preview_overlay_pipeline: wgpu::RenderPipeline,
+    circle_preview_overlay_pipeline: wgpu::RenderPipeline,
+    ellipse_preview_overlay_pipeline: wgpu::RenderPipeline,
+    text_preview_overlay_pipeline: wgpu::RenderPipeline,
     pub(in crate::scene) preview_overlay_direct: bool,
     circle_xray_pipeline: wgpu::RenderPipeline,
     ellipse_xray_pipeline: wgpu::RenderPipeline,
@@ -4636,6 +4642,54 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     0..6,
                     wire.first_instance..wire.first_instance + wire.instance_count,
                 );
+            }
+            if self
+                .gpu_preview_block_wires
+                .iter()
+                .any(|wire| wire.instance_count > 0)
+            {
+                pass.set_pipeline(&self.block_wire_preview_overlay_pipeline);
+                for wire in &self.gpu_preview_block_wires {
+                    if wire.instance_count > 0 {
+                        bind_and_draw_block_wire(&mut pass, wire);
+                    }
+                }
+            }
+            if self
+                .gpu_preview_circles
+                .iter()
+                .any(|circle| circle.instance_count > 0)
+            {
+                pass.set_pipeline(&self.circle_preview_overlay_pipeline);
+                for circle in &self.gpu_preview_circles {
+                    if circle.instance_count > 0 {
+                        pass.set_vertex_buffer(0, circle.instance_buffer.slice(..));
+                        pass.draw(0..6, 0..circle.instance_count);
+                    }
+                }
+            }
+            if self
+                .gpu_preview_ellipses
+                .iter()
+                .any(|ellipse| ellipse.instance_count > 0)
+            {
+                pass.set_pipeline(&self.ellipse_preview_overlay_pipeline);
+                for ellipse in &self.gpu_preview_ellipses {
+                    if ellipse.instance_count > 0 {
+                        pass.set_vertex_buffer(0, ellipse.instance_buffer.slice(..));
+                        pass.draw(0..6, 0..ellipse.instance_count);
+                    }
+                }
+            }
+            if let Some(atlas) = &self.text_atlas_gpu {
+                if !self.text_preview_gpu.is_empty() {
+                    pass.set_pipeline(&self.text_preview_overlay_pipeline);
+                    pass.set_bind_group(1, &atlas.bind_group, &[]);
+                    for text in &self.text_preview_gpu {
+                        pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
+                        pass.draw(0..text.vertex_count, 0..1);
+                    }
+                }
             }
         }
     }

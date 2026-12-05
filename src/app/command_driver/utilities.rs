@@ -271,6 +271,36 @@ impl OpenCADStudio {
             .collect();
     }
 
+    /// Write a deferred rigid group drag into the document: the members
+    /// still sit where the document last had them, while the grip has been
+    /// carried to `last_world`. Afterwards the drag is an ordinary live one.
+    pub(in crate::app) fn flush_rigid_grip_drag(&mut self) {
+        if !self.grip_edit.grip_rigid_deferred {
+            return;
+        }
+        self.grip_edit.grip_rigid_deferred = false;
+        let i = self.active_tab;
+        let Some(grip) = self.tabs[i].active_grip.clone() else {
+            return;
+        };
+        let delta = grip.last_world - self.grip_edit.grip_rigid_doc_world;
+        self.grip_edit.grip_rigid_doc_world = grip.last_world;
+        if delta == glam::DVec3::ZERO {
+            return;
+        }
+        for target in &grip.targets {
+            let apply = if target.is_translate {
+                crate::scene::model::object::GripApply::Translate(delta)
+            } else {
+                crate::scene::model::object::GripApply::Absolute(target.last_world)
+            };
+            self.tabs[i].scene.apply_grip(target.handle, target.grip_id, apply);
+        }
+        self.solve_grip_constraints(i, &grip);
+        self.tabs[i].dirty = true;
+        self.refresh_selected_grips();
+    }
+
     pub(in crate::app) fn cancel_active_grip_edit(&mut self) -> bool {
         let i = self.active_tab;
         self.grip_edit.grip_engage_press = None;
@@ -394,6 +424,8 @@ impl OpenCADStudio {
         self.grip_edit.grip_reference_wires.clear();
         self.grip_edit.grip_text_verts.clear();
         self.grip_edit.grip_text_slide = false;
+        self.grip_edit.grip_rigid_translate = false;
+        self.grip_edit.grip_rigid_deferred = false;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_selected_grips();

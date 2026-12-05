@@ -712,6 +712,57 @@ impl OpenCADStudio {
                         *handle == grip.handle
                             && matches!(entity, document::EntityType::Insert(_))
                     });
+                // A group centre grip translates every member rigidly, so the
+                // preview can slide the drag-start snapshot like MOVE does.
+                self.grip_edit.grip_rigid_translate = !self.grip_edit.grip_text_slide
+                    && !grip.targets.is_empty()
+                    && !self.grip_edit.grip_reference_wires.is_empty()
+                    && grip
+                        .targets
+                        .iter()
+                        .all(|target| target.grip_id == crate::scene::GROUP_GRIP_ID)
+                    && self.grip_edit.grip_preview_handles.iter().all(|handle| {
+                        grip.targets.iter().any(|target| target.handle == *handle)
+                    });
+                // Members that are only curves, text and fill-less block
+                // references are wholly hidden from the base for the drag and
+                // drawn by that sliding snapshot, so the document can wait for
+                // the placement: the base frame stays cached on every move.
+                self.grip_edit.grip_rigid_deferred = self.grip_edit.grip_rigid_translate
+                    && self.grip_edit.grip_preview_handles.iter().all(|handle| {
+                        !self.tabs[i].scene.models.meshes.contains_key(handle)
+                            && self.tabs[i].scene.previews.preview_hidden.contains(handle)
+                    })
+                    && self.grip_edit.grip_originals.iter().all(|(_, entity)| {
+                        matches!(
+                            entity,
+                            document::EntityType::Line(_)
+                                | document::EntityType::Arc(_)
+                                | document::EntityType::Circle(_)
+                                | document::EntityType::Ellipse(_)
+                                | document::EntityType::LwPolyline(_)
+                                | document::EntityType::Polyline(_)
+                                | document::EntityType::Polyline2D(_)
+                                | document::EntityType::Polyline3D(_)
+                                | document::EntityType::Spline(_)
+                                | document::EntityType::Text(_)
+                                | document::EntityType::MText(_)
+                                | document::EntityType::Insert(_)
+                                | document::EntityType::Point(_)
+                                | document::EntityType::Dimension(_)
+                                | document::EntityType::Leader(_)
+                                | document::EntityType::MultiLeader(_)
+                                | document::EntityType::Ray(_)
+                                | document::EntityType::XLine(_)
+                        )
+                    })
+                    && {
+                        self.tabs[i]
+                            .scene
+                            .set_preview_hatches(&self.grip_edit.grip_preview_handles);
+                        self.tabs[i].scene.previews.preview_hatches.is_empty()
+                    };
+                self.grip_edit.grip_rigid_doc_world = grip.last_world;
             }
             let setup_ms = grip_started.elapsed().as_secs_f64() * 1000.0;
             let snap_started = Instant::now();
@@ -1057,7 +1108,10 @@ impl OpenCADStudio {
                 GripEditMode::RectangleResize => None,
                 GripEditMode::Stretch => None,
             };
-            let actions: Vec<_> = if matches!(grip.mode, GripEditMode::RectangleResize) {
+            let actions: Vec<_> = if self.grip_edit.grip_rigid_deferred {
+                // Placed by `flush_rigid_grip_drag`.
+                Vec::new()
+            } else if matches!(grip.mode, GripEditMode::RectangleResize) {
                 let Some((opposite, width_axis, height_axis)) = grip.rectangle_frame else {
                     return Task::none();
                 };
@@ -1254,7 +1308,9 @@ impl OpenCADStudio {
                     );
                 }
             }
-            self.solve_grip_constraints(i, &grip);
+            if !self.grip_edit.grip_rigid_deferred {
+                self.solve_grip_constraints(i, &grip);
+            }
             let mesh_changes: Vec<_> = self
                 .grip_edit.grip_preview_handles
                 .iter()
@@ -1268,9 +1324,11 @@ impl OpenCADStudio {
                     .bump_entities_after_parametric_solve(&mesh_changes);
             }
             let hatch_preview_started = crate::perf::enabled().then(Instant::now);
-            self.tabs[i]
-                .scene
-                .set_preview_hatches(&self.grip_edit.grip_preview_handles);
+            if !self.grip_edit.grip_rigid_deferred {
+                self.tabs[i]
+                    .scene
+                    .set_preview_hatches(&self.grip_edit.grip_preview_handles);
+            }
             let hatch_preview_ms = crate::perf::elapsed_ms(hatch_preview_started);
             if hatch_preview_ms >= 1.0 {
                 crate::perf_record!(
@@ -1303,10 +1361,20 @@ impl OpenCADStudio {
                 self.tabs[i].scene.set_preview_text(slid);
                 self.tabs[i].scene.set_preview_wires(Vec::new());
             } else {
-                // Current deformed geometry.
-                let mut preview = self.tabs[i]
-                    .scene
-                    .grip_wire_models_for(&self.grip_edit.grip_preview_handles);
+                // Current deformed geometry. A rigid group move just slides
+                // the drag-start wires (glyphs included) by the drag offset.
+                let mut preview = if self.grip_edit.grip_rigid_translate {
+                    let d = snapped - grip.origin_world;
+                    self.grip_edit
+                        .grip_reference_wires
+                        .iter()
+                        .map(|wire| wire.mapped_preserving_style(|p| p + d))
+                        .collect()
+                } else {
+                    self.tabs[i]
+                        .scene
+                        .grip_wire_models_for(&self.grip_edit.grip_preview_handles)
+                };
 
                 // Also show the drag-start geometry as a faint ghost.
                 //
@@ -1339,7 +1407,11 @@ impl OpenCADStudio {
             }
             let preview_ms = preview_started.elapsed().as_secs_f64() * 1000.0;
             let geometry_ms = grip_started.elapsed().as_secs_f64() * 1000.0;
-            self.refresh_selected_grips();
+            // The grips are drawn where the drag started; a deferred drag
+            // has not moved the document, so there is nothing to refresh.
+            if !self.grip_edit.grip_rigid_deferred {
+                self.refresh_selected_grips();
+            }
             // A history rebuild can clamp a requested value or move a derived
             // construction handle non-linearly. Rebase each active target onto
             // the freshly rebuilt grip so the hot arrow remains attached to the

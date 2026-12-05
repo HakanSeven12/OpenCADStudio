@@ -307,6 +307,9 @@ impl OpenCADStudio {
 
                             self.grip_edit.grip_preview_handles = edited_handles;
                         }
+                        // A deferred group drag first catches the document up
+                        // with the grip, so the typed delta lands on it.
+                        self.flush_rigid_grip_drag();
                         let delta = target - grip.last_world;
 
                         let actions: Vec<_> = if let Some((opposite, width_axis, height_axis)) =

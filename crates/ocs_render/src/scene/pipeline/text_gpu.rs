@@ -531,6 +531,53 @@ pub fn create_pipelines(
     )
 }
 
+/// Sample-count-one, depth-free glyph pipeline for the direct preview overlay
+/// (see `circle_gpu::create_overlay_pipeline`).
+pub fn create_overlay_pipeline(
+    device: &wgpu::Device,
+    frame_bgl: &wgpu::BindGroupLayout,
+    atlas_bgl: &wgpu::BindGroupLayout,
+    color_format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
+        label: Some("text.overlay.wgsl"),
+        source: wgpu::ShaderSource::Wgsl(draw_order_shader!("text.wgsl").into()),
+    });
+    let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+        label: Some("text.overlay.pipeline.layout"),
+        bind_group_layouts: &[frame_bgl, atlas_bgl].map(Some),
+        immediate_size: 0,
+    });
+    crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+        label: Some("text_preview_overlay.pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[text_vertex_layout()],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: super::over_meshes_options(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 pub fn upload_block_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

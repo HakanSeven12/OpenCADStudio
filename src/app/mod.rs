@@ -2241,6 +2241,17 @@ pub(crate) struct GripEditing {
     /// glyphs can just be slid. A reshape grip (e.g. an MTEXT width handle) or an
     /// entity with wires re-tessellates instead so the preview stays exact.
     grip_text_slide: bool,
+    /// True when every dragged entity rides a group centre grip (a pure
+    /// translation of whole entities): each move then slides the drag-start
+    /// wires instead of re-tessellating every member (long MTEXT notes made
+    /// this hundreds of milliseconds per cursor move).
+    grip_rigid_translate: bool,
+    /// A rigid group drag whose members draw only as wires and glyphs: the
+    /// document is left at `grip_rigid_doc_world` while the preview slides,
+    /// so the cached base frame is reused on every move. Written once by
+    /// `flush_rigid_grip_drag` before the edit is placed.
+    grip_rigid_deferred: bool,
+    grip_rigid_doc_world: glam::DVec3,
 }
 
 
@@ -3354,6 +3365,9 @@ impl OpenCADStudio {
                 grip_reference_wires: Vec::new(),
                 grip_text_verts: Vec::new(),
                 grip_text_slide: false,
+                grip_rigid_translate: false,
+                grip_rigid_deferred: false,
+                grip_rigid_doc_world: glam::DVec3::ZERO,
             },
             scale_list: ScaleListDialog {
                 scale_popup_open: false,

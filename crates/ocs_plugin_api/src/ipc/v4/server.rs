@@ -92,8 +92,9 @@ impl V4HostShared {
         }
     }
 
-    /// Wake the host if a dispatch runs without it waiting.
+    /// Mark background work and wake a waiting detached dispatch, if any.
     pub fn wake(&self) {
+        crate::process::note_background_work();
         let waker = self.waker.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(waker) = waker {
             waker();

@@ -578,6 +578,11 @@ impl PluginManager {
             .collect()
     }
 
+    /// Legacy runners have no reader thread to signal a disconnect.
+    pub fn has_legacy_runners(&self) -> bool {
+        self.plugins.iter().any(|p| !p.process.is_v4())
+    }
+
     /// The process of the loaded plugin `id`, for host calls that outlive a
     /// manager borrow (AI tool calls serve nested HostApi requests).
     pub fn process(&self, id: &str) -> Option<Arc<PluginProcess>> {
@@ -767,6 +772,8 @@ impl PluginManager {
                 continue;
             }
             if let Err(e) = p.process.drain_requests(host, on_start_interactive) {
+                // An early error can leave additional frames in the queue.
+                crate::process::note_background_work();
                 eprintln!("[plugin] drain_requests failed for {}: {e}", p.process.id());
             }
         }

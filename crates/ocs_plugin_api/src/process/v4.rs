@@ -447,6 +447,9 @@ impl V4Connection {
     fn end_detached(&self) {
         *self.detached.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.shared.waker.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // The periodic drain may have skipped this runner while the detached
+        // dispatch owned the queue. Give any remaining work its next turn.
+        crate::process::note_background_work();
     }
 
     /// Serve what the plugin sent for the dispatch started with
@@ -629,7 +632,10 @@ impl V4Connection {
         let _call_guard = match self.call_lock.try_lock() {
             Ok(guard) => guard,
             Err(TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(TryLockError::WouldBlock) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                crate::process::note_background_work();
+                return Ok(());
+            }
         };
         let current_tab_id = host.tab_id();
         let mut ready = VecDeque::new();
@@ -655,6 +661,7 @@ impl V4Connection {
             if served >= MAX_REQUESTS_PER_DRAIN {
                 // Leave the rest for the next tick instead of letting one
                 // flood turn a single host frame into unbounded work.
+                crate::process::note_background_work();
                 return Ok(());
             }
             match incoming.try_recv() {
@@ -673,6 +680,9 @@ impl V4Connection {
                             "deferred foreign-tab request",
                             (id, tab_id, payload),
                         );
+                        // The requested tab may already have had its turn in
+                        // this pass. Let it see the parked request next time.
+                        crate::process::note_background_work();
                     }
                 }
                 Ok(HostIncoming::Response { id, payload }) => {
@@ -870,6 +880,7 @@ impl V4Connection {
                             "deferred foreign-tab request",
                             (rid, tab_id, payload),
                         );
+                        crate::process::note_background_work();
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),

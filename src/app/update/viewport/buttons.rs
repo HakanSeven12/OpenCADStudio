@@ -2567,8 +2567,9 @@ was_selected={}",
                                 &command_fence,
                                 Some((command_min, command_max)),
                                 box_crossing,
-                            plane,
-                        ))
+                                plane,
+                            )
+                        })
                     });
                     if let Some(result) = command_result {
                         let mut selection = self.tabs[i].scene.selection.borrow_mut();

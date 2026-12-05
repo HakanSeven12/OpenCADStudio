@@ -268,7 +268,7 @@ mod title_bar_tests {
             std::hint::black_box(app.view_main());
             let _ = app.update_root(Message::Options(OptionsMsg::Open));
             std::hint::black_box(app.view_main());
-            let _ = app.update_root(Message::Options(OptionsMsg::CloseDiscard));
+            let _ = app.update_root(Message::Options(OptionsMsg::Close));
         }
         // The toolbar below the ribbon and the menus in the title bar.
         app.prefs.show_menu_bar = true;

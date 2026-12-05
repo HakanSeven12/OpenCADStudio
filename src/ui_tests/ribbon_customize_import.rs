@@ -9,9 +9,9 @@ fn panel(title: &str, commands: &[&str]) -> CustomPanel {
 }
 
 /// An import that fails leaves the user's panels as they were; one that
-/// works replaces them.
+/// works adds the file's panels once Import is pressed.
 #[test]
-fn an_import_replaces_the_panels_and_a_bad_one_changes_nothing() {
+fn an_import_adds_the_panels_and_a_bad_one_changes_nothing() {
     use crate::app::{Message, OpenCADStudio};
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.update(Message::Ribbon(RibbonMsg::CustomizeOpen));
@@ -32,5 +32,10 @@ fn an_import_replaces_the_panels_and_a_bad_one_changes_nothing() {
     let _ = app.update(Message::RibbonCustomize(Msg::Imported(Some(Ok(
         panels_to_string(&wanted, &[]),
     )))));
-    assert_eq!(app.ribbon.custom_panels(), wanted);
+    assert_eq!(app.ribbon.custom_panels(), before);
+    let _ = app.update(Message::RibbonCustomize(Msg::Transfer(
+        crate::ui::window::cui_transfer::Msg::Done,
+    )));
+    let after: Vec<CustomPanel> = before.iter().chain(&wanted).cloned().collect();
+    assert_eq!(app.ribbon.custom_panels(), after);
 }

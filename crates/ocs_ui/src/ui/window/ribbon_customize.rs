@@ -6,16 +6,12 @@
 //! Every change shows on the ribbon at once.
 
 use crate::ui::message::Message;
-use crate::ui::kit;
 use crate::ui::ribbon::CustomPanel;
-use crate::ui::style::common::muted_style;
-use crate::ui::style::form::{dialog_button, hdivider};
-use crate::ui::style::{chrome, kit_metrics as km};
-use crate::ui::user_commands::{UserCommand, valid_name};
+use crate::ui::user_commands::{self, UserCommand, valid_name};
 use std::collections::BTreeMap;
-use super::{user_command_editor as own, user_command_import as import};
-use iced::widget::{Space, column, container, row, text, text_input};
-use iced::{Background, Border, Element, Length, Theme};
+use super::{cui_look as t, user_command_editor as own, user_command_import as import};
+use iced::widget::{Space, column, container, row, text};
+use iced::{Alignment, Element, Length};
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
@@ -31,12 +27,45 @@ pub struct State {
     pub own: own::State,
     /// A file whose commands the user looks at before they are taken.
     pub review: Option<import::Review>,
+    /// The export or import chooser, while it is open.
+    pub transfer: Option<super::cui_transfer::Transfer>,
+    /// The Keyboard shortcuts page shows.
+    pub keys: bool,
+    /// The shortcut editor's rows were taken from the shortcuts in use.
+    pub keys_loaded: bool,
+    /// The picked row of the Keyboard shortcuts page.
+    pub keys_selected: Option<usize>,
+    /// Deleting this waits for a yes in a popup.
+    pub ask_delete: Option<Doomed>,
+    /// The first command the panel preview shows when they do not all fit.
+    pub preview_offset: usize,
+    /// The Command aliases page shows.
+    pub aliases: bool,
+    /// The alias editor's rows were taken from the aliases in use.
+    pub aliases_loaded: bool,
+}
+
+/// What a delete popup asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doomed {
+    /// The selected panel.
+    Panel,
+    /// The picked one of the user's commands.
+    Command,
 }
 
 #[derive(Debug, Clone)]
 pub enum Msg {
     Select(usize),
+    /// Slide the panel preview one command left (-1) or right (1).
+    PreviewShift(i32),
+    /// Show the Command aliases page.
+    Aliases,
     NewPanel,
+    /// Ask before deleting the selected panel or the picked command.
+    AskDelete(Doomed),
+    /// The delete popup was answered no.
+    KeepIt,
     DeletePanel,
     /// Move the selected panel up (`true`) or down.
     MovePanel(bool),
@@ -53,10 +82,16 @@ pub enum Msg {
     /// Close the suggestion list without picking.
     HideSuggestions,
     Shortcuts,
+    /// Pick row `n` of the Keyboard shortcuts page.
+    SelectKey(usize),
+    /// Open the user's command `name` on the My commands page.
+    EditCommand(String),
     /// An edit of the user's own commands.
     Own(own::Msg),
     /// An answer about the file being imported.
     Review(import::Msg),
+    /// A choice in the export or import chooser.
+    Transfer(super::cui_transfer::Msg),
     /// Pick a file and write the user's panels and commands to it.
     Export,
     /// Pick a file whose panels replace the user's and whose commands are
@@ -73,8 +108,9 @@ pub enum Msg {
 /// Marker of an exported panels file, so another JSON file is not taken
 /// for one.
 const FILE_MARK: &str = "opencad-ribbon-panels";
-/// Version 2 added the commands and their pictures.
-const FILE_VERSION: u32 = 2;
+/// Version 2 added the commands and their pictures, version 3 the keyboard
+/// shortcuts and the command aliases.
+const FILE_VERSION: u32 = 3;
 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PanelsFile {
@@ -87,17 +123,49 @@ pub struct PanelsFile {
     /// The commands' pictures: file name, and bytes in base64.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub icons: BTreeMap<String, String>,
+    /// Keyboard shortcuts: key, and the command it runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shortcuts: BTreeMap<String, String>,
+    /// Command aliases: alias, and the command it stands for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aliases: BTreeMap<String, String>,
 }
 
 /// The text of a panels file: the user's panels and commands, in their
 /// order. Without commands it is a version 1 file, which older builds read.
 pub fn panels_to_string(panels: &[CustomPanel], commands: &[UserCommand]) -> String {
+    file_to_string(panels, commands, &BTreeMap::new(), &BTreeMap::new(), true)
+}
+
+/// The text of a file with all of it: without shortcuts and aliases it is a
+/// version 2 file (version 1 without commands), which older builds read.
+/// Without `pictures` the commands go without theirs.
+pub fn file_to_string(
+    panels: &[CustomPanel],
+    commands: &[UserCommand],
+    shortcuts: &BTreeMap<String, String>,
+    aliases: &BTreeMap<String, String>,
+    pictures: bool,
+) -> String {
+    let mut commands = commands.to_vec();
+    if !pictures {
+        commands.iter_mut().for_each(|command| command.icon = None);
+    }
+    let version = if !shortcuts.is_empty() || !aliases.is_empty() {
+        FILE_VERSION
+    } else if !commands.is_empty() {
+        2
+    } else {
+        1
+    };
     let file = PanelsFile {
         format: FILE_MARK.to_owned(),
-        version: if commands.is_empty() { 1 } else { FILE_VERSION },
+        version,
         panels: panels.to_vec(),
-        commands: commands.to_vec(),
-        icons: import::pictures(commands),
+        icons: import::pictures(&commands),
+        commands,
+        shortcuts: shortcuts.clone(),
+        aliases: aliases.clone(),
     };
     serde_json::to_string_pretty(&file).unwrap_or_default()
 }
@@ -126,6 +194,25 @@ pub fn panels_from_str(text: &str) -> Result<PanelsFile, String> {
         command.name = command.name.trim().to_uppercase();
         valid_name(&command.name) && names.insert(command.name.clone())
     });
+    // A key or an alias that cannot be typed, or one without a command, is
+    // dropped.
+    file.shortcuts = std::mem::take(&mut file.shortcuts)
+        .into_iter()
+        .map(|(key, command)| {
+            (
+                super::shortcuts::normalize_key(&key),
+                command.trim().to_uppercase(),
+            )
+        })
+        .filter(|(key, command)| !key.is_empty() && !command.is_empty())
+        .collect();
+    file.aliases = std::mem::take(&mut file.aliases)
+        .into_iter()
+        .map(|(alias, command)| (alias.trim().to_uppercase(), command.trim().to_uppercase()))
+        .filter(|(alias, command)| {
+            !alias.is_empty() && !command.is_empty() && !alias.chars().any(char::is_whitespace)
+        })
+        .collect();
     Ok(file)
 }
 
@@ -136,389 +223,528 @@ fn msg(m: Msg) -> Message {
 /// Most suggestion rows shown under the add box.
 const SUGGESTION_ROWS: usize = 6;
 
-/// Width of the dialog: wide enough for the footer's four buttons in one row.
-pub const DIALOG_WIDTH: f32 = 760.0;
-
-/// Width of the panel list on the left.
-const PANELS_WIDTH: f32 = 210.0;
+/// Size of the window: the page list, a list column and an editor.
+pub const DIALOG_WIDTH: f32 = 1100.0;
+pub const DIALOG_HEIGHT: f32 = 760.0;
 
 /// The framed list on the left.
 pub const LIST_ID: &str = "ribbon-customize-list";
 
-/// Natural height of the two framed lists. The dialog is measured once at
-/// this height and keeps its size: adding, removing or filtering rows never
-/// moves the buttons under the lists. Resizing the window grows the lists.
-const LIST_HEIGHT: f32 = 260.0;
-
-/// The list height for this layout pass: fixed while the dialog measures
-/// itself, the room left over once its frame is set.
-fn list_height(sizing: &crate::ui::modal::ModalSizing) -> Length {
-    if sizing.height == Length::Fill {
-        Length::Fill
-    } else {
-        Length::Fixed(LIST_HEIGHT)
+/// The name and picture a command has on the ribbon: the user's own, a
+/// built-in one's, or its name on a plain list picture.
+fn command_face<'a>(command: &str, size: f32) -> (String, Element<'a, Message>) {
+    use crate::modules::IconKind;
+    use crate::ui::icons;
+    if let Some((label, art)) = crate::ui::user_commands::face(command) {
+        return (label, icons::tool(art, size));
+    }
+    let known = crate::modules::registry::ribbon_commands();
+    let verb = command
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    match known
+        .get(&command.to_ascii_uppercase())
+        .or_else(|| known.get(&verb))
+    {
+        Some((label, IconKind::Svg(art))) => (crate::t!(label).into_owned(), icons::tool(art, size)),
+        Some((label, IconKind::Glyph(glyph))) => (
+            crate::t!(label).into_owned(),
+            text(*glyph).size(size * 0.7).into(),
+        ),
+        None => (command.to_string(), icons::tool(icons::LIST, size)),
     }
 }
 
-/// A framed, inset area (the panel list, the command list).
-pub(super) fn well<'a>(content: impl Into<Element<'a, Message>>, height: Length) -> Element<'a, Message> {
-    container(content)
-        .width(Length::Fill)
-        .height(height)
-        .padding(1)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(chrome::surface(theme))),
-            border: Border {
-                color: chrome::border(theme),
-                width: 1.0,
-                radius: 3.0.into(),
-            },
-            ..Default::default()
-        })
-        .into()
-}
-
-/// A muted line centred in an empty list.
-pub(super) fn empty_note<'a>(note: String) -> Element<'a, Message> {
-    container(
-        text(note)
-            .size(12)
-            .style(muted_style)
-            .align_x(iced::alignment::Horizontal::Center),
-    )
-    .padding(16)
-    .center(Length::Fill)
-    .into()
-}
-
-/// An icon button of a list toolbar; `None` greys it out.
-pub(super) fn tool<'a>(art: &'static [u8], tip: String, m: Option<Msg>) -> Element<'a, Message> {
-    let icon = if m.is_some() {
-        kit::tool_icon(art)
+/// "My command" or "Built-in".
+fn kind_tag(commands: &[UserCommand], name: &str) -> String {
+    if user_commands::find(commands, name).is_some() {
+        crate::tr!("ribbon-customize", "my-command")
     } else {
-        crate::ui::icons::themed_disabled(art, km::ROW_ICON)
-    };
-    kit::tool_button(icon, tip, m.map(msg), false)
+        crate::tr!("ribbon-customize", "built-in")
+    }
 }
 
-fn panels_column<'a>(
-    state: &State,
-    panels: &[CustomPanel],
-    commands: &[UserCommand],
-    taken: &[Option<String>],
-    height: Length,
+/// The left column of a page: its name with "+ New", an optional search,
+/// the list and the buttons under it.
+pub(super) fn side_list<'a>(
+    title: String,
+    new: (String, Message),
+    search: Option<Element<'a, Message>>,
+    list: Element<'a, Message>,
+    tools: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    // What is made sits in the list's own header, with + next to the name of
-    // the list it adds to; ordering and deleting act on the picked row, under
-    // it.
-    let shows_own = state.own.shown;
-    let header = row![
-        container(kit::tabs(
-            vec![
-                (
-                    crate::tr!("ribbon-customize", "panels"),
-                    msg(Msg::Own(own::Msg::Show(false))),
-                ),
-                (
-                    crate::tr!("user-commands", "list"),
-                    msg(Msg::Own(own::Msg::Show(true))),
-                ),
-            ],
-            shows_own as usize,
-        ))
-        .width(Length::Fill),
-        if shows_own {
-            tool(
-                crate::ui::icons::PLUS,
-                crate::tr!("user-commands", "new"),
-                Some(Msg::Own(own::Msg::New)),
-            )
-        } else {
-            tool(
-                crate::ui::icons::PLUS,
-                crate::tr!("ribbon-customize", "new-panel"),
-                Some(Msg::NewPanel),
-            )
-        },
+    let mut col = column![
+        row![
+            t::label(title),
+            Space::new().width(Length::Fill),
+            t::tool_button(t::art::PLUS, new.0, Some(new.1), false)
+        ]
+        .align_y(Alignment::Center),
     ]
-    .spacing(4)
-    .align_y(iced::Center);
-    let (list, toolbar) = if shows_own {
-        (
-            own::list(&state.own, commands, taken),
-            own::toolbar(&state.own, commands.len()),
-        )
-    } else {
-        panel_list(state, panels)
-    };
-    column![header, container(well(list, height)).id(LIST_ID), toolbar]
-        .spacing(6)
-        .width(Length::Fixed(PANELS_WIDTH))
+    .spacing(10)
+    .width(Length::Fixed(t::LIST_W));
+    if let Some(s) = search {
+        col = col.push(s);
+    }
+    col.push(t::list_well_id(list, LIST_ID))
+        .push(row![].extend(tools).spacing(4))
         .into()
 }
 
-/// The panels and the buttons under them.
-fn panel_list<'a>(
-    state: &State,
-    panels: &[CustomPanel],
-) -> (Element<'a, Message>, Element<'a, Message>) {
-    let selected = state.selected.filter(|index| *index < panels.len());
-    let list: Element<'a, Message> = if panels.is_empty() {
-        empty_note(crate::tr!("ribbon-customize", "no-panels").to_string())
-    } else {
-        let mut rows = column![];
-        for (index, panel) in panels.iter().enumerate() {
-            rows = rows.push(
-                kit::list_row(vec![(
-                    kit::text_cell(panel.title.clone(), false),
-                    Length::Fill,
-                )])
-                .selected(selected == Some(index))
-                .on_press(msg(Msg::Select(index)))
-                .view(),
-            );
-        }
-        kit::scroll_area(container(rows).padding(iced::Padding::ZERO.top(2.0)))
-    };
-    let toolbar = row![
-        Space::new().width(Length::Fill),
-        tool(
-            crate::ui::icons::TRI_UP,
-            crate::tr!("ribbon-customize", "move-up").to_string(),
-            selected.filter(|index| *index > 0).map(|_| Msg::MovePanel(true)),
-        ),
-        tool(
-            crate::ui::icons::TRI_DOWN,
-            crate::tr!("ribbon-customize", "move-down").to_string(),
-            selected
-                .filter(|index| index + 1 < panels.len())
-                .map(|_| Msg::MovePanel(false)),
-        ),
-        tool(
-            crate::ui::icons::TRASH,
-            crate::tr!("ribbon-customize", "delete-panel").to_string(),
-            selected.map(|_| Msg::DeletePanel),
-        ),
-    ]
-    .spacing(2)
-    .align_y(iced::Center);
-    (list, toolbar.into())
+/// A command's picture in a list: the user's own, a built-in one's, or the
+/// image mark.
+fn list_picture<'a>(command: &str, size: f32) -> Element<'a, Message> {
+    if user_commands::face(command).is_some() {
+        return t::picture(user_commands::picture_of(command, size), size);
+    }
+    let known = crate::modules::registry::ribbon_commands();
+    let verb = command
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    match known
+        .get(&command.to_ascii_uppercase())
+        .or_else(|| known.get(&verb))
+    {
+        Some(_) => command_face(command, size).1,
+        None => t::picture(None, size),
+    }
 }
 
-fn panel_editor<'a>(
+/// The Ribbon panels page.
+fn panels_page<'a>(
     state: &State,
     suggestions: &[String],
-    panel: &CustomPanel,
-    height: Length,
+    panels: &[CustomPanel],
+    own_commands: &[UserCommand],
 ) -> Element<'a, Message> {
-    let count = panel.commands.len();
-    let picked = state.command.filter(|index| *index < count);
-    let commands: Element<'a, Message> = if count == 0 {
-        empty_note(crate::tr!("ribbon-customize", "no-commands").to_string())
-    } else {
-        let mut rows = column![];
-        for (index, command) in panel.commands.iter().enumerate() {
-            rows = rows.push(
-                kit::list_row(vec![(kit::text_cell(command.clone(), false), Length::Fill)])
-                    .selected(picked == Some(index))
-                    .on_press(msg(Msg::SelectCommand(index)))
-                    .view(),
-            );
-        }
-        kit::scroll_area(container(rows).padding(iced::Padding::ZERO.top(2.0)))
-    };
-    // Ordering and removing act on the picked row, under the list, the same
-    // as the panel list's.
-    let toolbar = row![
-        Space::new().width(Length::Fill),
-        tool(
-            crate::ui::icons::TRI_UP,
-            crate::tr!("ribbon-customize", "move-up").to_string(),
-            picked.filter(|index| *index > 0).map(|_| Msg::MoveCommand(true)),
-        ),
-        tool(
-            crate::ui::icons::TRI_DOWN,
-            crate::tr!("ribbon-customize", "move-down").to_string(),
-            picked
-                .filter(|index| index + 1 < count)
-                .map(|_| Msg::MoveCommand(false)),
-        ),
-        tool(
-            crate::ui::icons::TRASH,
-            crate::tr!("ribbon-customize", "remove-command").to_string(),
-            picked.map(|_| Msg::RemoveCommand),
-        ),
-    ]
-    .spacing(2)
-    .align_y(iced::Center);
-
-    // The suggestions float under the add box: they move nothing and need
-    // no room of their own.
-    let offered: &[String] = if state.suggestions_hidden || state.draft.trim().is_empty() {
-        &[]
-    } else {
-        suggestions
-    };
-    let options = offered
+    let selected = state.selected.filter(|index| *index < panels.len());
+    let list = panels
         .iter()
-        .map(|name| {
-            kit::dropdown_option(
-                name.clone(),
-                name.clone(),
-                msg(Msg::PickSuggestion(name.clone())),
-                false,
-            )
-        })
-        .collect();
-    let input = text_input(
-        &crate::tr!("ribbon-customize", "command-placeholder"),
-        &state.draft,
-    )
-    .on_input(|typed| msg(Msg::Draft(typed)))
-    .on_submit(msg(Msg::AddCommand))
-    .size(12)
-    .padding([4, 8])
-    .width(Length::Fill);
-    let input = kit::dropdown(
-        input.into(),
-        crate::ui::dropdown_list::DropdownList::new(options)
-            .query(state.draft.clone())
-            .select_first_by_default(false)
-            .on_escape(msg(Msg::HideSuggestions)),
-        kit::dropdown_width(offered.iter().map(String::as_str), 240.0),
-        msg(Msg::HideSuggestions),
-        !offered.is_empty(),
-    );
-    let add = dialog_button(
-        crate::tr!("ribbon-customize", "add"),
-        msg(Msg::AddCommand),
-        false,
+        .enumerate()
+        .fold(column![].spacing(2), |col, (i, p)| {
+            col.push(t::list_item(
+                None,
+                p.title.clone(),
+                None,
+                Some(p.commands.len().to_string()),
+                selected == Some(i),
+                msg(Msg::Select(i)),
+            ))
+        });
+    let left = side_list(
+        crate::tr!("ribbon-customize", "panels"),
+        (crate::tr!("ribbon-customize", "new"), msg(Msg::NewPanel)),
+        None,
+        list.into(),
+        vec![
+            t::icon_button(
+                t::art::UP,
+                crate::tr!("ribbon-customize", "move-up"),
+                selected
+                    .filter(|i| *i > 0)
+                    .map(|_| msg(Msg::MovePanel(true))),
+            ),
+            t::icon_button(
+                t::art::DOWN,
+                crate::tr!("ribbon-customize", "move-down"),
+                selected
+                    .filter(|i| i + 1 < panels.len())
+                    .map(|_| msg(Msg::MovePanel(false))),
+            ),
+            t::tool_button(
+                t::art::TRASH,
+                crate::tr!("ribbon-customize", "delete"),
+                selected.map(|_| msg(Msg::AskDelete(Doomed::Panel))),
+                true,
+            ),
+        ],
     );
 
-    column![
-        container(
-            text(crate::tr!("ribbon-customize", "title"))
-                .size(12)
-                .style(muted_style)
-        )
-        .height(Length::Fixed(km::TOOL_H))
-        .align_y(iced::Center),
-        text_input("", &panel.title)
-            .on_input(|title| msg(Msg::Title(title)))
-            .size(13)
-            .padding([4, 8]),
-        Space::new().height(4),
-        text(crate::tr!("ribbon-customize", "commands"))
-            .size(12)
-            .style(muted_style),
-        // The add box sits above the list: its suggestions float over the
-        // list, never over the dialog's footer.
-        row![input, add].spacing(6).align_y(iced::Center),
-        well(commands, height),
-        toolbar,
+    let detail: Element<'a, Message> = match selected.and_then(|i| panels.get(i)) {
+        None => t::empty(crate::tr!("ribbon-customize", "pick-panel")),
+        Some(panel) => {
+            let shown: Vec<String> = panel.commands.clone();
+            let preview = t::ribbon_preview(
+                &panel.title,
+                panel
+                    .commands
+                    .iter()
+                    .map(|c| command_face(c, 28.0).0)
+                    .collect(),
+                move |i| {
+                    let c = &shown[i];
+                    if user_commands::face(c).is_some() {
+                        user_commands::picture_of(c, 28.0)
+                    } else {
+                        Some(list_picture(c, 28.0))
+                    }
+                },
+                crate::tr!("ribbon-customize", "preview-empty"),
+                state.preview_offset,
+                |step| msg(Msg::PreviewShift(step)),
+            );
+            let count = panel.commands.len();
+            let picked = state.command.filter(|i| *i < count);
+            let rows = panel
+                .commands
+                .iter()
+                .enumerate()
+                .fold(column![].spacing(2), |col, (i, c)| {
+                    let mine = user_commands::find(own_commands, c);
+                    col.push(t::list_item(
+                        Some(list_picture(c, 18.0)),
+                        c.clone(),
+                        mine.map(|m| m.label.clone()),
+                        Some(kind_tag(own_commands, c)),
+                        picked == Some(i),
+                        msg(Msg::SelectCommand(i)),
+                    ))
+                });
+            // The user's own commands come first.
+            let mut offered: Vec<&String> =
+                if state.suggestions_hidden || state.draft.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    suggestions.iter().collect()
+                };
+            offered.sort_by_key(|name| user_commands::find(own_commands, name).is_none());
+            let mut add = column![
+                row![
+                    t::input(
+                        &crate::tr!("ribbon-customize", "command-placeholder"),
+                        &state.draft,
+                        |typed| msg(Msg::Draft(typed)),
+                    )
+                    .on_submit(msg(Msg::AddCommand)),
+                    t::secondary_button(
+                        crate::tr!("ribbon-customize", "add"),
+                        Some(msg(Msg::AddCommand))
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ]
+            .spacing(4);
+            if !offered.is_empty() {
+                let list = offered.into_iter().fold(column![].spacing(1), |col, n| {
+                    col.push(t::list_item(
+                        Some(list_picture(n, 16.0)),
+                        n.clone(),
+                        None,
+                        Some(kind_tag(own_commands, n)),
+                        false,
+                        msg(Msg::PickSuggestion(n.clone())),
+                    ))
+                });
+                add = add.push(container(list).padding(4).style(t::well_style));
+            }
+            let picked_mine = picked
+                .and_then(|i| panel.commands.get(i))
+                .and_then(|name| user_commands::find(own_commands, name))
+                .map(|command| command.name.clone());
+            let commands: Element<'a, Message> = if count == 0 {
+                t::empty(crate::tr!("ribbon-customize", "no-commands"))
+            } else {
+                t::list_well(rows)
+            };
+            column![
+                t::field(
+                    crate::tr!("ribbon-customize", "title"),
+                    None,
+                    t::input("", &panel.title, |title| msg(Msg::Title(title)))
+                ),
+                t::field(
+                    crate::tr!("ribbon-customize", "preview"),
+                    Some(crate::tr!("ribbon-customize", "preview-help")),
+                    preview
+                ),
+                t::field(
+                    crate::tr!("ribbon-customize", "add-command"),
+                    Some(crate::tr!("ribbon-customize", "add-help")),
+                    add
+                ),
+                t::label(crate::tr!("ribbon-customize", "on-panel")),
+                commands,
+                row![
+                    Space::new().width(Length::Fill),
+                    t::tool_button(
+                        t::art::EDIT,
+                        crate::tr!("ribbon-customize", "edit"),
+                        picked_mine.map(|name| msg(Msg::EditCommand(name))),
+                        false
+                    ),
+                    t::icon_button(
+                        t::art::UP,
+                        crate::tr!("ribbon-customize", "move-up"),
+                        picked
+                            .filter(|i| *i > 0)
+                            .map(|_| msg(Msg::MoveCommand(true)))
+                    ),
+                    t::icon_button(
+                        t::art::DOWN,
+                        crate::tr!("ribbon-customize", "move-down"),
+                        picked
+                            .filter(|i| i + 1 < count)
+                            .map(|_| msg(Msg::MoveCommand(false)))
+                    ),
+                    t::tool_button(
+                        t::art::TRASH,
+                        crate::tr!("ribbon-customize", "remove"),
+                        picked.map(|_| msg(Msg::RemoveCommand)),
+                        true
+                    ),
+                ]
+                .spacing(2),
+            ]
+            .spacing(10)
+            .into()
+        }
+    };
+    row![
+        left,
+        container(detail).width(Length::Fill).height(Length::Fill)
     ]
-    .spacing(6)
-    .width(Length::Fill)
+    .spacing(24)
     .into()
 }
 
-/// `taken`: for each of `commands`, what else answers to its name.
+/// The pages of the window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Panels,
+    Commands,
+    Shortcuts,
+    Aliases,
+}
+
+impl Page {
+    const ALL: [Page; 4] = [Page::Panels, Page::Commands, Page::Shortcuts, Page::Aliases];
+    fn of(state: &State) -> Page {
+        if state.aliases {
+            Page::Aliases
+        } else if state.keys {
+            Page::Shortcuts
+        } else if state.own.shown {
+            Page::Commands
+        } else {
+            Page::Panels
+        }
+    }
+    fn title(self) -> String {
+        match self {
+            Page::Panels => crate::tr!("ribbon-customize", "ribbon-panels"),
+            Page::Commands => crate::tr!("user-commands", "list"),
+            Page::Shortcuts => crate::tr!("ribbon-customize", "shortcuts"),
+            Page::Aliases => crate::tr!("ribbon-customize", "aliases"),
+        }
+    }
+    fn icon(self) -> &'static [u8] {
+        match self {
+            Page::Panels => t::art::PANELS,
+            Page::Commands => t::art::TERMINAL,
+            Page::Shortcuts => t::art::KEYBOARD,
+            Page::Aliases => t::art::ALIAS,
+        }
+    }
+    fn hint(self) -> String {
+        match self {
+            Page::Panels => crate::tr!("ribbon-customize", "hint"),
+            Page::Commands => crate::tr!("user-commands", "hint"),
+            Page::Shortcuts => crate::tr!("ribbon-customize", "keys-hint"),
+            Page::Aliases => crate::tr!("ribbon-customize", "aliases-hint"),
+        }
+    }
+    fn open(self) -> Message {
+        match self {
+            Page::Panels => msg(Msg::Own(own::Msg::Show(false))),
+            Page::Commands => msg(Msg::Own(own::Msg::Show(true))),
+            Page::Shortcuts => msg(Msg::Shortcuts),
+            Page::Aliases => msg(Msg::Aliases),
+        }
+    }
+}
+
+/// `taken`: for each of `commands`, what else answers to its name. `keys`:
+/// the Keyboard shortcuts page's rows, with what each command does.
+#[allow(clippy::too_many_arguments)]
 pub fn view_window<'a>(
     state: &'a State,
     suggestions: &[String],
     panels: &[CustomPanel],
     commands: &'a [UserCommand],
     taken: &[Option<String>],
+    keys: Option<&super::shortcuts::KeysView<'a>>,
+    aliases: Option<&super::alias_editor::AliasView<'a>>,
+    does: &dyn Fn(&str) -> String,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let height = list_height(&sizing);
     let fill = sizing.height == Length::Fill;
-    let width = if sizing.width == Length::Fill {
-        Length::Fill
-    } else {
-        Length::Fixed(DIALOG_WIDTH)
-    };
-    if let Some(review) = &state.review {
-        return container(import::view(review, height))
-            .padding(16)
-            .width(width)
-            .into();
-    }
-    let panel = state.selected.and_then(|index| panels.get(index));
-    let command = state.own.selected.and_then(|index| commands.get(index));
-    let right: Element<'a, Message> = match panel {
-        _ if state.own.shown => match command {
-            Some(command) => {
-                let taken = state.own.selected.and_then(|index| taken.get(index)?.clone());
-                own::editor(&state.own, command, taken, height)
-            }
-            None => own::nothing_picked(height),
+    let page = Page::of(state);
+    let nav = Page::ALL
+        .iter()
+        .map(|p| t::nav_item(p.icon(), p.title(), *p == page, p.open()))
+        .collect();
+    let sidebar = t::rail(&crate::tr!("ribbon-customize", "customize"), None, nav);
+
+    let body: Element<'a, Message> = match page {
+        Page::Panels => panels_page(state, suggestions, panels, commands),
+        Page::Commands => {
+            let command = state.own.selected.and_then(|index| commands.get(index));
+            let right = match command {
+                Some(command) => {
+                    let taken = state.own.selected.and_then(|index| taken.get(index)?.clone());
+                    own::editor(&state.own, command, taken, panels)
+                }
+                None => own::nothing_picked(),
+            };
+            row![
+                own::list(&state.own, commands, taken),
+                container(right).width(Length::Fill).height(Length::Fill)
+            ]
+            .spacing(24)
+            .into()
+        }
+        Page::Shortcuts => match keys {
+            Some(keys) => super::shortcuts::page(keys, does, |n| msg(Msg::SelectKey(n))),
+            None => t::empty(""),
         },
-        Some(panel) => panel_editor(state, suggestions, panel, height),
-        // Without a panel the right side keeps a frame, so the dialog does
-        // not change shape when one is picked.
-        None => column![
-            container(
-                text(crate::tr!("ribbon-customize", "commands"))
-                    .size(12)
-                    .style(muted_style)
-            )
-            .height(Length::Fixed(km::TOOL_H))
-            .align_y(iced::Center),
-            well(
-                empty_note(crate::tr!("ribbon-customize", "pick-panel").to_string()),
-                height
+        Page::Aliases => match aliases {
+            Some(aliases) => super::alias_editor::page(aliases),
+            None => t::empty(""),
+        },
+    };
+    let content = column![
+        t::page_header(page.title(), page.hint()),
+        container(body).height(Length::Fill),
+    ]
+    .spacing(18)
+    .padding(iced::Padding {
+        top: 18.0,
+        bottom: 8.0,
+        left: 28.0,
+        right: 28.0,
+    });
+
+    let keys_dirty = keys.is_some_and(|keys| keys.dirty);
+    let aliases_dirty = aliases.is_some_and(|aliases| aliases.dirty);
+    let saved: Element<'a, Message> = if keys_dirty {
+        text(crate::tr!("ribbon-customize", "keys-unsaved"))
+            .size(12)
+            .color(t::WARN())
+            .into()
+    } else if aliases_dirty {
+        text(crate::tr!("ribbon-customize", "aliases-unsaved"))
+            .size(12)
+            .color(t::WARN())
+            .into()
+    } else {
+        t::saved(crate::tr!("ribbon-customize", "saved"))
+    };
+    let footer = container(
+        row![
+            t::tool_button(
+                t::art::UPLOAD,
+                crate::tr!("ribbon-customize", "export"),
+                Some(msg(Msg::Export)),
+                false
+            ),
+            t::tool_button(
+                t::art::DOWNLOAD,
+                crate::tr!("ribbon-customize", "import"),
+                Some(msg(Msg::Import)),
+                false
+            ),
+            // The note takes what is left and is cut first in a narrow
+            // window, so the buttons always stay whole.
+            container(saved)
+                .width(Length::Fill)
+                .align_x(Alignment::End)
+                .clip(true),
+            t::primary_button(
+                crate::tr!("ribbon-customize", "close"),
+                Some(Message::CloseModal)
             ),
         ]
-        .spacing(6)
-        .width(Length::Fill)
-        .into(),
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .padding([12, 28]);
+
+    let (width, height) = if fill {
+        (Length::Fill, Length::Fill)
+    } else {
+        (
+            Length::Fixed(DIALOG_WIDTH),
+            Length::Fixed(DIALOG_HEIGHT),
+        )
     };
-
-    let footer = row![
-        dialog_button(
-            crate::tr!("ribbon-customize", "shortcuts"),
-            msg(Msg::Shortcuts),
-            false
-        ),
-        dialog_button(
-            crate::tr!("ribbon-customize", "export"),
-            msg(Msg::Export),
-            false
-        ),
-        dialog_button(
-            crate::tr!("ribbon-customize", "import"),
-            msg(Msg::Import),
-            false
-        ),
-        Space::new().width(Length::Fill),
-        dialog_button(
-            crate::tr!("ribbon-customize", "close"),
-            Message::CloseModal,
-            true
-        ),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
-    column![
-        text(if state.own.shown {
-            crate::tr!("user-commands", "hint")
-        } else {
-            crate::tr!("ribbon-customize", "hint")
-        })
-            .size(12)
-            .style(muted_style),
-        row![panels_column(state, panels, commands, taken, height), right]
-            .spacing(16)
-            .height(if fill { Length::Fill } else { Length::Shrink }),
-        hdivider(Length::Fill),
-        footer,
-    ]
-    .spacing(12)
-    .padding(16)
+    let base: Element<'a, Message> = container(row![
+        sidebar,
+        column![container(content).height(Length::Fill), footer]
+    ])
     .width(width)
-    .into()
+    .height(height)
+    .style(t::window)
+    .into();
+    let popup: Option<Element<'a, Message>> = if let Some(transfer) = &state.transfer {
+        Some(super::cui_transfer::view(transfer, Length::Fill))
+    } else if let Some(review) = &state.review {
+        Some(t::popup(
+            container(import::view(review, Length::Fill))
+                .width(Length::Fixed(640.0))
+                .height(Length::Fixed(600.0))
+                .padding(22)
+                .style(t::popup_style),
+        ))
+    } else if let Some(doomed) = state.ask_delete {
+        Some(delete_popup(state, panels, doomed))
+    } else {
+        keys.and_then(super::shortcuts::reset_popup)
+            .or_else(|| aliases.and_then(super::alias_editor::reset_popup))
+    };
+    match popup {
+        Some(popup) => iced::widget::stack![base, popup].into(),
+        None => base,
+    }
+}
+
+/// "Delete …?" over the window, for a panel or one of the user's commands.
+fn delete_popup<'a>(
+    state: &State,
+    panels: &[CustomPanel],
+    doomed: Doomed,
+) -> Element<'a, Message> {
+    let (title, body, go) = match doomed {
+        Doomed::Panel => {
+            let name = state
+                .selected
+                .and_then(|index| panels.get(index))
+                .map(|panel| panel.title.clone())
+                .unwrap_or_default();
+            (
+                crate::tr!("ribbon-customize", "delete-panel-title"),
+                crate::tr!("ribbon-customize", "delete-panel-ask", name = name),
+                msg(Msg::DeletePanel),
+            )
+        }
+        Doomed::Command => (
+            crate::tr!("ribbon-customize", "delete-command-title"),
+            crate::tr!("ribbon-customize", "delete-command-ask"),
+            msg(Msg::Own(own::Msg::Delete)),
+        ),
+    };
+    t::confirm(
+        t::art::TRASH,
+        title,
+        body,
+        crate::tr!("ribbon-customize", "cancel"),
+        (crate::tr!("ribbon-customize", "cancel"), msg(Msg::KeepIt)),
+        (crate::tr!("ribbon-customize", "delete"), go),
+    )
 }
 
 /// Command names to offer for the typed text: the command line's own

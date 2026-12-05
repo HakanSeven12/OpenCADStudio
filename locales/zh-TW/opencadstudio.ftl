@@ -342,6 +342,10 @@ options =
     .right-click-mode-shortcut-menu = 快捷功能表
     .right-click-mode-time-sensitive = 時間敏感（快速按一下 = Enter）
     .right-click-mode-enter-first = 先 Enter，第二次按一下 = 功能表
+    .caption = OPTIONS
+    .unapplied = Unapplied changes
+    .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
+    .restore-go = Restore
 
 command-line =
     .ready = Open CAD Studio 已就緒。
@@ -9705,6 +9709,39 @@ ribbon-customize =
     .export-failed = 匯出失敗：{ $error }
     .imported = 已匯入的面板：{ $count }
     .import-failed = 匯入失敗，面板未變更：{ $error }
+    .customize = 自訂
+    .new = 新增
+    .preview = 預覽
+    .add-command = 加入指令
+    .on-panel = 此面板上的指令
+    .my-command = 我的指令
+    .built-in = 內建
+    .edit = 編輯
+    .delete = 刪除
+    .remove = 移除
+    .ribbon-panels = Ribbon panels
+    .preview-empty = No commands yet
+    .preview-help = How the panel looks on the My Tools tab.
+    .add-help = Type a command name or alias. Built-in commands and your own commands are suggested as you type; Enter adds the first one.
+    .saved = All changes saved
+    .keys-unsaved = Shortcut changes not saved yet
+    .keys-reset-ask = Every key goes back to the shipped set. Keys you added or changed are lost.
+    .cancel = Cancel
+    .delete-panel-title = Delete panel
+    .delete-panel-ask = The panel "{ $name }" leaves the My Tools tab. Your commands on it stay.
+    .delete-command-title = Delete command
+    .delete-command-ask = The command leaves every panel and toolbar that holds it.
+    .keys-hint = Keys that start a command.
+    .keys-search = Search keys or commands
+    .aliases = Command aliases
+    .aliases-hint = Short names you type at the command line. Changes are saved as you type.
+    .aliases-search = Search aliases or commands
+    .aliases-reset-ask = Every alias goes back to the shipped set. Aliases you added or changed are lost.
+    .aliases-unsaved = Alias changes not saved yet
+    .add-alias = Add alias
+    .key = Key
+    .command = Command
+    .does = Does
 
 user-commands =
     .hint = 您自己的指令。變更會立即儲存。可在「面板」中將其放到功能區。
@@ -9742,6 +9779,13 @@ user-commands =
     .picture-too-large = 圖片大於 { $pixels } × { $pixels } 像素。
     .picture-unreadable = 這不是可讀取的 SVG、PNG 或 BMP 圖片。
     .picture-not-saved = 無法將圖片複製到設定資料夾。
+    .search = 搜尋
+    .duplicate = 複製
+    .on-panels = 所在面板：{ $panels }
+    .no-panel = 尚未放到面板上
+    .name-help = What you type to start it. Letters, digits, _ and - only.
+    .label-help = Text under the picture on the ribbon. Empty = the name.
+    .tooltip-placeholder = Shown when you hover the button
 
 toolbar =
     .list = 工具列（● 已顯示）：
@@ -11959,3 +12003,70 @@ traverse =
     .no-solution-found-arc-length-too-long = 找不到解答：弧長太長
     .no-solution-found-arc-length-too-short = 找不到解答：弧長太短
     .first-point-number = 第一個點號
+
+cui-transfer =
+    .export-title = Export customizations
+    .import-title = Import customizations
+    .export-lead = Choose what goes into the file. Panels take the commands they use along.
+    .panels = Ribbon panels
+    .commands = My commands
+    .shortcuts = Keyboard shortcuts
+    .aliases = Command aliases
+    .shortcuts-hint = Only the keys you changed
+    .aliases-hint = Only your own aliases
+    .of = { $on } of { $all }
+    .used-by = used by { $panel }
+    .new = New
+    .same = Already have
+    .replaces = Replaces yours
+    .keeps = Keeps yours
+    .copy = Added as a copy
+    .pictures = Include command pictures
+    .pictures-hint = SVG/PNG files are stored inside the export.
+    .lisp-note = LISP files a command loads are not in the file: copy them yourself.
+    .conflict = When a name already exists
+    .conflict-hint = Applies to every item marked as changed.
+    .replace-mine = Replace mine
+    .keep-mine = Keep mine
+    .keep-both = Keep both (rename)
+    .other-file = Other file…
+    .cancel = Cancel
+    .export = Export…
+    .import = Import
+    .close = Close
+    .no-file-name = Picked file
+    .count-panels = { $count ->
+        [one] { $count } panel
+       *[other] { $count } panels
+    }
+    .count-commands = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }
+    .count-shortcuts = { $count ->
+        [one] { $count } shortcut
+       *[other] { $count } shortcuts
+    }
+    .count-aliases = { $count ->
+        [one] { $count } alias
+       *[other] { $count } aliases
+    }
+    .count-pictures = { $count ->
+        [one] { $count } picture
+       *[other] { $count } pictures
+    }
+    .nothing = Nothing chosen
+    .nothing-to-import = Nothing to import
+    .adds = Adds { $count }
+    .replaces-count = replaces { $count }
+    .copies-count = copies { $count }
+    .keeps-count = keeps { $count } of yours
+    .panel-changed = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }, yours has { $mine }
+    .panel-reordered = the same number of commands as yours, not the same ones
+    .yours-is = { $theirs }, yours is { $mine }
+    .command-other = another label, tooltip or picture than yours
+    .imported = Imported: { $summary }
+    .nothing-imported = Nothing was imported.

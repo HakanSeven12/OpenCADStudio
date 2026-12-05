@@ -1,30 +1,35 @@
-use crate::ui::message::Message;
 use crate::input::spacemouse::{NavigationMode, Preferences, Status};
-use iced::widget::{Space, button, checkbox, column, container, pick_list, row, slider, text};
-use iced::{Element, Fill};
+use crate::ui::message::Message;
 use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::style::settings::{
+    row_button, slider_value, switch, value_text, Section, Setting, CONTROL_WIDTH,
+};
+use iced::widget::{button, column, row, text};
+use iced::Fill;
 
 pub const ICON: &[u8] = include_bytes!("../../../../../../assets/icons/ui/spacemouse.svg");
 
 const LINUX_NOTE: &str = "Push to pan, lift or press to zoom; in 3D navigation tilt to pitch and twist to turn about the pivot. Button 1 fits the view, button 2 returns to the top view. Axis sensitivity and inversion are set in spacenavd (spnavcfg or /etc/spnavrc).";
 
+/// The SpaceMouse settings as a section of User Preferences.
 pub fn view(
     preferences: Preferences,
     status: Status,
     paused: bool,
     details: bool,
-) -> Element<'static, Message> {
+) -> Vec<Section<'static>> {
     let supported = cfg!(any(windows, target_os = "linux"));
     // Linux has no driver UI: the app maps every axis and the buttons itself.
     let linux = cfg!(target_os = "linux");
-    let mut enabled = checkbox(preferences.enabled).size(15);
+    let mut enabled = switch(preferences.enabled);
     if supported {
         enabled = enabled.on_toggle(|v0| Message::SpaceMouse(SpaceMouseMsg::Enabled(v0)));
     }
-    let mode = pick_list(Some(preferences.mode), NavigationMode::ALL, |mode| {
-        crate::t!(mode.label()).into_owned()
-    })
-    .width(220);
+    let mode =
+        crate::ui::dropdown_list::pick_list(Some(preferences.mode), NavigationMode::ALL, |mode| {
+            crate::t!(mode.label()).into_owned()
+        }).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+        .width(CONTROL_WIDTH);
     let mode = if supported {
         mode.on_select(|v0| Message::SpaceMouse(SpaceMouseMsg::Mode(v0)))
     } else {
@@ -37,98 +42,79 @@ pub fn view(
     } else {
         crate::t!(status.label()).into_owned()
     };
-    let mut content = column![
-        row![
-            crate::ui::icons::themed(ICON, 22.),
-            text(crate::t!("SpaceMouse")).size(15)
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        row![enabled, text(crate::t!("Enable SpaceMouse")).size(12)]
-            .spacing(8)
-            .align_y(iced::Center),
-        row![
-            text(crate::t!("Status")).size(12).width(150),
-            text(status_text).size(12)
-        ]
-        .spacing(10),
-        row![text(crate::t!("Navigation")).size(12).width(150), mode]
-            .spacing(10)
-            .align_y(iced::Center),
-        text(crate::t!(preferences.mode.description()).into_owned())
-            .size(11)
-            .width(Fill),
-    ]
-    .spacing(12);
+    let mut rows = vec![
+        Setting::new(crate::t!("Enable SpaceMouse"), enabled),
+        Setting::new(crate::t!("Status"), value_text(status_text)),
+        Setting::new(crate::t!("Navigation"), mode)
+            .desc(crate::t!(preferences.mode.description()).into_owned()),
+    ];
     if (preferences.mode != NavigationMode::Full3D || linux) && supported {
-        content = content.push(
-            row![
-                checkbox(preferences.pan_reversed)
-                    .size(15)
-                    .on_toggle(|v0| Message::SpaceMouse(SpaceMouseMsg::PanReversed(v0))),
-                text(crate::t!("Reverse pan direction")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        );
-        content = content.push(
-            row![
-                text(crate::t!("Pan speed")).size(12).width(150),
-                slider(
-                    10..=300,
-                    preferences.pan_speed.clamp(10, 300),
-                    |v0| Message::SpaceMouse(SpaceMouseMsg::PanSpeed(v0))
-                )
-                .step(10)
-                .width(160),
-                text(format!("{}%", preferences.pan_speed.clamp(10, 300))).size(11),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        );
+        rows.push(Setting::new(
+            crate::t!("Reverse pan direction"),
+            switch(preferences.pan_reversed)
+                .on_toggle(|v0| Message::SpaceMouse(SpaceMouseMsg::PanReversed(v0))),
+        ));
+        rows.push(Setting::new(
+            crate::t!("Pan speed"),
+            slider_value(
+                iced::widget::slider(10..=300, preferences.pan_speed.clamp(10, 300), |v0| {
+                    Message::SpaceMouse(SpaceMouseMsg::PanSpeed(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(10),
+                format!("{}%", preferences.pan_speed.clamp(10, 300)),
+            ),
+        ));
     }
     if paused {
-        content = content.push(
-            button(text(crate::t!("Resume SpaceMouse")).size(11))
-                .on_press(Message::SpaceMouse(SpaceMouseMsg::Pause))
-                .style(button::secondary),
-        );
+        rows.push(Setting::new(
+            crate::t!("Paused"),
+            row_button(
+                crate::t!("Resume SpaceMouse"),
+                Some(Message::SpaceMouse(SpaceMouseMsg::Pause)),
+            ),
+        ));
     }
-    content = content.push(
-        button(
-            text(crate::t!(if supported && !linux {
-                "Open 3Dconnexion settings…"
-            } else {
-                "SpaceMouse information…"
-            }))
-            .size(11),
+    rows.push(
+        Setting::new(
+            crate::t!("Driver"),
+            row_button(
+                crate::t!(if supported && !linux {
+                    "Open 3Dconnexion settings…"
+                } else {
+                    "SpaceMouse information…"
+                }),
+                Some(Message::SpaceMouse(SpaceMouseMsg::DriverSettings)),
+            ),
         )
-        .on_press(Message::SpaceMouse(SpaceMouseMsg::DriverSettings))
-        .style(button::secondary)
-        .padding([5, 10]),
-    );
-    content = content.push(
-        text(if linux {
+        .desc(if linux {
             crate::t!(LINUX_NOTE)
         } else {
             crate::t!(
                 "Configure 3D navigation, buttons, and radial menus in 3Dconnexion settings. Pan only and Pan and zoom share the push/tilt mapping and pan settings shown here."
             )
-        })
-        .size(11)
-        .width(Fill),
+        }),
     );
-    content = content.push(
-        button(
-            row![
-                crate::ui::icons::themed_arrow_toggle(details, 9.),
-                text(crate::t!("Connection details")).size(11)
-            ]
-            .spacing(6),
-        )
-        .on_press(Message::SpaceMouse(SpaceMouseMsg::Details))
-        .style(button::text),
-    );
+    use crate::ui::style::panel_look as pl;
+    let mut block = column![button(
+        row![
+            pl::ui_icon(
+                if details {
+                    pl::art::DOWN
+                } else {
+                    pl::art::CHEVRON_RIGHT
+                },
+                12.0,
+                pl::MUTED()
+            ),
+            text(crate::t!("Connection details")).size(12).color(pl::MUTED())
+        ]
+        .spacing(6)
+        .align_y(iced::Center),
+    )
+    .padding([4, 6])
+    .on_press(Message::SpaceMouse(SpaceMouseMsg::Details))
+    .style(pl::plain),]
+    .spacing(6);
     if details {
         let detail = match status {
             Status::Unavailable(reason) => reason,
@@ -138,9 +124,8 @@ pub fn view(
             Status::Disconnected => "3DxWare is running. Connect a SpaceMouse; Open CAD Studio reconnects automatically.".into(),
             _ => "Uses the installed 3DxWare driver. Navigation pauses while a dialog is open. Your selected navigation mode is saved across drawings and sessions.".into(),
         };
-        content = content.push(text(crate::t!(&detail).into_owned()).size(11).width(Fill));
+        block = block.push(text(crate::t!(&detail).into_owned()).size(11).width(Fill));
     }
-    container(content.push(Space::new().height(8)))
-        .width(Fill)
-        .into()
+    rows.push(Setting::block(crate::t!("Connection details"), block));
+    vec![Section::new(crate::t!("SpaceMouse"), rows)]
 }

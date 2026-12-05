@@ -1,7 +1,6 @@
 use super::*;
 use crate::ui::messages::ImageMsg;
 use crate::command::result::DocumentEdit;
-use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::SelectionEditMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
@@ -372,9 +371,77 @@ impl OpenCADStudio {
         msg: crate::ui::window::ribbon_customize::Msg,
     ) -> Task<Message> {
         use crate::ui::window::ribbon_customize::Msg as M;
+        // Going to the Panels or My commands page leaves Keyboard shortcuts.
+        if matches!(
+            msg,
+            M::Own(crate::ui::window::user_command_editor::Msg::Show(_)) | M::EditCommand(_)
+        ) {
+            if let Some(state) = self.menus.ribbon_customize.as_mut() {
+                state.keys = false;
+                state.aliases = false;
+            }
+        }
+        // A delete runs once its popup is answered yes; any answer closes it.
+        if let Some(state) = self.menus.ribbon_customize.as_mut() {
+            match msg {
+                M::AskDelete(doomed) => {
+                    state.ask_delete = Some(doomed);
+                    return Task::none();
+                }
+                M::KeepIt => {
+                    state.ask_delete = None;
+                    return Task::none();
+                }
+                M::DeletePanel | M::Own(crate::ui::window::user_command_editor::Msg::Delete) => {
+                    state.ask_delete = None;
+                }
+                _ => {}
+            }
+        }
         let msg = match msg {
             M::Own(msg) => return self.on_user_command_edit(msg),
+            M::Shortcuts => {
+                self.open_cui_keys();
+                return Task::none();
+            }
+            M::Aliases => {
+                self.open_cui_aliases();
+                return Task::none();
+            }
+            M::SelectKey(row) => {
+                if let Some(state) = self.menus.ribbon_customize.as_mut() {
+                    state.keys_selected = Some(row);
+                }
+                return Task::none();
+            }
+            // A user's command picked on a panel opens on My commands.
+            M::EditCommand(name) => {
+                use crate::ui::window::user_command_editor::Msg as OwnMsg;
+                let Some(index) = self
+                    .ribbon
+                    .user_commands()
+                    .iter()
+                    .position(|command| command.name.eq_ignore_ascii_case(name.trim()))
+                else {
+                    return Task::none();
+                };
+                let _ = self.on_user_command_edit(OwnMsg::Filter(String::new()));
+                let _ = self.on_user_command_edit(OwnMsg::Show(true));
+                return self.on_user_command_edit(OwnMsg::Select(index));
+            }
             M::Review(msg) => return self.on_import_review(msg),
+            M::Transfer(msg) => return self.on_cui_transfer(msg),
+            M::Export => {
+                self.open_cui_export();
+                return Task::none();
+            }
+            M::Import => return super::cui_transfer::pick_import(),
+            M::Imported(result) => {
+                let picked = result.map(|read| read.map(|text| (String::new(), text)));
+                return self.on_cui_transfer(
+                    crate::ui::window::cui_transfer::Msg::Picked(picked),
+                );
+            }
             msg => msg,
         };
         let Some(state) = self.menus.ribbon_customize.as_mut() else {
@@ -386,8 +453,18 @@ impl OpenCADStudio {
             M::Select(index) => {
                 if state.selected != Some(index) {
                     state.command = None;
+                    state.preview_offset = 0;
                 }
                 state.selected = Some(index);
+            }
+            M::PreviewShift(step) => {
+                let n = selected.and_then(|index| panels.get(index)).map_or(0, |p| p.commands.len());
+                state.preview_offset = if step < 0 {
+                    state.preview_offset.saturating_sub(1)
+                } else {
+                    (state.preview_offset + 1).min(n.saturating_sub(1))
+                };
+                return Task::none();
             }
             M::SelectCommand(index) => state.command = Some(index),
             M::NewPanel => {
@@ -474,52 +551,17 @@ impl OpenCADStudio {
                     }
                 }
             }
-            M::Own(_) | M::Review(_) => return Task::none(),
-            M::Shortcuts => return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::Open)),
-            M::Export => {
-                let text = crate::ui::window::ribbon_customize::panels_to_string(
-                    &panels,
-                    self.ribbon.user_commands(),
-                );
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = text;
-                    return Task::none();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                return Task::perform(
-                    async move {
-                        let handle = crate::sys::file_dialog()
-                            .set_file_name("ribbon-panels.json")
-                            .add_filter("JSON (*.json)", &["json"])
-                            .save_file()
-                            .await?;
-                        let path = crate::sys::handle_path(&handle);
-                        Some(
-                            std::fs::write(&path, text)
-                                .map(|()| path.display().to_string())
-                                .map_err(|e| e.to_string()),
-                        )
-                    },
-                    |result| Message::RibbonCustomize(M::Exported(result)),
-                );
-            }
-            M::Import => {
-                #[cfg(target_arch = "wasm32")]
-                return Task::none();
-                #[cfg(not(target_arch = "wasm32"))]
-                return Task::perform(
-                    async {
-                        let handle = crate::sys::file_dialog()
-                            .add_filter("JSON (*.json)", &["json"])
-                            .pick_file()
-                            .await?;
-                        let path = crate::sys::handle_path(&handle);
-                        Some(std::fs::read_to_string(path).map_err(|e| e.to_string()))
-                    },
-                    |result| Message::RibbonCustomize(M::Imported(result)),
-                );
-            }
+            M::Own(_)
+            | M::Review(_)
+            | M::EditCommand(_)
+            | M::Transfer(_)
+            | M::Shortcuts
+            | M::Aliases
+            | M::SelectKey(_)
+            | M::AskDelete(_)
+            | M::KeepIt => return Task::none(),
+            // Handled above.
+            M::Export | M::Import | M::Imported(_) => return Task::none(),
             M::Exported(result) => {
                 match result {
                     Some(Ok(path)) => self.command_line.push_info(
@@ -532,47 +574,87 @@ impl OpenCADStudio {
                 }
                 return Task::none();
             }
-            M::Imported(result) => {
-                let Some(result) = result else {
-                    return Task::none();
-                };
-                match result
-                    .and_then(|text| crate::ui::window::ribbon_customize::panels_from_str(&text))
-                {
-                    Ok(file) if !file.commands.is_empty() => {
-                        // What the commands type is shown before they are
-                        // taken.
-                        state.review =
-                            Some(crate::ui::window::user_command_import::Review::new(
-                                file,
-                                self.ribbon.user_commands(),
-                            ));
-                        return Task::none();
-                    }
-                    Ok(file) => {
-                        let imported = file.panels;
-                        state.selected = (!imported.is_empty()).then_some(0);
-                        state.draft.clear();
-                        let count = imported.len();
-                        panels = imported;
-                        self.command_line.push_info(
-                            crate::tr!("ribbon-customize", "imported", count = count).as_ref(),
-                        );
-                    }
-                    Err(error) => {
-                        // The panels stay as they were.
-                        self.command_line.push_error(
-                            crate::tr!("ribbon-customize", "import-failed", error = error)
-                                .as_ref(),
-                        );
-                        return Task::none();
-                    }
-                }
-            }
         }
         self.ribbon.set_custom_panels(panels);
         self.save_config();
         Task::none()
+    }
+}
+
+impl OpenCADStudio {
+    /// Customize User Interface, opened (or brought forward) on its
+    /// Keyboard shortcuts page: where Options and the old Keyboard
+    /// Shortcuts window lead now.
+    pub(in crate::app) fn open_cui_keys_page(&mut self) {
+        self.open_cui();
+        self.open_cui_keys();
+    }
+
+    /// Customize User Interface on its Command aliases page (ALIASEDIT).
+    pub(in crate::app) fn open_cui_aliases_page(&mut self) {
+        self.open_cui();
+        self.open_cui_aliases();
+    }
+
+    /// Customize User Interface, opened or brought forward as it is.
+    fn open_cui(&mut self) {
+        let _ = self.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::CustomizeOpen));
+    }
+
+    /// Command aliases inside Customize User Interface: the first visit
+    /// loads the aliases in use into the editor's rows; later visits keep
+    /// the rows as they were left.
+    fn open_cui_aliases(&mut self) {
+        let Some(state) = self.menus.ribbon_customize.as_mut() else {
+            return;
+        };
+        state.aliases = true;
+        state.keys = false;
+        state.own.shown = false;
+        if std::mem::replace(&mut state.aliases_loaded, true) {
+            return;
+        }
+        let mut rows: Vec<(String, String)> = self
+            .command_aliases
+            .iter()
+            .map(|(alias, command)| (alias.clone(), command.clone()))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        self.alias_editor = crate::ui::window::alias_editor::AliasEditor {
+            alias_editor_rows: rows,
+            ..Default::default()
+        };
+    }
+
+    /// Keyboard shortcuts inside Customize User Interface: the first visit
+    /// loads the saved keys into the editor's rows; later visits keep the
+    /// rows as they were left.
+    fn open_cui_keys(&mut self) {
+        let Some(state) = self.menus.ribbon_customize.as_mut() else {
+            return;
+        };
+        state.keys = true;
+        state.aliases = false;
+        state.own.shown = false;
+        if std::mem::replace(&mut state.keys_loaded, true) {
+            return;
+        }
+        state.keys_selected = None;
+        let mut rows: Vec<(String, String)> = self
+            .shortcut_editor
+            .shortcut_bindings
+            .iter()
+            .map(|(key, command)| (key.clone(), command.clone()))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        let editor = &mut self.shortcut_editor;
+        editor.shortcut_editor_rows = rows;
+        editor.shortcut_filter.clear();
+        editor.shortcut_capture_row = None;
+        editor.shortcut_pending_add = false;
+        editor.shortcut_suggest = None;
+        editor.shortcut_reset_confirm = false;
+        editor.shortcut_close_confirm = false;
     }
 }
 

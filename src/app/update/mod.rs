@@ -341,7 +341,7 @@ impl OpenCADStudio {
         if self.active_modal == Some(Options) {
             if let Some(parent) = self.options_dialog.options_parent.take() {
                 self.options_dialog.options_saved = None;
-                self.options_dialog.options_close_confirm = false;
+                self.options_dialog.options_restore_confirm = false;
                 self.active_modal = Some(parent);
                 return;
             }
@@ -445,7 +445,7 @@ impl OpenCADStudio {
         }
         if self.active_modal == Some(Options) {
             self.options_dialog.options_saved = None;
-            self.options_dialog.options_close_confirm = false;
+            self.options_dialog.options_restore_confirm = false;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(FileInUse) {

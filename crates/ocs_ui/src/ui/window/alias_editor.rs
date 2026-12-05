@@ -353,6 +353,10 @@ pub enum AliasMsg {
     // ── Command Alias Editor (ALIASEDIT) ────────────────────────────────
     /// Open the command-alias editor modal, seeding rows from the alias table.
     EditorOpen,
+    /// Save the alias table to a PGP file the user picks.
+    EditorExport,
+    /// Where the table was written, or why not (none when cancelled).
+    EditorExported(Option<Result<String, String>>),
     /// Pick an AutoCAD/OpenCAD PGP file, then merge supported aliases for review.
     EditorImport,
     EditorImported(Option<Result<Vec<u8>, String>>),
@@ -419,6 +423,10 @@ pub enum AliasEffect {
     Open,
     /// Pick a PGP or Excel file to import.
     PickImport,
+    /// Pick a file and write the alias table to it.
+    Export,
+    /// The export finished: the path, or why it failed.
+    Exported(Option<Result<String, String>>),
     /// The picked file's bytes, or why they could not be read.
     Imported(Option<Result<Vec<u8>, String>>),
     /// Finish the draft row.
@@ -437,6 +445,8 @@ impl AliasEditor {
     pub fn update(&mut self, msg: AliasMsg) -> AliasEffect {
         match msg {
             AliasMsg::EditorOpen => AliasEffect::Open,
+            AliasMsg::EditorExport => AliasEffect::Export,
+            AliasMsg::EditorExported(result) => AliasEffect::Exported(result),
             AliasMsg::EditorInput { idx, field, value } => {
                 // Aliases and commands are stored uppercase; uppercasing as the
                 // user types keeps display and the committed table consistent.
@@ -505,5 +515,184 @@ impl AliasEditor {
                 AliasEffect::None
             }
         }
+    }
+}
+
+/// What the Command aliases page of Customize User Interface shows.
+pub struct AliasView<'a> {
+    pub rows: &'a [(String, String)],
+    pub filter: &'a str,
+    pub pending_add: bool,
+    pub reset_confirm: bool,
+    /// Aliases two rows claim.
+    pub duplicate_aliases: rustc_hash::FxHashSet<String>,
+    /// Commands nothing answers to.
+    pub unknown_commands: rustc_hash::FxHashSet<String>,
+    /// What the last import did.
+    pub import_report: &'a str,
+    /// The rows differ from the aliases in use.
+    pub dirty: bool,
+}
+
+/// Rows of `rows` the search `filter` keeps (alias or command contains it);
+/// the row being added always stays.
+pub fn page_rows(rows: &[(String, String)], filter: &str, pending_add: bool) -> Vec<usize> {
+    let q = filter.trim().to_uppercase();
+    (0..rows.len())
+        .filter(|&i| {
+            let (alias, command) = &rows[i];
+            q.is_empty() || (pending_add && i == 0) || alias.contains(&q) || command.contains(&q)
+        })
+        .collect()
+}
+
+/// The Command aliases page: a search with the page's buttons, then one
+/// row per alias (alias › command, a note when the alias is used twice or
+/// the command is unknown, a delete button), and the count.
+pub fn page<'a>(view: &AliasView<'a>) -> Element<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    let am = Message::Alias;
+    let shown = page_rows(view.rows, view.filter, view.pending_add);
+    let list: Element<'a, Message> = if shown.is_empty() {
+        pl::empty(t!("No alias matches the search.").into_owned())
+    } else {
+        let rows = shown.iter().copied().fold(column![].spacing(2), |col, idx| {
+            let (alias, command) = &view.rows[idx];
+            let twice = !alias.trim().is_empty() && view.duplicate_aliases.contains(alias.trim());
+            let unknown =
+                !command.trim().is_empty() && view.unknown_commands.contains(command.trim());
+            let note: Element<'a, Message> = if twice {
+                text(t!("Used twice").into_owned()).size(11).color(pl::DANGER()).into()
+            } else if unknown {
+                text(t!("Unknown command").into_owned()).size(11).color(pl::WARN()).into()
+            } else {
+                Space::new().into()
+            };
+            col.push(
+                container(
+                    row![
+                        pl::input(t!("Alias").as_ref(), alias, move |value| {
+                            Message::Alias(AliasMsg::EditorInput {
+                                idx,
+                                field: AliasField::Alias,
+                                value,
+                            })
+                        })
+                        .width(Length::Fixed(140.0)),
+                        pl::ui_icon(pl::art::CHEVRON_RIGHT, 14.0, pl::FAINT()),
+                        pl::input(t!("Command").as_ref(), command, move |value| {
+                            Message::Alias(AliasMsg::EditorInput {
+                                idx,
+                                field: AliasField::Command,
+                                value,
+                            })
+                        })
+                        .width(Length::Fill),
+                        container(note).width(Length::Fixed(110.0)),
+                        pl::icon_button(
+                            pl::art::TRASH,
+                            t!("Remove alias").into_owned(),
+                            Some(am(AliasMsg::EditorRemove(idx))),
+                        ),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Center),
+                )
+                .padding([3, 10]),
+            )
+        });
+        pl::list_well(rows)
+    };
+    let tools = row![
+        container(pl::search(
+            &crate::tr!("ribbon-customize", "aliases-search"),
+            view.filter,
+            |typed| Message::Alias(AliasMsg::EditorFilter(typed)),
+        ))
+        .width(Length::Fill),
+        pl::tool_button(
+            pl::art::PLUS,
+            crate::tr!("ribbon-customize", "add-alias"),
+            (!view.pending_add).then_some(am(AliasMsg::EditorAdd)),
+            false,
+        ),
+        pl::tool_button(
+            pl::art::DOWNLOAD,
+            t!("Import PGP…").into_owned(),
+            Some(am(AliasMsg::EditorImport)),
+            false,
+        ),
+        pl::tool_button(
+            pl::art::UPLOAD,
+            t!("Export PGP…").into_owned(),
+            Some(am(AliasMsg::EditorExport)),
+            false,
+        ),
+        pl::tool_button(
+            pl::art::TRASH,
+            t!("Reset to defaults").into_owned(),
+            Some(am(AliasMsg::EditorResetAsk)),
+            true,
+        ),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let head = row![
+        container(pl::label(t!("Alias").into_owned())).width(Length::Fixed(164.0)),
+        pl::label(t!("Command").into_owned()),
+    ]
+    .padding([0, 10]);
+    let count = view.rows.iter().filter(|(a, c)| !a.trim().is_empty() && !c.trim().is_empty()).count();
+    let mut status = row![text(crate::tf!("{} aliases", count).into_owned()).size(12).color(pl::MUTED())]
+        .spacing(16);
+    if !view.import_report.is_empty() {
+        status = status.push(text(view.import_report).size(12).color(pl::MUTED()));
+    }
+    column![tools, head, list, status]
+        .spacing(10)
+        .height(Length::Fill)
+        .into()
+}
+
+/// The "Reset to defaults" question of the page, while it is asked.
+pub fn reset_popup<'a>(view: &AliasView<'a>) -> Option<Element<'a, Message>> {
+    use crate::ui::style::panel_look as pl;
+    view.reset_confirm.then(|| {
+        pl::confirm(
+            pl::art::TRASH,
+            t!("Reset to defaults").into_owned(),
+            crate::tr!("ribbon-customize", "aliases-reset-ask"),
+            t!("Cancel").into_owned(),
+            (
+                t!("Cancel").into_owned(),
+                Message::Alias(AliasMsg::EditorResetDeny),
+            ),
+            (
+                t!("Reset").into_owned(),
+                Message::Alias(AliasMsg::EditorResetConfirm),
+            ),
+        )
+    })
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::page_rows;
+
+    fn rows() -> Vec<(String, String)> {
+        [("", ""), ("C", "CIRCLE"), ("CO", "COPY"), ("L", "LINE")]
+            .iter()
+            .map(|(a, c)| (a.to_string(), c.to_string()))
+            .collect()
+    }
+
+    /// The search keeps rows whose alias or command contains it, in any
+    /// case; the row being added stays whatever is typed.
+    #[test]
+    fn the_search_keeps_matching_rows_and_the_new_one() {
+        assert_eq!(page_rows(&rows(), "", false), vec![0, 1, 2, 3]);
+        assert_eq!(page_rows(&rows(), "co", false), vec![2]);
+        assert_eq!(page_rows(&rows(), "co", true), vec![0, 2]);
+        assert_eq!(page_rows(&rows(), "line", false), vec![3]);
     }
 }

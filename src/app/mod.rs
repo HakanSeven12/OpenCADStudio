@@ -2125,14 +2125,16 @@ pub(crate) struct OptionsDialog {
     options_child: Option<ModalKind>,
     /// The Options window's commit point (see `options_session`).
     options_saved: Option<options_session::OptionsSnapshot>,
-    /// Close was pressed with unapplied changes; the discard guard is up.
-    options_close_confirm: bool,
+    /// Restore Defaults was pressed; its confirmation is up.
+    options_restore_confirm: bool,
     /// The Options field behind `zoom_factor`. A text field is edited as
     /// text — cleared, half-typed — so the buffer is what the user sees and
     /// the value follows only once it parses.
     zoom_factor_input: String,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
+    /// The search box above the Options pages.
+    search: String,
 }
 
 
@@ -3312,9 +3314,10 @@ impl OpenCADStudio {
                 options_parent: None,
                 options_child: None,
                 options_saved: None,
-                options_close_confirm: false,
+                options_restore_confirm: false,
                 zoom_factor_input: 60.to_string(),
                 crosshair_color_input: String::new(),
+                search: String::new(),
             }),
             modal_frame: ModalFrame {
                 modal_offset: iced::Vector::ZERO,

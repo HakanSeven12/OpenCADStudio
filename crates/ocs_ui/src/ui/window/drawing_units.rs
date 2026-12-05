@@ -12,13 +12,14 @@
 
 use std::fmt;
 
-use iced::widget::{Space, checkbox, column, container, row, text, text_input};
-use iced::{Border, Element, Fill, Length, Theme};
+use iced::widget::{Space, column, container, row, text};
+use iced::{Element, Fill, Length, Theme};
+
+use crate::ui::style::panel_look as pl;
 
 use crate::ui::message::Message;
 use crate::modules::draw::units;
 use crate::t;
-use crate::ui::style::form::dialog_button;
 
 /// The dialog's working copy. Nothing reaches the drawing until OK, so a format
 /// can be tried against the sample and abandoned.
@@ -70,25 +71,12 @@ pub enum Field {
     InsertionUnits(i16),
 }
 
-fn muted(theme: &Theme) -> iced::widget::text::Style {
-    iced::widget::text::Style {
-        color: Some(crate::ui::style::readable::muted_text(theme)),
-    }
+fn muted(_: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style { color: Some(pl::MUTED()) }
 }
 
 fn group<'a>(title: String, body: Element<'a, Message>) -> Element<'a, Message> {
-    container(column![text(title).size(11).style(muted), body].spacing(6))
-        .padding(8)
-        .width(Fill)
-        .style(|theme: &Theme| container::Style {
-            border: Border {
-                width: 1.0,
-                radius: 4.0.into(),
-                color: theme.palette().background.strong.color,
-            },
-            ..Default::default()
-        })
-        .into()
+    pl::group(title, body)
 }
 
 fn drop_row<'a>(
@@ -101,8 +89,10 @@ fn drop_row<'a>(
         crate::ui::dropdown_list::pick_list(selected, options, |choice| choice.to_string())
             .on_select(move |choice| Message::DrawingUnits(DrawingUnitsMsg::Field(ctor(choice.code))))
             .text_size(12)
-            .padding([3, 6])
-            .width(Fill);
+            .padding([5, 8])
+            .width(Fill)
+            .style(pl::choice_style)
+            .menu_style(pl::choice_menu);
     row![text(label).size(11).style(muted).width(78), picker]
         .spacing(8)
         .align_y(iced::Center)
@@ -210,7 +200,8 @@ pub fn view_window<'a>(
             precision_row(state.angular_precision, false, Field::AngularPrecision),
             row![
                 text(t!("Zero at")).size(11).style(muted).width(78),
-                text_input("0", &state.base_angle)
+                iced::widget::text_input("0", &state.base_angle)
+                    .style(pl::input_style)
                     .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::BaseAngle(value))))
                     .size(12)
                     .padding([3, 6])
@@ -221,7 +212,8 @@ pub fn view_window<'a>(
             .align_y(iced::Center),
             row![
                 Space::new().width(Length::Fixed(78.0)),
-                checkbox(state.clockwise)
+                iced::widget::checkbox(state.clockwise)
+                    .style(pl::checkbox_style)
                     .on_toggle(|on| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::Clockwise(on))))
                     .size(14),
                 text(t!("Positive angles run clockwise")).size(11),
@@ -267,17 +259,27 @@ pub fn view_window<'a>(
 
     let actions = row![
         Space::new().width(Fill),
-        dialog_button(t!("OK"), Message::DrawingUnits(DrawingUnitsMsg::Apply), true),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        pl::primary_button(t!("OK"), Some(Message::DrawingUnits(DrawingUnitsMsg::Apply))),
+        pl::secondary_button(t!("Cancel"), Some(Message::CloseModal)),
     ]
     .spacing(8)
     .align_y(iced::Center);
 
-    column![row![length, angle].spacing(8), insertion, sample, actions,]
-        .spacing(8)
-        .padding(10)
-        .width(sizing.width)
-        .into()
+    container(
+        column![
+            pl::page_header(t!("Drawing Units"), t!("How lengths and angles are written, and what one unit measures.")),
+            row![length, angle].spacing(12),
+            insertion,
+            sample,
+            actions,
+        ]
+        .spacing(14)
+        .padding([18, 20]),
+    )
+    .width(sizing.width)
+    .height(sizing.height)
+    .style(pl::window)
+    .into()
 }
 
 /// The sample is produced by the same formatters the drawing uses, so what it

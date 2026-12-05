@@ -1263,9 +1263,82 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_alias(&mut self, msg: AliasMsg) -> Task<Message> {
+        let task = self.update_alias_effect(msg);
+        self.autosave_cui_aliases();
+        task
+    }
+
+    /// Customize User Interface saves as it goes: the alias rows are applied
+    /// once nothing is half done (a new row without alias or command waits,
+    /// an alias used twice waits until one of them changes).
+    fn autosave_cui_aliases(&mut self) {
+        if !self.dialog_open(super::super::ModalKind::RibbonCustomize)
+            || !self
+                .menus
+                .ribbon_customize
+                .as_ref()
+                .is_some_and(|state| state.aliases_loaded)
+        {
+            return;
+        }
+        self.finish_pending_alias_add();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let twice = self.alias_editor.alias_editor_rows.iter().any(|(alias, _)| {
+            let alias = alias.trim().to_uppercase();
+            !alias.is_empty() && !seen.insert(alias)
+        });
+        if !twice && self.alias_editor_dirty() {
+            self.apply_alias_editor_rows();
+        }
+    }
+
+    fn update_alias_effect(&mut self, msg: AliasMsg) -> Task<Message> {
         use crate::ui::window::alias_editor::AliasEffect;
         match self.alias_editor.update(msg) {
             AliasEffect::None => Task::none(),
+            // ALIASEDIT and Options lead to the Command aliases page of
+            // Customize User Interface.
+            AliasEffect::Open if !cfg!(test) => {
+                self.open_cui_aliases_page();
+                Task::none()
+            }
+            AliasEffect::Export => {
+                let pgp = crate::app::alias::to_pgp(&self.command_aliases);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Task::perform(
+                        async move {
+                            let handle = rfd::AsyncFileDialog::new()
+                                .add_filter(crate::t!("Command aliases (*.pgp)").as_ref(), &["pgp"])
+                                .set_file_name("ocad.pgp")
+                                .save_file()
+                                .await?;
+                            let path = handle.path().to_path_buf();
+                            Some(
+                                std::fs::write(&path, pgp)
+                                    .map(|_| path.display().to_string())
+                                    .map_err(|e| e.to_string()),
+                            )
+                        },
+                        |result| Message::Alias(AliasMsg::EditorExported(result)),
+                    )
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = pgp;
+                    Task::none()
+                }
+            }
+            AliasEffect::Exported(result) => {
+                match result {
+                    Some(Ok(path)) => self
+                        .command_line
+                        .push_info(crate::tf!("Aliases exported to {}", path).as_ref()),
+                    Some(Err(error)) => self.command_line.push_error(&format!("PGP: {error}")),
+                    None => {}
+                }
+                Task::none()
+            }
             AliasEffect::Open => {
                 // Seed the working buffer from the current table, sorted by alias
                 // so the list is stable and diffable.
@@ -1302,7 +1375,9 @@ impl OpenCADStudio {
             ),
             AliasEffect::Imported(result) => {
                 // A picker can finish after the modal was dismissed.
-                if self.active_modal == Some(super::super::ModalKind::Aliases) {
+                if self.active_modal == Some(super::super::ModalKind::Aliases)
+                    || self.dialog_open(super::super::ModalKind::RibbonCustomize)
+                {
                     match result {
                         Some(Ok(bytes)) => self.import_alias_pgp(&bytes),
                         Some(Err(error)) => self.command_line.push_error(&format!("PGP: {error}")),
@@ -1344,6 +1419,34 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_shortcut(&mut self, msg: ShortcutMsg) -> Task<Message> {
+        let task = self.update_shortcut_effect(msg);
+        self.autosave_cui_keys();
+        task
+    }
+
+    /// Customize User Interface saves as it goes: a finished keys table is
+    /// applied at once. A draft row, a key being captured or a key used
+    /// twice waits (the footer says so) until it is resolved.
+    fn autosave_cui_keys(&mut self) {
+        let editor = &self.shortcut_editor;
+        if !self.dialog_open(super::super::ModalKind::RibbonCustomize)
+            || editor.shortcut_pending_add
+            || editor.shortcut_capture_row.is_some()
+            || !self.shortcut_editor_dirty()
+        {
+            return;
+        }
+        let mut seen = rustc_hash::FxHashSet::default();
+        let twice = editor.shortcut_editor_rows.iter().any(|(key, _)| {
+            let key = crate::ui::window::shortcuts::normalize_key(key);
+            !key.is_empty() && !seen.insert(key)
+        });
+        if !twice {
+            self.apply_shortcut_editor_rows();
+        }
+    }
+
+    fn update_shortcut_effect(&mut self, msg: ShortcutMsg) -> Task<Message> {
         use crate::ui::window::shortcuts::ShortcutEffect;
         match self.shortcut_editor.update(msg) {
             ShortcutEffect::None => Task::none(),
@@ -1358,12 +1461,16 @@ impl OpenCADStudio {
                 ])
             }
             ShortcutEffect::Close => {
-                self.close_active_modal();
+                if !self.dialog_open(super::super::ModalKind::RibbonCustomize) {
+                    self.close_active_modal();
+                }
                 Task::none()
             }
             ShortcutEffect::Apply { close } => {
                 self.finish_shortcut_editor();
-                if close {
+                // Customize User Interface stays open: its keys page applies
+                // in place.
+                if close && !self.dialog_open(super::super::ModalKind::RibbonCustomize) {
                     self.close_active_modal();
                 }
                 Task::none()
@@ -1393,7 +1500,9 @@ impl OpenCADStudio {
             ),
             ShortcutEffect::Imported(result) => {
                 // A picker can finish after the modal was dismissed.
-                if self.dialog_open(super::super::ModalKind::Shortcuts) {
+                if self.dialog_open(super::super::ModalKind::Shortcuts)
+                    || self.dialog_open(super::super::ModalKind::RibbonCustomize)
+                {
                     match result {
                         Some(Ok(bytes)) => self.import_shortcut_rows(&bytes),
                         Some(Err(e)) => self.command_line.push_error(

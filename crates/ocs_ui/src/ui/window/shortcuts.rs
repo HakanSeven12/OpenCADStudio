@@ -472,8 +472,257 @@ pub fn view_window<'a>(
     iced::widget::stack![content, iced::widget::opaque(shield), centered].into()
 }
 
+/// What the Keyboard shortcuts page of Customize User Interface shows: the
+/// editor's working rows and what the application found out about them.
+pub struct KeysView<'a> {
+    pub rows: &'a [(String, String)],
+    pub filter: &'a str,
+    pub capture_row: Option<usize>,
+    pub suggest_row: Option<usize>,
+    pub suggestions: Vec<String>,
+    pub pending_add: bool,
+    pub reset_confirm: bool,
+    pub duplicate_keys: rustc_hash::FxHashSet<String>,
+    pub duplicate_conflicts: Vec<(String, String)>,
+    pub unknown_commands: rustc_hash::FxHashSet<String>,
+    /// The row the user picked (for Remove).
+    pub selected: Option<usize>,
+    /// The rows differ from the shortcuts in use.
+    pub dirty: bool,
+}
 
-/// The keyboard shortcut editor: the messages it sends the application.
+/// Width of the Key and Command columns of the page.
+const PAGE_COLUMN: f32 = 160.0;
+
+/// The Keyboard shortcuts page: a search, the keys as caps with their
+/// command and what it does, and the editor's buttons under the list.
+/// `does` tells what a command does; `select` picks a row.
+pub fn page<'a>(
+    view: &KeysView<'a>,
+    does: &dyn Fn(&str) -> String,
+    select: impl Fn(usize) -> Message,
+) -> Element<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    let sm = Message::Shortcut;
+    let head = row![
+        container(pl::label(crate::tr!("ribbon-customize", "key")))
+            .width(Length::Fixed(PAGE_COLUMN)),
+        container(pl::label(crate::tr!("ribbon-customize", "command")))
+            .width(Length::Fixed(PAGE_COLUMN)),
+        pl::label(crate::tr!("ribbon-customize", "does")),
+    ]
+    .padding([0, 14]);
+
+    let shown = visible_rows(view.rows, view.filter, view.pending_add);
+    let list: Element<'a, Message> = if shown.is_empty() && !view.rows.is_empty() {
+        pl::empty(crate::tf!("No shortcut matches \"{}\"", view.filter).into_owned())
+    } else {
+        let mut list = column![].spacing(2);
+        for idx in shown {
+            let (key, command) = &view.rows[idx];
+            let armed = view.capture_row == Some(idx);
+            let duplicate = !key.is_empty() && view.duplicate_keys.contains(key.as_str());
+            let caps: Element<'a, Message> = if armed {
+                text(t!("Press a key combination...").into_owned())
+                    .size(12)
+                    .color(pl::ACCENT())
+                    .into()
+            } else if key.is_empty() {
+                text(t!("Click, then press keys...").into_owned())
+                    .size(12)
+                    .color(pl::FAINT())
+                    .into()
+            } else {
+                pl::keycaps(key)
+            };
+            // The caps are the button that arms the capture; clicking an
+            // armed one cancels it.
+            let key_cell = button(caps)
+                .padding(0)
+                .on_press(sm(if armed {
+                    ShortcutMsg::CaptureClear
+                } else {
+                    ShortcutMsg::CaptureStart(idx)
+                }))
+                .style(move |_: &Theme, _status| button::Style {
+                    background: None,
+                    text_color: if duplicate { pl::DANGER() } else { pl::TEXT() },
+                    border: Border {
+                        color: if duplicate {
+                            pl::DANGER()
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                        width: if duplicate { 1.0 } else { 0.0 },
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                });
+            let unknown = !command.is_empty() && view.unknown_commands.contains(command.trim());
+            // The command reads as plain text until it is clicked into.
+            let command_box = text_input(t!("command").as_ref(), command)
+                .id(command_input_id(idx))
+                .on_input(move |value| {
+                    Message::Shortcut(ShortcutMsg::EditorInput {
+                        idx,
+                        field: ShortcutField::Command,
+                        value,
+                    })
+                })
+                .size(13)
+                .padding(0)
+                .width(Length::Fixed(PAGE_COLUMN - 12.0))
+                .style(move |theme: &Theme, status| {
+                    let mut style = pl::input_style(theme, status);
+                    let focused = matches!(status, text_input::Status::Focused { .. });
+                    style.border.width = 0.0;
+                    style.background = Background::Color(iced::Color::TRANSPARENT);
+                    if unknown {
+                        style.value = pl::DANGER();
+                    } else if focused {
+                        style.value = pl::ACCENT();
+                    }
+                    style
+                });
+            let draft = view.pending_add && idx == 0;
+            let mut cells = row![
+                container(key_cell).width(Length::Fixed(PAGE_COLUMN)),
+                container(command_box).width(Length::Fixed(PAGE_COLUMN)),
+                container(text(does(command)).size(13).color(pl::MUTED()))
+                    .width(Length::Fill)
+                    .clip(true),
+            ]
+            .align_y(iced::Center);
+            if draft {
+                let done_ok = !key.is_empty() && !command.is_empty() && !duplicate && !unknown;
+                cells = cells
+                    .push(pl::icon_button(
+                        pl::art::CHECK,
+                        t!("Done").into_owned(),
+                        done_ok.then_some(sm(ShortcutMsg::EditorDraftAccept)),
+                    ))
+                    .push(pl::icon_button(
+                        pl::art::CLOSE,
+                        t!("Cancel").into_owned(),
+                        Some(sm(ShortcutMsg::CaptureCancel)),
+                    ));
+            }
+            let picked = view.selected == Some(idx) || draft;
+            list = list.push(
+                button(cells)
+                    .width(Length::Fill)
+                    .padding([6, 10])
+                    .on_press(select(idx))
+                    .style(move |_, st| pl::row_style(picked, st)),
+            );
+            if view.suggest_row == Some(idx) && !view.suggestions.is_empty() {
+                let offered = view.suggestions.iter().take(6).fold(
+                    column![].spacing(1),
+                    |col, name| {
+                        col.push(pl::list_item(
+                            None,
+                            name.clone(),
+                            None,
+                            Some(does(name)),
+                            false,
+                            sm(ShortcutMsg::EditorSuggestionPick {
+                                idx,
+                                command: name.clone(),
+                            }),
+                        ))
+                    },
+                );
+                list = list.push(
+                    container(offered)
+                        .padding(4)
+                        .width(Length::Fixed(2.0 * PAGE_COLUMN + 120.0))
+                        .style(pl::well_style),
+                );
+            }
+        }
+        pl::list_well(list)
+    };
+
+    let mut problems = column![].spacing(2);
+    for (key, command) in &view.duplicate_conflicts {
+        problems = problems.push(
+            text(crate::tf!("Shortcut already used for command: {} → {}", key, command))
+                .size(12)
+                .color(pl::DANGER()),
+        );
+    }
+    for command in &view.unknown_commands {
+        problems = problems.push(
+            text(crate::tf!("Unknown command: {}", command))
+                .size(12)
+                .color(pl::DANGER()),
+        );
+    }
+
+    let picked = view
+        .selected
+        .filter(|idx| *idx < view.rows.len() && !view.pending_add);
+    let tools = row![
+        pl::tool_button(
+            pl::art::PLUS,
+            crate::tr!("ribbon-customize", "new"),
+            (!view.pending_add).then_some(sm(ShortcutMsg::EditorAdd)),
+            false,
+        ),
+        pl::tool_button(
+            pl::art::TRASH,
+            crate::tr!("ribbon-customize", "remove"),
+            picked.map(|idx| sm(ShortcutMsg::EditorRemove(idx))),
+            true,
+        ),
+        Space::new().width(Length::Fill),
+        pl::tool_button(
+            pl::art::ROTATE,
+            t!("Reset to default").into_owned(),
+            Some(sm(ShortcutMsg::EditorResetAsk)),
+            false,
+        ),
+    ]
+    .spacing(4)
+    .align_y(iced::Center);
+
+    column![
+        pl::search(
+            &crate::tr!("ribbon-customize", "keys-search"),
+            view.filter,
+            move |typed| Message::Shortcut(ShortcutMsg::EditorFilter(typed)),
+        ),
+        head,
+        list,
+        problems,
+        tools,
+    ]
+    .spacing(10)
+    .height(Length::Fill)
+    .into()
+}
+
+/// The "Reset to default" question of the page, while it is asked.
+pub fn reset_popup<'a>(view: &KeysView<'a>) -> Option<Element<'a, Message>> {
+    use crate::ui::style::panel_look as pl;
+    view.reset_confirm.then(|| {
+        pl::confirm(
+            pl::art::ROTATE,
+            t!("Reset to default").into_owned(),
+            crate::tr!("ribbon-customize", "keys-reset-ask"),
+            t!("Cancel").into_owned(),
+            (
+                t!("Cancel").into_owned(),
+                Message::Shortcut(ShortcutMsg::EditorResetDeny),
+            ),
+            (
+                t!("Reset").into_owned(),
+                Message::Shortcut(ShortcutMsg::EditorResetConfirm),
+            ),
+        )
+    })
+}
+
 #[derive(Debug, Clone)]
 pub enum ShortcutMsg {
     EditorInput {

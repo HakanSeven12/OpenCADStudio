@@ -11,7 +11,7 @@ fn text_bounds(app: &OpenCADStudio, size: iced::Size, label: &str) -> iced::Rect
     ui.find(label.to_string())
         .unwrap_or_else(|_| panic!("{label} not found"))
         .visible_bounds()
-        .unwrap_or_else(|| panic!("{label} not visible"))
+        .unwrap_or_else(|| panic!("{label} not visible at {size:?}"))
 }
 
 /// Every label has the height of `one_line` and sits on its row.
@@ -58,6 +58,6 @@ fn the_customize_footer_is_one_row_at_the_default_and_the_smallest_size() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.update(Message::Ribbon(RibbonMsg::CustomizeOpen));
     for size in SIZES {
-        assert_one_row(&app, size, "Close", &["Keyboard Shortcuts…", "Export…", "Import…"]);
+        assert_one_row(&app, size, "Close", &["Export…", "Import…"]);
     }
 }

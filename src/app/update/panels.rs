@@ -212,6 +212,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             // ── Keyboard Shortcuts Panel ──────────────────────────────────────
+            // The keys are a page of Customize User Interface now (Options'
+            // button and the shortcut command lead there).
+            ShortcutsPanelMsg::Open if !cfg!(test) => {
+                self.open_cui_keys_page();
+                Task::none()
+            }
             ShortcutsPanelMsg::Open => {
                 let mut rows: Vec<(String, String)> = self
                     .shortcut_editor.shortcut_bindings
@@ -1480,6 +1486,13 @@ impl OpenCADStudio {
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
             RibbonMsg::CustomizeOpen => {
+                // Already open (from Options, ALIASEDIT, the ribbon): it
+                // comes forward as it was left.
+                if self.menus.ribbon_customize.is_some()
+                    && self.focus_dialog(crate::app::ModalKind::RibbonCustomize)
+                {
+                    return Task::none();
+                }
                 let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
                 let own = self.reopened_command_editor();
                 self.menus.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {

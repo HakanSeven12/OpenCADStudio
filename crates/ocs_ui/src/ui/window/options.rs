@@ -5,11 +5,13 @@ use crate::ui::message::Message;
 use crate::ui::prefs::UiThemeConfig;
 use crate::ui::prefs::CursorType;
 use crate::ui::prefs::RightClickMode;
-use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
+use crate::ui::style::panel_look as pl;
+use crate::ui::style::settings::{
+    self as ss, page_icon, row_button, slider_value, switch, Section, Setting, CONTROL_WIDTH,
+};
 use iced::widget::{Space, button, column, container, row, scrollable, slider, text, text_input};
-use iced::{Background, Border, Element, Fill, Theme};
+use iced::{Element, Fill};
 use std::fmt;
-use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::command_line::CommandLineMsg;
@@ -23,14 +25,10 @@ use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
 use crate::ui::messages::ColorWindowMsg;
-use crate::ui::messages::ShortcutsPanelMsg;
 
-/// Width of the vertical tab rail. Wide enough for the longest translated
-/// page name; German and Russian are the ones that set it.
-const TAB_RAIL_WIDTH: f32 = 178.0;
 /// The dialog's own size when the modal is laid out intrinsically.
-const DIALOG_WIDTH: f32 = 880.0;
-const DIALOG_HEIGHT: f32 = 620.0;
+const DIALOG_WIDTH: f32 = 1100.0;
+const DIALOG_HEIGHT: f32 = 760.0;
 
 /// Which page of the Options dialog is showing.
 ///
@@ -248,25 +246,24 @@ impl<T> fmt::Display for Labelled<T> {
 /// `#1E1E1E` stays the fastest way to reproduce an exact colour, while the
 /// panel is for choosing one by eye.
 fn color_swatch<'a>(target: crate::ui::messages::UiColor, [r, g, b]: [u8; 3]) -> Element<'a, Message> {
-    let swatch = container(Space::new())
-        .width(28)
-        .height(22)
-        .style(move |theme: &Theme| container::Style {
-            background: Some(Background::Color(iced::Color::from_rgb8(r, g, b))),
-            border: Border {
-                color: theme.palette().background.strong.color,
-                width: 1.0,
-                radius: 3.0.into(),
-            },
-            ..Default::default()
-        });
-    button(swatch)
+    button(pl::swatch_chip(iced::Color::from_rgb8(r, g, b)))
         .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::Interface(target),
             document::types::Color::Rgb { r, g, b },
         )))
-        .padding(0)
-        .style(button::text)
+        .padding([6, 8])
+        .style(pl::field_button)
+        .into()
+}
+
+/// A `#RRGGBB` field beside its swatch, on the right of a settings row.
+fn color_control<'a>(
+    swatch: Element<'a, Message>,
+    field: text_input::TextInput<'a, Message>,
+) -> Element<'a, Message> {
+    row![swatch, field.font(iced::Font::MONOSPACE).width(140)]
+        .spacing(8)
+        .align_y(iced::Center)
         .into()
 }
 
@@ -279,11 +276,12 @@ pub fn view_window<'a>(
     theme_color_inputs: &'a [String; 6],
     language: crate::i18n::Language,
     active_tab: OptionsTab,
+    search: &'a str,
     cursor_size: i32,
     selection: SelectionPrefs,
     prefs: AppPrefs,
-    spacemouse: Element<'a, Message>,
-    graphics: Element<'a, Message>,
+    spacemouse: Vec<Section<'a>>,
+    graphics: Vec<Section<'a>>,
     snap_angle_input: &'a str,
     zoom_factor_input: &'a str,
     drawing_prefs: DrawingPrefs,
@@ -306,9 +304,14 @@ pub fn view_window<'a>(
     paper_bg_input: &'a str,
     desk_bg_input: &'a str,
     dirty: bool,
-    close_confirm: bool,
+    restore_confirm: bool,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
+    // While searching every page is built, so the search can look at all of
+    // them; otherwise only the page that shows.
+    let searching = !search.trim().is_empty();
+    let want = |tab: OptionsTab| searching || tab == active_tab;
+
     let selected_format = crate::io::SAVE_FORMAT_OPTIONS
         .iter()
         .copied()
@@ -369,322 +372,201 @@ pub fn view_window<'a>(
         .find(|choice| choice.value == prefs.right_click_mode)
         .cloned();
 
-    let palette = ui_theme.palette.to_iced();
-    let colors = [
-        (
-            crate::tr!("options", "color-background"),
-            palette.background,
-        ),
-        (crate::tr!("options", "color-text"), palette.text),
-        (crate::tr!("options", "color-primary"), palette.primary),
-        (crate::tr!("options", "color-success"), palette.success),
-        (crate::tr!("options", "color-warning"), palette.warning),
-        (crate::tr!("options", "color-danger"), palette.danger),
-    ];
-
-    let mut color_controls = column![].spacing(8);
-    for (index, (label, color)) in colors.into_iter().enumerate() {
-        let [r, g, bl, _] = color.into_rgba8();
-        let swatch = color_swatch(crate::ui::messages::UiColor::Theme(index), [r, g, bl]);
-        color_controls = color_controls.push(
-            row![
-                text(label).size(12).width(110),
-                swatch,
-                text_input("#RRGGBB", theme_color_inputs[index].as_str())
-                    .on_input(move |value| Message::Options(OptionsMsg::ThemeColorChanged(index, value)))
-                    .width(130),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        );
-    }
-
-    // Changes show at once but are committed by OK / Apply; Close puts them
-    // back (asking first when there is something to lose).
-    let ok = dialog_button(crate::t!("OK"), Message::Options(OptionsMsg::Ok), true);
-    let apply = dialog_button_styled_opt(
+    // Changes show at once but are committed by OK / Apply; Cancel and the
+    // window's × put them back without asking.
+    let ok = pl::primary_button(crate::t!("OK"), Some(Message::Options(OptionsMsg::Ok)));
+    let apply = pl::secondary_button(
         crate::t!("Apply"),
         dirty.then_some(Message::Options(OptionsMsg::Apply)),
-        if dirty {
-            button::secondary
-        } else {
-            button::text
-        },
     );
-    let close = dialog_button(crate::tr!("action", "close"), Message::Options(OptionsMsg::Close), false);
-    let restore = dialog_button(
+    let cancel = pl::secondary_button(
+        crate::t!("Cancel"),
+        Some(Message::Options(OptionsMsg::Close)),
+    );
+    let restore = pl::secondary_button(
         crate::t!("Restore Defaults"),
-        Message::Options(OptionsMsg::RestoreDefaults),
-        false,
+        Some(Message::Options(OptionsMsg::RestoreAsk)),
     );
 
-    let general = column![
-        text(crate::tr!("options", "language-section")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::tr!("options", "language-label"))
-                .size(12)
-                .width(150),
-            crate::ui::dropdown_list::pick_list(selected_language, language_options, |choice| {
-                choice.label.clone()
-            },)
-            .on_select(|choice| Message::Options(OptionsMsg::LanguageChanged(choice.value)))
-            .width(sizing.width),
+    let general = if want(OptionsTab::General) {
+        vec![
+            Section::new(
+                crate::tr!("options", "language-section"),
+                vec![Setting::new(
+                    crate::tr!("options", "language-label"),
+                    crate::ui::dropdown_list::pick_list(
+                        selected_language,
+                        language_options,
+                        |choice| choice.label.clone(),
+                    ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                    .on_select(|choice| Message::Options(OptionsMsg::LanguageChanged(choice.value)))
+                    .width(CONTROL_WIDTH),
+                )],
+            ),
+            Section::new(
+                crate::t!("Applications"),
+                vec![
+                    Setting::new(
+                        crate::t!("Plugins"),
+                        row_button(
+                            crate::t!("Plugins…"),
+                            Some(Message::Plugin(PluginMsg::ManagerOpen)),
+                        ),
+                    )
+                    .desc(crate::t!("Installed plugins and their sources")),
+                    Setting::new(
+                        crate::t!("Customize User Interface"),
+                        row_button(
+                            crate::t!("Customize User Interface…"),
+                            Some(Message::Ribbon(RibbonMsg::CustomizeOpen)),
+                        ),
+                    )
+                    .desc(crate::t!(
+                        "Ribbon panels, your commands, keyboard shortcuts and command aliases"
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Plotting"),
+                vec![
+                    Setting::new(
+                        crate::t!("Plot and page setup"),
+                        row_button(
+                            crate::t!("Plot and Page Setup…"),
+                            Some(Message::Plot(PlotMsg::DialogOpen)),
+                        ),
+                    )
+                    .desc(crate::t!("Plot device, paper, scale and plot styles")),
+                    Setting::new(
+                        crate::t!("Show the page setup for new layouts"),
+                        switch(prefs.page_setup_on_new_layout).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::PageSetupOnNewLayoutChanged(v0))
+                        }),
+                    ),
+                ],
+            ),
         ]
-        .spacing(12)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        text(crate::t!("Applications")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Installed plugins and their sources"))
-                .size(12)
-                .width(Fill),
-            button(text(crate::t!("Plugins…")).size(11))
-                .on_press(Message::Plugin(PluginMsg::ManagerOpen))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Keyboard shortcuts")).size(12).width(Fill),
-            button(text(crate::t!("Keyboard Shortcuts…")).size(11))
-                .on_press(Message::ShortcutsPanel(ShortcutsPanelMsg::Open))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Command aliases")).size(12).width(Fill),
-            button(text(crate::t!("Command Aliases…")).size(11))
-                .on_press(Message::Alias(AliasMsg::EditorOpen))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(22),
-        text(crate::t!("Plotting")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Plot device, paper, scale and plot styles"))
-                .size(12)
-                .width(Fill),
-            button(text(crate::t!("Plot and Page Setup…")).size(11))
-                .on_press(Message::Plot(PlotMsg::DialogOpen))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.page_setup_on_new_layout)
-                .on_toggle(|v0| Message::Options(OptionsMsg::PageSetupOnNewLayoutChanged(v0)))
-                .size(15),
-            text(crate::t!("Show the page setup for new layouts")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    ]
-    .spacing(0)
-    .width(sizing.width);
-
-    let transmittal_layout_options = vec![
-        Labelled {
-            value: crate::io::transmit::TransmittalLayout::Preserve,
-            label: crate::tr!("options", "transmittal-layout-preserve"),
-        },
-        Labelled {
-            value: crate::io::transmit::TransmittalLayout::Structured,
-            label: crate::tr!("options", "transmittal-layout-structured"),
-        },
-        Labelled {
-            value: crate::io::transmit::TransmittalLayout::Flat,
-            label: crate::tr!("options", "transmittal-layout-flat"),
-        },
-    ];
-    let selected_transmittal_layout = transmittal_layout_options
-        .iter()
-        .find(|choice| choice.value == prefs.transmittal_layout)
-        .cloned();
+    } else {
+        Vec::new()
+    };
 
     // Saving preferences, gathered onto one page. The format and the file
     // association were on General, which had become a page of three unrelated
     // controls; the autosave interval and the backup toggle have existed since
     // #205 with no control at all.
-    let open_and_save = column![
-        text(crate::t!("Open and Save")).size(15),
-        Space::new().height(10),
-        Space::new().height(10),
-        row![
-            text(crate::tr!("options", "default-save-format-label"))
-                .size(12)
-                .width(150),
-            crate::ui::dropdown_list::pick_list(
-                selected_format,
-                // Drawings, not the template entry (the list's last).
-                &crate::io::SAVE_FORMAT_OPTIONS[..crate::io::SAVE_FORMAT_OPTIONS.len() - 1],
-                |value| value.to_string(),
-            )
-            .on_select(|format: &str| Message::Options(OptionsMsg::DefaultSaveFormatChanged(format.to_string())))
-            .width(sizing.width),
+    let open_and_save = if want(OptionsTab::OpenAndSave) {
+        let transmittal_layout_options = vec![
+            Labelled {
+                value: crate::io::transmit::TransmittalLayout::Preserve,
+                label: crate::tr!("options", "transmittal-layout-preserve"),
+            },
+            Labelled {
+                value: crate::io::transmit::TransmittalLayout::Structured,
+                label: crate::tr!("options", "transmittal-layout-structured"),
+            },
+            Labelled {
+                value: crate::io::transmit::TransmittalLayout::Flat,
+                label: crate::tr!("options", "transmittal-layout-flat"),
+            },
+        ];
+        let selected_transmittal_layout = transmittal_layout_options
+            .iter()
+            .find(|choice| choice.value == prefs.transmittal_layout)
+            .cloned();
+        vec![
+            Section::new(
+                crate::t!("Files"),
+                vec![
+                    Setting::new(
+                        crate::tr!("options", "default-save-format-label"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_format,
+                            // Drawings, not the template entry (the list's last).
+                            &crate::io::SAVE_FORMAT_OPTIONS[..crate::io::SAVE_FORMAT_OPTIONS.len() - 1],
+                            |value| value.to_string(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|format: &str| {
+                            Message::Options(OptionsMsg::DefaultSaveFormatChanged(format.to_string()))
+                        })
+                        .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::tr!("options", "default-save-format-help")),
+                    Setting::new(
+                        crate::t!("Open .dwg and .dxf files with Open CAD Studio"),
+                        switch(file_assoc_enabled).on_toggle(|v0| Message::Options(OptionsMsg::FileAssocChanged(v0))),
+                    )
+                    .desc(crate::t!(
+                        "Also installs the application and file-type icons the desktop shows."
+                    )),
+                    Setting::new(
+                        crate::t!(
+                            "Show values and parameter names on constraint markers"
+                        ),
+                        switch(show_constraint_values)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::ShowConstraintValuesChanged(v0))),
+                    )
+                    .desc(crate::t!(
+                        "On by default. Turn off to show just the constraint glyph in the viewport — \
+                         enough to see that a constraint is present — without the driven value or named \
+                         parameter text covering nearby geometry."
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("File Safety"),
+                vec![
+                    Setting::new(
+                        crate::t!("Automatic save"),
+                        slider_value(
+                            slider(
+                                0..=120,
+                                prefs.savetime_min.clamp(0, 120),
+                                |v0| Message::Save(SaveMsg::TimeChanged(v0))
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            if prefs.savetime_min <= 0 {
+                                crate::t!("Off").into_owned()
+                            } else {
+                                format!("{} min", prefs.savetime_min)
+                            },
+                        ),
+                    )
+                    .var("SAVETIME")
+                    .desc(crate::t!(
+                        "Minutes between recovery saves to a .sv$ file; 0 turns it off (SAVETIME)."
+                    )),
+                    Setting::new(
+                        crate::t!(
+                            "Keep a .bak copy when overwriting a drawing (ISAVEBAK)"
+                        ),
+                        switch(prefs.backup_on_save)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::BackupOnSaveChanged(v0))),
+                    )
+                    .var("ISAVEBAK"),
+                    Setting::new(
+                        crate::t!("Missing fonts"),
+                        switch(prefs.check_missing_fonts)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::CheckMissingFontsChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "transmittal-layout-label"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_transmittal_layout,
+                            transmittal_layout_options,
+                            |choice: &Labelled<crate::io::transmit::TransmittalLayout>| choice.label.clone(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice: Labelled<crate::io::transmit::TransmittalLayout>| {
+                            Message::Options(OptionsMsg::TransmittalLayoutChanged(choice.value))
+                        })
+                        .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::tr!("options", "transmittal-layout-help")),
+                ],
+            ),
         ]
-        .spacing(12)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        text(crate::tr!("options", "default-save-format-help"))
-            .size(11)
-            .width(sizing.width),
-        Space::new().height(14),
-        row![
-            iced::widget::checkbox(file_assoc_enabled)
-                .on_toggle(|v0| Message::Options(OptionsMsg::FileAssocChanged(v0)))
-                .size(15),
-            text(crate::t!("Open .dwg and .dxf files with Open CAD Studio")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Also installs the application and file-type icons the desktop shows."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(14),
-        row![
-            iced::widget::checkbox(show_constraint_values)
-                .on_toggle(|v0| Message::Options(OptionsMsg::ShowConstraintValuesChanged(v0)))
-                .size(15),
-            text(crate::t!(
-                "Show values and parameter names on constraint markers"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "On by default. Turn off to show just the constraint glyph in the viewport — \
-             enough to see that a constraint is present — without the driven value or named \
-             parameter text covering nearby geometry."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(22),
-        text(crate::t!("File Safety")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Automatic save")).size(12).width(150),
-            slider(
-                0..=120,
-                prefs.savetime_min.clamp(0, 120),
-                |v0| Message::Save(SaveMsg::TimeChanged(v0))
-            )
-            .step(1)
-            .width(Fill),
-            text(if prefs.savetime_min <= 0 {
-                crate::t!("Off").into_owned()
-            } else {
-                format!("{} min", prefs.savetime_min)
-            })
-            .size(11)
-            .width(52),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Minutes between recovery saves to a .sv$ file; 0 turns it off (SAVETIME)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(14),
-        row![
-            iced::widget::checkbox(prefs.backup_on_save)
-                .on_toggle(|v0| Message::Options(OptionsMsg::BackupOnSaveChanged(v0)))
-                .size(15),
-            text(crate::t!(
-                "Keep a .bak copy when overwriting a drawing (ISAVEBAK)"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.check_missing_fonts)
-                .on_toggle(|v0| Message::Options(OptionsMsg::CheckMissingFontsChanged(v0)))
-                .size(15),
-            text(crate::t!("Missing fonts")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(14),
-        row![
-            text(crate::tr!("options", "transmittal-layout-label"))
-                .size(12)
-                .width(150),
-            crate::ui::dropdown_list::pick_list(
-                selected_transmittal_layout,
-                transmittal_layout_options,
-                |choice: &Labelled<crate::io::transmit::TransmittalLayout>| choice.label.clone(),
-            )
-            .on_select(|choice: Labelled<crate::io::transmit::TransmittalLayout>| {
-                Message::Options(OptionsMsg::TransmittalLayoutChanged(choice.value))
-            })
-            .width(Fill),
-        ]
-        .spacing(12)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::tr!("options", "transmittal-layout-help"))
-            .size(11)
-            .width(sizing.width),
-    ]
-    .spacing(0)
-    .width(sizing.width);
-
-    let crosshair_swatch = color_swatch(
-        crate::ui::messages::UiColor::Crosshair,
-        crosshair_color.unwrap_or([255, 255, 255]),
-    );
-    let command_swatch = color_swatch(
-        crate::ui::messages::UiColor::CommandText,
-        command_text_color.unwrap_or([220, 220, 220]),
-    );
-    let snap_swatch = color_swatch(
-        crate::ui::messages::UiColor::SnapMarker,
-        snap_marker_color.unwrap_or([255, 230, 26]),
-    );
-
-    let model_bg_rgb = model_space
-        .custom_bg
-        .unwrap_or(crate::ui::prefs::CLASSIC_CAD_DARK_BG);
-
-    let paper_bg_rgb = model_space
-        .custom_paper_bg
-        .unwrap_or(crate::ui::prefs::DEFAULT_PAPER_BG);
-
-    let desk_bg_rgb = model_space
-        .custom_desk_bg
-        .unwrap_or(crate::ui::prefs::DEFAULT_DESK_BG);
-
-    let mode_options = crate::ui::prefs::ModelSpaceMode::ALL
-        .into_iter()
-        .map(|value| Labelled {
-            label: crate::t!(value.label()).into_owned(),
-            value,
-        })
-        .collect::<Vec<_>>();
-    let selected_mode = mode_options
-        .iter()
-        .find(|choice| choice.value == model_space.mode)
-        .cloned();
+    } else {
+        Vec::new()
+    };
 
     let color_choice_options = [
         (0u8, "0: Theme Default"),
@@ -702,127 +584,63 @@ pub fn view_window<'a>(
         label: crate::t!(label).into_owned(),
     })
     .collect::<Vec<_>>();
-
-    let selected_window_color = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.selection_window_color)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.selection_window_color,
-            label: format!("ACI {}", model_space.selection_window_color),
-        });
-
-    let selected_crossing_color = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.selection_crossing_color)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.selection_crossing_color,
-            label: format!("ACI {}", model_space.selection_crossing_color),
-        });
-
-    let selected_highlight_color = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.selection_highlight_color)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.selection_highlight_color,
-            label: format!("ACI {}", model_space.selection_highlight_color),
-        });
-
-    let selected_grip_color = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.grip_color)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.grip_color,
-            label: format!("ACI {}", model_space.grip_color),
-        });
-
-    let selected_grip_hot = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.grip_hot)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.grip_hot,
-            label: format!("ACI {}", model_space.grip_hot),
-        });
-
-    let selected_grip_hover = color_choice_options
-        .iter()
-        .find(|c| c.value == model_space.grip_hover)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: model_space.grip_hover,
-            label: format!("ACI {}", model_space.grip_hover),
-        });
-
-    // Window Elements: the same choices as Interface Settings.
-    use crate::ui::menu_bar::MenuBarPosition;
-    use crate::ui::ribbon::QatPosition;
-    let menu_bar_positions: Vec<Labelled<MenuBarPosition>> =
-        [MenuBarPosition::TitleBar, MenuBarPosition::OwnRow]
-            .into_iter()
-            .map(|value| Labelled {
+    // The listed choice for an ACI value, or the bare number.
+    let color_choice = |value: u8| {
+        color_choice_options
+            .iter()
+            .find(|c| c.value == value)
+            .cloned()
+            .unwrap_or_else(|| Labelled {
                 value,
-                label: crate::ui::interface_settings::menu_bar_position_label(value),
+                label: format!("ACI {value}"),
             })
-            .collect();
-    let selected_menu_bar_position = menu_bar_positions
-        .iter()
-        .find(|choice| choice.value == prefs.menu_bar_position)
-        .cloned();
-    let qat_positions: Vec<Labelled<QatPosition>> = [
-        QatPosition::TitleBar,
-        QatPosition::BeforeTabs,
-        QatPosition::BelowRibbon,
-    ]
-    .into_iter()
-    .map(|value| Labelled {
-        value,
-        label: crate::ui::interface_settings::qat_position_label(value),
-    })
-    .collect();
-    let selected_qat_position = qat_positions
-        .iter()
-        .find(|choice| choice.value == prefs.qat_position)
-        .cloned();
+    };
 
-    let mut display = column![
-        text(crate::tr!("options", "theme-section")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::tr!("options", "theme-label"))
-                .size(12)
-                .width(150),
-            crate::ui::dropdown_list::pick_list(selected_theme, theme_options, |choice| choice
-                .label
-                .clone(),)
+    let display = if want(OptionsTab::Display) {
+        let palette = ui_theme.palette.to_iced();
+        let colors = [
+            (
+                crate::tr!("options", "color-background"),
+                palette.background,
+            ),
+            (crate::tr!("options", "color-text"), palette.text),
+            (crate::tr!("options", "color-primary"), palette.primary),
+            (crate::tr!("options", "color-success"), palette.success),
+            (crate::tr!("options", "color-warning"), palette.warning),
+            (crate::tr!("options", "color-danger"), palette.danger),
+        ];
+
+        let mut theme_rows = vec![Setting::new(
+            crate::tr!("options", "theme-label"),
+            crate::ui::dropdown_list::pick_list(selected_theme, theme_options, |choice| {
+                choice.label.clone()
+            }).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
             .on_select(|choice| Message::Options(OptionsMsg::ThemeChanged(choice.value)))
-            .width(sizing.width),
-        ]
-        .spacing(12)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        text(crate::tr!("options", "theme-help"))
-            .size(11)
-            .width(sizing.width),
-        Space::new().height(12),
-        color_controls,
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(ui_theme.exact_icon_colors)
-                .on_toggle(|on| Message::Options(OptionsMsg::ExactIconColorsChanged(on)))
-                .size(15),
-            text(crate::tr!("options", "exact-icon-colors")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(16),
+            .width(CONTROL_WIDTH),
+        )
+        .desc(crate::tr!("options", "theme-help"))];
+        for (index, (label, color)) in colors.into_iter().enumerate() {
+            let [r, g, bl, _] = color.into_rgba8();
+            let swatch = color_swatch(crate::ui::messages::UiColor::Theme(index), [r, g, bl]);
+            theme_rows.push(Setting::new(
+                label,
+                color_control(
+                    swatch,
+                    text_input("#RRGGBB", theme_color_inputs[index].as_str()).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10]).on_input(
+                        move |value| Message::Options(OptionsMsg::ThemeColorChanged(index, value)),
+                    ),
+                ),
+            ));
+        }
+        theme_rows.push(Setting::new(
+            crate::tr!("options", "exact-icon-colors"),
+            switch(ui_theme.exact_icon_colors)
+                .on_toggle(|on| Message::Options(OptionsMsg::ExactIconColorsChanged(on))),
+        ));
         // A list, not a slider: the dialog rescales under the cursor as the
         // value changes, which would drag a slider along with it.
-        row![
-            text(crate::t!("Interface scale")).size(12).width(150),
+        theme_rows.push(Setting::new(
+            crate::t!("Interface scale"),
             crate::ui::dropdown_list::pick_list(
                 Some(format!("{}%", prefs.ui_scale_percent)),
                 (75u16..=200)
@@ -830,1668 +648,1513 @@ pub fn view_window<'a>(
                     .map(|p| format!("{p}%"))
                     .collect::<Vec<_>>(),
                 |label: &String| label.clone(),
-            )
+            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
             .on_select(|label: String| {
-                Message::Options(OptionsMsg::UiScaleChanged(label.trim_end_matches('%').parse().unwrap_or(100)))
+                Message::Options(OptionsMsg::UiScaleChanged(
+                    label.trim_end_matches('%').parse().unwrap_or(100),
+                ))
             })
-            .width(sizing.width),
-        ]
-        .spacing(12)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        row![
-            text(crate::t!("Model Space Appearance")).size(15),
-            Space::new().width(Fill),
-            button(text(crate::t!("Restore Defaults")).size(11))
-                .on_press(Message::Options(OptionsMsg::RestoreModelSpaceDisplayDefaults))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Canvas mode")).size(12).width(140),
+            .width(CONTROL_WIDTH),
+        ));
+
+        let model_bg_rgb = model_space
+            .custom_bg
+            .unwrap_or(crate::ui::prefs::CLASSIC_CAD_DARK_BG);
+        let paper_bg_rgb = model_space
+            .custom_paper_bg
+            .unwrap_or(crate::ui::prefs::DEFAULT_PAPER_BG);
+        let desk_bg_rgb = model_space
+            .custom_desk_bg
+            .unwrap_or(crate::ui::prefs::DEFAULT_DESK_BG);
+        let mode_options = crate::ui::prefs::ModelSpaceMode::ALL
+            .into_iter()
+            .map(|value| Labelled {
+                label: crate::t!(value.label()).into_owned(),
+                value,
+            })
+            .collect::<Vec<_>>();
+        let selected_mode = mode_options
+            .iter()
+            .find(|choice| choice.value == model_space.mode)
+            .cloned();
+
+        let mut model_rows = vec![Setting::new(
+            crate::t!("Canvas mode"),
             crate::ui::dropdown_list::pick_list(selected_mode, mode_options, |choice| choice
                 .label
-                .clone(),)
+                .clone(),).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
             .on_select(|choice| Message::Options(OptionsMsg::ModelSpaceModeChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    ];
+            .width(CONTROL_WIDTH),
+        )
+        .desc(match model_space.mode {
+            crate::ui::prefs::ModelSpaceMode::MatchTheme => {
+                crate::t!("Canvas background, grid, and default line colors automatically adapt to the active theme.")
+            }
+            crate::ui::prefs::ModelSpaceMode::ClassicDark => {
+                crate::t!("Model space canvas remains locked to classic CAD dark charcoal (#212830).")
+            }
+            crate::ui::prefs::ModelSpaceMode::Custom => {
+                crate::t!("Custom background colors set above are applied to Model and Paper space.")
+            }
+        })];
+        if model_space.mode == crate::ui::prefs::ModelSpaceMode::Custom {
+            model_rows.push(Setting::new(
+                crate::t!("Model background"),
+                color_control(
+                    color_swatch(crate::ui::messages::UiColor::ModelBackground, model_bg_rgb),
+                    text_input("#RRGGBB", model_bg_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                        .on_input(|v0| Message::Options(OptionsMsg::ModelSpaceBgChanged(v0))),
+                ),
+            ));
+        }
+        model_rows.push(Setting::new(
+            crate::t!("Paper background"),
+            color_control(
+                color_swatch(crate::ui::messages::UiColor::PaperBackground, paper_bg_rgb),
+                text_input("#RRGGBB", paper_bg_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                    .on_input(|v0| Message::Options(OptionsMsg::PaperSpaceBgChanged(v0))),
+            ),
+        ));
+        model_rows.push(Setting::new(
+            crate::t!("Desk surround"),
+            color_control(
+                color_swatch(crate::ui::messages::UiColor::DeskBackground, desk_bg_rgb),
+                text_input("#RRGGBB", desk_bg_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                    .on_input(|v0| Message::Options(OptionsMsg::DeskSpaceBgChanged(v0))),
+            ),
+        ));
+        model_rows.push(Setting::new(
+            crate::t!("Grid opacity"),
+            slider_value(
+                slider(5..=100, model_space.grid_opacity.clamp(5, 100), |v0| {
+                    Message::Options(OptionsMsg::GridOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{}%", model_space.grid_opacity.clamp(5, 100)),
+            ),
+        ));
 
-    if model_space.mode == crate::ui::prefs::ModelSpaceMode::Custom {
-        display = display.push(Space::new().height(10)).push(
-            row![
-                text(crate::t!("Model background")).size(12).width(140),
-                color_swatch(crate::ui::messages::UiColor::ModelBackground, model_bg_rgb),
-                text_input("#RRGGBB", model_bg_input)
-                    .on_input(|v0| Message::Options(OptionsMsg::ModelSpaceBgChanged(v0)))
-                    .width(150),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
+        let crosshair_swatch = color_swatch(
+            crate::ui::messages::UiColor::Crosshair,
+            crosshair_color.unwrap_or([255, 255, 255]),
         );
-    }
+        let command_swatch = color_swatch(
+            crate::ui::messages::UiColor::CommandText,
+            command_text_color.unwrap_or([220, 220, 220]),
+        );
+        let snap_swatch = color_swatch(
+            crate::ui::messages::UiColor::SnapMarker,
+            snap_marker_color.unwrap_or([255, 230, 26]),
+        );
 
-    display = display.push(Space::new().height(10)).push(
-        row![
-            text(crate::t!("Paper background")).size(12).width(140),
-            color_swatch(crate::ui::messages::UiColor::PaperBackground, paper_bg_rgb),
-            text_input("#RRGGBB", paper_bg_input)
-                .on_input(|v0| Message::Options(OptionsMsg::PaperSpaceBgChanged(v0)))
-                .width(150),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    );
-
-    display = display.push(Space::new().height(10)).push(
-        row![
-            text(crate::t!("Desk surround")).size(12).width(140),
-            color_swatch(crate::ui::messages::UiColor::DeskBackground, desk_bg_rgb),
-            text_input("#RRGGBB", desk_bg_input)
-                .on_input(|v0| Message::Options(OptionsMsg::DeskSpaceBgChanged(v0)))
-                .width(150),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    );
-
-    display = display
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Grid opacity")).size(12).width(140),
-                slider(5..=100, model_space.grid_opacity.clamp(5, 100), |v0| Message::Options(OptionsMsg::GridOpacityChanged(v0)))
-                    .step(1)
-                    .width(Fill),
-                text(format!("{}%", model_space.grid_opacity.clamp(5, 100)))
-                    .size(11)
-                    .width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(6))
-        .push(
-            text(match model_space.mode {
-                crate::ui::prefs::ModelSpaceMode::MatchTheme => {
-                    crate::t!("Canvas background, grid, and default line colors automatically adapt to the active theme.")
-                }
-                crate::ui::prefs::ModelSpaceMode::ClassicDark => {
-                    crate::t!("Model space canvas remains locked to classic CAD dark charcoal (#212830).")
-                }
-                crate::ui::prefs::ModelSpaceMode::Custom => {
-                    crate::t!("Custom background colors set above are applied to Model and Paper space.")
-                }
-            })
-            .size(11)
-            .width(sizing.width),
-        )
-        .push(Space::new().height(24))
-        .push(text(crate::t!("Crosshair")).size(15))
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Crosshair size")).size(12).width(140),
-                slider(1..=100, cursor_size.clamp(1, 100), |v0| Message::Options(OptionsMsg::CursorSizeChanged(v0)))
-                    .step(1)
-                    .width(Fill),
-                text(format!("{}%", cursor_size.clamp(1, 100)))
-                    .size(11)
-                    .width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Cursor type")).size(12).width(140),
-                crate::ui::dropdown_list::pick_list(
-                    selected_cursor,
-                    cursor_options,
-                    |choice| choice.label.clone(),
-                )
-                .on_select(|choice| Message::Options(OptionsMsg::CursorTypeChanged(choice.value)))
-                .width(Fill),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Crosshair color")).size(12).width(140),
-                crosshair_swatch,
-                text_input(crate::t!("#RRGGBB or blank").as_ref(), crosshair_color_input)
-                    .on_input(|v0| Message::Options(OptionsMsg::CrosshairColorChanged(v0)))
-                    .width(150),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Snap marker color")).size(12).width(140),
-                snap_swatch,
-                text_input(crate::t!("#RRGGBB or blank").as_ref(), snap_marker_color_input)
-                    .on_input(|v0| Message::Snap(SnapMsg::MarkerColorChanged(v0)))
-                    .width(150),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Command line text color")).size(12).width(140),
-                command_swatch,
-                text_input(crate::t!("#RRGGBB or blank").as_ref(), command_text_color_input)
-                    .on_input(|v0| Message::Options(OptionsMsg::CommandTextColorChanged(v0)))
-                    .width(150),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(6))
-        .push(
-            text(crate::t!("Leave the color blank to keep automatic viewport contrast."))
-                .size(11)
-                .width(sizing.width),
-        )
-        .push(Space::new().height(24))
-        .push(text(crate::t!("Lineweight")).size(15))
-        .push(Space::new().height(10))
-        .push(
-            row![
-                iced::widget::checkbox(lineweight_display)
-                    .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay))
-                    .size(15),
-                text(crate::t!("Show Lineweight")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                iced::widget::checkbox(line_smoothing)
-                    .on_toggle(|on| Message::Options(OptionsMsg::LineSmoothingChanged(on)))
-                    .size(15),
-                text(crate::t!("Smooth lines")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Model display scale")).size(12).width(140),
-                slider(
-                    25..=200,
-                    lineweight_display_scale.clamp(25, 200),
-                    |v0| Message::Options(OptionsMsg::LineweightDisplayScaleChanged(v0)),
-                )
-                .step(1)
-                .width(Fill),
-                text(format!("{}%", lineweight_display_scale.clamp(25, 200)))
-                    .size(11)
-                    .width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(6))
-        .push(
-            text(crate::t!("Changes the on-screen width in Model without affecting plotted output."))
-                .size(11)
-                .width(sizing.width),
-        )
-        .push(Space::new().height(14))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.textfill)
-                    .on_toggle(|v0| Message::Options(OptionsMsg::TextFillChanged(v0)))
-                    .size(15),
-                text(crate::t!("Fill TrueType glyphs (TEXTFILL)")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(24))
-        .push(text(crate::t!("Window Elements")).size(15))
-        .push(Space::new().height(10))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.show_menu_bar)
-                    .on_toggle(|v0| Message::Options(OptionsMsg::MenuBarChanged(v0)))
-                    .size(15),
-                text(crate::t!("Show the menu bar (MENUBAR)")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                text(crate::tr!("interface-settings", "menu-bar-position-label"))
-                    .size(12)
-                    .width(150),
-                crate::ui::dropdown_list::pick_list(
-                    selected_menu_bar_position,
-                    menu_bar_positions,
-                    |choice| choice.label.clone(),
-                )
-                .on_select(|choice| Message::Options(OptionsMsg::MenuBarPositionChanged(choice.value)))
-                .width(sizing.width),
-            ]
-            .spacing(12)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.show_ribbon)
-                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::VisibleChanged(v0)))
-                    .size(15),
-                text(crate::t!("Show the ribbon (RIBBON / RIBBONCLOSE)")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                text(crate::tr!("interface-settings", "qat-position-label"))
-                    .size(12)
-                    .width(150),
-                crate::ui::dropdown_list::pick_list(
-                    selected_qat_position,
-                    qat_positions,
-                    |choice| choice.label.clone(),
-                )
-                .on_select(|choice| Message::Options(OptionsMsg::QatPositionChanged(choice.value)))
-                .width(sizing.width),
-            ]
-            .spacing(12)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.show_status_bar)
-                    .on_toggle(|v0| Message::Options(OptionsMsg::StatusBarChanged(v0)))
-                    .size(15),
-                text(crate::tr!("interface-settings", "show-status-bar")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.ribbon_centered)
-                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::CenteredChanged(v0)))
-                    .size(15),
-                text(crate::tr!("ribbon-menu", "center-ribbon")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(8))
-        .push(
-            row![
-                iced::widget::checkbox(prefs.ribbon_wheel_tabs)
-                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::WheelTabsChanged(v0)))
-                    .size(15),
-                text(crate::tr!("ribbon-menu", "wheel-switches-tabs")).size(12),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(24))
-        .push(text(crate::t!("Command Line")).size(15))
-        .push(Space::new().height(10))
-        .push(
-            row![
-                text(crate::t!("Prompt lines")).size(12).width(140),
-                slider(
-                    0..=50,
-                    prefs.cliprompt_lines.clamp(0, 50),
-                    |v0| Message::Options(OptionsMsg::ClipromptLinesChanged(v0)),
-                )
-                .step(1)
-                .width(Fill),
-                text(prefs.cliprompt_lines.clamp(0, 50).to_string())
-                    .size(11)
-                    .width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(6))
-        .push(
-            text(crate::t!(
-                "Temporary prompt lines shown above the command window (CLIPROMPTLINES)."
-            ))
-            .size(11)
-            .width(sizing.width),
-        )
-        .push(Space::new().height(12))
-        .push(
-            row![
-                text(crate::t!("History fade time")).size(12).width(140),
-                slider(
-                    0..=60000,
-                    prefs.commandline_fade_ms.clamp(0, 60000),
-                    |v0| Message::CommandLine(CommandLineMsg::FadeChanged(v0)),
-                )
-                .step(250)
-                .width(Fill),
-                text(if prefs.commandline_fade_ms <= 0 {
-                    crate::t!("Never").into_owned()
-                } else {
-                    format!("{:.1} s", prefs.commandline_fade_ms as f32 / 1000.0)
+        // Window Elements: the same choices as Interface Settings.
+        use crate::ui::menu_bar::MenuBarPosition;
+        use crate::ui::ribbon::QatPosition;
+        let menu_bar_positions: Vec<Labelled<MenuBarPosition>> =
+            [MenuBarPosition::TitleBar, MenuBarPosition::OwnRow]
+                .into_iter()
+                .map(|value| Labelled {
+                    value,
+                    label: crate::ui::interface_settings::menu_bar_position_label(value),
                 })
-                .size(11)
-                .width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(6))
-        .push(
-            text(crate::t!(
-                "How long overlay history lines stay visible; 0 means never fade (COMMANDLINEFADETIME)."
-            ))
-            .size(11)
-            .width(sizing.width),
-        )
-        .push(Space::new().height(12))
-        .push(
-            row![
-                text(crate::t!("Command line opacity")).size(12).width(140),
-                slider(
-                    20..=100,
-                    prefs.command_line_opacity.clamp(20, 100),
-                    |v0| Message::CommandLine(CommandLineMsg::OpacityChanged(v0)),
-                )
-                .step(5u8)
-                .width(Fill),
-                text(format!("{}%", prefs.command_line_opacity)).size(11).width(44),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .push(Space::new().height(12))
-        .push({
-            // The interface font first (stored as ""), then the installed
-            // families.
-            let default_label = crate::t!("Interface font").into_owned();
-            let mut families = vec![default_label.clone()];
-            families.extend(crate::scene::text::sysfont::picker_families());
-            let selected = if prefs.command_line_font.is_empty() {
-                default_label.clone()
-            } else {
-                prefs.command_line_font.clone()
-            };
-            row![
-                text(crate::t!("Command line font")).size(12).width(140),
-                crate::ui::dropdown_list::pick_list(Some(selected), families, |family| family.clone())
-                    .on_select(move |family| {
-                        Message::CommandLine(CommandLineMsg::FontChanged(if family == default_label {
-                            String::new()
-                        } else {
-                            family
-                        }))
-                    })
-                    .width(Fill),
-                crate::ui::dropdown_list::pick_list(
-                    Some(prefs.command_line_font_size),
-                    (8..=24u16).collect::<Vec<_>>(),
-                    |size| size.to_string(),
-                )
-                .on_select(|v0| Message::CommandLine(CommandLineMsg::FontSizeChanged(v0)))
-                .width(60),
-            ]
-            .spacing(10)
-            .align_y(iced::Center)
-        });
+                .collect();
+        let selected_menu_bar_position = menu_bar_positions
+            .iter()
+            .find(|choice| choice.value == prefs.menu_bar_position)
+            .cloned();
+        let qat_positions: Vec<Labelled<QatPosition>> = [
+            QatPosition::TitleBar,
+            QatPosition::BeforeTabs,
+            QatPosition::BelowRibbon,
+        ]
+        .into_iter()
+        .map(|value| Labelled {
+            value,
+            label: crate::ui::interface_settings::qat_position_label(value),
+        })
+        .collect();
+        let selected_qat_position = qat_positions
+            .iter()
+            .find(|choice| choice.value == prefs.qat_position)
+            .cloned();
 
-    let display_element = display.spacing(0).width(sizing.width);
+        // The interface font first (stored as ""), then the installed
+        // families.
+        let default_label = crate::t!("Interface font").into_owned();
+        let mut families = vec![default_label.clone()];
+        families.extend(crate::scene::text::sysfont::picker_families());
+        let selected_family = if prefs.command_line_font.is_empty() {
+            default_label.clone()
+        } else {
+            prefs.command_line_font.clone()
+        };
 
-    let selection = column![
-        text(crate::t!("Selection")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Pick box size")).size(12).width(140),
-            slider(0..=50, selection.pick_box.clamp(0, 50), |v0| Message::Options(OptionsMsg::PickBoxChanged(v0)))
-                .step(1)
-                .width(Fill),
-            text(selection.pick_box.clamp(0, 50).to_string())
-                .size(11)
-                .width(44),
+        vec![
+            Section::new(crate::tr!("options", "theme-section"), theme_rows),
+            Section::new(crate::t!("Model Space Appearance"), model_rows).action(row_button(
+                crate::t!("Restore Defaults"),
+                Some(Message::Options(OptionsMsg::RestoreModelSpaceDisplayDefaults)),
+            )),
+            Section::new(
+                crate::t!("Crosshair"),
+                vec![
+                    Setting::new(
+                        crate::t!("Crosshair size"),
+                        slider_value(
+                            slider(1..=100, cursor_size.clamp(1, 100), |v0| {
+                                Message::Options(OptionsMsg::CursorSizeChanged(v0))
+                            }).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{}%", cursor_size.clamp(1, 100)),
+                        ),
+                    )
+                    .var("CURSORSIZE"),
+                    Setting::new(
+                        crate::t!("Cursor type"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_cursor,
+                            cursor_options,
+                            |choice| choice.label.clone(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice| Message::Options(OptionsMsg::CursorTypeChanged(choice.value)))
+                        .width(CONTROL_WIDTH),
+                    ),
+                    Setting::new(
+                        crate::t!("Crosshair color"),
+                        color_control(
+                            crosshair_swatch,
+                            text_input(crate::t!("#RRGGBB or blank").as_ref(), crosshair_color_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Options(OptionsMsg::CrosshairColorChanged(v0))),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Snap marker color"),
+                        color_control(
+                            snap_swatch,
+                            text_input(crate::t!("#RRGGBB or blank").as_ref(), snap_marker_color_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Snap(SnapMsg::MarkerColorChanged(v0))),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Command line text color"),
+                        color_control(
+                            command_swatch,
+                            text_input(crate::t!("#RRGGBB or blank").as_ref(), command_text_color_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Options(OptionsMsg::CommandTextColorChanged(v0))),
+                        ),
+                    ),
+                    Setting::note(crate::t!("Leave the color blank to keep automatic viewport contrast.")),
+                ],
+            ),
+            Section::new(
+                crate::t!("Lineweight"),
+                vec![
+                    Setting::new(
+                        crate::t!("Show Lineweight"),
+                        switch(lineweight_display)
+                            .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay)),
+                    )
+                    .var("LWDISPLAY"),
+                    Setting::new(
+                        crate::t!("Smooth lines"),
+                        switch(line_smoothing).on_toggle(|on| Message::Options(OptionsMsg::LineSmoothingChanged(on))),
+                    )
+                    .var("LINESMOOTHING"),
+                    Setting::new(
+                        crate::t!("Model display scale"),
+                        slider_value(
+                            slider(
+                                25..=200,
+                                lineweight_display_scale.clamp(25, 200),
+                                |v0| Message::Options(OptionsMsg::LineweightDisplayScaleChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{}%", lineweight_display_scale.clamp(25, 200)),
+                        ),
+                    )
+                    .desc(crate::t!("Changes the on-screen width in Model without affecting plotted output.")),
+                    Setting::new(
+                        crate::t!("Fill TrueType glyphs (TEXTFILL)"),
+                        switch(prefs.textfill).on_toggle(|v0| Message::Options(OptionsMsg::TextFillChanged(v0))),
+                    )
+                    .var("TEXTFILL"),
+                ],
+            ),
+            Section::new(
+                crate::t!("Window Elements"),
+                vec![
+                    Setting::new(
+                        crate::t!("Show the menu bar (MENUBAR)"),
+                        switch(prefs.show_menu_bar).on_toggle(|v0| Message::Options(OptionsMsg::MenuBarChanged(v0))),
+                    )
+                    .var("MENUBAR"),
+                    Setting::new(
+                        crate::tr!("interface-settings", "menu-bar-position-label"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_menu_bar_position,
+                            menu_bar_positions,
+                            |choice| choice.label.clone(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice| Message::Options(OptionsMsg::MenuBarPositionChanged(choice.value)))
+                        .width(CONTROL_WIDTH),
+                    ),
+                    Setting::new(
+                        crate::t!("Show the ribbon (RIBBON / RIBBONCLOSE)"),
+                        switch(prefs.show_ribbon).on_toggle(|v0| Message::Ribbon(RibbonMsg::VisibleChanged(v0))),
+                    )
+                    .var("RIBBON / RIBBONCLOSE"),
+                    Setting::new(
+                        crate::tr!("interface-settings", "qat-position-label"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_qat_position,
+                            qat_positions,
+                            |choice| choice.label.clone(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice| Message::Options(OptionsMsg::QatPositionChanged(choice.value)))
+                        .width(CONTROL_WIDTH),
+                    ),
+                    Setting::new(
+                        crate::tr!("interface-settings", "show-status-bar"),
+                        switch(prefs.show_status_bar)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::StatusBarChanged(v0))),
+                    )
+                    .var("STATUSBAR"),
+                    Setting::new(
+                        crate::tr!("ribbon-menu", "center-ribbon"),
+                        switch(prefs.ribbon_centered).on_toggle(|v0| Message::Ribbon(RibbonMsg::CenteredChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("ribbon-menu", "wheel-switches-tabs"),
+                        switch(prefs.ribbon_wheel_tabs)
+                            .on_toggle(|v0| Message::Ribbon(RibbonMsg::WheelTabsChanged(v0))),
+                    ),
+                ],
+            ),
+            Section::new(
+                crate::t!("Command Line"),
+                vec![
+                    Setting::new(
+                        crate::t!("Prompt lines"),
+                        slider_value(
+                            slider(
+                                0..=50,
+                                prefs.cliprompt_lines.clamp(0, 50),
+                                |v0| Message::Options(OptionsMsg::ClipromptLinesChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            prefs.cliprompt_lines.clamp(0, 50).to_string(),
+                        ),
+                    )
+                    .var("CLIPROMPTLINES")
+                    .desc(crate::t!(
+                        "Temporary prompt lines shown above the command window (CLIPROMPTLINES)."
+                    )),
+                    Setting::new(
+                        crate::t!("History fade time"),
+                        slider_value(
+                            slider(
+                                0..=60000,
+                                prefs.commandline_fade_ms.clamp(0, 60000),
+                                |v0| Message::CommandLine(CommandLineMsg::FadeChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(250),
+                            if prefs.commandline_fade_ms <= 0 {
+                                crate::t!("Never").into_owned()
+                            } else {
+                                format!("{:.1} s", prefs.commandline_fade_ms as f32 / 1000.0)
+                            },
+                        ),
+                    )
+                    .var("COMMANDLINEFADETIME")
+                    .desc(crate::t!(
+                        "How long overlay history lines stay visible; 0 means never fade (COMMANDLINEFADETIME)."
+                    )),
+                    Setting::new(
+                        crate::t!("Command line opacity"),
+                        slider_value(
+                            slider(
+                                20..=100,
+                                prefs.command_line_opacity.clamp(20, 100),
+                                |v0| Message::CommandLine(CommandLineMsg::OpacityChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(5u8),
+                            format!("{}%", prefs.command_line_opacity),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Command line font"),
+                        row![
+                            crate::ui::dropdown_list::pick_list(Some(selected_family), families, |family| family.clone()).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                                .on_select(move |family| {
+                                    Message::CommandLine(CommandLineMsg::FontChanged(if family == default_label {
+                                        String::new()
+                                    } else {
+                                        family
+                                    }))
+                                })
+                                .width(CONTROL_WIDTH - 70.0),
+                            crate::ui::dropdown_list::pick_list(
+                                Some(prefs.command_line_font_size),
+                                (8..=24u16).collect::<Vec<_>>(),
+                                |size| size.to_string(),
+                            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(|v0| Message::CommandLine(CommandLineMsg::FontSizeChanged(v0)))
+                            .width(60),
+                        ]
+                        .spacing(10)
+                        .align_y(iced::Center),
+                    ),
+                ],
+            ),
         ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        text(crate::t!(
-            "Controls both the visible selection box and the click aperture."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Aperture size")).size(12).width(140),
-            slider(
-                crate::snap::MIN_OSNAP_RADIUS_PX as i32..=crate::snap::MAX_OSNAP_RADIUS_PX as i32,
-                selection.aperture,
-                |v0| Message::Options(OptionsMsg::ApertureChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(selection.aperture.to_string()).size(11).width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        text(crate::t!("How close, in pixels, the cursor must come to catch an object snap."))
-            .size(11)
-            .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Selection Modes")).size(15),
-        Space::new().height(10),
-        row![
-            // Checked is the inverse of PICKADD: plain clicks replace and Shift adds.
-            iced::widget::checkbox(!selection.pick_add)
-                .on_toggle(|v0| Message::Options(OptionsMsg::ShiftToAddToggled(v0)))
-                .size(15),
-            text(crate::t!("Use Shift to add to selection (PICKADD)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(selection.pick_first)
-                .on_toggle(|v0| Message::Options(OptionsMsg::PickFirstToggled(v0)))
-                .size(15),
-            text(crate::t!("Noun/Verb Selection (PICKFIRST)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(selection.pick_auto & 1 != 0)
-                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(1, checked)))
-                .size(15),
-            text(crate::t!("Implied Windowing (PICKAUTO)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(selection.pick_auto & 2 != 0)
-                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(2, checked)))
-                .size(15),
-            text(crate::t!("Allow Press and Drag on Object")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(selection.pick_auto & 4 != 0)
-                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(4, checked)))
-                .size(15),
-            text(crate::t!("Allow Press and Drag for Lasso")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Window Selection Method (PICKDRAG)")).size(12),
+    } else {
+        Vec::new()
+    };
+
+    let selection_page = if want(OptionsTab::Selection) {
+        let color_pick = |value: u8, on: fn(u8) -> Message| {
             crate::ui::dropdown_list::pick_list(
-                Some(selection.pick_drag_mode),
-                vec![0_u8, 1, 2],
-                |mode| match mode {
-                    0 => crate::t!("Two clicks").into_owned(),
-                    1 => crate::t!("Press and drag").into_owned(),
-                    _ => crate::t!("Two clicks or drag").into_owned(),
-                },
-            )
-            .on_select(|v0| Message::Options(OptionsMsg::PickDragModeChanged(v0)))
-            .width(Fill),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Picked SCALE Factor (SCALEPICKMODE)")).size(12),
-            crate::ui::dropdown_list::pick_list(
-                Some(selection.scale_pick_mode),
-                vec![0_u8, 1],
-                |mode| match mode {
-                    0 => crate::t!("Distance from base point").into_owned(),
-                    _ => crate::t!("Relative to selection size").into_owned(),
-                },
-            )
-            .on_select(|v0| Message::Options(OptionsMsg::ScalePickModeChanged(v0)))
-            .width(Fill),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(selection.selection_cycling)
-                .on_toggle(|v0| Message::Selection(SelectionMsg::CyclingChanged(v0)))
-                .size(15),
-            text(crate::t!("Selection Cycling")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        row![
-            text(crate::t!("Visual Effect Settings")).size(15),
-            Space::new().width(Fill),
-            button(text(crate::t!("Restore Defaults")).size(11))
-                .on_press(Message::Options(OptionsMsg::RestoreSelectionVisualDefaults))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(model_space.selection_area)
-                .on_toggle(|v0| Message::Selection(SelectionMsg::AreaToggled(v0)))
-                .size(15),
-            text(crate::t!("Indicate selection area with transparent fill (SELECTIONAREA)"))
-                .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Selection area opacity")).size(12).width(140),
-            slider(
-                0..=100,
-                model_space.selection_opacity.clamp(0, 100),
-                |v0| Message::Selection(SelectionMsg::OpacityChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(format!("{}%", model_space.selection_opacity.clamp(0, 100)))
-                .size(11)
-                .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Transparency of the window and crossing selection areas (SELECTIONAREAOPACITY)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Window selection color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_window_color),
+                Some(color_choice(value)),
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
+            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+            .on_select(move |choice| on(choice.value))
+            .width(CONTROL_WIDTH)
+        };
+        vec![
+            Section::new(
+                crate::t!("Selection"),
+                vec![
+                    Setting::new(
+                        crate::t!("Pick box size"),
+                        slider_value(
+                            slider(0..=50, selection.pick_box.clamp(0, 50), |v0| {
+                                Message::Options(OptionsMsg::PickBoxChanged(v0))
+                            }).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            selection.pick_box.clamp(0, 50).to_string(),
+                        ),
+                    )
+                    .var("PICKBOX")
+                    .desc(crate::t!(
+                        "Controls both the visible selection box and the click aperture."
+                    )),
+                    Setting::new(
+                        crate::t!("Aperture size"),
+                        slider_value(
+                            slider(
+                                crate::snap::MIN_OSNAP_RADIUS_PX as i32..=crate::snap::MAX_OSNAP_RADIUS_PX as i32,
+                                selection.aperture,
+                                |v0| Message::Options(OptionsMsg::ApertureChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            selection.aperture.to_string(),
+                        ),
+                    )
+                    .var("APERTURE")
+                    .desc(crate::t!("How close, in pixels, the cursor must come to catch an object snap.")),
+                ],
+            ),
+            Section::new(
+                crate::t!("Selection Modes"),
+                vec![
+                    // On is the inverse of PICKADD: plain clicks replace and Shift adds.
+                    Setting::new(
+                        crate::t!("Use Shift to add to selection (PICKADD)"),
+                        switch(!selection.pick_add)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::ShiftToAddToggled(v0))),
+                    )
+                    .var("PICKADD"),
+                    Setting::new(
+                        crate::t!("Noun/Verb Selection (PICKFIRST)"),
+                        switch(selection.pick_first)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::PickFirstToggled(v0))),
+                    )
+                    .var("PICKFIRST"),
+                    Setting::new(
+                        crate::t!("Implied Windowing (PICKAUTO)"),
+                        switch(selection.pick_auto & 1 != 0)
+                            .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(1, checked))),
+                    )
+                    .var("PICKAUTO"),
+                    Setting::new(
+                        crate::t!("Allow Press and Drag on Object"),
+                        switch(selection.pick_auto & 2 != 0)
+                            .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(2, checked))),
+                    ),
+                    Setting::new(
+                        crate::t!("Allow Press and Drag for Lasso"),
+                        switch(selection.pick_auto & 4 != 0)
+                            .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(4, checked))),
+                    ),
+                    Setting::new(
+                        crate::t!("Window Selection Method (PICKDRAG)"),
+                        crate::ui::dropdown_list::pick_list(
+                            Some(selection.pick_drag_mode),
+                            vec![0_u8, 1, 2],
+                            |mode| match mode {
+                                0 => crate::t!("Two clicks").into_owned(),
+                                1 => crate::t!("Press and drag").into_owned(),
+                                _ => crate::t!("Two clicks or drag").into_owned(),
+                            },
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|v0| Message::Options(OptionsMsg::PickDragModeChanged(v0)))
+                        .width(CONTROL_WIDTH),
+                    )
+                    .var("PICKDRAG"),
+                    Setting::new(
+                        crate::t!("Picked SCALE Factor (SCALEPICKMODE)"),
+                        crate::ui::dropdown_list::pick_list(
+                            Some(selection.scale_pick_mode),
+                            vec![0_u8, 1],
+                            |mode| match mode {
+                                0 => crate::t!("Distance from base point").into_owned(),
+                                _ => crate::t!("Relative to selection size").into_owned(),
+                            },
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|v0| Message::Options(OptionsMsg::ScalePickModeChanged(v0)))
+                        .width(CONTROL_WIDTH),
+                    )
+                    .var("SCALEPICKMODE"),
+                    Setting::new(
+                        crate::t!("Selection Cycling"),
+                        switch(selection.selection_cycling)
+                            .on_toggle(|v0| Message::Selection(SelectionMsg::CyclingChanged(v0))),
+                    ),
+                ],
+            ),
+            Section::new(
+                crate::t!("Visual Effect Settings"),
+                vec![
+                    Setting::new(
+                        crate::t!("Indicate selection area with transparent fill (SELECTIONAREA)"),
+                        switch(model_space.selection_area)
+                            .on_toggle(|v0| Message::Selection(SelectionMsg::AreaToggled(v0))),
+                    )
+                    .var("SELECTIONAREA"),
+                    Setting::new(
+                        crate::t!("Selection area opacity"),
+                        slider_value(
+                            slider(
+                                0..=100,
+                                model_space.selection_opacity.clamp(0, 100),
+                                |v0| Message::Selection(SelectionMsg::OpacityChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{}%", model_space.selection_opacity.clamp(0, 100)),
+                        ),
+                    )
+                    .var("SELECTIONAREAOPACITY")
+                    .desc(crate::t!(
+                        "Transparency of the window and crossing selection areas (SELECTIONAREAOPACITY)."
+                    )),
+                    Setting::new(
+                        crate::t!("Window selection color"),
+                        color_pick(model_space.selection_window_color, |v| {
+                            Message::Selection(SelectionMsg::WindowColorChanged(v))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::t!("Crossing selection color"),
+                        color_pick(model_space.selection_crossing_color, |v| {
+                            Message::Selection(SelectionMsg::CrossingColorChanged(v))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::t!("Show selection effect (SELECTIONEFFECT)"),
+                        switch(model_space.selection_effect)
+                            .on_toggle(|v0| Message::Selection(SelectionMsg::EffectToggled(v0))),
+                    )
+                    .var("SELECTIONEFFECT"),
+                    Setting::new(
+                        crate::t!("Selection highlight color"),
+                        color_pick(model_space.selection_highlight_color, |v| {
+                            Message::Selection(SelectionMsg::HighlightColorChanged(v))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::t!("Selection highlight opacity"),
+                        slider_value(
+                            slider(
+                                10..=100,
+                                model_space.selection_highlight_opacity.clamp(10, 100),
+                                |v0| Message::Selection(SelectionMsg::HighlightOpacityChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(5),
+                            format!("{}%", model_space.selection_highlight_opacity.clamp(10, 100)),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Selection highlight extra width"),
+                        slider_value(
+                            slider(
+                                0..=6,
+                                model_space.selection_highlight_widen.min(6),
+                                |v0| Message::Selection(SelectionMsg::HighlightWidenChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{} px", model_space.selection_highlight_widen.min(6)),
+                        ),
+                    ),
+                ],
             )
-            .on_select(|choice| Message::Selection(SelectionMsg::WindowColorChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Crossing selection color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_crossing_color),
-                color_choice_options.clone(),
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Selection(SelectionMsg::CrossingColorChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(model_space.selection_effect)
-                .on_toggle(|v0| Message::Selection(SelectionMsg::EffectToggled(v0)))
-                .size(15),
-            text(crate::t!("Show selection effect (SELECTIONEFFECT)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Selection highlight color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_highlight_color),
-                color_choice_options.clone(),
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Selection(SelectionMsg::HighlightColorChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Selection highlight opacity")).size(12).width(140),
-            slider(
-                10..=100,
-                model_space.selection_highlight_opacity.clamp(10, 100),
-                |v0| Message::Selection(SelectionMsg::HighlightOpacityChanged(v0)),
-            )
-            .step(5)
-            .width(Fill),
-            text(format!("{}%", model_space.selection_highlight_opacity.clamp(10, 100)))
-                .size(11)
-                .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Selection highlight extra width")).size(12).width(140),
-            slider(
-                0..=6,
-                model_space.selection_highlight_widen.min(6),
-                |v0| Message::Selection(SelectionMsg::HighlightWidenChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(format!("{} px", model_space.selection_highlight_widen.min(6)))
-                .size(11)
-                .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        text(crate::t!("Preview")).size(15),
-        Space::new().height(10),
-        row![
+            .action(row_button(
+                crate::t!("Restore Defaults"),
+                Some(Message::Options(OptionsMsg::RestoreSelectionVisualDefaults)),
+            )),
             // SELECTIONPREVIEW is a bitmask; bit 1 is the idle rollover and
             // bit 2 the one that runs while a command is gathering objects.
-            iced::widget::checkbox(model_space.selection_preview & 1 != 0)
-                .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewIdleToggled(v0)))
-                .size(15),
-            text(crate::t!("Preview selection when no command is active")).size(12),
+            Section::new(
+                crate::t!("Preview"),
+                vec![
+                    Setting::new(
+                        crate::t!("Preview selection when no command is active"),
+                        switch(model_space.selection_preview & 1 != 0)
+                            .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewIdleToggled(v0))),
+                    )
+                    .var("SELECTIONPREVIEW"),
+                    Setting::new(
+                        crate::t!("Preview selection during a command"),
+                        switch(model_space.selection_preview & 2 != 0)
+                            .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewCommandToggled(v0))),
+                    )
+                    .var("SELECTIONPREVIEW"),
+                    Setting::note(crate::t!(
+                        "Highlights the object under the cursor before it is picked (SELECTIONPREVIEW)."
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Grip Settings"),
+                vec![
+                    Setting::new(
+                        crate::t!("Grip size"),
+                        slider_value(
+                            slider(
+                                1..=25,
+                                model_space.grip_size.clamp(1, 25),
+                                |v0| Message::Grip(GripMsg::SizeChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{} px", model_space.grip_size.clamp(1, 25)),
+                        ),
+                    )
+                    .var("GRIPSIZE"),
+                    // Values above the slider range remain available through SETVAR.
+                    Setting::new(
+                        crate::t!("Object limit for grips"),
+                        slider_value(
+                            slider(
+                                0..=1000,
+                                selection.grip_object_limit.clamp(0, 1000),
+                                |v0| Message::Grip(GripMsg::ObjectLimitChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            if selection.grip_object_limit == 0 {
+                                crate::t!("Unlimited").into_owned()
+                            } else {
+                                selection.grip_object_limit.to_string()
+                            },
+                        ),
+                    )
+                    .var("GRIPOBJLIMIT")
+                    .desc(crate::t!(
+                        "Past this many selected objects no grips are drawn; 0 removes the limit (GRIPOBJLIMIT)."
+                    )),
+                    Setting::new(
+                        crate::t!("Unselected grip color"),
+                        color_pick(model_space.grip_color, |v| Message::Grip(GripMsg::ColorChanged(v))),
+                    ),
+                    Setting::new(
+                        crate::t!("Selected/hot grip color"),
+                        color_pick(model_space.grip_hot, |v| Message::Grip(GripMsg::HotChanged(v))),
+                    ),
+                    Setting::new(
+                        crate::t!("Hover grip color"),
+                        color_pick(model_space.grip_hover, |v| Message::Grip(GripMsg::HoverChanged(v))),
+                    ),
+                ],
+            ),
         ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(model_space.selection_preview & 2 != 0)
-                .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewCommandToggled(v0)))
-                .size(15),
-            text(crate::t!("Preview selection during a command")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Highlights the object under the cursor before it is picked (SELECTIONPREVIEW)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Grip Settings")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Grip size")).size(12).width(140),
-            slider(
-                1..=25,
-                model_space.grip_size.clamp(1, 25),
-                |v0| Message::Grip(GripMsg::SizeChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(format!("{} px", model_space.grip_size.clamp(1, 25)))
-                .size(11)
-                .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Object limit for grips")).size(12).width(140),
-            // Values above the slider range remain available through SETVAR.
-            slider(
-                0..=1000,
-                selection.grip_object_limit.clamp(0, 1000),
-                |v0| Message::Grip(GripMsg::ObjectLimitChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(if selection.grip_object_limit == 0 {
-                crate::t!("Unlimited").into_owned()
-            } else {
-                selection.grip_object_limit.to_string()
-            })
-            .size(11)
-            .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Past this many selected objects no grips are drawn; 0 removes the limit (GRIPOBJLIMIT)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Unselected grip color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_grip_color),
-                color_choice_options.clone(),
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Grip(GripMsg::ColorChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Selected/hot grip color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_grip_hot),
-                color_choice_options.clone(),
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Grip(GripMsg::HotChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Hover grip color")).size(12).width(140),
-            crate::ui::dropdown_list::pick_list(
-                Some(selected_grip_hover),
-                color_choice_options,
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Grip(GripMsg::HoverChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    ]
-    .spacing(0)
-    .width(sizing.width);
+    } else {
+        Vec::new()
+    };
 
-    // ANNOAUTOSCALE's magnitude decides which objects a newly added scale
-    // reaches — 1 skips layers that are off, frozen, locked or frozen in the
-    // viewport, 2 keeps locked ones, 3 skips only locked, 4 takes everything.
-    // The sign is the on/off the status-bar pill flips, so the mode survives
-    // being switched off and back on.
-    let auto_scale_options = [
-        (0i8, "Off"),
-        (1, "Skip objects on layers that are off, frozen or locked"),
-        (2, "Skip objects on layers that are off or frozen"),
-        (3, "Skip objects on locked layers"),
-        (4, "All annotative objects"),
-    ]
-    .into_iter()
-    .map(|(value, label)| Labelled {
-        value,
-        label: crate::t!(label).into_owned(),
-    })
-    .collect::<Vec<_>>();
-    let selected_auto_scale = auto_scale_options
-        .iter()
-        .find(|choice| choice.value == prefs.annotation_auto_scale.max(0))
-        .cloned();
-
-    let qdim_options = [(0u8, "Endpoints"), (1, "Intersections")]
+    let user_prefs = if want(OptionsTab::UserPreferences) {
+        // ANNOAUTOSCALE's magnitude decides which objects a newly added scale
+        // reaches — 1 skips layers that are off, frozen, locked or frozen in the
+        // viewport, 2 keeps locked ones, 3 skips only locked, 4 takes everything.
+        // The sign is the on/off the status-bar pill flips, so the mode survives
+        // being switched off and back on.
+        let auto_scale_options = [
+            (0i8, "Off"),
+            (1, "Skip objects on layers that are off, frozen or locked"),
+            (2, "Skip objects on layers that are off or frozen"),
+            (3, "Skip objects on locked layers"),
+            (4, "All annotative objects"),
+        ]
         .into_iter()
         .map(|(value, label)| Labelled {
             value,
             label: crate::t!(label).into_owned(),
         })
         .collect::<Vec<_>>();
-    let selected_qdim = qdim_options
-        .iter()
-        .find(|choice| choice.value == prefs.qdim_snap_priority)
-        .cloned();
+        let selected_auto_scale = auto_scale_options
+            .iter()
+            .find(|choice| choice.value == prefs.annotation_auto_scale.max(0))
+            .cloned();
 
-    let user_prefs = column![
-        text(crate::t!("User Preferences")).size(15),
-        Space::new().height(10),
-        spacemouse,
-        Space::new().height(12),
-        text(crate::t!("Navigation style")).size(15),
-        Space::new().height(10),
-        crate::ui::dropdown_list::pick_list(
-            Some(prefs.navigation_style),
-            crate::ui::prefs::NavigationStyle::ALL,
-            |style| style.to_string(),
-        )
-        .on_select(|v0| Message::Options(OptionsMsg::NavigationStyleChanged(v0)))
-        .text_size(12),
-        Space::new().height(12),
-        text(crate::t!("Zoom")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.zoom_wheel_reversed)
-                .on_toggle(|v0| Message::Options(OptionsMsg::ZoomWheelReversedChanged(v0)))
-                .size(15),
-            text(crate::t!("Reverse mouse wheel zoom (ZOOMWHEEL)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.touchpad_pan)
-                .on_toggle(|v0| Message::Options(OptionsMsg::TouchpadPanChanged(v0)))
-                .size(15),
-            text(crate::t!("Touchpad: scroll pans, Ctrl+scroll or pinch zooms")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.keypad_decimal_point)
-                .on_toggle(|v0| Message::Options(OptionsMsg::KeypadDecimalPointChanged(v0)))
-                .size(15),
-            text(crate::t!(
-                "Numeric keypad: the decimal key always types a point (off: the layout's character, so a comma separates coordinates)"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            text(crate::t!("Zoom factor")).size(12).width(150),
-            slider(
-                crate::ui::prefs::ZOOM_FACTOR_MIN..=crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
-                prefs
-                    .zoom_factor
-                    .clamp(crate::ui::prefs::ZOOM_FACTOR_MIN, crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX),
-                |v0| Message::Options(OptionsMsg::ZoomFactorChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text_input("60", zoom_factor_input)
-                .on_input(|v0| Message::Options(OptionsMsg::ZoomFactorInputChanged(v0)))
-                .width(52),
-            text(crate::tf!(
-                "{:.1}% a notch",
-                crate::ui::prefs::zoom_notch_percent(prefs.zoom_factor)
-            ))
-            .size(11)
-            .width(76),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!("How far one wheel notch zooms (ZOOMFACTOR)."))
-            .size(11)
-            .width(sizing.width),
-        Space::new().height(4),
-        text(crate::tf!(
-            "The slider covers the system variable's {} to {}; the field takes up to {} for a faster wheel.",
-            crate::ui::prefs::ZOOM_FACTOR_MIN,
-            crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
-            crate::ui::prefs::ZOOM_FACTOR_MAX
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Text and Dimensions")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.texteditmode)
-                .on_toggle(|v0| Message::Options(OptionsMsg::TextEditModeChanged(v0)))
-                .size(15),
-            text(crate::t!("TEXTEDIT edits one object and ends (TEXTEDITMODE)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            iced::widget::checkbox(prefs.dimension_continue_mode == 1)
-                .on_toggle(|v0| Message::Options(OptionsMsg::DimContinueModeChanged(v0)))
-                .size(15),
-            text(crate::t!(
-                "Continued dimensions inherit the base dimension's layer and style (DIMCONTINUEMODE)"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            text(crate::t!("QDIM origin priority")).size(12).width(150),
-            crate::ui::dropdown_list::pick_list(selected_qdim, qdim_options, |choice| choice.label.clone())
-                .on_select(|choice| Message::Options(OptionsMsg::QdimSnapPriorityChanged(choice.value)))
-                .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Which points QDIM measures from. Also settable inside the command."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Annotation")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Add scales automatically")).size(12).width(150),
-            crate::ui::dropdown_list::pick_list(selected_auto_scale, auto_scale_options, |choice| {
-                choice.label.clone()
+        let qdim_options = [(0u8, "Endpoints"), (1, "Intersections")]
+            .into_iter()
+            .map(|(value, label)| Labelled {
+                value,
+                label: crate::t!(label).into_owned(),
             })
-            .on_select(|choice| Message::Options(OptionsMsg::AnnoAutoScaleChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Which annotative objects pick up a newly set annotation scale (ANNOAUTOSCALE)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Right-click Customization")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Right-click in drawing area")).size(12).width(150),
-            crate::ui::dropdown_list::pick_list(
-                selected_right_click,
-                right_click_options,
-                |choice| choice.label.clone(),
-            )
-            .on_select(|choice| Message::Options(OptionsMsg::RightClickModeChanged(choice.value)))
-            .width(Fill),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            text(crate::t!("Hold duration")).size(12).width(150),
-            slider(
-                100..=1000,
-                prefs.right_click_hold_ms.clamp(100, 1000),
-                |v0| Message::Options(OptionsMsg::RightClickHoldMsChanged(v0))
-            )
-            .step(50)
-            .width(Fill),
-            text(format!("{} ms", prefs.right_click_hold_ms.clamp(100, 1000)))
-                .size(11)
-                .width(52),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Shortcut menu: right-click always opens the menu. Time-sensitive: a quick click is Enter, holding longer opens the menu (SHORTCUTMENUDURATION)."
-        ))
-        .size(11)
-        .width(sizing.width),
+            .collect::<Vec<_>>();
+        let selected_qdim = qdim_options
+            .iter()
+            .find(|choice| choice.value == prefs.qdim_snap_priority)
+            .cloned();
 
-        Space::new().height(24),
-        // ── Quad cursor menu ─────────────────────────────────────────────
-        // docs/quad-menu.md §3.7: the master switch, the four QUADDISPLAY
-        // bits, QUADWIDTH, the hover delay and QUADCOMMANDLAUNCH — each row
-        // reported as a `QuadOption` message like its neighbours.
-        text(crate::t!("Quad Cursor Menu")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.quad_on)
-                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Quad(on)))
-                .size(15),
-            text(crate::t!("Show the Quad cursor menu (Shift+F12, QUAD)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.quad_on_hover)
-                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnHover(on)))
-                .size(15),
-            text(crate::t!("Hover an object: offer its commands")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.quad_on_select)
-                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnSelect(on)))
-                .size(15),
-            text(crate::t!("A selection offers its shared commands")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.quad_on_right_click)
-                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnRightClick(on)))
-                .size(15),
-            text(crate::t!("Right-click in the void: creation commands")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(8),
-        row![
-            iced::widget::checkbox(prefs.quad_suppress_hover_when_selection)
-                .on_toggle(|on| {
-                    Message::QuadOption(crate::ui::messages::QuadOptionMsg::SuppressHoverWhenSelection(on))
-                })
-                .size(15),
-            text(crate::t!("Suppress the hover quad while a selection exists")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            text(crate::t!("Hover delay")).size(12).width(150),
-            slider(
-                0..=crate::ui::prefs::QUAD_HOVER_DELAY_MAX as i32,
-                prefs.quad_hover_delay_ms.clamp(
-                    0,
-                    crate::ui::prefs::QUAD_HOVER_DELAY_MAX,
-                ) as i32,
-                |ms| Message::QuadOption(crate::ui::messages::QuadOptionMsg::HoverDelay(ms as u64)),
-            )
-            .step(50)
-            .width(Fill),
-            text(format!(
-                "{} ms",
-                prefs.quad_hover_delay_ms.clamp(
-                    0,
-                    crate::ui::prefs::QUAD_HOVER_DELAY_MAX,
-                )
-            ))
-            .size(11)
-            .width(52),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            text(crate::t!("Quad width")).size(12).width(150),
-            slider(
-                crate::ui::prefs::QUAD_WIDTH_MIN as i32
-                    ..=crate::ui::prefs::QUAD_WIDTH_MAX as i32,
-                i32::from(prefs.quad_width.clamp(
-                    crate::ui::prefs::QUAD_WIDTH_MIN,
-                    crate::ui::prefs::QUAD_WIDTH_MAX,
-                )),
-                |cols| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Width(
-                    cols
-                        .clamp(
-                            crate::ui::prefs::QUAD_WIDTH_MIN as i32,
-                            crate::ui::prefs::QUAD_WIDTH_MAX as i32,
+        let quad_delay = prefs
+            .quad_hover_delay_ms
+            .clamp(0, crate::ui::prefs::QUAD_HOVER_DELAY_MAX);
+        let quad_width = prefs.quad_width.clamp(
+            crate::ui::prefs::QUAD_WIDTH_MIN,
+            crate::ui::prefs::QUAD_WIDTH_MAX,
+        );
+
+        let mut sections = spacemouse;
+        sections.extend([
+            Section::new(
+                crate::t!("Navigation style"),
+                vec![Setting::new(
+                    crate::t!("Navigation style"),
+                    crate::ui::dropdown_list::pick_list(
+                        Some(prefs.navigation_style),
+                        crate::ui::prefs::NavigationStyle::ALL,
+                        |style| style.to_string(),
+                    ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                    .on_select(|v0| Message::Options(OptionsMsg::NavigationStyleChanged(v0)))
+                    .width(CONTROL_WIDTH),
+                )],
+            ),
+            Section::new(
+                crate::t!("Zoom"),
+                vec![
+                    Setting::new(
+                        crate::t!("Reverse mouse wheel zoom (ZOOMWHEEL)"),
+                        switch(prefs.zoom_wheel_reversed)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::ZoomWheelReversedChanged(v0))),
+                    )
+                    .var("ZOOMWHEEL"),
+                    Setting::new(
+                        crate::t!("Touchpad: scroll pans, Ctrl+scroll or pinch zooms"),
+                        switch(prefs.touchpad_pan).on_toggle(|v0| Message::Options(OptionsMsg::TouchpadPanChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::t!(
+                            "Numeric keypad: the decimal key always types a point (off: the layout's character, so a comma separates coordinates)"
+                        ),
+                        switch(prefs.keypad_decimal_point)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::KeypadDecimalPointChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::t!("Zoom factor"),
+                        row![
+                            slider(
+                                crate::ui::prefs::ZOOM_FACTOR_MIN..=crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
+                                prefs
+                                    .zoom_factor
+                                    .clamp(crate::ui::prefs::ZOOM_FACTOR_MIN, crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX),
+                                |v0| Message::Options(OptionsMsg::ZoomFactorChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1)
+                            .width(120),
+                            text_input("60", zoom_factor_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Options(OptionsMsg::ZoomFactorInputChanged(v0)))
+                                .width(52),
+                            ss::value_text(crate::tf!(
+                                "{:.1}% a notch",
+                                crate::ui::prefs::zoom_notch_percent(prefs.zoom_factor)
+                            )),
+                        ]
+                        .spacing(10)
+                        .align_y(iced::Center),
+                    )
+                    .var("ZOOMFACTOR")
+                    .desc(format!(
+                        "{} {}",
+                        crate::t!("How far one wheel notch zooms (ZOOMFACTOR)."),
+                        crate::tf!(
+                            "The slider covers the system variable's {} to {}; the field takes up to {} for a faster wheel.",
+                            crate::ui::prefs::ZOOM_FACTOR_MIN,
+                            crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
+                            crate::ui::prefs::ZOOM_FACTOR_MAX
                         )
-                        as u8
-                )),
-            )
-            .step(1)
-            .width(Fill),
-            text(format!(
-                "{} columns",
-                prefs.quad_width.clamp(
-                    crate::ui::prefs::QUAD_WIDTH_MIN,
-                    crate::ui::prefs::QUAD_WIDTH_MAX,
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Text and Dimensions"),
+                vec![
+                    Setting::new(
+                        crate::t!("TEXTEDIT edits one object and ends (TEXTEDITMODE)"),
+                        switch(prefs.texteditmode).on_toggle(|v0| Message::Options(OptionsMsg::TextEditModeChanged(v0))),
+                    )
+                    .var("TEXTEDITMODE"),
+                    Setting::new(
+                        crate::t!(
+                            "Continued dimensions inherit the base dimension's layer and style (DIMCONTINUEMODE)"
+                        ),
+                        switch(prefs.dimension_continue_mode == 1)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::DimContinueModeChanged(v0))),
+                    )
+                    .var("DIMCONTINUEMODE"),
+                    Setting::new(
+                        crate::t!("QDIM origin priority"),
+                        crate::ui::dropdown_list::pick_list(selected_qdim, qdim_options, |choice| choice.label.clone()).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(|choice| Message::Options(OptionsMsg::QdimSnapPriorityChanged(choice.value)))
+                            .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::t!(
+                        "Which points QDIM measures from. Also settable inside the command."
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Annotation"),
+                vec![Setting::new(
+                    crate::t!("Add scales automatically"),
+                    crate::ui::dropdown_list::pick_list(selected_auto_scale, auto_scale_options, |choice| {
+                        choice.label.clone()
+                    }).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                    .on_select(|choice| Message::Options(OptionsMsg::AnnoAutoScaleChanged(choice.value)))
+                    .width(CONTROL_WIDTH),
                 )
-            ))
-            .size(11)
-            .width(52),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(12),
-        row![
-            iced::widget::checkbox(prefs.quad_command_launch)
-                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::CommandLaunch(on)))
-                .size(15),
-            text(crate::t!(
-                "Right-click over an object launches its default command directly (QUADCOMMANDLAUNCH)"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "The Quad cursor menu appears at the cursor: default commands for what it points at, recent and creation commands otherwise (QUAD, QUADWIDTH)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Block Edit")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(double_click_block_refedit)
-                .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockRefeditChanged(v0)))
-                .size(15),
-            text(crate::t!("Double-click to edit block in-place (REFEDIT)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(18),
-        row![
-            iced::widget::checkbox(double_click_block_attedit)
-                .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockAtteditChanged(v0)))
-                .size(15),
-            text(crate::t!("Double-click attributed blocks to edit attributes (ATTEDIT)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        text(crate::t!("Drawing Units")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Length, angle and insertion units"))
-                .size(12)
-                .width(Fill),
-            button(text(crate::t!("Drawing Units…")).size(11))
-                .on_press(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(24),
-        text(crate::t!("Hatch")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.hatch_associative)
-                .on_toggle(|v0| Message::Options(OptionsMsg::HatchAssociativeChanged(v0)))
-                .size(15),
-            text(crate::t!("New hatches follow their boundaries (HPASSOC)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    ]
-    .spacing(0)
-    .width(sizing.width);
+                .var("ANNOAUTOSCALE")
+                .desc(crate::t!(
+                    "Which annotative objects pick up a newly set annotation scale (ANNOAUTOSCALE)."
+                ))],
+            ),
+            Section::new(
+                crate::t!("Right-click Customization"),
+                vec![
+                    Setting::new(
+                        crate::t!("Right-click in drawing area"),
+                        crate::ui::dropdown_list::pick_list(
+                            selected_right_click,
+                            right_click_options,
+                            |choice| choice.label.clone(),
+                        ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice| Message::Options(OptionsMsg::RightClickModeChanged(choice.value)))
+                        .width(CONTROL_WIDTH),
+                    ),
+                    Setting::new(
+                        crate::t!("Hold duration"),
+                        slider_value(
+                            slider(
+                                100..=1000,
+                                prefs.right_click_hold_ms.clamp(100, 1000),
+                                |v0| Message::Options(OptionsMsg::RightClickHoldMsChanged(v0))
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(50),
+                            format!("{} ms", prefs.right_click_hold_ms.clamp(100, 1000)),
+                        ),
+                    )
+                    .var("SHORTCUTMENUDURATION")
+                    .desc(crate::t!(
+                        "Shortcut menu: right-click always opens the menu. Time-sensitive: a quick click is Enter, holding longer opens the menu (SHORTCUTMENUDURATION)."
+                    )),
+                ],
+            ),
+            // ── Quad cursor menu ─────────────────────────────────────────────
+            // docs/quad-menu.md §3.7: the master switch, the four QUADDISPLAY
+            // bits, QUADWIDTH, the hover delay and QUADCOMMANDLAUNCH — each row
+            // reported as a `QuadOption` message like its neighbours.
+            Section::new(
+                crate::t!("Quad Cursor Menu"),
+                vec![
+                    Setting::new(
+                        crate::t!("Show the Quad cursor menu (Shift+F12, QUAD)"),
+                        switch(prefs.quad_on)
+                            .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Quad(on))),
+                    ),
+                    Setting::new(
+                        crate::t!("Hover an object: offer its commands"),
+                        switch(prefs.quad_on_hover)
+                            .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnHover(on))),
+                    ),
+                    Setting::new(
+                        crate::t!("A selection offers its shared commands"),
+                        switch(prefs.quad_on_select)
+                            .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnSelect(on))),
+                    ),
+                    Setting::new(
+                        crate::t!("Right-click in the void: creation commands"),
+                        switch(prefs.quad_on_right_click).on_toggle(|on| {
+                            Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnRightClick(on))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::t!("Suppress the hover quad while a selection exists"),
+                        switch(prefs.quad_suppress_hover_when_selection).on_toggle(|on| {
+                            Message::QuadOption(crate::ui::messages::QuadOptionMsg::SuppressHoverWhenSelection(on))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::t!("Hover delay"),
+                        slider_value(
+                            slider(
+                                0..=crate::ui::prefs::QUAD_HOVER_DELAY_MAX as i32,
+                                quad_delay as i32,
+                                |ms| Message::QuadOption(crate::ui::messages::QuadOptionMsg::HoverDelay(ms as u64)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(50),
+                            format!("{quad_delay} ms"),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Quad width"),
+                        slider_value(
+                            slider(
+                                crate::ui::prefs::QUAD_WIDTH_MIN as i32
+                                    ..=crate::ui::prefs::QUAD_WIDTH_MAX as i32,
+                                i32::from(quad_width),
+                                |cols| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Width(
+                                    cols
+                                        .clamp(
+                                            crate::ui::prefs::QUAD_WIDTH_MIN as i32,
+                                            crate::ui::prefs::QUAD_WIDTH_MAX as i32,
+                                        )
+                                        as u8
+                                )),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{quad_width} columns"),
+                        ),
+                    )
+                    .var("QUADWIDTH"),
+                    Setting::new(
+                        crate::t!(
+                            "Right-click over an object launches its default command directly (QUADCOMMANDLAUNCH)"
+                        ),
+                        switch(prefs.quad_command_launch).on_toggle(|on| {
+                            Message::QuadOption(crate::ui::messages::QuadOptionMsg::CommandLaunch(on))
+                        }),
+                    )
+                    .var("QUADCOMMANDLAUNCH"),
+                    Setting::note(crate::t!(
+                        "The Quad cursor menu appears at the cursor: default commands for what it points at, recent and creation commands otherwise (QUAD, QUADWIDTH)."
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Block Edit"),
+                vec![
+                    Setting::new(
+                        crate::t!("Double-click to edit block in-place (REFEDIT)"),
+                        switch(double_click_block_refedit)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockRefeditChanged(v0))),
+                    )
+                    .var("REFEDIT"),
+                    Setting::new(
+                        crate::t!("Double-click attributed blocks to edit attributes (ATTEDIT)"),
+                        switch(double_click_block_attedit)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockAtteditChanged(v0))),
+                    )
+                    .var("ATTEDIT"),
+                ],
+            ),
+            Section::new(
+                crate::t!("Drawing Units"),
+                vec![Setting::new(
+                    crate::t!("Length, angle and insertion units"),
+                    row_button(
+                        crate::t!("Drawing Units…"),
+                        Some(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits)),
+                    ),
+                )],
+            ),
+            Section::new(
+                crate::t!("Hatch"),
+                vec![Setting::new(
+                    crate::t!("New hatches follow their boundaries (HPASSOC)"),
+                    switch(prefs.hatch_associative)
+                        .on_toggle(|v0| Message::Options(OptionsMsg::HatchAssociativeChanged(v0))),
+                )
+                .var("HPASSOC")],
+            ),
+        ]);
+        sections
+    } else {
+        Vec::new()
+    };
 
     // Snap modes, grid and object snap stay in the Drafting Settings dialog.
     // These two have no home: Drafting Settings shows the rotation angle but
     // offers only Reset, and the polar increment lives solely in a status-bar
     // pop-up.
-    let polar_options = [90.0f32, 45.0, 30.0, 22.5, 18.0, 15.0, 10.0, 5.0, 1.0]
-        .into_iter()
-        .map(|value| Labelled {
-            label: format!("{}°", crate::ui::prefs::format_snap_angle(value)),
-            value,
-        })
-        .collect::<Vec<_>>();
-    let selected_polar = polar_options
-        .iter()
-        .find(|choice| (choice.value - prefs.polar_increment_deg).abs() < 1e-4)
-        .cloned()
-        .unwrap_or_else(|| Labelled {
-            value: prefs.polar_increment_deg,
-            label: format!(
-                "{}°",
-                crate::ui::prefs::format_snap_angle(prefs.polar_increment_deg)
-            ),
-        });
-
-    let drafting = column![
-        text(crate::t!("Drafting")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Drafting rotation")).size(12).width(150),
-            text_input("0", snap_angle_input)
-                .on_input(|v0| Message::Snap(SnapMsg::AngleInputChanged(v0)))
-                .width(110),
-            text(crate::t!("degrees")).size(11),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "Rotates the crosshair and the snap grid in the active UCS (SNAPANG)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(14),
-        row![
-            text(crate::t!("Polar tracking increment"))
-                .size(12)
-                .width(150),
-            crate::ui::dropdown_list::pick_list(Some(selected_polar), polar_options, |choice| {
-                choice.label.clone()
+    let drafting = if want(OptionsTab::Drafting) {
+        let polar_options = [90.0f32, 45.0, 30.0, 22.5, 18.0, 15.0, 10.0, 5.0, 1.0]
+            .into_iter()
+            .map(|value| Labelled {
+                label: format!("{}°", crate::ui::prefs::format_snap_angle(value)),
+                value,
             })
-            .on_select(|choice| Message::Options(OptionsMsg::PolarIncrementChanged(choice.value)))
-            .width(Fill),
+            .collect::<Vec<_>>();
+        let selected_polar = polar_options
+            .iter()
+            .find(|choice| (choice.value - prefs.polar_increment_deg).abs() < 1e-4)
+            .cloned()
+            .unwrap_or_else(|| Labelled {
+                value: prefs.polar_increment_deg,
+                label: format!(
+                    "{}°",
+                    crate::ui::prefs::format_snap_angle(prefs.polar_increment_deg)
+                ),
+            });
+        vec![
+            Section::new(
+                crate::t!("Drafting"),
+                vec![
+                    Setting::new(
+                        crate::t!("Drafting rotation"),
+                        row![
+                            text_input("0", snap_angle_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Snap(SnapMsg::AngleInputChanged(v0)))
+                                .width(110),
+                            ss::value_text(crate::t!("degrees")),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::Center),
+                    )
+                    .var("SNAPANG")
+                    .desc(crate::t!(
+                        "Rotates the crosshair and the snap grid in the active UCS (SNAPANG)."
+                    )),
+                    Setting::new(
+                        crate::t!("Polar tracking increment"),
+                        crate::ui::dropdown_list::pick_list(Some(selected_polar), polar_options, |choice| {
+                            choice.label.clone()
+                        }).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                        .on_select(|choice| Message::Options(OptionsMsg::PolarIncrementChanged(choice.value)))
+                        .width(CONTROL_WIDTH),
+                    ),
+                    Setting::new(
+                        crate::t!("Snap marker size"),
+                        slider_value(
+                            slider(
+                                1..=20,
+                                model_space.snap_marker_size.clamp(1, 20),
+                                |v0| Message::Snap(SnapMsg::MarkerSizeChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{} px", model_space.snap_marker_size.clamp(1, 20)),
+                        ),
+                    ),
+                    Setting::new(
+                        crate::t!("Magnet"),
+                        switch(prefs.autosnap_magnet)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::AutoSnapMagnetChanged(v0))),
+                    )
+                    .var("AUTOSNAP")
+                    .desc(crate::t!(
+                        "The crosshairs lock onto the object snap point while its marker shows (AUTOSNAP)."
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Snap and Grid"),
+                vec![Setting::new(
+                    crate::t!("Snap modes, grid spacing and object snap"),
+                    row_button(
+                        crate::t!("Drafting Settings…"),
+                        Some(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)),
+                    ),
+                )],
+            ),
         ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(14),
-        row![
-            text(crate::t!("Snap marker size")).size(12).width(150),
-            slider(
-                1..=20,
-                model_space.snap_marker_size.clamp(1, 20),
-                |v0| Message::Snap(SnapMsg::MarkerSizeChanged(v0)),
-            )
-            .step(1)
-            .width(Fill),
-            text(format!("{} px", model_space.snap_marker_size.clamp(1, 20)))
-                .size(11)
-                .width(44),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-        Space::new().height(14),
-        row![
-            iced::widget::checkbox(prefs.autosnap_magnet)
-                .on_toggle(|v0| Message::Options(OptionsMsg::AutoSnapMagnetChanged(v0)))
-                .size(15),
-            text(crate::t!("Magnet")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(6),
-        text(crate::t!(
-            "The crosshairs lock onto the object snap point while its marker shows (AUTOSNAP)."
-        ))
-        .size(11)
-        .width(sizing.width),
-        Space::new().height(24),
-        text(crate::t!("Snap and Grid")).size(15),
-        Space::new().height(10),
-        row![
-            text(crate::t!("Snap modes, grid spacing and object snap"))
-                .size(12)
-                .width(Fill),
-            button(text(crate::t!("Drafting Settings…")).size(11))
-                .on_press(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
-                .padding([4, 10])
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    ]
-    .spacing(0)
-    .width(sizing.width);
+    } else {
+        Vec::new()
+    };
 
-    let surface_type_options = [
-        (5i16, "Quadratic B-spline"),
-        (6, "Cubic B-spline"),
-        (8, "Bezier"),
-    ]
-    .into_iter()
-    .map(|(value, label)| Labelled {
-        value,
-        label: format!("{} ({value})", crate::t!(label)),
-    })
-    .collect::<Vec<_>>();
-    let selected_surface_type = surface_type_options
-        .iter()
-        .find(|choice| choice.value == drawing_prefs.surface_type)
-        .cloned();
+    let modeling = if want(OptionsTab::Modeling) {
+        let mut sections = vec![Section::new(
+            crate::t!("Display Tools"),
+            vec![
+                Setting::new(
+                    crate::t!("Show the navigation cube (NAVVCUBE)"),
+                    switch(prefs.show_viewcube)
+                        .on_toggle(|v0| Message::Panels(PanelsMsg::ShowViewCubeChanged(v0))),
+                )
+                .var("NAVVCUBE"),
+                Setting::new(
+                    crate::t!("Show the UCS icon (UCSICON)"),
+                    switch(prefs.show_ucs_icon)
+                        .on_toggle(|v0| Message::Panels(PanelsMsg::ShowUcsIconChanged(v0))),
+                )
+                .var("UCSICON"),
+                Setting::new(
+                    crate::t!("Place the UCS icon at the origin (UCSICON ORigin)"),
+                    switch(prefs.ucs_icon_at_origin)
+                        .on_toggle(|v0| Message::Options(OptionsMsg::UcsIconAtOriginChanged(v0))),
+                ),
+            ],
+        )];
+        if drawing_prefs.available {
+            let surface_type_options = [
+                (5i16, "Quadratic B-spline"),
+                (6, "Cubic B-spline"),
+                (8, "Bezier"),
+            ]
+            .into_iter()
+            .map(|(value, label)| Labelled {
+                value,
+                label: format!("{} ({value})", crate::t!(label)),
+            })
+            .collect::<Vec<_>>();
+            let selected_surface_type = surface_type_options
+                .iter()
+                .find(|choice| choice.value == drawing_prefs.surface_type)
+                .cloned();
 
-    let show_history_options = [(0i16, "Never"), (1, "As set per solid"), (2, "Always")]
-        .into_iter()
-        .map(|(value, label)| Labelled {
-            value,
-            label: crate::t!(label).into_owned(),
-        })
-        .collect::<Vec<_>>();
-    let selected_show_history = show_history_options
-        .iter()
-        .find(|choice| choice.value == drawing_prefs.show_solid_history.clamp(0, 2))
-        .cloned();
+            let show_history_options = [(0i16, "Never"), (1, "As set per solid"), (2, "Always")]
+                .into_iter()
+                .map(|(value, label)| Labelled {
+                    value,
+                    label: crate::t!(label).into_owned(),
+                })
+                .collect::<Vec<_>>();
+            let selected_show_history = show_history_options
+                .iter()
+                .find(|choice| choice.value == drawing_prefs.show_solid_history.clamp(0, 2))
+                .cloned();
 
-    let mut modeling = column![
-        text(crate::t!("3D Modeling")).size(15),
-        Space::new().height(10),
-        text(crate::t!("Display Tools")).size(15),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.show_viewcube)
-                .on_toggle(|v0| Message::Panels(PanelsMsg::ShowViewCubeChanged(v0)))
-                .size(15),
-            text(crate::t!("Show the navigation cube (NAVVCUBE)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.show_ucs_icon)
-                .on_toggle(|v0| Message::Panels(PanelsMsg::ShowUcsIconChanged(v0)))
-                .size(15),
-            text(crate::t!("Show the UCS icon (UCSICON)")).size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        Space::new().height(10),
-        row![
-            iced::widget::checkbox(prefs.ucs_icon_at_origin)
-                .on_toggle(|v0| Message::Options(OptionsMsg::UcsIconAtOriginChanged(v0)))
-                .size(15),
-            text(crate::t!(
-                "Place the UCS icon at the origin (UCSICON ORigin)"
-            ))
-            .size(12),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    ];
-
-    if drawing_prefs.available {
-        modeling = modeling
-            .push(Space::new().height(24))
-            .push(
-                row![
-                    text(crate::t!("Display Resolution")).size(15),
-                    Space::new().width(10),
-                    text(crate::t!("applies to the current drawing")).size(11),
-                ]
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    text(crate::t!("Isolines per surface")).size(12).width(150),
-                    // Retessellate once when dragging ends.
-                    slider(
-                        0..=64,
-                        drawing_prefs.isolines.clamp(0, 64),
-                        |v0| Message::Options(OptionsMsg::IsolinesChanged(v0)),
-                    )
-                    .step(1i16)
-                    .on_release(Message::Options(OptionsMsg::IsolinesReleased))
-                    .width(Fill),
-                    text(drawing_prefs.isolines.clamp(0, 64).to_string())
-                        .size(11)
-                        .width(44),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    iced::widget::checkbox(drawing_prefs.display_silhouette)
-                        .on_toggle(|v0| Message::Options(OptionsMsg::DispSilhChanged(v0)))
-                        .size(15),
-                    text(crate::t!("Show silhouette edges on solids (DISPSILH)")).size(12),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    text(crate::t!("Surface density U")).size(12).width(150),
-                    slider(
-                        0..=200,
-                        drawing_prefs.surface_u.clamp(0, 200),
-                        |v0| Message::Options(OptionsMsg::SurfaceUChanged(v0)),
-                    )
-                    .step(1i16)
-                    .width(Fill),
-                    text(drawing_prefs.surface_u.clamp(0, 200).to_string())
-                        .size(11)
-                        .width(44),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    text(crate::t!("Surface density V")).size(12).width(150),
-                    slider(
-                        0..=200,
-                        drawing_prefs.surface_v.clamp(0, 200),
-                        |v0| Message::Options(OptionsMsg::SurfaceVChanged(v0)),
-                    )
-                    .step(1i16)
-                    .width(Fill),
-                    text(drawing_prefs.surface_v.clamp(0, 200).to_string())
-                        .size(11)
-                        .width(44),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    text(crate::t!("Surface type")).size(12).width(150),
-                    crate::ui::dropdown_list::pick_list(
-                        selected_surface_type,
-                        surface_type_options,
-                        |choice| choice.label.clone(),
-                    )
-                    .on_select(|choice| Message::Options(OptionsMsg::SurfaceTypeChanged(choice.value)))
-                    .width(Fill),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(24))
-            .push(
-                row![
-                    text(crate::t!("Solid History")).size(15),
-                    Space::new().width(10),
-                    text(crate::t!("applies to the current drawing")).size(11),
-                ]
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    iced::widget::checkbox(drawing_prefs.record_solid_history)
-                        .on_toggle(|v0| Message::Options(OptionsMsg::SolidHistChanged(v0)))
-                        .size(15),
-                    text(crate::t!(
-                        "Record the history of composite solids (SOLIDHIST)"
-                    ))
-                    .size(12),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            )
-            .push(Space::new().height(10))
-            .push(
-                row![
-                    text(crate::t!("Show solid history")).size(12).width(150),
-                    crate::ui::dropdown_list::pick_list(
-                        selected_show_history,
-                        show_history_options,
-                        |choice| choice.label.clone(),
-                    )
-                    .on_select(|choice| Message::Panels(PanelsMsg::ShowHistChanged(choice.value)))
-                    .width(Fill),
-                ]
-                .spacing(10)
-                .align_y(iced::Center),
+            sections.push(
+                Section::new(
+                    crate::t!("Display Resolution"),
+                    vec![
+                        Setting::new(
+                            crate::t!("Isolines per surface"),
+                            slider_value(
+                                // Retessellate once when dragging ends.
+                                slider(0..=64, drawing_prefs.isolines.clamp(0, 64), |v0| {
+                                    Message::Options(OptionsMsg::IsolinesChanged(v0))
+                                }).style(crate::ui::style::panel_look::slider_style)
+                                .step(1i16)
+                                .on_release(Message::Options(OptionsMsg::IsolinesReleased)),
+                                drawing_prefs.isolines.clamp(0, 64).to_string(),
+                            ),
+                        )
+                        .var("ISOLINES"),
+                        Setting::new(
+                            crate::t!("Show silhouette edges on solids (DISPSILH)"),
+                            switch(drawing_prefs.display_silhouette)
+                                .on_toggle(|v0| Message::Options(OptionsMsg::DispSilhChanged(v0))),
+                        )
+                        .var("DISPSILH"),
+                        Setting::new(
+                            crate::t!("Surface density U"),
+                            slider_value(
+                                slider(0..=200, drawing_prefs.surface_u.clamp(0, 200), |v0| {
+                                    Message::Options(OptionsMsg::SurfaceUChanged(v0))
+                                }).style(crate::ui::style::panel_look::slider_style)
+                                .step(1i16),
+                                drawing_prefs.surface_u.clamp(0, 200).to_string(),
+                            ),
+                        )
+                        .var("SURFU"),
+                        Setting::new(
+                            crate::t!("Surface density V"),
+                            slider_value(
+                                slider(0..=200, drawing_prefs.surface_v.clamp(0, 200), |v0| {
+                                    Message::Options(OptionsMsg::SurfaceVChanged(v0))
+                                }).style(crate::ui::style::panel_look::slider_style)
+                                .step(1i16),
+                                drawing_prefs.surface_v.clamp(0, 200).to_string(),
+                            ),
+                        )
+                        .var("SURFV"),
+                        Setting::new(
+                            crate::t!("Surface type"),
+                            crate::ui::dropdown_list::pick_list(
+                                selected_surface_type,
+                                surface_type_options,
+                                |choice| choice.label.clone(),
+                            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(|choice| {
+                                Message::Options(OptionsMsg::SurfaceTypeChanged(choice.value))
+                            })
+                            .width(CONTROL_WIDTH),
+                        )
+                        .var("SURFTYPE"),
+                    ],
+                )
+                .note(crate::t!("applies to the current drawing")),
             );
-    }
-
-    let modeling = modeling.spacing(0).width(sizing.width);
+            sections.push(
+                Section::new(
+                    crate::t!("Solid History"),
+                    vec![
+                        Setting::new(
+                            crate::t!("Record the history of composite solids (SOLIDHIST)"),
+                            switch(drawing_prefs.record_solid_history)
+                                .on_toggle(|v0| Message::Options(OptionsMsg::SolidHistChanged(v0))),
+                        )
+                        .var("SOLIDHIST"),
+                        Setting::new(
+                            crate::t!("Show solid history"),
+                            crate::ui::dropdown_list::pick_list(
+                                selected_show_history,
+                                show_history_options,
+                                |choice| choice.label.clone(),
+                            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(|choice| {
+                                Message::Panels(PanelsMsg::ShowHistChanged(choice.value))
+                            })
+                            .width(CONTROL_WIDTH),
+                        )
+                        .var("SHOWHIST"),
+                    ],
+                )
+                .note(crate::t!("applies to the current drawing")),
+            );
+        }
+        sections
+    } else {
+        Vec::new()
+    };
 
     // The page shows where things live and opens the folder — which is the
     // question people are really asking when they go looking for a Files
     // page. Fonts and plot styles can move elsewhere, such as a share on the
     // office network that a whole team uses.
-    let folder_row = |label: std::borrow::Cow<'a, str>,
-                      path: Option<String>,
-                      movable: Option<(MovableFolder, bool)>| {
-        let shown = path
-            .clone()
-            .unwrap_or_else(|| crate::t!("Not available").into_owned());
-        let mut open = button(text(crate::t!("Open folder")).size(11))
-            .padding([4, 10])
-            .style(button::secondary);
-        if let Some(path) = path {
-            open = open.on_press(Message::FileOpen(FileOpenMsg::OpenFolder(path)));
-        }
-        let mut buttons = row![open].spacing(6);
-        if let Some((folder, moved)) = movable {
-            buttons = buttons.push(
-                button(text(crate::t!("Change...")).size(11))
-                    .padding([4, 10])
-                    .style(button::secondary)
-                    .on_press(Message::Options(OptionsMsg::ChooseFolder(folder))),
-            );
-            if moved {
-                buttons = buttons.push(
-                    button(text(crate::t!("Default")).size(11))
-                        .padding([4, 10])
-                        .style(button::secondary)
-                        .on_press(Message::Options(OptionsMsg::FolderChosen(folder, None))),
-                );
-            }
-        }
-        row![
-            column![text(label).size(12), text(shown).size(11),]
-                .spacing(2)
-                .width(Fill),
-            buttons,
-        ]
-        .spacing(10)
-        .align_y(iced::Center)
-    };
-    // Browsers have no folder picker.
-    let movable = |folder: MovableFolder, moved: bool| {
-        (!cfg!(target_arch = "wasm32")).then_some((folder, moved))
-    };
-
-    let files = column![
-        text(crate::t!("Files")).size(15),
-        Space::new().height(6),
-        text(crate::t!("Where the application keeps its own files."))
-            .size(11)
-            .width(sizing.width),
-        Space::new().height(16),
-        folder_row(crate::t!("Configuration"), folders.config.clone(), None),
-        Space::new().height(12),
-        folder_row(
-            crate::t!("Plot styles"),
-            folders.plot_styles.clone(),
-            movable(MovableFolder::PlotStyles, folders.plot_styles_moved),
-        ),
-        Space::new().height(12),
-        folder_row(crate::t!("Plugins"), folders.plugins.clone(), None),
-        Space::new().height(12),
-        folder_row(crate::t!("Autosave files"), folders.autosave.clone(), None),
-        Space::new().height(12),
-        folder_row(
-            crate::t!("Fonts"),
-            folders.fonts.clone(),
-            movable(MovableFolder::Fonts, folders.fonts_moved),
-        ),
-        Space::new().height(12),
-        folder_row(
-            crate::tr!("support-folder", "label").into(),
+    let files = if want(OptionsTab::Files) {
+        let folder_row =
+            |label: String, path: Option<String>, movable: Option<(MovableFolder, bool)>| {
+                let shown = path
+                    .clone()
+                    .unwrap_or_else(|| crate::t!("Not available").into_owned());
+                let mut buttons = row![row_button(
+                    crate::t!("Open folder"),
+                    path.map(|path| Message::FileOpen(FileOpenMsg::OpenFolder(path))),
+                )]
+                .spacing(6);
+                if let Some((folder, moved)) = movable {
+                    buttons = buttons.push(row_button(
+                        crate::t!("Change..."),
+                        Some(Message::Options(OptionsMsg::ChooseFolder(folder))),
+                    ));
+                    if moved {
+                        buttons = buttons.push(row_button(
+                            crate::t!("Default"),
+                            Some(Message::Options(OptionsMsg::FolderChosen(folder, None))),
+                        ));
+                    }
+                }
+                Setting::new(label, buttons).desc(shown)
+            };
+        // Browsers have no folder picker.
+        let movable = |folder: MovableFolder, moved: bool| {
+            (!cfg!(target_arch = "wasm32")).then_some((folder, moved))
+        };
+        let mut support = folder_row(
+            crate::tr!("support-folder", "label"),
             folders.support.clone(),
             movable(MovableFolder::Support, folders.support.is_some()),
-        ),
-        text(crate::tr!("support-folder", "hint")).size(11),
-        Space::new().height(12),
-        folder_row(
-            crate::t!("Color book locations"),
-            folders.color_books.clone(),
-            None,
-        ),
-        Space::new().height(12),
-        folder_row(
-            crate::t!("Drawing templates"),
-            folders.templates.clone(),
-            None,
-        ),
-        Space::new().height(16),
-        text(crate::t!("Default template for new drawings")).size(12),
-        Space::new().height(4),
-        row![
-            text_input(crate::t!("Blank drawing").as_ref(), qnew_template)
-                .on_input(|v0| Message::Options(OptionsMsg::QnewTemplateChanged(v0)))
-                .size(11)
-                .width(Fill),
-            button(text(crate::t!("Browse...")).size(11))
-                .padding([4, 10])
-                .style(button::secondary)
-                .on_press(Message::Options(OptionsMsg::QnewTemplateBrowse)),
+        );
+        support.desc = Some(format!(
+            "{}\n{}",
+            support.desc.take().unwrap_or_default(),
+            crate::tr!("support-folder", "hint")
+        ));
+        vec![
+            Section::new(
+                crate::t!("Files"),
+                vec![
+                    folder_row(
+                        crate::t!("Configuration").into_owned(),
+                        folders.config.clone(),
+                        None,
+                    ),
+                    folder_row(
+                        crate::t!("Plot styles").into_owned(),
+                        folders.plot_styles.clone(),
+                        movable(MovableFolder::PlotStyles, folders.plot_styles_moved),
+                    ),
+                    folder_row(
+                        crate::t!("Plugins").into_owned(),
+                        folders.plugins.clone(),
+                        None,
+                    ),
+                    folder_row(
+                        crate::t!("Autosave files").into_owned(),
+                        folders.autosave.clone(),
+                        None,
+                    ),
+                    folder_row(
+                        crate::t!("Fonts").into_owned(),
+                        folders.fonts.clone(),
+                        movable(MovableFolder::Fonts, folders.fonts_moved),
+                    ),
+                    support,
+                    folder_row(
+                        crate::t!("Color book locations").into_owned(),
+                        folders.color_books.clone(),
+                        None,
+                    ),
+                ],
+            ),
+            Section::new(
+                crate::t!("Drawing templates"),
+                vec![
+                    folder_row(
+                        crate::t!("Drawing templates").into_owned(),
+                        folders.templates.clone(),
+                        None,
+                    ),
+                    Setting::new(
+                        crate::t!("Default template for new drawings"),
+                        row![
+                            text_input(crate::t!("Blank drawing").as_ref(), qnew_template).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
+                                .on_input(|v0| Message::Options(OptionsMsg::QnewTemplateChanged(
+                                    v0
+                                )))
+                                .width(200),
+                            row_button(
+                                crate::t!("Browse..."),
+                                Some(Message::Options(OptionsMsg::QnewTemplateBrowse)),
+                            ),
+                        ]
+                        .spacing(6)
+                        .align_y(iced::Center),
+                    ),
+                ],
+            ),
         ]
-        .spacing(10)
-        .align_y(iced::Center),
-    ]
-    .spacing(0)
-    .width(sizing.width);
-
-    let content: Element<'a, Message> = match active_tab {
-        OptionsTab::General => general.into(),
-        OptionsTab::Display => display_element.into(),
-        OptionsTab::Selection => selection.into(),
-        OptionsTab::Files => files.into(),
-        OptionsTab::OpenAndSave => open_and_save.into(),
-        OptionsTab::Drafting => drafting.into(),
-        OptionsTab::Modeling => modeling.into(),
-        OptionsTab::UserPreferences => user_prefs.into(),
-        OptionsTab::Graphics => graphics,
+    } else {
+        Vec::new()
     };
 
-    // A vertical rail rather than a horizontal strip: the tab names are
+    // A vertical rail rather than a horizontal strip: the page names are
     // translated into 21 languages, and a row of them stops fitting long
     // before the list of pages is complete.
-    let tab_button = |label, tab| {
-        let selected = active_tab == tab;
-        button(text(label).size(crate::ui::style::text::UI_LARGE))
-            .on_press(Message::Options(OptionsMsg::TabChanged(tab)))
-            .padding([7, 12])
-            .width(Fill)
-            .style(if selected {
-                button::primary
-            } else {
-                button::text
-            })
-    };
-    let tabs = column![
-        tab_button(crate::t!("General"), OptionsTab::General),
-        tab_button(crate::t!("Files"), OptionsTab::Files),
-        tab_button(crate::t!("Open and Save"), OptionsTab::OpenAndSave),
-        tab_button(crate::t!("Display"), OptionsTab::Display),
-        tab_button(crate::t!("Drafting"), OptionsTab::Drafting),
-        tab_button(crate::t!("3D Modeling"), OptionsTab::Modeling),
-        tab_button(crate::t!("Selection"), OptionsTab::Selection),
-        tab_button(crate::t!("User Preferences"), OptionsTab::UserPreferences),
+    #[allow(unused_mut)]
+    let mut pages: Vec<(OptionsTab, &'static [u8], String, String, Vec<Section<'a>>)> = vec![
+        (
+            OptionsTab::General,
+            page_icon::GENERAL,
+            crate::t!("General").into_owned(),
+            crate::t!("Language, applications and plotting.").into_owned(),
+            general,
+        ),
+        (
+            OptionsTab::Files,
+            page_icon::FILES,
+            crate::t!("Files").into_owned(),
+            crate::t!("Where the application keeps its own files.").into_owned(),
+            files,
+        ),
+        (
+            OptionsTab::OpenAndSave,
+            page_icon::SAVE,
+            crate::t!("Open and Save").into_owned(),
+            crate::t!("Save format, file types, automatic save and backups.").into_owned(),
+            open_and_save,
+        ),
+        (
+            OptionsTab::Display,
+            page_icon::DISPLAY,
+            crate::t!("Display").into_owned(),
+            crate::t!("Theme, canvas colours, crosshair, lineweights and the command line.")
+                .into_owned(),
+            display,
+        ),
+        (
+            OptionsTab::Drafting,
+            page_icon::DRAFTING,
+            crate::t!("Drafting").into_owned(),
+            crate::t!("Drafting rotation, polar tracking and snap markers.").into_owned(),
+            drafting,
+        ),
+        (
+            OptionsTab::Modeling,
+            page_icon::MODELING,
+            crate::t!("Modeling").into_owned(),
+            crate::t!("3D display tools and solids.").into_owned(),
+            modeling,
+        ),
+        (
+            OptionsTab::Selection,
+            page_icon::SELECTION,
+            crate::t!("Selection").into_owned(),
+            crate::t!("Pick box, selection modes, highlight and grips.").into_owned(),
+            selection_page,
+        ),
+        (
+            OptionsTab::UserPreferences,
+            page_icon::USER,
+            crate::t!("User Preferences").into_owned(),
+            crate::t!("Mouse, zoom, right-click, quad menu and editing habits.").into_owned(),
+            user_prefs,
+        ),
     ];
     // The web build has no backend to choose, so it has no Graphics page.
     #[cfg(not(target_arch = "wasm32"))]
-    let tabs = tabs.push(tab_button(crate::t!("Graphics"), OptionsTab::Graphics));
-    let tabs = tabs.spacing(2).width(iced::Length::Fixed(TAB_RAIL_WIDTH));
+    pages.push((
+        OptionsTab::Graphics,
+        page_icon::GRAPHICS,
+        crate::t!("Graphics").into_owned(),
+        graphics::hint(),
+        if want(OptionsTab::Graphics) {
+            graphics
+        } else {
+            Vec::new()
+        },
+    ));
+    #[cfg(target_arch = "wasm32")]
+    drop(graphics);
 
-    let pane = column![
+    let hits: Vec<usize> = pages
+        .iter()
+        .map(|page| {
+            page.4
+                .iter()
+                .map(|section| ss::section_hits(search, section))
+                .sum()
+        })
+        .collect();
+    let mut rail_items = column![].spacing(2);
+    for (index, (tab, icon, name, _, _)) in pages.iter().enumerate() {
+        if searching && hits[index] == 0 {
+            continue;
+        }
+        rail_items = rail_items.push(ss::rail_item(
+            icon,
+            name.clone(),
+            !searching && *tab == active_tab,
+            searching.then_some(hits[index]),
+            Message::Options(OptionsMsg::TabChanged(*tab)),
+        ));
+    }
+    let rail = container(
+        column![
+            ss::search_box(&crate::t!("Search settings"), search, |query| {
+                Message::Options(OptionsMsg::SearchChanged(query))
+            }),
+            container(
+                text(crate::tr!("options", "caption"))
+                    .size(11)
+                    .color(pl::FAINT())
+            )
+            .padding([4, 10]),
+            scrollable(rail_items)
+                .direction(scrollable::Direction::Vertical(pl::thin_bar()))
+                .style(pl::scroll_style)
+                .height(Fill),
+        ]
+        .spacing(10),
+    )
+    .width(iced::Length::Fixed(ss::RAIL_WIDTH))
+    .height(sizing.height)
+    .padding([18, 12])
+    .style(ss::rail_style);
+
+    let (title, hint, cards) = if searching {
+        // Every matching setting, in cards named "Page › Section".
+        let mut cards = Vec::new();
+        for (_, _, name, _, sections) in pages {
+            for section in sections {
+                let Section {
+                    title,
+                    note,
+                    action,
+                    rows,
+                } = section;
+                let rows: Vec<Setting<'a>> = rows
+                    .into_iter()
+                    .filter(|s| ss::matches(search, &title, &s.label, s.sysvar, s.desc.as_deref()))
+                    .collect();
+                if !rows.is_empty() {
+                    cards.push(ss::card(format!("{name}  ›  {title}"), note, action, rows));
+                }
+            }
+        }
+        let hint = if cards.is_empty() {
+            crate::t!("Nothing matches. Try a system variable name, such as PICKBOX.")
+        } else {
+            crate::t!("Settings from every page that match.")
+        };
+        (
+            crate::t!("Search results").into_owned(),
+            hint.into_owned(),
+            cards,
+        )
+    } else {
+        let index = pages
+            .iter()
+            .position(|page| page.0 == active_tab)
+            .unwrap_or(0);
+        let (_, _, name, hint, sections) = pages.swap_remove(index);
+        let cards = sections
+            .into_iter()
+            .map(|section| ss::card(section.title, section.note, section.action, section.rows))
+            .collect();
+        (name, hint, cards)
+    };
+
+    let content = column![
+        ss::page_header(title, hint),
         // Keep the scrollbar in its own lane instead of floating over the
         // controls at the trailing edge of the Options content.
-        scrollable(content).spacing(8).height(Fill),
-        Space::new().height(12),
-        row![restore, Space::new().width(Fill), ok, apply, close].spacing(8),
+        scrollable(
+            container(
+                iced::widget::Column::with_children(cards)
+                    .spacing(22)
+                    .width(Fill)
+            )
+            .padding(iced::Padding {
+                right: 16.0,
+                bottom: 16.0,
+                ..Default::default()
+            })
+        )
+        .direction(scrollable::Direction::Vertical(pl::thin_bar()))
+        .style(pl::scroll_style)
+        .height(Fill),
     ]
-    .width(Fill)
-    .height(sizing.height);
+    .spacing(18)
+    .padding(iced::Padding {
+        top: 18.0,
+        bottom: 8.0,
+        left: 28.0,
+        right: 12.0,
+    })
+    .height(Fill);
 
-    let body = row![tabs, Space::new().width(18), pane]
-        .width(sizing.width)
-        .height(sizing.height);
+    let status: Element<'a, Message> = if dirty {
+        text(crate::tr!("options", "unapplied"))
+            .size(12)
+            .color(pl::ACCENT())
+            .into()
+    } else {
+        Space::new().into()
+    };
+    let footer = container(
+        row![restore, Space::new().width(Fill), status, cancel, apply, ok]
+            .spacing(10)
+            .align_y(iced::Center),
+    )
+    .padding([12, 28]);
+
+    let pane = column![content, footer].width(Fill).height(sizing.height);
+
+    let body = row![rail, pane].width(sizing.width).height(sizing.height);
 
     let intrinsic = sizing.width == crate::ui::modal::ModalSizing::INTRINSIC.width;
     let main = container(body)
-        .style(container::rounded_box)
-        .padding([16, 18])
+        .style(ss::window_style)
         .width(if intrinsic {
             iced::Length::Fixed(DIALOG_WIDTH)
         } else {
@@ -2502,14 +2165,27 @@ pub fn view_window<'a>(
         } else {
             sizing.height
         });
-    if !close_confirm {
+    if !restore_confirm {
         return main.into();
     }
-    crate::ui::modal::discard_guard(
+    iced::widget::stack![
         main,
-        Message::Options(OptionsMsg::CloseDiscard),
-        Message::Options(OptionsMsg::CloseKeep),
-    )
+        pl::confirm(
+            pl::art::ROTATE,
+            crate::t!("Restore Defaults").into_owned(),
+            crate::tr!("options", "restore-ask"),
+            crate::t!("Cancel").into_owned(),
+            (
+                crate::t!("Cancel").into_owned(),
+                Message::Options(OptionsMsg::RestoreDeny)
+            ),
+            (
+                crate::tr!("options", "restore-go"),
+                Message::Options(OptionsMsg::RestoreDefaults)
+            ),
+        ),
+    ]
+    .into()
 }
 
 /// The Options dialog: the messages it sends the application.
@@ -2519,6 +2195,8 @@ pub enum OptionsMsg {
     Open,
     /// Switch the visible page in Options.
     TabChanged(OptionsTab),
+    /// Type in the search box above the pages.
+    SearchChanged(String),
     /// Select one of Iced's built-in themes or the editable Custom theme.
     ThemeChanged(String),
     /// Edit one of Custom theme's six base colours as #RRGGBB.
@@ -2531,10 +2209,12 @@ pub enum OptionsMsg {
     RestoreDefaults,
     /// Options window: commit and close.
     Ok,
-    /// Options window: close, asking first when changes would be lost.
+    /// Options window: put the changes back and close, without asking.
     Close,
-    CloseDiscard,
-    CloseKeep,
+    /// Restore Defaults pressed: ask first.
+    RestoreAsk,
+    /// The Restore Defaults question answered No.
+    RestoreDeny,
     /// Options > Graphics: pin a backend (applies at next launch).
     #[cfg(not(target_arch = "wasm32"))]
     GraphicsBackendChanged(crate::gpu_backend::BackendChoice),

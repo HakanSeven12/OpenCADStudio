@@ -114,6 +114,8 @@ mod linetype_manager_tests;
 mod measurement;
 mod model_ops;
 mod civil;
+#[cfg(test)]
+mod civil_tests;
 mod civil_packages;
 mod civil_query;
 mod meshing;

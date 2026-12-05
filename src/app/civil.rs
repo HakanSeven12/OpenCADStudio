@@ -294,10 +294,11 @@ impl OpenCADStudio {
                 let doc = &self.tabs[i].scene.session.document;
                 let entity = req.objects[0].first().and_then(|h| doc.get_entity(*h)).ok_or("no object")?;
                 let points = vertices(entity)?;
-                if points.iter().any(|p| p.1 != 0.0) {
-                    return Err(crate::t!("Polylines with arcs cannot be made into alignments yet.").into_owned());
+                // The walk's first segment always becomes a line: a bulged
+                // first segment has no spanning slot ahead of it.
+                if points[0].1 != 0.0 {
+                    return Err(crate::t!("An alignment cannot start with an arc; make the polyline start on a straight segment.").into_owned());
                 }
-                let points: Vec<Vector2> = points.iter().map(|p| Vector2::new(p.0.x, p.0.y)).collect();
                 let radius = req.value("radius", 0.0);
                 let spiral = req.value("spiral", 0.0);
                 let corner = if radius <= 0.0 {
@@ -315,8 +316,32 @@ impl OpenCADStudio {
                 let alignment = next_name(doc, "AECC_ALIGNMENT", "Alignment");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let curves = vec![corner; points.len().saturating_sub(2)];
-                let h = c3d::add_alignment_of_kind(doc, &alignment, &points, &curves, kind, layer).map_err(refused)?;
+                // Per inner vertex a curve: a bulged segment becomes the fixed
+                // arc through its bulge's start, middle and end (it spans that
+                // vertex to the next one, which gets no line); the radius and
+                // spiral treatment is tangent to the lines beside the vertex,
+                // so it only fits where both are written — beside a bulged
+                // segment the polyline's own corner stands.
+                let curves: Vec<c3d::VertexCurve> = (0..points.len().saturating_sub(2))
+                    .map(|j| {
+                        if points[j + 1].1 != 0.0 {
+                            let (a, b) = (points[j + 1].0, points[j + 2].0);
+                            return ocs_geom::geom2d::BulgeArc::from_bulge([a.x, a.y], [b.x, b.y], points[j + 1].1)
+                                .map(|arc| {
+                                    let mid = arc.sample(0.5);
+                                    c3d::VertexCurve::FixedArc { mid: Vector2::new(mid[0], mid[1]) }
+                                })
+                                .unwrap_or(c3d::VertexCurve::None);
+                        }
+                        if points[j].1 != 0.0 {
+                            c3d::VertexCurve::None
+                        } else {
+                            corner
+                        }
+                    })
+                    .collect();
+                let vertices: Vec<Vector2> = points.iter().map(|p| Vector2::new(p.0.x, p.0.y)).collect();
+                let h = c3d::add_alignment_of_kind(doc, &alignment, &vertices, &curves, kind, layer).map_err(refused)?;
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Alignment {} created.", alignment).into_owned()
             }

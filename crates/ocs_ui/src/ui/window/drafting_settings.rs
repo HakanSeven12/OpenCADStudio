@@ -1,9 +1,9 @@
 use crate::ui::message::Message;
 use crate::ui::prefs::IsoPlane;
 use crate::snap::{ALL_3D_SNAP_MODES, ALL_SNAP_MODES, SnapType};
-use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
-use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
-use iced::{Background, Border, Element, Fill, Theme};
+use crate::ui::style::panel_look as pl;
+use iced::widget::{Space, button, column, container, row, text};
+use iced::{Element, Fill, Theme};
 use std::borrow::Cow;
 
 /// Active tab in the Drafting Settings dialog.
@@ -143,33 +143,22 @@ pub fn parse_grid_major(s: &str) -> Option<u32> {
     (2..=100).contains(&v).then_some(v)
 }
 
-/// Helper for grouped sub-panels with a light border and header title.
+/// A group of controls: heading over a card (the Options look).
 fn group<'a>(
     title: impl Into<String>,
     body: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    container(
-        column![
-            text(title.into())
-                .size(11)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(crate::ui::style::readable::muted_text(theme)),
-                }),
-            body.into(),
-        ]
-        .spacing(6),
-    )
-    .padding([8, 10])
-    .width(Fill)
-    .style(|theme: &Theme| container::Style {
-        border: Border {
-            width: 1.0,
-            radius: 4.0.into(),
-            color: theme.palette().background.strong.color,
-        },
-        ..Default::default()
-    })
-    .into()
+    pl::group(title.into(), body)
+}
+
+/// A checkbox in the Options look.
+fn checkbox<'a>(value: bool) -> iced::widget::Checkbox<'a, Message> {
+    iced::widget::checkbox(value).style(pl::checkbox_style)
+}
+
+/// A text field in the Options look.
+fn text_input<'a>(placeholder: &str, value: &str) -> iced::widget::TextInput<'a, Message> {
+    iced::widget::text_input(placeholder, value).style(pl::input_style)
 }
 
 pub fn view_window<'a>(
@@ -187,80 +176,30 @@ pub fn view_window<'a>(
         .align_y(iced::Center)
     };
 
-    // ── Tab Bar ──────────────────────────────────────────────────────────
-    // Real tab strip: a single non-wrapping row of tab-shaped buttons with a
-    // divider underneath, matching the style-manager editor shell. The row
-    // never wraps — it clips on overflow so "Selection Cycling" can't spill
-    // onto a second row.
-    let tab_button = |tab: DraftingSettingsTab, label: Cow<'a, str>| {
-        let is_active = state.active_tab == tab;
-        button(text(label).size(11))
-            .on_press(Message::Drafting(DraftingMsg::SettingsTabChanged(tab)))
-            .style(move |theme: &Theme, status| {
-                let palette = theme.palette();
-                let pair = match (is_active, status) {
-                    (true, _) => palette.primary.strong,
-                    (false, button::Status::Hovered | button::Status::Pressed) => {
-                        palette.background.strong
-                    }
-                    _ => palette.background.weak,
-                };
-                button::Style {
-                    background: Some(Background::Color(pair.color)),
-                    text_color: pair.text,
-                    border: Border {
-                        color: palette.background.neutral.color,
-                        width: 1.0,
-                        radius: iced::border::Radius {
-                            top_left: 4.0,
-                            top_right: 4.0,
-                            bottom_right: 0.0,
-                            bottom_left: 0.0,
-                        },
-                    },
-                    ..Default::default()
-                }
-            })
-            .padding([4, 8])
+    // ── Pages ──────────────────────────────────────────────────────────────
+    // One page per former tab, in a rail like Options.
+    let rail = pl::rail(
+        &crate::t!("Drafting Settings"),
+        None,
+        vec![
+        pl::nav_item(pl::art::RULER, crate::t!("Snap and Grid"), state.active_tab == DraftingSettingsTab::SnapAndGrid, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::SnapAndGrid))),
+        pl::nav_item(pl::art::ROTATE, crate::t!("Polar Tracking"), state.active_tab == DraftingSettingsTab::PolarTracking, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::PolarTracking))),
+        pl::nav_item(pl::art::POINTER, crate::t!("Object Snap"), state.active_tab == DraftingSettingsTab::ObjectSnap, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::ObjectSnap))),
+        pl::nav_item(pl::art::BOX, crate::t!("3D Object Snap"), state.active_tab == DraftingSettingsTab::ObjectSnap3D, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::ObjectSnap3D))),
+        pl::nav_item(pl::art::TERMINAL, crate::t!("Dynamic Input"), state.active_tab == DraftingSettingsTab::DynamicInput, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::DynamicInput))),
+        pl::nav_item(pl::art::SLIDERS, crate::t!("Quick Properties"), state.active_tab == DraftingSettingsTab::QuickProperties, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::QuickProperties))),
+        pl::nav_item(pl::art::COPY, crate::t!("Selection Cycling"), state.active_tab == DraftingSettingsTab::SelectionCycling, Message::Drafting(DraftingMsg::SettingsTabChanged(DraftingSettingsTab::SelectionCycling))),
+        ],
+    );
+    let (page_title, page_hint) = match state.active_tab {
+        DraftingSettingsTab::SnapAndGrid => (crate::t!("Snap and Grid"), crate::t!("Snap steps, the grid and isometric drafting.")),
+        DraftingSettingsTab::PolarTracking => (crate::t!("Polar Tracking"), crate::t!("Angles the cursor tracks along while drawing.")),
+        DraftingSettingsTab::ObjectSnap => (crate::t!("Object Snap"), crate::t!("Points on objects the cursor snaps to.")),
+        DraftingSettingsTab::ObjectSnap3D => (crate::t!("3D Object Snap"), crate::t!("Snap points on solids, surfaces and meshes.")),
+        DraftingSettingsTab::DynamicInput => (crate::t!("Dynamic Input"), crate::t!("Values and prompts typed at the cursor.")),
+        DraftingSettingsTab::QuickProperties => (crate::t!("Quick Properties"), crate::t!("The small property card shown on selection.")),
+        DraftingSettingsTab::SelectionCycling => (crate::t!("Selection Cycling"), crate::t!("Picking between objects that overlap.")),
     };
-
-    let tab_row = row![
-        tab_button(DraftingSettingsTab::SnapAndGrid, crate::t!("Snap and Grid")),
-        tab_button(
-            DraftingSettingsTab::PolarTracking,
-            crate::t!("Polar Tracking")
-        ),
-        tab_button(DraftingSettingsTab::ObjectSnap, crate::t!("Object Snap")),
-        tab_button(
-            DraftingSettingsTab::ObjectSnap3D,
-            crate::t!("3D Object Snap")
-        ),
-        tab_button(
-            DraftingSettingsTab::DynamicInput,
-            crate::t!("Dynamic Input")
-        ),
-        tab_button(
-            DraftingSettingsTab::QuickProperties,
-            crate::t!("Quick Properties")
-        ),
-        tab_button(
-            DraftingSettingsTab::SelectionCycling,
-            crate::t!("Selection Cycling")
-        ),
-    ]
-    .spacing(2)
-    .width(Fill)
-    .clip(true);
-
-    let tab_divider = container(Space::new().width(Fill).height(1))
-        .width(Fill)
-        .height(1)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.neutral.color)),
-            ..Default::default()
-        });
-
-    let tab_bar = column![tab_row, tab_divider].spacing(0).width(Fill);
 
     // ── Tab 1: Snap and Grid ─────────────────────────────────────────────
     let snap_and_grid_view = {
@@ -340,7 +279,7 @@ pub fn view_window<'a>(
                     .size(11),
                     button(text(crate::t!("Reset rotation")).size(10))
                         .on_press(Message::Drafting(DraftingMsg::SettingsResetRotation))
-                        .style(button::secondary)
+                        .style(pl::secondary_style)
                         .padding([3, 8]),
                 ]
                 .spacing(8)
@@ -496,11 +435,11 @@ pub fn view_window<'a>(
         let action_buttons = row![
             button(text(crate::t!("Select All")).size(crate::ui::style::text::UI_SMALL))
                 .on_press(Message::Drafting(DraftingMsg::SettingsSnapSelectAll))
-                .style(button::secondary)
+                .style(pl::secondary_style)
                 .padding([4, 10]),
             button(text(crate::t!("Clear All")).size(crate::ui::style::text::UI_SMALL))
                 .on_press(Message::Drafting(DraftingMsg::SettingsSnapClearAll))
-                .style(button::secondary)
+                .style(pl::secondary_style)
                 .padding([4, 10]),
         ]
         .spacing(8);
@@ -804,23 +743,13 @@ pub fn view_window<'a>(
     };
 
     // ── Bottom Action Buttons ────────────────────────────────────────────
-    let ok_button = dialog_button(crate::t!("OK"), Message::Drafting(DraftingMsg::SettingsOk), true);
-
-    let apply_button = dialog_button_styled_opt(
+    let ok_button = pl::primary_button(crate::t!("OK"), Some(Message::Drafting(DraftingMsg::SettingsOk)));
+    let apply_button = pl::secondary_button(
         crate::t!("Apply"),
-        if dirty {
-            Some(Message::Drafting(DraftingMsg::SettingsApply))
-        } else {
-            None
-        },
-        if dirty {
-            button::secondary
-        } else {
-            button::text
-        },
+        dirty.then_some(Message::Drafting(DraftingMsg::SettingsApply)),
     );
-
-    let close_button = dialog_button(crate::t!("Close"), Message::Drafting(DraftingMsg::SettingsClose), false);
+    let close_button =
+        pl::secondary_button(crate::t!("Close"), Some(Message::Drafting(DraftingMsg::SettingsClose)));
 
     let action_row = row![
         Space::new().width(Fill),
@@ -832,21 +761,15 @@ pub fn view_window<'a>(
     .align_y(iced::Center);
 
     // ── Body Layout ──────────────────────────────────────────────────────
-    let body = column![
-        tab_bar,
-        Space::new().height(10),
-        scrollable(tab_content).spacing(6).height(Fill),
-        Space::new().height(12),
-        action_row,
-    ]
+    let main_content = container(pl::paged_window(
+        rail,
+        page_title,
+        page_hint,
+        tab_content,
+        action_row.into(),
+    ))
     .width(sizing.width)
     .height(sizing.height);
-
-    let main_content = container(body)
-        .style(container::rounded_box)
-        .padding([14, 16])
-        .width(sizing.width)
-        .height(sizing.height);
 
     // ── Unsaved Changes Guard ────────────────────────────────────────────
     if !close_confirm {

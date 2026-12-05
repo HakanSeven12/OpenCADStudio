@@ -1123,8 +1123,9 @@ impl OpenCADStudio {
         for (kind, size, resize, opener) in tools {
             // Whole pixels and a little slack: text laid out a fraction
             // narrower than measured wraps a line lower.
-            let natural_w = size.width.ceil() + 2.0 * WINDOW_PAD + WINDOW_SLACK;
-            let natural_h = size.height.ceil() + 2.0 * WINDOW_PAD + WINDOW_SLACK;
+            let frame = window_frame(kind);
+            let natural_w = size.width.ceil() + frame;
+            let natural_h = size.height.ceil() + frame;
             let placement = self
                 .dock_ui.dock
                 .tool_windows
@@ -1208,8 +1209,13 @@ impl OpenCADStudio {
             // Restack once it is open: a window manager that keeps the focus
             // on the window clicked (a pallet's, #4248) maps the dialog under
             // it and sends no focus change that would restack them.
+            // Then in front of everything: a dialog opened from another
+            // dialog came up behind it (Options' Command Aliases, 1158e), and
+            // one opened as a status-bar menu closed left the main window
+            // behind other apps (Drafting Settings, Drawing Units).
             let own = own_window(id, self.windows.main_window)
-                .chain(float_os_windows(&self.windows.os_windows, true, Some(id)));
+                .chain(float_os_windows(&self.windows.os_windows, true, Some(id)))
+                .chain(bring_forward(self.windows.main_window, id));
             tasks.push(if kind.message_box() { open.chain(own).chain(close_button_only(id)) } else { open.chain(own) });
         }
         let panels: Vec<(crate::ui::dock::PanelId, WindowPlacement)> = self
@@ -1272,16 +1278,15 @@ impl OpenCADStudio {
                 let tool = self.tool_ui.tool_windows.iter().find(|tool| tool.kind == kind)?;
                 // The dialog grows with its window, past its natural size.
                 let natural = tool.content_size.unwrap_or(Size::ZERO);
+                let frame = window_frame(kind);
                 let extra = Vector::new(
-                    (window.placement.w - natural.width.ceil() - 2.0 * WINDOW_PAD - WINDOW_SLACK)
-                        .max(0.0),
-                    (window.placement.h - natural.height.ceil() - 2.0 * WINDOW_PAD - WINDOW_SLACK)
-                        .max(0.0),
+                    (window.placement.w - natural.width.ceil() - frame).max(0.0),
+                    (window.placement.h - natural.height.ceil() - frame).max(0.0),
                 );
                 let content = self.modal_content_for(kind, extra)?;
                 let body: Element<'_, Message> =
                     container(content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))))
-                        .padding(WINDOW_PAD)
+                        .padding(if frame > 0.0 { WINDOW_PAD } else { 0.0 })
                         .center_x(Fill)
                         .into();
                 // The colour picker a dialog opened is drawn over that dialog.
@@ -1467,6 +1472,17 @@ const WINDOW_PAD: f32 = 10.0;
 #[cfg(not(target_arch = "wasm32"))]
 const WINDOW_SLACK: f32 = 8.0;
 
+/// What a dialog's window adds around its content: padding and slack, or
+/// nothing for the dialogs that draw their own edge to edge (Customize User
+/// Interface and Options fill their window like the approved prototypes).
+#[cfg(not(target_arch = "wasm32"))]
+fn window_frame(kind: ModalKind) -> f32 {
+    match kind {
+        ModalKind::RibbonCustomize | ModalKind::Options => 0.0,
+        _ => 2.0 * WINDOW_PAD + WINDOW_SLACK,
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn window_content(windows: &[OsWindow], id: iced::window::Id) -> Option<Detached> {
     windows
@@ -1572,6 +1588,49 @@ fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Mes
             })
         })
         .discard()
+}
+
+/// Brings the app forward with dialog `id` on top (Windows): the main
+/// window is restored if it was minimised and put above other apps, then
+/// the dialog, which it owns, is raised and focused.
+#[cfg(target_os = "windows")]
+fn bring_forward(main: Option<iced::window::Id>, id: iced::window::Id) -> Task<Message> {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+    fn raise(window: &dyn iced::window::Window, restore: bool) {
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+        let hwnd = handle.hwnd.get() as _;
+        // SAFETY: `hwnd` is a live window of this process.
+        unsafe {
+            if restore && wm::IsIconic(hwnd) != 0 {
+                wm::ShowWindow(hwnd, wm::SW_RESTORE);
+            }
+            wm::SetWindowPos(
+                hwnd,
+                wm::HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_SHOWWINDOW,
+            );
+            if !restore {
+                wm::SetForegroundWindow(hwnd);
+            }
+        }
+    }
+    let main = match main {
+        Some(main) => iced::window::run(main, |window| raise(window, true)).discard(),
+        None => Task::none(),
+    };
+    main.chain(iced::window::run(id, |window| raise(window, false)).discard())
+        .chain(iced::window::gain_focus(id))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+fn bring_forward(_: Option<iced::window::Id>, id: iced::window::Id) -> Task<Message> {
+    iced::window::gain_focus(id)
 }
 
 /// A message box's frame keeps only its close button (Windows): no

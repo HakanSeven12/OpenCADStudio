@@ -5,18 +5,16 @@
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
-use iced::widget::{column, container, row, text, Space};
-use iced::{Element, Length};
+use iced::widget::{column, container, row, scrollable, text, Space};
+use iced::{Alignment, Element, Length};
 
-use crate::ui::kit;
+use super::cui_look as t;
 use crate::ui::message::Message;
 use crate::ui::ribbon::CustomPanel;
-use crate::ui::style::common::muted_style;
-use crate::ui::style::form::{dialog_button, form_radio};
 use crate::ui::user_commands::{find, sequence_rows, UserCommand};
 use crate::ui::user_icons;
 
-use super::ribbon_customize::{well, Msg as WindowMsg, PanelsFile};
+use super::ribbon_customize::{Msg as WindowMsg, PanelsFile};
 
 /// What to do with an imported command whose name the user has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,7 +117,7 @@ pub(super) fn pictures(commands: &[UserCommand]) -> BTreeMap<String, String> {
 
 /// The copy made of a file's picture, under the name its content gives it;
 /// `None` for a picture that is missing or is none.
-fn copied(icons: &BTreeMap<String, String>, file: &str) -> Option<String> {
+pub(super) fn copied(icons: &BTreeMap<String, String>, file: &str) -> Option<String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(icons.get(file)?)
         .ok()?;
@@ -130,7 +128,7 @@ fn msg(m: Msg) -> Message {
     Message::RibbonCustomize(WindowMsg::Review(m))
 }
 
-pub(super) fn view<'a>(review: &Review, height: Length) -> Element<'a, Message> {
+pub(super) fn view<'a>(review: &Review, _height: Length) -> Element<'a, Message> {
     let mut list = column![].spacing(12);
     for (index, command) in review.file.commands.iter().enumerate() {
         let heading = if command.title() == command.name {
@@ -148,60 +146,80 @@ pub(super) fn view<'a>(review: &Review, height: Length) -> Element<'a, Message> 
                 }
             })
             .collect::<Vec<_>>()
-            .join("\n");
+            .join(
+                "
+",
+            );
         let mut entry = column![
-            text(heading).size(12),
+            text(heading).size(13),
             text(typed)
                 .size(12)
                 .font(iced::Font::MONOSPACE)
-                .style(muted_style),
+                .color(t::MUTED()),
         ]
         .spacing(4);
         if let Some(Some(answer)) = review.answers.get(index) {
-            let choice = |label: String, value: Clash| {
-                form_radio(label, value, Some(*answer), move |value| {
-                    msg(Msg::Answer(index, value))
-                })
-            };
+            const CHOICES: [Clash; 3] = [Clash::Replace, Clash::Skip, Clash::KeepBoth];
+            let picked = CHOICES.iter().position(|c| c == answer).unwrap_or(0);
             entry = entry.push(
                 row![
                     text(crate::tr!("user-commands", "have-already"))
-                        .size(11)
-                        .style(muted_style),
-                    choice(crate::tr!("user-commands", "replace"), Clash::Replace),
-                    choice(crate::tr!("user-commands", "skip"), Clash::Skip),
-                    choice(crate::tr!("user-commands", "keep-both"), Clash::KeepBoth),
+                        .size(12)
+                        .color(t::MUTED())
+                        .width(Length::Fill),
+                    t::choice(
+                        vec![
+                            crate::tr!("user-commands", "replace"),
+                            crate::tr!("user-commands", "skip"),
+                            crate::tr!("user-commands", "keep-both"),
+                        ],
+                        picked,
+                        move |i| msg(Msg::Answer(index, CHOICES[i])),
+                    ),
                 ]
-                .spacing(16)
-                .align_y(iced::Center),
+                .spacing(10)
+                .align_y(Alignment::Center),
             );
         }
         list = list.push(entry);
     }
     column![
-        text(crate::tr!("user-commands", "review"))
-            .size(12)
-            .style(muted_style),
-        well(
-            kit::scroll_area(container(list).padding(8).width(Length::Fill)),
-            height
+        t::popup_title(
+            t::art::DOWNLOAD,
+            crate::tr!("cui-transfer", "import-title"),
+            crate::tr!("user-commands", "cancel"),
+            msg(Msg::Cancel),
         ),
+        text(crate::tr!("user-commands", "review"))
+            .size(13)
+            .color(t::MUTED()),
+        container(
+            scrollable(container(list).padding(iced::Padding {
+                right: 12.0,
+                ..Default::default()
+            }))
+            .direction(iced::widget::scrollable::Direction::Vertical(t::thin_bar()))
+            .style(t::scroll_style)
+        )
+        .padding(8)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(t::well_style),
         row![
             Space::new().width(Length::Fill),
-            dialog_button(
+            t::secondary_button(
                 crate::tr!("user-commands", "cancel"),
-                msg(Msg::Cancel),
-                false
+                Some(msg(Msg::Cancel))
             ),
-            dialog_button(
+            t::primary_button(
                 crate::tr!("user-commands", "import"),
-                msg(Msg::Import),
-                true
+                Some(msg(Msg::Import))
             ),
         ]
-        .spacing(8),
+        .spacing(10)
+        .align_y(Alignment::Center),
     ]
-    .spacing(12)
+    .spacing(14)
     .into()
 }
 

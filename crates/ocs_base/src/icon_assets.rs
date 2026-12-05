@@ -169,6 +169,11 @@ pub static ALERT: &[u8] = include_bytes!("../../../assets/icons/ui/alert.svg");
 pub static WARNING: &[u8] = include_bytes!("../../../assets/icons/ui/warning.svg");
 
 pub static IMAGE: &[u8] = include_bytes!("../../../assets/icons/ui/image.svg");
+pub static HELP: &[u8] = include_bytes!("../../../assets/icons/ui/help.svg");
+pub static KEYBOARD: &[u8] = include_bytes!("../../../assets/icons/ui/keyboard.svg");
+pub static PENCIL: &[u8] = include_bytes!("../../../assets/icons/ui/pencil.svg");
+pub static PLAY: &[u8] = include_bytes!("../../../assets/icons/ui/play.svg");
+pub static TERMINAL: &[u8] = include_bytes!("../../../assets/icons/ui/terminal.svg");
 
 pub static LOCK: &[u8] = include_bytes!("../../../assets/icons/ui/lock.svg");
 

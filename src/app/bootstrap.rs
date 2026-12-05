@@ -48,6 +48,7 @@ pub fn run() -> iced::Result {
     })
     .theme(|state: &OpenCADStudio, _| {
         crate::ui::style::readable::set_exact_icon_accents(state.theme.ui_theme.exact_icon_colors);
+        crate::ui::style::panel_look::follow_theme(&state.theme.active_theme);
         state.theme.active_theme.clone()
     })
     .font(iced_aw::ICED_AW_FONT_BYTES)
@@ -116,6 +117,7 @@ pub fn run_web() -> iced::Result {
     })
     .theme(|state: &OpenCADStudio| {
         crate::ui::style::readable::set_exact_icon_accents(state.theme.ui_theme.exact_icon_colors);
+        crate::ui::style::panel_look::follow_theme(&state.theme.active_theme);
         state.theme.active_theme.clone()
     })
     .backend(iced::Backend::Hardware(iced::backend::Api::OpenGL))

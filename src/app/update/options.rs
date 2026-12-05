@@ -11,6 +11,7 @@ impl OpenCADStudio {
         };
         match msg {
             OptionsMsg::Open => {
+                self.options_dialog.search.clear();
                 self.options_open();
                 Task::none()
             }
@@ -18,7 +19,16 @@ impl OpenCADStudio {
                 self.options_apply();
                 Task::none()
             }
+            OptionsMsg::RestoreAsk => {
+                self.options_dialog.options_restore_confirm = true;
+                Task::none()
+            }
+            OptionsMsg::RestoreDeny => {
+                self.options_dialog.options_restore_confirm = false;
+                Task::none()
+            }
             OptionsMsg::RestoreDefaults => {
+                self.options_dialog.options_restore_confirm = false;
                 self.options_restore_defaults();
                 Task::none()
             }
@@ -28,26 +38,21 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
+            // Cancel and the window's × put every change back and close,
+            // without asking.
             OptionsMsg::Close => {
-                if !self.options_dialog.options_close_confirm && self.options_dirty() {
-                    self.options_dialog.options_close_confirm = true;
-                    return Task::none();
-                }
                 self.options_discard();
                 self.close_active_modal();
-                Task::none()
-            }
-            OptionsMsg::CloseDiscard => {
-                self.options_discard();
-                self.close_active_modal();
-                Task::none()
-            }
-            OptionsMsg::CloseKeep => {
-                self.options_dialog.options_close_confirm = false;
                 Task::none()
             }
             OptionsMsg::TabChanged(tab) => {
+                // Picking a page from the search results shows that page.
+                self.options_dialog.search.clear();
                 self.prefs.options_tab = tab;
+                Task::none()
+            }
+            OptionsMsg::SearchChanged(query) => {
+                self.options_dialog.search = query;
                 Task::none()
             }
             OptionsMsg::ThemeChanged(name) => {

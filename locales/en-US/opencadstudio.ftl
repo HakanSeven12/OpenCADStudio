@@ -310,6 +310,10 @@ interface-settings =
     .show-status-bar = Show the status bar (STATUSBAR)
 
 options =
+    .caption = OPTIONS
+    .unapplied = Unapplied changes
+    .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
+    .restore-go = Restore
     .language-section = Language
     .language-label = Interface language:
     .open-save-section = Open and Save
@@ -9694,21 +9698,23 @@ context-menu =
 
 ribbon-customize =
     .window-title = Customize User Interface
-    .hint = Your own ribbon panels, on the My Tools tab. Changes show at once.
+    .hint = Panels on the My Tools tab of the ribbon.
+    .ribbon-panels = Ribbon panels
     .panels = Panels
     .new-panel = New panel
-    .pick-panel = Pick a panel on the left, or make one with + above the list.
+    .pick-panel = Pick a panel on the left, or make one with +.
     .no-panels = No panels yet. Make one with +.
-    .no-commands = No commands yet. Type a command name and press Enter.
+    .no-commands = No commands on this panel yet. Add one above.
+    .preview-empty = No commands yet
     .delete-panel = Delete panel
     .move-up = Move up
     .move-down = Move down
     .remove-command = Remove command
     .title = Title
     .commands = Commands
-    .command-placeholder = Command or alias
+    .command-placeholder = Type a command name or alias
     .add = Add
-    .shortcuts = Keyboard Shortcuts…
+    .shortcuts = Keyboard shortcuts
     .close = Close
     .default-title = Panel { $n }
     .export = Export…
@@ -9717,25 +9723,59 @@ ribbon-customize =
     .export-failed = Export failed: { $error }
     .imported = Panels imported: { $count }
     .import-failed = Import failed, panels unchanged: { $error }
+    .customize = Customize
+    .new = New
+    .preview = Preview
+    .add-command = Add command
+    .on-panel = Commands on this panel
+    .my-command = My command
+    .built-in = Built-in
+    .edit = Edit
+    .delete = Delete
+    .remove = Remove
+    .preview-help = How the panel looks on the My Tools tab.
+    .add-help = Type a command name or alias. Built-in commands and your own commands are suggested as you type; Enter adds the first one.
+    .saved = All changes saved
+    .keys-unsaved = Shortcut changes not saved yet
+    .keys-reset-ask = Every key goes back to the shipped set. Keys you added or changed are lost.
+    .cancel = Cancel
+    .delete-panel-title = Delete panel
+    .delete-panel-ask = The panel "{ $name }" leaves the My Tools tab. Your commands on it stay.
+    .delete-command-title = Delete command
+    .delete-command-ask = The command leaves every panel and toolbar that holds it.
+    .keys-hint = Keys that start a command.
+    .keys-search = Search keys or commands
+    .aliases = Command aliases
+    .aliases-hint = Short names you type at the command line. Changes are saved as you type.
+    .aliases-search = Search aliases or commands
+    .aliases-reset-ask = Every alias goes back to the shipped set. Aliases you added or changed are lost.
+    .aliases-unsaved = Alias changes not saved yet
+    .add-alias = Add alias
+    .key = Key
+    .command = Command
+    .does = Does
 
 user-commands =
-    .hint = Your own commands. Changes are saved at once. Put them on the ribbon under Panels.
+    .hint = Your own commands with a picture, for panels and shortcuts.
     .calls-itself = { $name } would call itself; the rest of it is left out.
     .list = My commands
     .none = No commands yet. Make one with +.
-    .pick = Pick a command on the left, or make one with + above the list.
+    .pick = Pick a command on the left, or make one with +.
     .new = New command
     .delete = Delete command
     .name = Name
     .label = Label
     .tooltip = Tooltip
-    .sequence = Commands
+    .sequence = Command sequence
     .sequence-help = Write what you would type on the command line, one answer per line. An empty line is Enter; a ; also ends a line.
     .picture = Picture
     .picture-hint = SVG, or a square PNG or BMP of at least 64 × 64 pixels. Every button size is made from it.
     .browse = Browse…
     .clear = Clear
-    .test = Test
+    .test = Test in drawing
+    .name-help = What you type to start it. Letters, digits, _ and - only.
+    .label-help = Text under the picture on the ribbon. Empty = the name.
+    .tooltip-placeholder = Shown when you hover the button
     .pictures = Pictures
     .review = The file has these commands. Look at what each one types before you import it. The panels in the file replace yours.
     .have-already = You already have this name:
@@ -9754,6 +9794,10 @@ user-commands =
     .picture-too-large = The picture is larger than { $pixels } × { $pixels } pixels.
     .picture-unreadable = This is not an SVG, PNG or BMP picture that can be read.
     .picture-not-saved = The picture could not be copied to the settings folder.
+    .search = Search
+    .duplicate = Duplicate
+    .on-panels = On panels: { $panels }
+    .no-panel = Not on a panel yet
 
 toolbar =
     .list = Toolbars (● shown):
@@ -11973,3 +12017,70 @@ traverse =
     .no-solution-found-arc-length-too-long = No solution found: arc length too long
     .no-solution-found-arc-length-too-short = No solution found: arc length too short
     .first-point-number = First point number
+
+cui-transfer =
+    .export-title = Export customizations
+    .import-title = Import customizations
+    .export-lead = Choose what goes into the file. Panels take the commands they use along.
+    .panels = Ribbon panels
+    .commands = My commands
+    .shortcuts = Keyboard shortcuts
+    .aliases = Command aliases
+    .shortcuts-hint = Only the keys you changed
+    .aliases-hint = Only your own aliases
+    .of = { $on } of { $all }
+    .used-by = used by { $panel }
+    .new = New
+    .same = Already have
+    .replaces = Replaces yours
+    .keeps = Keeps yours
+    .copy = Added as a copy
+    .pictures = Include command pictures
+    .pictures-hint = SVG/PNG files are stored inside the export.
+    .lisp-note = LISP files a command loads are not in the file: copy them yourself.
+    .conflict = When a name already exists
+    .conflict-hint = Applies to every item marked as changed.
+    .replace-mine = Replace mine
+    .keep-mine = Keep mine
+    .keep-both = Keep both (rename)
+    .other-file = Other file…
+    .cancel = Cancel
+    .export = Export…
+    .import = Import
+    .close = Close
+    .no-file-name = Picked file
+    .count-panels = { $count ->
+        [one] { $count } panel
+       *[other] { $count } panels
+    }
+    .count-commands = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }
+    .count-shortcuts = { $count ->
+        [one] { $count } shortcut
+       *[other] { $count } shortcuts
+    }
+    .count-aliases = { $count ->
+        [one] { $count } alias
+       *[other] { $count } aliases
+    }
+    .count-pictures = { $count ->
+        [one] { $count } picture
+       *[other] { $count } pictures
+    }
+    .nothing = Nothing chosen
+    .nothing-to-import = Nothing to import
+    .adds = Adds { $count }
+    .replaces-count = replaces { $count }
+    .copies-count = copies { $count }
+    .keeps-count = keeps { $count } of yours
+    .panel-changed = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }, yours has { $mine }
+    .panel-reordered = the same number of commands as yours, not the same ones
+    .yours-is = { $theirs }, yours is { $mine }
+    .command-other = another label, tooltip or picture than yours
+    .imported = Imported: { $summary }
+    .nothing-imported = Nothing was imported.

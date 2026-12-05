@@ -794,6 +794,29 @@ impl OpenCADStudio {
                 if self.active_modal == Some(super::super::ModalKind::AutosaveRestore) {
                     return self.update(Message::Web(WebMsg::AutosaveDefer));
                 }
+                // Customize User Interface saves as it goes: closing it
+                // applies the Keyboard shortcuts rows too, without asking.
+                if self.active_modal == Some(super::super::ModalKind::RibbonCustomize)
+                    && self
+                        .menus
+                        .ribbon_customize
+                        .as_ref()
+                        .is_some_and(|state| state.keys_loaded)
+                    && self.shortcut_editor_dirty()
+                {
+                    self.finish_shortcut_editor();
+                }
+                // ... and the Command aliases rows, a half-typed new row left out.
+                if self.active_modal == Some(super::super::ModalKind::RibbonCustomize)
+                    && self
+                        .menus
+                        .ribbon_customize
+                        .as_ref()
+                        .is_some_and(|state| state.aliases_loaded)
+                    && self.alias_editor_dirty()
+                {
+                    self.apply_alias_editor_rows();
+                }
                 // Closing the shortcut editor with un-applied rows needs an
                 // explicit discard; a second close attempt (or the overlay's
                 // Discard button) goes through.

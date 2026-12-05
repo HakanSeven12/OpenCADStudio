@@ -2,16 +2,14 @@
 //! fields of the picked one. A change shows on its buttons at once; a name
 //! takes effect once it can be used.
 
-use crate::ui::kit;
 use crate::ui::message::Message;
-use crate::ui::style::common::muted_style;
-use crate::ui::style::form::{button_style, dialog_button};
-use crate::ui::style::{chrome, kit_metrics as km};
+use crate::ui::ribbon::CustomPanel;
 use crate::ui::user_commands::{self, UserCommand};
-use iced::widget::{button, column, container, row, text, text_editor, text_input, Space};
-use iced::{Background, Border, Element, Length, Theme};
+use iced::widget::{column, container, row, text, text_editor, Space};
+use iced::{Alignment, Element, Font, Length};
 
-use super::ribbon_customize::{empty_note, tool, well, Msg as WindowMsg};
+use super::cui_look as t;
+use super::ribbon_customize::{side_list, Msg as WindowMsg};
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
@@ -25,6 +23,9 @@ pub struct State {
     pub sequence: text_editor::Content,
     /// Why the last picture was not taken.
     pub picture_error: Option<String>,
+    /// The search over the list: only commands whose name or label holds
+    /// it are shown.
+    pub filter: String,
 }
 
 impl State {
@@ -44,7 +45,11 @@ pub enum Msg {
     Show(bool),
     Select(usize),
     New,
+    /// A copy of the picked command under a free name, picked.
+    Duplicate,
     Delete,
+    /// The search over the list was typed in.
+    Filter(String),
     /// Move the picked command up (`true`) or down.
     Move(bool),
     Name(String),
@@ -69,246 +74,215 @@ fn msg(m: Msg) -> Message {
     Message::RibbonCustomize(WindowMsg::Own(m))
 }
 
-/// As high as the buttons under the list, so that the boxes on both sides
-/// end at the same height.
-fn beside_toolbar<'a>() -> Element<'a, Message> {
-    Space::new().height(Length::Fixed(km::TOOL_H)).into()
-}
-
-fn label<'a>(name: String) -> Element<'a, Message> {
-    text(name).size(12).style(muted_style).into()
-}
-
 fn error_line<'a>(error: Option<String>) -> Element<'a, Message> {
     // Without an error it takes no room, but stays in the widget tree: the
     // field being typed in keeps the keyboard when one comes.
-    let height = if error.is_some() { 16.0 } else { 0.0 };
+    // It brings its own gap above it: the column it sits in has none.
+    let height = if error.is_some() { 20.0 } else { 0.0 };
     container(
         text(error.unwrap_or_default())
-            .size(11)
+            .size(12)
             .wrapping(text::Wrapping::None)
-            .style(|theme: &Theme| text::Style {
-                color: Some(theme.palette().danger.base.color),
-            }),
+            .color(t::DANGER()),
     )
     .height(Length::Fixed(height))
+    .padding(iced::Padding {
+        top: 4.0,
+        ..Default::default()
+    })
     .clip(true)
     .into()
 }
 
-/// The list. `taken`: for each command, what else answers to its name.
+/// Whether `command` shows for the search `filter`: by name or label.
+fn matches(command: &UserCommand, filter: &str) -> bool {
+    let filter = filter.trim().to_lowercase();
+    filter.is_empty()
+        || command.name.to_lowercase().contains(&filter)
+        || command.label.to_lowercase().contains(&filter)
+}
+
+/// The picture of the user's command `name` at `size`, or the image mark.
+fn picture_of<'a>(name: &str, size: f32) -> Element<'a, Message> {
+    t::picture(user_commands::picture_of(name, size), size)
+}
+
+/// The list with "+ New" and the search over it and its buttons under it.
+/// `taken`: for each command, what else answers to its name.
 pub(super) fn list<'a>(
     state: &State,
     commands: &[UserCommand],
     taken: &[Option<String>],
 ) -> Element<'a, Message> {
-    if commands.is_empty() {
-        return empty_note(crate::tr!("user-commands", "none"));
-    }
-    let mut rows = column![];
-    for (index, command) in commands.iter().enumerate() {
-        let name = match taken.get(index) {
-            Some(Some(_)) => format!("⚠ {}", command.name),
-            _ => command.name.clone(),
-        };
-        let mut cells = Vec::new();
-        if let Some(icon) = user_commands::face(&command.name)
-            .and_then(|(_, art)| user_commands::element(art, km::ROW_ICON, 1.0))
-        {
-            cells.push((
-                container(icon)
-                    .center_y(Length::Fill)
-                    .padding([0, 4])
-                    .into(),
-                Length::Fixed(km::ROW_ICON + 8.0),
-            ));
-        }
-        cells.push((kit::text_cell(name, false), Length::Fill));
-        rows = rows.push(
-            kit::list_row(cells)
-                .selected(state.selected == Some(index))
-                .on_press(msg(Msg::Select(index)))
-                .view(),
-        );
-    }
-    kit::scroll_area(container(rows).padding(iced::Padding::ZERO.top(2.0)))
-}
-
-/// The buttons under the list.
-pub(super) fn toolbar<'a>(state: &State, count: usize) -> Element<'a, Message> {
+    let count = commands.len();
     let picked = state.selected.filter(|index| *index < count);
-    let own = |m: Msg| WindowMsg::Own(m);
-    row![
-        Space::new().width(Length::Fill),
-        tool(
-            crate::ui::icons::TRI_UP,
-            crate::tr!("ribbon-customize", "move-up"),
-            picked
-                .filter(|index| *index > 0)
-                .map(|_| own(Msg::Move(true))),
-        ),
-        tool(
-            crate::ui::icons::TRI_DOWN,
-            crate::tr!("ribbon-customize", "move-down"),
-            picked
-                .filter(|index| index + 1 < count)
-                .map(|_| own(Msg::Move(false))),
-        ),
-        tool(
-            crate::ui::icons::TRASH,
-            crate::tr!("user-commands", "delete"),
-            picked.map(|_| own(Msg::Delete)),
-        ),
-    ]
-    .spacing(2)
-    .align_y(iced::Center)
-    .into()
+    let list = commands
+        .iter()
+        .enumerate()
+        .filter(|(_, command)| matches(command, &state.filter))
+        .fold(column![].spacing(2), |col, (index, command)| {
+            let name = match taken.get(index) {
+                Some(Some(_)) => format!("⚠ {}", command.name),
+                _ => command.name.clone(),
+            };
+            col.push(t::list_item(
+                Some(picture_of(&command.name, 18.0)),
+                name,
+                Some(command.label.clone()),
+                None,
+                picked == Some(index),
+                msg(Msg::Select(index)),
+            ))
+        });
+    side_list(
+        crate::tr!("ribbon-customize", "commands"),
+        (crate::tr!("ribbon-customize", "new"), msg(Msg::New)),
+        Some(t::search(
+            &crate::tr!("user-commands", "search"),
+            &state.filter,
+            |typed| msg(Msg::Filter(typed)),
+        )),
+        list.into(),
+        vec![
+            t::tool_button(
+                t::art::COPY,
+                crate::tr!("user-commands", "duplicate"),
+                picked.map(|_| msg(Msg::Duplicate)),
+                false,
+            ),
+            t::tool_button(
+                t::art::TRASH,
+                crate::tr!("ribbon-customize", "delete"),
+                picked.map(|_| {
+                    Message::RibbonCustomize(WindowMsg::AskDelete(
+                        super::ribbon_customize::Doomed::Command,
+                    ))
+                }),
+                true,
+            ),
+        ],
+    )
 }
 
-fn field<'a>(value: &str, hint: &str, change: fn(String) -> Msg) -> Element<'a, Message> {
-    text_input(hint, value)
-        .on_input(move |typed| msg(change(typed)))
-        .size(12)
-        .padding([4, 8])
-        .into()
+/// Where the command shows: the panels that hold it.
+fn on_panels(command: &UserCommand, panels: &[CustomPanel]) -> String {
+    let holding: Vec<&str> = panels
+        .iter()
+        .filter(|panel| {
+            panel
+                .commands
+                .iter()
+                .any(|held| held.trim().eq_ignore_ascii_case(&command.name))
+        })
+        .map(|panel| panel.title.as_str())
+        .collect();
+    if holding.is_empty() {
+        crate::tr!("user-commands", "no-panel")
+    } else {
+        crate::tr!("user-commands", "on-panels", panels = holding.join(", "))
+    }
 }
 
-/// The picture: what a large button shows, Browse / Clear, and which file
-/// is good enough.
-fn picture<'a>(command: &UserCommand) -> Element<'a, Message> {
-    let shown = user_commands::face(&command.name)
-        .and_then(|(_, art)| user_commands::element(art, 32.0, 1.0))
-        .unwrap_or_else(|| Space::new().into());
-    let small_button = |name: String, m: Option<Msg>| {
-        button(text(name).size(12).wrapping(text::Wrapping::None))
-            .on_press_maybe(m.map(msg))
-            .padding([4, 8])
-            .style(button_style(false))
-    };
-    row![
-        container(shown)
-            .center(40.0)
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(chrome::surface(theme))),
-                border: Border {
-                    color: chrome::border(theme),
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                ..Default::default()
-            }),
-        column![
-            row![
-                small_button(crate::tr!("user-commands", "browse"), Some(Msg::Browse)),
-                small_button(
-                    crate::tr!("user-commands", "clear"),
-                    command.icon.is_some().then_some(Msg::Clear)
-                ),
-            ]
-            .spacing(4),
-            text(crate::tr!("user-commands", "picture-hint"))
-                .size(11)
-                .style(muted_style),
-        ]
-        .spacing(4)
-        .width(Length::Fill),
-    ]
-    .spacing(8)
-    .align_y(iced::Center)
-    .width(Length::Fill)
-    .into()
-}
-
-/// The fields of the picked command. `taken`: what else answers to its name.
+/// The fields of the picked command. `taken`: what else answers to its
+/// name; `panels`: the user's panels, to tell which hold it.
 pub(super) fn editor<'a>(
     state: &'a State,
     command: &'a UserCommand,
     taken: Option<String>,
-    height: Length,
+    panels: &[CustomPanel],
 ) -> Element<'a, Message> {
-    let sequence = text_editor(&state.sequence)
-        .on_action(|action| msg(Msg::Sequence(action)))
-        .placeholder("ZOOM
-E")
-        .size(12)
-        .padding([4, 8])
-        .height(height)
-        .style(|theme: &Theme, status| {
-            let palette = theme.palette();
-            text_editor::Style {
-                background: Background::Color(chrome::surface(theme)),
-                border: Border {
-                    color: match status {
-                        text_editor::Status::Focused { .. } => palette.primary.base.color,
-                        _ => chrome::border(theme),
-                    },
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                placeholder: crate::ui::style::readable::hint_text(theme),
-                value: palette.background.base.text,
-                selection: palette.primary.base.color.scale_alpha(0.5),
-            }
-        });
-    let test: Element<'a, Message> = if taken.is_none() {
-        dialog_button(crate::tr!("user-commands", "test"), msg(Msg::Test), false).into()
-    } else {
-        Space::new().into()
-    };
-    column![
-        column![
-            row![
-                column![
-                    label(crate::tr!("user-commands", "name")),
-                    field(&state.name, "", Msg::Name)
-                ]
-                .spacing(4)
-                .width(Length::Fill),
-                column![
-                    label(crate::tr!("user-commands", "label")),
-                    field(&command.label, &command.name, Msg::Label)
-                ]
-                .spacing(4)
-                .width(Length::Fill),
-            ]
-            .spacing(8),
-            error_line(state.name_error.clone().or(taken)),
-        ],
-        column![
-            label(crate::tr!("user-commands", "tooltip")),
-            field(&command.tooltip, "", Msg::Tooltip),
-        ]
-        .spacing(4),
-        column![label(crate::tr!("user-commands", "picture")), picture(command)].spacing(4),
-        error_line(state.picture_error.clone()),
+    let picture = column![
+        container(picture_of(&command.name, 40.0))
+            .center_x(88)
+            .center_y(88)
+            .style(t::well_style),
         row![
-            label(crate::tr!("user-commands", "sequence")),
-            Space::new().width(Length::Fill),
-            test,
+            t::secondary_button(
+                crate::tr!("user-commands", "browse"),
+                Some(msg(Msg::Browse))
+            ),
+            t::tool_button(
+                t::art::TRASH,
+                crate::tr!("user-commands", "clear"),
+                command.icon.is_some().then(|| msg(Msg::Clear)),
+                true,
+            ),
         ]
-        .align_y(iced::Center),
-        // Above the box, so it stays while the box is being filled.
-        text(crate::tr!("user-commands", "sequence-help"))
-            .size(11)
-            .style(muted_style),
-        container(sequence).id(SEQUENCE_ID),
-        beside_toolbar(),
+        .spacing(2)
+        .align_y(Alignment::Center),
     ]
     .spacing(6)
-    .width(Length::Fill)
+    .align_x(Alignment::Center);
+    let fields = column![
+        row![
+            t::field(
+                crate::tr!("user-commands", "name"),
+                Some(crate::tr!("user-commands", "name-help")),
+                t::input("", &state.name, |typed| msg(Msg::Name(typed))),
+            ),
+            t::field(
+                crate::tr!("user-commands", "label"),
+                Some(crate::tr!("user-commands", "label-help")),
+                t::input(&command.name, &command.label, |typed| msg(Msg::Label(typed))),
+            ),
+        ]
+        .spacing(16),
+        error_line(state.name_error.clone().or(taken.clone())),
+        Space::new().height(Length::Fixed(10.0)),
+        t::field(
+            crate::tr!("user-commands", "tooltip"),
+            None,
+            t::input(
+                &crate::tr!("user-commands", "tooltip-placeholder"),
+                &command.tooltip,
+                |typed| msg(Msg::Tooltip(typed)),
+            ),
+        ),
+        Space::new().height(Length::Fixed(10.0)),
+        text(on_panels(command, panels)).size(12).color(t::MUTED()),
+        error_line(state.picture_error.clone()),
+    ];
+    let sequence = text_editor(&state.sequence)
+        .on_action(|action| msg(Msg::Sequence(action)))
+        .placeholder("ZOOM\nE")
+        .font(Font::MONOSPACE)
+        .size(13)
+        .padding([8, 10])
+        .height(Length::Fill)
+        .style(t::editor);
+    column![
+        row![
+            column![
+                t::label_help(
+                    crate::tr!("user-commands", "picture"),
+                    Some(crate::tr!("user-commands", "picture-hint")),
+                ),
+                picture
+            ]
+            .spacing(4),
+            fields
+        ]
+        .spacing(20),
+        t::label_help(
+            crate::tr!("user-commands", "sequence"),
+            Some(crate::tr!("user-commands", "sequence-help")),
+        ),
+        container(sequence).id(SEQUENCE_ID).height(Length::Fill),
+        row![
+            Space::new().width(Length::Fill),
+            t::tool_button(
+                t::art::PLAY,
+                crate::tr!("user-commands", "test"),
+                taken.is_none().then(|| msg(Msg::Test)),
+                false,
+            ),
+        ],
+    ]
+    .spacing(10)
     .into()
 }
 
 /// The right side while no command is picked.
-pub(super) fn nothing_picked<'a>(height: Length) -> Element<'a, Message> {
-    column![
-        container(label(crate::tr!("user-commands", "sequence")))
-            .height(Length::Fixed(km::TOOL_H))
-            .align_y(iced::Center),
-        well(empty_note(crate::tr!("user-commands", "pick")), height),
-        beside_toolbar(),
-    ]
-    .spacing(6)
-    .width(Length::Fill)
-    .into()
+pub(super) fn nothing_picked<'a>() -> Element<'a, Message> {
+    t::empty(crate::tr!("user-commands", "pick"))
 }

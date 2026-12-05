@@ -342,6 +342,10 @@ options =
     .right-click-mode-shortcut-menu = Kısayol menüsü
     .right-click-mode-time-sensitive = Zamana duyarlı (kısa tık = Enter)
     .right-click-mode-enter-first = Önce Enter, ikinci tık = menü
+    .caption = OPTIONS
+    .unapplied = Unapplied changes
+    .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
+    .restore-go = Restore
 
 command-line =
     .ready = Open CAD Studio hazır.
@@ -9637,6 +9641,39 @@ ribbon-customize =
     .export-failed = Dışa aktarma başarısız: { $error }
     .imported = İçe aktarılan paneller: { $count }
     .import-failed = İçe aktarma başarısız, paneller değişmedi: { $error }
+    .customize = Özelleştir
+    .new = Yeni
+    .preview = Önizleme
+    .add-command = Komut ekle
+    .on-panel = Bu paneldeki komutlar
+    .my-command = Komutum
+    .built-in = Yerleşik
+    .edit = Düzenle
+    .delete = Sil
+    .remove = Kaldır
+    .ribbon-panels = Ribbon panels
+    .preview-empty = No commands yet
+    .preview-help = How the panel looks on the My Tools tab.
+    .add-help = Type a command name or alias. Built-in commands and your own commands are suggested as you type; Enter adds the first one.
+    .saved = All changes saved
+    .keys-unsaved = Shortcut changes not saved yet
+    .keys-reset-ask = Every key goes back to the shipped set. Keys you added or changed are lost.
+    .cancel = Cancel
+    .delete-panel-title = Delete panel
+    .delete-panel-ask = The panel "{ $name }" leaves the My Tools tab. Your commands on it stay.
+    .delete-command-title = Delete command
+    .delete-command-ask = The command leaves every panel and toolbar that holds it.
+    .keys-hint = Keys that start a command.
+    .keys-search = Search keys or commands
+    .aliases = Command aliases
+    .aliases-hint = Short names you type at the command line. Changes are saved as you type.
+    .aliases-search = Search aliases or commands
+    .aliases-reset-ask = Every alias goes back to the shipped set. Aliases you added or changed are lost.
+    .aliases-unsaved = Alias changes not saved yet
+    .add-alias = Add alias
+    .key = Key
+    .command = Command
+    .does = Does
 
 user-commands =
     .hint = Kendi komutlarınız. Değişiklikler hemen kaydedilir. Şeride Paneller bölümünden ekleyin.
@@ -9674,6 +9711,13 @@ user-commands =
     .picture-too-large = Resim { $pixels } × { $pixels } pikselden büyük.
     .picture-unreadable = Bu, okunabilen bir SVG, PNG veya BMP resmi değil.
     .picture-not-saved = Resim ayarlar klasörüne kopyalanamadı.
+    .search = Ara
+    .duplicate = Çoğalt
+    .on-panels = Panellerde: { $panels }
+    .no-panel = Henüz bir panelde değil
+    .name-help = What you type to start it. Letters, digits, _ and - only.
+    .label-help = Text under the picture on the ribbon. Empty = the name.
+    .tooltip-placeholder = Shown when you hover the button
 
 toolbar =
     .list = Araç çubukları (● gösteriliyor):
@@ -11893,3 +11937,70 @@ traverse =
     .no-solution-found-arc-length-too-long = Çözüm bulunamadı: yay uzunluğu çok uzun
     .no-solution-found-arc-length-too-short = Çözüm bulunamadı: yay uzunluğu çok kısa
     .first-point-number = İlk nokta numarası
+
+cui-transfer =
+    .export-title = Export customizations
+    .import-title = Import customizations
+    .export-lead = Choose what goes into the file. Panels take the commands they use along.
+    .panels = Ribbon panels
+    .commands = My commands
+    .shortcuts = Keyboard shortcuts
+    .aliases = Command aliases
+    .shortcuts-hint = Only the keys you changed
+    .aliases-hint = Only your own aliases
+    .of = { $on } of { $all }
+    .used-by = used by { $panel }
+    .new = New
+    .same = Already have
+    .replaces = Replaces yours
+    .keeps = Keeps yours
+    .copy = Added as a copy
+    .pictures = Include command pictures
+    .pictures-hint = SVG/PNG files are stored inside the export.
+    .lisp-note = LISP files a command loads are not in the file: copy them yourself.
+    .conflict = When a name already exists
+    .conflict-hint = Applies to every item marked as changed.
+    .replace-mine = Replace mine
+    .keep-mine = Keep mine
+    .keep-both = Keep both (rename)
+    .other-file = Other file…
+    .cancel = Cancel
+    .export = Export…
+    .import = Import
+    .close = Close
+    .no-file-name = Picked file
+    .count-panels = { $count ->
+        [one] { $count } panel
+       *[other] { $count } panels
+    }
+    .count-commands = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }
+    .count-shortcuts = { $count ->
+        [one] { $count } shortcut
+       *[other] { $count } shortcuts
+    }
+    .count-aliases = { $count ->
+        [one] { $count } alias
+       *[other] { $count } aliases
+    }
+    .count-pictures = { $count ->
+        [one] { $count } picture
+       *[other] { $count } pictures
+    }
+    .nothing = Nothing chosen
+    .nothing-to-import = Nothing to import
+    .adds = Adds { $count }
+    .replaces-count = replaces { $count }
+    .copies-count = copies { $count }
+    .keeps-count = keeps { $count } of yours
+    .panel-changed = { $count ->
+        [one] { $count } command
+       *[other] { $count } commands
+    }, yours has { $mine }
+    .panel-reordered = the same number of commands as yours, not the same ones
+    .yours-is = { $theirs }, yours is { $mine }
+    .command-other = another label, tooltip or picture than yours
+    .imported = Imported: { $summary }
+    .nothing-imported = Nothing was imported.

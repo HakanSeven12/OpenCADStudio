@@ -141,6 +141,21 @@ impl OpenCADStudio {
                 let last = commands.len() - 1;
                 state.pick(last, &commands[last]);
             }
+            (Msg::Filter(typed), _) => state.filter = typed,
+            (Msg::Duplicate, Some(command)) => {
+                let mut copy = command.clone();
+                copy.name = (2..)
+                    .map(|n| format!("{}{n}", command.name))
+                    .find(|name| {
+                        valid_name(name)
+                            && find(&before, name).is_none()
+                            && self.command_name_owner(name).is_none()
+                    })
+                    .unwrap_or_default();
+                commands.push(copy);
+                let last = commands.len() - 1;
+                state.pick(last, &commands[last]);
+            }
             (Msg::Delete, Some(command)) => {
                 let gone = command.name.clone();
                 // A plugin that has the name too keeps its buttons.
@@ -445,6 +460,7 @@ mod tests {
     /// the user takes it.
     #[test]
     fn an_import_is_looked_at_first() {
+        use crate::ui::window::cui_transfer::Msg as TransferMsg;
         use crate::ui::window::ribbon_customize::panels_to_string;
         let mut app = editing();
         edit(&mut app, Msg::Name("MARK".into()));
@@ -458,8 +474,13 @@ mod tests {
             ..UserCommand::default()
         });
         let text = panels_to_string(&panels, &theirs);
-        let picked = || Message::RibbonCustomize(WindowMsg::Imported(Some(Ok(text.clone()))));
-        let answer = |m| Message::RibbonCustomize(WindowMsg::Review(m));
+        let answer = |m| Message::RibbonCustomize(WindowMsg::Transfer(m));
+        let picked = || {
+            answer(TransferMsg::Picked(Some(Ok((
+                "theirs.json".into(),
+                text.clone(),
+            )))))
+        };
         let before = app.ribbon.layout().clone();
         let _ = app.update(picked());
         assert_eq!(app.ribbon.layout(), &before);
@@ -469,16 +490,16 @@ mod tests {
             app.view_main(),
         );
         // A radio button's label is not found by its text.
-        let asked = crate::i18n::plain(crate::tr!("user-commands", "have-already"));
-        for label in ["ERASE\nALL\n↵".to_string(), asked] {
+        let asked = crate::tr!("cui-transfer", "conflict");
+        for label in ["ERASE ALL ↵".to_string(), asked] {
             assert!(ui.find(label.clone()).is_ok(), "{label}");
         }
         drop(ui);
-        let _ = app.update(answer(ReviewMsg::Cancel));
+        let _ = app.update(answer(TransferMsg::Cancel));
         assert_eq!(app.ribbon.layout(), &before);
 
         let _ = app.update(picked());
-        let _ = app.update(answer(ReviewMsg::Import));
+        let _ = app.update(answer(TransferMsg::Done));
         assert_eq!(app.ribbon.custom_panels(), panels);
         assert_eq!(app.ribbon.user_commands(), theirs);
         assert_eq!(state(&app).sequence.text().trim_end(), "ERASE;ALL;;");
@@ -502,11 +523,11 @@ mod tests {
                 "Name",
                 "Label",
                 "Tooltip",
-                "Test",
+                "Test in drawing",
                 "Picture",
                 "Browse…",
                 "Commands",
-                "Your own commands. Changes are saved at once. Put them on the ribbon under Panels.",
+                "Your own commands with a picture, for panels and shortcuts.",
             ] {
                 find(&app, size, label);
             }
@@ -521,20 +542,22 @@ mod tests {
         };
         let list = bottom(&app, crate::ui::window::ribbon_customize::LIST_ID);
         let sequence = bottom(&app, crate::ui::window::user_command_editor::SEQUENCE_ID);
-        assert!((list - sequence).abs() < 1.0, "{list} {sequence}");
+        // The list scrolls inside a well 4 px in from its frame; the frames
+        // of the two boxes end on the same line.
+        assert!((list + 4.0 - sequence).abs() < 1.0, "{list} {sequence}");
         // The line for a name that cannot be used takes room only when it
         // says something.
         let y = |app: &OpenCADStudio, label| find(app, big, label).y;
         let name_gap = y(&app, "Tooltip") - y(&app, "Name");
-        let tooltip_gap = y(&app, "Picture") - y(&app, "Tooltip");
-        assert!((name_gap - tooltip_gap).abs() < 1.0, "{name_gap} {tooltip_gap}");
         edit(&mut app, Msg::Name("LINE".into()));
         let error = state(&app).name_error.clone().expect("LINE is taken");
         let error = find(&app, big, &error);
         assert!(error.height > 8.0 && error.y + error.height <= y(&app, "Tooltip"));
-        let close = find(&app, big, "Keyboard Shortcuts…");
+        let error_gap = y(&app, "Tooltip") - y(&app, "Name");
+        assert!(error_gap > name_gap + 8.0, "{name_gap} {error_gap}");
+        let close = find(&app, big, "Close");
         edit(&mut app, Msg::Show(false));
-        let before = find(&app, big, "Keyboard Shortcuts…");
+        let before = find(&app, big, "Close");
         assert!((close.y - before.y).abs() < 60.0, "{close:?} {before:?}");
     }
 }

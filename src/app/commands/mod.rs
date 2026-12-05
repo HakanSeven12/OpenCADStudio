@@ -120,6 +120,7 @@ mod text_edit;
 mod text_layer;
 mod traverse;
 pub(crate) mod ucsfollow;
+mod cui_transfer;
 mod user_command_edit;
 mod user_commands;
 pub(in crate::app) use user_commands::UserRun;

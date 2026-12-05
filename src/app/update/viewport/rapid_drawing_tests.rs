@@ -543,7 +543,7 @@ fn drawing_preview_keeps_the_new_object_colour_on_full_and_fast_passes() {
 /// command ended. A move during a command asks for the index itself.
 #[test]
 fn a_move_during_a_command_asks_for_the_interaction_index() {
-    use crate::modules::draw::layers::layoff::LayerOffCommand;
+    use crate::modules::draw::select::SelectObjectsCommand;
     use document::{entities::Line, types::Vector3, EntityType};
 
     let mut app = OpenCADStudio::new_for_test();
@@ -560,7 +560,7 @@ fn a_move_during_a_command_asks_for_the_interaction_index() {
                 Vector3::new(10.0, y, 0.0),
             )));
     }
-    app.tabs[i].active_cmd = Some(Box::new(LayerOffCommand::default()));
+    app.tabs[i].active_cmd = Some(Box::new(SelectObjectsCommand::new("LAYOFF")));
     assert!(app.interaction_index.active_interaction_index.is_none());
 
     let _ = app.on_viewport_move(iced::Point::new(400.0, 300.0));

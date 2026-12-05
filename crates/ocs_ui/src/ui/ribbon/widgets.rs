@@ -1289,6 +1289,21 @@ pub(super) fn render_large_dropdown<'a>(
 /// A row of small tool buttons beneath a combo dropdown. Shared by the
 /// Layers, Properties and style-combo panels so their icon rows render
 /// identically.
+/// A 1 px line between two groups of tool columns, as tall as two rows.
+fn group_line<'a>() -> Element<'a, Message> {
+    container(
+        container(iced::widget::Space::new().width(icons::hairline()).height(Fill)).style(|theme: &Theme| {
+            container::Style {
+                background: Some(Background::Color(chrome::border(theme))),
+                ..Default::default()
+            }
+        }),
+    )
+    .height(ROW_H * 2.0 + ROW_GAP)
+    .padding([2.0, 1.0])
+    .into()
+}
+
 fn tool_row<'a>(tools: &[ToolDef], active_tool: &Option<String>) -> Element<'a, Message> {
     let btns: Vec<Element<Message>> = tools
         .iter()
@@ -1486,12 +1501,33 @@ fn large_item<'a>(
             // Right-clicked, it offers to go on the Quick Access Toolbar.
             let combo_btn = super::qat::list_target(LAYER_COMBO_ID, combo_btn);
 
+            // The tool columns in groups with a line between them:
+            // visibility, isolate, current, and the rest.
+            const GROUP_ENDS: [usize; 4] = [3, 4, 5, usize::MAX];
+            let mut groups: Vec<Element<'a, Message>> = Vec::new();
+            let mut start = 0;
+            for end in GROUP_ENDS {
+                let cut = |tools: &[ToolDef]| tools[start.min(tools.len())..end.min(tools.len())].to_vec();
+                let (top, bottom) = (cut(row2), cut(row3));
+                if top.is_empty() && bottom.is_empty() {
+                    break;
+                }
+                if !groups.is_empty() {
+                    groups.push(group_line());
+                }
+                groups.push(
+                    column![tool_row(&top, active_tool), tool_row(&bottom, active_tool)]
+                        .spacing(ROW_GAP)
+                        .into(),
+                );
+                start = end;
+            }
+
             combo_panel_col(
                 combo_w,
                 vec![
                     container(combo_btn).width(Fill).into(),
-                    tool_row(row2, active_tool),
-                    tool_row(row3, active_tool),
+                    row(groups).spacing(2).into(),
                 ],
             )
         }

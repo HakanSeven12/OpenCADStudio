@@ -2124,7 +2124,9 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let selected = app.tabs[i].scene.selected_entities();
     if selected.is_empty() {
-        let cmd = crate::modules::draw::layers::layoff::LayerOffCommand::default();
+        // Gather a selection (picks and windows, as LAYFRZ does); Enter
+        // comes back here with it. (#4273)
+        let cmd = crate::modules::draw::select::SelectObjectsCommand::new("LAYOFF");
         app.command_line.push_info(&cmd.prompt());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
         return Some(app.command_interaction_index_task());

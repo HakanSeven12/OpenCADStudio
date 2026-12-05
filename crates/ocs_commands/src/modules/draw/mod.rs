@@ -166,22 +166,24 @@ impl CadModule for DrawModule {
                     tools: vec![
                         RibbonItem::LargeTool(panel::tool()),
                         RibbonItem::LayerComboGroup {
+                            // Columns in groups the ribbon divides with a
+                            // line: visibility | isolate | current | the rest.
                             row2: vec![
                                 layoff::tool(),
                                 layfrz::tool(),
                                 laylck::tool(),
-                                make_current::tool(),
                                 layiso::tool(),
+                                make_current::tool(),
+                                match_layer::tool(),
                                 laywalk::tool(),
-                                match_layer::copy_to_layer_tool(),
                             ],
                             row3: vec![
                                 layon::tool(),
                                 laythw::tool(),
                                 layulk::tool(),
-                                match_layer::tool(),
                                 layuniso::tool(),
                                 match_layer::laycur_tool(),
+                                match_layer::copy_to_layer_tool(),
                             ],
                         },
                     ],

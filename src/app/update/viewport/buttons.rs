@@ -2786,7 +2786,9 @@ properties={:.1}ms picked={}",
                 };
 
                 let all_wires = self.tabs[i].scene.hit_test_wires();
-                let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
+                // The viewport frames are paper geometry: pick them at the canvas
+                // point through the paper camera, not in the active viewport's pane.
+                let click_world = self.cursor_model_point(i, &None, p_full, bounds);
                 let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                     all_wires,
                     click_world,
@@ -2797,7 +2799,7 @@ properties={:.1}ms picked={}",
                 );
 
                 let raw_wire_hit = scene::pick::hit_test::click_hit(
-                    p,
+                    p_full,
                     &click_candidates,
                     view_rot,
                     eye,
@@ -2838,7 +2840,7 @@ properties={:.1}ms picked={}",
                 //    third's border runs nearby) and enter the wrong one.
                 let screen_hit = self.tabs[i]
                     .scene
-                    .viewport_at_screen_point(p.x, p.y, (vw, vh));
+                    .viewport_at_screen_point(p_full.x, p_full.y, (vw, vh));
                 let wire_in_visible = wire_hit.filter(|&h| {
                     self.tabs[i]
                         .scene
@@ -2848,7 +2850,7 @@ properties={:.1}ms picked={}",
                             let y0 = r.y.max(0.0);
                             let x1 = (r.x + r.width).min(vw);
                             let y1 = (r.y + r.height).min(vh);
-                            p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
+                            p_full.x >= x0 && p_full.x <= x1 && p_full.y >= y0 && p_full.y <= y1
                         })
                 });
                 let hit_vp = wire_in_visible.or(screen_hit);

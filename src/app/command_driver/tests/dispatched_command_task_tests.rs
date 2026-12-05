@@ -130,4 +130,51 @@ mod dispatched_command_task_tests {
             panic!("Expected line entity");
         }
     }
+
+    /// A `\` (pause) in a script line leaves the command waiting for the
+    /// user, also when the script came from a plugin step: a LISP
+    /// `(command "_.ROTATE" ss "" pt "_C" pause)` run after a prompt arrives
+    /// this way, and must not take the default angle at once.
+    #[test]
+    fn script_pause_waits_for_the_user() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let handle = app.tabs[i].scene.add_entity(document::EntityType::Line(
+            document::entities::Line::from_points(
+                document::types::Vector3::new(10.0, 0.0, 0.0),
+                document::types::Vector3::new(100.0, 0.0, 0.0),
+            ),
+        ));
+
+        let cmd = format!("_.ROTATE {:X} ENTER 0,0 _C \\", handle.value());
+        let task = app.apply_cmd_result(CmdResult::Script(cmd));
+        let _ = app.drive_headless_task(task);
+        assert!(
+            app.tabs[i].active_cmd.is_some(),
+            "ROTATE ended at the pause instead of waiting for the angle"
+        );
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 1);
+
+        let task = app.feed_active_cmd("90");
+        let _ = app.drive_headless_task(task);
+        let ends: Vec<(f64, f64, f64, f64)> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Line(l) => Some((l.start.x, l.start.y, l.end.x, l.end.y)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ends.len(), 2, "expected the original and its copy: {ends:?}");
+        assert!(
+            ends.iter().any(|&(sx, sy, ex, ey)| sx.abs() < 1e-6
+                && (sy - 10.0).abs() < 1e-6
+                && ex.abs() < 1e-6
+                && (ey - 100.0).abs() < 1e-6),
+            "copy not rotated 90 degrees: {ends:?}"
+        );
+    }
 }

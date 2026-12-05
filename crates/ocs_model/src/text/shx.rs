@@ -470,6 +470,15 @@ pub fn font_metrics(path: &str) -> Option<(f64, f64)> {
     let above = *spec.first()? as f64;
     let below = *spec.get(1)? as f64;
     if above <= 0.0 {
+        // Autodesk's Simplified Chinese big font (`gbcbig.shx`) stores its
+        // shape #0 metrics with a leading zero byte (`[0, 64, 2, 0]`) while
+        // every glyph scales itself via subshapes 0x8E / 0x8F (`* 9 / 102`)
+        // into an 8-unit cap-height space (advance 66 * 9 / 102 ≈ 5.82, max
+        // ink ≈ 7.5). AutoCAD scales such big fonts by `height / 8.0` with
+        // zero header descent rather than rejecting them or dividing by 64.
+        if file.kind == ShxKind::Bigfont && below > 0.0 && spec.len() >= 4 {
+            return Some((8.0, 0.0));
+        }
         return None;
     }
     Some((above, below))
@@ -1188,6 +1197,130 @@ pub mod tests {
         let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
         // 36 font units at above = 36 → the 9-unit cap height.
         assert!(((hi - lo) - 9.0).abs() < 0.05, "ink height {}", hi - lo);
+    }
+
+    /// Build a synthetic `bigfont 1.0` with an arbitrary shape #0 tail and
+    /// `(code, raw_shape_blob)` records.
+    fn bigfont_with_custom_shapes(header_tail: &[u8], records: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut b = b"AutoCAD-86 bigfont 1.0\r\n\x1a".to_vec();
+        let entries = 2 + 2 * records.len() as u16;
+        b.extend_from_slice(&8u16.to_le_bytes());
+        b.extend_from_slice(&entries.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&0xA1u16.to_le_bytes());
+        b.extend_from_slice(&0xFEu16.to_le_bytes());
+        let table_at = b.len();
+        b.resize(table_at + 8 * entries as usize, 0);
+
+        let head_data: Vec<u8> = [b"GB\x00".as_slice(), header_tail].concat();
+        let head_off = b.len() as u32;
+        b.extend_from_slice(&head_data);
+
+        let mut offsets = Vec::with_capacity(records.len());
+        for &(_, blob) in records {
+            let off = b.len() as u32;
+            b.extend_from_slice(blob);
+            offsets.push(off);
+        }
+
+        let mut entry = |slot: usize, code: u16, len: u16, off: u32| {
+            let at = table_at + slot * 8;
+            b[at..at + 2].copy_from_slice(&code.to_le_bytes());
+            b[at + 2..at + 4].copy_from_slice(&len.to_le_bytes());
+            b[at + 4..at + 8].copy_from_slice(&off.to_le_bytes());
+        };
+        entry(0, 0, head_data.len() as u16, head_off);
+        for (i, (&(code, blob), off)) in records.iter().zip(offsets).enumerate() {
+            entry(2 + 2 * i, code, blob.len() as u16, off);
+        }
+        b
+    }
+
+    /// `gbcbig.shx` stores `[0, 64, 2, 0]` in shape #0 and scales every glyph
+    /// through subshapes 0x8E (`* 9 / 102`) and 0x8F (advance 66, restore
+    /// scale). `font_metrics` must treat it as an 8-unit cap-height font so
+    /// Chinese glyphs render as SHX strokes instead of falling back to TTF.
+    #[test]
+    fn gbcbig_style_leading_zero_bigfont_renders_with_eight_unit_cap_height() {
+        use crate::text::font_face::{Face, GlyphRef};
+        // Subshape 0x8E: scale *= 9 / 102, pen up, vertical-only skip, dy = -5.
+        const SUB_8E: &[u8] = &[
+            0x00, 0x04, 0x09, 0x03, 0x66, 0x02, 0x0E, 0x08, 0xDE, 0xB0, 0x02, 0x08, 0x00, 0xFB,
+            0x00,
+        ];
+        // Subshape 0x8F: pop origin, pen up, vertical-only skip, dx = +66, dy = +5,
+        // restore scale *= 102 / 9.
+        const SUB_8F: &[u8] = &[
+            0x00, 0x06, 0x02, 0x0E, 0x08, 0xE0, 0xE0, 0x02, 0x08, 0x42, 0x05, 0x04, 0x66, 0x03,
+            0x09, 0x00,
+        ];
+        // Minimal glyph at GBK `中` (0xD6D0): call 0x8E, push, draw a 68-unit
+        // vertical stroke (0 → 68 in raw units → 6.0 after 9/102), call 0x8F.
+        const ZHONG: &[u8] = &[
+            0x00, 0x07, 0x8E, 0x05, 0x02, 0x08, 0x20, 0x05, 0x01, 0x08, 0x00, 0x44, 0x07, 0x8F,
+            0x00,
+        ];
+
+        let big_path = tmp(
+            "gbcbig-synthetic.shx",
+            &bigfont_with_custom_shapes(
+                &[0, 64, 2, 0],
+                &[(0x008E, SUB_8E), (0x008F, SUB_8F), (0xD6D0, ZHONG)],
+            ),
+        );
+        assert!(is_bigfont(&big_path));
+        assert_eq!(font_metrics(&big_path), Some((8.0, 0.0)));
+
+        let g = bigfont_glyph(&big_path, '中').expect("glyph for 中");
+        // 66 * (9 / 102) * (9 / 8) = 6.5514705...
+        let expected_adv = (66.0 * 9.0 / 102.0) * (9.0 / 8.0);
+        assert!(
+            (g.advance as f64 - expected_adv).abs() < 1e-3,
+            "advance {} != {expected_adv}",
+            g.advance
+        );
+        assert_eq!(g.strokes.len(), 1);
+        assert!(g.fill_tris.is_empty());
+
+        let primary_path = tmp("gbcbig-primary.shx", &synthetic_unifont());
+        let face = Face::resolve(&Face::with_big_font(&primary_path, &big_path));
+        let GlyphRef::Owned(face_glyph) = face.glyph('中').expect("face glyph for 中") else {
+            panic!("bigfont must return an owned SHX glyph");
+        };
+        assert!(Arc::ptr_eq(&g, &face_glyph));
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(
+            face.glyph_source('中').is_none(),
+            "bigfont glyph must not fall back to TrueType"
+        );
+    }
+
+    #[test]
+    fn zero_above_stays_rejected_for_non_bigfont_and_zeroed_bigfont() {
+        let zero_big = tmp(
+            "gb-zero-header.shx",
+            &bigfont_with_custom_shapes(&[0, 0, 2, 0], &[(0xD6D0, &[0x00, 0x60, 0x00])]),
+        );
+        assert_eq!(font_metrics(&zero_big), None);
+
+        let mut uni = b"AutoCAD-86 unifont 1.0\r\n\x1a".to_vec();
+        uni.extend_from_slice(&1u32.to_le_bytes());
+        let head: Vec<u8> = [b"UNI\x00".as_slice(), &[0, 64, 2, 0, 0, 0]].concat();
+        uni.extend_from_slice(&(head.len() as u16).to_le_bytes());
+        uni.extend_from_slice(&head);
+        let zero_uni = tmp("zero-above-uni.shx", &uni);
+        assert_eq!(font_metrics(&zero_uni), None);
+
+        let mut shp = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+        shp.extend_from_slice(&0u16.to_le_bytes());
+        shp.extend_from_slice(&0u16.to_le_bytes());
+        shp.extend_from_slice(&1u16.to_le_bytes());
+        let shp_head: Vec<u8> = [b"SHP\x00".as_slice(), &[0, 64, 2, 0]].concat();
+        shp.extend_from_slice(&0u16.to_le_bytes());
+        shp.extend_from_slice(&(shp_head.len() as u16).to_le_bytes());
+        shp.extend_from_slice(&shp_head);
+        let zero_shp = tmp("zero-above-shapes.shx", &shp);
+        assert_eq!(font_metrics(&zero_shp), None);
     }
 
 }

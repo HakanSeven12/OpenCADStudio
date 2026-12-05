@@ -283,7 +283,16 @@ pub(super) fn reconcile(
         .unwrap()
         .name
         .as_str();
-    let base = crate::scene::render_graph::block_base_point(evaluated, source_name);
+    let def_origin = crate::scene::render_graph::block_base_point(evaluated, source_name);
+    let base = match (
+        crate::scene::block_basepoint::parameter(&scene.session.document, def),
+        crate::scene::block_basepoint::parameter(evaluated, def),
+    ) {
+        (Some((_, baseline_bp)), Some((_, evaluated_bp))) => {
+            def_origin + (evaluated_bp.point - baseline_bp.point)
+        }
+        _ => def_origin,
+    };
     let marker = scene
         .session.document
         .block_records

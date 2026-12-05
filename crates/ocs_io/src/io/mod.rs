@@ -1029,7 +1029,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
     // Published owners: an unowned definition otherwise scans every object
     // per INSERT (minutes on a large drawing).
     let owners = crate::entities::dictionary_owners::DictionaryOwners::publish(doc);
-    let dynamic_origins: std::collections::BTreeSet<_> = doc
+    let mut dynamic_origins: std::collections::BTreeSet<_> = doc
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Insert(reference) => doc
@@ -1041,6 +1041,11 @@ pub fn normalize_block_origins(doc: &mut Document) {
             _ => None,
         })
         .collect();
+    for record in doc.block_records.iter() {
+        if crate::entities::insert::block_base_point_parameter(doc, record.handle).is_some() {
+            dynamic_origins.insert(record.name.to_ascii_lowercase());
+        }
+    }
     drop(owners);
 
     let blocks: Vec<_> = doc

@@ -291,3 +291,85 @@ fn dimension_context_fit_overrides_reach_the_drawn_dimension() {
     ov::set(&mut doc, ent, ov::DIMTMOVE, Some(XDataValue::Integer16(2)));
     assert_eq!(drawn_dimtmove(&doc), Some(2));
 }
+
+#[test]
+fn default_mtext_context_uses_entity_placement_and_alternate_scales_use_context() {
+    use document::entities::MText;
+    use document::objects::ObjectContextKind;
+    use OpenCADStudio::entities::transform::EntityTransform;
+
+    let mut doc = Document::with_version(DxfVersion::AC1032);
+    let mut mtext = MText::new();
+    mtext.insertion_point = Vector3::new(2541.52, 665.43, 0.0);
+    mtext.value = "KUMANDA PANO".into();
+    mtext.height = 1.485;
+    let ent = doc.add_entity(EntityType::MText(Box::new(mtext))).unwrap();
+
+    let s1 = annotative::ensure_scale_object(&mut doc, &Scale::new("1:1", 1.0, 1.0));
+    let s2 = annotative::ensure_scale_object(&mut doc, &Scale::new("1:50", 1.0, 50.0));
+    assert!(annotative::create_annotation_context(&mut doc, ent, s1));
+    assert!(annotative::create_annotation_context(&mut doc, ent, s2));
+
+    let leaves = context_leaves(&doc, ent);
+    assert_eq!(leaves.len(), 2);
+
+    // Simulate a third-party move/explode that updated the MTEXT entity's own
+    // coordinates without updating the default (`is_default == true`) leaf,
+    // while keeping a distinct placement on the alternate `1:50` scale leaf.
+    for lh in &leaves {
+        let Some(ObjectType::ObjectContextData(c)) = doc.objects.get_mut(lh) else {
+            panic!("mtext context leaf");
+        };
+        let ObjectContextKind::MText(mc) = &mut c.kind else {
+            panic!("expected MText context");
+        };
+        if c.scale == s1 {
+            c.is_default = true;
+            mc.insertion = Vector3::new(1314.98, 762.03, 0.0);
+        } else {
+            c.is_default = false;
+            mc.insertion = Vector3::new(3000.0, 700.0, 0.0);
+        }
+    }
+
+    let drawn_default =
+        annotative::entity_for_annotation_context(&doc, doc.get_entity(ent).unwrap(), Some(s1));
+    let EntityType::MText(m_default) = drawn_default.as_ref() else {
+        panic!("expected MText");
+    };
+    assert!((m_default.insertion_point.x - 2541.52).abs() < 1e-6);
+    assert!((m_default.insertion_point.y - 665.43).abs() < 1e-6);
+
+    let drawn_alt =
+        annotative::entity_for_annotation_context(&doc, doc.get_entity(ent).unwrap(), Some(s2));
+    let EntityType::MText(m_alt) = drawn_alt.as_ref() else {
+        panic!("expected MText");
+    };
+    assert!((m_alt.insertion_point.x - 3000.0).abs() < 1e-6);
+    assert!((m_alt.insertion_point.y - 700.0).abs() < 1e-6);
+
+    // Moving the entity by (10, 20) must sync the default leaf to the already
+    // moved entity (no double transform) and translate the alternate leaf.
+    let delta = glam::DVec3::new(10.0, 20.0, 0.0);
+    let xform = EntityTransform::Translate(delta);
+    if let Some(entity) = doc.get_entity_mut(ent) {
+        OpenCADStudio::entities::dispatch::apply_transform(entity, &xform);
+    }
+    assert!(annotative::transform_annotation_contexts(&mut doc, ent, &xform));
+
+    for lh in &leaves {
+        let Some(ObjectType::ObjectContextData(c)) = doc.objects.get(lh) else {
+            panic!("mtext context leaf");
+        };
+        let ObjectContextKind::MText(mc) = &c.kind else {
+            panic!("expected MText context");
+        };
+        if c.scale == s1 {
+            assert!((mc.insertion.x - 2551.52).abs() < 1e-6);
+            assert!((mc.insertion.y - 685.43).abs() < 1e-6);
+        } else {
+            assert!((mc.insertion.x - 3010.0).abs() < 1e-6);
+            assert!((mc.insertion.y - 720.0).abs() < 1e-6);
+        }
+    }
+}

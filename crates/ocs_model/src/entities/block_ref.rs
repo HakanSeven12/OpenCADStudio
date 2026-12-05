@@ -25,10 +25,6 @@ pub fn layer_aci(document: &Document, layer: &str) -> u8 {
 pub fn block_base_point(document: &Document, block_name: &str) -> Vector3 {
     block_record_by_name(document, block_name)
         .map(|record| {
-            if let Some((_, parameter)) = crate::entities::insert::block_base_point_parameter(document, record.handle)
-            {
-                return parameter.point;
-            }
             document
                 .get_entity(record.block_entity_handle)
                 .and_then(|entity| match entity {

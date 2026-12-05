@@ -604,9 +604,14 @@ struct AttrRun<'a> {
 /// Offset of the justification anchor from the baseline start, in the
 /// text's own frame (the shown text measured with its style's font).
 fn justify_offset(a: &AttrRun<'_>) -> Option<(f64, f64)> {
-    let font = crate::entities::common::style_font(a.text_style);
+    justify_offset_in(a, &crate::entities::common::style_font(a.text_style))
+}
+
+/// [`justify_offset`] measured with `font`, the font the attribute's style
+/// resolves to.
+fn justify_offset_in(a: &AttrRun<'_>, font: &str) -> Option<(f64, f64)> {
     let b = text_local_bounds(
-        &font,
+        font,
         a.text,
         a.height as f32,
         a.width_factor as f32,
@@ -622,7 +627,7 @@ fn justify_offset(a: &AttrRun<'_>) -> Option<(f64, f64)> {
             (b.ink_min[1] + b.ink_max[1]) as f64 * 0.5
         }
         AVA::Baseline => 0.0,
-        AVA::Bottom => -a.height * crate::entities::text_support::descent_ratio(&font) as f64,
+        AVA::Bottom => -a.height * crate::entities::text_support::descent_ratio(font) as f64,
         AVA::Middle => a.height * 0.5,
         AVA::Top => a.height,
     };
@@ -632,7 +637,15 @@ fn justify_offset(a: &AttrRun<'_>) -> Option<(f64, f64)> {
 /// The baseline start a justified attribute stores as its insertion point:
 /// the alignment point minus the justification offset.
 fn text_start(a: &AttrRun<'_>, alignment_point: Vector3) -> Vector3 {
-    let Some((x, y)) = justify_offset(a) else {
+    start_from_offset(a, alignment_point, justify_offset(a))
+}
+
+fn start_from_offset(
+    a: &AttrRun<'_>,
+    alignment_point: Vector3,
+    offset: Option<(f64, f64)>,
+) -> Vector3 {
+    let Some((x, y)) = offset else {
         return alignment_point;
     };
     let (sin, cos) = a.rotation.sin_cos();
@@ -667,7 +680,11 @@ fn rotate(a: &AttributeDefinition, (x, y): (f64, f64)) -> (f64, f64) {
 
 /// [`definition_text_start`] for an attribute, measured on its value.
 pub fn attribute_text_start(a: &AttributeEntity) -> Vector3 {
-    let run = AttrRun {
+    text_start(&attribute_run(a), a.alignment_point)
+}
+
+fn attribute_run(a: &AttributeEntity) -> AttrRun<'_> {
+    AttrRun {
         text: &a.value,
         text_style: &a.text_style,
         height: a.height,
@@ -676,8 +693,22 @@ pub fn attribute_text_start(a: &AttributeEntity) -> Vector3 {
         rotation: a.rotation,
         horizontal_alignment: a.horizontal_alignment,
         vertical_alignment: a.vertical_alignment,
-    };
-    text_start(&run, a.alignment_point)
+    }
+}
+
+/// [`definition_text_start`] measured with `font`, the font the definition's
+/// style resolves to in its drawing. For callers away from the thread whose
+/// style fonts were seeded from that drawing, such as a save worker.
+pub fn definition_text_start_in_font(a: &AttributeDefinition, font: &str) -> Vector3 {
+    let run = definition_run(a);
+    start_from_offset(&run, a.alignment_point, justify_offset_in(&run, font))
+}
+
+/// [`attribute_text_start`] measured with `font`, as
+/// [`definition_text_start_in_font`].
+pub fn attribute_text_start_in_font(a: &AttributeEntity, font: &str) -> Vector3 {
+    let run = attribute_run(a);
+    start_from_offset(&run, a.alignment_point, justify_offset_in(&run, font))
 }
 
 /// Whether a single-line attribute's insertion point is derived from its

@@ -891,7 +891,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{} point(s) created." => Some(("civil-cmd", "points-created")),
         "No COGO points selected." => Some(("civil-cmd", "no-cogo-points")),
         "Point group {} created with {} point(s)." => Some(("civil-cmd", "group-created")),
-        "Polylines with arcs cannot be made into alignments yet." => Some(("civil-cmd", "polyline-arcs")),
+        "An alignment cannot start with an arc; make the polyline start on a straight segment." => Some(("civil-cmd", "polyline-starts-arc")),
         "The polyline is not in the XY plane." => Some(("civil-cmd", "polyline-not-xy")),
         "Select a line or polyline." => Some(("civil-cmd", "select-line-or-polyline")),
         "The polyline has no length." => Some(("civil-cmd", "polyline-no-length")),

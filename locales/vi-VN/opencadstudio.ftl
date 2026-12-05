@@ -6245,6 +6245,7 @@ properties =
     .rasterimage = RasterImage
     .reactor = Reactor
     .records = Bản ghi
+    .record-fields = Record Fields
     .reflection-map = Bản đồ phản chiếu
     .reflectivity = Độ phản xạ
     .refraction = Khúc xạ

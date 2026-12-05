@@ -6239,6 +6239,7 @@ properties =
     .rasterimage = ຮູບພາບຣາສເຕີ
     .reactor = ຕົວຕອບສະໜອງ (Reactor)
     .records = ບັນທຶກຂໍ້ມູນ
+    .record-fields = Record Fields
     .reflection-map = ແຜນທີ່ການສະທ້ອນ
     .reflectivity = ການສະທ້ອນແສງ
     .refraction = ການຫັກເຫແສງ

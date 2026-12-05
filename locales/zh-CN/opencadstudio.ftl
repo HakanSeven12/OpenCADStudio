@@ -6214,6 +6214,7 @@ properties =
     .rasterimage = Raster 图像
     .reactor = 反应器
     .records = 记录
+    .record-fields = Record Fields
     .reflection-map = 反射贴图
     .reflectivity = 反射率
     .refraction = 折射

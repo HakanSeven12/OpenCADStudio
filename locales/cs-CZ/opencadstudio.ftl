@@ -6240,6 +6240,7 @@ properties =
     .rasterimage = Rastrový obrázek
     .reactor = Reaktor
     .records = Záznamy
+    .record-fields = Record Fields
     .reflection-map = Odrazová mapa
     .reflectivity = Odrazivost
     .refraction = Lom

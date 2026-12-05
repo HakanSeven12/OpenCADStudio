@@ -91,6 +91,7 @@ pub fn properties_sectioned(
     } else {
         sections.extend(groups);
     }
+    sections.extend(crate::entities::filer_fields::section(entity));
     if let Some(thickness) = entity_thickness(entity) {
         let already_present = sections
             .iter()
@@ -371,6 +372,9 @@ pub fn apply_line_weight(entity: &mut EntityType, lw: LineWeight) {
 }
 
 pub fn apply_geom_prop(entity: &mut EntityType, field: &str, value: &str) {
+    if crate::entities::filer_fields::apply(entity, field, value) {
+        return;
+    }
     let before = saved_leader_before_edit(entity);
     EntityTypeOps::apply_geom_prop(entity, field, value);
     invalidate_changed_leader_picture(entity, before);

@@ -26,6 +26,7 @@ pub mod doc_edit;
 pub mod ellipse;
 pub mod expr_eval;
 pub mod extended;
+pub mod filer_fields;
 pub mod field;
 pub mod hatch;
 pub mod header_vars;

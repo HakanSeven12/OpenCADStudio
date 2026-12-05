@@ -6241,6 +6241,7 @@ properties =
     .rasterimage = RasterImage
     .reactor = Reaktor
     .records = Yozuvlar
+    .record-fields = Record Fields
     .reflection-map = Akslaniş xaritasi
     .reflectivity = Akslaniş darajasi
     .refraction = Siniş

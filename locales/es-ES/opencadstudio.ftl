@@ -6238,6 +6238,7 @@ properties =
     .rasterimage = Imagen ráster
     .reactor = Reactor
     .records = Registros
+    .record-fields = Record Fields
     .reflection-map = Mapa de reflexión
     .reflectivity = Reflectividad
     .refraction = Refracción

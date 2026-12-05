@@ -6226,6 +6226,7 @@ properties =
     .rasterimage = Raster छवि
     .reactor = रिएक्टर
     .records = अभिलेख
+    .record-fields = Record Fields
     .reflection-map = प्रतिबिंब मानचित्र
     .reflectivity = परावर्तन
     .refraction = अपवर्तन

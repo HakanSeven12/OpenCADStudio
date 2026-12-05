@@ -6221,6 +6221,7 @@ properties =
     .rasterimage = Raszterkép
     .reactor = Reaktor
     .records = Rekordok
+    .record-fields = Record Fields
     .reflection-map = Reflexiós térkép
     .reflectivity = Fényvisszaverés
     .refraction = Fénytörés

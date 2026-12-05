@@ -6239,6 +6239,7 @@ properties =
     .rasterimage = Изображение Raster
     .reactor = реактор
     .records = Записи
+    .record-fields = Record Fields
     .reflection-map = Карта отражения
     .reflectivity = Отражательность
     .refraction = преломление

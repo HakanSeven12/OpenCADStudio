@@ -6180,6 +6180,7 @@ properties =
     .rasterimage = Raster Görüntü
     .reactor = Reaktör
     .records = Kayıtlar
+    .record-fields = Kayıt Alanları
     .reflection-map = Yansıma Dokusu
     .reflectivity = Yansıtıcılık
     .refraction = Kırılma

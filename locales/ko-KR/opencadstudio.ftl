@@ -6237,6 +6237,7 @@ properties =
     .rasterimage = 래스터 이미지
     .reactor = 원자로
     .records = 기록
+    .record-fields = Record Fields
     .reflection-map = 반사 맵
     .reflectivity = 반사율
     .refraction = 굴절

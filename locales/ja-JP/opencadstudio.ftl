@@ -6226,6 +6226,7 @@ properties =
     .rasterimage = ラスター画像
     .reactor = リアクター
     .records = レコード
+    .record-fields = Record Fields
     .reflection-map = 反射マップ
     .reflectivity = 反射率
     .refraction = 屈折

@@ -4528,6 +4528,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Property Bag" => Some(("properties", "property-bag")),
         "Property:" => Some(("ui", "property")),
         "Proxy Entity" => Some(("properties", "proxy-entity")),
+        "Record Fields" => Some(("properties", "record-fields")),
         "Proxy ID" => Some(("properties", "proxy-id")),
         "Purge" => Some(("manage", "purge")),
         "QDIM  Select geometry to dimension:" => Some(("annotate", "qdim-select-geometry-to-dimension-enter-when-d")),

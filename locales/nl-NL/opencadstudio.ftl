@@ -6236,6 +6236,7 @@ properties =
     .rasterimage = Rasterafbeelding
     .reactor = Reactor
     .records = Gegevens
+    .record-fields = Record Fields
     .reflection-map = Reflectiekaart
     .reflectivity = Reflectiviteit
     .refraction = Refractie

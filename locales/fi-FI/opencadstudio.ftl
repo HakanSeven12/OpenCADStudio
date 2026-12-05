@@ -6237,6 +6237,7 @@ properties =
     .rasterimage = Rasterikuva
     .reactor = Reaktori
     .records = Tietueet
+    .record-fields = Record Fields
     .reflection-map = Heijastuskartta
     .reflectivity = Heijastuskyky
     .refraction = Taittuminen

@@ -6233,6 +6233,7 @@ properties =
     .rasterimage = 點陣影像
     .reactor = 反應器
     .records = 記錄
+    .record-fields = Record Fields
     .reflection-map = 反射貼圖
     .reflectivity = 反射率
     .refraction = 折射

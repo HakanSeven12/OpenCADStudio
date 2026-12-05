@@ -6250,6 +6250,7 @@ properties =
     .rasterimage = صورة نقطية
     .reactor = مفاعل
     .records = السجلات
+    .record-fields = Record Fields
     .reflection-map = خريطة الانعكاس
     .reflectivity = قابلية الانعكاس
     .refraction = الانكسار

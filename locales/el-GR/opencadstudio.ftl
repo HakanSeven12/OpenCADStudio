@@ -6241,6 +6241,7 @@ properties =
     .rasterimage = RasterImage
     .reactor = Αντιδραστήρας
     .records = Εγγραφές
+    .record-fields = Record Fields
     .reflection-map = Χάρτης ανάκλασης
     .reflectivity = Ανακλαστικότητα
     .refraction = Διάθλαση

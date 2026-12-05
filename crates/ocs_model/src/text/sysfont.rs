@@ -294,22 +294,29 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         .unwrap_or_else(|e| e.into_inner())
         .clone();
 
-    // 1. Try exact match first
+    // 1. Try exact match first. fontdb also matches a face's localized
+    //    names (`宋体` for SimSun), while `families` lists each face by its
+    //    first (English) name, so answer with that one (#4296).
     let query = fontdb::Query {
         families: &[fontdb::Family::Name(family)],
         ..Default::default()
     };
-    if fonts()
-        .db
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .query(&query)
-        .is_some()
-    {
-        if let Some(canonical) = families.iter().find(|&f| f.eq_ignore_ascii_case(family)) {
+    let first_name = {
+        let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+        db.query(&query).map(|id| {
+            db.face(id)
+                .and_then(|face| face.families.first())
+                .map_or_else(|| family.to_string(), |(name, _)| name.clone())
+        })
+    };
+    if let Some(first_name) = first_name {
+        if let Some(canonical) = families
+            .iter()
+            .find(|&f| f.eq_ignore_ascii_case(&first_name))
+        {
             return Some(canonical.clone());
         }
-        return Some(family.to_string());
+        return Some(first_name);
     }
 
     // 2. Try case-insensitive match on the families we have

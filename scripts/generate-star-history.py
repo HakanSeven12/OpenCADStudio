@@ -172,7 +172,7 @@ def render_svg(
         axis_label = "Stars"
         line_color = colors["line"]
         point_color = colors["point"]
-        last_label = f"{len(dates)} stars"
+        last_label = str(len(dates))
     else:
         points = [(published, downloads) for _, published, downloads in releases]
         total_downloads = sum(downloads for _, _, downloads in releases)
@@ -185,7 +185,7 @@ def render_svg(
         axis_label = "Downloads / release"
         line_color = colors["download_line"]
         point_color = colors["download_point"]
-        last_label = f"{releases[-1][0]} · {releases[-1][2]}"
+        last_label = f"{releases[-1][2]:,}"
 
     if labels:
         title = labels["stars" if stars else "downloads"]
@@ -194,7 +194,6 @@ def render_svg(
         subtitle = labels["chart_updated"].format(date=now.strftime("%Y-%m-%d"))
         if stars:
             subtitle = f"{len(dates)} · {subtitle}"
-            last_label = str(len(dates))
         else:
             subtitle = labels["chart_totals"].format(count=f"{total_downloads:,}", releases=len(releases)) + " · " + subtitle
 
@@ -268,14 +267,10 @@ def render_svg(
 
     last_x = x_position(points[-1][0])
     last_y = y_position(points[-1][1])
-    if stars:
-        label_x = PLOT_RIGHT
-        label_y = max(PLOT_TOP + 16, last_y - 14)
-        label_anchor = "end"
-    else:
-        label_x = last_x - 28
-        label_y = min(PLOT_BOTTOM - 8, last_y + 20)
-        label_anchor = "end"
+    # The count sits just right of the line's end, vertically centred on it.
+    label_x = last_x + 12
+    label_y = last_y + 5
+    label_anchor = "start"
 
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="title description">
   <title id="title">{escape(title)}</title>

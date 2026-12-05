@@ -243,6 +243,10 @@ impl OpenCADStudio {
 
     fn apply_cmd_result_outer(&mut self, mut result: CmdResult) -> Task<Message> {
         let i = self.active_tab;
+        // Words queued behind a pause wait for the user's next input. A
+        // queue that this result sets up (a script line with `\`) is not
+        // answered by the same result.
+        let pause_was_waiting = self.tabs[i].pending_pause_tokens.is_some();
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(result, CmdResult::PluginStep) {
             result = self.run_plugin_step(i);
@@ -469,7 +473,10 @@ impl OpenCADStudio {
             self.restore_add_selected_defaults();
             self.tabs[i].pending_pause_tokens = None;
         }
-        if self.tabs[i].active_cmd.is_some() && self.tabs[i].pending_pause_tokens.is_some() {
+        if pause_was_waiting
+            && self.tabs[i].active_cmd.is_some()
+            && self.tabs[i].pending_pause_tokens.is_some()
+        {
             let drain_task = self.drain_pending_pause_tokens(i);
             Task::batch([task, drain_task])
         } else {

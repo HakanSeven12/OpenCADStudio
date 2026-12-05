@@ -3,14 +3,11 @@ use crate::io::xref::{
     ifc_slice::{self, View},
     *,
 };
-use document::types::Vector3;
-use document::{Document, EntityType, Handle};
-use rustc_hash::FxHashSet as HashSet;
-use std::path::Path;
 use crate::{
     ifc_plan,
     scene::{ChangeKind, Scene},
 };
+use document::types::Vector3;
 use document::{
     entities::{Dimension, DimensionLinear, Insert, Line},
     objects::{
@@ -19,7 +16,10 @@ use document::{
     },
     tables::BlockRecord,
 };
+use document::{Document, EntityType, Handle};
+use rustc_hash::FxHashSet as HashSet;
 use std::fs;
+use std::path::Path;
 
 const IFC_NAME: &str = "building.ifc";
 const BLOCK: &str = "IFC_BUILDING";
@@ -93,9 +93,13 @@ fn finish_reload(scene: &mut Scene, block: Handle, mut infos: Vec<XrefInfo>) -> 
         .flat_map(|association| association.references.iter().flatten())
         .flat_map(|reference| reference.xrefs.iter().copied())
         .filter(|handle| {
-            scene.session.document.get_entity(*handle).is_some_and(|entity| {
-                entity.common().owner_handle == block && observed.insert(*handle)
-            })
+            scene
+                .session
+                .document
+                .get_entity(*handle)
+                .is_some_and(|entity| {
+                    entity.common().owner_handle == block && observed.insert(*handle)
+                })
         })
         .map(|handle| (handle, ChangeKind::Modified))
         .collect();
@@ -203,9 +207,66 @@ fn targets(doc: &Document, id: Handle) -> [Option<Handle>; 2] {
     })
 }
 
-fn probe_case(name: &str, modified: &[u8], y: f64) {
+fn legacy_v1_view(model: &ifc_plan::PlanModel) -> View {
+    use document::xdata::{ExtendedDataRecord, XDataValue};
+    // Construct exactly the metadata stored by released OCS, without a new-profile
+    // constructor or a test-only API that could hide a persistence regression.
+    let mut doc = Document::new();
+    let mut block = BlockRecord::new(BLOCK);
+    block.handle = doc.allocate_handle();
+    let handle = block.handle;
+    block.flags.is_xref = true;
+    block.xref_path = IFC_NAME.into();
+    doc.block_records.add(block).unwrap();
+    let mut insert = Insert::new(BLOCK, Vector3::ZERO);
+    let mut record = ExtendedDataRecord::new("OPENAEC_IFC_XREF");
+    for value in [
+        "v1".to_owned(),
+        model.project_global_id.clone().unwrap(),
+        model.storeys[0].global_id.clone().unwrap(),
+        "1.2".into(),
+        "1.5".into(),
+    ] {
+        record.add_value(XDataValue::String(value));
+    }
+    insert.common.extended_data.upsert_record(record);
+    doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let view = ifc_slice::views(&doc).remove(&handle).unwrap();
+    assert_ne!(view, View::new(model, 0, 1.2, 1.5).unwrap());
+    view
+}
+
+fn assert_original_legacy_keys(doc: &Document, block: Handle) {
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/ifc-xref/legacy-ocs-v1.json"
+    ))
+    .unwrap();
+    let mut expected: Vec<_> = golden["cases"]["two-walls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| u64::from_str_radix(l["handle"].as_str().unwrap(), 16).unwrap())
+        .collect();
+    let mut actual: Vec<_> = ifc_slice::source_keys(doc, block)
+        .unwrap()
+        .values()
+        .map(|h| h.value())
+        .collect();
+    expected.sort_unstable();
+    actual.sort_unstable();
+    assert_eq!(
+        actual, expected,
+        "host associations must start with the actual old OCS keys"
+    );
+}
+
+fn probe_case(name: &str, modified: &[u8], y: f64, legacy: bool) {
     let model = ifc_plan::load_model(ORIGINAL).unwrap();
-    let view = View::new(&model, 0, 1.2, 1.5).unwrap();
+    let view = if legacy {
+        legacy_v1_view(&model)
+    } else {
+        View::new(&model, 0, 1.2, 1.5).unwrap()
+    };
     let output = tempfile::tempdir().unwrap();
     let root = output.path();
     {
@@ -219,12 +280,16 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
             scene.session.document.allocate_handle();
         }
         let (block, insert) = attach(&mut scene, &dir, &view);
+        if legacy {
+            assert_original_legacy_keys(&scene.session.document, block);
+        }
         let id = add_dimension(&mut scene.session.document, block, insert, y);
         let before = targets(&scene.session.document, id);
         assert!(before.iter().all(Option::is_some));
         assert!(close(measure(&scene.session.document, id), 6000.0));
         let detail = scene
-            .session.document
+            .session
+            .document
             .add_entity(EntityType::Line(Line::from_points(
                 Vector3::new(2010.0, 3000.0, 0.0),
                 Vector3::new(4000.0, 3000.0, 0.0),
@@ -283,7 +348,8 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
                 name == "opening"
             );
             assert!(close(measure(&reopened.session.document, id), expected));
-            let EntityType::Line(reopened_detail) = reopened.session.document.get_entity(detail).unwrap()
+            let EntityType::Line(reopened_detail) =
+                reopened.session.document.get_entity(detail).unwrap()
             else {
                 panic!("host detail is missing")
             };
@@ -294,7 +360,8 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
                 (reopened_detail.start, reopened_detail.end),
                 (own_detail.start, own_detail.end)
             );
-            let EntityType::Insert(placed) = reopened.session.document.get_entity(insert).unwrap() else {
+            let EntityType::Insert(placed) = reopened.session.document.get_entity(insert).unwrap()
+            else {
                 panic!("XREF insertion is missing")
             };
             assert_eq!(placed.insert_point, Vector3::new(2000.0, 3000.0, 0.0));
@@ -304,12 +371,12 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
 
 #[test]
 fn direct_ifc_xref_moves_wall() {
-    probe_case("move", MOVED, -1300.0);
+    probe_case("move", MOVED, -1300.0, false);
 }
 
 #[test]
 fn direct_ifc_xref_reports_split_at_opening() {
-    probe_case("opening", OPENING, 250.0);
+    probe_case("opening", OPENING, 250.0, false);
 }
 
 /// The Properties panel asks this for every selected dimension (#3231):
@@ -331,10 +398,7 @@ fn unresolved_counts_only_the_dimensions_own_ifc_xref_references() {
     let on_the_xref = add_dimension(doc, block, insert, 250.0);
     let on_its_own = doc
         .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
-            DimensionLinear::horizontal(
-                Vector3::new(0.0, 0.0, 0.0),
-                Vector3::new(100.0, 0.0, 0.0),
-            ),
+            DimensionLinear::horizontal(Vector3::new(0.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0)),
         ))))
         .unwrap();
     assert_eq!(ifc_slice::unresolved(doc, Some(on_the_xref), None), 0);
@@ -543,4 +607,13 @@ fn direct_ifc_xref_keeps_last_good_slice_and_uses_the_storey_global_id() {
         .iter()
         .all(Option::is_some));
     println!("unchanged, missing, invalid, wrong project, missing storey, same GlobalId after rename and STEP renumber: verified");
+}
+
+#[test]
+fn legacy_ifc_xref_preserves_dimensions_on_moved_wall_and_dwg_dxf_reopen() {
+    probe_case("move", MOVED, -1300.0, true);
+}
+#[test]
+fn legacy_ifc_xref_reports_changed_shape_without_false_correspondence() {
+    probe_case("opening", OPENING, 250.0, true);
 }

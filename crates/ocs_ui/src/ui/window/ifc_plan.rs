@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use iced::widget::{button, column, row, text, text_input, Space};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
 use iced::{Element, Fill};
 
-use crate::ui::message::Message;
 use crate::ifc_plan::PlanModel;
 use crate::ui::dropdown_list::pick_list;
+use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, field_style};
 use crate::ui::window::import_dialogs::{ImportDialogMsg, ReadTicket};
 
@@ -18,7 +18,7 @@ pub enum IfcPlanMsg {
     Height(String),
     Depth(String),
     Import,
-    Generated(ReadTicket, Result<Arc<Vec<document::EntityType>>, String>),
+    Generated(ReadTicket, Result<Arc<ocs_io::ifc_plan::CadPlan>, String>),
     XrefGenerated(
         ReadTicket,
         Result<Arc<crate::io::xref::ifc_slice::Ready>, String>,
@@ -38,6 +38,7 @@ pub struct PreviousIfcPlan {
     selected: StoreyChoice,
     height: String,
     depth: String,
+    warning: Option<String>,
 }
 
 #[derive(Clone)]
@@ -57,6 +58,7 @@ pub struct IfcPlanDialog {
     pub depth: String,
     pub pending: bool,
     pub error: Option<String>,
+    pub warning: Option<String>,
 }
 
 impl IfcPlanDialog {
@@ -71,6 +73,7 @@ impl IfcPlanDialog {
             depth: "1.5".into(),
             pending: true,
             error: None,
+            warning: None,
         }
     }
 
@@ -80,11 +83,13 @@ impl IfcPlanDialog {
         dialog.selected = Some(previous.selected.clone());
         dialog.height = previous.height.clone();
         dialog.depth = previous.depth.clone();
+        dialog.warning = previous.warning.clone();
         dialog.pending = false;
         dialog
     }
 
     pub fn set_model(&mut self, model: Arc<PlanModel>) {
+        self.warning = None;
         self.choices = model
             .storeys
             .iter()
@@ -114,6 +119,7 @@ impl IfcPlanDialog {
             selected: self.selected.clone()?,
             height: self.height.clone(),
             depth: self.depth.clone(),
+            warning: self.warning.clone(),
         })
     }
 
@@ -140,10 +146,7 @@ fn msg(message: IfcPlanMsg) -> Message {
     Message::ImportDialog(ImportDialogMsg::IfcPlan(message))
 }
 
-pub fn view(
-    state: &IfcPlanDialog,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'_, Message> {
+pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     let label = |title| text(title).size(12);
     let editable = !state.pending && state.model.is_some();
     let storeys = pick_list(
@@ -192,21 +195,38 @@ pub fn view(
     ]
     .spacing(10);
 
-    if state.pending {
-        controls = controls.push(label(if state.model.is_some() {
-            crate::tr!("ifc2plan", "generating")
-        } else {
-            crate::tr!("ifc2plan", "reading")
-        }));
-    }
-    if let Some(error) = &state.error {
-        controls = controls.push(
+    // IFC warning status area: reserve room during loading; keep the footer reachable.
+    let status: Option<Element<'_, Message>> = if state.pending {
+        Some(
+            text(if state.model.is_some() {
+                crate::tr!("ifc2plan", "generating")
+            } else {
+                crate::tr!("ifc2plan", "reading")
+            })
+            .size(12)
+            .into(),
+        )
+    } else if let Some(error) = &state.error {
+        Some(
             text(error)
                 .size(12)
                 .style(|theme: &iced::Theme| text::Style {
                     color: Some(theme.palette().danger.base.color),
-                }),
-        );
+                })
+                .into(),
+        )
+    } else {
+        state.warning.as_ref().map(|warning| {
+            text(warning)
+                .size(12)
+                .style(|theme: &iced::Theme| text::Style {
+                    color: Some(crate::ui::style::chrome::warning(theme)),
+                })
+                .into()
+        })
+    };
+    if let Some(status) = status {
+        controls = controls.push(container(scrollable(status)).width(Fill).height(50));
     }
     let ready = !state.pending && state.elevations().is_some();
     controls
@@ -296,3 +316,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod ifc_warning_ui_tests;

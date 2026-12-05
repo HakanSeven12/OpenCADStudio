@@ -35,9 +35,6 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_test",
- "ifc-lite-core",
- "ifc-lite-geometry",
- "ifc-lite-processing",
  "image",
  "inventory",
  "js-sys",
@@ -724,6 +721,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "bim-drawing"
+version = "0.1.0"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=ebd7900cfc43a042a75a3447d309b2c12f3a895a#ebd7900cfc43a042a75a3447d309b2c12f3a895a"
+
+[[package]]
+name = "bim-drawing-ifc"
+version = "0.1.0"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=ebd7900cfc43a042a75a3447d309b2c12f3a895a#ebd7900cfc43a042a75a3447d309b2c12f3a895a"
+dependencies = [
+ "bim-drawing",
+ "ifc-lite-core",
+ "ifc-lite-geometry",
+ "ifc-lite-processing",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -4914,6 +4928,8 @@ name = "ocs_io"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "bim-drawing",
+ "bim-drawing-ifc",
  "bincode",
  "dwg-thumbnailer",
  "encoding_rs",
@@ -4925,9 +4941,6 @@ dependencies = [
  "i18n-embed-fl",
  "iced_core",
  "iced_runtime",
- "ifc-lite-core",
- "ifc-lite-geometry",
- "ifc-lite-processing",
  "image",
  "js-sys",
  "kurbo 0.13.1",

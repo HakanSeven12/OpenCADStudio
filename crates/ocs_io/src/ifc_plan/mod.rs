@@ -1,20 +1,13 @@
-mod section;
+mod prepared_loader;
+mod shared_projection;
 pub mod source;
 
-use std::collections::{BTreeMap, HashMap};
-
-use ifc_lite_core::{decode_ifc_string, EntityDecoder, EntityScanner};
-use ifc_lite_geometry::placement::resolve_object_placement;
-use ifc_lite_processing::{process, ProcessingRequest};
-use sha2::{Digest, Sha256};
-
-use section::{plan_at, SourceSegment};
+use std::collections::BTreeMap;
 
 pub const CUT_LAYER: &str = "IFC-CUT";
 pub const PROJECTION_LAYER: &str = "IFC-PROJECTION";
 pub const TERRAIN_LAYER: &str = "IFC-TERRAIN";
-pub const LAYERS: [(&str, i16); 3] =
-    [(CUT_LAYER, 35), (PROJECTION_LAYER, 13), (TERRAIN_LAYER, 13)];
+pub const LAYERS: [(&str, i16); 3] = [(CUT_LAYER, 35), (PROJECTION_LAYER, 13), (TERRAIN_LAYER, 13)];
 
 #[cfg(all(any(test, feature = "test-hooks"), not(target_arch = "wasm32")))]
 pub const TWO_WALLS_FIXTURE: &[u8] = include_bytes!(concat!(
@@ -32,7 +25,8 @@ pub struct Storey {
 
 #[derive(Debug)]
 pub struct PlanModel {
-    meshes: Vec<Mesh>,
+    prepared: bim_drawing_ifc::PreparedIfc,
+    pub preparation_warnings: Vec<String>,
     anchor: [f64; 3],
     pub storeys: Vec<Storey>,
     pub project_global_id: Option<String>,
@@ -40,24 +34,16 @@ pub struct PlanModel {
     sources: BTreeMap<u32, IfcElement>,
 }
 
-#[derive(Debug)]
-struct Mesh {
-    source: u32,
-    positions: Vec<f32>,
-    indices: Vec<u32>,
+impl PlanModel {
+    pub(crate) fn ambiguous_global_ids(&self) -> impl Iterator<Item = &str> {
+        self.prepared.ambiguous_global_ids()
+    }
 }
 
-impl Mesh {
-    fn triangles(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
-        let corner = |index: u32| {
-            let i = index as usize * 3;
-            let p = self.positions.get(i..i + 3)?;
-            Some([p[0], p[1], p[2]])
-        };
-        self.indices
-            .chunks_exact(3)
-            .filter_map(move |t| Some([corner(t[0])?, corner(t[1])?, corner(t[2])?]))
-    }
+#[derive(Clone, Debug)]
+pub struct CadPlan {
+    pub entities: Vec<document::EntityType>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -66,160 +52,19 @@ struct IfcElement {
     ifc_type: String,
 }
 
-fn global_id(value: &str) -> Option<String> {
-    (value.len() == 22
-        && value.as_bytes()[0] <= b'3'
-        && value.as_bytes()[0] >= b'0'
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$'))
-    .then(|| value.to_owned())
-}
-
-fn read_project_and_storeys(
-    content: &[u8],
-    scale: f64,
-    building_z: f64,
-) -> (Option<String>, Vec<Storey>) {
-    let mut scanner = EntityScanner::new(content);
-    let mut decoder = EntityDecoder::new(content);
-    let mut storeys = Vec::new();
-    let mut projects = Vec::new();
-    while let Some((id, keyword, start, end)) = scanner.next_entity() {
-        if keyword.eq_ignore_ascii_case("IFCPROJECT") {
-            projects.push(
-                decoder
-                    .decode_at(start, end)
-                    .ok()
-                    .and_then(|project| project.get_string(0).and_then(global_id)),
-            );
-        }
-        if !keyword.eq_ignore_ascii_case("IFCBUILDINGSTOREY") {
-            continue;
-        }
-        let Ok(storey) = decoder.decode_at(start, end) else {
-            continue;
-        };
-        let text = |i| {
-            storey
-                .get_string(i)
-                .map(|s| decode_ifc_string(s).trim().to_string())
-                .filter(|s| !s.is_empty())
-        };
-        let name = text(2)
-            .or_else(|| text(7))
-            .unwrap_or_else(|| format!("Storey #{id}"));
-        let elevation = storey
-            .get_ref(5)
-            .and_then(|_| {
-                resolve_object_placement(&storey, &mut decoder)
-                    .ok()
-                    .flatten()
-            })
-            .map(|m| m[(2, 3)] * scale)
-            .or_else(|| storey.get_float(9).map(|z| building_z + z * scale));
-        if let Some(elevation) = elevation.filter(|z| z.is_finite()) {
-            storeys.push(Storey {
-                id,
-                global_id: storey.get_string(0).and_then(global_id),
-                name,
-                elevation,
-            });
-        }
-    }
-    storeys.sort_by(|a, b| a.elevation.total_cmp(&b.elevation).then(a.id.cmp(&b.id)));
-    let project = if projects.len() == 1 {
-        projects.pop().flatten()
-    } else {
-        None
-    };
-    (project, storeys)
-}
-
 pub fn load_model(bytes: &[u8]) -> Result<PlanModel, String> {
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    let start = bytes
-        .iter()
-        .position(|c| !c.is_ascii_whitespace())
-        .unwrap_or(bytes.len());
-    let content = &bytes[start..];
-    if !content.starts_with(b"ISO-10303-21;") {
-        return Err("Choose an IFC file with STEP content (.ifc).".into());
-    }
-    let request = ProcessingRequest::full_pass().instancing(false);
-    #[cfg(not(target_arch = "wasm32"))]
-    let result = ifc_lite_processing::run_on_geometry_pool(|| process(content, &request, &mut ()))
-        .map_err(|error| format!("IFClite could not start its geometry workers: {error}"))?;
-    #[cfg(target_arch = "wasm32")]
-    let result = process(content, &request, &mut ());
-    let world = result.frame.world_mapper();
-    let anchor = result.frame.to_world([0.0; 3]);
-    let scale = result.metadata.length_unit_scale.unwrap_or(1.0);
-    let building_z = result
-        .building_transform
-        .as_ref()
-        .and_then(|m| m.get(14))
-        .copied()
-        .unwrap_or(0.0);
-    let mut meshes = Vec::new();
-    let mut sources = BTreeMap::new();
-    let mut decoder = EntityDecoder::new(content);
+    load_model_for_source(bytes, "ocs-ifc-input")
+}
 
-    for mesh in result.meshes {
-        if mesh.indices.is_empty()
-            || mesh.positions.is_empty()
-            || matches!(
-                mesh.ifc_type.to_ascii_uppercase().as_str(),
-                "IFCSPACE"
-                    | "IFCSPATIALZONE"
-                    | "IFCOPENINGELEMENT"
-                    | "IFCOPENINGSTANDARDCASE"
-                    | "IFCVOIDINGFEATURE"
-                    | "IFCVIRTUALELEMENT"
-            )
-        {
-            continue;
-        }
-        let mut positions = Vec::with_capacity(mesh.positions.len());
-        for point in mesh.positions.chunks_exact(3) {
-            let point_world = world(std::array::from_fn(|k| point[k] as f64 + mesh.origin[k]));
-            if !point_world.iter().all(|v| v.is_finite()) {
-                return Err("IFClite returned an invalid geometry position.".into());
-            }
-            positions.extend((0..3).map(|k| (point_world[k] - anchor[k]) as f32));
-        }
-        sources
-            .entry(mesh.express_id)
-            .or_insert_with(|| IfcElement {
-                global_id: mesh.global_id.as_deref().and_then(global_id).or_else(|| {
-                    decoder
-                        .decode_by_id(mesh.express_id)
-                        .ok()
-                        .and_then(|entity| entity.get_string(0).and_then(global_id))
-                }),
-                ifc_type: mesh.ifc_type.to_ascii_uppercase(),
-            });
-        meshes.push(Mesh {
-            source: mesh.express_id,
-            positions,
-            indices: mesh.indices,
-        });
-    }
-    if meshes.is_empty() {
-        return Err(format!(
-            "IFClite found no usable building geometry in {}.",
-            result.metadata.schema_version
-        ));
-    }
-    let (project_global_id, storeys) = read_project_and_storeys(content, scale, building_z);
-    Ok(PlanModel {
-        meshes,
-        anchor,
-        storeys,
-        project_global_id,
-        revision: crate::io::recovery::hex_digest(Sha256::digest(bytes)),
-        sources,
-    })
+pub fn load_model_for_source(bytes: &[u8], source: &str) -> Result<PlanModel, String> {
+    prepared_loader::load(bytes, source)
+}
+
+pub fn source_basename(path: &str) -> &str {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or(path)
 }
 
 #[derive(Debug)]
@@ -230,58 +75,6 @@ struct PlanLine {
     sources: Vec<u32>,
 }
 
-fn drawing_lines(
-    groups: [Vec<SourceSegment>; 2],
-    anchor: [f64; 3],
-) -> Result<Vec<PlanLine>, String> {
-    let mm = |[x, y]: [f32; 2]| {
-        [
-            (f64::from(x) + anchor[0]) * 1000.0,
-            (f64::from(y) + anchor[1]) * 1000.0,
-            0.0,
-        ]
-    };
-    let mut lines: Vec<PlanLine> = Vec::new();
-    let mut index: HashMap<_, usize> = HashMap::new();
-    for (layer, segments) in [CUT_LAYER, PROJECTION_LAYER].into_iter().zip(groups) {
-        for SourceSegment {
-            points: [from, to],
-            sources,
-        } in segments
-        {
-            let snap = |p: [f32; 2]| p.map(|v| (f64::from(v) * 1_000_000.0).round() as i64);
-            let ends = [snap(from), snap(to)];
-            if ends[0] == ends[1] {
-                continue;
-            }
-            if sources.is_empty() {
-                return Err("A plan line has no IFC source.".into());
-            }
-            let line = index
-                .entry((ends[0].min(ends[1]), ends[0].max(ends[1])))
-                .or_insert(lines.len());
-            if *line == lines.len() {
-                lines.push(PlanLine {
-                    start: mm(from),
-                    end: mm(to),
-                    layer,
-                    sources,
-                });
-            } else {
-                lines[*line].sources.extend(sources);
-            }
-        }
-    }
-    for line in &mut lines {
-        line.sources.sort_unstable();
-        line.sources.dedup();
-    }
-    if lines.is_empty() {
-        return Err("No lines at this cut height or within the view depth.".into());
-    }
-    Ok(lines)
-}
-
 /// Convert the selected height range into editable millimetre CAD lines.
 pub fn entities(
     model: &PlanModel,
@@ -289,6 +82,43 @@ pub fn entities(
     cut_elevation: f64,
     depth: f64,
 ) -> Result<Vec<document::EntityType>, String> {
+    entities_with_profile(
+        model,
+        file,
+        cut_elevation,
+        depth,
+        bim_drawing::input::ProjectionProfile::SharedV2,
+    )
+}
+
+/// Version-bound projection for persisted IFC references.
+pub fn entities_with_profile(
+    model: &PlanModel,
+    file: &str,
+    cut_elevation: f64,
+    depth: f64,
+    profile: bim_drawing::input::ProjectionProfile,
+) -> Result<Vec<document::EntityType>, String> {
+    cad_plan_with_profile(model, file, cut_elevation, depth, profile).map(|p| p.entities)
+}
+
+pub fn cad_plan(model: &PlanModel, file: &str, cut: f64, depth: f64) -> Result<CadPlan, String> {
+    cad_plan_with_profile(
+        model,
+        file,
+        cut,
+        depth,
+        bim_drawing::input::ProjectionProfile::SharedV2,
+    )
+}
+
+pub fn cad_plan_with_profile(
+    model: &PlanModel,
+    file: &str,
+    cut_elevation: f64,
+    depth: f64,
+    profile: bim_drawing::input::ProjectionProfile,
+) -> Result<CadPlan, String> {
     use document::entities::Line;
     use document::types::Vector3;
     use document::xdata::{ExtendedDataRecord, XDataValue};
@@ -298,10 +128,12 @@ pub fn entities(
     if !high.is_finite() || !low.is_finite() || low >= high {
         return Err("The cut height and viewing depth fall outside the supported range.".into());
     }
-    let geometry = drawing_lines(plan_at(&model.meshes, low, high), model.anchor)?;
+    let geometry =
+        shared_projection::drawing_lines_with_profile(model, file, cut_elevation, depth, profile)?;
     let point = |p: [f64; 3]| Vector3::new(p[0], p[1], p[2]);
     let file = &file[..file.floor_char_boundary(250)];
-    geometry
+    let entities = geometry
+        .lines
         .into_iter()
         .map(|segment| {
             let mut line = Line::from_points(point(segment.start), point(segment.end));
@@ -348,7 +180,11 @@ pub fn entities(
             line.common.extended_data.add_record(data);
             Ok(document::EntityType::Line(line))
         })
-        .collect()
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(CadPlan {
+        entities,
+        warnings: geometry.warnings,
+    })
 }
 
 #[cfg(test)]
@@ -357,32 +193,11 @@ mod tests {
 
     #[test]
     fn coincident_geometry_retains_both_ifc_sources() {
-        let model = PlanModel {
-            meshes: [1, 2]
-                .into_iter()
-                .map(|source| Mesh {
-                    source,
-                    positions: vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0],
-                    indices: vec![0, 1, 2],
-                })
-                .collect(),
-            anchor: [0.0; 3],
-            storeys: Vec::new(),
-            project_global_id: None,
-            revision: "test".into(),
-            sources: [1, 2]
-                .into_iter()
-                .map(|id| {
-                    (
-                        id,
-                        IfcElement {
-                            ifc_type: "IFCWALL".into(),
-                            global_id: Some(format!("0p4yrG6r55O8IYQGKv9vV{id}")),
-                        },
-                    )
-                })
-                .collect(),
-        };
+        let text = std::str::from_utf8(TWO_WALLS_FIXTURE).unwrap().replace(
+            "IFCCARTESIANPOINT((6.,0.,0.))",
+            "IFCCARTESIANPOINT((0.,0.,0.))",
+        );
+        let model = load_model(text.as_bytes()).unwrap();
         let lines = entities(&model, "wall.ifc", 1.0, 1.5).unwrap();
         let cut = lines
             .iter()
@@ -396,7 +211,34 @@ mod tests {
                 .iter()
                 .map(|e| e.step_id)
                 .collect::<Vec<_>>(),
-            [1, 2]
+            [40, 41]
         );
+    }
+
+    #[test]
+    fn incomplete_step_is_rejected_before_projection() {
+        let text = std::str::from_utf8(TWO_WALLS_FIXTURE)
+            .unwrap()
+            .replace("END-ISO-10303-21;", "");
+        assert!(load_model(text.as_bytes())
+            .unwrap_err()
+            .contains("ifc.invalid_step"));
+    }
+
+    #[test]
+    fn no_building_geometry_is_rejected_at_load() {
+        let text = std::str::from_utf8(TWO_WALLS_FIXTURE)
+            .unwrap()
+            .lines()
+            .filter(|line| {
+                !["#40=", "#41=", "#42="]
+                    .iter()
+                    .any(|id| line.starts_with(id))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(load_model(text.as_bytes())
+            .unwrap_err()
+            .contains("no usable building geometry"));
     }
 }

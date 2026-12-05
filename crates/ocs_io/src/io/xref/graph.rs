@@ -537,6 +537,12 @@ impl XrefResourceAccess for ProductionAccess<'_> {
             XrefResourceId::Desktop(path) => {
                 let lookup =
                     resolved_child_path(source, edge).unwrap_or_else(|| PathBuf::from(path));
+                if ifc_slice::is_ifc(&lookup) {
+                    return Err(
+                        "Nested IFC references are not supported; attach the IFC slice directly."
+                            .into(),
+                    );
+                }
                 read_xref_file_for_format(
                     &lookup.to_string_lossy(),
                     source.path.parent().unwrap_or(Path::new(".")),
@@ -549,6 +555,12 @@ impl XrefResourceAccess for ProductionAccess<'_> {
                 let bytes = session
                     .source_resource_bytes(*resource)
                     .ok_or("Source bytes unavailable")?;
+                if ifc_slice::is_ifc(Path::new(&bytes.file_name)) {
+                    return Err(
+                        "Nested IFC references are not supported; attach the IFC slice directly."
+                            .into(),
+                    );
+                }
                 read_source_bytes_for_format(
                     &bytes.file_name,
                     &bytes.bytes,

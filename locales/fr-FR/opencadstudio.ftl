@@ -8155,6 +8155,7 @@ dgn-import =
     .nothing-to-import = Le modèle DGN ne contient aucun élément pouvant être importé.
 
 ifc2plan =
+    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
     .reference-files = CAD and IFC files
     .web-source-registered = Source IFC « { $name } » fournie. Exécutez XRELOAD pour mettre à jour ses références.
     .title = Plan d’étage IFC

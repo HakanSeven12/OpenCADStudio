@@ -8153,6 +8153,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .geometry-warning = Geometriewaarschuwing. Je kunt een plattegrond maken. Controleer de geometrie; details staan in de commandogeschiedenis.
     .title = IFC-plattegrond
     .reference-files = CAD- en IFC-bestanden
     .web-source-registered = IFC-bronbestand "{ $name }" beschikbaar. Voer XRELOAD uit om de verwijzingen bij te werken.

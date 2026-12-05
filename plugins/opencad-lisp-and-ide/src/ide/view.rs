@@ -727,7 +727,6 @@ pub fn view_standalone_window<'a>(
     visible_lines: usize,
     settings: &'a IdeSettings,
     settings_open: bool,
-    help_menu_open: bool,
     open_menu: Option<TopMenu>,
     settings_tab: SettingsTab,
     active_color_target: SyntaxColorTarget,
@@ -771,7 +770,6 @@ pub fn view_standalone_window<'a>(
         visible_lines,
         settings,
         settings_open,
-        help_menu_open,
         open_menu,
         settings_tab,
         active_color_target,
@@ -1879,7 +1877,6 @@ fn render_ide_layout<'a>(
     visible_lines: usize,
     settings: &'a IdeSettings,
     settings_open: bool,
-    help_menu_open: bool,
     open_menu: Option<TopMenu>,
     settings_tab: SettingsTab,
     active_color_target: SyntaxColorTarget,
@@ -2192,13 +2189,9 @@ fn render_ide_layout<'a>(
             .spacing(4)
             .align_y(iced::Center),
         )
-        .on_press(IdeMessage::ToggleHelpMenu)
+        .on_press(IdeMessage::OpenHelp)
         .padding([6, 12])
-        .style(if help_menu_open {
-            button::primary
-        } else {
-            ide_secondary_button
-        }),
+        .style(ide_secondary_button),
         tr("toolbar-help-tip"),
     );
 
@@ -4056,56 +4049,6 @@ fn render_ide_layout<'a>(
                 right: 0.0,
                 bottom: 0.0,
                 left: left_offset,
-            });
-
-        full_stack = full_stack.push(dismiss_backdrop).push(menu_overlay);
-    }
-
-    if help_menu_open {
-        let dismiss_backdrop = mouse_area(
-            container(Space::new())
-                .width(Fill)
-                .height(Fill),
-        )
-        .on_press(IdeMessage::ToggleHelpMenu);
-
-        let help_menu = container(
-            column![
-                button(
-                    row![
-                        text(tr("toolbar-tutorials")).size(13),
-                    ]
-                    .align_y(iced::Center),
-                )
-                .on_press(IdeMessage::OpenTutorials)
-                .width(Fill)
-                .padding([6, 12])
-                .style(ide_secondary_button),
-            ]
-            .spacing(4)
-            .width(Length::Fixed(170.0)),
-        )
-        .padding(6)
-        .style(|_t: &Theme| container::Style {
-            background: Some(Background::Color(iced::Color::from_rgb(0.16, 0.17, 0.20))),
-            border: Border {
-                color: IDE_DARK_GRAY,
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            ..Default::default()
-        });
-
-        let menu_overlay = container(help_menu)
-            .width(Fill)
-            .height(Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Top)
-            .padding(iced::Padding {
-                top: 70.0,
-                right: 64.0,
-                bottom: 0.0,
-                left: 0.0,
             });
 
         full_stack = full_stack.push(dismiss_backdrop).push(menu_overlay);

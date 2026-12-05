@@ -1045,6 +1045,24 @@ fn set_viewing_direction(data: &mut SectionObjectData, value: Vector3) {
     }
 }
 
+/// Arc-aligned text choices, stored 1-based in the entity.
+const ARC_TEXT_DIRECTIONS: [&str; 2] = ["Outward", "Inward"];
+const ARC_TEXT_ALIGNMENTS: [&str; 4] = ["Fit", "Left", "Right", "Center"];
+const ARC_TEXT_POSITIONS: [&str; 2] = ["Convex side", "Concave side"];
+
+fn pick(options: &[&'static str], value: i16) -> &'static str {
+    options
+        .get(usize::try_from(value - 1).unwrap_or(0))
+        .unwrap_or(&options[0])
+}
+
+fn choice_code(options: &[&str], value: &str) -> Option<i16> {
+    options
+        .iter()
+        .position(|option| *option == value)
+        .map(|index| index as i16 + 1)
+}
+
 fn arc_text_properties(data: &ArcAlignedTextData) -> Vec<PropSection> {
     vec![PropSection {
         title: t!("Arc-Aligned Text").into_owned(),
@@ -1092,20 +1110,23 @@ fn arc_text_properties(data: &ArcAlignedTextData) -> Vec<PropSection> {
                 data.end_angle.to_degrees(),
             ),
             bool_prop(t!("Reverse").as_ref(), "ext_arc_reverse", data.reverse),
-            ro_prop(
+            choice_prop(
                 t!("Text Direction").as_ref(),
                 "ext_arc_direction",
-                data.text_direction.to_string(),
+                pick(&ARC_TEXT_DIRECTIONS, data.text_direction),
+                &ARC_TEXT_DIRECTIONS,
             ),
-            ro_prop(
+            choice_prop(
                 t!("Alignment").as_ref(),
                 "ext_arc_alignment",
-                data.alignment.to_string(),
+                pick(&ARC_TEXT_ALIGNMENTS, data.alignment),
+                &ARC_TEXT_ALIGNMENTS,
             ),
-            ro_prop(
+            choice_prop(
                 t!("Text Position").as_ref(),
                 "ext_arc_position",
-                data.text_position.to_string(),
+                pick(&ARC_TEXT_POSITIONS, data.text_position),
+                &ARC_TEXT_POSITIONS,
             ),
             bool_prop(t!("Bold").as_ref(), "ext_arc_bold", data.bold),
             bool_prop(t!("Italic").as_ref(), "ext_arc_italic", data.italic),
@@ -2097,6 +2118,21 @@ fn apply_geom_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
             "ext_arc_end" => {
                 if let Some(value) = parse_f64(value) {
                     data.end_angle = value.to_radians();
+                }
+            }
+            "ext_arc_direction" => {
+                if let Some(code) = choice_code(&ARC_TEXT_DIRECTIONS, value) {
+                    data.text_direction = code;
+                }
+            }
+            "ext_arc_alignment" => {
+                if let Some(code) = choice_code(&ARC_TEXT_ALIGNMENTS, value) {
+                    data.alignment = code;
+                }
+            }
+            "ext_arc_position" => {
+                if let Some(code) = choice_code(&ARC_TEXT_POSITIONS, value) {
+                    data.text_position = code;
                 }
             }
             "ext_arc_reverse" => data.reverse = !data.reverse,

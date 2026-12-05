@@ -1821,8 +1821,6 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_arctext_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    use document::entities::Text;
-    use document::types::Vector3;
     let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
     if text.is_empty() {
         app.command_line.push_info(
@@ -1854,24 +1852,66 @@ fn start_arctext_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
         return None;
     }
     let n = chars.len();
-    let mut span = arc.end_angle - arc.start_angle;
-    if span <= 0.0 {
-        span += std::f64::consts::TAU;
-    }
-    let height = (arc.radius * 0.12).max(0.1);
+    // One arc-aligned text object tied to the arc: its text, size, offsets
+    // and side of the arc stay editable in Properties (#4294).
+    let doc = &app.tabs[i].scene.session.document;
+    let style_name = match doc.header.current_text_style_name.trim() {
+        "" => "Standard".to_string(),
+        name => name.to_string(),
+    };
+    let style = doc.text_styles.get(&style_name);
+    let true_type = style.map(|s| s.true_type_font.trim().to_string()).unwrap_or_default();
+    let font_file = style.map(|s| s.font_file.trim().to_string()).unwrap_or_default();
+    let is_shx = true_type.is_empty() && !font_file.to_ascii_lowercase().ends_with(".ttf");
+    let font_name = if !true_type.is_empty() {
+        true_type
+    } else {
+        std::path::Path::new(&font_file)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let height = match doc.header.text_height {
+        h if h > 0.0 => h,
+        _ => (arc.radius * 0.12).max(0.1),
+    };
+    let data = document::entities::ArcAlignedTextData {
+        text: chars.iter().collect(),
+        font_name,
+        big_font_name: style.map(|s| s.big_font_file.clone()).unwrap_or_default(),
+        style_name,
+        center: arc.center,
+        radius: arc.radius,
+        x_scale: 1.0,
+        text_size: height,
+        character_spacing: 0.0,
+        offset_from_arc: 0.0,
+        right_offset: 0.0,
+        left_offset: 0.0,
+        start_angle: arc.start_angle,
+        end_angle: arc.end_angle,
+        reverse: false,
+        text_direction: 1,
+        alignment: 1,
+        text_position: 1,
+        bold: false,
+        italic: false,
+        underlined: false,
+        character_set: 0,
+        pitch_and_family: 34,
+        is_shx,
+        text_color: 256,
+        normal: arc.normal,
+        wizard_flag: true,
+        arc_handle: arc.common.handle,
+    };
     app.push_undo_snapshot(i, "ARCTEXT");
-    for (k, ch) in chars.iter().enumerate() {
-        let ang = arc.start_angle + span * (k as f64 + 0.5) / n as f64;
-        let pos = Vector3::new(
-            arc.center.x + arc.radius * ang.cos(),
-            arc.center.y + arc.radius * ang.sin(),
-            arc.center.z,
-        );
-        let t = Text::with_value(ch.to_string(), pos)
-            .with_height(height)
-            .with_rotation(ang + std::f64::consts::FRAC_PI_2);
-        app.tabs[i].scene.add_entity(document::EntityType::Text(t));
-    }
+    app.commit_entity_handle(document::EntityType::Extended(Box::new(
+        document::entities::ExtendedEntity {
+            common: document::entities::EntityCommon::new(),
+            data: document::entities::ExtendedEntityData::ArcAlignedText(data),
+        },
+    )));
     app.tabs[i].dirty = true;
     app.command_line.push_output(
         crate::tf!("ARCTEXT: placed {n} character(s) along the arc.").as_ref(),

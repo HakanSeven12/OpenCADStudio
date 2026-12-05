@@ -189,6 +189,17 @@ impl Scene {
         ) {
             return true;
         }
+        // Extended entities that draw their own glyph runs.
+        if let EntityType::Extended(extended) = entity {
+            if matches!(
+                extended.data,
+                document::entities::ExtendedEntityData::ArcAlignedText(_)
+                    | document::entities::ExtendedEntityData::RemoteText(_)
+                    | document::entities::ExtendedEntityData::GeoPositionMarker(_)
+            ) {
+                return true;
+            }
+        }
         // A raster reference it cannot resolve draws the saved path as a glyph
         // run in place of the picture (`RasterImage::to_render`), so its
         // broken-reference placeholder lives in the text buffer; a resolvable

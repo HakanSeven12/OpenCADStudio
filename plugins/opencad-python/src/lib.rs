@@ -76,6 +76,12 @@ impl CadModule for PythonModule {
 /// The plugin entry point.
 struct PythonPlugin;
 
+/// OpenAEC managed mode (`OPENAEC_BEHEERD=1`), as the host's MCP adapter
+/// reads it.
+fn managed() -> bool {
+    std::env::var("OPENAEC_BEHEERD").as_deref() == Ok("1")
+}
+
 impl BuiltinPlugin for PythonPlugin {
     fn manifest(&self) -> &'static PluginManifest {
         &MANIFEST
@@ -84,6 +90,19 @@ impl BuiltinPlugin for PythonPlugin {
         Box::new(PythonModule)
     }
     fn dispatch(&self, host: &mut dyn HostApi, cmd: &str) -> bool {
+        // A script can read and write any file, so it cannot honour managed
+        // mode, where an agent's files stay in the work folder: the plugin
+        // runs no Python there.
+        if managed()
+            && ["PY_EVAL", "PY_RUN", "PY_RESUME"]
+                .iter()
+                .any(|verb| cmd.starts_with(verb))
+        {
+            host.push_error(
+                "Python scripting is off in managed mode (OPENAEC_BEHEERD=1): a script could use files outside the work folder",
+            );
+            return true;
+        }
         if let Some(rest) = cmd.strip_prefix("PY_EVAL") {
             let source = rest.trim();
             if source.is_empty() {

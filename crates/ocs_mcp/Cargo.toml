@@ -27,6 +27,7 @@ getrandom = "0.4"
 # The tests run with their settings and language isolated from the machine.
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 serial_test = "4.0"
+tempfile = "3.27"
 
 [target.'cfg(unix)'.dependencies]
 # The MCP token file's owner check (`geteuid`).

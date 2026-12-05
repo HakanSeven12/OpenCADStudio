@@ -44,7 +44,7 @@ pub use ocs_ui::input;
 pub use ocs_io::io;
 pub use ocs_commands::loader;
 #[cfg(not(target_arch = "wasm32"))]
-pub use ocs_mcp::{mcp, mcp_intent, mcp_ops};
+pub use ocs_mcp::{mcp, mcp_http, mcp_intent, mcp_ops};
 pub use ocs_model::media;
 pub use ocs_commands::modules;
 pub use ocs_commands::output;

@@ -14,7 +14,7 @@ use OpenCADStudio::app;
 #[cfg(target_arch = "wasm32")]
 use OpenCADStudio::sys;
 #[cfg(not(target_arch = "wasm32"))]
-use OpenCADStudio::{cli, io, mcp, rest};
+use OpenCADStudio::{cli, io, mcp, mcp_http, rest};
 
 fn main() -> iced::Result {
     #[cfg(not(target_arch = "wasm32"))]
@@ -108,7 +108,10 @@ fn main() -> iced::Result {
         // stdout and the authenticated GUI bridge, so it must run before any
         // logging or graphics setup can write to the protocol stream.
         if args.mcp {
-            mcp::run();
+            match &args.http {
+                Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
+                None => mcp::run(),
+            }
             return Ok(());
         }
 
@@ -157,7 +160,14 @@ fn main() -> iced::Result {
         OpenCADStudio::sys::startup_times::mark("gpu resolved");
 
         // Headless modes exit without ever creating a window.
-        if let Some(port) = args.http {
+        if let Some(addr) = &args.http {
+            if addr.host.is_some() {
+                eprintln!(
+                    "--http HOST:PORT is for --mcp; the REST API listens on 127.0.0.1, so give only the port"
+                );
+                std::process::exit(2);
+            }
+            let port = addr.port;
             if args.files.is_empty() {
                 rest::serve(port, args.read_only);
                 return Ok(());

@@ -3,6 +3,7 @@
 //! Parsing lives here; `main` interprets the result. These run modes split out
 //! of the parsed args:
 //!   - `--mcp`              local stdio MCP server for AI clients
+//!   - `--mcp --http ADDR`  the same MCP server over streamable HTTP
 //!   - `--serve`            headless JSON automation server (see `app::serve`)
 //!   - `--export IN OUT`    one-shot headless format conversion, then exit
 //!   - `--batch SCRIPT`     run a script headless, then exit
@@ -97,9 +98,16 @@ pub struct Cli {
     pub port: Option<u16>,
 
     /// Expose the headless automation API as a REST HTTP server on this port.
-    #[arg(long, value_name = "PORT")]
-    #[arg(help = crate::t!("Serve the automation API over REST on http://127.0.0.1:PORT").into_owned(), long_help = None)]
-    pub http: Option<u16>,
+    /// With `--mcp`: serve MCP over streamable HTTP on `[HOST:]PORT`.
+    #[arg(long, value_name = "[HOST:]PORT", value_parser = parse_http_addr)]
+    #[arg(
+        help = crate::t!("Serve the automation API over REST on http://127.0.0.1:PORT").into_owned(),
+        long_help = "Serve the automation API over REST on http://127.0.0.1:PORT.\n\
+            With --mcp: serve MCP over streamable HTTP (POST /mcp) on [HOST:]PORT. \
+            A bare port listens on 127.0.0.1; any other address needs OCS_MCP_TOKEN \
+            (at least 32 characters). See docs/automation/README.md."
+    )]
+    pub http: Option<HttpAddr>,
 
     /// Headless convert: read IN, write OUT (format from OUT's extension), exit.
     #[arg(long, num_args = 2, value_names = ["IN", "OUT"])]
@@ -156,5 +164,70 @@ pub struct Cli {
     pub dwg_thumbnail: Option<Vec<String>>,
 }
 
+/// The address `--http` takes: a port, or with `--mcp` also a host
+/// (`8765`, `0.0.0.0:8765`, `[::1]:8765`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpAddr {
+    /// The host as given, without brackets; `None` for a bare port.
+    pub host: Option<String>,
+    pub port: u16,
+}
+
+/// Parse `[HOST:]PORT`. The port is digits only; an IPv6 host may be put in
+/// brackets, and `:PORT` is a bare port.
+pub fn parse_http_addr(raw: &str) -> Result<HttpAddr, String> {
+    let (host, port) = match raw.rsplit_once(':') {
+        Some((host, port)) => (Some(host), port),
+        None => (None, raw),
+    };
+    let port = port
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| port.parse::<u16>().ok())
+        .flatten()
+        .ok_or_else(|| format!("expected [HOST:]PORT, e.g. 8765 or 0.0.0.0:8765, not {raw:?}"))?;
+    let host = host
+        .map(|host| {
+            host.strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(host)
+        })
+        .filter(|host| !host.is_empty())
+        .map(str::to_string);
+    Ok(HttpAddr { host, port })
+}
+
 pub(crate) use crate::config::low_memory_viewing;
 pub use crate::config::{gui_config, GUI_CONFIG, GuiConfig};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn http_takes_a_port_or_a_host_and_port() {
+        let addr = |host: Option<&str>, port| HttpAddr {
+            host: host.map(str::to_string),
+            port,
+        };
+        assert_eq!(parse_http_addr("8765"), Ok(addr(None, 8765)));
+        assert_eq!(parse_http_addr(":8765"), Ok(addr(None, 8765)));
+        assert_eq!(
+            parse_http_addr("0.0.0.0:8765"),
+            Ok(addr(Some("0.0.0.0"), 8765))
+        );
+        assert_eq!(parse_http_addr("[::1]:8765"), Ok(addr(Some("::1"), 8765)));
+        assert_eq!(parse_http_addr("::1:8765"), Ok(addr(Some("::1"), 8765)));
+        assert_eq!(
+            parse_http_addr("cad.example:80"),
+            Ok(addr(Some("cad.example"), 80))
+        );
+        for bad in ["", "x", "+80", "80a", "65536", "host:", "host:-1"] {
+            assert!(parse_http_addr(bad).is_err(), "{bad:?}");
+        }
+        let cli =
+            Cli::try_parse_from(["OpenCADStudio", "--mcp", "--http", "0.0.0.0:8765"]).unwrap();
+        assert!(cli.mcp);
+        assert_eq!(cli.http, Some(addr(Some("0.0.0.0"), 8765)));
+    }
+}

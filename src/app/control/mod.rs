@@ -1424,6 +1424,13 @@ impl OpenCADStudio {
                     .ok_or_else(|| failure("document_closed", "Document absent"))?;
                 self.update(Message::Tab(TabMsg::Switch(i)))
             }
+            // `"chain": false` runs one command per call, as the headless
+            // `run` does: words the command did not take are reported
+            // unconsumed instead of starting the next command. The MCP
+            // adapter sends it in managed mode (`ocs_mcp::mcp_managed`).
+            "run" if req["chain"].as_bool() == Some(false) => {
+                self.run_one_command_line(string(req, "cmd")?)
+            }
             "run" => self.run_command_line(string(req, "cmd")?),
             "script_run" => self.control_script_run(req)?,
             "command" => self.control_command(req)?,
@@ -3568,6 +3575,28 @@ mod tests {
         // The same request_id replays the cached response (no double fire).
         let replay = request(&mut app, payload);
         assert_eq!(replay, act, "replay returns the cached response");
+    }
+
+    /// `"chain": false` keeps a run to one command: words REGEN does not
+    /// take stay unconsumed instead of starting CIRCLE.
+    #[test]
+    fn run_without_chain_runs_one_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
+        let count =
+            |app: &OpenCADStudio| app.tabs[app.active_tab].scene.session.document.entities().count();
+        let one = request(
+            &mut app,
+            json!({"op":"run","cmd":"REGEN CIRCLE 0,0 5","chain":false}),
+        );
+        assert_eq!(count(&app), 0, "{one}");
+        assert_eq!(app.command_line.unconsumed, ["CIRCLE", "0,0", "5"]);
+        request(&mut app, json!({"op":"run","cmd":"REGEN CIRCLE 0,0 5"}));
+        assert_eq!(
+            count(&app),
+            1,
+            "a chained line still starts the next command"
+        );
     }
 
     #[test]

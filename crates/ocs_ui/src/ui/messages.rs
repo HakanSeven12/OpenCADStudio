@@ -275,6 +275,7 @@ pub enum ModalKind {
     /// The Plot dialog's Preview: the sheet as it will plot.
     PlotPreview,
     PrintAll,
+    MultiPlot,
     LayoutManager,
     Plotstyle,
     TextStyle,

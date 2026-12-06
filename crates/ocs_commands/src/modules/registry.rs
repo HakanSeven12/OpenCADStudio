@@ -306,6 +306,7 @@ const COMMAND_ICON_ALIASES: &[(&str, &str)] = &[
     ("QUICKPRINT", "PRINT"),
     ("PRINTALL", "PRINT"),
     ("PUBLISH", "PRINT"),
+    ("MULTIPLOT", "PRINT"),
     ("PRINTERS", "PRINT"),
     ("PLOTSTYLE", "PAGESETUP"),
     ("PLOTSTYLEEDITOR", "PAGESETUP"),

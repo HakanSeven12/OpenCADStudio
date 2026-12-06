@@ -39,6 +39,12 @@ pub enum HostRequest {
     /// The Table Style window's starting-table pick ended: the picked
     /// object, or none when the pick was left with Enter or Esc.
     TableTemplatePick(Option<document::Handle>),
+    /// MultiPlot's sample-frame pick ended: the picked entity handle, or none
+    /// when cancelled with Enter or Esc.
+    MultiPlotFramePick(Option<document::Handle>),
+    /// MultiPlot's manual window pick ended: the two picked corners, or none
+    /// when cancelled with Enter or Esc.
+    MultiPlotWindowPick(Option<(glam::DVec3, glam::DVec3)>),
     /// A selection dragged with the right button was dropped: the menu of
     /// what to do with it (move, copy, paste as a block) opens at the cursor.
     DropMenu {

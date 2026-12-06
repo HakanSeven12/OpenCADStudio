@@ -4,6 +4,7 @@
 
 pub mod dwf_export;
 pub mod geopdf_export;
+pub mod multiplot;
 pub mod pdf_export;
 pub mod plot;
 pub mod plot_device;

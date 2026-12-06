@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::window::print_all::PrintMsg;
+use crate::ui::window::multiplot::MultiPlotMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
@@ -3243,6 +3244,16 @@ fn start_printall(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PRINTALL", "PUBLISH"],
     start: start_printall,
+});
+
+/// MULTIPLOT: automatically detect Model Space drawing frames and batch export PDFs.
+fn start_multiplot(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(Task::done(Message::MultiPlot(MultiPlotMsg::Open)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MULTIPLOT"],
+    start: start_multiplot,
 });
 
 /// PRINTERS — what the system reports about printing, on the

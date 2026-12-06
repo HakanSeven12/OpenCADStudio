@@ -909,6 +909,7 @@ impl OpenCADStudio {
             Message::GraphicAttributes(m) => self.on_graphic_attributes(m),
             Message::Dock(m) => self.on_dock(m),
             Message::Print(msg) => self.update_print(msg),
+            Message::MultiPlot(msg) => self.update_multiplot(msg),
 
             Message::TextStyle(msg) => self.update_text_style(msg),
             Message::StyleImport(msg) => self.update_style_imports(msg),

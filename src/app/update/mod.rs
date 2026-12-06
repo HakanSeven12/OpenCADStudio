@@ -310,6 +310,9 @@ impl OpenCADStudio {
         }
         // The floating FILTER, Quick Select and Import layers windows close
         // with their drawing (their ✕ and Esc go through their own Cancel).
+        if self.active_modal == Some(MultiPlot) {
+            self.clear_multiplot_preview();
+        }
         if self.active_modal == Some(Filter) && self.dialogs.filter_dialog.take().is_some() {
             self.filter_refresh_live();
         }
@@ -1559,6 +1562,7 @@ mod dispatch;
 mod small_dialogs;
 mod plugins;
 mod plot;
+mod multiplot;
 mod layers;
 mod panels;
 mod pointer;

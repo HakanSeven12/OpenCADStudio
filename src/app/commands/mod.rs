@@ -1190,6 +1190,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "EXPORTDWF",
         "PRINTALL",
         "PUBLISH",
+        "MULTIPLOT",
         "DDIM",
         // Inquiry: list the whole drawing database.
         "DBLIST",

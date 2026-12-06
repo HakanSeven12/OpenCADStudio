@@ -95,6 +95,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Plot Preview", "PREVIEW", ""),
             Cmd("Plot...", "PLOT", "Ctrl+P"),
             Cmd("Publish...", "PUBLISH", ""),
+            Cmd("MultiPlot (Model Space)...", "MULTIPLOT", ""),
             Cmd("View Plot and Publish Details...", "VIEWPLOTDETAILS", ""),
             Sep,
             Sub(

@@ -387,6 +387,8 @@ impl OpenCADStudio {
                 | CmdResult::SelectByPath { .. }
                 | CmdResult::Request(HostRequest::QSelectSample { .. })
                 | CmdResult::Request(HostRequest::FilterSample { .. })
+                | CmdResult::Request(HostRequest::MultiPlotFramePick(..))
+                | CmdResult::Request(HostRequest::MultiPlotWindowPick(..))
                 | CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. })
                 | CmdResult::Edit(DocumentEdit::SolidSubtract { .. })
                 | CmdResult::Edit(DocumentEdit::SliceEntities { .. })
@@ -824,6 +826,8 @@ impl OpenCADStudio {
                 ));
             }
             CmdResult::Request(HostRequest::TableTemplatePick(handle)) => self.table_template_pick_done(handle),
+            CmdResult::Request(HostRequest::MultiPlotFramePick(handle)) => self.finish_multiplot_frame_pick(handle),
+            CmdResult::Request(HostRequest::MultiPlotWindowPick(corners)) => self.finish_multiplot_window_pick(corners),
             CmdResult::Request(HostRequest::DropMenu { handles, base, dest }) => {
                 dispatched = self.open_drop_menu(handles, base, dest);
             }

@@ -649,6 +649,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) recent: RecentFiles,
     /// Printing every layout (`PrintAll`).
     pub(crate) print_all: PrintAll,
+    /// Model Space MultiPlot batch PDF dialog (`MultiPlotState`).
+    pub(crate) multiplot: MultiPlotState,
     /// The Enhanced Attribute Editor (`AttributeEditor`).
     pub(crate) attribute_editor: AttributeEditor,
     /// The Linetype Manager (`LinetypeManager`).
@@ -2299,6 +2301,7 @@ pub(crate) struct RecentFiles {
 
 
 pub(crate) use crate::ui::window::print_all::PrintAll;
+pub(crate) use crate::ui::window::multiplot::MultiPlotState;
 
 
 /// The Enhanced Attribute Editor.
@@ -3395,6 +3398,7 @@ impl OpenCADStudio {
                 recent_view: RecentView::default(),
             },
             print_all: PrintAll::default(),
+            multiplot: MultiPlotState::default(),
             attribute_editor: AttributeEditor {
                 attr_editor_handle: None,
                 attr_editor_block: String::new(),

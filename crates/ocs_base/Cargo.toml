@@ -17,7 +17,6 @@ jsonschema = { version = "0.63", default-features = false }
 serde = { version = "1", features = ["derive"] }
 url = "2"
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["image", "svg", "advanced", "canvas", "smol", "markdown"] }
-rfd = "0.18"
 log = "0.4"
 i18n-embed = { version = "0.16", features = ["fluent-system"] }
 i18n-embed-fl = "0.10"
@@ -131,3 +130,10 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00
 
 [lints]
 workspace = true
+
+# rfd has no Android backend; there `rfd_android` stands in under its name.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.18"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rfd_android = { path = "../rfd_android" }

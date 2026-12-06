@@ -61,19 +61,19 @@ interprocess = "2.4"
 fluent-syntax = "0.12"
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
 
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }

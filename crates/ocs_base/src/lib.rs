@@ -1,6 +1,10 @@
 //! Open CAD Studio's foundations: localisation, configuration, platform
 //! glue and small helpers that know nothing about CAD.
 
+// rfd has no Android backend; its stand-in answers to the same name.
+#[cfg(target_os = "android")]
+extern crate rfd_android as rfd;
+
 /// The application's display version (2026.47, 2026.47.1).
 pub const APP_VERSION: &str = env!("OCS_APP_VERSION");
 

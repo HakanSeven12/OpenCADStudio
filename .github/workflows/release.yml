@@ -33,6 +33,10 @@ on:
         required: false
       WINDOWS_PFX_PASSWORD:
         required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
   workflow_dispatch:
     inputs:
       target:
@@ -45,6 +49,7 @@ on:
           - snap
           - macos
           - windows
+          - android
       # Rebuild an already-published release from the commit its tag points at.
       tag:
         description: Existing release tag to rebuild (optional)
@@ -66,8 +71,9 @@ env:
 
 jobs:
   build-appimage:
-    # `macos` and `windows` rebuild only that platform of an existing release.
-    if: inputs.target != 'macos' && inputs.target != 'windows'
+    # `macos`, `windows` and `android` rebuild only that platform of an
+    # existing release.
+    if: inputs.target != 'macos' && inputs.target != 'windows' && inputs.target != 'android'
     # x86_64 and ARM64 each build natively; the x86_64 payload also feeds
     # the snap.
     strategy:
@@ -274,7 +280,7 @@ jobs:
           release: edge
 
   build-windows:
-    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all') && inputs.target != 'macos'
+    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all') && inputs.target != 'macos' && inputs.target != 'android'
     # ARM64 is cross-built on the x64 runner, which carries the MSVC ARM64
     # tools, clang and WiX.
     strategy:
@@ -565,7 +571,7 @@ jobs:
             --clobber --repo $env:GITHUB_REPOSITORY
 
   build-macos:
-    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all' || inputs.target == 'macos') && inputs.target != 'windows'
+    if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all' || inputs.target == 'macos') && inputs.target != 'windows' && inputs.target != 'android'
     # Both builds run on the Apple Silicon runner; Intel is cross-built and
     # checked under Rosetta.
     strategy:
@@ -825,8 +831,88 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  build-android:
+    # Every full release carries the APK; single-platform rebuilds skip it.
+    if: inputs.target == '' || inputs.target == 'all' || inputs.target == 'android'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit || inputs.tag || github.sha }}
+          # Full history so build.rs can measure the distance from the
+          # release tag; a shallow clone would label the build `+g<hash>`.
+          fetch-depth: 0
+
+      - name: Validate package versions
+        id: version
+        shell: bash
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            git merge-base --is-ancestor "$RELEASE_TAG" HEAD
+          fi
+          python3 scripts/release.py versions --tag "$RELEASE_TAG"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --version 0.10.0 --locked
+
+      - name: Prepare the APK
+        env:
+          # The APK's version code comes from this: 2026.48.1 -> 26.48.1, as
+          # for the MSI, so every release installs over the one before.
+          APK_VERSION: ${{ steps.version.outputs.msi }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          sed -i "0,/^version = .*/s//version = \"$APK_VERSION\"/" android/Cargo.toml
+          # C++ code in the dependencies links the NDK's shared C++ runtime;
+          # the APK carries it.
+          mkdir -p android/runtime_libs/arm64-v8a
+          cp "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
+            android/runtime_libs/arm64-v8a/
+          # Releases are signed with the project's key; without it, with a
+          # throwaway one that later releases cannot update.
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; the APK is signed with a throwaway key"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -storepass android \
+              -alias release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Open CAD Studio"
+          fi
+
+      - name: Build
+        env:
+          CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/release.keystore
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          cargo apk build --release -p ocs-android --target aarch64-linux-android
+          mv target/release/apk/OpenCADStudio.apk "OpenCADStudio-${RELEASE_TAG:-dev}-android-arm64.apk"
+
+      - name: Upload APK artifact
+        if: env.RELEASE_TAG == ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: OpenCADStudio-android-arm64-apk
+          path: OpenCADStudio-dev-android-arm64.apk
+          if-no-files-found: error
+
+      - name: Upload APK to release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" "OpenCADStudio-${RELEASE_TAG}-android-arm64.apk" --clobber --repo "$GITHUB_REPOSITORY"
+
   verify:
-    needs: [build-appimage, build-snap, build-windows, build-macos]
+    needs: [build-appimage, build-snap, build-windows, build-macos, build-android]
     # A single-platform rebuild skips the other jobs; the check still covers
     # every asset of the release.
     if: ${{ !cancelled() && !failure() && (github.event_name == 'release' || inputs.tag != '') }}

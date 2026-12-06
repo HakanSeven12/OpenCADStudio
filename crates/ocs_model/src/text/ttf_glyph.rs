@@ -1339,7 +1339,7 @@ fn shape_scratch() -> &'static Mutex<Option<(cosmic_text::Buffer, String)>> {
 #[cfg(not(target_arch = "wasm32"))]
 fn font_system() -> &'static Mutex<cosmic_text::FontSystem> {
     font_system_cell().get_or_init(|| {
-        let mut fs = cosmic_text::FontSystem::new();
+        let mut fs = crate::text::sysfont::new_font_system();
         let queued_bytes = {
             let mut guard = pending_shaper_bytes()
                 .lock()

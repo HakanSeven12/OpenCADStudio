@@ -1,0 +1,8 @@
+[package]
+name = "rfd_android"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The rfd file dialog API on Android, where rfd has no backend: every dialog is cancelled."
+
+[dependencies]

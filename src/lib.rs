@@ -1,6 +1,10 @@
 #![allow(non_snake_case)]
 #![recursion_limit = "512"]
 
+// rfd has no Android backend; its stand-in answers to the same name.
+#[cfg(target_os = "android")]
+extern crate rfd_android as rfd;
+
 // Match the application allocator in opt-in release audit tests.
 #[cfg(all(test, feature = "performance-audit", not(target_arch = "wasm32")))]
 #[global_allocator]

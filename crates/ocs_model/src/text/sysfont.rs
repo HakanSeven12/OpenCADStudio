@@ -44,6 +44,35 @@ struct SysFonts {
 
 static FONTS: OnceLock<SysFonts> = OnceLock::new();
 
+/// Loads the installed fonts into `db`. fontdb finds none on Android, whose
+/// fonts sit in `/system/fonts` under their own family names.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_installed_fonts(db: &mut fontdb::Database) {
+    #[cfg(target_os = "android")]
+    {
+        db.load_fonts_dir("/system/fonts");
+        db.set_sans_serif_family("Roboto");
+        db.set_serif_family("Noto Serif");
+        db.set_monospace_family("Droid Sans Mono");
+    }
+    #[cfg(not(target_os = "android"))]
+    db.load_system_fonts();
+}
+
+/// A cosmic-text font system over the installed fonts.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn new_font_system() -> cosmic_text::FontSystem {
+    #[cfg(target_os = "android")]
+    {
+        let mut db = fontdb::Database::new();
+        load_installed_fonts(&mut db);
+        // ponytail: fixed fallback locale; read the device's when CJK fallback order matters.
+        cosmic_text::FontSystem::new_with_locale_and_db("en-US".into(), db)
+    }
+    #[cfg(not(target_os = "android"))]
+    cosmic_text::FontSystem::new()
+}
+
 fn fonts() -> &'static SysFonts {
     FONTS.get_or_init(|| {
         // No system fonts to scan on the web — the database is filled from the
@@ -51,7 +80,7 @@ fn fonts() -> &'static SysFonts {
         #[cfg(not(target_arch = "wasm32"))]
         let db = {
             let mut db = fontdb::Database::new();
-            db.load_system_fonts();
+            load_installed_fonts(&mut db);
             // TrueType files dropped into the Fonts folder resolve like
             // installed ones, as the folder's SHX fonts already do (#925).
             for dir in crate::text::font_repo::fonts_dir()

@@ -8,11 +8,11 @@ pub fn run() -> iced::Result {
     crate::sys::startup_times::mark("run: entry");
     crate::sys::ui_font::apply(crate::sys::ui_font::detect().as_ref());
     crate::sys::startup_times::mark("run: ui_font applied");
-    iced::daemon(
-        OpenCADStudio::boot,
-        OpenCADStudio::update_root,
-        OpenCADStudio::view,
-    )
+    #[cfg(not(target_os = "android"))]
+    let view = OpenCADStudio::view;
+    #[cfg(target_os = "android")]
+    let view = view_below_status_bar;
+    iced::daemon(OpenCADStudio::boot, OpenCADStudio::update_root, view)
     .settings(iced::Settings {
         power_preference: iced::backend::PowerPreference::HighPerformance,
         ..iced::Settings::default()
@@ -62,6 +62,16 @@ pub fn run() -> iced::Result {
             }
         }
     })
+}
+
+/// The window spans the status bar; the view starts below it.
+#[cfg(target_os = "android")]
+fn view_below_status_bar(state: &OpenCADStudio, window: window::Id) -> iced::Element<'_, Message> {
+    iced::widget::column![
+        iced::widget::Space::new().height(iced::android::top_inset()),
+        state.view(window),
+    ]
+    .into()
 }
 
 /// Set when the user quits through Restart (the Plugin Manager after an

@@ -52,3 +52,4 @@ docs/plugin-template-v2/Cargo.lock
 # Internal profiling data stays local; only the placeholder guide is versioned.
 /benches/local_measurements/*
 !/benches/local_measurements/README.md
+android/runtime_libs

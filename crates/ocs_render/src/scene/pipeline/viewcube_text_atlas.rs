@@ -183,7 +183,7 @@ fn embolden_alpha(source: &[u8], width: u32, height: u32) -> Vec<u8> {
 fn font_system(
     _labels: &[String; FACE_TILE_COUNT],
 ) -> Option<(FontSystem, Option<&'static str>, Weight)> {
-    Some((FontSystem::new(), None, Weight::SEMIBOLD))
+    Some((ocs_model::text::sysfont::new_font_system(), None, Weight::SEMIBOLD))
 }
 
 #[cfg(target_arch = "wasm32")]

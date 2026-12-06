@@ -6,6 +6,10 @@
 
 #![recursion_limit = "512"]
 
+// rfd has no Android backend; its stand-in answers to the same name.
+#[cfg(target_os = "android")]
+extern crate rfd_android as rfd;
+
 pub mod input;
 pub mod ui;
 

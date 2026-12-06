@@ -26,18 +26,19 @@ Each workspace crate has a layer too. A crate may depend on the crates of a lowe
 
 | Layer | Crates |
 | --- | --- |
-| 0 | `ocs_base`, `ocs_plugin_api`, `ocs_geom`, `ocs_solid`, `ocs_constraints`, `ocs_expr`, `ocs_save`, `step-export`, `dwg-thumbnailer` |
+| 0 | `ocs_base`, `ocs_plugin_api`, `ocs_geom`, `ocs_solid`, `ocs_constraints`, `ocs_expr`, `ocs_save`, `step-export`, `dwg-thumbnailer`, `rfd_android` |
 | 1 | `ocs_model` |
 | 2 | `ocs_io`, `ocs_session`, `ocs_render` |
 | 3 | `ocs_commands` |
 | 5 | `ocs_ui` |
-| 6 | `ocs_prefs`, `ocs_web_worker`, `dwg-thumbnailer-win`, `ocs_mcp` |
+| 6 | `ocs_prefs`, `ocs_web_worker`, `dwg-thumbnailer-win`, `ocs_mcp`, `ocs-android` |
 
 The crates [`TARGET.md`](TARGET.md) plans are in `CRATES`; the others are in `OTHER_CRATES`. The same-layer pairs allowed are:
 
 - `ocs_render` uses `ocs_session`: rendering reads a session.
 - `ocs_io` uses `ocs_session`: source import reuses its document-only owned-object copy kernel to remap instance clip graphs. The session remains independent of file IO, rendering, commands and UI.
 - `ocs_base` uses `ocs_plugin_api`: the base sets the language of the plugin processes.
+- `ocs_base` uses `rfd_android`: on Android it stands in for `rfd`, which has no backend there.
 - `ocs_solid` uses `ocs_geom`: solids are built on the geometry crate.
 - In tests only, `ocs_render` uses `ocs_io`: the renderer's tests save and reopen drawings.
 

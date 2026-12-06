@@ -135,6 +135,10 @@ pub const OPENS_EXTERNALLY: bool = !cfg!(any(test, feature = "test-isolation"));
 #[cfg(not(target_arch = "wasm32"))]
 fn open_detached(target: impl AsRef<std::ffi::OsStr>) {
     if OPENS_EXTERNALLY {
+        // `open` has no Android backend: the activity sends a view intent.
+        #[cfg(target_os = "android")]
+        rfd_android::view_url(&target.as_ref().to_string_lossy());
+        #[cfg(not(target_os = "android"))]
         let _ = open::that_detached(target);
     }
 }

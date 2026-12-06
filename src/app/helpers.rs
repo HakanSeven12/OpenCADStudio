@@ -340,35 +340,15 @@ pub(super) fn title_case_word(value: &str) -> String {
 
 // ── Window icon ────────────────────────────────────────────────────────────
 
-/// The window icon, rasterised from the same file every other build target
-/// draws its icon from.
-///
-/// This used to redraw the mark stroke by stroke in code, with the background
-/// colour written out as a literal. The taskbar therefore kept showing whatever
-/// the logo used to be, however many times the logo itself was redrawn — the
-/// one icon in the application that did not come from `assets/logo.svg`.
-///
-/// Returns 32×32 RGBA. A logo that cannot be rendered leaves the window with
-/// the platform default rather than something invented here, which would put
-/// this back where it started.
+/// The window icon, scaled from the same picture every build target draws
+/// its app icon from (`assets/app-icon.png`). Returns 32×32 RGBA; a picture
+/// that cannot be read leaves the window with the platform default.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn build_window_icon() -> Option<Vec<u8>> {
     const W: u32 = 32;
-    static LOGO: &[u8] = include_bytes!("../../assets/logo.svg");
-
-    let tree = resvg::usvg::Tree::from_data(LOGO, &resvg::usvg::Options::default()).ok()?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(W, W)?;
-    let size = tree.size();
-    // Fit the artwork to the square without distorting it, whatever aspect the
-    // logo happens to have.
-    let scale = (W as f32 / size.width()).min(W as f32 / size.height());
-    let transform = resvg::tiny_skia::Transform::from_translate(
-        (W as f32 - size.width() * scale) / 2.0,
-        (W as f32 - size.height() * scale) / 2.0,
-    )
-    .pre_scale(scale, scale);
-    resvg::render(&tree, transform, &mut pixmap.as_mut());
-    Some(pixmap.take())
+    static ICON: &[u8] = include_bytes!("../../assets/app-icon.png");
+    let icon = image::load_from_memory(ICON).ok()?;
+    Some(icon.resize_exact(W, W, image::imageops::FilterType::Lanczos3).to_rgba8().into_raw())
 }
 
 #[cfg(test)]

@@ -12,10 +12,11 @@
     />
     <title>Open CAD Studio Web App</title>
     <script id="openaec-analytics" src="analytics.js" defer></script>
-    <link data-trunk rel="icon" href="assets/logo.svg" />
+    <link data-trunk rel="icon" href="assets/app-icon.png" />
     <style>
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1e1e1e; }
-      canvas { display: block; }
+      /* The app reads pan and pinch itself; the browser must not scroll or zoom the page. */
+      canvas { display: block; touch-action: none; }
       #loading {
         position: fixed;
         inset: 0;

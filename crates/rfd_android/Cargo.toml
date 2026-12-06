@@ -3,6 +3,9 @@ name = "rfd_android"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "The rfd file dialog API on Android, where rfd has no backend: every dialog is cancelled."
+description = "The rfd file dialog API on Android, where rfd has no backend: Open goes through the system picker, the other dialogs are cancelled."
 
-[dependencies]
+# Already in the tree through winit's Android glue.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+log = "0.4"

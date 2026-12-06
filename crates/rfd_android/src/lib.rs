@@ -1,9 +1,94 @@
 //! Stands in for `rfd` on Android, which it has no backend for: the crates
-//! that pick files name it `rfd` there, and every dialog comes back cancelled.
-// ponytail: no picker yet; open and save through the Storage Access
-// Framework (an Intent over JNI) to give Android real file dialogs.
+//! that pick files name it `rfd` there. Opening a file goes through the
+//! system picker (`OcsActivity.pickFile`), which hands back a copy in the
+//! app's cache; the other dialogs come back cancelled.
+// ponytail: save, folders and multi-pick cancel; ACTION_CREATE_DOCUMENT
+// plus a copy back once written would give Save As a real target.
 
 use std::path::{Path, PathBuf};
+
+/// Open `url` in the app the system has for it (a browser for a web page).
+pub fn view_url(url: &str) {
+    #[cfg(target_os = "android")]
+    java::with_activity(|env, activity| {
+        let url = env.new_string(url)?;
+        env.call_method(
+            activity,
+            jni::jni_str!("view"),
+            jni::jni_sig!((JString) -> void),
+            &[jni::objects::JValue::Object(&url)],
+        )?;
+        Ok(())
+    });
+    #[cfg(not(target_os = "android"))]
+    let _ = url;
+}
+
+/// The file the user picked, copied where the app can read it by path.
+fn pick() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        java::with_activity(|env, activity| {
+            env.call_method(activity, jni::jni_str!("pickFile"), jni::jni_sig!(() -> void), &[])?;
+            Ok(())
+        })?;
+        // The picker answers on the Java main thread; this one waits for it
+        // (the app is behind the picker until then).
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let picked = java::with_activity(|env, activity| {
+                let class = env.get_object_class(activity)?;
+                let value = env
+                    .call_static_method(&class, jni::jni_str!("takePicked"), jni::jni_sig!(() -> JString), &[])?
+                    .l()?;
+                if value.is_null() {
+                    return Ok(None);
+                }
+                let value = env.cast_local::<jni::objects::JString>(value)?;
+                Ok(Some(value.try_to_string(env)?))
+            })?;
+            match picked {
+                None => continue,
+                Some(path) if path.is_empty() => return None,
+                Some(path) => return Some(PathBuf::from(path)),
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
+#[cfg(target_os = "android")]
+pub use java::set_activity;
+
+#[cfg(target_os = "android")]
+mod java {
+    use jni::objects::JObject;
+    use std::sync::OnceLock;
+
+    /// The Java VM and the activity (a global reference the app keeps).
+    static ACTIVITY: OnceLock<(usize, usize)> = OnceLock::new();
+
+    /// Given once at start-up by the app's entry point.
+    pub fn set_activity(vm: *mut std::ffi::c_void, activity: *mut std::ffi::c_void) {
+        let _ = ACTIVITY.set((vm as usize, activity as usize));
+    }
+
+    /// Run `f` with the app's activity (`OcsActivity`); `None` and a log
+    /// line when the call fails.
+    pub fn with_activity<T>(
+        f: impl FnOnce(&mut jni::Env, &JObject) -> jni::errors::Result<T>,
+    ) -> Option<T> {
+        let &(vm, activity) = ACTIVITY.get()?;
+        let vm = unsafe { jni::JavaVM::from_raw(vm as *mut _) };
+        vm.attach_current_thread(|env| {
+            let activity = unsafe { JObject::from_raw(env, activity as jni::sys::jobject) };
+            f(env, &activity)
+        })
+        .map_err(|err| log::warn!("OcsActivity call failed: {err:?}"))
+        .ok()
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct FileDialog;
@@ -31,7 +116,7 @@ impl FileDialog {
         self
     }
     pub fn pick_file(self) -> Option<PathBuf> {
-        None
+        pick()
     }
     pub fn pick_files(self) -> Option<Vec<PathBuf>> {
         None
@@ -73,7 +158,9 @@ impl AsyncFileDialog {
         self
     }
     pub async fn pick_file(self) -> Option<FileHandle> {
-        None
+        // The future may be polled on the app's main thread, which must keep
+        // answering the system while the picker is up: wait on another one.
+        Answer::spawn(pick).await.map(FileHandle)
     }
     pub async fn pick_files(self) -> Option<Vec<FileHandle>> {
         None
@@ -86,6 +173,39 @@ impl AsyncFileDialog {
     }
     pub async fn save_file(self) -> Option<FileHandle> {
         None
+    }
+}
+
+/// What `run` returns on a thread of its own, as a future.
+struct Answer<T>(std::sync::Arc<std::sync::Mutex<(Option<T>, Option<std::task::Waker>)>>);
+
+impl<T: Send + 'static> Answer<T> {
+    fn spawn(run: impl FnOnce() -> T + Send + 'static) -> Self {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new((None::<T>, None::<std::task::Waker>)));
+        let answer = slot.clone();
+        std::thread::spawn(move || {
+            let value = run();
+            let mut slot = answer.lock().unwrap();
+            slot.0 = Some(value);
+            if let Some(waker) = slot.1.take() {
+                waker.wake();
+            }
+        });
+        Self(slot)
+    }
+}
+
+impl<T> std::future::Future for Answer<T> {
+    type Output = T;
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<T> {
+        let mut slot = self.0.lock().unwrap();
+        match slot.0.take() {
+            Some(value) => std::task::Poll::Ready(value),
+            None => {
+                slot.1 = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+        }
     }
 }
 

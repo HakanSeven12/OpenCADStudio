@@ -383,9 +383,11 @@ impl OpenCADStudio {
                 // it was opened from (swapped in for the message), so it is
                 // measured afresh and opens at its own size, not that one's.
                 let offset = Vector::new(CASCADE * cascade, CASCADE * cascade);
-                // Desktop: a dialog opens in a window of its own.
+                // Desktop: a dialog opens in a window of its own. Android
+                // has one window, so there it stays a frame in it.
                 #[cfg(not(target_arch = "wasm32"))]
-                let wants_window = self.windows.main_window.is_some();
+                let wants_window =
+                    self.windows.main_window.is_some() && !cfg!(target_os = "android");
                 #[cfg(not(target_arch = "wasm32"))]
                 let opener = self.dialog_opener();
                 // A dialog that just opened has the keyboard, as a modal had.
@@ -808,6 +810,10 @@ impl OpenCADStudio {
 
     /// Move dock pallet `id` into a window of its own.
     pub(crate) fn detach_panel(&mut self, id: crate::ui::dock::PanelId) -> Task<Message> {
+        // Android has one window: the pallet stays in it.
+        if cfg!(target_os = "android") {
+            return Task::none();
+        }
         // A pallet floating short in the main window still opens a window
         // tall enough to work in.
         let (w, h) = self

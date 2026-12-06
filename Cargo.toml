@@ -195,8 +195,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -210,20 +210,20 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca
 # window's WM_PAINTs on Windows.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "739eaca95ce0f64058c65b2a1a9d0c3a9c910948" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "e93fabf5630df105f1ed6a33af2d6c59ac18af4b" }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

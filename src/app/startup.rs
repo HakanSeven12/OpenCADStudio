@@ -6,7 +6,8 @@ impl OpenCADStudio {
         if crate::config::managed() {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        // Android sets the app for a file type itself, in "Open with".
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
         if !self.prefs.default_assoc_prompted
             && !(self.control.enabled && self.control.automation_seen)
         {

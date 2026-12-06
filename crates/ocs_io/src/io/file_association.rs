@@ -788,28 +788,34 @@ mod linux_impl {
         })
     }
 
-    /// Write the app SVG icon into the user's hicolor icon theme so that the
+    /// Write the app icon into the user's hicolor icon theme so that the
     /// named `Icon={APP_ID}` entry in the .desktop file resolves correctly in
     /// file managers and the "Open with" picker. Skipped when the icon is
     /// already up-to-date; best-effort icon-cache refresh afterwards.
     fn install_icon() -> Result<(), String> {
-        static LOGO_SVG: &[u8] = include_bytes!("../../../../assets/logo.svg");
+        static ICON: &[u8] = include_bytes!("../../../../assets/app-icon.png");
 
-        let icon_dir = data_home()?.join("icons/hicolor/scalable/apps");
-        let icon_path = icon_dir.join(format!("{APP_ID}.svg"));
+        let hicolor = data_home()?.join("icons/hicolor");
+        let icon_dir = hicolor.join("256x256/apps");
+        let icon_path = icon_dir.join(format!("{APP_ID}.png"));
+        // The vector logo older builds installed would be found first.
+        let _ = std::fs::remove_file(hicolor.join(format!("scalable/apps/{APP_ID}.svg")));
 
+        let png = image::load_from_memory(ICON)
+            .map_err(|e| e.to_string())?
+            .resize_exact(256, 256, image::imageops::FilterType::Lanczos3);
+        let mut bytes = Vec::new();
+        png.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
         // Skip write when the on-disk file is already identical.
-        if std::fs::read(&icon_path).ok().as_deref() == Some(LOGO_SVG) {
+        if std::fs::read(&icon_path).ok().as_deref() == Some(&bytes[..]) {
             return Ok(());
         }
 
         std::fs::create_dir_all(&icon_dir).map_err(|e| e.to_string())?;
-        std::fs::write(&icon_path, LOGO_SVG).map_err(|e| e.to_string())?;
+        std::fs::write(&icon_path, &bytes).map_err(|e| e.to_string())?;
 
         // Refresh the icon cache so desktop environments pick up the new file.
-        let hicolor = data_home()
-            .map(|d| d.join("icons/hicolor"))
-            .unwrap_or_default();
         let _ = std::process::Command::new("gtk-update-icon-cache")
             .args(["--force", "--quiet", &hicolor.to_string_lossy()])
             .status();

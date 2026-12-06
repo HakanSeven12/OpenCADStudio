@@ -120,7 +120,7 @@ jobs:
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev \
-            librsvg2-bin fuse libfuse2 zsync
+            librsvg2-bin imagemagick fuse libfuse2 zsync
 
       - name: Build
         run: cargo build --locked --release
@@ -138,8 +138,8 @@ jobs:
           fi
           cp packaging/OpenCADStudio.desktop AppDir/usr/share/applications/io.github.HakanSeven12.OpenCadStudio.desktop
           cp packaging/io.github.HakanSeven12.OpenCadStudio.metainfo.xml AppDir/usr/share/metainfo/
-          rsvg-convert -w 256 -h 256 assets/logo.svg \
-            -o AppDir/usr/share/icons/hicolor/256x256/apps/io.github.HakanSeven12.OpenCadStudio.png
+          convert assets/app-icon.png -resize 256x256 \
+            AppDir/usr/share/icons/hicolor/256x256/apps/io.github.HakanSeven12.OpenCadStudio.png
 
       - name: Pack shared Linux payload
         if: matrix.arch == 'x86_64'
@@ -326,10 +326,10 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      - name: Convert SVG icon to ICO
+      - name: Convert the app icon to ICO
         shell: pwsh
         run: |
-          magick assets/logo.svg `
+          magick assets/app-icon.png `
             -define icon:auto-resize=16,24,32,48,64,128,256 `
             packaging/windows/AppIcon.ico
 
@@ -632,7 +632,7 @@ jobs:
           mkdir -p OpenCADStudio.iconset
           # Render all the sizes Apple expects in an .icns.
           for SIZE in 16 32 64 128 256 512 1024; do
-            sips -z "$SIZE" "$SIZE" assets/macos-app-icon.png --out "OpenCADStudio.iconset/icon_${SIZE}x${SIZE}.png" >/dev/null
+            sips -z "$SIZE" "$SIZE" assets/app-icon.png --out "OpenCADStudio.iconset/icon_${SIZE}x${SIZE}.png" >/dev/null
           done
           # @2x retina variants (half-size base name)
           for BASE in 16 32 128 256 512; do
@@ -894,7 +894,7 @@ jobs:
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
         run: |
           export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
-          cargo apk build --release -p ocs-android --target aarch64-linux-android
+          android/build-apk.sh aarch64-linux-android
           mv target/release/apk/OpenCADStudio.apk "OpenCADStudio-${RELEASE_TAG:-dev}-android-arm64.apk"
 
       - name: Upload APK artifact

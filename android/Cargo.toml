@@ -12,6 +12,7 @@ path = "src/lib.rs"
 [target.'cfg(target_os = "android")'.dependencies]
 OpenCADStudio = { path = ".." }
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
+rfd_android = { path = "../crates/rfd_android" }
 log = "0.4"
 android_logger = "0.15"
 # Debug builds would read assets from the source tree, which a device lacks.
@@ -24,6 +25,7 @@ package = "org.opencadstudio.app"
 apk_name = "OpenCADStudio"
 build_targets = ["x86_64-linux-android", "aarch64-linux-android"]
 runtime_libs = "runtime_libs"
+resources = "res"
 strip = "strip"
 
 [package.metadata.android.sdk]
@@ -32,10 +34,15 @@ target_sdk_version = 34
 
 [package.metadata.android.application]
 label = "Open CAD Studio"
+icon = "@mipmap/ic_launcher"
+# OcsActivity (java/, added by build-apk.sh): NativeActivity plus the file
+# picker and links.
+has_code = true
 # Below the status bar, and resized above the soft keyboard: a full screen
 # window, or SDK 35's forced edge to edge, gets neither.
 theme = "@android:style/Theme.Black.NoTitleBar"
 
 [package.metadata.android.application.activity]
+name = "org.opencadstudio.app.OcsActivity"
 config_changes = "orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode"
 orientation = "unspecified"

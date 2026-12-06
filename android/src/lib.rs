@@ -34,6 +34,8 @@ fn android_main(app: iced::android::AndroidApp) {
         db.set_serif_family("Noto Serif");
         db.set_monospace_family("Droid Sans Mono");
     }
+    // The file picker and links call into the activity.
+    rfd_android::set_activity(app.vm_as_ptr(), app.activity_as_ptr());
     iced::android::set_app(app);
     if let Err(error) = OpenCADStudio::app::run() {
         log::error!("OCS stopped: {error}");

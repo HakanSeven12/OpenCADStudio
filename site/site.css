@@ -260,7 +260,7 @@ h2 { margin-bottom: 20px; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.12
 .dl-release strong { color: var(--ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .dl-release a { color: var(--cyan); }
 .dl-release a:hover { color: #91daff; }
-.dl-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dl-platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .dl-card { display: flex; flex-direction: column; padding: 28px; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(160deg, rgba(22,33,45,.92), rgba(14,21,29,.92)); scroll-margin-top: 110px; }
 .dl-card.is-current { border-color: rgba(89,195,255,.5); box-shadow: 0 0 0 1px rgba(89,195,255,.18), 0 24px 60px rgba(0,0,0,.3); }
 .dl-card-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 22px; }

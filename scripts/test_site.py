@@ -128,7 +128,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert {choice['href'] for choice in choices} == {
             f'{"/" if lang == "en-US" else f"/{lang}/"}download/' for lang in supported
         }
-        assert sum(1 for tag, attrs in page.tags if 'data-suffix' in attrs) == 9
+        assert sum(1 for tag, attrs in page.tags if 'data-suffix' in attrs) == 10
         for tag, attrs in page.tags:
             target = attrs.get('href', '') or attrs.get('src', '')
             if target.startswith('/'):

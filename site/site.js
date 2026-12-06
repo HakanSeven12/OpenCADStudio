@@ -100,11 +100,12 @@ function sanitizeRelease(release) {
       return release;
     };
 
-    // The visitor's system: os is windows, macos, linux or mobile; arch is
-    // x64 or arm64 when it can be told.
+    // The visitor's system: os is windows, macos, linux, android or mobile;
+    // arch is x64 or arm64 when it can be told.
     const detect = async () => {
       const ua = navigator.userAgent;
-      let os = /Android|iPhone|iPad|iPod/i.test(ua) ? "mobile"
+      let os = /Android/i.test(ua) ? "android"
+        : /iPhone|iPad|iPod/i.test(ua) ? "mobile"
         : /Windows/i.test(ua) ? "windows"
         : /Macintosh|Mac OS X/i.test(ua) ? (navigator.maxTouchPoints > 1 ? "mobile" : "macos")
         : /Linux|X11|CrOS/i.test(ua) ? "linux" : "";

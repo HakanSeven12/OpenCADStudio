@@ -343,9 +343,9 @@ options =
     .right-click-mode-time-sensitive = 時間敏感（快速按一下 = Enter）
     .right-click-mode-enter-first = 先 Enter，第二次按一下 = 功能表
     .caption = OPTIONS
-    .unapplied = Unapplied changes
-    .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
-    .restore-go = Restore
+    .unapplied = 尚未套用的變更
+    .restore-ask = 所有設定都會恢復為預設值。您的最近檔案會保留。在您按下「套用」或「確定」之前不會儲存任何變更。
+    .restore-go = 還原
 
 command-line =
     .ready = Open CAD Studio 已就緒。
@@ -3125,7 +3125,7 @@ inquiry =
     .k-n = __ocs_fmt_0__：__ocs_fmt_1__ 項目：
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED：不支援建立新的 __ocs_fmt_0__。
-    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
+    .addselected-block-not-defined = ADDSELECTED：圖塊「__ocs_fmt_0__」未定義於此圖面中。
     .addselected-selected-object-not-found = ADDSELECTED：找不到所選物件。
     .add-selected-drawing-a-new-kind-on-layer-layer = 新增選中內容：在圖層 「__ocs_fmt_1__」 上繪製新的 __ocs_fmt_0__。
     .angle-angle = 角度 = __ocs_arg_angle__°
@@ -8156,7 +8156,7 @@ dgn-import =
     .nothing-to-import = DGN 模型中沒有可匯入的內容。
 
 ifc2plan =
-    .geometry-warning = Geometry warning. You can still create a plan. Check the geometry; details are in the command history.
+    .geometry-warning = 幾何圖形警告。您仍可建立平面圖。請檢查幾何圖形；詳細資訊位於指令歷程記錄中。
     .reference-files = CAD 與 IFC 檔案
     .web-source-registered = 已提供 IFC 來源「{ $name }」。執行 XRELOAD 以更新其參考。
     .title = IFC 樓層平面圖
@@ -9722,29 +9722,29 @@ ribbon-customize =
     .edit = 編輯
     .delete = 刪除
     .remove = 移除
-    .ribbon-panels = Ribbon panels
-    .preview-empty = No commands yet
-    .preview-help = How the panel looks on the My Tools tab.
-    .add-help = Type a command name or alias. Built-in commands and your own commands are suggested as you type; Enter adds the first one.
-    .saved = All changes saved
-    .keys-unsaved = Shortcut changes not saved yet
-    .keys-reset-ask = Every key goes back to the shipped set. Keys you added or changed are lost.
-    .cancel = Cancel
-    .delete-panel-title = Delete panel
-    .delete-panel-ask = The panel "{ $name }" leaves the My Tools tab. Your commands on it stay.
-    .delete-command-title = Delete command
-    .delete-command-ask = The command leaves every panel and toolbar that holds it.
-    .keys-hint = Keys that start a command.
-    .keys-search = Search keys or commands
-    .aliases = Command aliases
-    .aliases-hint = Short names you type at the command line. Changes are saved as you type.
-    .aliases-search = Search aliases or commands
-    .aliases-reset-ask = Every alias goes back to the shipped set. Aliases you added or changed are lost.
-    .aliases-unsaved = Alias changes not saved yet
-    .add-alias = Add alias
-    .key = Key
-    .command = Command
-    .does = Does
+    .ribbon-panels = 功能區面板
+    .preview-empty = 尚無指令
+    .preview-help = 面板在「我的工具」頁籤中的外觀。
+    .add-help = 輸入指令名稱或別名。輸入時會建議內建指令與您自訂的指令；按 Enter 可新增第一筆。
+    .saved = 已儲存所有變更
+    .keys-unsaved = 快捷鍵變更尚未儲存
+    .keys-reset-ask = 每個按鍵都會恢復為隨附的預設組合。您新增或變更的按鍵將會遺失。
+    .cancel = 取消
+    .delete-panel-title = 刪除面板
+    .delete-panel-ask = 面板「{ $name }」將離開「我的工具」頁籤。其中的指令會保留。
+    .delete-command-title = 刪除指令
+    .delete-command-ask = 此指令將從包含它的所有面板與工具列中移除。
+    .keys-hint = 用於啟動指令的按鍵。
+    .keys-search = 搜尋按鍵或指令
+    .aliases = 指令別名
+    .aliases-hint = 您在指令列輸入的簡短名稱。變更會在輸入時自動儲存。
+    .aliases-search = 搜尋別名或指令
+    .aliases-reset-ask = 每個別名都會恢復為隨附的預設組合。您新增或變更的別名將會遺失。
+    .aliases-unsaved = 別名變更尚未儲存
+    .add-alias = 新增別名
+    .key = 按鍵
+    .command = 指令
+    .does = 執行
 
 user-commands =
     .hint = 您自己的指令。變更會立即儲存。可在「面板」中將其放到功能區。
@@ -9786,9 +9786,9 @@ user-commands =
     .duplicate = 複製
     .on-panels = 所在面板：{ $panels }
     .no-panel = 尚未放到面板上
-    .name-help = What you type to start it. Letters, digits, _ and - only.
-    .label-help = Text under the picture on the ribbon. Empty = the name.
-    .tooltip-placeholder = Shown when you hover the button
+    .name-help = 用於啟動它的輸入內容。僅限字母、數字、_ 與 -。
+    .label-help = 功能區上圖片下方的文字。留空 = 與名稱相同。
+    .tooltip-placeholder = 將滑鼠游標懸停在按鈕上時顯示
 
 toolbar =
     .list = 工具列（● 已顯示）：
@@ -11038,13 +11038,13 @@ civil-cmd =
     .surf-dem-usgs = USGS DEM (*.dem)
     .surf-dem-tif = GEOTIFF (*.tif)
     .surf-dem-unreadable = 無法讀取 DEM 檔案：__ocs_fmt_0__
-    .importpoints-format = IMPORTPOINTS  Point file format [PNEZD/PENZD/PNEZ/PENZ/PNE/PEN/NEZ/ENZ] <PNEZD>:
-    .importpoints-unknown-format = Unknown point file format: __ocs_fmt_0__
-    .importpoints-filter = Point files (*.csv; *.txt)
-    .importpoints-title = Import Points
-    .importpoints-file-name = Enter point file name:
-    .importpoints-unreadable = Unable to read the point file: __ocs_fmt_0__
-    .importpoints-done = IMPORTPOINTS: __ocs_fmt_0__ point(s) created, __ocs_fmt_1__ line(s) skipped.
+    .importpoints-format = IMPORTPOINTS  點檔案格式 [PNEZD/PENZD/PNEZ/PENZ/PNE/PEN/NEZ/ENZ] <PNEZD>:
+    .importpoints-unknown-format = 未知的點檔案格式：__ocs_fmt_0__
+    .importpoints-filter = 點檔案 (*.csv; *.txt)
+    .importpoints-title = 匯入點
+    .importpoints-file-name = 輸入點檔案名稱：
+    .importpoints-unreadable = 無法讀取點檔案：__ocs_fmt_0__
+    .importpoints-done = IMPORTPOINTS：已建立 __ocs_fmt_0__ 個點，已略過 __ocs_fmt_1__ 行。
     .surf-crop-first-polygon = 指定第一個多邊形點：
     .surf-crop-next-polygon = 指定下一個多邊形點或 [復原(Undo)]：
     .surf-must-save = 使用此指令前必須先儲存圖面。
@@ -11151,7 +11151,7 @@ civil-cmd =
     .points-created = 已建立 __ocs_fmt_0__ 個點。
     .no-cogo-points = 未選取 COGO 點。
     .group-created = 已建立點群組 __ocs_fmt_0__，包含 __ocs_fmt_1__ 個點。
-    .polyline-starts-arc = An alignment cannot start with an arc; make the polyline start on a straight segment.
+    .polyline-starts-arc = 定線不能以弧開始；請讓聚合線從直線段開始。
     .polyline-not-xy = 聚合線不在 XY 平面上。
     .select-line-or-polyline = 選取線段或聚合線。
     .polyline-no-length = 聚合線沒有長度。
@@ -12015,68 +12015,68 @@ traverse =
     .first-point-number = 第一個點號
 
 cui-transfer =
-    .export-title = Export customizations
-    .import-title = Import customizations
-    .export-lead = Choose what goes into the file. Panels take the commands they use along.
-    .panels = Ribbon panels
-    .commands = My commands
-    .shortcuts = Keyboard shortcuts
-    .aliases = Command aliases
-    .shortcuts-hint = Only the keys you changed
-    .aliases-hint = Only your own aliases
-    .of = { $on } of { $all }
-    .used-by = used by { $panel }
-    .new = New
-    .same = Already have
-    .replaces = Replaces yours
-    .keeps = Keeps yours
-    .copy = Added as a copy
-    .pictures = Include command pictures
-    .pictures-hint = SVG/PNG files are stored inside the export.
-    .lisp-note = LISP files a command loads are not in the file: copy them yourself.
-    .conflict = When a name already exists
-    .conflict-hint = Applies to every item marked as changed.
-    .replace-mine = Replace mine
-    .keep-mine = Keep mine
-    .keep-both = Keep both (rename)
-    .other-file = Other file…
-    .cancel = Cancel
-    .export = Export…
-    .import = Import
-    .close = Close
-    .no-file-name = Picked file
+    .export-title = 匯出自訂設定
+    .import-title = 匯入自訂設定
+    .export-lead = 選擇要納入檔案的項目。面板會隨附其使用的指令。
+    .panels = 功能區面板
+    .commands = 我的指令
+    .shortcuts = 快捷鍵
+    .aliases = 指令別名
+    .shortcuts-hint = 僅包含您變更過的按鍵
+    .aliases-hint = 僅包含您自己的別名
+    .of = { $on } / { $all }
+    .used-by = 由 { $panel } 使用
+    .new = 新增
+    .same = 已有相同項目
+    .replaces = 取代您的項目
+    .keeps = 保留您的項目
+    .copy = 以複本新增
+    .pictures = 包含指令圖片
+    .pictures-hint = SVG/PNG 檔案會儲存在匯出檔案內。
+    .lisp-note = 指令載入的 LISP 檔案不會包含在檔案中：請自行複製。
+    .conflict = 當名稱已存在時
+    .conflict-hint = 套用至所有標記為已變更的項目。
+    .replace-mine = 取代我的
+    .keep-mine = 保留我的
+    .keep-both = 兩者皆保留（重新命名）
+    .other-file = 其他檔案…
+    .cancel = 取消
+    .export = 匯出…
+    .import = 匯入
+    .close = 關閉
+    .no-file-name = 所選檔案
     .count-panels = { $count ->
-        [one] { $count } panel
-       *[other] { $count } panels
+        [one] { $count } 個面板
+       *[other] { $count } 個面板
     }
     .count-commands = { $count ->
-        [one] { $count } command
-       *[other] { $count } commands
+        [one] { $count } 個指令
+       *[other] { $count } 個指令
     }
     .count-shortcuts = { $count ->
-        [one] { $count } shortcut
-       *[other] { $count } shortcuts
+        [one] { $count } 組快捷鍵
+       *[other] { $count } 組快捷鍵
     }
     .count-aliases = { $count ->
-        [one] { $count } alias
-       *[other] { $count } aliases
+        [one] { $count } 個別名
+       *[other] { $count } 個別名
     }
     .count-pictures = { $count ->
-        [one] { $count } picture
-       *[other] { $count } pictures
+        [one] { $count } 張圖片
+       *[other] { $count } 張圖片
     }
-    .nothing = Nothing chosen
-    .nothing-to-import = Nothing to import
-    .adds = Adds { $count }
-    .replaces-count = replaces { $count }
-    .copies-count = copies { $count }
-    .keeps-count = keeps { $count } of yours
+    .nothing = 未選取任何項目
+    .nothing-to-import = 沒有可匯入的項目
+    .adds = 新增 { $count }
+    .replaces-count = 取代 { $count }
+    .copies-count = 複製 { $count }
+    .keeps-count = 保留您的 { $count }
     .panel-changed = { $count ->
-        [one] { $count } command
-       *[other] { $count } commands
-    }, yours has { $mine }
-    .panel-reordered = the same number of commands as yours, not the same ones
-    .yours-is = { $theirs }, yours is { $mine }
-    .command-other = another label, tooltip or picture than yours
-    .imported = Imported: { $summary }
-    .nothing-imported = Nothing was imported.
+        [one] { $count } 個指令
+       *[other] { $count } 個指令
+    }，您的有 { $mine }
+    .panel-reordered = 與您的指令數量相同，但指令不完全相同
+    .yours-is = { $theirs }，您的是 { $mine }
+    .command-other = 與您的標籤、工具提示或圖片不同
+    .imported = 已匯入：{ $summary }
+    .nothing-imported = 未匯入任何項目。

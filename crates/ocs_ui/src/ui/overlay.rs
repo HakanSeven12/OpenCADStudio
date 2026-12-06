@@ -5333,7 +5333,7 @@ fn draw_ucs_icon(
                 )),
                 color: col,
                 size: iced::Pixels(10.0),
-                shaping: iced::advanced::text::Shaping::Advanced,
+                shaping: DYN_SHAPING,
                 ..Default::default()
             });
         }
@@ -5409,6 +5409,15 @@ const DYN_GAP: f32 = 6.0;
 const DYN_FONT: f32 = 11.0;
 const DYN_CHAR_W: f32 = DYN_FONT * 0.62;
 const DYN_BOX_H: f32 = DYN_FONT + DYN_PAD * 2.0;
+/// Shaping for Dynamic Input text. The web (WebGL) backend draws all-ASCII
+/// text only with Advanced shaping (#117), while NVIDIA's desktop OpenGL
+/// driver drew none of the Advanced-shaped box text but kept the Auto-shaped
+/// UCS icon letters (#4274). Auto still shapes non-ASCII text (°, CJK
+/// prompts) the Advanced way.
+#[cfg(target_arch = "wasm32")]
+const DYN_SHAPING: iced::advanced::text::Shaping = iced::advanced::text::Shaping::Advanced;
+#[cfg(not(target_arch = "wasm32"))]
+const DYN_SHAPING: iced::advanced::text::Shaping = iced::advanced::text::Shaping::Auto;
 
 /// One value box in the dynamic-input overlay. Its `role` drives both the
 /// label and where the box is placed relative to the step's guide geometry.
@@ -5568,11 +5577,7 @@ impl DynInputCanvas {
             }),
             color: text,
             size: iced::Pixels(DYN_FONT),
-            // Force Advanced shaping: the default `Auto` uses Basic shaping for
-            // ASCII-only strings, which the web (wgpu/webgl) backend fails to
-            // render — so all-digit value boxes came up blank while the angle
-            // box (containing the non-ASCII `°`) rendered. (#117)
-            shaping: iced::advanced::text::Shaping::Advanced,
+            shaping: DYN_SHAPING,
             ..Default::default()
         });
     }
@@ -5635,7 +5640,7 @@ impl DynInputCanvas {
             }),
             color: palette.background.strong.text,
             size: iced::Pixels(DYN_FONT),
-            shaping: iced::advanced::text::Shaping::Advanced,
+            shaping: DYN_SHAPING,
             ..Default::default()
         });
     }
@@ -5673,7 +5678,7 @@ impl DynInputCanvas {
             }),
             color: palette.background.strong.text,
             size: iced::Pixels(DYN_FONT),
-            shaping: iced::advanced::text::Shaping::Advanced,
+            shaping: DYN_SHAPING,
             ..Default::default()
         });
     }
@@ -5993,7 +5998,7 @@ impl DynInputCanvas {
                 }),
                 color: text,
                 size: iced::Pixels(DYN_FONT),
-                shaping: iced::advanced::text::Shaping::Advanced,
+                shaping: DYN_SHAPING,
                 ..Default::default()
             });
             x += w + DYN_GAP;

@@ -29,13 +29,22 @@ pub fn dwg_decompressed_budget(file_len: u64) -> usize {
 
 /// Read options for a `file_len`-byte DWG, strict or failsafe, with the
 /// decompression budget set.
+///
+/// The solid reference point is deferred: acadrust then skips its eager
+/// full ACIS-SAB parse at read time (measured at 14–31% of per-file read CPU
+/// on XREF-heavy drawings) and derives `point_of_reference` on demand from
+/// the stored blob instead. Extents never need the parse —
+/// `Solid3D::bounding_box` walks the stored DWG wireframe — and moves and
+/// transforms derive the point first, so geometry is unaffected.
 pub fn dwg_read_options(failsafe: bool, file_len: u64) -> DwgReadOptions {
     let options = if failsafe {
         DwgReadOptions::failsafe()
     } else {
         DwgReadOptions::default()
     };
-    options.with_max_decompressed_bytes(dwg_decompressed_budget(file_len))
+    options
+        .with_max_decompressed_bytes(dwg_decompressed_budget(file_len))
+        .with_deferred_solid_reference_point()
 }
 
 /// Whether `error` is acadrust refusing a read that would exceed

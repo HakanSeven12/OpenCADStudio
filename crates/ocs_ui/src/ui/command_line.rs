@@ -527,6 +527,13 @@ impl CommandLine {
         Some(cmd)
     }
 
+    /// Whether Space stays in the command buffer as a literal `' '` instead of
+    /// submitting the token: active `>` toggle, or a buffer starting with `>`
+    /// (typing hint stripped on submit) or `(` (LISP form kept verbatim).
+    pub fn allows_literal_spaces(&self) -> bool {
+        self.literal_spaces || self.input.starts_with('>') || self.input.starts_with('(')
+    }
+
     /// Record a successfully dispatched command for both the right-click
     /// "Repeat" menu and ↑/↓ recall. Consecutive duplicates are skipped and
     /// both lists are capped. Called from the dispatch choke point so commands
@@ -1257,11 +1264,12 @@ impl CommandLine {
             });
         // Literal-space toggle: while active, every line behaves as if it
         // started with `>` — Space stays in the line instead of submitting, so
-        // arguments with spaces (text strings, paths, `UCS Z 90` as one line)
-        // can be typed. Lasts until toggled off or the app closes (a lit
-        // toggle carried across sessions left Space "broken", #3646); a
-        // hand-typed leading `>` lights the button too (one line only).
-        let literal_active = self.literal_spaces || self.input.starts_with('>');
+        // arguments with spaces (text strings, paths, `UCS Z 90` as one line,
+        // or LISP forms `( ... )`) can be typed. Lasts until toggled off or the
+        // app closes (a lit toggle carried across sessions left Space "broken",
+        // #3646); a hand-typed leading `>` or `(` lights the button too (one
+        // line only).
+        let literal_active = self.allows_literal_spaces();
         let literal_btn = button(text(">").size(ui_text::UI))
             .on_press(Message::CommandLine(CommandLineMsg::LiteralToggle))
             .padding(BUTTON_PAD)

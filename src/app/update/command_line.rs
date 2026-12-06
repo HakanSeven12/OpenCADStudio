@@ -265,13 +265,12 @@ impl OpenCADStudio {
                         Task::none()
                     }
                     TextEntryMode::Command => {
-                        // A leading `>` (or the persistent `>` toggle) puts
-                        // the command line in "literal space" mode so the user
-                        // can type arguments that contain spaces. The typed
-                        // `>` is stripped on submit.
-                        if self.command_line.literal_spaces
-                            || self.command_line.input.starts_with('>')
-                        {
+                        // A leading `>` (or the persistent `>` toggle), or a
+                        // leading `(` for a LISP expression, puts the command
+                        // line in "literal space" mode so the user can type
+                        // arguments/forms containing spaces. Only `>` is
+                        // stripped on submit; `(` stays part of the form.
+                        if self.command_line.allows_literal_spaces() {
                             self.command_line.input.push(' ');
                             return Task::none();
                         }

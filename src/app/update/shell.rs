@@ -1392,7 +1392,8 @@ impl OpenCADStudio {
             }
             // No token / offline: still show any hand-maintained supporters
             // (Start page shows a "Support on Patreon" prompt when empty).
-            StartPageMsg::PatronsFetched(Err(_)) => {
+            StartPageMsg::PatronsFetched(Err(error)) => {
+                log::warn!("Start page supporters: {error}");
                 self.start_feeds.patrons = crate::patreon::merge_manual(Vec::new());
                 Task::none()
             }
@@ -1402,7 +1403,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             // Offline / markup change: keep whatever the on-disk cache seeded.
-            StartPageMsg::VideosFetched(Err(_)) => {
+            StartPageMsg::VideosFetched(Err(error)) => {
+                log::warn!("Start page videos: {error}");
                 self.start_feeds.videos_loading = false;
                 Task::none()
             }
@@ -1412,7 +1414,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             // Offline: keep the native cache (web leaves the panel empty).
-            StartPageMsg::DiscussionsFetched(Err(_)) => {
+            StartPageMsg::DiscussionsFetched(Err(error)) => {
+                log::warn!("Start page discussions: {error}");
                 self.start_feeds.discussions_loading = false;
                 Task::none()
             }

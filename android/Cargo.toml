@@ -42,7 +42,15 @@ has_code = true
 # window, or SDK 35's forced edge to edge, gets neither.
 theme = "@android:style/Theme.Black.NoTitleBar"
 
+# The Start page feeds, update checks and plugin downloads: without it every
+# host name lookup fails.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
 [package.metadata.android.application.activity]
 name = "org.opencadstudio.app.OcsActivity"
 config_changes = "orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode"
 orientation = "unspecified"
+# One activity per process: a second one panicked creating winit's event loop
+# again (launched from the home screen after another intent started the app).
+launch_mode = "singleTask"

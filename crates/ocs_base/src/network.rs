@@ -13,9 +13,15 @@ use ureq::tls::{RootCerts, TlsConfig};
 pub const USER_AGENT: &str = concat!("OpenCADStudio/", env!("OCS_APP_VERSION"));
 
 pub fn agent(timeout: Duration) -> ureq::Agent {
-    let tls = TlsConfig::builder()
-        .root_certs(RootCerts::PlatformVerifier)
-        .build();
+    // The Android platform verifier needs its Java half, which a native
+    // activity does not ship: there every request failed, so the Start page
+    // never loaded its videos or supporters. The bundled roots stand in.
+    let roots = if cfg!(target_os = "android") {
+        RootCerts::WebPki
+    } else {
+        RootCerts::PlatformVerifier
+    };
+    let tls = TlsConfig::builder().root_certs(roots).build();
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .tls_config(tls)

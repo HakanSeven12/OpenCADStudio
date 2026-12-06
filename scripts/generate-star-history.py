@@ -8,6 +8,8 @@ import json
 import math
 import os
 import re
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -61,6 +63,22 @@ def next_link(header: str | None) -> str | None:
     return None
 
 
+def get_page(request: urllib.request.Request) -> tuple[object, str | None]:
+    """One API page and its Link header; GitHub's passing 5xx gets retried."""
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response), response.headers.get("Link")
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == 4:
+                raise
+        except urllib.error.URLError:
+            if attempt == 4:
+                raise
+        time.sleep(2 ** attempt * 5)
+    raise AssertionError("unreachable")
+
+
 def fetch_star_dates(repository: str, token: str | None) -> list[datetime]:
     url = f"https://api.github.com/repos/{repository}/stargazers?per_page=100"
     headers = {
@@ -74,9 +92,7 @@ def fetch_star_dates(repository: str, token: str | None) -> list[datetime]:
     dates: list[datetime] = []
     for _ in range(100):
         request = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.load(response)
-            link = response.headers.get("Link")
+        payload, link = get_page(request)
         for entry in payload:
             value = entry.get("starred_at")
             if value:
@@ -108,9 +124,7 @@ def fetch_release_downloads(
     releases: list[tuple[str, datetime, int]] = []
     for _ in range(100):
         request = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.load(response)
-            link = response.headers.get("Link")
+        payload, link = get_page(request)
         for release in payload:
             published_at = release.get("published_at")
             if release.get("draft") or not published_at:

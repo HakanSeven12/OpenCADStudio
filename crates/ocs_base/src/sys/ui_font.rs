@@ -165,8 +165,30 @@ static APPLIED: std::sync::Mutex<Option<Applied>> = std::sync::Mutex::new(None);
 /// Bumped each time [`apply`] changes the UI font.
 static GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Noto Sans Lao (with Latin), the face the web build already uses for Lao.
+/// Desktop UI fonts such as Segoe UI have no Lao glyphs, and the per-glyph
+/// fallback lands on an older looped face that is hard to read at ribbon
+/// sizes, so the Lao UI maps sans-serif to this one instead.
 #[cfg(not(target_arch = "wasm32"))]
-pub static LAO_UI_FONT_BYTES: &[u8] = include_bytes!("../../../../web/fonts/lao.ttf");
+static LAO_UI_FONT_BYTES: &[u8] = include_bytes!("../../../../web/fonts/lao.ttf");
+
+/// Load [`LAO_UI_FONT_BYTES`] once and return its family as the database
+/// spells it.
+#[cfg(not(target_arch = "wasm32"))]
+fn lao_family(
+    db: &mut iced::advanced::graphics::text::cosmic_text::fontdb::Database,
+) -> Option<String> {
+    use iced::advanced::graphics::text::cosmic_text::fontdb::Source;
+
+    static FAMILY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    FAMILY
+        .get_or_init(|| {
+            let source = Source::Binary(std::sync::Arc::new(LAO_UI_FONT_BYTES));
+            let id = *db.load_font_source(source).first()?;
+            Some(db.face(id)?.families.first()?.0.clone())
+        })
+        .clone()
+}
 
 /// Counter that changes whenever the UI font does, for caches of measured
 /// UI text.
@@ -216,15 +238,12 @@ pub fn apply(system: Option<&SystemUiFont>) -> bool {
             log::info!("System UI font \"{family}\" is not installed; using iced's default");
         }
     }
-    let is_lao = crate::i18n::active_language() == crate::i18n::Language::LoLa;
-    let family = if is_lao {
-        let db = font_system.raw().db_mut();
-        db.load_font_data(LAO_UI_FONT_BYTES.to_vec());
-        "Noto Sans Lao".to_string()
-    } else {
-        installed.unwrap_or_else(|| applied.iced_default.clone())
-    };
-
+    let lao = (crate::i18n::active_language() == crate::i18n::Language::LoLa)
+        .then(|| lao_family(font_system.raw().db_mut()))
+        .flatten();
+    let family = lao
+        .or(installed)
+        .unwrap_or_else(|| applied.iced_default.clone());
     if family == applied.current {
         return false;
     }
@@ -588,4 +607,5 @@ mod tests {
         assert!(is_generic_alias(" sans-serif "));
         assert!(!is_generic_alias("Noto Sans"));
     }
+
 }

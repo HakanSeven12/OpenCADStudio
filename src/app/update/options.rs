@@ -487,6 +487,16 @@ impl OpenCADStudio {
                                     !manager.ids().is_empty()
                                 });
                             self.restart_plugins_when_idle();
+                            // The UI font follows the language (Lao maps
+                            // sans-serif to its own face), so map it again.
+                            return Task::perform(
+                                async { crate::sys::ui_font::detect() },
+                                |system| {
+                                    Message::Platform(
+                                        crate::ui::messages::PlatformMsg::UiFontDetected(system),
+                                    )
+                                },
+                            );
                         }
                         #[cfg(target_arch = "wasm32")]
                         {

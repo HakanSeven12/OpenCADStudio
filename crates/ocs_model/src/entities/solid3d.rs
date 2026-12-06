@@ -394,7 +394,7 @@ pub fn region_area_perimeter(region: &Region) -> (f64, f64) {
 
 impl Grippable for Solid3D {
     fn grips(&self) -> Vec<GripDef> {
-        vec![center_grip(0, dvec3(&self.point_of_reference))]
+        vec![center_grip(0, dvec3(&self.reference_point()))]
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
@@ -409,6 +409,7 @@ impl Grippable for Solid3D {
 
 impl PropertyEditable for Solid3D {
     fn geometry_properties(&self, _text_style_names: &[String]) -> Vec<PropSection> {
+        let reference = self.reference_point();
         let mut sections = acis_sections(
             &self.acis_data,
             &self.wires,
@@ -418,7 +419,7 @@ impl PropertyEditable for Solid3D {
         sections[0]
             .props
             .insert(0, ro(t!("UID").as_ref(), "s3d_uid", self.uid.clone()));
-        sections.push(position_section("s3d", &self.point_of_reference));
+        sections.push(position_section("s3d", &reference));
         sections
     }
 
@@ -426,10 +427,11 @@ impl PropertyEditable for Solid3D {
         let Some(v) = parse_f64(value) else {
             return;
         };
+        let reference = self.reference_point();
         let delta = match field {
-            "s3d_px" => document::types::Vector3::new(v - self.point_of_reference.x, 0.0, 0.0),
-            "s3d_py" => document::types::Vector3::new(0.0, v - self.point_of_reference.y, 0.0),
-            "s3d_pz" => document::types::Vector3::new(0.0, 0.0, v - self.point_of_reference.z),
+            "s3d_px" => document::types::Vector3::new(v - reference.x, 0.0, 0.0),
+            "s3d_py" => document::types::Vector3::new(0.0, v - reference.y, 0.0),
+            "s3d_pz" => document::types::Vector3::new(0.0, 0.0, v - reference.z),
             _ => return,
         };
         if delta != document::types::Vector3::ZERO {
@@ -442,7 +444,7 @@ impl PropertyEditable for Solid3D {
 
 impl Grippable for Region {
     fn grips(&self) -> Vec<GripDef> {
-        vec![center_grip(0, dvec3(&self.point_of_reference))]
+        vec![center_grip(0, dvec3(&self.reference_point()))]
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
@@ -478,7 +480,7 @@ impl PropertyEditable for Region {
 
 impl Grippable for Body {
     fn grips(&self) -> Vec<GripDef> {
-        vec![center_grip(0, dvec3(&self.point_of_reference))]
+        vec![center_grip(0, dvec3(&self.reference_point()))]
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
@@ -493,6 +495,7 @@ impl Grippable for Body {
 
 impl PropertyEditable for Body {
     fn geometry_properties(&self, _text_style_names: &[String]) -> Vec<PropSection> {
+        let reference = self.reference_point();
         let mut sections = acis_sections(
             &self.acis_data,
             &self.wires,
@@ -502,7 +505,7 @@ impl PropertyEditable for Body {
         sections[0]
             .props
             .insert(0, ro(t!("UID").as_ref(), "bdy_uid", self.uid.clone()));
-        sections.push(position_section("bdy", &self.point_of_reference));
+        sections.push(position_section("bdy", &reference));
         sections
     }
 
@@ -510,10 +513,11 @@ impl PropertyEditable for Body {
         let Some(v) = parse_f64(value) else {
             return;
         };
+        let reference = self.reference_point();
         let delta = match field {
-            "bdy_px" => document::types::Vector3::new(v - self.point_of_reference.x, 0.0, 0.0),
-            "bdy_py" => document::types::Vector3::new(0.0, v - self.point_of_reference.y, 0.0),
-            "bdy_pz" => document::types::Vector3::new(0.0, 0.0, v - self.point_of_reference.z),
+            "bdy_px" => document::types::Vector3::new(v - reference.x, 0.0, 0.0),
+            "bdy_py" => document::types::Vector3::new(0.0, v - reference.y, 0.0),
+            "bdy_pz" => document::types::Vector3::new(0.0, 0.0, v - reference.z),
             _ => return,
         };
         if delta != document::types::Vector3::ZERO {
@@ -1008,13 +1012,16 @@ pub fn display_deflection(
     Some((span * DISPLAY_DEFLECTION_COEFFICIENT / resolution.max(1.0).sqrt()).max(1e-9))
 }
 
-/// `point_of_reference` of an ACIS-backed volume entity, if applicable.
-pub fn point_of_reference(e: &EntityType) -> Option<&Vector3> {
+/// Reference point of an ACIS-backed volume entity, if applicable. A DWG read
+/// with a deferred reference point leaves `point_of_reference` at the origin;
+/// `reference_point()` derives it from the body, the same point a move or
+/// transform resolves first, so before/after deltas stay consistent.
+pub fn point_of_reference(e: &EntityType) -> Option<Vector3> {
     match e {
-        EntityType::Solid3D(s) => Some(&s.point_of_reference),
-        EntityType::Region(r) => Some(&r.point_of_reference),
-        EntityType::Body(b) => Some(&b.point_of_reference),
-        EntityType::Surface(s) => Some(&s.point_of_reference),
+        EntityType::Solid3D(s) => Some(s.reference_point()),
+        EntityType::Region(r) => Some(r.reference_point()),
+        EntityType::Body(b) => Some(b.reference_point()),
+        EntityType::Surface(s) => Some(s.point_of_reference),
         _ => None,
     }
 }

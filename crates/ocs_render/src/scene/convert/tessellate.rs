@@ -3479,7 +3479,23 @@ fn fallback_geometry(entity: &EntityType) -> Geometry {
         | EntityType::Body(_)
         | EntityType::Surface(_) => {
             let mut snap = vec![];
-            if let Some(p) = crate::entities::solid3d::point_of_reference(entity) {
+            // The stored point only: deriving a deferred one parses the body,
+            // which the open path deliberately skips. A deferred point stays
+            // at the origin until resolved, so it gets no snap.
+            let stored = match entity {
+                EntityType::Solid3D(s) if !s.acis_data.reference_point_deferred => {
+                    Some(s.point_of_reference)
+                }
+                EntityType::Region(r) if !r.acis_data.reference_point_deferred => {
+                    Some(r.point_of_reference)
+                }
+                EntityType::Body(b) if !b.acis_data.reference_point_deferred => {
+                    Some(b.point_of_reference)
+                }
+                EntityType::Surface(s) => Some(s.point_of_reference),
+                _ => None,
+            };
+            if let Some(p) = stored {
                 snap.push((
                     Vec3::new((p.x) as f32, (p.y) as f32, (p.z) as f32),
                     SnapHint::Insertion,

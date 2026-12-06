@@ -150,9 +150,9 @@ impl OpenCADStudio {
                 // established uppercase normalization.
                 let preserve_case = self.tabs[i].active_cmd.is_none()
                     || self.is_free_text_active()
-                    || self.command_line.literal_spaces
-                    || self.command_line.input.starts_with('>')
-                    || s.starts_with('>');
+                    || self.command_line.allows_literal_spaces()
+                    || s.starts_with('>')
+                    || s.trim_start().starts_with('(');
                 if preserve_case {
                     self.command_line.input.push_str(&s);
                 } else {

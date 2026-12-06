@@ -275,18 +275,24 @@ impl OpenCADStudio {
                 // prompt keywords keep their established uppercase behavior;
                 // `CommandLine::submit` uppercases only the command verb.
                 let text_with_spaces = self.is_free_text_active();
+                let starts_with_lisp = s.trim_start().starts_with('(');
                 // Pasted rows (a column of points copied from a spreadsheet)
                 // are entries one after another, and a tab separates X from
-                // Y: the same as spaces and commas typed here.
+                // Y: the same as spaces and commas typed here. LISP code keeps
+                // indentation tabs as spaces instead of commas.
                 let s = if text_with_spaces || !s.contains(['\r', '\n', '\t']) {
                     s
+                } else if starts_with_lisp {
+                    s.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ")
                 } else {
                     s.replace("\r\n", " ")
                         .replace(['\r', '\n'], " ")
                         .replace('\t', ",")
                 };
                 let active_prompt = self.tabs[self.active_tab].active_cmd.is_some();
-                let literal = self.command_line.literal_spaces || s.starts_with('>');
+                let literal = self.command_line.literal_spaces
+                    || s.starts_with('>')
+                    || starts_with_lisp;
                 let s = if active_prompt && !text_with_spaces && !literal {
                     s.to_uppercase()
                 } else {
@@ -295,14 +301,10 @@ impl OpenCADStudio {
                 // A space submits (acts like Enter). The whole value is handed to
                 // the submit path, which tokenises multi-token lines — so a typed
                 // token, a pasted `LINE 0,0 10,10`, or API-fed text all run their
-                // spaces as step separators. A leading `>` keeps spaces literal,
-                // as does an active free-form text prompt.
+                // spaces as step separators. A leading `>` or `(` keeps spaces
+                // literal, as does an active free-form text prompt.
                 let sweep = self.sync_active_field_if_any();
-                if !text_with_spaces
-                    && !self.command_line.literal_spaces
-                    && !s.starts_with('>')
-                    && s.contains(' ')
-                {
+                if !text_with_spaces && !literal && s.contains(' ') {
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }

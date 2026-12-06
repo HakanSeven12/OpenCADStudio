@@ -518,13 +518,28 @@ impl CommandLine {
         // case-sensitive filesystems, identifiers, plugin command arguments.
         // Dispatch matches verbs in uppercase and each sub-command handler
         // re-uppercases its own keywords, so only free-form args are affected.
-        let cmd = match raw.split_once(char::is_whitespace) {
-            Some((verb, rest)) => format!("{} {}", verb.to_uppercase(), rest),
-            None => raw.to_uppercase(),
+        // AutoLISP expressions starting with `(` keep their exact casing even
+        // when written without whitespace (e.g. `("Hello")` or `(princ"Hi")`).
+        let cmd = if raw.starts_with('(') {
+            raw
+        } else {
+            match raw.split_once(char::is_whitespace) {
+                Some((verb, rest)) => format!("{} {}", verb.to_uppercase(), rest),
+                None => raw.to_uppercase(),
+            }
         };
         self.push_command(&self.input.clone());
         self.input.clear();
         Some(cmd)
+    }
+
+    /// Whether Space stays in the command buffer as a literal `' '` instead of
+    /// submitting the token: active `>` toggle, or a buffer starting with `>`
+    /// (typing hint stripped on submit) or `(` (LISP form kept verbatim).
+    pub fn allows_literal_spaces(&self) -> bool {
+        self.literal_spaces
+            || self.input.starts_with('>')
+            || self.input.trim_start().starts_with('(')
     }
 
     /// Record a successfully dispatched command for both the right-click
@@ -1257,11 +1272,12 @@ impl CommandLine {
             });
         // Literal-space toggle: while active, every line behaves as if it
         // started with `>` — Space stays in the line instead of submitting, so
-        // arguments with spaces (text strings, paths, `UCS Z 90` as one line)
-        // can be typed. Lasts until toggled off or the app closes (a lit
-        // toggle carried across sessions left Space "broken", #3646); a
-        // hand-typed leading `>` lights the button too (one line only).
-        let literal_active = self.literal_spaces || self.input.starts_with('>');
+        // arguments with spaces (text strings, paths, `UCS Z 90` as one line,
+        // or LISP forms `( ... )`) can be typed. Lasts until toggled off or the
+        // app closes (a lit toggle carried across sessions left Space "broken",
+        // #3646); a hand-typed leading `>` or `(` lights the button too (one
+        // line only).
+        let literal_active = self.allows_literal_spaces();
         let literal_btn = button(text(">").size(ui_text::UI))
             .on_press(Message::CommandLine(CommandLineMsg::LiteralToggle))
             .padding(BUTTON_PAD)
@@ -1756,7 +1772,7 @@ pub fn ranked_matches(
     aliases: &rustc_hash::FxHashMap<String, String>,
 ) -> Vec<String> {
     let needle = needle.trim().to_uppercase();
-    if needle.is_empty() {
+    if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
         return Vec::new();
     }
     let mut matches: Vec<String> = crate::command::all_registered_command_names()
@@ -2180,6 +2196,36 @@ mod tests {
             line.submit().as_deref(),
             Some("OPEN /home/u/My.dwg --PluginArg")
         );
+    }
+
+    #[test]
+    fn submit_preserves_lisp_expression_verbatim_even_without_whitespace() {
+        let mut line = CommandLine::new();
+        line.input = r#"(princ"HelloWorld")"# .to_string();
+        assert_eq!(line.submit().as_deref(), Some(r#"(princ"HelloWorld")"#));
+
+        line.input = r#"  (princ "Mixed Case")  "#.to_string();
+        assert_eq!(line.submit().as_deref(), Some(r#"(princ "Mixed Case")"#));
+    }
+
+    #[test]
+    fn ranked_matches_skips_lisp_and_literal_prefixes() {
+        let pool = vec!["(FUNC)".to_string(), ">CMD".to_string(), "LINE".to_string()];
+        let none = FxHashMap::default();
+        assert!(ranked_matches("(", &pool, &none).is_empty());
+        assert!(ranked_matches("(FUNC", &pool, &none).is_empty());
+        assert!(ranked_matches(">", &pool, &none).is_empty());
+        assert!(ranked_matches(">CMD", &pool, &none).is_empty());
+    }
+
+    #[test]
+    fn allows_literal_spaces_handles_leading_whitespace_before_paren() {
+        let mut line = CommandLine::new();
+        assert!(!line.allows_literal_spaces());
+        line.input = "  (+ 1 2".to_string();
+        assert!(line.allows_literal_spaces());
+        line.input = "LINE".to_string();
+        assert!(!line.allows_literal_spaces());
     }
 
     #[test]

@@ -950,8 +950,8 @@ impl Default for UserSettings {
             cursor_size: 5,
             pick_box: 5,
             aperture: crate::snap::DEFAULT_OSNAP_RADIUS_PX,
-            // On, as in the initial AUTOSNAP value 63.
-            autosnap_magnet: true,
+            // Off: the locked crosshairs read as cursor jumps (#4277); Options turns it on.
+            autosnap_magnet: false,
             hatch_associative: true,
             xref_notify: 2,
             xref_notify_minutes: 5,
@@ -1381,16 +1381,16 @@ mod tests {
     }
 
     #[test]
-    fn the_autosnap_magnet_defaults_to_on_and_round_trips() {
+    fn the_autosnap_magnet_defaults_to_off_and_round_trips() {
         let old: UserSettings = serde_json::from_str(r#"{"pick_add": true}"#).unwrap();
-        assert!(old.autosnap_magnet);
+        assert!(!old.autosnap_magnet);
         let settings = UserSettings {
-            autosnap_magnet: false,
+            autosnap_magnet: true,
             ..UserSettings::default()
         };
         let json = serde_json::to_string(&settings).unwrap();
         let back: UserSettings = serde_json::from_str(&json).unwrap();
-        assert!(!back.autosnap_magnet);
+        assert!(back.autosnap_magnet);
     }
 
     #[test]

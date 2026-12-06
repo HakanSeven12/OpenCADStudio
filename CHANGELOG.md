@@ -8,7 +8,8 @@
 
 | Release | Date | Highlights | Details |
 | :--- | :--- | :--- | :--- |
-| **[Unreleased](changelogs/unreleased.md)** | *2026-11-29 to Present* | — | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[Unreleased](changelogs/unreleased.md)** | *2026-12-06 to Present* | — | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[v2026.49](changelogs/v2026.49.md)** | *2026-12-06* | Android app & phone layout, bundled OpenCAD LISP & IDE, Traverse Editor/Adjustment & DEM/point-cloud/volume surfaces, pallet tear-out windows, Selection Sets palette & User commands, `ARCTEXT`/`TCIRCLE`, whole-command undo, MultiPlot PDF & Word/OLE table import, glow highlight & shared GPU arena, MCP streamable HTTP & takeoff/clearance ops, Plugin API v34–v46, seven new crates, security & CI hardening | [changelogs/v2026.49.md](changelogs/v2026.49.md) |
 | **[v2026.48](changelogs/v2026.48.md)** | *2026-11-29* | **Mesh** tab, completed **Surface** tab & glTF import, `IFC2PLAN` & nested/IFCCAD/DXF XREFs, Geometry Cleanup, Civil 3D `Create Points`, deferred `TAN`/`PER`, `TT`/`TK`/point filters/`NAMEDSEL`/`CUTBASE`, BricsCAD visibility states, `.dsd` `PUBLISH` & in-memory `Plot Preview`, integrated title bar & `INTERFACESETTINGS`, dual-backend headless capture & MCP vision, Plugin API v29–v33 & off-UI-thread runs, 10-PR security hardening & `ocs_base`/`ocs_model`/`ocs_io` crates, `parry` BVH & polygon/large-drawing speedups | [changelogs/v2026.48.md](changelogs/v2026.48.md) |
 | **[v2026.47](changelogs/v2026.47.md)** | *2026-11-22* | Solidcore B-rep & Surface tab, `SOLIDEDIT`/`STEPOUT`/`EXPORTDWF`, solid LODs & shaded 3D plots, Text Editor/`FIND`/`EATTEDIT` overhauls, `ADCENTER` & `INSERTOBJ`, Civil 3D authoring, Plugin API v24–v27 & `PanelScene` S01, worker-offloaded file reads & panic guard, `--low-memory` & `mimalloc` on Linux/macOS | [changelogs/v2026.47.md](changelogs/v2026.47.md) |
 | **[v2026.46](changelogs/v2026.46.md)** | *2026-11-15* | UI kit & Studio Dark redesign, `GEOGRAPHICLOCATION` & GeoPDF placement/export, `ETRANSMIT` ZIP, annotation scaling & Dim/MLeader/Text Style managers, Civil 3D objects, `LINETYPE` manager, table formulas & `PASTESPEC` data links, `ASSISTANT` AI pallet, Plugin API v19–v23, batched Python `ocs` primitives, `mimalloc` & scene/text LRU caches | [changelogs/v2026.46.md](changelogs/v2026.46.md) |
@@ -23,9 +24,13 @@
 
 ---
 
-## [Unreleased] - 2026-11-29
+## [Unreleased] - 2026-12-06
 
 > **Summary:** Nothing yet. See the [full Unreleased notes](changelogs/unreleased.md).
+
+## [v2026.49] - 2026-12-06
+
+> **Summary:** Shipped the first **Android** app (arm64 APK, touch gestures, phone layout); bundled **OpenCAD LISP & IDE** as a first-party plugin with ~100 compatibility PRs and a 67.5% faster evaluator; added **Traverse Editor & Adjustment**, surfaces from DEM/GeoTIFF/point clouds, grid & volume surfaces, the dockable **Create Points** pallet and `IMPORTPOINTS`; pallets tear out into their own windows with docking and Windows snapping; added the **Selection Sets** palette, **User commands**, `ARCTEXT`, `TCIRCLE`, right-drag Move/Copy Here and whole-command undo; Model Space **MultiPlot** PDF publishing, Word/DOCX import and Office tables from OLE; hover/selection glow and one shared GPU arena; MCP over streamable HTTP plus takeoff, clearance, script and command ops; **Plugin API v34–v46**; split `ocs_ui`/`ocs_render`/`ocs_session`/`ocs_commands`/`ocs_prefs`/`ocs_mcp`/`ocs_expr` crates; a 10-PR security and CI hardening wave. See the [full v2026.49 release notes](changelogs/v2026.49.md).
 
 ## [v2026.48] - 2026-11-29
 

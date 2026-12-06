@@ -904,12 +904,14 @@ impl DockState {
         self.settings(id).auto_collapse
     }
 
-    /// Whether `side` auto-hides.
+    /// Whether `side` auto-hides; in a narrow window both do, as a pallet
+    /// beside the drawing would leave it no room.
     pub fn edge_auto_hide(&self, side: DockSide) -> bool {
-        match side {
-            DockSide::Left => self.auto_hide.0,
-            DockSide::Right => self.auto_hide.1,
-        }
+        crate::ui::narrow()
+            || match side {
+                DockSide::Left => self.auto_hide.0,
+                DockSide::Right => self.auto_hide.1,
+            }
     }
 
     /// Whether `side` is folded to its icon strip.

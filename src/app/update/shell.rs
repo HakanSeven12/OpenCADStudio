@@ -78,8 +78,12 @@ impl OpenCADStudio {
             // Minimized, the window reports a size no real one has (0 x 0,
             // or 160 x 28 for the frameless window on Windows); fitting the
             // floating ribbon panels into it moved them all to the top-left.
+            // A phone screen or a browser tab is that narrow for real.
             WindowMsg::Resized(w, h)
-                if w < crate::app::MAIN_WINDOW_MIN.0 || h < crate::app::MAIN_WINDOW_MIN.1 =>
+                if (w < crate::app::MAIN_WINDOW_MIN.0 || h < crate::app::MAIN_WINDOW_MIN.1)
+                    && !cfg!(any(target_arch = "wasm32", target_os = "android"))
+                    || w < 1.0
+                    || h < 1.0 =>
             {
                 Task::none()
             }
@@ -87,6 +91,7 @@ impl OpenCADStudio {
                 self.vp_size = ((w - 440.0).max(200.0), h);
                 self.win_size = (w, h);
                 self.ribbon.set_window_size((w, h));
+                crate::ui::set_window_width(w);
                 // A resize may have maximized or restored the window (a
                 // double click, a snap, the system menu): the title bar's
                 // maximize button follows.

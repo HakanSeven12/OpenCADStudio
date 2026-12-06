@@ -65,6 +65,9 @@ pub enum MinimizeMsg {
     LeavePopup,
     /// A panel title or button was clicked.
     Click(Opener),
+    /// The pointer moved over the backdrop of the open peek, to `.0` in
+    /// it.
+    BackdropAt(iced::Point),
     /// A click off the open peek.
     Dismiss,
 }
@@ -85,7 +88,15 @@ pub(super) struct MinState {
     last_tab_click: Option<(usize, Instant)>,
     /// The peek shows its panel's extra tools.
     more: bool,
+    /// Where the pointer last was over the open peek's backdrop, in the
+    /// window.
+    backdrop_at: Option<iced::Point>,
+    /// Where the last press on the backdrop was.
+    dismissed_at: Option<iced::Point>,
 }
+
+/// The anchor of the backdrop behind an open peek.
+const BACKDROP_ID: &str = "ribbon-peek-backdrop";
 
 /// The minimize state the button's face moves to from `current`.
 pub(super) fn next(current: RibbonMinimize, pref: MinimizePref) -> RibbonMinimize {
@@ -157,6 +168,8 @@ impl Ribbon {
         self.min.closing = None;
         self.min.over_popup = false;
         self.min.more = false;
+        self.min.backdrop_at = None;
+        self.min.dismissed_at = None;
         self.collapsed_open = None;
         open
     }
@@ -244,7 +257,10 @@ impl Ribbon {
                     Opener::Tab(index) => self.min.tool_area && index == self.active,
                     Opener::Panel(title) => self.collapsed_open.as_deref() == Some(title),
                 };
-                self.min.opening = (!showing).then_some((opener, now + OPEN_DELAY));
+                // On a touch screen the pointer stays where a finger lifted:
+                // resting there is no hover, so only a tap opens.
+                let rests = !showing && !cfg!(target_os = "android");
+                self.min.opening = rests.then_some((opener, now + OPEN_DELAY));
             }
             // Moving onto a neighbour can report entering it before leaving
             // this one: only what this opener started is undone.
@@ -277,9 +293,35 @@ impl Ribbon {
                     self.open_popup(opener);
                 }
             }
+            MinimizeMsg::BackdropAt(at) => {
+                let origin = recent_bounds(BACKDROP_ID)
+                    .map_or(iced::Point::ORIGIN, |bounds| bounds.position());
+                self.min.backdrop_at = Some(at + (origin - iced::Point::ORIGIN));
+            }
+            // Android and Windows send a tap as a finger and as a mouse
+            // press: a second press with no move between is the same tap.
+            MinimizeMsg::Dismiss
+                if self.min.backdrop_at.is_some()
+                    && self.min.dismissed_at == self.min.backdrop_at => {}
             MinimizeMsg::Dismiss => {
-                self.close_popup();
-                self.close_dropdown();
+                self.min.dismissed_at = self.min.backdrop_at;
+                // A press on another panel's button under the backdrop opens
+                // that panel: a tap has no hover before it to open it.
+                let other = self.min.backdrop_at.and_then(|at| {
+                    self.groups_for(self.active)
+                        .map(|group| group.title)
+                        .filter(|title| self.collapsed_open.as_deref() != Some(*title))
+                        .find(|title| {
+                            recent_bounds(&opener_id(title)).is_some_and(|b| b.contains(at))
+                        })
+                });
+                match other {
+                    Some(title) => self.open_popup(Opener::Panel(title)),
+                    None => {
+                        self.close_popup();
+                        self.close_dropdown();
+                    }
+                }
             }
         }
         false
@@ -602,11 +644,10 @@ impl Ribbon {
         };
         let placed =
             position_ribbon_dropdown(watched(panel), right, h_pad, anchor.y + anchor.height);
-        Some(
-            mouse_area(placed)
-                .on_press(Message::RibbonMinimize(MinimizeMsg::Dismiss))
-                .into(),
-        )
+        let backdrop = mouse_area(placed)
+            .on_move(|at| Message::RibbonMinimize(MinimizeMsg::BackdropAt(at)))
+            .on_press(Message::RibbonMinimize(MinimizeMsg::Dismiss));
+        Some(PosReport::new(BACKDROP_ID, backdrop).into())
     }
 
     /// The peek of panel `title` of the tab on show: the panel with the thin
@@ -803,5 +844,27 @@ mod tests {
         ribbon.on_minimize(MinimizeMsg::Toggle, now);
         assert_eq!(ribbon.minimize(), RibbonMinimize::Off);
         assert!(ribbon.collapsed_open.is_none());
+    }
+
+    /// A tap on another panel's button while a peek is open lands on the
+    /// peek's backdrop: it opens that panel, and a tap off any button
+    /// closes the peek.
+    #[test]
+    fn a_tap_on_another_opener_switches_the_peek() {
+        let mut ribbon = Ribbon::default();
+        let now = Instant::now();
+        crate::ui::wrap_bar::set_drawn_bounds(
+            &opener_id("Modify"),
+            iced::Rectangle::new(iced::Point::new(100.0, 0.0), iced::Size::new(50.0, 90.0)),
+        );
+        ribbon.on_minimize(MinimizeMsg::Click(Opener::Panel("Draw")), now);
+        ribbon.on_minimize(MinimizeMsg::BackdropAt(iced::Point::new(120.0, 40.0)), now);
+        // The tap comes as a finger and as a mouse press.
+        ribbon.on_minimize(MinimizeMsg::Dismiss, now);
+        ribbon.on_minimize(MinimizeMsg::Dismiss, now);
+        assert_eq!(ribbon.collapsed_open.as_deref(), Some("Modify"));
+        ribbon.on_minimize(MinimizeMsg::BackdropAt(iced::Point::new(400.0, 400.0)), now);
+        ribbon.on_minimize(MinimizeMsg::Dismiss, now);
+        assert!(!ribbon.popup_open());
     }
 }

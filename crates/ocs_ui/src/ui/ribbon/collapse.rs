@@ -160,6 +160,20 @@ pub fn decide_levels(mode: CollapseMode, widths: &[Widths], max_w: f32) -> Vec<L
             .filter(|l| **l == Level::Collapsed)
             .for_each(|l| *l = Level::Tight);
     }
+    // The last step of the cascade may free more than it needed: give the
+    // room back, leftmost panel first, one level up where it still fits.
+    for i in 0..levels.len() {
+        for better in [Level::Full, Level::Compact, Level::Collapsed] {
+            if better as usize >= levels[i] as usize {
+                break;
+            }
+            let was = std::mem::replace(&mut levels[i], better);
+            if total(&levels) <= max_w {
+                break;
+            }
+            levels[i] = was;
+        }
+    }
     levels
 }
 
@@ -192,10 +206,28 @@ pub struct CollapsePanels<'a> {
     centered: bool,
 }
 
+/// A press on a row that overflows, which may become a drag of the row.
+#[derive(Clone, Copy, Debug)]
+struct Pan {
+    from: f32,
+    scroll: f32,
+    moving: bool,
+}
+
+/// What a press, move or release on the row does to its scroll.
+#[derive(Clone, Copy)]
+enum PanPhase {
+    Press(Point),
+    Move(Point),
+    Release,
+}
+
 /// How far the pointer moves from the press before the press becomes a drag.
 const DRAG_THRESHOLD: f32 = 5.0;
 /// Inset of the placeholder's dashed outline.
 const PLACEHOLDER_INSET: f32 = 3.0;
+/// Width of the arrows at the ends of a row that overflows.
+const SCROLL_ARROW_W: f32 = 20.0;
 /// Opacity of the panel copy that follows the pointer.
 const GHOST_ALPHA: f32 = 0.9;
 /// How far above or below the tool area the pointer goes before a dragged
@@ -205,6 +237,13 @@ const FLOAT_MARGIN: f32 = crate::ui::style::ribbon_metrics::FLOAT_DRAG_MARGIN;
 /// Tree state: the measurements and the drag in progress.
 #[derive(Default)]
 struct State {
+    /// How far a row too wide for the ribbon is scrolled, and how far it
+    /// can be.
+    scroll: f32,
+    overflow: f32,
+    /// A press on a row that overflows: where it landed and the scroll then;
+    /// once it moves far enough along the row, the row follows it.
+    pan: Option<Pan>,
     measure: MeasureCache,
     drag: Option<Drag>,
 }
@@ -634,6 +673,20 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
             x += shift;
         }
 
+        // A row too wide even at its narrowest (a phone) scrolls: arrows at
+        // its ends move it.
+        let room = limits.max().width;
+        let state = tree.state.downcast_mut::<State>();
+        state.overflow = if room.is_finite() {
+            (x - room).max(0.0)
+        } else {
+            0.0
+        };
+        state.scroll = state.scroll.clamp(0.0, state.overflow);
+        for (_, node_x, _) in &mut placed {
+            *node_x -= state.scroll;
+        }
+
         // The row is as tall as the tallest shown panel, so the ribbon height
         // shrinks as its panels degrade to shorter collapsed / tight buttons.
         // Auto centers against the heights it measured; a forced mode derives the
@@ -662,11 +715,7 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         }
 
         // As wide as the space, so the title strip reaches its right edge.
-        let width = if limits.max().width.is_finite() {
-            x.max(limits.max().width)
-        } else {
-            x
-        };
+        let width = if room.is_finite() { room } else { x };
         layout::Node::with_children(Size::new(width, row_h), children)
     }
 
@@ -683,6 +732,93 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         let levels = self.levels_snapshot(self.panels.len());
         let mut cursor = cursor;
         let state = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
+        let (back, on) = scroll_arrows(bounds, state.scroll, state.overflow);
+        let on_arrow = |at: Point| {
+            back.is_some_and(|r| r.contains(at)) || on.is_some_and(|r| r.contains(at))
+        };
+        // Android and Windows turn a tap into a mouse press too; the browser
+        // sends the finger alone.
+        let pressed = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
+            #[cfg(target_arch = "wasm32")]
+            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => Some(*position),
+            _ => None,
+        };
+        if let Some(at) = pressed.filter(|&at| on_arrow(at)) {
+            let step = (bounds.width - 2.0 * SCROLL_ARROW_W).max(SCROLL_ARROW_W) * 0.8;
+            let step = if back.is_some_and(|r| r.contains(at)) {
+                -step
+            } else {
+                step
+            };
+            state.scroll = (state.scroll + step).clamp(0.0, state.overflow);
+            shell.invalidate_layout();
+            shell.request_redraw();
+            shell.capture_event();
+            return;
+        }
+        if cursor.position().is_some_and(on_arrow) {
+            cursor = mouse::Cursor::Unavailable;
+        }
+        // A row that overflows also follows a drag along it, as a finger
+        // moves it; a press that hardly moves stays a click on its button.
+        let phase = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                cursor.position_over(bounds).map(PanPhase::Press)
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                Some(PanPhase::Move(*position))
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                Some(PanPhase::Release)
+            }
+            #[cfg(target_arch = "wasm32")]
+            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
+                bounds.contains(*position).then_some(PanPhase::Press(*position))
+            }
+            #[cfg(target_arch = "wasm32")]
+            Event::Touch(iced::touch::Event::FingerMoved { position, .. }) => {
+                Some(PanPhase::Move(*position))
+            }
+            #[cfg(target_arch = "wasm32")]
+            Event::Touch(
+                iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. },
+            ) => Some(PanPhase::Release),
+            _ => None,
+        };
+        match phase {
+            Some(PanPhase::Press(at)) if state.overflow > 0.0 => {
+                state.pan = Some(Pan {
+                    from: at.x,
+                    scroll: state.scroll,
+                    moving: false,
+                });
+            }
+            // A press on a panel's title strip drags the panel instead.
+            Some(PanPhase::Move(at)) if state.drag.is_none() => {
+                if let Some(pan) = state.pan {
+                    let dx = at.x - pan.from;
+                    let moving = pan.moving || dx.abs() > DRAG_THRESHOLD;
+                    state.pan = Some(Pan { moving, ..pan });
+                    if moving {
+                        state.scroll = (pan.scroll - dx).clamp(0.0, state.overflow);
+                        cursor = mouse::Cursor::Unavailable;
+                        shell.invalidate_layout();
+                        shell.request_redraw();
+                        shell.capture_event();
+                    }
+                }
+            }
+            Some(PanPhase::Release) => {
+                // The buttons see the release away from them: no click.
+                if state.pan.take().is_some_and(|pan| pan.moving) {
+                    cursor = mouse::Cursor::Unavailable;
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if self.drag_strip > 0.0 && !shell.is_event_captured() =>
@@ -864,6 +1000,130 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        renderer.with_layer(layout.bounds(), |renderer| {
+            self.draw_row(tree, renderer, theme, style, layout, cursor, viewport);
+        });
+        // A layer of their own: the row's layer is drawn over its parent's.
+        renderer.with_layer(layout.bounds(), |renderer| {
+            let state = tree.state.downcast_ref::<State>();
+            let (back, on) = scroll_arrows(layout.bounds(), state.scroll, state.overflow);
+            for (area, path) in [(back, "M15 5l-7 7 7 7"), (on, "M9 5l7 7-7 7")] {
+                let Some(area) = area else { continue };
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: area,
+                        border: Border {
+                            color: chrome::border(theme),
+                            width: 1.0,
+                            radius: 0.0.into(),
+                        },
+                        shadow: Shadow::default(),
+                        snap: true,
+                    },
+                    Background::Color(chrome::bar(theme)),
+                );
+                let icon = Rectangle {
+                    x: area.center_x() - 8.0,
+                    y: area.center_y() - 8.0,
+                    width: 16.0,
+                    height: 16.0,
+                };
+                iced::advanced::svg::Renderer::draw_svg(
+                    renderer,
+                    iced::advanced::svg::Svg::new(arrow_svg(path))
+                        .color(chrome::title_text(theme)),
+                    icon,
+                    area,
+                );
+            }
+        });
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut widget::Tree,
+        layout: Layout<'b>,
+        _renderer: &Renderer,
+        _viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let levels = self.levels_snapshot(self.panels.len());
+
+        // A dragged panel's copy follows the pointer; nothing else shows.
+        let dragged = tree
+            .state
+            .downcast_ref::<State>()
+            .drag
+            .as_ref()
+            .filter(|drag| drag.moving)
+            .map(|drag| (drag.panel, drag.grab, drag.cursor, drag.outside));
+        if let Some((p, grab, at, outside)) = dragged {
+            let level = levels.get(p).copied().unwrap_or(Level::Full);
+            // Off the ribbon the copy is the full panel, as it will float.
+            let level = if outside && self.panels.get(p)?.elements[Level::Full as usize].is_some() {
+                Level::Full
+            } else {
+                level
+            };
+            let content = self.panels.get_mut(p)?.elements[level as usize].as_mut()?;
+            return Some(overlay::Element::new(Box::new(GhostOverlay {
+                content,
+                tree: &mut tree.children[slot(p, level)],
+                grab,
+                at,
+                outside,
+            })));
+        }
+
+        // Forward the SHOWN children's overlays. Every ribbon
+        // tooltip is an iced overlay produced inside these children, so
+        // returning None here left all of them permanently dead (#411 — a
+        // regression from the day this widget replaced the plain row).
+        // Split borrows so each shown child and its tree slot are disjoint.
+        let mut overlays = Vec::new();
+        let mut tree_rest = tree.children.as_mut_slice();
+        for ((i, panel), child_layout) in self.panels.iter_mut().enumerate().zip(layout.children())
+        {
+            if tree_rest.len() < SLOTS {
+                break;
+            }
+            let (chunk, rest) = tree_rest.split_at_mut(SLOTS);
+            tree_rest = rest;
+            let level = levels.get(i).copied().unwrap_or(Level::Full);
+            let Some(child) = panel.elements[level as usize].as_mut() else {
+                continue;
+            };
+            if let Some(o) = child.as_widget_mut().overlay(
+                &mut chunk[level as usize],
+                child_layout,
+                _renderer,
+                _viewport,
+                translation,
+            ) {
+                overlays.push(o);
+            }
+        }
+        if overlays.is_empty() {
+            None
+        } else {
+            Some(overlay::Group::with_children(overlays).overlay())
+        }
+    }
+}
+
+impl CollapsePanels<'_> {
+    /// The panels and the lines between them.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_row(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
         let levels = self.levels_snapshot(self.panels.len());
         let n = self.panels.len();
         let drag = tree
@@ -1001,78 +1261,45 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
             );
         }
     }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut widget::Tree,
-        layout: Layout<'b>,
-        _renderer: &Renderer,
-        _viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let levels = self.levels_snapshot(self.panels.len());
-
-        // A dragged panel's copy follows the pointer; nothing else shows.
-        let dragged = tree
-            .state
-            .downcast_ref::<State>()
-            .drag
-            .as_ref()
-            .filter(|drag| drag.moving)
-            .map(|drag| (drag.panel, drag.grab, drag.cursor, drag.outside));
-        if let Some((p, grab, at, outside)) = dragged {
-            let level = levels.get(p).copied().unwrap_or(Level::Full);
-            // Off the ribbon the copy is the full panel, as it will float.
-            let level = if outside && self.panels.get(p)?.elements[Level::Full as usize].is_some() {
-                Level::Full
-            } else {
-                level
-            };
-            let content = self.panels.get_mut(p)?.elements[level as usize].as_mut()?;
-            return Some(overlay::Element::new(Box::new(GhostOverlay {
-                content,
-                tree: &mut tree.children[slot(p, level)],
-                grab,
-                at,
-                outside,
-            })));
-        }
-
-        // Forward the SHOWN children's overlays. Every ribbon
-        // tooltip is an iced overlay produced inside these children, so
-        // returning None here left all of them permanently dead (#411 — a
-        // regression from the day this widget replaced the plain row).
-        // Split borrows so each shown child and its tree slot are disjoint.
-        let mut overlays = Vec::new();
-        let mut tree_rest = tree.children.as_mut_slice();
-        for ((i, panel), child_layout) in self.panels.iter_mut().enumerate().zip(layout.children())
-        {
-            if tree_rest.len() < SLOTS {
-                break;
-            }
-            let (chunk, rest) = tree_rest.split_at_mut(SLOTS);
-            tree_rest = rest;
-            let level = levels.get(i).copied().unwrap_or(Level::Full);
-            let Some(child) = panel.elements[level as usize].as_mut() else {
-                continue;
-            };
-            if let Some(o) = child.as_widget_mut().overlay(
-                &mut chunk[level as usize],
-                child_layout,
-                _renderer,
-                _viewport,
-                translation,
-            ) {
-                overlays.push(o);
-            }
-        }
-        if overlays.is_empty() {
-            None
-        } else {
-            Some(overlay::Group::with_children(overlays).overlay())
-        }
-    }
 }
+
+/// The back and on arrows of a row scrolled `scroll` of its `overflow`.
+fn scroll_arrows(
+    bounds: Rectangle,
+    scroll: f32,
+    overflow: f32,
+) -> (Option<Rectangle>, Option<Rectangle>) {
+    let arrow = |x: f32| Rectangle {
+        x,
+        y: bounds.y,
+        width: SCROLL_ARROW_W,
+        height: bounds.height,
+    };
+    (
+        (scroll > 0.5).then(|| arrow(bounds.x)),
+        (scroll < overflow - 0.5).then(|| arrow(bounds.x + bounds.width - SCROLL_ARROW_W)),
+    )
+}
+
+fn arrow_svg(path: &'static str) -> iced::advanced::svg::Handle {
+    thread_local! {
+        static ARROWS: RefCell<Vec<(&'static str, iced::advanced::svg::Handle)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+    ARROWS.with(|arrows| {
+        let mut arrows = arrows.borrow_mut();
+        if let Some((_, handle)) = arrows.iter().find(|(p, _)| *p == path) {
+            return handle.clone();
+        }
+        let source = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+        );
+        let handle = iced::advanced::svg::Handle::from_memory(source.into_bytes());
+        arrows.push((path, handle.clone()));
+        handle
+    })
+}
+
 
 impl<'a> From<CollapsePanels<'a>> for Element<'a, Message> {
     fn from(w: CollapsePanels<'a>) -> Self {
@@ -1463,6 +1690,19 @@ mod tests {
         );
     }
 
+    /// Room the cascade's last step freed goes back to a panel to its right.
+    #[test]
+    fn auto_gives_spare_room_back() {
+        let right = w(200.0, 150.0, 80.0, 60.0);
+        let widths = [w(300.0, 100.0, 60.0, 40.0), right, right, right];
+        // All three right panels collapse (540), the left one turns compact
+        // (340); 80 spare lets the first right panel be compact again.
+        assert_eq!(
+            decide_levels(CollapseMode::Auto, &widths, 420.0),
+            vec![Level::Compact, Level::Compact, Level::Collapsed, Level::Collapsed]
+        );
+    }
+
     /// No panels means no levels, in Auto and every forced mode.
     #[test]
     fn no_panels_stays_empty() {
@@ -1588,6 +1828,15 @@ mod tests {
             }
             if total(&levels) > max_w {
                 levels.iter_mut().filter(|l| **l == 2).for_each(|l| *l = 3);
+            }
+            for i in 0..levels.len() {
+                for better in 0..levels[i] {
+                    let was = std::mem::replace(&mut levels[i], better);
+                    if total(&levels) <= max_w {
+                        break;
+                    }
+                    levels[i] = was;
+                }
             }
             levels
         }

@@ -70,3 +70,20 @@ pub fn with_headless_ui(test: impl FnOnce() + Send + 'static) {
         .join()
         .unwrap_or_else(|error| std::panic::resume_unwind(error));
 }
+
+static NARROW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Narrower than this, the window has no room for side-by-side layouts: a
+/// phone held upright.
+pub const NARROW_WINDOW_W: f32 = 600.0;
+
+/// Whether the window is narrower than [`NARROW_WINDOW_W`]: docked pallets
+/// auto-hide and dialogs stack what stands side by side.
+pub fn narrow() -> bool {
+    NARROW.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Record the window's width for [`narrow`].
+pub fn set_window_width(width: f32) {
+    NARROW.store(width < NARROW_WINDOW_W, std::sync::atomic::Ordering::Relaxed);
+}

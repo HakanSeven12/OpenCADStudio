@@ -3267,7 +3267,9 @@ fn first_tool_icon(group: &RibbonGroup) -> Option<IconKind> {
 /// first tool, its title and a ▾, as high as the tool area. A click, or the
 /// pointer resting on it, opens the panel's peek under it (`minimized_popup`).
 /// In the `tight` step the title wraps onto two lines, so the button is
-/// narrower. It lights while one of the panel's tools runs (`holds`) and
+/// narrower. With panel `titles` the title sits in the strip under the
+/// button instead, as on the other panels, and the button keeps its icon
+/// and ▾. It lights while one of the panel's tools runs (`holds`) and
 /// shows hovered while its peek is `open`.
 pub(super) fn collapsed_button<'a>(
     title: &'static str,
@@ -3293,14 +3295,15 @@ pub(super) fn collapsed_button<'a>(
                 iced::advanced::text::Wrapping::None
             }),
     );
-    let content = column![icon, label, crate::ui::icons::dropdown_arrow()]
-        .align_x(iced::Center)
-        .spacing(metrics::GAP);
-    let height = if titles {
-        metrics::COLLAPSED_H
+    let (content, height, strip) = if titles {
+        let content = column![icon, crate::ui::icons::dropdown_arrow()];
+        let strip = container(label).center_y(PANEL_TITLE_H);
+        (content, LARGE_H, Some(strip))
     } else {
-        metrics::COLLAPSED_UNTITLED_H
+        let content = column![icon, label, crate::ui::icons::dropdown_arrow()];
+        (content, metrics::COLLAPSED_UNTITLED_H, None)
     };
+    let content = content.align_x(iced::Center).spacing(metrics::GAP);
     let opener = minimize::Opener::Panel(title);
     let face = button(content)
         .on_press(Message::RibbonMinimize(minimize::MinimizeMsg::Click(
@@ -3319,7 +3322,7 @@ pub(super) fn collapsed_button<'a>(
             top: metrics::LARGE_PAD_TOP,
             ..Padding::from([0.0, metrics::CONTENT_PAD_SIDE])
         });
-    let face = if tight {
+    let face = if tight && !titles {
         // Narrow: as wide as the title's longest word.
         face.into()
     } else {
@@ -3334,6 +3337,21 @@ pub(super) fn collapsed_button<'a>(
         .on_exit(Message::RibbonMinimize(minimize::MinimizeMsg::LeaveOpener(
             opener,
         )));
+    let face: Element<'a, Message> = match strip {
+        Some(strip) => {
+            let body = container(face).padding(Padding {
+                top: metrics::CONTENT_PAD_TOP,
+                right: metrics::CONTENT_PAD_SIDE,
+                bottom: metrics::CONTENT_PAD_BOTTOM,
+                left: metrics::CONTENT_PAD_SIDE,
+            });
+            let body = body.height(metrics::CONTENT_H).into();
+            panel_frame::PanelFrame::new(body, PANEL_TITLE_H, None)
+                .title(Some(strip.into()))
+                .into()
+        }
+        None => face.into(),
+    };
     keytips::anchor_with(
         || keytips::collapsed_anchor(title),
         PosReport::owned(minimize::opener_id(title), face),

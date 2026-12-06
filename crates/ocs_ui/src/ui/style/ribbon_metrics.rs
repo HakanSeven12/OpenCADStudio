@@ -218,8 +218,8 @@ pub const LARGE_PAD_TOP: f32 = 3.0;
 pub const LARGE_FACE_H: f32 = 36.0;
 /// Distance from the bottom of a large split button to its arrow.
 pub const LARGE_ARROW_BOTTOM: f32 = 10.0;
-/// Height of a collapsed panel's button, with and without panel titles.
-pub const COLLAPSED_H: f32 = 93.0;
+/// Height of a collapsed panel's button without panel titles; with them
+/// it is a large button over the title strip.
 pub const COLLAPSED_UNTITLED_H: f32 = 84.0;
 
 // ── Minimized ribbon ───────────────────────────────────────────────────────
@@ -254,7 +254,7 @@ pub const DROPDOWN_ARROW_H: f32 = 3.0;
 const _: () = {
     assert!(CONTENT_PAD_TOP + LARGE_H + CONTENT_PAD_BOTTOM == CONTENT_H);
     assert!(LARGE_H <= TOOL_AREA_UNTITLED_H);
-    assert!(COLLAPSED_H <= TOOL_AREA_H && COLLAPSED_UNTITLED_H <= TOOL_AREA_UNTITLED_H);
+    assert!(COLLAPSED_UNTITLED_H <= TOOL_AREA_UNTITLED_H);
 };
 
 #[cfg(test)]

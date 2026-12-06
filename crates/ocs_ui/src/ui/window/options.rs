@@ -2025,6 +2025,14 @@ pub fn view_window<'a>(
                 .sum()
         })
         .collect();
+    // A narrow window (a phone) has no room for the rail beside the page:
+    // the pages are a list above it instead.
+    let narrow = crate::ui::narrow();
+    let choices: Vec<(OptionsTab, String)> = pages
+        .iter()
+        .map(|(tab, _, name, _, _)| (*tab, name.clone()))
+        .collect();
+    let current = choices.iter().find(|(tab, _)| *tab == active_tab).cloned();
     let mut rail_items = column![].spacing(2);
     for (index, (tab, icon, name, _, _)) in pages.iter().enumerate() {
         if searching && hits[index] == 0 {
@@ -2060,6 +2068,32 @@ pub fn view_window<'a>(
     .height(sizing.height)
     .padding([18, 12])
     .style(ss::rail_style);
+    let rail: Element<'a, Message> = if narrow {
+        let page = crate::ui::dropdown_list::pick_list(current, choices, |choice| {
+            choice.1.clone()
+        })
+        .style(crate::ui::style::panel_look::choice_style)
+        .menu_style(crate::ui::style::panel_look::choice_menu)
+        .text_size(crate::ui::style::panel_look::CHOICE_TEXT)
+        .padding(crate::ui::style::panel_look::CHOICE_PADDING)
+        .on_select(|choice| Message::Options(OptionsMsg::TabChanged(choice.0)))
+        .width(Fill);
+        container(
+            column![
+                ss::search_box(&crate::t!("Search settings"), search, |query| {
+                    Message::Options(OptionsMsg::SearchChanged(query))
+                }),
+                page,
+            ]
+            .spacing(8),
+        )
+        .width(Fill)
+        .padding([12, 16])
+        .style(ss::rail_style)
+        .into()
+    } else {
+        rail.into()
+    };
 
     let (title, hint, cards) = if searching {
         // Every matching setting, in cards named "Page › Section".
@@ -2141,16 +2175,30 @@ pub fn view_window<'a>(
     } else {
         Space::new().into()
     };
-    let footer = container(
+    let footer: Element<'a, Message> = if narrow {
+        column![
+            row![restore, Space::new().width(Fill), status]
+                .spacing(10)
+                .align_y(iced::Center),
+            row![Space::new().width(Fill), cancel, apply, ok].spacing(10),
+        ]
+        .spacing(8)
+        .into()
+    } else {
         row![restore, Space::new().width(Fill), status, cancel, apply, ok]
             .spacing(10)
-            .align_y(iced::Center),
-    )
-    .padding([12, 28]);
+            .align_y(iced::Center)
+            .into()
+    };
+    let footer = container(footer).padding(if narrow { [10, 16] } else { [12, 28] });
 
     let pane = column![content, footer].width(Fill).height(sizing.height);
 
-    let body = row![rail, pane].width(sizing.width).height(sizing.height);
+    let body: Element<'a, Message> = if narrow {
+        column![rail, pane].width(sizing.width).height(sizing.height).into()
+    } else {
+        row![rail, pane].width(sizing.width).height(sizing.height).into()
+    };
 
     let intrinsic = sizing.width == crate::ui::modal::ModalSizing::INTRINSIC.width;
     let main = container(body)

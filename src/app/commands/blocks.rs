@@ -2955,6 +2955,66 @@ mod tests {
     }
 
     #[test]
+    fn blockpalette_drop_keeps_the_block_at_the_cursor_for_a_typed_point() {
+        let mut app = fresh_app();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut line = document::entities::Line::new();
+        line.end = document::types::Vector3::new(10.0, 0.0, 0.0);
+        app.tabs[i]
+            .scene
+            .define_block_from_owned_entities(
+                vec![document::EntityType::Line(line)],
+                "Widget",
+                glam::DVec3::ZERO,
+            )
+            .unwrap();
+        app.refresh_block_palette();
+        let inserts = |app: &OpenCADStudio| -> Vec<document::types::Vector3> {
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|e| match e {
+                    document::EntityType::Insert(ins) if ins.block_name == "Widget" => {
+                        Some(ins.insert_point)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let dropped = glam::DVec3::new(500.0, 300.0, 0.0);
+        // Insertion point on screen (the default): the drop leaves the block at
+        // the cursor; a typed point places it there.
+        assert!(app.block_dialogs.block_palette.options.insertion_point);
+        let _ = app.palette_insert(
+            crate::ui::window::block_palette::Item::Current("Widget".into()),
+            Some(dropped),
+        );
+        assert!(
+            inserts(&app).is_empty(),
+            "the drop must not place the block yet"
+        );
+        assert!(app.tabs[i].active_cmd.is_some());
+        // The dynamic-input boxes are there straight away (0 Tab 0 without
+        // moving the mouse first).
+        assert!(!app.tabs[i].dyn_fields.is_empty());
+        let _ = app.feed_command(crate::command::StepInput::Point(glam::DVec3::ZERO));
+        assert_eq!(inserts(&app), vec![document::types::Vector3::ZERO]);
+        // Without it the block goes in where it lands.
+        app.block_dialogs.block_palette.options.insertion_point = false;
+        let _ = app.palette_insert(
+            crate::ui::window::block_palette::Item::Current("Widget".into()),
+            Some(dropped),
+        );
+        assert_eq!(
+            inserts(&app).last().copied(),
+            Some(document::types::Vector3::new(500.0, 300.0, 0.0))
+        );
+    }
+
+    #[test]
     fn blockpalette_refresh_keeps_previews_of_blocks_a_change_did_not_touch() {
         use std::rc::Rc;
         let mut app = fresh_app();

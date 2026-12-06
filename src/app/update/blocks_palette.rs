@@ -415,6 +415,12 @@ impl OpenCADStudio {
             .and_then(|b| b.preview.wires().map(<[_]>::to_vec))
             .unwrap_or_else(|| self.tabs[i].scene.block_preview_wires(name));
         let mut options = self.block_dialogs.block_palette.options.clone();
+        // With the insertion point specified on screen (the palette's
+        // default) a dropped block stays at the cursor like a clicked one, so
+        // the point can be picked or typed (`0,0`, or 0 Tab 0 with dynamic
+        // input) – the way other CAD programs carry on with an insert after a
+        // drag. Without it the block goes in where it lands.
+        let drop_at = drop_at.filter(|_| !options.insertion_point);
         if drop_at.is_some() {
             // A dropped block goes in where it lands with the fixed values.
             options.insertion_point = false;
@@ -448,7 +454,12 @@ impl OpenCADStudio {
             Some(result) => self.apply_cmd_result(result),
             None => {
                 self.command_line.push_info(&prompt);
-                Task::none()
+                // Like a typed command: the dynamic-input boxes and the block
+                // at the cursor are there at once, without first moving the
+                // mouse, so a point can be typed straight after the drop.
+                self.sync_dyn_fields();
+                self.refresh_active_cmd_preview(i);
+                self.focus_cmd_input()
             }
         }
     }

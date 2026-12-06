@@ -457,6 +457,7 @@ const ROWS: &[Row] = &[
     row_then("toggle_ortho", &[], "{}", Completed, |app| {
         app.drafting_settings.ortho_mode != fresh().drafting_settings.ortho_mode
     }),
+    row("drafting_settings", "{}", WaitingInput),
     // Editors that are not open.
     row("grip_menu_pick", r#"{"value":"0"}"#, Code("menu_closed")),
     row("mtext_insert", r#"{"value":"x"}"#, Code("editor_closed")),

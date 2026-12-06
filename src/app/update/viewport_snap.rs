@@ -675,7 +675,7 @@ fn project_hit_to_paper(
         extension_base2: hit.extension_base2.map(to_canvas),
         extension_origin: hit.extension_origin.map(|p| frame.model_to_paper(p)),
         extension_dir: hit.extension_dir.map(|d| {
-            let mapped = frame.model_to_paper_dir(d.truncate());
+            let mapped = frame.model_to_paper_dir(d);
             glam::DVec3::new(mapped.x, mapped.y, d.z)
         }),
         viewport: Some(viewport),

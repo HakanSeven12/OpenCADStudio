@@ -7,10 +7,13 @@ use crate::snap::DimensionAssociationSource;
 use crate::snap::SnapType;
 pub use crate::entities::viewport::MeasurementScale;
 
-/// Planar orthographic mapping between a layout viewport's paper rectangle and
-/// the model plane it displays. Handles pan (`model_target` / `paper_center`),
-/// scale (paper units per model unit) and in-plane rotation (`twist`,
-/// radians, counter-clockwise, applied to model geometry before scaling).
+/// Orthographic mapping between a layout viewport's paper rectangle and the
+/// model it displays. `plan` first turns model space into the view plane
+/// (identity for a plan view; screen right, up and the view normal as rows
+/// for any other view). Then pan (`model_target` / `paper_center`), scale
+/// (paper units per model unit) and in-plane rotation (`twist`, radians,
+/// counter-clockwise, applied before scaling; 0 for a non-plan view, whose
+/// rows carry it).
 ///
 /// Constructed by `Scene::viewport_frame`. All arithmetic is `f64`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +30,8 @@ pub struct ViewportFrame {
     pub twist: f64,
     /// `true` when the viewport is display-locked (snapping still allowed).
     pub locked: bool,
+    /// Model -> view plane rotation; identity for a plan view.
+    pub plan: DMat3,
 }
 
 impl ViewportFrame {
@@ -48,21 +53,31 @@ impl ViewportFrame {
         self.model_to_paper_matrix().inverse()
     }
 
-    /// Project a model-space point onto the paper sheet. `z` passes through.
-    pub fn model_to_paper(&self, p: DVec3) -> DVec3 {
-        let q = self.model_to_paper_matrix().transform_point2(p.truncate());
-        DVec3::new(q.x, q.y, p.z)
+    /// `true` for a plan view (model XY on the sheet, possibly twisted).
+    pub fn is_plan(&self) -> bool {
+        self.plan == DMat3::IDENTITY
     }
 
-    /// Lift a paper-sheet point into model space. `z` passes through.
+    /// Project a model-space point onto the paper sheet. In a plan view `z`
+    /// passes through; any other view's depth is not a sheet elevation, so
+    /// the point lands at 0.
+    pub fn model_to_paper(&self, p: DVec3) -> DVec3 {
+        let v = self.plan * p;
+        let q = self.model_to_paper_matrix().transform_point2(v.truncate());
+        DVec3::new(q.x, q.y, if self.is_plan() { v.z } else { 0.0 })
+    }
+
+    /// Lift a paper-sheet point into model space; `z` is the depth along the
+    /// view normal (the elevation in a plan view).
     pub fn paper_to_model(&self, p: DVec3) -> DVec3 {
         let q = self.paper_to_model_matrix().transform_point2(p.truncate());
-        DVec3::new(q.x, q.y, p.z)
+        self.plan.transpose() * DVec3::new(q.x, q.y, p.z)
     }
 
     /// Model -> paper for a direction (rotation + scale, no translation).
-    pub fn model_to_paper_dir(&self, d: DVec2) -> DVec2 {
-        self.model_to_paper_matrix().transform_vector2(d)
+    pub fn model_to_paper_dir(&self, d: DVec3) -> DVec2 {
+        self.model_to_paper_matrix()
+            .transform_vector2((self.plan * d).truncate())
     }
 
     /// Factor a paper-space length must be multiplied by to recover the model
@@ -196,6 +211,7 @@ mod tests {
             scale,
             twist,
             locked: false,
+            plan: DMat3::IDENTITY,
         }
     }
 

@@ -117,19 +117,23 @@ impl Scene {
         if cam.projection != view::camera::Projection::Orthographic {
             return None;
         }
-        // Screen right/up of the viewport camera, in model space. A planar
-        // frame exists only when both stay in the model XY plane and form a
-        // right-handed pair (a plan view, possibly twisted). Anything else is
-        // an oblique 3-D view: unsupported.
+        // Screen right/up of the viewport camera, in model space. A plan
+        // view (both in the model XY plane, right-handed, possibly twisted)
+        // maps model XY straight onto the sheet; any other view (an
+        // elevation, an isometric) first turns model space into its view
+        // plane, with the twist in those rows.
         let right = (cam.rotation * glam::Vec3::X).as_dvec3();
         let up = (cam.rotation * glam::Vec3::Y).as_dvec3();
-        if !right.is_finite() || !up.is_finite() || right.z.abs() > 1e-6 || up.z.abs() > 1e-6 {
+        if !right.is_finite() || !up.is_finite() {
             return None;
         }
         let normal = right.cross(up);
-        if normal.z < 1.0 - 1e-6 {
-            return None; // mirrored or degenerate
-        }
+        let plan_view = right.z.abs() <= 1e-6 && up.z.abs() <= 1e-6 && normal.z >= 1.0 - 1e-6;
+        let plan = if plan_view {
+            glam::DMat3::IDENTITY
+        } else {
+            glam::DMat3::from_cols(right, up, normal).transpose()
+        };
         // Model units visible across the viewport's height -> paper per model.
         let model_height = cam.ortho_size() as f64 * 2.0;
         if !model_height.is_finite() || model_height < 1e-12 {
@@ -142,14 +146,15 @@ impl Scene {
         // `ViewportFrame` rotates model geometry by `twist` (CCW) before
         // scaling; the row that produces the paper X component is `right`, so
         // cos(twist) = right.x and sin(twist) = -right.y.
-        let twist = (-right.y).atan2(right.x);
+        let twist = if plan_view { (-right.y).atan2(right.x) } else { 0.0 };
         Some(ViewportFrame {
             viewport: vp_handle,
             paper_center,
-            model_target: glam::DVec2::new(cam.target.x, cam.target.y),
+            model_target: (plan * cam.target).truncate(),
             scale,
             twist,
             locked,
+            plan,
         })
     }
 
@@ -164,7 +169,7 @@ impl Scene {
         paper: &[glam::DVec2],
     ) -> bool {
         use crate::scene::viewport_ref::ViewportFrame;
-        let Some(frame) = self.viewport_frame(vp_handle) else {
+        let Some(frame) = self.viewport_frame(vp_handle).filter(ViewportFrame::is_plan) else {
             return false;
         };
         if frame.locked {

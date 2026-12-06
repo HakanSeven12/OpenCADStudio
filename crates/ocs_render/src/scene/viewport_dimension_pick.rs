@@ -41,7 +41,12 @@ impl Scene {
         paper: DVec3,
         aperture_paper: f64,
     ) -> Option<ViewportDimensionPick> {
-        for frame in self.viewport_frames_at_paper_point(paper) {
+        // The pick measures planar model geometry: plan views only.
+        for frame in self
+            .viewport_frames_at_paper_point(paper)
+            .into_iter()
+            .filter(ViewportFrame::is_plan)
+        {
             let model_point = frame.paper_to_model(paper);
             let aperture_model =
                 (aperture_paper.max(0.0) * frame.paper_to_model_length_factor()).max(1e-9);
@@ -381,6 +386,7 @@ mod tests {
             scale: 0.1,
             twist: 0.4,
             locked: false,
+            plan: glam::DMat3::IDENTITY,
         }
     }
 

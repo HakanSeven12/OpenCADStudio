@@ -279,7 +279,7 @@ impl ChainMap {
         let direction = self.transform.apply_rotation(direction);
         match &self.frame {
             Some(frame) => {
-                let xy = frame.model_to_paper_dir(glam::DVec2::new(direction.x, direction.y));
+                let xy = frame.model_to_paper_dir(glam::DVec3::new(direction.x, direction.y, direction.z));
                 Vector3::new(xy.x, xy.y, direction.z)
             }
             None => direction,

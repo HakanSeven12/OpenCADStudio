@@ -2198,6 +2198,7 @@ fn start_chspace_target_args(app: &mut OpenCADStudio, command_text: &str, i: usi
     let Some(frame) = scene
         .session.active_viewport
         .and_then(|vp| scene.viewport_frame(vp))
+        .filter(crate::scene::viewport_ref::ViewportFrame::is_plan)
     else {
         app.command_line.push_error(
             crate::t!("CHSPACE: No plan-view viewport to change space through.")
@@ -2361,7 +2362,7 @@ fn start_chspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
                 .and_then(|frames| frames.into_iter().next())
         }
     };
-    let Some(frame) = frame else {
+    let Some(frame) = frame.filter(crate::scene::viewport_ref::ViewportFrame::is_plan) else {
         app.command_line.push_error(
             crate::t!("CHSPACE: No plan-view viewport to change space through.")
                 .as_ref(),

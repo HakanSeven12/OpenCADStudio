@@ -637,7 +637,7 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
         if viewport.common.owner_handle != owner || !viewport.is_on() {
             continue;
         }
-        let Some(frame) = scene.viewport_frame(handle) else {
+        let Some(frame) = scene.viewport_frame(handle).filter(|f| f.is_plan()) else {
             continue;
         };
         let (cx, cy) = (viewport.center.x, viewport.center.y);

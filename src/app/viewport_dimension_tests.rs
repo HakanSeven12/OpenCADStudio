@@ -562,9 +562,11 @@ fn viewport_dimension_preview_uses_candidate_scale_only_before_second_pick() {
 
 #[test]
 fn viewport_dimension_snap_query_matches_pan_scale_and_twist() {
-    for (height, twist, target) in [
-        (1000.0, 0.0, Vector3::ZERO),
-        (500.0, 0.45, Vector3::new(80.0, 20.0, 0.0)),
+    for (height, twist, target, direction) in [
+        (1000.0, 0.0, Vector3::ZERO, Vector3::UNIT_Z),
+        (500.0, 0.45, Vector3::new(80.0, 20.0, 0.0), Vector3::UNIT_Z),
+        // A front elevation: snapping through it from the sheet works too.
+        (1000.0, 0.0, Vector3::ZERO, Vector3::new(0.0, -1.0, 0.0)),
     ] {
         let (mut app, line, initial) = fixture();
         let i = app.active_tab;
@@ -577,6 +579,7 @@ fn viewport_dimension_snap_query_matches_pan_scale_and_twist() {
         vp.custom_scale = vp.height / height;
         vp.twist_angle = twist;
         vp.view_target = target;
+        vp.view_direction = direction;
         let frame = app.tabs[i].scene.viewport_frame(initial.viewport).unwrap();
         let model = DVec3::X * 100.0;
         let paper = frame.model_to_paper(model);

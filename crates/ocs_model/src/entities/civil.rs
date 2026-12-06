@@ -12,6 +12,7 @@ use document::classes::civil::{
 use document::objects::ObjectType;
 use document::entities::{EntityType, ExtendedEntityData};
 use document::types::Handle;
+use std::sync::Arc;
 
 use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::display::proxy_graphics::{
@@ -25,6 +26,10 @@ type Key = (usize, usize);
 
 /// Decoded geometry of the slow kinds (TIN, corridor), keyed by the record
 /// bytes it came from; an edited record has new bytes and decodes again.
+/// Callers that decode megabyte buffers (a TIN surface's edge set) cache
+/// `Arc<_>`: a hit then hands out the shared buffer instead of a full copy,
+/// and every consumer between the cache and the wire pipeline reads it in
+/// place.
 // ponytail: never evicts; bound it if drawings are edited heavily in one session.
 fn cached<T: Clone + Default + Send + Sync + 'static>(
     data: &ArchEntityData,
@@ -67,7 +72,7 @@ pub fn render(data: &ArchEntityData, handle: u64, document: &document::Document)
         return None;
     }
     let drawn = decoded(data, handle, document)?;
-    let points = chains(drawn.polylines.into_iter().map(|p| p.points));
+    let points = chains(drawn.polylines.into_iter().map(|p| Arc::unwrap_or_clone(p.points)));
     (points.len() >= 2).then(|| RenderEntity {
         object: RenderObject::Lines(points),
         snap_pts: Vec::new(),
@@ -131,6 +136,12 @@ fn component(document: &document::Document, components: Option<&[DisplayComponen
 
 /// Lines drawn with a component's style; nothing when it is hidden.
 fn styled(out: &mut Decoded, style: Option<ProxyStyle>, points: Vec<[f64; 3]>) {
+    styled_shared(out, style, Arc::new(points))
+}
+
+/// Same, for points another holder (the decoded-geometry cache) already owns:
+/// the buffer is shared, not copied.
+fn styled_shared(out: &mut Decoded, style: Option<ProxyStyle>, points: Arc<Vec<[f64; 3]>>) {
     if let Some(style) = style {
         if points.len() > 1 {
             out.polylines.push(ProxyPolyline { points, style });
@@ -457,19 +468,19 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
     let handles = data.decode().handles;
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let components = components.as_deref();
-    let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Vec<[f64; 3]>| {
+    let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Arc<Vec<[f64; 3]>>| {
         if let Some(style) = component(document, components, index) {
-            styled(out, Some(style), cached(data, tag, |d| Some(build(&surface_tin(d)?))));
+            styled_shared(out, Some(style), cached(data, tag, |d| Some(build(&surface_tin(d)?))));
         }
     };
-    draw(out, SURFACE_TRIANGLES, 1, &tin_edges);
+    draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
     draw(out, SURFACE_BOUNDARY, 2, &|surface| {
-        chains(
+        Arc::new(chains(
             surface
                 .boundary()
                 .into_iter()
                 .map(|run| run.into_iter().map(|p| [p.x, p.y, p.z]).collect()),
-        )
+        ))
     });
     if let Some((minor, major)) = contour_intervals(document, &handles) {
         // Less detail: the contours the model view's scale leaves.
@@ -485,8 +496,8 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
             )
         };
         let tag = |kind: u64, interval: f64| kind ^ interval.to_bits().rotate_left(8);
-        draw(out, SURFACE_MAJOR_CONTOUR, tag(3, major) ^ minor.to_bits(), &|s| contours(s, true));
-        draw(out, SURFACE_MINOR_CONTOUR, tag(4, minor) ^ major.to_bits(), &|s| contours(s, false));
+        draw(out, SURFACE_MAJOR_CONTOUR, tag(3, major) ^ minor.to_bits(), &|s| Arc::new(contours(s, true)));
+        draw(out, SURFACE_MINOR_CONTOUR, tag(4, minor) ^ major.to_bits(), &|s| Arc::new(contours(s, false)));
     }
 }
 
@@ -795,33 +806,115 @@ fn subassembly_origin(
 }
 
 /// Every edge of the drawn triangles once, NaN-separated.
+///
+/// The per-triangle emission depends only on the triangle's index (a shared
+/// edge is emitted by the lower-numbered triangle), so the walk parallelizes
+/// over triangle ranges in two passes — count, then fill at prefix offsets —
+/// and the assembled points are exactly the sequential walk's. The wasm build
+/// (no rayon) and the tests keep the sequential walk.
 fn tin_edges(surface: &TinSurface) -> Vec<[f64; 3]> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        tin_edges_parallel(surface)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        tin_edges_sequential(surface)
+    }
+}
+
+/// Whether triangle `index` emits `edge`: a shared edge between two drawn
+/// triangles is emitted by the lower-numbered one.
+fn tin_edge_emitted(surface: &TinSurface, index: usize, edge: usize) -> bool {
+    let triangle = &surface.triangles[index];
+    if !triangle.is_visible() {
+        return false;
+    }
+    let neighbor = triangle.neighbors[edge];
+    !(neighbor >= 0 && surface.triangles[neighbor as usize].is_visible() && (neighbor as usize) < index)
+}
+
+/// The edges of triangles `range` into `out`, which is exactly their
+/// assembled length; `first` says no edge was emitted before `range`, whose
+/// own first edge then carries no NaN separator.
+fn tin_edges_fill(out: &mut [[f64; 3]], surface: &TinSurface, range: std::ops::Range<usize>, mut first: bool) {
     let at = |v: u32| {
         let p = surface.vertices[v as usize].position;
         [p.x, p.y, p.z]
     };
-    let mut points = Vec::new();
-    for (index, triangle) in surface.triangles.iter().enumerate() {
-        if !triangle.is_visible() {
-            continue;
-        }
+    let mut w = 0;
+    for index in range {
+        let triangle = &surface.triangles[index];
         for edge in 0..3 {
-            let neighbor = triangle.neighbors[edge];
-            // A shared edge between two drawn triangles is emitted by the
-            // lower-numbered one.
-            let shared = neighbor >= 0
-                && surface.triangles[neighbor as usize].is_visible()
-                && (neighbor as usize) < index;
-            if shared {
+            if !tin_edge_emitted(surface, index, edge) {
                 continue;
             }
-            if !points.is_empty() {
-                points.push(NAN);
+            if !first {
+                out[w] = NAN;
+                w += 1;
+            } else {
+                first = false;
             }
-            points.push(at(triangle.vertices[edge]));
-            points.push(at(triangle.vertices[(edge + 1) % 3]));
+            out[w] = at(triangle.vertices[edge]);
+            out[w + 1] = at(triangle.vertices[(edge + 1) % 3]);
+            w += 2;
         }
     }
+    debug_assert_eq!(w, out.len());
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn tin_edges_sequential(surface: &TinSurface) -> Vec<[f64; 3]> {
+    let count: usize = (0..surface.triangles.len())
+        .map(|index| (0..3).filter(|&edge| tin_edge_emitted(surface, index, edge)).count())
+        .sum();
+    let mut points = vec![[f64::NAN; 3]; count * 3 - usize::from(count > 0)];
+    tin_edges_fill(&mut points, surface, 0..surface.triangles.len(), true);
+    points
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn tin_edges_parallel(surface: &TinSurface) -> Vec<[f64; 3]> {
+    use rayon::prelude::*;
+    let n = surface.triangles.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    // ~30 chunks for the million-point surfaces; a small surface gets one.
+    const CHUNK: usize = 1 << 16;
+    let counts: Vec<usize> = surface
+        .triangles
+        .par_chunks(CHUNK)
+        .enumerate()
+        .map(|(chunk, triangles)| {
+            (0..triangles.len())
+                .map(|k| (0..3).filter(|&edge| tin_edge_emitted(surface, chunk * CHUNK + k, edge)).count())
+                .sum()
+        })
+        .collect();
+    let Some(first) = counts.iter().position(|&c| c > 0) else {
+        return Vec::new();
+    };
+    // Each edge writes 3 points (separator + endpoints); the globally first
+    // edge is the separator-free one, in the first emitting chunk.
+    let lens: Vec<usize> = counts
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| c * 3 - usize::from(i == first))
+        .collect();
+    let mut points = vec![[f64::NAN; 3]; lens.iter().sum::<usize>()];
+    // Split the output once, sequentially, then fill the chunks in parallel.
+    let mut slices = Vec::with_capacity(lens.len());
+    let mut rest: &mut [[f64; 3]] = &mut points;
+    for len in &lens {
+        let (chunk_out, tail) = rest.split_at_mut(*len);
+        slices.push(chunk_out);
+        rest = tail;
+    }
+    slices
+        .into_par_iter()
+        .enumerate()
+        .for_each(|(i, out)| tin_edges_fill(out, surface, (i * CHUNK)..((i * CHUNK + CHUNK).min(n)), i == first));
     points
 }
 
@@ -1264,7 +1357,7 @@ fn alignment_among<'a>(document: &'a document::Document, handles: &[u64]) -> Opt
 
 fn line(out: &mut Decoded, points: Vec<[f64; 3]>) {
     out.polylines.push(ProxyPolyline {
-        points,
+        points: Arc::new(points),
         style: ProxyStyle::default(),
     });
 }
@@ -2879,5 +2972,92 @@ mod cut_fill_tests {
         assert!(close(super::cut_fill(square(|x, _| -x).into_iter()), (0.5, 0.0)));
         assert!(close(super::cut_fill(square(|x, _| x - 0.5).into_iter()), (0.125, 0.125)));
         assert!(close(super::cut_fill(square(|x, y| x + y - 1.0).into_iter()), (1.0 / 6.0, 1.0 / 6.0)));
+    }
+}
+
+#[cfg(test)]
+mod tin_edges_tests {
+    use document::classes::civil::{TinSurface, TinTriangle, TinVertex};
+    use document::types::Vector3;
+
+    /// A triangulated `quads × quads` grid (2 triangles per quad, shared
+    /// edges wired to the lower triangle as the renderer assumes), with every
+    /// seventh triangle hidden and every eleventh deleted so visibility and
+    /// the shared-edge rule both bite.
+    fn grid(quads: usize) -> TinSurface {
+        let at = |i: usize, j: usize| Vector3::new(i as f64, j as f64, ((i * 7 + j * 13) % 11) as f64);
+        let mut vertices = Vec::new();
+        for j in 0..=quads {
+            for i in 0..=quads {
+                let p = at(i, j);
+                vertices.push(TinVertex { position: p, flags: 0, triangle: -1 });
+            }
+        }
+        let v = |i: usize, j: usize| (j * (quads + 1) + i) as u32;
+        let mut triangles = Vec::new();
+        for j in 0..quads {
+            for i in 0..quads {
+                // A = [p0, p1, p3], B = [p0, p3, p2]; A.2 / B.0 share the
+                // quad diagonal, A.1 / right B.2 and B.1 / upper A.0 the
+                // quad sides.
+                let hidden = (j * quads + i) % 7 == 3;
+                let deleted = (j * quads + i) % 11 == 5;
+                let flags = if hidden { 0x1 } else if deleted { 0x4 } else { 0 };
+                triangles.push(TinTriangle { vertices: [v(i, j), v(i + 1, j), v(i + 1, j + 1)], neighbors: [-1, -1, -1], flags });
+                triangles.push(TinTriangle { vertices: [v(i, j), v(i + 1, j + 1), v(i, j + 1)], neighbors: [-1, -1, -1], flags });
+                let a = triangles.len() - 2;
+                let b = triangles.len() - 1;
+                triangles[a].neighbors[2] = b as i32;
+                triangles[b].neighbors[0] = a as i32;
+            }
+        }
+        // The quad sides: triangle `2 * (j * quads + i)` is A, `+1` B.
+        let a = |i: usize, j: usize| 2 * (j * quads + i);
+        let b = |i: usize, j: usize| 2 * (j * quads + i) + 1;
+        for j in 0..quads {
+            for i in 0..quads {
+                if i + 1 < quads {
+                    triangles[a(i, j)].neighbors[1] = b(i + 1, j) as i32;
+                    triangles[b(i + 1, j)].neighbors[2] = a(i, j) as i32;
+                }
+                if j + 1 < quads {
+                    triangles[b(i, j)].neighbors[1] = a(i, j + 1) as i32;
+                    triangles[a(i, j + 1)].neighbors[0] = b(i, j) as i32;
+                }
+            }
+        }
+        TinSurface { vertices, triangles, corners: [0, quads as u32, v(quads, quads), v(0, quads)] }
+    }
+
+    #[test]
+    fn parallel_walk_matches_the_sequential_walk_bit_for_bit() {
+        let surface = grid(280); // 156,800 triangles: several parallel chunks
+        let sequential = super::tin_edges_sequential(&surface);
+        let parallel = super::tin_edges(&surface);
+        assert_eq!(parallel.len(), sequential.len());
+        let bits = |p: &[[f64; 3]]| p.iter().map(|q| q.map(f64::to_bits)).collect::<Vec<_>>();
+        assert_eq!(bits(&parallel), bits(&sequential));
+    }
+
+    #[test]
+    fn edges_are_emitted_once_with_nan_separators() {
+        // One quad, both triangles visible: five distinct edges (the diagonal
+        // is shared), each drawn once, NaN between, none before the first.
+        let surface = grid(1);
+        let points = super::tin_edges(&surface);
+        assert_eq!(points.len(), 5 * 3 - 1);
+        assert_eq!(points[0], [0.0, 0.0, 0.0]);
+        let separators = points.iter().filter(|p| p[0].is_nan()).count();
+        assert_eq!(separators, 4);
+        // Hiding the second triangle drops its two exclusive hull edges (the
+        // diagonal stays: the shared one belonged to the first); hiding both
+        // drops everything.
+        let mut surface = grid(1);
+        surface.triangles[1].flags = 0x1;
+        assert_eq!(super::tin_edges(&surface).len(), 3 * 3 - 1);
+        let mut surface = grid(1);
+        surface.triangles[0].flags = 0x1;
+        surface.triangles[1].flags = 0x4;
+        assert!(super::tin_edges(&surface).is_empty());
     }
 }

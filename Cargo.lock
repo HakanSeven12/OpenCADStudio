@@ -5032,6 +5032,7 @@ dependencies = [
  "opencaddocument",
  "proj4rs",
  "proj4wkt",
+ "rayon",
  "roxmltree 0.21.2",
  "rstest",
  "rustc-hash 2.1.3",

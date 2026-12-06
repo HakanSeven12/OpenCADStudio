@@ -1,7 +1,10 @@
 //! Application language selection and embedded Fluent resources.
 
 use i18n_embed::fluent::{fluent_language_loader, FluentLanguageLoader};
-#[cfg(all(not(target_arch = "wasm32"), not(any(test, feature = "test-isolation"))))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(any(test, feature = "test-isolation"))
+))]
 use i18n_embed::DesktopLanguageRequester;
 use i18n_embed::LanguageLoader;
 #[cfg(target_arch = "wasm32")]
@@ -276,7 +279,7 @@ fn language_to_index(language: Language) -> u8 {
         .unwrap_or(0) as u8
 }
 
-fn active_language() -> Language {
+pub fn active_language() -> Language {
     let idx = ACTIVE_LANGUAGE.load(Ordering::Acquire) as usize;
     Language::ALL.get(idx).copied().unwrap_or(Language::System)
 }
@@ -427,11 +430,7 @@ pub fn language_generation() -> u64 {
 type LanguageLabelMap =
     rustc_hash::FxHashMap<Language, rustc_hash::FxHashMap<Box<str>, &'static str>>;
 
-fn cached_translation(
-    source: &str,
-    message_id: &str,
-    attribute_id: &str,
-) -> &'static str {
+fn cached_translation(source: &str, message_id: &str, attribute_id: &str) -> &'static str {
     thread_local! {
         static LABELS: RefCell<LanguageLabelMap> = RefCell::default();
     }
@@ -457,7 +456,11 @@ fn cached_translation_with(
     message_id: &str,
     attribute_id: &str,
 ) -> &'static str {
-    if let Some(&label) = labels.borrow().get(&language).and_then(|map| map.get(source)) {
+    if let Some(&label) = labels
+        .borrow()
+        .get(&language)
+        .and_then(|map| map.get(source))
+    {
         if source.contains('[') {
             let needs_refresh = OPTION_GROUPS.with(|cell| cell.borrow().0 != generation);
             if needs_refresh {
@@ -511,8 +514,7 @@ fn record_option_groups_with_gen(generation: u64, source: &str, translated: &str
             guard.1.clear();
         }
         for (source, translated) in source.into_iter().zip(translated) {
-            if source != translated && source.split('/').count() == translated.split('/').count()
-            {
+            if source != translated && source.split('/').count() == translated.split('/').count() {
                 guard.1.insert(translated, source);
             }
         }

@@ -165,6 +165,9 @@ static APPLIED: std::sync::Mutex<Option<Applied>> = std::sync::Mutex::new(None);
 /// Bumped each time [`apply`] changes the UI font.
 static GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+#[cfg(not(target_arch = "wasm32"))]
+pub static LAO_UI_FONT_BYTES: &[u8] = include_bytes!("../../../../web/fonts/lao.ttf");
+
 /// Counter that changes whenever the UI font does, for caches of measured
 /// UI text.
 pub fn generation() -> u32 {
@@ -213,7 +216,15 @@ pub fn apply(system: Option<&SystemUiFont>) -> bool {
             log::info!("System UI font \"{family}\" is not installed; using iced's default");
         }
     }
-    let family = installed.unwrap_or_else(|| applied.iced_default.clone());
+    let is_lao = crate::i18n::active_language() == crate::i18n::Language::LoLa;
+    let family = if is_lao {
+        let db = font_system.raw().db_mut();
+        db.load_font_data(LAO_UI_FONT_BYTES.to_vec());
+        "Noto Sans Lao".to_string()
+    } else {
+        installed.unwrap_or_else(|| applied.iced_default.clone())
+    };
+
     if family == applied.current {
         return false;
     }
@@ -577,5 +588,4 @@ mod tests {
         assert!(is_generic_alias(" sans-serif "));
         assert!(!is_generic_alias("Noto Sans"));
     }
-
 }

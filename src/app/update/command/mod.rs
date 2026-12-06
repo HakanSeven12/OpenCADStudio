@@ -152,7 +152,7 @@ impl OpenCADStudio {
                     || self.is_free_text_active()
                     || self.command_line.allows_literal_spaces()
                     || s.starts_with('>')
-                    || s.starts_with('(');
+                    || s.trim_start().starts_with('(');
                 if preserve_case {
                     self.command_line.input.push_str(&s);
                 } else {

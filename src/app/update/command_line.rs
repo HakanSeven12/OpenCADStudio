@@ -272,7 +272,43 @@ impl OpenCADStudio {
                         // stripped on submit; `(` stays part of the form.
                         if self.command_line.allows_literal_spaces() {
                             self.command_line.input.push(' ');
+                            let i = self.active_tab;
+                            if self.prefs.dyn_input
+                                && !self.tabs[i].dyn_fields.is_empty()
+                                && self.tabs[i]
+                                    .active_grip
+                                    .as_ref()
+                                    .is_some_and(|grip| grip.mode.uses_scalar_dynamic_input())
+                            {
+                                let a = self.tabs[i]
+                                    .dyn_active
+                                    .min(self.tabs[i].dyn_fields.len() - 1);
+                                if let Some(buf) = self.tabs[i].dyn_fields[a].buffer.as_mut() {
+                                    buf.push(' ');
+                                }
+                            }
                             return Task::none();
+                        }
+                        // While dynamic input is active, numeric/math/LISP
+                        // glyphs starting with `(` accumulate in the focused
+                        // dyn field until a letter promotes them to the command
+                        // line or closing `)` finishes them. Keep Space literal
+                        // while parens remain open instead of prematurely
+                        // submitting an incomplete form like `(+` or `(10`.
+                        let i = self.active_tab;
+                        if self.command_line.input.is_empty()
+                            && self.prefs.dyn_input
+                            && !self.tabs[i].dyn_fields.is_empty()
+                        {
+                            let a = self.tabs[i]
+                                .dyn_active
+                                .min(self.tabs[i].dyn_fields.len() - 1);
+                            if let Some(buf) = self.tabs[i].dyn_fields[a].buffer.as_mut() {
+                                if buf.trim_start().starts_with('(') && has_unclosed_paren(buf) {
+                                    buf.push(' ');
+                                    return Task::none();
+                                }
+                            }
                         }
                         self.update(Message::CommandLine(CommandLineMsg::Finalize))
                     }
@@ -299,4 +335,32 @@ impl OpenCADStudio {
             }
         }
     }
+}
+
+/// Whether `s` has more opening `(` than closing `)` outside string literals.
+fn has_unclosed_paren(s: &str) -> bool {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in s.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_string {
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth > 0
 }

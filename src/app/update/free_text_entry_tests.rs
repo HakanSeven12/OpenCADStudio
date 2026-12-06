@@ -285,3 +285,59 @@ use crate::ui::messages::ClipboardMsg;
         assert_eq!(app.command_line.input, "(setq a 1)");
         assert!(app.tabs[0].active_cmd.is_some());
     }
+
+    #[test]
+    fn pasted_indented_multiline_lisp_preserves_spaces_tabs_and_case() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+
+        // Leading indentation and tab indentation must stay literal spaces (not
+        // be turned into X/Y commas or auto-submit), with string case intact.
+        let _ = app.update(Message::CommandInput(
+            "  (defun c:hi ()\r\n\t(princ \"MixedCase\"))".into(),
+        ));
+        assert_eq!(
+            app.command_line.input,
+            "  (defun c:hi ()  (princ \"MixedCase\"))"
+        );
+        assert!(app.command_line.allows_literal_spaces());
+    }
+
+    #[test]
+    fn dynamic_input_keeps_space_inside_unclosed_paren_and_promotes_lisp_symbol() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.prefs.dyn_input = true;
+        let _ = app.run_command_line("LINE");
+        app.tabs[0].last_cursor_world = glam::DVec3::new(30.0, 40.0, 0.0);
+        app.sync_dyn_fields();
+        assert!(!app.tabs[0].dyn_fields.is_empty());
+
+        // Typing `(10 + 5)` in a dynamic field keeps spaces while the paren is open,
+        // then evaluates and commits once balanced.
+        for token in ["(", "1", "0", " ", "+", " ", "5", ")"] {
+            if token == " " {
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+            } else {
+                let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(token.into())));
+            }
+        }
+        assert_eq!(app.tabs[0].dyn_fields[0].buffer.as_deref(), Some("(10 + 5)"));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+        assert!(
+            app.point_input.last_point.is_some_and(|p| (p.x - 15.0).abs() < 1e-9),
+            "Balanced `(10 + 5)` + Space should commit X = 15, got {:?}",
+            app.point_input.last_point
+        );
+
+        // Typing `(+ a 1)` must keep the space after `(+` instead of finalizing early,
+        // so typing `a` promotes `(+ ` to the command line as `(+ a 1)`.
+        for token in ["(", "+", " ", "a", " ", "1", ")"] {
+            if token == " " {
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+            } else {
+                let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(token.into())));
+            }
+        }
+        assert_eq!(app.command_line.input, "(+ a 1)");
+    }

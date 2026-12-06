@@ -275,11 +275,15 @@ impl OpenCADStudio {
                 // prompt keywords keep their established uppercase behavior;
                 // `CommandLine::submit` uppercases only the command verb.
                 let text_with_spaces = self.is_free_text_active();
+                let starts_with_lisp = s.trim_start().starts_with('(');
                 // Pasted rows (a column of points copied from a spreadsheet)
                 // are entries one after another, and a tab separates X from
-                // Y: the same as spaces and commas typed here.
+                // Y: the same as spaces and commas typed here. LISP code keeps
+                // indentation tabs as spaces instead of commas.
                 let s = if text_with_spaces || !s.contains(['\r', '\n', '\t']) {
                     s
+                } else if starts_with_lisp {
+                    s.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ")
                 } else {
                     s.replace("\r\n", " ")
                         .replace(['\r', '\n'], " ")
@@ -288,7 +292,7 @@ impl OpenCADStudio {
                 let active_prompt = self.tabs[self.active_tab].active_cmd.is_some();
                 let literal = self.command_line.literal_spaces
                     || s.starts_with('>')
-                    || s.starts_with('(');
+                    || starts_with_lisp;
                 let s = if active_prompt && !text_with_spaces && !literal {
                     s.to_uppercase()
                 } else {

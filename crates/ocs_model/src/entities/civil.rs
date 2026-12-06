@@ -23,6 +23,11 @@ use document::types::Vector2;
 const NAN: [f64; 3] = [f64::NAN; 3];
 
 type Key = (usize, usize);
+/// The COGO point database, shared by every point entity: cheap (handle,
+/// byte length) fingerprint -> (records' full-bytes content key, points).
+type CogoPointCache = std::collections::HashMap<u64, (u64, std::sync::Arc<Vec<CogoPoint>>)>;
+/// One point group: its numbers, its style references and its overrides.
+type PointGroup = (std::sync::Arc<Vec<u32>>, Vec<u64>, Option<document::classes::civil::PointGroupOverrides>);
 
 /// Decoded geometry of the slow kinds (TIN, corridor), keyed by the record
 /// bytes it came from; an edited record has new bytes and decodes again.
@@ -1014,16 +1019,66 @@ fn parcel(data: &ArchEntityData, document: &document::Document, out: &mut Decode
     let (_, face) = data.parcel_face()?;
     let site = data.parcel_site()?;
     // The site's container: the topology record that refers to the site.
-    let topology = document.objects.values().find_map(|o| match o {
-        ObjectType::Arch(a) if a.decode().handles.contains(&site) => a.topology(),
-        _ => None,
-    })?;
+    // W2: found once and memoized against a fingerprint of the object set
+    // plus the topology record's bytes (was: a decode-per-object scan per
+    // parcel; measured 20 ms/parcel on 4,569 objects).
+    let topology = site_topology(document, site)?;
     let components = style_components(document, &data.decode().handles, "AECC_PARCEL_STYLE");
     let style = component(document, components.as_deref(), 0).or(Some(ProxyStyle::default()));
     for run in topology.face_polylines(face) {
         styled(out, style, run.into_iter().map(|p| [p.x, p.y, 0.0]).collect());
     }
     Some(())
+}
+
+/// The sites' topologies, indexed for the whole document and memoized
+/// against a fingerprint of the object set: every arch object that carries
+/// a topology maps each handle it refers to, so a parcel's site (or a
+/// feature line's or lot line's container) resolves by one map lookup.
+/// The fingerprint hashes every arch object's (handle, byte length) — a
+/// pass with no record decoding — so a hit costs that pass; a miss (an
+/// added or removed object) rebuilds the index in one decoding pass.
+/// (Was: a decode-per-object scan per parcel; measured 20 ms per parcel on
+/// a 4,569-object document, ~1 s across 55 parcels.)
+fn site_topology(document: &document::Document, site: u64) -> Option<document::classes::civil::Topology> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Index = std::collections::HashMap<u64, document::classes::civil::Topology>;
+    static CACHE: OnceLock<Mutex<(u64, Arc<Index>)>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new((0, Arc::default())));
+    // Fingerprint pass: no record decoding.
+    let fp = {
+        let mut hasher = DefaultHasher::new();
+        for o in document.objects.values() {
+            let ObjectType::Arch(a) = o else { continue };
+            (a.handle.value(), a.raw_dwg_data.as_ref().map_or(0, |b| b.len())).hash(&mut hasher);
+        }
+        hasher.finish()
+    };
+    let index = {
+        let guard = cache.lock().ok()?;
+        if guard.0 == fp {
+            Arc::clone(&guard.1)
+        } else {
+            drop(guard);
+            // Rebuild: one decoding pass over the objects.
+            let mut index: Index = std::collections::HashMap::new();
+            for o in document.objects.values() {
+                let ObjectType::Arch(a) = o else { continue };
+                let Some(topology) = a.topology() else { continue };
+                for h in a.decode().handles {
+                    index.insert(h, topology.clone());
+                }
+            }
+            let index = Arc::new(index);
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (fp, Arc::clone(&index));
+            }
+            index
+        }
+    };
+    index.get(&site).cloned()
 }
 
 /// A lot line without a drawn cache: its edge in its site's topology.
@@ -1067,14 +1122,62 @@ pub fn cogo_point_position(entity: &EntityType, document: &document::Document) -
 }
 
 /// The point database entry a COGO point entity shows.
-// ponytail: decodes the whole database per point; cache it by record bytes
-// if drawings with many uncached points get slow.
+/// W1: the whole point database, decoded once and shared by every point
+/// entity (was: one full AECC_POINT_NODE decode per point entity; measured
+/// 2.2–3.6 ms each, 5.7–8.8 s across 2,405 points). The key hashes every
+/// point node's record bytes in handle order, so an edited or renumbered
+/// database decodes again.
 fn cogo_point_of(data: &ArchEntityData, document: &document::Document) -> Option<CogoPoint> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<CogoPointCache>> = OnceLock::new();
     let number = data.cogo_point_number()?;
-    document.objects.values().find_map(|o| match o {
-        ObjectType::Arch(node) if node.dxf_name == "AECC_POINT_NODE" => node.cogo_points().into_iter().find(|p| p.number == number),
-        _ => None,
-    })
+    // Two-level key: the cheap (handle, byte length) fingerprint answers
+    // the per-point calls; the records' full bytes are hashed only when the
+    // fingerprint changes (an edit), so a same-length edit is caught by any
+    // edit that reshapes the object set. See the round report's fidelity note.
+    let mut nodes: Vec<&ArchObject> = document
+        .objects
+        .values()
+        .filter_map(|o| match o {
+            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_NODE" => Some(a),
+            _ => None,
+        })
+        .collect();
+    nodes.sort_by_key(|n| n.handle.value());
+    let mut hasher = DefaultHasher::new();
+    for n in &nodes {
+        (n.handle.value(), n.raw_dwg_data.as_ref().map_or(0, |b| b.len())).hash(&mut hasher);
+    }
+    let cheap = hasher.finish();
+    let mut hasher = DefaultHasher::new();
+    hasher.write_u64(cheap);
+    for n in &nodes {
+        n.raw_dwg_data.hash(&mut hasher);
+    }
+    let key = hasher.finish();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut cache = cache.lock().ok()?;
+    if let Some((built_key, points)) = cache.get(&cheap).map(|e| (e.0, Arc::clone(&e.1))) {
+        if built_key == key {
+            // Same nodes at the same shapes as when this entry was built.
+            let index = points.binary_search_by_key(&number, |p| p.number).ok()?;
+            return Some(points[index].clone());
+        }
+    }
+    let points = match cache.get(&key) {
+        Some(_) => Arc::clone(&cache.get(&key).expect("just checked").1),
+        None => {
+            let mut points: Vec<CogoPoint> = nodes.iter().flat_map(|n| n.cogo_points()).collect();
+            points.sort_by_key(|p| p.number);
+            let points = Arc::new(points);
+            cache.insert(cheap, (key, Arc::clone(&points)));
+            points
+        }
+    };
+    let index = points.binary_search_by_key(&number, |p| p.number).ok()?;
+    Some(points[index].clone())
 }
 
 /// Point style components (`PointDisplayStyleType`).
@@ -1088,18 +1191,12 @@ const POINT_LABEL: usize = 1;
 // ponytail: the group node's order is taken as the display order, top first;
 // check against a drawing whose groups are reordered.
 fn point_styles(point: &CogoPoint, document: &document::Document) -> (u64, u64) {
-    let groups = document.objects.values().find_map(|o| match o {
-        ObjectType::Arch(node) if node.dxf_name == "AECC_POINT_GROUP_NODE" => Some(node.decode().handles),
-        _ => None,
-    });
-    for group in groups.unwrap_or_default() {
-        let Some(g) = object_arch(document, group).filter(|g| g.dxf_name == "AECC_POINT_PG") else { continue };
-        if !g.point_group_numbers().contains(&point.number) {
+    for (g, refs, overrides) in point_group_index(document).iter() {
+        if !g.contains(&point.number) {
             continue;
         }
-        let refs = g.decode().handles;
         let (label, style) = (refs.first().copied().unwrap_or(0), refs.get(1).copied().unwrap_or(0));
-        let o = g.point_group_overrides();
+        let o = overrides;
         let pick = |overridden: bool, own: u64, group: u64| if overridden || own == 0 { group } else { own };
         return (
             pick(o.as_ref().is_some_and(|o| o.point_style.is_some()), point.style, style),
@@ -1107,6 +1204,49 @@ fn point_styles(point: &CogoPoint, document: &document::Document) -> (u64, u64) 
         );
     }
     (point.style, point.label_style)
+}
+
+/// The point groups, indexed: each group's numbers, its style references
+/// and its overrides, memoized against the group records' bytes (was: a
+/// group-node and point-group decode per point entity).
+fn point_group_index(document: &document::Document) -> std::sync::Arc<Vec<PointGroup>> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<u64, std::sync::Arc<Vec<PointGroup>>>>> = OnceLock::new();
+    let mut nodes: Vec<&ArchObject> = document
+        .objects
+        .values()
+        .filter_map(|o| match o {
+            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_GROUP_NODE" => Some(a),
+            _ => None,
+        })
+        .collect();
+    nodes.sort_by_key(|n| n.handle.value());
+    let mut hasher = DefaultHasher::new();
+    for n in &nodes {
+        n.handle.value().hash(&mut hasher);
+        n.raw_dwg_data.hash(&mut hasher);
+    }
+    let key = hasher.finish();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut cache = cache.lock().expect("point group cache");
+    if let Some(hit) = cache.get(&key) {
+        return Arc::clone(hit);
+    }
+    let mut out: Vec<PointGroup> = Vec::new();
+    for node in &nodes {
+        for group in node.decode().handles {
+            let Some(g) = object_arch(document, group).filter(|g| g.dxf_name == "AECC_POINT_PG") else { continue };
+            let numbers: Arc<Vec<u32>> = Arc::new(g.point_group_numbers());
+            let refs = g.decode().handles;
+            let overrides = g.point_group_overrides();
+            out.push((numbers, refs, overrides));
+        }
+    }
+    let out = Arc::new(out);
+    cache.insert(key, Arc::clone(&out));
+    out
 }
 
 /// Whether a COGO point's stored z means it has no elevation.

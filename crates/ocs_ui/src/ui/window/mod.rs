@@ -59,6 +59,7 @@ pub mod layout_manager;
 pub mod missing_fonts;
 pub mod mtext_dialogs;
 pub mod mtext_tool_dialogs;
+pub mod multiplot;
 pub mod named_parameters;
 pub mod named_selections;
 pub mod quick_select;

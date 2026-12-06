@@ -289,6 +289,8 @@ pub enum Message {
     Plot(crate::ui::window::plot::PlotMsg),
     /// Printing to a printer and the Print All dialog.
     Print(crate::ui::window::print_all::PrintMsg),
+    /// Automatic Model Space frame detection and batch PDF MultiPlot dialog.
+    MultiPlot(crate::ui::window::multiplot::MultiPlotMsg),
     /// An edit inside the docked Insert Block panel.
     BlockPalette(crate::ui::window::block_palette::BlockPaletteMsg),
     /// A dock chrome interaction (grab/resize/pin/hover/dock move) on a side

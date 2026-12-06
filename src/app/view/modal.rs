@@ -163,6 +163,7 @@ impl OpenCADStudio {
             Some(K::Plot) => crate::tr!("modal", "plot"),
             Some(K::PlotPreview) => crate::t!("Plot Preview").into_owned(),
             Some(K::PrintAll) => t!("Print All").into_owned(),
+            Some(K::MultiPlot) => t!("MultiPlot — Model Space").into_owned(),
             Some(K::LayoutManager) => crate::tr!("modal", "layout-manager"),
             Some(K::ScaleManager) => crate::tr!("modal", "scale-manager"),
             Some(K::StyleImport) => t!("Import Styles").into_owned(),
@@ -1178,6 +1179,9 @@ impl OpenCADStudio {
                     self.plot_ui.plot_dialog.printer.as_deref(),
                     flow,
                 )
+            }),
+            super::super::ModalKind::MultiPlot => sized_flow(ex, 680, 560, |flow| {
+                crate::ui::window::multiplot::view_window(&self.multiplot, flow)
             }),
             super::super::ModalKind::LayoutManager => {
                 let i = self.active_tab;

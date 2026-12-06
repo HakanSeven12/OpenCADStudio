@@ -1893,6 +1893,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::DraftingSettings => "DSETTINGS",
         ModalKind::Plot | ModalKind::PlotPreview => "PLOT",
         ModalKind::PrintAll => "PUBLISH",
+        ModalKind::MultiPlot => "PUBLISH",
         ModalKind::LayoutManager => "PAGESETUP",
         ModalKind::TextStyle => "STYLE",
         ModalKind::TableStyle => "TABLESTYLE",

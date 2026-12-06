@@ -1942,7 +1942,10 @@ impl OpenCADStudio {
                         crate::io::format_for_version(version, is_dxf)
                     })
                     .unwrap_or_else(|| "DWG".to_string());
-                automatic_flow(ex, |flow| {
+                // A set width: the message wraps at the same width when it
+                // is measured and when it is drawn, so the buttons below it
+                // are inside the window it opens (#4309).
+                sized_flow_min(ex, 560.0, 400, |flow| {
                     aec_drop_dialog_window(
                         self.save_warnings.aec_drop_count,
                         &self.save_dialog.save_dialog_format,

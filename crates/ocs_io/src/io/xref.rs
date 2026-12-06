@@ -2478,7 +2478,14 @@ fn merge_source_entities(
         let old_owner = entity.common().owner_handle;
         let new_owner = if old_owner == source_ms_handle {
             let base = source.header.model_space_insertion_base;
-            entity.translate(Vector3::new(-base.x, -base.y, -base.z));
+            // A zero base (the common XREF case) makes the translate an
+            // identity — but for ACIS volume entities `translate` still parses
+            // and re-serializes every body's SAB to recompose the placement
+            // (measured at ~1.9 s across the five-file Clinic XREF set), so
+            // skip it outright when there is nothing to apply.
+            if base != Vector3::ZERO {
+                entity.translate(Vector3::new(-base.x, -base.y, -base.z));
+            }
             target_br
         } else if let Some(&h) = maps.br_handles.get(&old_owner) {
             h

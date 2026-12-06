@@ -3295,16 +3295,18 @@ pub(super) fn collapsed_button<'a>(
                 iced::advanced::text::Wrapping::None
             }),
     );
+    let opener = minimize::Opener::Panel(title);
     let (content, height, strip) = if titles {
         let content = column![icon, crate::ui::icons::dropdown_arrow()];
-        let strip = container(label).center_y(PANEL_TITLE_H);
+        // The title opens the peek too, as it did inside the button.
+        let strip = mouse_area(container(label).center_y(PANEL_TITLE_H))
+            .on_press(Message::RibbonMinimize(minimize::MinimizeMsg::Click(opener)));
         (content, LARGE_H, Some(strip))
     } else {
         let content = column![icon, label, crate::ui::icons::dropdown_arrow()];
         (content, metrics::COLLAPSED_UNTITLED_H, None)
     };
     let content = content.align_x(iced::Center).spacing(metrics::GAP);
-    let opener = minimize::Opener::Panel(title);
     let face = button(content)
         .on_press(Message::RibbonMinimize(minimize::MinimizeMsg::Click(
             opener,

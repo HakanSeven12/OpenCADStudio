@@ -1659,18 +1659,16 @@ impl CadCommand for MultiPlotWindowPickCommand {
         let p1 = self.p1?;
         let axis = DVec3::new(self.twist.cos(), self.twist.sin(), 0.0);
         let along = (pt - p1).dot(axis);
-        let c1 = (p1 + axis * along).as_vec3();
-        let c2 = (pt - axis * along).as_vec3();
-        let pt_v = pt.as_vec3();
-        let p1_v = p1.as_vec3();
+        let c1 = p1 + axis * along;
+        let c2 = pt - axis * along;
         let mut wire = WireModel::solid_f64(
             "multiplot_window_pick_preview".to_string(),
             vec![
-                [p1_v.x as f64, p1_v.y as f64, p1_v.z as f64],
-                [c1.x as f64, c1.y as f64, p1_v.z as f64],
-                [pt_v.x as f64, pt_v.y as f64, pt_v.z as f64],
-                [c2.x as f64, c2.y as f64, pt_v.z as f64],
-                [p1_v.x as f64, p1_v.y as f64, p1_v.z as f64],
+                [p1.x, p1.y, p1.z],
+                [c1.x, c1.y, p1.z],
+                [pt.x, pt.y, pt.z],
+                [c2.x, c2.y, pt.z],
+                [p1.x, p1.y, p1.z],
             ],
             WireModel::CYAN,
             false,

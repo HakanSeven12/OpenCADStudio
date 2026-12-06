@@ -358,11 +358,11 @@ pub fn view_window<'a>(
             } else {
                 format!("{} × {}", format_dim(frame.width), format_dim(frame.height))
             };
-            let up_btn = button(text("▲").size(10))
+            let up_btn = button(crate::ui::icons::themed_arrow_up(10.0))
                 .on_press_maybe((idx > 0).then_some(Message::MultiPlot(MultiPlotMsg::MoveUp(idx))))
                 .style(button::secondary)
                 .padding([2, 6]);
-            let down_btn = button(text("▼").size(10))
+            let down_btn = button(crate::ui::icons::themed_arrow_down(10.0))
                 .on_press_maybe(
                     (idx + 1 < total_count)
                         .then_some(Message::MultiPlot(MultiPlotMsg::MoveDown(idx))),
@@ -374,7 +374,7 @@ pub fn view_window<'a>(
                 .style(button::secondary)
                 .padding([2, 8]);
 
-            let remove_btn = button(text("×").size(11))
+            let remove_btn = button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 10.0))
                 .on_press(Message::MultiPlot(MultiPlotMsg::RemoveFrame(idx)))
                 .style(button::secondary)
                 .padding([2, 6]);

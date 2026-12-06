@@ -107,9 +107,11 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     app.tabs[0]
         .scene
         .session.document
-        .add_entity(document::EntityType::Ray(document::entities::Ray::new(
+        .add_entity(document::EntityType::Face3D(document::entities::Face3D::new(
             document::types::Vector3::ZERO,
             document::types::Vector3::UNIT_X,
+            document::types::Vector3::UNIT_Y,
+            document::types::Vector3::ZERO,
         )))
         .unwrap();
     let _ = save(&mut app, 0, "ifcx", SavePurpose::Manual);
@@ -119,7 +121,7 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     assert!(app
         .save_warnings.conversion_losses
         .iter()
-        .any(|loss| loss.to_ascii_lowercase().contains("ray")));
+        .any(|loss| loss.to_ascii_lowercase().contains("3dface")));
     assert!(!app.save_warnings.conversion_loss_allowed);
     let _ = app.update(Message::CloseModal);
     let _ = ask_alpha(&mut app, 1, SavePurpose::Manual);

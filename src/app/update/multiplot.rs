@@ -438,17 +438,22 @@ impl OpenCADStudio {
         self.restore_pre_cmd_tangent();
 
         if let Some((p1, p2)) = corners {
-            let min_x = p1.x.min(p2.x);
-            let min_y = p1.y.min(p2.y);
-            let width = (p2.x - p1.x).abs();
-            let height = (p2.y - p1.y).abs();
+            // The corners were picked along the view's twist, as the rubber
+            // band showed them: the frame turns with it.
+            let twist = -(self.tabs[i].scene.view_state.camera.borrow().roll() as f64);
+            let (sin, cos) = twist.sin_cos();
+            let local = |p: glam::DVec3| (p.x * cos + p.y * sin, -p.x * sin + p.y * cos);
+            let ((u1, v1), (u2, v2)) = (local(p1), local(p2));
+            let (u0, v0) = (u1.min(u2), v1.min(v2));
+            let width = (u2 - u1).abs();
+            let height = (v2 - v1).abs();
             if width > 1e-3 && height > 1e-3 {
                 self.multiplot.frames.push(DetectedFrame {
                     handle: document::Handle::NULL,
-                    origin: [min_x, min_y],
+                    origin: [u0 * cos - v0 * sin, u0 * sin + v0 * cos],
                     width,
                     height,
-                    rotation: 0.0,
+                    rotation: twist,
                     label: String::new(),
                     source_name: "Window".to_string(),
                     attributes: Default::default(),

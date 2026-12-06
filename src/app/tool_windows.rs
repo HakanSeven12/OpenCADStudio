@@ -2016,6 +2016,9 @@ pub(in crate::app) mod tests {
             .header
             .point_display_mode = 0;
         app.begin_point_style_dialog();
+        // Parked as an update parks it: a measure before that belongs to
+        // the modal and a new tool is measured afresh.
+        let _ = app.update_root(Message::Noop);
         let window = dialog_window(&mut app, ModalKind::PointStyle);
         let press = |app: &mut OpenCADStudio, named| {
             let event = arrow_event(named, Modifiers::empty());

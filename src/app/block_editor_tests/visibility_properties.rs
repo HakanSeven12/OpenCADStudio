@@ -198,15 +198,9 @@ fn block_visibility_reference_description_survives_state_history_and_drawing_rel
                 crate::io::load_bytes(&format!("visibility-description.{extension}"), bytes)
                     .unwrap();
             let row = OpenCADStudio::visibility_property(&loaded, insert).unwrap();
-            // The existing DXF codec retains paragraph escapes in plain metadata.
-            let expected = if extension == "dxf" {
-                DESCRIPTION.replace('\n', "\\P")
-            } else {
-                DESCRIPTION.to_owned()
-            };
             assert!(
                 matches!(&row.value, PropValue::ChoiceWithTooltip { selected, tooltip, .. }
-                if selected == "Alternative" && tooltip == &expected),
+                if selected == "Alternative" && tooltip == DESCRIPTION),
                 "{extension}, testing={testing}: {:?}",
                 row.value
             );

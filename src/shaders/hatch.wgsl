@@ -30,6 +30,10 @@ struct Uniforms {
     // x = the viewport's face colour mode: 2 paints faces in the background
     // colour (Hidden, Sketchy), which leaves out solid and gradient fills.
     visual_style:        vec4<f32>,
+    _visual_style_color: vec4<f32>,
+    _viewport_background: vec4<f32>,
+    // w = 1 draws lines with sharp pixels (LINESMOOTHING off).
+    view_tone:           vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -168,7 +172,7 @@ fn check_family(
     cos_off: f32,
     sin_off: f32,
     scale:   f32,
-) -> bool {
+) -> f32 {
     let cos_a = fam.cos_a * cos_off - fam.sin_a * sin_off;
     let sin_a = fam.sin_a * cos_off + fam.cos_a * sin_off;
 
@@ -179,7 +183,7 @@ fn check_family(
     let pz = xz.y - oz;
 
     let perp_step = fam.perp_step * scale;
-    if abs(perp_step) <= 1e-12 { return false; }
+    if abs(perp_step) <= 1e-12 { return 0.0; }
 
     let perp   = -px * sin_a + pz * cos_a;
     let k      = round(perp / perp_step);
@@ -193,6 +197,13 @@ fn check_family(
     )) * 0.5;
     let width_px = select(1.0, display_lineweight(fam.line_width), u.lwdisplay_enable > 0.5);
     let half_line = half_px * width_px;
+    // Soft edges: the share of a pixel the stroke covers, a one-pixel ramp
+    // centred on its edge; LINESMOOTHING off lights whole pixels.
+    let edge = select(
+        clamp(0.5 + (half_line - d) / (2.0 * half_px), 0.0, 1.0),
+        select(0.0, 1.0, d <= half_line),
+        u.view_tone.w > 0.5,
+    );
 
     // World units per screen pixel on each axis — used to light exactly the
     // one pixel that contains a dot's centre (pixel-snapped, so the dot stays
@@ -202,12 +213,12 @@ fn check_family(
 
     // A fragment within ~1px of a line may be a dot; everything further out is
     // empty fill. (A dot's pixel sits on a line, so its perp offset is < 1px.)
-    if d > max(half_line, half_px * 2.0) { return false; }
-    if fam.n_dashes == 0u { return d <= half_line; }
+    if d > half_line + half_px * 2.0 { return 0.0; }
+    if fam.n_dashes == 0u { return edge; }
 
     let along_step = fam.along_step * scale;
     let period     = fam.period * scale;
-    if abs(period) <= 1e-12 { return d <= half_line; }
+    if abs(period) <= 1e-12 { return edge; }
     let along      = px * cos_a + pz * sin_a;
     let t          = along - k * along_step;
     let t_mod      = ((t % period) + period) % period;
@@ -216,7 +227,7 @@ fn check_family(
     for (var j = 0u; j < fam.n_dashes; j++) {
         let sv = dashes[fam.dash_offset + j] * scale;
         if sv > 0.0 {
-            if d <= half_line && t_mod >= pos && t_mod < pos + sv { return true; }
+            if t_mod >= pos && t_mod < pos + sv { return edge; }
             pos = pos + sv;
         } else if sv < 0.0 {
             pos = pos - sv;
@@ -229,10 +240,10 @@ fn check_family(
             let owx = -dtv * cos_a + dperp * sin_a;
             let owy = -dtv * sin_a - dperp * cos_a;
             let dot_half = width_px * 0.5;
-            if abs(owx) <= dot_half * wpx && abs(owy) <= dot_half * wpy { return true; }
+            if abs(owx) <= dot_half * wpx && abs(owy) <= dot_half * wpy { return 1.0; }
         }
     }
-    return false;
+    return 0.0;
 }
 
 // ── Fragment shader ──────────────────────────────────────────────────────
@@ -368,12 +379,16 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
 
     // Pattern evaluation.
     let cos_off = cos(inst.angle_offset);
+    var cov = 0.0;
     let sin_off = sin(inst.angle_offset);
     for (var i = 0u; i < inst.family_count; i++) {
         let fam = families[inst.family_offset + i];
-        if check_family(v.xz, ddx_xz, ddy_xz, fam, cos_off, sin_off, inst.scale) {
-            return shown(inst.color);
-        }
+        cov = max(cov, check_family(v.xz, ddx_xz, ddy_xz, fam, cos_off, sin_off, inst.scale));
+        if cov >= 1.0 { break; }
+    }
+    if cov > 0.0 {
+        let color = shown(inst.color);
+        return vec4<f32>(color.rgb, color.a * cov);
     }
     discard;
     // Unreachable: `discard` kills the fragment before this runs, but

@@ -12711,6 +12711,30 @@ NEGF=empty"))
         }
     }
 
+    /// Every AcCellAlignment name is bound: a routine aligning its count
+    /// column with acMiddleRight used to fail on the unbound name.
+    #[test]
+    fn table_cell_alignment_names() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (vl-load-com)
+          (setq ln (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object ln))))
+          (setq tb (vla-AddTable ms (vlax-3d-point 0 0 0) 4 2 8.0 50.0))
+          (vla-SetText tb 2 0 "LINE")
+          (vla-SetText tb 2 1 "1")
+          (vla-SetCellAlignment tb 2 0 acMiddleLeft)
+          (vla-SetCellAlignment tb 2 1 acMiddleRight)
+          (princ (strcat "ALIGN=" (vl-prin1-to-string
+            (list (vla-GetCellAlignment tb 2 0) (vla-GetCellAlignment tb 2 1)
+                  acTopLeft acTopCenter acTopRight acMiddleCenter
+                  acBottomLeft acBottomCenter acBottomRight))))
+        "#;
+        eval_lisp_expr(code, &mut host);
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(out.contains("ALIGN=(4 6 1 2 3 5 7 8 9)"), "{out}");
+    }
+
     /// A table made and filled the way parts-list routines do it.
     #[test]
     fn test_vla_table_made_and_filled() {

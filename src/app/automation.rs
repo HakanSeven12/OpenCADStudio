@@ -1153,6 +1153,7 @@ impl OpenCADStudio {
                 | "keytips"
                 | "plugins"
                 | "plugin_panels"
+                | "plugin_ops"
         );
         if !is_query && !self.control.enabled {
             return json!({
@@ -1606,6 +1607,7 @@ impl OpenCADStudio {
                 }
             }
             "plugin_panels" => self.plugin_panels_read(&req),
+            "plugin_ops" => self.plugin_ops_read(),
             "plugin_panel_action" => self.plugin_panel_action(&req),
             "" => err("missing \"op\""),
             other => err(format!("unknown op: {other}")),
@@ -1618,6 +1620,29 @@ impl OpenCADStudio {
     /// panel_id: one tier's detail — scene counts only, widget/table rows
     /// as keyed pages (`after` cursor + `next` continuation) that never
     /// materialize more than the page.
+    /// API v47: the host's operation registry, the same catalog a plugin
+    /// reads with the op `ops.catalog@1`. A read; nothing is recorded.
+    pub(super) fn plugin_ops_read(&self) -> Value {
+        let ops: Vec<Value> = crate::plugin::ops::catalog()
+            .into_iter()
+            .map(|op| {
+                json!({
+                    "op_id": op.op_id,
+                    "effect": format!("{:?}", op.effect),
+                    "best_effort": op.best_effort,
+                    "max_items": op.max_items,
+                    "max_item_json_bytes": op.max_item_json_bytes,
+                })
+            })
+            .collect();
+        json!({
+            "ok": true,
+            "ops": ops,
+            "next": "A plugin runs an op with HostApi::op_invoke; this read lists the same registry.",
+        })
+    }
+
+
     pub(super) fn plugin_panels_read(&self, req: &Value) -> Value {
         let Some(panel_id) = req["panel_id"].as_str() else {
             let panels: Vec<Value> = self
@@ -2893,6 +2918,21 @@ mod tests {
         );
         assert_eq!(result["sequence"], 2);
         assert_eq!(result["kind"], "node_activated");
+    }
+
+    /// API v47: the bridge lists the host's operation registry, the catalog a
+    /// plugin reads with the op `ops.catalog@1` through the same registry.
+    #[test]
+    fn plugin_ops_lists_the_host_operation_catalog() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let listed = app.automation_op(r#"{"op":"plugin_ops"}"#);
+        assert_eq!(listed["ok"], true);
+        let ops = listed["ops"].as_array().expect("ops is a list");
+        let ids: Vec<&str> = ops.iter().filter_map(|op| op["op_id"].as_str()).collect();
+        assert_eq!(ids, vec![ocs_plugin_api::OP_CATALOG]);
+        assert_eq!(ops[0]["effect"], "Read");
+        assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
     }
 
     #[test]

@@ -1423,6 +1423,19 @@ impl HostApi for PluginHostApi {
             }
         }
     }
+    fn op_invoke(
+        &mut self,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        crate::ops::encode_op_request(request).map_err(|e| e.to_string())?;
+        match self.client.request(PluginRequest::OpInvoke {
+            request: Box::new(request.clone()),
+        }) {
+            Ok(PluginResponse::OpResult(response)) => Ok(*response),
+            Ok(other) => Err(format!("unexpected OpInvoke response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 /// Sentinel reader used when the shared-memory view could not be initialized.

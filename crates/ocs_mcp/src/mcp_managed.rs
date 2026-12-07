@@ -231,6 +231,7 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "keytips"
         | "plugins"
         | "plugin_panels"
+        | "plugin_ops"
         | "check_clearances"
         | "measure_text" => Free,
         // Answered by the adapter itself: the built-in hatch catalog, and a

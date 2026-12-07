@@ -489,6 +489,13 @@ pub enum PluginRequest {
     RemoveEntities {
         handles: Vec<Handle>,
     },
+    /// V47 (additive): run a host operation on resident data
+    /// ([`crate::ops::OpRequest`]); answered with
+    /// [`PluginResponse::OpResult`]. The frames support every op of the
+    /// catalog; a new op adds no wire variant.
+    OpInvoke {
+        request: Box<crate::ops::OpRequest>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -616,6 +623,9 @@ pub enum PluginResponse {
     /// V45 (additive): per-item boolean outcomes for batched entity updates or
     /// removals (`UpdateEntities` / `RemoveEntities`), in request order.
     Bools(Vec<bool>),
+    /// V47 (additive): the verdict of an `OpInvoke`, one entry per judged
+    /// item ([`crate::ops::OpResponse`]).
+    OpResult(Box<crate::ops::OpResponse>),
 }
 
 /// Messages sent from the host to the plugin runner.
@@ -959,6 +969,33 @@ mod tests {
                 crate::widget::WidgetRevision(1)
             ))),
             52
+        );
+    }
+
+    /// API v47 host-operation frames append at the wire tail without shifting
+    /// earlier discriminants: request 72 and response 59.
+    #[test]
+    fn op_frames_v47_wire_tails_are_pinned() {
+        assert_eq!(
+            discriminant_of(&PluginRequest::OpInvoke {
+                request: Box::new(crate::ops::OpRequest::new(
+                    0,
+                    crate::ops::OP_CATALOG,
+                    0,
+                    String::new(),
+                )),
+            }),
+            72
+        );
+        assert_eq!(
+            discriminant_of(&PluginResponse::OpResult(Box::new(
+                crate::ops::OpResponse {
+                    request_id: 0,
+                    results: Vec::new(),
+                    undo_step: None,
+                }
+            ))),
+            59
         );
     }
 

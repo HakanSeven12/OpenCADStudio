@@ -57,6 +57,60 @@ fn addressable_document_snapshot(host: &dyn HostApi) -> document::Document {
 /// the wire: the grip declaration stores the calling plugin's true id, so a
 /// plugin cannot declare grips in another plugin's name.
 ///
+/// Builds the answer to an `OpInvoke`.
+///
+/// The request's encoded size is checked here first: the transport accepts
+/// messages far larger than an op frame and has already decoded this one, so
+/// the frame cap holds on the host only through this check. A request above
+/// the cap, a host that refuses the request, and a host that answers another
+/// request are each answered with one rejection per item, so the plugin
+/// always learns the outcome of what it sent.
+pub(crate) fn answer_op_invoke(
+    request: &crate::ops::OpRequest,
+    host_result: Result<crate::ops::OpResponse, String>,
+) -> PluginResponse {
+    let verdicts_match = |response: &crate::ops::OpResponse| {
+        !request.items.is_empty()
+            && response.results.len() == request.items.len()
+            && response
+                .results
+                .iter()
+                .zip(&request.items)
+                .all(|(result, item)| result.item_id == item.item_id)
+    };
+    let refused = |code: &str, message: &str| request.error_response(code, message);
+    let response = match crate::ops::request_size(request) {
+        Err(crate::ops::OpFrameError::RequestTooLarge(bytes)) => {
+            refused("RequestTooLarge", &format!("the request is {bytes} bytes"))
+        }
+        Err(error) => refused("InvalidRequest", &error.to_string()),
+        Ok(_) => match host_result {
+            Ok(response)
+                if response.request_id == request.request_id && verdicts_match(&response) =>
+            {
+                response
+            }
+            Ok(_) => refused(
+                "InvalidResponse",
+                "the host's answer does not match this request; nothing of it counts",
+            ),
+            Err(message) => refused("OpFailed", &message),
+        },
+    };
+    // The answer is checked before it is sent. A refusal holds at most one
+    // bounded entry for each of the first 256 items, so the fallback is not
+    // reached in practice; it exists so that an over-cap answer is never sent.
+    let response = match crate::ops::encode_op_response(&response) {
+        Ok(_) => response,
+        Err(_) => crate::ops::OpResponse {
+            request_id: request.request_id,
+            results: Vec::new(),
+            undo_step: None,
+        },
+    };
+    PluginResponse::OpResult(Box::new(response))
+}
+
 /// `on_start_interactive` is called when the plugin starts an interactive
 /// command; the host should install an adapter that sends
 /// `HostRequest::InteractiveEvent` back to the plugin process.
@@ -450,6 +504,7 @@ pub fn handle_plugin_request(
                 PluginResponse::Bools(host.remove_entities(handles))
             }
         }
+        OpInvoke { request } => answer_op_invoke(&request, host.op_invoke(&request)),
     }
 }
 
@@ -610,6 +665,175 @@ mod tests {
                 Box::new(CadDocumentReader(&self.document))
             }
         };
+    }
+
+
+    /// API v47: the op frames cross the real codec inside their plugin
+    /// request and response, and the host's answer names every item.
+    #[test]
+    fn op_frames_roundtrip_through_the_plugin_request_codec() {
+        use crate::ops::{OpItem, OpItemOutcome, OpRequest, OP_CATALOG};
+        let request = OpRequest {
+            request_id: 31,
+            op_id: OP_CATALOG.to_owned(),
+            undo: None,
+            apply: crate::ops::OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 5,
+                args_json: "{}".to_owned(),
+            }],
+        };
+        let frame = PluginRequest::OpInvoke {
+            request: Box::new(request.clone()),
+        };
+        let bytes = bincode::serialize(&frame).expect("the plugin request encodes");
+        let back: PluginRequest = bincode::deserialize(&bytes).expect("the host decodes it");
+        let PluginRequest::OpInvoke { request: decoded } = back else {
+            panic!("the frame keeps its variant");
+        };
+        assert_eq!(*decoded, request);
+
+        let answer = answer_op_invoke(&decoded, crate::ops::invoke_builtin(&decoded));
+        let bytes = bincode::serialize(&answer).expect("the answer encodes");
+        let back: PluginResponse = bincode::deserialize(&bytes).expect("the plugin decodes it");
+        let PluginResponse::OpResult(response) = back else {
+            panic!("the answer keeps its variant");
+        };
+        assert_eq!(response.request_id, 31);
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Applied { summary_json } if summary_json.contains(OP_CATALOG)
+        ));
+        assert_eq!(response.undo_step, None);
+    }
+
+    /// API v47: the host holds the request byte cap itself, whatever the
+    /// transport accepted, and answers one rejection per item.
+    #[test]
+    fn op_invoke_above_the_frame_cap_is_refused_by_the_host() {
+        use crate::ops::{OpItem, OpItemOutcome, OpRequest, MAX_OP_JSON_BYTES};
+        let mut request = OpRequest::new(1, crate::ops::OP_CATALOG, 0, "{}".to_owned());
+        request.items = (0..8u32)
+            .map(|item_id| OpItem {
+                item_id,
+                args_json: "x".repeat(MAX_OP_JSON_BYTES),
+            })
+            .collect();
+        let PluginResponse::OpResult(response) =
+            answer_op_invoke(&request, Ok(catalog_answer(1)))
+        else {
+            panic!("answered with OpResult");
+        };
+        for result in &response.results {
+            assert!(matches!(
+                &result.outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "RequestTooLarge"
+            ));
+        }
+        assert_eq!(response.undo_step, None);
+    }
+
+    #[test]
+    fn op_invoke_answer_follows_the_host_verdict() {
+        use crate::ops::{OpItemOutcome, OpRequest, OP_CATALOG};
+        let request = OpRequest::new(4, OP_CATALOG, 0, "{}".to_owned());
+        let code_of = |response: &crate::ops::OpResponse| match &response.results[0].outcome {
+            OpItemOutcome::Applied { .. } => "applied".to_owned(),
+            OpItemOutcome::Rejected { code, .. } => code.clone(),
+        };
+        let PluginResponse::OpResult(response) =
+            answer_op_invoke(&request, Ok(catalog_answer(4)))
+        else {
+            panic!("answered with OpResult");
+        };
+        assert_eq!(code_of(&response), "applied");
+        let PluginResponse::OpResult(response) =
+            answer_op_invoke(&request, Ok(catalog_answer(99)))
+        else {
+            panic!("answered with OpResult");
+        };
+        assert_eq!(code_of(&response), "InvalidResponse");
+        let PluginResponse::OpResult(response) =
+            answer_op_invoke(&request, Err("no such op".to_owned()))
+        else {
+            panic!("answered with OpResult");
+        };
+        assert_eq!(code_of(&response), "OpFailed");
+    }
+
+    /// API v47: a request with far too many items is refused once, and the
+    /// answer does not repeat the excess.
+    #[test]
+    fn op_invoke_refuses_an_oversized_request_with_a_bounded_answer() {
+        use crate::ops::{OpItem, OpItemOutcome, OpRequest, MAX_OP_ITEMS, MAX_OP_RESPONSE_BYTES};
+        let mut request = OpRequest::new(1, crate::ops::OP_CATALOG, 0, "{}".to_owned());
+        request.items = (0..100_000u32)
+            .map(|item_id| OpItem {
+                item_id,
+                args_json: String::new(),
+            })
+            .collect();
+        let PluginResponse::OpResult(response) =
+            answer_op_invoke(&request, Ok(catalog_answer(1)))
+        else {
+            panic!("answered with OpResult");
+        };
+        assert_eq!(response.results.len(), MAX_OP_ITEMS);
+        for result in &response.results {
+            assert!(matches!(
+                &result.outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+            ));
+        }
+        let encoded = crate::ops::encode_op_response(&response).expect("the answer fits its cap");
+        assert!(encoded.len() < MAX_OP_RESPONSE_BYTES);
+        assert!(encoded.len() < 64 * 1024);
+    }
+
+    /// API v47: a host answer that does not name every item of the request is
+    /// not forwarded as if it did.
+    #[test]
+    fn op_invoke_answer_requires_one_verdict_per_item() {
+        use crate::ops::{OpItem, OpItemOutcome, OpRequest, OP_CATALOG};
+        let request = OpRequest {
+            items: vec![
+                OpItem {
+                    item_id: 1,
+                    args_json: "{}".to_owned(),
+                },
+                OpItem {
+                    item_id: 2,
+                    args_json: "{}".to_owned(),
+                },
+            ],
+            ..OpRequest::new(1, OP_CATALOG, 0, String::new())
+        };
+        let short = crate::ops::catalog_response(&OpRequest::new(1, OP_CATALOG, 1, "{}".to_owned()));
+        let PluginResponse::OpResult(response) = answer_op_invoke(&request, Ok(short)) else {
+            panic!("answered with OpResult");
+        };
+        assert_eq!(response.results.len(), 2);
+        assert!(response.results.iter().all(|result| matches!(
+            &result.outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "InvalidResponse"
+        )));
+        let full = crate::ops::catalog_response(&request);
+        let PluginResponse::OpResult(response) = answer_op_invoke(&request, Ok(full)) else {
+            panic!("answered with OpResult");
+        };
+        assert!(response
+            .results
+            .iter()
+            .all(|result| matches!(&result.outcome, OpItemOutcome::Applied { .. })));
+    }
+
+    fn catalog_answer(request_id: u64) -> crate::ops::OpResponse {
+        crate::ops::catalog_response(&crate::ops::OpRequest::new(
+            request_id,
+            crate::ops::OP_CATALOG,
+            0,
+            "{}".to_owned(),
+        ))
     }
 
     impl HostApi for RecordingHost {

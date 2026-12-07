@@ -254,12 +254,15 @@ impl OpenCADStudio {
     /// object as the currently-selected one, adopting its general properties
     /// (layer, colour, linetype, lineweight, linetype scale) as the current
     /// defaults so the new object is drawn to match. Issue #239.
+    /// With nothing selected it asks for the object first.
     pub(super) fn cmd_add_selected(&mut self, i: usize) -> Task<Message> {
         // Use the first selected object as the template.
         let Some(handle) = self.tabs[i].scene.session.selection_set.selected.iter().next().copied() else {
-            self.command_line.push_info(
-                crate::t!("ADDSELECTED: select an object first, then run ADDSELECTED to draw a new one like it.").as_ref(),
-            );
+            // Nothing preselected: ask for the object, then start again with it
+            // selected (#1794).
+            let cmd = crate::modules::draw::select::SelectObjectsCommand::instant("ADDSELECTED");
+            self.command_line.push_info(&cmd.prompt());
+            self.tabs[i].active_cmd = Some(Box::new(cmd));
             return Task::none();
         };
         // Pull the template's type + general properties into owned values, then

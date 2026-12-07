@@ -1042,7 +1042,9 @@ impl OpenCADStudio {
             let paper = f64::from(self.tabs[i].scene.display_settings.annotation_scale);
             let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
             let mut back: Option<f64> = None;
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+            // World units per screen (physical) pixel: the sizes measured
+            // in pixels are the screen's own.
+            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
             for (k, (row, r)) in t.rows.iter().zip(&t.solved).enumerate() {
                 let Some(Ok(s)) = r else { continue };
                 let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
@@ -1088,8 +1090,10 @@ impl OpenCADStudio {
                             let mut p = document::entities::LwPolyline::new();
                             p.vertices = pts.iter().map(|q| document::entities::LwVertex::new(Vector2::new(q[0], q[1]))).collect();
                             // A world-wide band draws one pixel wider than its
-                            // width (half a pixel of edge each side).
-                            p.constant_width = (width - wpp).max(0.0);
+                            // width (half a pixel of edge each side); a line
+                            // is a band one pixel wide (a plain line draws a
+                            // logical pixel, wider than one on screen).
+                            p.constant_width = (width - wpp).max(1e-3 * wpp);
                             p.common.color = color;
                             EntityType::LwPolyline(p)
                         };
@@ -1247,7 +1251,7 @@ impl OpenCADStudio {
             };
             // The side: a white line in a blue glow (measured: about three
             // pixels each side, fading out).
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
             // Measured: the line marked is the one labelled: a Radial Arc's
             // radius (start to centre), a Chord Arc's chord, a side.
             // A Radial Arc marks both its radii (measured: start to centre
@@ -1267,14 +1271,14 @@ impl OpenCADStudio {
                 let k = f64::from(crate::ui::icons::pixel_scale());
                 move |path: &[[f64; 2]]| -> [f64; 2] {
                     let ([a, b], true) = ([path[0], path[path.len() - 1]], path.len() == 2 && wpp > 0.0) else { return [0.0; 2] };
-                    let x = (f64::from(view.vp_origin.0) + f64::from(view.vp_size.0) / 2.0 + (a[0] - target.x) / wpp) * k;
-                    let y = (f64::from(view.vp_origin.1) + f64::from(view.vp_size.1) / 2.0 - (a[1] - target.y) / wpp) * k;
+                    let x = (f64::from(view.vp_origin.0) + f64::from(view.vp_size.0) / 2.0) * k + (a[0] - target.x) / wpp;
+                    let y = (f64::from(view.vp_origin.1) + f64::from(view.vp_size.1) / 2.0) * k - (a[1] - target.y) / wpp;
                     let to_centre = |v: f64| v.floor() + 0.5 - v;
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                     if dy.abs() <= 1e-6 * dx.abs() {
-                        [0.0, -to_centre(y) / k * wpp]
+                        [0.0, -to_centre(y) * wpp]
                     } else if dx.abs() <= 1e-6 * dy.abs() {
-                        [to_centre(x) / k * wpp, 0.0]
+                        [to_centre(x) * wpp, 0.0]
                     } else {
                         [0.0; 2]
                     }
@@ -1299,8 +1303,9 @@ impl OpenCADStudio {
                             v
                         })
                         .collect();
-                    // A world-wide band draws one pixel wider than its width.
-                    p.constant_width = ((width_px - 1.0) * wpp).max(0.0);
+                    // A world-wide band draws one pixel wider than its width
+                    // (the core is a band one pixel wide).
+                    p.constant_width = ((width_px - 1.0) * wpp).max(1e-3 * wpp);
                     p.common.color = rgb(*c);
                     ents.push(EntityType::LwPolyline(p));
                 }
@@ -1338,7 +1343,7 @@ impl OpenCADStudio {
         // shows as a filled bar as long and as tall as its text (2 and 3
         // pixels: solid rows; 3.1 and up: strokes with gaps); it is drawn
         // again at each zoom.
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
         self.palettes.traverse_labels_wpp = wpp;
         if wpp > 0.0 {
             for e in ents.iter_mut() {
@@ -1377,7 +1382,7 @@ impl OpenCADStudio {
         if t.tab != Some(self.tabs[i].id) || i != self.active_tab {
             return;
         }
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
         let was = self.palettes.traverse_labels_wpp;
         let target = self.tabs[i].scene.view_state.camera.borrow().target;
         let panned = self.palettes.traverse_labels_target.is_some_and(|t| t != [target.x, target.y]);

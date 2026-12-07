@@ -1946,20 +1946,18 @@ impl OpenCADStudio {
                     // Existing numeric and QuickCalc inputs keep their original meaning.
                     if val.trim().parse::<f64>().is_err() && scene.named_parameters().contains(name)
                     {
-                        if handles.len() != 1
-                            || self.tabs[i].properties.source_handles.len() > 1
-                            || !evaluates_expression
-                            || (target == Target::MTextHeight
-                                && scene.session.document.get_entity(handles[0]).is_some_and(
-                                    |entity| {
-                                        crate::entities::annotative::is_annotative(
-                                            &scene.session.document,
-                                            entity,
-                                        )
-                                    },
-                                ))
-                        {
-                            self.command_line.push_error("Select one object with an editable, supported property to link a parameter.");
+                        let doc = &scene.session.document;
+                        let linkable = handles.iter().all(|handle| {
+                            doc.get_entity(*handle).is_some_and(|entity| {
+                                Target::for_field(entity, field) == Some(target)
+                                    && (target != Target::MTextHeight
+                                        || !crate::entities::annotative::is_annotative(
+                                            doc, entity,
+                                        ))
+                            })
+                        });
+                        if !evaluates_expression || !linkable {
+                            self.command_line.push_error("Select only objects with an editable, supported property to link a parameter.");
                             return Task::none();
                         }
                         match scene.named_parameters().resolve(name) {

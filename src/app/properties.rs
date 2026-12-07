@@ -3710,27 +3710,36 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             panel.active_field = if same_target { active_field } else { None };
             panel.expanded_groups = expanded_groups;
             panel.collapsed_sections = collapsed_sections;
-            if let [handle] = new_handles.as_slice() {
+            if !self.tabs[i].scene.named_parameters().is_empty() {
                 let doc = &self.tabs[i].scene.session.document;
-                if let Some(entity) = doc.get_entity(*handle) {
+                let entities: Vec<_> = new_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
+                if let Some((first, rest)) = entities.split_first() {
                     use crate::entities::property_link::{links, Target};
-                    if !self.tabs[i].scene.named_parameters().is_empty() {
-                        for row in panel.sections.iter().flat_map(|section| &section.props) {
-                            if let Some(target) = Target::for_field(entity, row.field) {
-                                if matches!(row.value, PropValue::EditText(_))
-                                    && (target != Target::MTextHeight
-                                        || !crate::entities::annotative::is_annotative(doc, entity))
-                                {
-                                    panel.property_links.insert(row.field, None);
-                                }
-                            }
+                    let parameters = self.tabs[i].scene.named_parameters();
+                    for row in panel.sections.iter().flat_map(|section| &section.props) {
+                        let Some(target) = Target::for_field(first, row.field) else {
+                            continue;
+                        };
+                        let linkable = entities.iter().all(|entity| {
+                            Target::for_field(entity, row.field) == Some(target)
+                                && (target != Target::MTextHeight
+                                    || !crate::entities::annotative::is_annotative(doc, entity))
+                        });
+                        if matches!(row.value, PropValue::EditText(_)) && linkable {
+                            panel.property_links.insert(row.field, None);
                         }
                     }
-                    let parameters = self.tabs[i].scene.named_parameters();
-                    for link in links(doc, entity).filter(|link| parameters.contains(link.name)) {
-                        panel
-                            .property_links
-                            .insert(link.target.field(), Some(link.name.to_owned()));
+                    // A multiple selection shows a source only when every object shares it.
+                    for link in links(doc, first).filter(|link| parameters.contains(link.name)) {
+                        let shared = rest.iter().all(|entity| {
+                            links(doc, entity)
+                                .any(|other| other.target == link.target && other.name == link.name)
+                        });
+                        if shared {
+                            panel
+                                .property_links
+                                .insert(link.target.field(), Some(link.name.to_owned()));
+                        }
                     }
                 }
             }

@@ -1156,6 +1156,81 @@ mod parametric_constraint_undo_tests {
         assert!(!app.tabs[i].scene.named_parameters().contains("detail"));
     }
 
+    #[test]
+    fn a_multiple_selection_links_together_and_shows_only_a_shared_source() {
+        use crate::entities::{dim_override, property_link::drawing_links};
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        use document::{EntityType, Handle};
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let add_dimension = |app: &mut OpenCADStudio, y: f64| {
+            let dim =
+                DimensionLinear::horizontal(Vector3::new(0.0, y, 0.0), Vector3::new(20.0, y, 0.0));
+            app.tabs[i]
+                .scene
+                .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))))
+        };
+        let a = add_dimension(&mut app, 0.0);
+        let b = add_dimension(&mut app, 10.0);
+        app.create_parameter(i, "detail", "2");
+        app.create_parameter(i, "other", "5");
+        let select = |app: &mut OpenCADStudio, handles: &[Handle]| {
+            app.tabs[i].scene.session.deselect_all();
+            for &handle in handles {
+                app.tabs[i].scene.select_entity(handle, false);
+            }
+            app.tabs[i].selected_handle = handles.last().copied();
+            app.refresh_properties();
+        };
+        let commit = |app: &mut OpenCADStudio, value: &str| {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field: "dim_arrow_size",
+                value: value.into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit("dim_arrow_size")));
+        };
+        let arrow = |app: &OpenCADStudio, handle: Handle| {
+            let entity = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
+            dim_override::real(
+                &entity.common().extended_data,
+                dim_override::property_real_code("dim_arrow_size").unwrap(),
+            )
+        };
+        let panel_link = |app: &OpenCADStudio| {
+            app.tabs[i].properties.property_links.get("dim_arrow_size").cloned()
+        };
+
+        select(&mut app, &[a, b]);
+        assert_eq!(panel_link(&app), Some(None));
+        app.command_line.last_error = None;
+        commit(&mut app, "detail");
+        assert_eq!(app.command_line.last_error, None);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(2.0), Some(2.0)));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 2);
+        assert_eq!(panel_link(&app), Some(Some("detail".into())));
+        app.undo_steps(1);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (None, None));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 0);
+        app.redo_steps(1);
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 2);
+
+        app.apply_parameter_input(i, "detail", "3");
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(3.0), Some(3.0)));
+
+        select(&mut app, &[a]);
+        commit(&mut app, "other");
+        select(&mut app, &[a, b]);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(5.0), Some(3.0)));
+        assert_eq!(panel_link(&app), Some(None));
+
+        commit(&mut app, "4");
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(4.0), Some(4.0)));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 0);
+    }
+
     /// A row that fails to validate (here, a formula that doesn't parse)
     /// must not silently vanish or corrupt the table: it's reported as an
     /// error and simply isn't added, while a valid row alongside it still

@@ -428,16 +428,34 @@ fn send_plugin_request(
 }
 
 /// Thread-safe wrapper around the V4 connection so worker threads can issue
-/// host requests for the originating document tab.
+/// host requests for the originating document tab — or, once this sender
+/// opened or switched to a drawing (`TableOperation::DrawingOpen`), for that
+/// drawing, as the plugin's own session does.
 struct V4PluginRequestSender {
     shared: Arc<Shared>,
-    tab_id: u64,
+    tab_id: AtomicU64,
 }
 
 impl PluginRequestSender for V4PluginRequestSender {
     fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
-        send_plugin_request(&self.shared, Some(self.tab_id), req)
-            .map_err(|e| PluginRequestError(e.to_string()))
+        let opens = matches!(
+            &req,
+            PluginRequest::TableOperation {
+                operation: crate::host::TableOperation::DrawingOpen { .. }
+            }
+        );
+        let response = send_plugin_request(&self.shared, Some(self.tab_id.load(Ordering::Relaxed)), req)
+            .map_err(|e| PluginRequestError(e.to_string()))?;
+        if opens && matches!(response, PluginResponse::TableResult(Ok(_))) {
+            // The opened drawing is the active tab: an unstamped request is
+            // served there.
+            if let Ok(PluginResponse::TabId(id)) =
+                send_plugin_request(&self.shared, None, PluginRequest::GetTabId)
+            {
+                self.tab_id.store(id, Ordering::Relaxed);
+            }
+        }
+        Ok(response)
     }
 }
 
@@ -793,7 +811,7 @@ impl HostApi for V4PluginHostApi {
     fn plugin_request_sender(&self) -> Option<Box<dyn PluginRequestSender>> {
         Some(Box::new(V4PluginRequestSender {
             shared: Arc::clone(&self.shared),
-            tab_id: self.tab_id(),
+            tab_id: AtomicU64::new(self.tab_id()),
         }))
     }
 

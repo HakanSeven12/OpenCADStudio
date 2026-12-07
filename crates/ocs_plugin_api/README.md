@@ -168,6 +168,9 @@ useful when the plugin spawns a background worker (for example, the Python REPL'
 mutation thread) that needs to read the document snapshot or apply mutations
 without blocking the runner loop. Obtain it from `HostApi::plugin_request_sender()`;
 it is only available when the plugin is hosted out-of-process by a V4 runner.
+A sender acts on the tab it was taken on; after a successful
+`TableOperation::DrawingOpen` sent through it, it acts on the opened drawing, so a
+worker that opens a drawing and then runs a command (`PAGESETUP`) runs it there.
 
 ```rust
 use ocs_plugin_api::host::{

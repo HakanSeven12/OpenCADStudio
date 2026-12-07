@@ -650,7 +650,15 @@ impl OpenCADStudio {
             // user-generated message. Desktop only.
             #[cfg(not(target_arch = "wasm32"))]
             PlatformMsg::DrainPluginRequests => {
-                for tab in 0..self.tabs.len() {
+                // The active tab first: a request without a tab id is served
+                // by the first session, and it means the drawing in front
+                // (the one `DrawingOpen` just moved to, #4106).
+                let active = self.active_tab.min(self.tabs.len().saturating_sub(1));
+                let order = std::iter::once(active)
+                    .chain((0..self.tabs.len()).filter(|&tab| tab != active))
+                    .take(self.tabs.len())
+                    .collect::<Vec<_>>();
+                for tab in order {
                     let mut host = crate::app::plugin_host::HostSession::new(self, tab);
                     crate::plugin::external::with_manager(|mgr| {
                         mgr.drain_requests(&mut host, &mut |_| {});

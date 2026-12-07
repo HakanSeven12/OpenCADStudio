@@ -53,7 +53,7 @@ It suits scripts. `PDFIMPORT` also uses these prompts when [`FILEDIA`](FILEDIA-S
 - With the PDF layers setting, content on a PDF layer goes to a layer named `PDF_<layer name>`. Other content goes to `PDF_Geometry`, `PDF_Solid Fills`, `PDF_Text` and `PDF_Images`.
 - Straight strokes that meet become polylines. Curves that are circular become arcs or circles; other curves become splines.
 - Text becomes multiline text in a text style named after the PDF font.
-- Raster images are saved as PNG files and attached as images.
+- Raster images are saved as PNG files and attached by default. Select **Embed images in DWG** to store them in the drawing as OLE pictures, so the DWG can be sent on its own.
 - The import settings are kept for the rest of the session.
 - Text drawn as strokes (from SHX fonts) is imported as geometry. Use [`PDFSHXTEXT`](PDFSHXTEXT-Command) to turn it back into text.
 - You can undo the import.

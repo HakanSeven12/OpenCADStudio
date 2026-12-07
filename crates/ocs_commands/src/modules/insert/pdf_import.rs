@@ -54,6 +54,7 @@ pub struct PdfImportSettings {
     pub fills: bool,
     pub text: bool,
     pub raster: bool,
+    pub embed_images: bool,
     pub layers: ImportLayers,
     pub as_block: bool,
     pub join: bool,
@@ -69,6 +70,7 @@ impl Default for PdfImportSettings {
             fills: true,
             text: true,
             raster: false,
+            embed_images: false,
             layers: ImportLayers::Pdf,
             as_block: false,
             join: true,
@@ -888,8 +890,8 @@ impl LayerNaming {
     }
 }
 
-/// An image the import places: its pixels go to a PNG file named by the
-/// caller, then a raster image at `insertion` spanning `u` × `v` per pixel.
+/// Pixels and placement for a linked or embedded picture. `insertion` is
+/// the bottom-left corner; `u` and `v` are the per-pixel steps.
 #[derive(Clone, Debug)]
 pub struct ImageImport {
     pub rgba: Vec<u8>,

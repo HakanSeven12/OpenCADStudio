@@ -18,7 +18,7 @@ pub(crate) enum PdfImportSource {
 /// The worker of an import: the page's placement and content read from the
 /// file, and the content converted.
 fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> PdfConverted {
-    let (underlay, area, notice) = match &job.kind {
+    let (underlay, area, mut notice) = match &job.kind {
         JobKind::Underlay { request, underlay } => {
             ((**underlay).clone(), request.area.clone(), None)
         }
@@ -42,9 +42,28 @@ fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> Pdf
         geometry_placement.insertion_point = document::types::Vector3::ZERO;
         geometry_placement.rotation = 0.0;
     }
-    let result =
+    let mut result =
         crate::scene::model::pdf_vector::page_content_by_layer(&job.path, &job.page, &hidden)
             .map(|content| pdf_import::convert(&content, &geometry_placement, &area, naming));
+    if let Some(import) = result.as_mut().filter(|_| job.settings.embed_images) {
+        let mut skipped = false;
+        for image in import.images.drain(..) {
+            match embedded_raster(&image) {
+                Ok(frame) => import.entities.push(document::EntityType::Ole2Frame(Box::new(frame))),
+                Err(error) => {
+                    log::warn!("PDFIMPORT: {error}");
+                    skipped = true;
+                }
+            }
+        }
+        if skipped {
+            let warning = crate::t!("Some PDF images could not be embedded.");
+            notice = Some(match notice {
+                Some(previous) => format!("{previous}\n{warning}"),
+                None => warning.into_owned(),
+            });
+        }
+    }
     PdfConverted {
         underlay,
         page_size,
@@ -660,6 +679,85 @@ fn import_prefix() -> String {
         0 => "PDF_".to_string(),
         n => format!("PDF{}_", n + 1),
     }
+}
+
+/// OLE pictures have an axis-aligned frame. For a turned, mirrored or skewed
+/// PDF image, put the transform in its pixels and keep the unused area clear.
+fn embedded_raster(
+    image: &pdf_import::ImageImport,
+) -> Result<document::entities::Ole2Frame, String> {
+    use crate::io::ole_embed::{build_embedded_ole, EmbeddedImage};
+    use document::types::Vector3;
+    use image::ImageEncoder;
+
+    let (w, h) = (f64::from(image.width), f64::from(image.height));
+    let u = glam::DVec2::new(image.u.x, image.u.y);
+    let v = glam::DVec2::new(image.v.x, image.v.y);
+    let right = w * u;
+    let up = h * v;
+    let min = right.min(glam::DVec2::ZERO) + up.min(glam::DVec2::ZERO);
+    let max = right.max(glam::DVec2::ZERO) + up.max(glam::DVec2::ZERO);
+    let extent = max - min;
+    if !extent.is_finite() || extent.min_element() <= 0.0 || u.perp_dot(v) == 0.0 {
+        return Err("Invalid PDF image placement".into());
+    }
+    let (png, width, height) = if u.y == 0.0 && v.x == 0.0 && u.x > 0.0 && v.y > 0.0 {
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(
+                &image.rgba,
+                image.width,
+                image.height,
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|e| e.to_string())?;
+        (png, image.width, image.height)
+    } else {
+        // Scale in pixel space first. This also handles unequal PDF pixel sizes.
+        let size = w * u.normalize().abs() + h * v.normalize().abs();
+        // A thin diagonal strip can have an enormous bounding rectangle.
+        let scale = (2.0 * w * h / (size.x * size.y)).sqrt().min(1.0);
+        let width = (size.x * scale).round().max(1.0) as u32;
+        let height = (size.y * scale).round().max(1.0) as u32;
+        let alloc_error = || "Invalid PDF raster size".to_string();
+        let mut src = tiny_skia::Pixmap::new(image.width, image.height).ok_or_else(alloc_error)?;
+        for (pixel, rgba) in src.pixels_mut().iter_mut().zip(image.rgba.chunks_exact(4)) {
+            *pixel =
+                tiny_skia::ColorU8::from_rgba(rgba[0], rgba[1], rgba[2], rgba[3]).premultiply();
+        }
+        let mut dst = tiny_skia::Pixmap::new(width, height).ok_or_else(alloc_error)?;
+        let sx = f64::from(width) / extent.x;
+        let sy = f64::from(height) / extent.y;
+        // PNG rows start at the top, whereas the PDF insertion is bottom-left.
+        let transform = tiny_skia::Transform::from_row(
+            (u.x * sx) as f32,
+            (-u.y * sy) as f32,
+            (-v.x * sx) as f32,
+            (v.y * sy) as f32,
+            ((up.x - min.x) * sx) as f32,
+            ((max.y - up.y) * sy) as f32,
+        );
+        let paint = tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bilinear,
+            ..Default::default()
+        };
+        dst.draw_pixmap(0, 0, src.as_ref(), &paint, transform, None);
+        (dst.encode_png().map_err(|e| e.to_string())?, width, height)
+    };
+    let o = image.insertion;
+    let mut frame = build_embedded_ole(
+        &EmbeddedImage {
+            bytes: png,
+            pixel_width: width,
+            pixel_height: height,
+            name: String::new(),
+            source: None,
+        },
+        Vector3::new(o.x + min.x, o.y + max.y, o.z),
+        Vector3::new(o.x + max.x, o.y + min.y, o.z),
+    );
+    frame.common.layer = image.layer.clone();
+    Ok(frame)
 }
 
 /// A file name suffix for an imported image, different per import.
@@ -1699,6 +1797,61 @@ mod pdfimport_tests {
         let task = app.update(Message::Command("UNDO".into()));
         app.drive_headless_task(task).unwrap();
         assert_eq!(scale(&app), 1.0);
+    }
+
+    #[test]
+    fn pdf_import_embedded_raster_survives_a_standalone_dwg() {
+        use crate::scene::model::image_model::ImageModel;
+
+        for rotated in [false, true] {
+            let mut app = new_app();
+            let folder = tempfile::tempdir().unwrap();
+            let pdf = folder.path().join("logo.pdf");
+            std::fs::copy(inkscape(), &pdf).unwrap();
+            let path = pdf.to_str().unwrap().to_owned();
+            pdf_import::set_import_settings(pdf_import::PdfImportSettings {
+                raster: true,
+                embed_images: true,
+                ..Default::default()
+            });
+            let source = PdfImportSource::File(PdfFileImport {
+                path,
+                page: "1".into(),
+                scale: 1.0,
+                rotation: if rotated { std::f64::consts::FRAC_PI_2 } else { 0.0 },
+                insertion: DVec3::ZERO,
+            });
+            assert_eq!(import(&mut app, source), 1);
+            std::fs::remove_file(pdf).unwrap();
+            assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+            let dwg = folder.path().join("standalone.dwg");
+            crate::io::save_as_version(
+                &app.tabs[app.active_tab].scene.session.document,
+                &dwg,
+                document::DxfVersion::AC1032,
+            ).unwrap();
+            let doc = crate::io::load_file(&dwg).unwrap();
+            let pictures: Vec<_> = doc.model_space_entities().filter_map(|e| match e {
+                EntityType::Ole2Frame(frame) => Some(frame),
+                EntityType::RasterImage(_) => panic!("unexpected external IMAGE"),
+                _ => None,
+            }).collect();
+            assert_eq!(pictures.len(), 1);
+            let frame = pictures[0];
+            let model = ImageModel::from_ole2frame(frame).unwrap();
+            assert_eq!((model.width, model.height), (2, 2));
+            let red = [255, 0, 0, 255];
+            let green = [0, 255, 0, 255];
+            let blue = [0, 0, 255, 255];
+            let white = [255, 255, 255, 128];
+            let (pixels, lower_left) = if rotated {
+                ([green, white, red, blue], [-2.0, 6.0, 0.0])
+            } else {
+                ([red, green, blue, white], [6.0, 1.0, 0.0])
+            };
+            assert_eq!(&model.pixels[..], pixels.concat());
+            assert_eq!(model.corners[0], lower_left);
+        }
     }
 
     /// -PDFIMPORT answered step by step (the point as the command line

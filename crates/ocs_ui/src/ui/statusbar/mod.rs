@@ -127,6 +127,10 @@ pub struct StatusBarModes {
     pub quick_properties: bool,
     pub selection_filter_active: bool,
     pub selection_cycling: bool,
+    /// The visual style of the view the viewport controls bar would show,
+    /// and the named style it is drawn as, if any (Realistic, ...).
+    pub render_mode: document::entities::ViewportRenderMode,
+    pub render_style_name: Option<String>,
 }
 
 /// Cursor coordinate readout inputs.
@@ -235,6 +239,8 @@ impl StatusBar {
             quick_properties,
             selection_filter_active,
             selection_cycling,
+            render_mode,
+            render_style_name,
         } = modes;
         let StatusBarReadout {
             cursor_world,
@@ -709,6 +715,20 @@ impl StatusBar {
             pills.push(tip(
                 status_pill(vp_label),
                 t!("Viewport count in active layout"),
+            ));
+        }
+        if vis(StatusPill::VisualStyle) {
+            let label = render_style_name.unwrap_or_else(|| {
+                t!(crate::modules::view::visual_style::label_for(render_mode)).into_owned()
+            });
+            pills.push(status_menu::menu_bar(
+                menu_tip(
+                    popup_pill(label),
+                    format!("{}\n{} VSCURRENT", t!("Visual Style"), t!("Command:")).into(),
+                    tooltip_hidden,
+                ),
+                crate::ui::popup::visual_style_popup::menu_entries(render_mode),
+                180.0,
             ));
         }
         if vis(StatusPill::CleanScreen) {

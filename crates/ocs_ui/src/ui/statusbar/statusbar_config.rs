@@ -37,6 +37,7 @@ pub enum StatusPill {
     SelFilter,
     SelCycle,
     Vp,
+    VisualStyle,
     CleanScreen,
 }
 
@@ -70,6 +71,7 @@ impl StatusPill {
         StatusPill::SelFilter,
         StatusPill::SelCycle,
         StatusPill::Vp,
+        StatusPill::VisualStyle,
         StatusPill::CleanScreen,
     ];
 
@@ -102,6 +104,7 @@ impl StatusPill {
             StatusPill::SelFilter => "selfilter",
             StatusPill::SelCycle => "selcycle",
             StatusPill::Vp => "vp",
+            StatusPill::VisualStyle => "visual_style",
             StatusPill::CleanScreen => "cleanscreen",
         }
     }
@@ -135,6 +138,7 @@ impl StatusPill {
             StatusPill::SelFilter => "Selection Filtering",
             StatusPill::SelCycle => "Selection Cycling",
             StatusPill::Vp => "Viewport Count",
+            StatusPill::VisualStyle => "Visual Style",
             StatusPill::CleanScreen => "Clean Screen",
         }
     }
@@ -164,6 +168,9 @@ impl Default for StatusBarConfig {
             StatusPill::SelCycle,
             StatusPill::Vp,
             StatusPill::Quad,
+            // The viewport controls bar already shows it; the pill is for
+            // those who hide that bar (#3181).
+            StatusPill::VisualStyle,
         ]
         .into_iter()
         .collect();
@@ -182,5 +189,28 @@ impl StatusBarConfig {
         if !self.hidden.remove(&pill) {
             self.hidden.insert(pill);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visual_style_pill_is_offered_and_starts_hidden() {
+        assert!(StatusPill::ALL.contains(&StatusPill::VisualStyle));
+        assert_eq!(StatusPill::VisualStyle.id(), "visual_style");
+        assert_eq!(StatusPill::VisualStyle.label(), "Visual Style");
+
+        let mut config = StatusBarConfig::default();
+        assert!(!config.is_visible(StatusPill::VisualStyle));
+        config.toggle(StatusPill::VisualStyle);
+        assert!(config.is_visible(StatusPill::VisualStyle));
+    }
+
+    #[test]
+    fn pill_ids_are_unique() {
+        let ids: HashSet<&str> = StatusPill::ALL.iter().map(|pill| pill.id()).collect();
+        assert_eq!(ids.len(), StatusPill::ALL.len());
     }
 }

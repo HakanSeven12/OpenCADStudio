@@ -1778,6 +1778,11 @@ fn place(
 ) {
     let scale = drawing_scale(document);
     let (fs, fc) = frame.sin_cos();
+    // A label on its own layer is a block on that layer: a ByBlock component
+    // takes the layer's colour, not the labelled object's (measured: a COGO
+    // point's ByBlock elevation draws in its label layer's colour, like its
+    // ByLayer number).
+    let by_block = if style.layer.is_some() { ProxyColor::ByLayer } else { ProxyColor::ByBlock };
     for (k, component) in style.components.iter().enumerate() {
         let Some(lines) = component_lines(component, value) else {
             continue;
@@ -1822,7 +1827,10 @@ fn place(
                 font: style.font.clone().unwrap_or_else(|| label_font(document)),
                 style: ProxyStyle {
                     layer: style.layer,
-                    color: style.colors.get(k).copied().unwrap_or(ProxyColor::ByBlock),
+                    color: match style.colors.get(k).copied().unwrap_or(ProxyColor::ByBlock) {
+                        ProxyColor::ByBlock => by_block,
+                        color => color,
+                    },
                     ..ProxyStyle::default()
                 },
                 align: [column, 1.0],

@@ -230,7 +230,9 @@ impl OpenCADStudio {
             let top = wh - vh - tab.dock_inset.map_or(0.0, |d| d.2);
             // The drawing starts after the left dock (one on the right
             // takes no room on this side).
-            [f.x - left, f.y - top, f.w, f.h]
+            // The frame: the pallet, its title bar and contour.
+            let outer = f.w + crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
+            [f.x - left, f.y - top, outer, f.h]
         });
         if let Some(tab) = self.tabs.get(self.active_tab) {
             tab.scene.view_state.fit_cover.set(cover);
@@ -337,17 +339,19 @@ impl OpenCADStudio {
                     at
                 } else {
                     // As wide as all its grid's columns (narrower only where
-                    // the window is), six rows tall, in the corner of the
+                    // the drawing is), six rows tall, in the corner of the
                     // drawing that covers least of the traverse.
                     let tab = &self.tabs[self.active_tab];
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
+                    // The frame adds its title bar and contour to the pallet.
+                    let chrome = crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(vw - 16.0 - chrome);
                     let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;
                     // The drawing's corners, between the docks on either side.
                     let left = self.dock_edge_insets().0;
-                    let xs = [left + 8.0, (left + vw - w - 8.0).max(0.0)];
+                    let xs = [left + 8.0, (left + vw - w - chrome - 8.0).max(left + 8.0)];
                     let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
                     // Where the traverse will be once floated: the drawing
                     // then takes the docked editor's room (the command bar
@@ -362,7 +366,7 @@ impl OpenCADStudio {
                         (x(x0), y(y0), x(x1), y(y1))
                     });
                     let cover = |x: f32, y: f32| {
-                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
+                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w + chrome).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
                     };
                     let mut best = (xs[1], ys[1]);
                     for y in ys.into_iter().rev() {

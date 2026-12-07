@@ -816,7 +816,15 @@ pub(crate) fn window_event_with_context(
             {
                 return None;
             }
-            let shortcut = shortcut_key_name(&key, modifiers)?;
+            // An input method (Bopomofo, Pinyin, ...) takes the key, so
+            // Ctrl+9 arrives without a logical key: name the chord from the
+            // key's place on the keyboard instead (#4321).
+            let shortcut = shortcut_key_name(&key, modifiers)
+                .or_else(|| {
+                    physical_glyph(&physical_key)
+                        .filter(|_| shortcut_modifier)
+                        .and_then(|glyph| shortcut_key_name(&glyph, modifiers))
+                })?;
             if shortcut == "ESCAPE"
                 && status == Status::Captured
                 && crate::ui::dropdown_list::take_dropdown_escape_captured()
@@ -896,6 +904,19 @@ fn shortcut_capture_key_event(
         return Some(Message::Shortcut(ShortcutMsg::CaptureCancel));
     }
     shortcut_key_name(&key, modifiers).map(|v0| Message::Shortcut(ShortcutMsg::CaptureKey(v0)))
+}
+
+/// The letter or digit printed on a physical key (`KeyS` → `s`, `Digit9` → `9`).
+fn physical_glyph(physical: &keyboard::key::Physical) -> Option<keyboard::Key> {
+    let keyboard::key::Physical::Code(code) = physical else {
+        return None;
+    };
+    let name = format!("{code:?}");
+    let glyph = name
+        .strip_prefix("Digit")
+        .or_else(|| name.strip_prefix("Key"))
+        .filter(|glyph| glyph.len() == 1)?;
+    Some(keyboard::Key::Character(glyph.to_lowercase().as_str().into()))
 }
 
 fn shortcut_key_name(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<String> {

@@ -21,6 +21,12 @@
 //! - `{"op":"civil_surface_mesh",...}`       — a TIN surface's visible mesh,
 //!                                             vertices and triangle indices
 //!                                             (read)
+//! - `{"op":"list_objects","class":...}`     — the dictionary family's objects:
+//!                                             point groups, grading criteria
+//!                                             (sets), grading groups, point
+//!                                             styles, label styles (read)
+//! - `{"op":"get_object","handle":"…"}`      — one dictionary object's full
+//!                                             decoded view (read)
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::io::line_read::{MAX_LINE_BYTES, DeadlineStream, lines_capped, read_line_capped};
@@ -1130,6 +1136,8 @@ impl OpenCADStudio {
                 | "query"
                 | "civil_station_offset"
                 | "civil_surface_stats"
+                | "list_objects"
+                | "get_object"
                 | "records"
                 | "record_schema"
                 | "capabilities"
@@ -1319,6 +1327,14 @@ impl OpenCADStudio {
                 &req,
             ),
             "civil_surface_mesh" => crate::app::civil_query::civil_surface_mesh(
+                &self.tabs[self.active_tab].scene.session.document,
+                &req,
+            ),
+            "list_objects" => crate::app::objects_query::list_objects(
+                &self.tabs[self.active_tab].scene.session.document,
+                &req,
+            ),
+            "get_object" => crate::app::objects_query::get_object(
                 &self.tabs[self.active_tab].scene.session.document,
                 &req,
             ),

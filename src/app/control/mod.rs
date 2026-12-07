@@ -770,6 +770,8 @@ impl OpenCADStudio {
                 | "civil_station_offset"
                 | "civil_surface_stats"
                 | "civil_surface_mesh"
+                | "list_objects"
+                | "get_object"
                 | "records"
                 | "record_schema"
                 | "capabilities"

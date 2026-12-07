@@ -201,6 +201,11 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "civil_station_offset"
         | "civil_surface_stats"
         | "civil_surface_mesh"
+        | "list_objects"
+        | "get_object"
+        // `design_center` is a pure listing read that READ_OPS gained
+        // without a rule here, which the forwarded-op test catches.
+        | "design_center"
         | "records"
         | "record_schema"
         | "capabilities"

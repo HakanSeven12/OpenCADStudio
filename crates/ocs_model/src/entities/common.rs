@@ -1740,3 +1740,43 @@ pub fn color_to_json(color: document::types::Color) -> serde_json::Value {
         serde_json::json!(color.index())
     }
 }
+
+/// Set the properties named by `mask` to ByLayer, as SETBYLAYER does:
+/// 1 colour, 2 linetype, 4 lineweight, 8 material, 16 plot style,
+/// 128 transparency. A ByBlock property changes only with `change_byblock`.
+/// True when anything changed.
+pub fn set_by_layer(
+    common: &mut document::entities::EntityCommon,
+    mask: u8,
+    change_byblock: bool,
+) -> bool {
+    let before = common.clone();
+    if mask & 1 != 0 && (change_byblock || common.color != document::types::Color::ByBlock) {
+        common.color = document::types::Color::ByLayer;
+        common.color_name = None;
+        common.color_book_handle = None;
+    }
+    if mask & 2 != 0 && (change_byblock || !common.linetype.eq_ignore_ascii_case("ByBlock")) {
+        common.linetype = "ByLayer".to_string();
+        common.linetype_handle = None;
+    }
+    if mask & 4 != 0
+        && (change_byblock || common.line_weight != document::types::LineWeight::ByBlock)
+    {
+        common.line_weight = document::types::LineWeight::ByLayer;
+    }
+    if mask & 8 != 0 && (change_byblock || common.material_flags != 1) {
+        common.material_flags = 0;
+        common.material_handle = None;
+    }
+    if mask & 16 != 0 && (change_byblock || common.plotstyle_flags != 1) {
+        common.plotstyle_flags = 0;
+        common.plotstyle_handle = None;
+    }
+    if mask & 128 != 0
+        && (change_byblock || common.transparency != document::types::Transparency::BY_BLOCK)
+    {
+        common.transparency = document::types::Transparency::BY_LAYER;
+    }
+    *common != before
+}

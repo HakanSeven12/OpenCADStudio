@@ -1385,6 +1385,10 @@ fn build_defn_from_record(
             _ => None,
         });
 
+    // XREFOVERRIDE 1: what an xref draws takes the properties of its layer.
+    let xref_override = (br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|'))
+        && doc.drawing_variable("XREFOVERRIDE").is_some_and(|value| value.trim() == "1");
+
     let cap = br.entity_handles.len();
     let mut subs: Vec<LocalSub> = Vec::with_capacity(cap);
     // How many subs each member contributed, in member order.
@@ -1413,6 +1417,7 @@ fn build_defn_from_record(
                         complex_possible,
                         &mut local,
                         display_options,
+                        xref_override,
                     );
                     counts.push((local.len() - before) as u32);
                 }
@@ -1441,6 +1446,7 @@ fn build_defn_from_record(
                 complex_possible,
                 &mut subs,
                 display_options,
+                xref_override,
             );
             produced.push((subs.len() - before) as u32);
         }
@@ -1592,6 +1598,7 @@ fn append_defn_entity(
     complex_possible: bool,
     subs: &mut Vec<LocalSub>,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
+    xref_override: bool,
 ) {
     if !excluded.is_empty() && excluded.contains(&eh) {
         return;
@@ -1605,6 +1612,15 @@ fn append_defn_entity(
         annotation_scale_handle,
     );
     let entity = contextual.as_ref();
+    let by_layer;
+    let entity = if xref_override {
+        let mut copy = entity.clone();
+        crate::entities::common::set_by_layer(copy.common_mut(), 1 | 2 | 4 | 16 | 128, true);
+        by_layer = copy;
+        &by_layer
+    } else {
+        entity
+    };
     // Skip entities flagged invisible. Dynamic blocks (e.g. a visibility-
     // state parametric block) keep the geometry for every state in one
     // anonymous block and mark all but the active state's entities

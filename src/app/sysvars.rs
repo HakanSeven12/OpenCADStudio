@@ -1814,6 +1814,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_layout_switches,
     },
     CommandVar {
+        names: &["XREFOVERRIDE"],
+        run: setvar_xref_override,
+    },
+    CommandVar {
         names: &[
             "TXT2MTXTCOMBINEMTEXT",
             "TXT2MTXTTEXTORDER",
@@ -3735,6 +3739,52 @@ fn setvar_layout_switches(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
             app.pending.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// XREFOVERRIDE, kept with the drawing: 1 draws every object of an xref
+/// with the properties of its layer, as if they were ByLayer.
+fn setvar_xref_override(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let document = &app.tabs[i].scene.session.document;
+    let current = if crate::io::drawing_variable(document, "XREFOVERRIDE")
+        .is_some_and(|value| value.trim() == "1")
+    {
+        "1"
+    } else {
+        "0"
+    };
+    match value.as_deref().map(str::trim) {
+        Some(new @ ("0" | "1")) => {
+            if new != current {
+                crate::io::set_drawing_variable(
+                    &mut app.tabs[i].scene.session.document,
+                    "XREFOVERRIDE",
+                    new,
+                );
+                app.tabs[i].scene.bump_geometry();
+                app.tabs[i].dirty = true;
+            }
+        }
+        Some(_) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only, or option keyword.").as_ref());
+            app.command_line
+                .push_output(&crate::ui::command_line::value_prompt(&name, &current));
+            app.pending.pending_setvar = Some(name);
+        }
+        None => {
+            app.command_line
+                .push_output(&crate::ui::command_line::value_prompt(&name, &current));
+            app.pending.pending_setvar = Some(name);
         }
     }
     Some(app.finish_dispatch(cmd))

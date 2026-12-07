@@ -1954,7 +1954,7 @@ mod tests {
         let client = V4Client::from_stream_for_test(host_stream);
         let sender = Arc::new(V4PluginRequestSender {
             shared: Arc::clone(&client.shared),
-            tab_id: 42,
+            tab_id: AtomicU64::new(42),
         });
 
         let runner = thread::spawn(move || {

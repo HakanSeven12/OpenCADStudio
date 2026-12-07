@@ -40,7 +40,7 @@ pub fn flush_lisp_output() {
         return;
     }
     let text = {
-        let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap();
+        let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *buf)
     };
     if !text.is_empty() {
@@ -110,7 +110,7 @@ pub fn handle_panel_action(
 ) {
     if let Some(val) = value {
         let key = (panel_id.to_lowercase(), control_id.to_lowercase());
-        get_panel_values().lock().unwrap().insert(key, val.clone());
+        get_panel_values().lock().unwrap_or_else(|e| e.into_inner()).insert(key, val.clone());
     }
     if action == "click" {
         let candidates = [
@@ -128,7 +128,7 @@ pub fn handle_panel_action(
 
 fn seed_panel_defaults(panel_id: &str, controls: &[ocs_plugin_api::dialog::DialogControl]) {
     use ocs_plugin_api::dialog::{DialogControl, DialogValue};
-    let mut map = get_panel_values().lock().unwrap();
+    let mut map = get_panel_values().lock().unwrap_or_else(|e| e.into_inner());
     let pid = panel_id.to_lowercase();
     for ctrl in controls {
         match ctrl {
@@ -195,7 +195,7 @@ fn seed_panel_defaults(panel_id: &str, controls: &[ocs_plugin_api::dialog::Dialo
             | DialogControl::Fields { controls: sub, .. } => {
                 drop(map);
                 seed_panel_defaults(panel_id, sub);
-                map = get_panel_values().lock().unwrap();
+                map = get_panel_values().lock().unwrap_or_else(|e| e.into_inner());
             }
             _ => {}
         }
@@ -472,7 +472,7 @@ fn emit_interactive_output(msg: &str) {
             })
         };
         if sent.is_err() {
-            let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap();
+            let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
             if !buf.is_empty() {
                 buf.push('\n');
             }
@@ -1085,7 +1085,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
                 let handle = active.add_pending_entity(EntityType::Line(line));
                 Ok(Value::Ename(handle))
             } else {
-                let mut br = b.lock().unwrap();
+                let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
                 let handle = br.ent_make(&[
                     (0, DxfValue::Str("LINE".into())),
                     (8, DxfValue::Str(line.common.layer.clone())),
@@ -1121,7 +1121,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
                 let handle = active.add_pending_entity(EntityType::Circle(circle));
                 Ok(Value::Ename(handle))
             } else {
-                let mut br = b.lock().unwrap();
+                let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
                 let handle = br.ent_make(&[
                     (0, DxfValue::Str("CIRCLE".into())),
                     (8, DxfValue::Str(circle.common.layer.clone())),
@@ -2606,7 +2606,7 @@ impl DeferredEdits {
 static DEFERRED_EDITS: Mutex<Vec<DeferredEdits>> = Mutex::new(Vec::new());
 
 fn has_deferred_edits(bridge: &Arc<Mutex<OpenCadRustBridge>>) -> bool {
-    let br = bridge.lock().unwrap();
+    let br = bridge.lock().unwrap_or_else(|e| e.into_inner());
     !(br.deferred_setvars.is_empty()
         && br.deferred_entmods.is_empty()
         && br.deferred_entdels.is_empty()
@@ -2622,7 +2622,7 @@ fn park_deferred_edits(
     if made.is_empty() && !has_deferred_edits(bridge) {
         return None;
     }
-    let mut br = bridge.lock().unwrap();
+    let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
     let edits = DeferredEdits {
         ticket: NEXT_OUTPUT_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         tab_id: crate::context::get_active_tab_id(),
@@ -2636,12 +2636,12 @@ fn park_deferred_edits(
     br.deferred_entmods_index.clear();
     br.deferred_entdels_set.clear();
     let ticket = edits.ticket;
-    DEFERRED_EDITS.lock().unwrap().push(edits);
+    DEFERRED_EDITS.lock().unwrap_or_else(|e| e.into_inner()).push(edits);
     Some(ticket)
 }
 
 fn take_deferred_edits(wanted: impl Fn(&DeferredEdits) -> bool) -> Vec<DeferredEdits> {
-    let mut all = DEFERRED_EDITS.lock().unwrap();
+    let mut all = DEFERRED_EDITS.lock().unwrap_or_else(|e| e.into_inner());
     let (taken, left) = std::mem::take(&mut *all).into_iter().partition(wanted);
     *all = left;
     taken
@@ -4318,7 +4318,7 @@ impl OpenCadRustBridge {
         let layer = entity.common().layer.clone();
         let need_layer_check = !layer.is_empty()
             && layer != "0"
-            && !(defer && self.write_batch.lock().unwrap().is_known_layer(&layer));
+            && !(defer && self.write_batch.lock().unwrap_or_else(|e| e.into_inner()).is_known_layer(&layer));
         let mut touched = false;
         match with_host(|h| {
             if need_layer_check && !h.document().layers.contains(&layer) {
@@ -4350,7 +4350,7 @@ impl OpenCadRustBridge {
             Ok(0) => Err("the drawing did not take the entity".into()),
             Ok(h) => {
                 if defer && need_layer_check {
-                    self.write_batch.lock().unwrap().mark_known_layer(layer);
+                    self.write_batch.lock().unwrap_or_else(|e| e.into_inner()).mark_known_layer(layer);
                 }
                 if touched {
                     self.host_geometry_dirty
@@ -4967,7 +4967,7 @@ impl CadBridge for OpenCadRustBridge {
 
     fn register_command(&mut self, name: &str, _description: &str) -> Result<(), String> {
         let tab_id = crate::context::get_active_tab_id();
-        let mut cmds = get_registered_commands().lock().unwrap();
+        let mut cmds = get_registered_commands().lock().unwrap_or_else(|e| e.into_inner());
         cmds.entry(tab_id)
             .or_default()
             .insert(name.to_uppercase(), name.to_string());
@@ -5406,7 +5406,7 @@ impl CadBridge for OpenCadRustBridge {
 
         if result.is_none() {
             let (buffered_ent, needs_flush, has_pending) = {
-                let batch = self.write_batch.lock().unwrap();
+                let batch = self.write_batch.lock().unwrap_or_else(|e| e.into_inner());
                 match batch.lookup(h) {
                     BatchLookup::Deleted => {
                         return Err(format!("Entity handle {} not found", handle));
@@ -5615,7 +5615,7 @@ impl CadBridge for OpenCadRustBridge {
                 _ => None,
             });
             let buffered_action = {
-                let mut batch = self.write_batch.lock().unwrap();
+                let mut batch = self.write_batch.lock().unwrap_or_else(|e| e.into_inner());
                 match batch.lookup(handle) {
                     BatchLookup::Deleted => Some(true),
                     BatchLookup::Updated(ent)
@@ -5664,7 +5664,7 @@ impl CadBridge for OpenCadRustBridge {
                 if let Ok(maybe_ent) = existing {
                     if let Some(mut ent) = maybe_ent {
                         apply_elist_to_entity(&mut ent, elist, None, None);
-                        let need_flush = self.write_batch.lock().unwrap().queue_update(handle, ent);
+                        let need_flush = self.write_batch.lock().unwrap_or_else(|e| e.into_inner()).queue_update(handle, ent);
                         self.host_geometry_dirty
                             .store(true, std::sync::atomic::Ordering::Relaxed);
                         if need_flush {
@@ -5797,7 +5797,7 @@ impl CadBridge for OpenCadRustBridge {
             if is_locked {
                 return Ok(());
             }
-            let need_flush = self.write_batch.lock().unwrap().queue_delete(h);
+            let need_flush = self.write_batch.lock().unwrap_or_else(|e| e.into_inner()).queue_delete(h);
             self.host_geometry_dirty
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             if need_flush {
@@ -6690,7 +6690,7 @@ impl CadBridge for OpenCadRustBridge {
             serde_json::from_str(values_json)
                 .map_err(|e| format!("Invalid panel values JSON: {e}"))?;
         {
-            let mut map = get_panel_values().lock().unwrap();
+            let mut map = get_panel_values().lock().unwrap_or_else(|e| e.into_inner());
             let pid = panel_id.to_lowercase();
             for (k, v) in &values {
                 map.insert((pid.clone(), k.to_lowercase()), v.clone());
@@ -6710,7 +6710,7 @@ impl CadBridge for OpenCadRustBridge {
 
     fn get_panel_value(&self, panel_id: &str, control_id: &str) -> Option<String> {
         let key = (panel_id.to_lowercase(), control_id.to_lowercase());
-        let map = get_panel_values().lock().unwrap();
+        let map = get_panel_values().lock().unwrap_or_else(|e| e.into_inner());
         map.get(&key).and_then(|v| serde_json::to_string(v).ok())
     }
 
@@ -9142,7 +9142,7 @@ pub fn ensure_tab_initialized(host: &mut dyn HostApi) {
         return;
     }
     crate::context::set_active_tab_id(tab_id);
-    let already_init = get_initialized_tabs().lock().unwrap().contains(&tab_id);
+    let already_init = get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).contains(&tab_id);
     if !already_init {
         let _ = auto_load_lisp_scripts(host);
     }
@@ -9154,7 +9154,7 @@ pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
     if tab_id == 0 {
         return 0;
     }
-    let newly_inserted = get_initialized_tabs().lock().unwrap().insert(tab_id);
+    let newly_inserted = get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
     if newly_inserted {
         auto_load_lisp_scripts_headless()
     } else {
@@ -9164,8 +9164,8 @@ pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
 
 /// Clean up and drop the isolated OpenCAD LISP environment and commands for a closed drawing tab
 pub fn clean_tab_state(tab_id: u64) {
-    get_initialized_tabs().lock().unwrap().remove(&tab_id);
-    get_registered_commands().lock().unwrap().remove(&tab_id);
+    get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
+    get_registered_commands().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
     let _ = get_task_tx().send(LispTask::CloseTab { tab_id });
 }
 
@@ -9438,7 +9438,7 @@ fn cache_script_keys(map: &mut HashMap<String, String>, title: &str, code: &str)
 /// Store script code loaded or executed from OCIDE into in-memory cache.
 pub fn store_loaded_script(title: &str, code: &str) {
     {
-        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap();
+        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
         cache_script_keys(&mut map, title, code);
     }
     let current_tab = crate::context::get_active_tab_id();
@@ -9457,7 +9457,7 @@ pub fn sync_pending_ide_scripts_for_tab(host: &mut dyn HostApi) {
         crate::context::set_active_tab_id(tab_id);
     }
     let pending: Vec<(u64, String)> = {
-        let mut queue = PENDING_IDE_SCRIPTS.lock().unwrap();
+        let mut queue = PENDING_IDE_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
     };
     for (loaded_tab, code) in pending {
@@ -9469,7 +9469,7 @@ pub fn sync_pending_ide_scripts_for_tab(host: &mut dyn HostApi) {
 
 /// Retrieve in-memory script code if previously loaded from OCIDE.
 pub fn get_loaded_script(name: &str) -> Option<String> {
-    let map = LOADED_LISP_SCRIPTS.lock().unwrap();
+    let map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(c) = map.get(name) {
         return Some(c.clone());
     }
@@ -9704,7 +9704,7 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
     let tab_id = host.tab_id();
     crate::context::set_active_tab_id(tab_id);
     if tab_id != 0 {
-        get_initialized_tabs().lock().unwrap().insert(tab_id);
+        get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
     }
     let before_count = get_registered_commands()
         .lock()
@@ -9727,7 +9727,7 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
 pub fn auto_load_lisp_scripts_headless() -> usize {
     let tab_id = crate::context::get_active_tab_id();
     if tab_id != 0 {
-        get_initialized_tabs().lock().unwrap().insert(tab_id);
+        get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
     }
     let Ok(dir) = ensure_scripts_dir() else {
         return crate::appload::auto_load_startup_scripts_headless();
@@ -9792,7 +9792,7 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
 /// Load an OpenCAD LISP `.lsp` file into the active tab's environment without requiring a direct `HostApi` ref.
 pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
     if let Ok(content) = read_lsp_text(path) {
-        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap();
+        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
         cache_script_keys(&mut map, &path.to_string_lossy(), &content);
     }
     let tab_id = crate::context::get_active_tab_id();

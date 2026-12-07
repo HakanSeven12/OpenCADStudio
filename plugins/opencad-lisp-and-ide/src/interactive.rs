@@ -764,10 +764,11 @@ impl InteractiveCoordinator {
         self.notify_finished();
         // Push error directly to CAD command line asynchronously
         if let Some(s) = crate::context::get_global_sender() {
-            std::thread::spawn(move || {
-                use ocs_plugin_api::ipc::protocol::PluginRequest;
-                let _ = s.request(PluginRequest::PushError(format!("\n[Error] {}\n", err_msg)));
-            });
+            use ocs_plugin_api::ipc::protocol::PluginRequest;
+            crate::context::send_debug_host_async(
+                s,
+                PluginRequest::PushError(format!("\n[Error] {}\n", err_msg)),
+            );
         }
     }
 

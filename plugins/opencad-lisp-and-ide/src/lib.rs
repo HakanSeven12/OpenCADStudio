@@ -1941,6 +1941,50 @@ mod tests {
         assert!(context::active_interactive().is_none());
         assert!(lisp_cad::CadBridge::get_dist(&mut br, None, "D: ").is_err());
         assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_string(&mut br, false, "S: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_int(&mut br, "I: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_real(&mut br, "R: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_kword(&mut br, "K: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::msg_box(&mut br, "Hi", None, 0).is_err());
+        assert!(context::active_interactive().is_none());
+    }
+
+    #[test]
+    fn test_command_recursive_c_defun_hits_depth_limit_and_dot_prefix_uses_native() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (setq g2_dot_ran nil) (defun c:g2rec () (command \"G2REC\")) (defun c:g2dot () (setq g2_dot_ran T)))"
+        ));
+
+        // Recursive (command "G2REC") must hit StackOverflow instead of overflowing the OS stack.
+        assert!(plugin.dispatch(&mut host, "G2REC"));
+        assert!(
+            host.errors.iter().any(|e| !e.is_empty()),
+            "expected recursion limit error, got errors={:?}",
+            host.errors
+        );
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(+ 40 2)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("42"));
+
+        // Leading `.` (`_.` / `.`) must bypass LISP `c:` overrides and forward to host command.
+        assert!(plugin.dispatch(&mut host, "(command \"_.G2DOT\")"));
+        assert!(plugin.dispatch(&mut host, "(command \".G2DOT\")"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ g2_dot_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("nil"));
+        assert!(
+            host.commands.iter().any(|c| c.contains("G2DOT")),
+            "expected native host command invocation, got {:?}",
+            host.commands
+        );
     }
 }
 

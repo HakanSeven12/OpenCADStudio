@@ -13,6 +13,7 @@ pub enum WorkerMsg {
 
 thread_local! {
     static ACTIVE_HOST: std::cell::Cell<Option<*mut (dyn HostApi + 'static)>> = const { std::cell::Cell::new(None) };
+    static IN_DIRECT_WITH_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static IN_HOST_CALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ACTIVE_INTERACTIVE: RefCell<Option<Arc<LispInteractiveBridge>>> = const { RefCell::new(None) };
     static WORKER_TX: RefCell<Option<std::sync::mpsc::Sender<WorkerMsg>>> = const { RefCell::new(None) };
@@ -52,7 +53,7 @@ type AsyncOutputItem = (
     ocs_plugin_api::ipc::protocol::PluginRequest,
 );
 
-fn send_debug_host_async(
+pub(crate) fn send_debug_host_async(
     sender: Arc<dyn ocs_plugin_api::host::PluginRequestSender>,
     req: ocs_plugin_api::ipc::protocol::PluginRequest,
 ) {
@@ -746,17 +747,28 @@ where
     // 1. Direct host access (if running directly on main thread): take/restore the
     // pointer so re-entrant `with_host` calls cannot alias `&mut dyn HostApi`.
     if let Some(ptr) = ACTIVE_HOST.with(|cell| cell.take()) {
-        struct RestoreHost(*mut (dyn HostApi + 'static));
+        struct RestoreHost {
+            ptr: *mut (dyn HostApi + 'static),
+            prev_in_direct: bool,
+        }
         impl Drop for RestoreHost {
             fn drop(&mut self) {
-                ACTIVE_HOST.with(|cell| cell.set(Some(self.0)));
+                IN_DIRECT_WITH_HOST.with(|c| c.set(self.prev_in_direct));
+                ACTIVE_HOST.with(|cell| cell.set(Some(self.ptr)));
             }
         }
-        let _restore = RestoreHost(ptr);
+        let prev_in_direct = IN_DIRECT_WITH_HOST.with(|c| c.replace(true));
+        let _restore = RestoreHost {
+            ptr,
+            prev_in_direct,
+        };
         // SAFETY: `ptr` is valid for the lifetime of the enclosing `HostGuard` on this thread,
         // and taking it from `ACTIVE_HOST` guarantees exclusive mutable access during `f`.
         let host = unsafe { &mut *ptr };
         return Ok(f(host));
+    }
+    if IN_DIRECT_WITH_HOST.with(|c| c.get()) {
+        return Err("Re-entrant with_host call while direct HostApi is already borrowed");
     }
 
     // 2. Debug worker thread fallback (using sender or standalone host)
@@ -847,6 +859,12 @@ fn start_interactive_bridge(
         return Ok(bridge);
     }
 
+    let tx_opt = WORKER_TX.with(|cell| cell.borrow().clone());
+    let has_direct_host = ACTIVE_HOST.with(|cell| cell.get().is_some());
+    if tx_opt.is_none() && !has_direct_host {
+        return Err("Interactive input is unavailable in headless/background context".to_string());
+    }
+
     let (base_handle, doc_snapshot) = with_host(|h| {
         let next = h.document().next_handle();
         let snapshot = h.document().clone();
@@ -859,11 +877,6 @@ fn start_interactive_bridge(
     };
     let bridge_clone = Arc::clone(&bridge);
 
-    ACTIVE_INTERACTIVE.with(|cell| {
-        *cell.borrow_mut() = Some(bridge_clone);
-    });
-
-    let tx_opt = WORKER_TX.with(|cell| cell.borrow().clone());
     if let Some(tx) = tx_opt {
         tx.send(WorkerMsg::InteractiveStarted(cmd))
             .map_err(|e| e.to_string())?;
@@ -872,6 +885,10 @@ fn start_interactive_bridge(
             h.start_interactive(cmd);
         }).map_err(|e| e.to_string())?;
     }
+
+    ACTIVE_INTERACTIVE.with(|cell| {
+        *cell.borrow_mut() = Some(bridge_clone);
+    });
 
     Ok(bridge)
 }

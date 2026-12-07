@@ -38,8 +38,10 @@ pub fn parse_script_path_arg(rest: &str) -> &str {
 
 pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
     crate::rust_lisp::apply_deferred_edits(host);
-    crate::rust_lisp::ensure_tab_initialized(host);
-    crate::rust_lisp::sync_pending_ide_scripts_for_tab(host);
+    if !crate::context::is_in_host_call() {
+        crate::rust_lisp::ensure_tab_initialized(host);
+        crate::rust_lisp::sync_pending_ide_scripts_for_tab(host);
+    }
     let mut trimmed = cmd.trim();
     if trimmed.is_empty() {
         return false;

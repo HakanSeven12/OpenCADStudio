@@ -23,18 +23,11 @@ impl OpenCADStudio {
     /// A command turned one layer off (or back on): one undo step, and the
     /// command stays for its next pick.
     pub(in crate::app) fn set_layer_on_from_command(&mut self, i: usize, layer: &str, on: bool) {
-        // The current layer cannot be turned off: the next object drawn would
-        // land on a hidden layer. `-LAYER` refuses the same request.
-        if !on && layer.eq_ignore_ascii_case(&self.tabs[i].scene.session.document.header.current_layer_name) {
-            self.command_line.push_error(
-                crate::tf!("Cannot turn off layer \"{}\". It is the CURRENT layer.", layer)
-                    .as_ref(),
-            );
-            if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
-                self.command_line.push_info(&prompt);
-            }
-            return;
-        }
+        // The current layer may be turned off, as `-LAYER` and the layer
+        // manager allow: the next object drawn lands on a hidden layer, so
+        // say so.
+        let current_off = !on
+            && layer.eq_ignore_ascii_case(&self.tabs[i].scene.session.document.header.current_layer_name);
         if self.tabs[i]
             .scene.session
             .document
@@ -57,7 +50,11 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
         self.refresh_layer_flags(&names);
-        if !on {
+        if current_off {
+            self.command_line.push_warning(
+                crate::tf!("Layer \"{}\" is the CURRENT layer and is now turned off.", layer).as_ref(),
+            );
+        } else if !on {
             self.command_line
                 .push_info(crate::t!("Layer(s) turned off.").as_ref());
         }
@@ -2144,19 +2141,8 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             .header
             .current_layer_name
             .clone();
-        if layers.iter().any(|name| name.eq_ignore_ascii_case(&current)) {
-            app.command_line.push_error(
-                crate::tf!(
-                    "Cannot turn off layer \"{}\". It is the CURRENT layer.",
-                    current
-                )
-                .as_ref(),
-            );
-        }
-        let names: Vec<String> = layers
-            .into_iter()
-            .filter(|name| !name.eq_ignore_ascii_case(&current))
-            .collect();
+        let current_off = layers.iter().any(|name| name.eq_ignore_ascii_case(&current));
+        let names: Vec<String> = layers.into_iter().collect();
         if names.is_empty() {
             return Some(Task::none());
         }
@@ -2172,6 +2158,11 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         app.refresh_layer_flags(&names);
         app.command_line
             .push_info(crate::t!("Layer(s) turned off.").as_ref());
+        if current_off {
+            app.command_line.push_warning(
+                crate::tf!("Layer \"{}\" is the CURRENT layer and is now turned off.", current).as_ref(),
+            );
+        }
     }
     Some(app.finish_dispatch(command_text))
 }

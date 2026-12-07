@@ -3965,6 +3965,7 @@ layers =
     .layer-s-frozen = Katmanlar donduruldu.
     .layer-s-locked = Katmanlar kilitlendi.
     .layer-s-turned-off = Katmanlar kapatıldı.
+    .current-layer-turned-off = "__ocs_fmt_0__" katmanı GEÇERLİ katmandır ve şimdi kapatıldı.
     .layoff-select-object-on-layer-undo = LAYOFF  Kapatılacak katmandaki bir nesneyi seçin veya [Undo]:
     .layer-s-unlocked = Katmanların kilidi açıldı.
     .layers = Katmanlar: __ocs_fmt_0__

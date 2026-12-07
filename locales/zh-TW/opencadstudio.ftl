@@ -3982,6 +3982,7 @@ layers =
     .layer-s-frozen = 圖層已凍結。
     .layer-s-locked = 圖層已鎖定。
     .layer-s-turned-off = 圖層已關閉。
+    .current-layer-turned-off = 圖層「__ocs_fmt_0__」是目前圖層，現已關閉。
     .layoff-select-object-on-layer-undo = LAYOFF  選取要關閉的圖層上的物件或 [復原(Undo)]：
     .layer-s-unlocked = 圖層已解除鎖定。
     .layers = 圖層：__ocs_fmt_0__

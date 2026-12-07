@@ -31,6 +31,7 @@
 //! - `process` — `PluginProcess` and `PluginManager`.
 //! - `runner` — child-process runner entry point.
 //! - `shm` — shared-memory document views.
+//! - `ops` — the host-operation frames and their caps.
 
 pub mod dialog;
 pub mod entity_coverage;
@@ -64,6 +65,11 @@ pub mod process;
 /// Shared-memory document view — only built with the `host` feature.
 #[cfg(feature = "host")]
 pub mod shm;
+
+/// Host-operation frames, caps and codec checks — only built with the `host`
+/// feature (they travel on the IPC frames).
+#[cfg(feature = "host")]
+pub mod ops;
 
 /// Plugin runner implementation used by the host when it spawns itself in
 /// runner mode — only built with the `host` feature.
@@ -114,6 +120,14 @@ pub use widget::{
 
 #[cfg(feature = "host")]
 pub use process::{DispatchResult, PluginError, PluginManager, PluginProcess};
+
+#[cfg(feature = "host")]
+pub use ops::{
+    OpApply, OpDescriptor, OpEffect, OpFieldError, OpFrameError, OpItem, OpItemOutcome,
+    OpItemResult, OpRequest, OpResponse, OpUndo, OpUndoMode, OpUndoStep, MAX_OP_ID_LEN,
+    MAX_OP_ITEMS, MAX_OP_JSON_BYTES, MAX_OP_REQUEST_BYTES, MAX_OP_RESPONSE_BYTES, MAX_OP_TEXT_LEN,
+    OP_CATALOG,
+};
 
 #[cfg(test)]
 pub(crate) mod test_lock {

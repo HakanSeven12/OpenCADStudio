@@ -1,0 +1,1148 @@
+//! Host operations: the generic op frames, their caps and codec checks
+//! (API v47, additive).
+//!
+//! A plugin runs a host operation on the host's resident data with one
+//! [`crate::ipc::protocol::PluginRequest::OpInvoke`] carrying an
+//! [`OpRequest`]; the host answers with one
+//! [`crate::ipc::protocol::PluginResponse::OpResult`] carrying an
+//! [`OpResponse`]. Every later entry of the op catalog rides these two frames,
+//! so a new op family never adds wire variants; it adds registry entries.
+//!
+//! Boundary rules these frames follow:
+//!
+//! - **Shape.** The frames carry op ids, item ids, JSON text and verdicts
+//!   only. No document entity, geometry or record type appears in them (B1).
+//! - **Caps.** An item's `args_json`, `summary_json` and every text are
+//!   bounded. The client checks a request before sending it, and the host
+//!   checks the size of a request when it arrives and of a response before
+//!   sending it (B2). [`decode_op_request`] and [`decode_op_response`] show
+//!   the byte check on its own; the host's receive path decodes a whole
+//!   plugin message first, up to the transport limit, and checks the op frame
+//!   after that.
+//! - **No raw records.** Arguments and summaries are JSON text, never record
+//!   types (B5). An op over document data parses the text against its schema;
+//!   no such op exists yet (it arrives with stage S03).
+//!
+//! Arguments and summaries travel as JSON *text*, not as a generic value
+//! type: the IPC frames are bincode, which cannot read a self-describing value.
+//! An op over document data will parse the text against its schema, the way
+//! the host reads the JSON schemas of plugin tools (API v25).
+//!
+//! What exists today: the catalog read `ops.catalog@1`, which needs no host
+//! state and reads no document data. The undo fields are part of the frame
+//! and a read refuses them; the rule that a mutating request opens exactly
+//! one undo step is implemented by the first mutating op (stage S05).
+
+use serde::{Deserialize, Serialize};
+
+/// Most items one op request may carry.
+pub const MAX_OP_ITEMS: usize = 256;
+
+/// Most bytes of one encoded op request frame.
+pub const MAX_OP_REQUEST_BYTES: usize = 256 * 1024;
+
+/// Most bytes of one encoded op response frame.
+pub const MAX_OP_RESPONSE_BYTES: usize = 1024 * 1024;
+
+/// Most bytes of JSON text in one item's arguments or summary.
+pub const MAX_OP_JSON_BYTES: usize = 64 * 1024;
+
+/// Most characters of an op id.
+pub const MAX_OP_ID_LEN: usize = 128;
+
+/// Most characters of plugin-supplied text in a frame (undo label, code,
+/// message, path).
+pub const MAX_OP_TEXT_LEN: usize = 200;
+
+/// The read op that lists the host's op catalog.
+pub const OP_CATALOG: &str = "ops.catalog@1";
+
+/// What a host operation does to the document. The registry decides this for
+/// every op; a request never carries it, so a plugin cannot call a write a
+/// read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpEffect {
+    /// Reads resident data; changes nothing and never opens an undo step.
+    Read,
+    /// Writes resident data.
+    Mutate,
+    /// Stages a provisional overlay that is never persisted and never enters
+    /// the undo stack.
+    Stage,
+    /// Drives a session control such as playback; never persisted.
+    Control,
+}
+
+impl OpEffect {
+    /// Whether a request for an op with this effect may carry undo settings.
+    pub fn accepts_undo(self) -> bool {
+        matches!(self, OpEffect::Mutate)
+    }
+}
+
+/// How a request's items are applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpApply {
+    /// Every item is applied or none is (the default).
+    AllOrNothing,
+    /// Valid items are applied and invalid ones reported; accepted only for
+    /// ops that declare it, such as imports.
+    BestEffort,
+}
+
+/// Where an applied mutating request's undo step goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpUndoMode {
+    /// One labeled undo step for this request.
+    Auto,
+    /// Add to the undo group this plugin has open; no second step is created.
+    JoinExisting,
+}
+
+/// Undo settings of a mutating request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpUndo {
+    pub label: String,
+    pub mode: OpUndoMode,
+}
+
+/// One addressed item of an op request: the JSON text of its arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpItem {
+    pub item_id: u32,
+    pub args_json: String,
+}
+
+/// An op request (plugin -> host).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpRequest {
+    pub request_id: u64,
+    /// Op id of the form `family.name@major`.
+    pub op_id: String,
+    /// Present only for mutating ops.
+    pub undo: Option<OpUndo>,
+    /// Requests are all-or-nothing unless this says otherwise.
+    pub apply: OpApply,
+    /// One or more items, at most [`MAX_OP_ITEMS`].
+    pub items: Vec<OpItem>,
+}
+
+/// A field-level reason inside a rejection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpFieldError {
+    pub path: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// The host's verdict on one item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpItemOutcome {
+    /// Applied; `summary_json` is the JSON text of the op's summary schema.
+    Applied { summary_json: String },
+    /// Not applied. Nothing of this item was written.
+    Rejected {
+        code: String,
+        message: String,
+        field_errors: Vec<OpFieldError>,
+    },
+}
+
+/// The verdict on one item, in request order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpItemResult {
+    pub item_id: u32,
+    pub outcome: OpItemOutcome,
+}
+
+/// The undo step a request created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpUndoStep {
+    pub step_id: u64,
+    pub label: String,
+}
+
+/// An op response (host -> plugin).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpResponse {
+    pub request_id: u64,
+    /// Exactly one entry per request item, when every item was judged.
+    pub results: Vec<OpItemResult>,
+    /// Present only when the request applied at least one item.
+    pub undo_step: Option<OpUndoStep>,
+}
+
+/// `text` cut to [`MAX_OP_TEXT_LEN`] characters, for text a host reports
+/// inside a frame.
+pub fn clip_text(text: &str) -> String {
+    text.chars().take(MAX_OP_TEXT_LEN).collect()
+}
+
+/// Why a frame was refused before any op ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpFrameError {
+    /// No op id, or an id longer than [`MAX_OP_ID_LEN`].
+    InvalidOpId,
+    /// No item, or more than [`MAX_OP_ITEMS`].
+    ItemCount(usize),
+    /// A text field exceeds [`MAX_OP_TEXT_LEN`]; names the field.
+    TextTooLong(&'static str),
+    /// An item's JSON text exceeds [`MAX_OP_JSON_BYTES`].
+    JsonTooLarge { item_id: u32, bytes: usize },
+    /// Duplicate `item_id` values.
+    DuplicateItemId(u32),
+    /// The encoded request exceeds [`MAX_OP_REQUEST_BYTES`].
+    RequestTooLarge(usize),
+    /// A rejected item carries more than [`MAX_OP_FIELD_ERRORS`] field errors.
+    TooManyFieldErrors(usize),
+    /// The encoded response exceeds [`MAX_OP_RESPONSE_BYTES`].
+    ResponseTooLarge(usize),
+    /// Undo settings were given for an op that does not mutate.
+    UndoNotAllowed,
+    /// A best-effort request for an op that is all-or-nothing only.
+    BestEffortNotAllowed,
+    /// The bytes are not an op frame.
+    Decode(String),
+}
+
+impl std::fmt::Display for OpFrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpFrameError::InvalidOpId => write!(f, "op id is empty or too long"),
+            OpFrameError::ItemCount(n) => {
+                write!(
+                    f,
+                    "an op request carries 1 to {MAX_OP_ITEMS} items, not {n}"
+                )
+            }
+            OpFrameError::TextTooLong(field) => {
+                write!(f, "{field} is longer than {MAX_OP_TEXT_LEN} characters")
+            }
+            OpFrameError::JsonTooLarge { item_id, bytes } => write!(
+                f,
+                "item {item_id} arguments are {bytes} bytes, more than {MAX_OP_JSON_BYTES}"
+            ),
+            OpFrameError::DuplicateItemId(id) => write!(f, "item id {id} appears twice"),
+            OpFrameError::RequestTooLarge(bytes) => write!(
+                f,
+                "op request is {bytes} bytes, more than {MAX_OP_REQUEST_BYTES}"
+            ),
+            OpFrameError::TooManyFieldErrors(count) => write!(
+                f,
+                "a rejected item carries at most {MAX_OP_FIELD_ERRORS} field errors, not {count}"
+            ),
+            OpFrameError::ResponseTooLarge(bytes) => write!(
+                f,
+                "op response is {bytes} bytes, more than {MAX_OP_RESPONSE_BYTES}"
+            ),
+            OpFrameError::UndoNotAllowed => {
+                write!(f, "undo settings are accepted only for mutating ops")
+            }
+            OpFrameError::BestEffortNotAllowed => {
+                write!(f, "this op applies all of its items or none")
+            }
+            OpFrameError::Decode(e) => write!(f, "not an op frame: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for OpFrameError {}
+
+fn text_ok(text: &str) -> bool {
+    text.chars().count() <= MAX_OP_TEXT_LEN
+}
+
+impl OpRequest {
+    /// A one-item request without undo settings, all-or-nothing.
+    pub fn new(request_id: u64, op_id: impl Into<String>, item_id: u32, args_json: String) -> Self {
+        Self {
+            request_id,
+            op_id: op_id.into(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem { item_id, args_json }],
+        }
+    }
+
+    /// A request refused with one reason; nothing was run. The answer names
+    /// the first [`MAX_OP_ITEMS`] items, so a frame that carried too many
+    /// items is refused without an answer that repeats the excess.
+    pub fn error_response(&self, code: &str, message: &str) -> OpResponse {
+        let outcome = OpItemOutcome::Rejected {
+            code: clip_text(code),
+            message: clip_text(message),
+            field_errors: Vec::new(),
+        };
+        OpResponse {
+            request_id: self.request_id,
+            results: self
+                .items
+                .iter()
+                .take(MAX_OP_ITEMS)
+                .map(|item| OpItemResult {
+                    item_id: item.item_id,
+                    outcome: outcome.clone(),
+                })
+                .collect(),
+            undo_step: None,
+        }
+    }
+
+    /// Checks the frame against the caps that need no op registry: op id,
+    /// item count, text lengths, JSON sizes and unique item ids.
+    pub fn check_shape(&self) -> Result<(), OpFrameError> {
+        let mut seen = std::collections::HashSet::new();
+        if self.op_id.is_empty() || self.op_id.chars().count() > MAX_OP_ID_LEN {
+            return Err(OpFrameError::InvalidOpId);
+        }
+        if self.items.is_empty() || self.items.len() > MAX_OP_ITEMS {
+            return Err(OpFrameError::ItemCount(self.items.len()));
+        }
+        if let Some(undo) = &self.undo {
+            if !text_ok(&undo.label) {
+                return Err(OpFrameError::TextTooLong("undo label"));
+            }
+        }
+        for item in &self.items {
+            if !seen.insert(item.item_id) {
+                return Err(OpFrameError::DuplicateItemId(item.item_id));
+            }
+            if item.args_json.len() > MAX_OP_JSON_BYTES {
+                return Err(OpFrameError::JsonTooLarge {
+                    item_id: item.item_id,
+                    bytes: item.args_json.len(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+impl OpResponse {
+    /// Checks the response against its caps: text lengths, JSON sizes and
+    /// bounded lists. A response that fails this check is not sent.
+    pub fn check_shape(&self) -> Result<(), OpFrameError> {
+        if self.results.len() > MAX_OP_ITEMS {
+            return Err(OpFrameError::ItemCount(self.results.len()));
+        }
+        if let Some(step) = &self.undo_step {
+            if !text_ok(&step.label) {
+                return Err(OpFrameError::TextTooLong("undo label"));
+            }
+        }
+        for result in &self.results {
+            match &result.outcome {
+                OpItemOutcome::Applied { summary_json } => {
+                    if summary_json.len() > MAX_OP_JSON_BYTES {
+                        return Err(OpFrameError::JsonTooLarge {
+                            item_id: result.item_id,
+                            bytes: summary_json.len(),
+                        });
+                    }
+                }
+                OpItemOutcome::Rejected {
+                    code,
+                    message,
+                    field_errors,
+                } => {
+                    if !text_ok(code) {
+                        return Err(OpFrameError::TextTooLong("rejection code"));
+                    }
+                    if !text_ok(message) {
+                        return Err(OpFrameError::TextTooLong("rejection message"));
+                    }
+                    if field_errors.len() > MAX_OP_FIELD_ERRORS {
+                        return Err(OpFrameError::TooManyFieldErrors(field_errors.len()));
+                    }
+                    for error in field_errors {
+                        if !text_ok(&error.path)
+                            || !text_ok(&error.code)
+                            || !text_ok(&error.message)
+                        {
+                            return Err(OpFrameError::TextTooLong("field error"));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn decode_bytes<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    cap: usize,
+    too_large: fn(usize) -> OpFrameError,
+) -> Result<T, OpFrameError> {
+    // The size check comes first, so nothing below ever handles more than
+    // `cap` bytes. bincode reads a string only after checking that the
+    // claimed length fits in the remaining input, so an oversized length
+    // prefix is an error and never an allocation.
+    if bytes.len() > cap {
+        return Err(too_large(bytes.len()));
+    }
+    let value: T = bincode::deserialize(bytes).map_err(|e| OpFrameError::Decode(e.to_string()))?;
+    Ok(value)
+}
+
+/// The encoded size of a request, after its shape check; a request above
+/// [`MAX_OP_REQUEST_BYTES`] is refused. The host checks this when a request
+/// arrives, because the transport accepts messages far larger than a frame
+/// and decodes a whole message before this can run.
+pub fn request_size(request: &OpRequest) -> Result<usize, OpFrameError> {
+    request.check_shape()?;
+    let bytes = bincode::serialize(request).map_err(|e| OpFrameError::Decode(e.to_string()))?;
+    if bytes.len() > MAX_OP_REQUEST_BYTES {
+        return Err(OpFrameError::RequestTooLarge(bytes.len()));
+    }
+    Ok(bytes.len())
+}
+
+/// Encodes an op request after checking it, refusing a frame above
+/// [`MAX_OP_REQUEST_BYTES`].
+pub fn encode_op_request(request: &OpRequest) -> Result<Vec<u8>, OpFrameError> {
+    request_size(request)?;
+    bincode::serialize(request).map_err(|e| OpFrameError::Decode(e.to_string()))
+}
+
+/// Decodes an op request, refusing bytes above [`MAX_OP_REQUEST_BYTES`] and
+/// a frame that breaks the shape rules.
+pub fn decode_op_request(bytes: &[u8]) -> Result<OpRequest, OpFrameError> {
+    let request: OpRequest =
+        decode_bytes(bytes, MAX_OP_REQUEST_BYTES, OpFrameError::RequestTooLarge)?;
+    request.check_shape()?;
+    Ok(request)
+}
+
+/// Encodes an op response after checking it, refusing a frame above
+/// [`MAX_OP_RESPONSE_BYTES`].
+pub fn encode_op_response(response: &OpResponse) -> Result<Vec<u8>, OpFrameError> {
+    response.check_shape()?;
+    let bytes = bincode::serialize(response).map_err(|e| OpFrameError::Decode(e.to_string()))?;
+    if bytes.len() > MAX_OP_RESPONSE_BYTES {
+        return Err(OpFrameError::ResponseTooLarge(bytes.len()));
+    }
+    Ok(bytes)
+}
+
+/// Decodes an op response, refusing bytes above [`MAX_OP_RESPONSE_BYTES`] and
+/// a frame that breaks the shape rules.
+pub fn decode_op_response(bytes: &[u8]) -> Result<OpResponse, OpFrameError> {
+    let response: OpResponse =
+        decode_bytes(bytes, MAX_OP_RESPONSE_BYTES, OpFrameError::ResponseTooLarge)?;
+    response.check_shape()?;
+    Ok(response)
+}
+
+/// Most field errors one rejected item may carry.
+pub const MAX_OP_FIELD_ERRORS: usize = 64;
+
+/// One entry of the op catalog: what an op is and the caps it accepts. An op
+/// may be tighter than the frame caps, never looser. A descriptor is host
+/// data; it is not a wire type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpDescriptor {
+    pub op_id: &'static str,
+    pub effect: OpEffect,
+    /// Whether a request may ask for best-effort application.
+    pub best_effort: bool,
+    /// Items per request, at most [`MAX_OP_ITEMS`].
+    pub max_items: u32,
+    /// JSON text per item, at most [`MAX_OP_JSON_BYTES`].
+    pub max_item_json_bytes: u32,
+    /// Encoded bytes per request, at most [`MAX_OP_REQUEST_BYTES`].
+    pub max_request_bytes: u32,
+    /// Encoded bytes per response, at most [`MAX_OP_RESPONSE_BYTES`].
+    pub max_response_bytes: u32,
+    /// Rows a read may examine; `None` for an op that reads no document data.
+    pub max_rows_examined: Option<u32>,
+}
+
+impl OpDescriptor {
+    /// Checks a request against this op's caps, before anything runs.
+    pub fn check_request(&self, request: &OpRequest) -> Result<(), OpFrameError> {
+        if request.items.len() > self.max_items as usize {
+            return Err(OpFrameError::ItemCount(request.items.len()));
+        }
+        for item in &request.items {
+            if item.args_json.len() > self.max_item_json_bytes as usize {
+                return Err(OpFrameError::JsonTooLarge {
+                    item_id: item.item_id,
+                    bytes: item.args_json.len(),
+                });
+            }
+        }
+        match request_size(request) {
+            Ok(size) if size > self.max_request_bytes as usize => {
+                Err(OpFrameError::RequestTooLarge(size))
+            }
+            other => other.map(|_| ()),
+        }
+    }
+
+    /// The catalog entry of this op, as the catalog read reports it.
+    pub fn summary(&self) -> serde_json::Value {
+        serde_json::json!({
+            "op_id": self.op_id,
+            "effect": format!("{:?}", self.effect),
+            "best_effort": self.best_effort,
+            "max_items": self.max_items,
+            "max_item_json_bytes": self.max_item_json_bytes,
+            "max_request_bytes": self.max_request_bytes,
+            "max_response_bytes": self.max_response_bytes,
+            "max_rows_examined": self.max_rows_examined,
+        })
+    }
+}
+
+/// The ops every host serves: the catalog read.
+pub fn builtin_ops() -> &'static [OpDescriptor] {
+    &[OpDescriptor {
+        op_id: OP_CATALOG,
+        effect: OpEffect::Read,
+        best_effort: false,
+        max_items: MAX_OP_ITEMS as u32,
+        max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+        max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+        max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+        max_rows_examined: None,
+    }]
+}
+
+/// Finds an op of the catalog by id.
+pub fn find_op(op_id: &str) -> Option<&'static OpDescriptor> {
+    builtin_ops().iter().find(|op| op.op_id == op_id)
+}
+
+/// The JSON text of the catalog: `{"ops":[...]}`.
+pub fn catalog_json() -> String {
+    let ops: Vec<serde_json::Value> = builtin_ops().iter().map(OpDescriptor::summary).collect();
+    serde_json::to_string(&serde_json::json!({ "ops": ops })).unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// Serves the operations that need no host state (today: the catalog read)
+/// the way a host registry serves them: the op is looked up, the request is
+/// checked against the op's caps and rules, and the op runs. `Err` says the
+/// request was not run (an op this host does not serve, or an id the frame
+/// cannot carry); an `Ok` response holds the verdict on every item.
+///
+/// No op of this list reads document data yet, so no arguments are parsed
+/// here: the first op over document data brings its schema and its parsing.
+pub fn invoke_builtin(request: &OpRequest) -> Result<OpResponse, String> {
+    let Some(descriptor) = find_op(&request.op_id) else {
+        return Err(format!(
+            "this host does not serve the operation {}",
+            clip_text(&request.op_id)
+        ));
+    };
+    match descriptor.check_request(request) {
+        Ok(()) => {}
+        Err(OpFrameError::InvalidOpId) => return Err("op id is empty or too long".to_owned()),
+        Err(error) => return Ok(request.error_response("InvalidRequest", &error.to_string())),
+    }
+    if request.undo.is_some() && !descriptor.effect.accepts_undo() {
+        return Ok(request.error_response(
+            "UndoNotAllowed",
+            "this op opens no undo step, so it takes no undo settings",
+        ));
+    }
+    if request.apply != OpApply::AllOrNothing && !descriptor.best_effort {
+        return Ok(request.error_response(
+            "BestEffortNotAllowed",
+            "this op applies all of its items or none",
+        ));
+    }
+    match descriptor.effect {
+        OpEffect::Read => Ok(catalog_response(request)),
+        OpEffect::Mutate | OpEffect::Stage | OpEffect::Control => {
+            Err("this operation is not implemented by this host".to_owned())
+        }
+    }
+}
+
+/// Answers a well-formed `ops.catalog@1` request: one applied item per
+/// request item, each carrying the catalog.
+pub fn catalog_response(request: &OpRequest) -> OpResponse {
+    let catalog = catalog_json();
+    OpResponse {
+        request_id: request.request_id,
+        results: request
+            .items
+            .iter()
+            .map(|item| OpItemResult {
+                item_id: item.item_id,
+                outcome: OpItemOutcome::Applied {
+                    summary_json: catalog.clone(),
+                },
+            })
+            .collect(),
+        undo_step: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A JSON text of exactly `len` bytes (`len` at least 10): the wrapper
+    /// `{"pad":"..."}` is 10 characters.
+    fn args(len: usize) -> String {
+        assert!(len >= 10);
+        format!("{{\"pad\":\"{}\"}}", "x".repeat(len - 10))
+    }
+
+    fn request_of(items: Vec<OpItem>) -> OpRequest {
+        OpRequest {
+            request_id: 1,
+            op_id: OP_CATALOG.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items,
+        }
+    }
+
+    fn item(item_id: u32) -> OpItem {
+        OpItem {
+            item_id,
+            args_json: "{}".to_owned(),
+        }
+    }
+
+    fn item_with(item_id: u32, len: usize) -> OpItem {
+        OpItem {
+            item_id,
+            args_json: args(len),
+        }
+    }
+
+    #[test]
+    fn op_request_roundtrip() {
+        let request = OpRequest::new(7, "ops.catalog@1", 3, "{}".to_owned());
+        let bytes = encode_op_request(&request).unwrap();
+        assert_eq!(request, decode_op_request(&bytes).unwrap());
+    }
+
+    #[test]
+    fn op_response_roundtrip() {
+        let response = catalog_response(&OpRequest::new(2, OP_CATALOG, 1, "{}".to_owned()));
+        let bytes = encode_op_response(&response).unwrap();
+        assert_eq!(response, decode_op_response(&bytes).unwrap());
+    }
+
+    #[test]
+    fn op_frame_refuses_item_count_outside_one_to_cap() {
+        let many: Vec<OpItem> = (0..=MAX_OP_ITEMS as u32)
+            .map(|item_id| OpItem {
+                item_id,
+                args_json: "{}".to_owned(),
+            })
+            .collect();
+        assert!(matches!(
+            request_of(many).check_shape(),
+            Err(OpFrameError::ItemCount(257))
+        ));
+        assert!(matches!(
+            request_of(Vec::new()).check_shape(),
+            Err(OpFrameError::ItemCount(0))
+        ));
+    }
+
+    #[test]
+    fn op_frame_refuses_invalid_op_id_on_both_sides() {
+        assert!(matches!(
+            OpRequest::new(1, "", 0, "{}".to_owned()).check_shape(),
+            Err(OpFrameError::InvalidOpId)
+        ));
+        let long = "a".repeat(MAX_OP_ID_LEN + 1);
+        assert!(matches!(
+            OpRequest::new(1, long, 0, "{}".to_owned()).check_shape(),
+            Err(OpFrameError::InvalidOpId)
+        ));
+    }
+
+    #[test]
+    fn op_frame_refuses_large_item_json() {
+        let at_cap = request_of(vec![OpItem {
+            item_id: 0,
+            args_json: args(MAX_OP_JSON_BYTES),
+        }]);
+        assert_eq!(at_cap.check_shape(), Ok(()));
+        match request_of(vec![OpItem {
+            item_id: 4,
+            args_json: args(MAX_OP_JSON_BYTES + 1),
+        }])
+        .check_shape()
+        {
+            Err(OpFrameError::JsonTooLarge { item_id: 4, bytes }) => {
+                assert_eq!(bytes, MAX_OP_JSON_BYTES + 1)
+            }
+            other => panic!("expected JsonTooLarge, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn op_frame_refuses_long_undo_label() {
+        let mut request = OpRequest::new(1, "x.y@1", 0, "{}".to_owned());
+        request.undo = Some(OpUndo {
+            label: "l".repeat(MAX_OP_TEXT_LEN + 1),
+            mode: OpUndoMode::Auto,
+        });
+        assert!(matches!(
+            request.check_shape(),
+            Err(OpFrameError::TextTooLong("undo label"))
+        ));
+    }
+
+    #[test]
+    fn op_frame_refuses_duplicate_item_ids() {
+        let item = |item_id| OpItem {
+            item_id,
+            args_json: "{}".to_owned(),
+        };
+        assert!(matches!(
+            request_of(vec![item(4), item(9), item(4)]).check_shape(),
+            Err(OpFrameError::DuplicateItemId(4))
+        ));
+    }
+
+    /// P3, encoder side: item texts that each pass their cap can still exceed
+    /// the frame cap together; the encoder then refuses the frame.
+    #[test]
+    fn op_encoder_refuses_a_request_above_the_frame_cap() {
+        let items: Vec<OpItem> = (0..5u32)
+            .map(|item_id| OpItem {
+                item_id,
+                args_json: args(MAX_OP_JSON_BYTES),
+            })
+            .collect();
+        let request = request_of(items);
+        assert_eq!(request.check_shape(), Ok(()));
+        match encode_op_request(&request) {
+            Err(OpFrameError::RequestTooLarge(bytes)) => {
+                assert!(bytes > MAX_OP_REQUEST_BYTES);
+            }
+            other => panic!("expected RequestTooLarge, got {other:?}"),
+        }
+    }
+
+    /// P3, decoder side: more bytes than the cap are refused without reading
+    /// the frame; garbage inside the cap is an error, never a panic.
+    #[test]
+    fn op_decoder_refuses_oversized_and_malformed_frames() {
+        let big = vec![0u8; MAX_OP_REQUEST_BYTES + 1];
+        match decode_op_request(&big) {
+            Err(OpFrameError::RequestTooLarge(bytes)) => {
+                assert_eq!(bytes, MAX_OP_REQUEST_BYTES + 1);
+            }
+            other => panic!("expected RequestTooLarge, got {other:?}"),
+        }
+        let big = vec![0u8; MAX_OP_RESPONSE_BYTES + 1];
+        assert!(matches!(
+            decode_op_response(&big),
+            Err(OpFrameError::ResponseTooLarge(_))
+        ));
+        assert!(matches!(
+            decode_op_request(&[0, 1, 2, 3]),
+            Err(OpFrameError::Decode(_))
+        ));
+        assert!(matches!(
+            decode_op_response(&[255; 16]),
+            Err(OpFrameError::Decode(_))
+        ));
+    }
+
+    /// P3, decoder side: a length prefix claiming a string far beyond the
+    /// input is an error; the decoder never allocates it.
+    #[test]
+    fn op_decoder_rejects_an_oversized_string_length_prefix() {
+        let mut frame = Vec::new();
+        frame.extend_from_slice(&7u64.to_le_bytes()); // request_id
+        frame.extend_from_slice(&u64::MAX.to_le_bytes()); // op_id claims 2^64 bytes
+        assert!(matches!(
+            decode_op_request(&frame),
+            Err(OpFrameError::Decode(_))
+        ));
+    }
+
+    /// P3, decoder side: a syntactically valid frame that breaks the shape
+    /// rules after decoding is refused too.
+    #[test]
+    fn op_decoder_rechecks_the_shape_after_decoding() {
+        let raw = request_of(vec![OpItem {
+            item_id: 0,
+            args_json: args(MAX_OP_JSON_BYTES + 1),
+        }]);
+        let bytes = bincode::serialize(&raw).unwrap();
+        assert!(matches!(
+            decode_op_request(&bytes),
+            Err(OpFrameError::JsonTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn op_response_holds_its_caps() {
+        let response = |outcome| OpResponse {
+            request_id: 1,
+            results: vec![OpItemResult {
+                item_id: 0,
+                outcome,
+            }],
+            undo_step: None,
+        };
+        assert!(matches!(
+            response(OpItemOutcome::Applied {
+                summary_json: args(MAX_OP_JSON_BYTES + 1),
+            })
+            .check_shape(),
+            Err(OpFrameError::JsonTooLarge { item_id: 0, .. })
+        ));
+        let long_text = "m".repeat(MAX_OP_TEXT_LEN + 1);
+        assert!(matches!(
+            response(OpItemOutcome::Rejected {
+                code: "X".to_owned(),
+                message: long_text,
+                field_errors: Vec::new(),
+            })
+            .check_shape(),
+            Err(OpFrameError::TextTooLong("rejection message"))
+        ));
+        let field_error = |path: String| OpItemOutcome::Rejected {
+            code: "HostAssignedField".to_owned(),
+            message: "the host assigns this field".to_owned(),
+            field_errors: vec![OpFieldError {
+                path,
+                code: "HostAssigned".to_owned(),
+                message: "not writable".to_owned(),
+            }],
+        };
+        assert_eq!(
+            response(field_error("/name".to_owned())).check_shape(),
+            Ok(())
+        );
+        assert!(matches!(
+            response(field_error("p".repeat(MAX_OP_TEXT_LEN + 1))).check_shape(),
+            Err(OpFrameError::TextTooLong("field error"))
+        ));
+    }
+
+    #[test]
+    fn op_catalog_response_applies_every_item() {
+        let request = request_of(vec![OpItem {
+            item_id: 9,
+            args_json: "{}".to_owned(),
+        }]);
+        let response = catalog_response(&request);
+        assert_eq!(response.request_id, request.request_id);
+        assert_eq!(response.results.len(), 1);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("expected Applied");
+        };
+        assert!(summary_json.starts_with("{\"ops\":["));
+        assert!(summary_json.contains("\"op_id\":\"ops.catalog@1\""));
+        assert!(summary_json.contains("\"effect\":\"Read\""));
+        assert_eq!(response.undo_step, None);
+        assert_eq!(response.check_shape(), Ok(()));
+    }
+
+    #[test]
+    fn op_catalog_names_every_builtin_op_once() {
+        let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
+        assert_eq!(ids, vec![OP_CATALOG]);
+    }
+
+    #[test]
+    fn op_error_response_rejects_every_item_with_undo_and_applies_nothing() {
+        let request = request_of(vec![OpItem {
+            item_id: 1,
+            args_json: "{}".to_owned(),
+        }]);
+        let response = request.error_response("InvalidRequest", "not a frame");
+        assert_eq!(response.results.len(), 1);
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+        ));
+        assert_eq!(response.undo_step, None);
+    }
+
+    /// The catalog read does not judge undo settings: a plugin that sends them
+    /// for it is refused by the registry rule, not silently applied.
+    #[test]
+    fn op_effect_undo_rule() {
+        assert!(!OpEffect::Read.accepts_undo());
+        assert!(OpEffect::Mutate.accepts_undo());
+        assert!(!OpEffect::Stage.accepts_undo());
+        assert!(!OpEffect::Control.accepts_undo());
+    }
+
+    #[test]
+    fn op_catalog_lists_the_caps_of_its_op() {
+        let listed = catalog_json();
+        assert!(listed.contains("\"op_id\":\"ops.catalog@1\""));
+        assert!(listed.contains("\"effect\":\"Read\""));
+        assert!(listed.contains("\"max_items\":256"));
+        assert!(listed.contains("\"max_request_bytes\":262144"));
+        assert!(listed.contains("\"max_rows_examined\":null"));
+        assert!(serde_json::from_str::<serde_json::Value>(&listed).is_ok());
+    }
+
+    #[test]
+    fn op_descriptor_checks_its_own_caps() {
+        let op = OpDescriptor {
+            op_id: "test.read@1",
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: 2,
+            max_item_json_bytes: 256,
+            max_request_bytes: 128,
+            max_response_bytes: 1024,
+            max_rows_examined: None,
+        };
+        assert_eq!(
+            op.check_request(&request_of(vec![
+                OpItem {
+                    item_id: 0,
+                    args_json: "{}".to_owned(),
+                },
+                OpItem {
+                    item_id: 1,
+                    args_json: "{}".to_owned(),
+                },
+            ])),
+            Ok(())
+        );
+        assert!(matches!(
+            op.check_request(&request_of(vec![item(0), item(1), item(2),])),
+            Err(OpFrameError::ItemCount(3))
+        ));
+        assert!(matches!(
+            op.check_request(&request_of(vec![item_with(0, 257)])),
+            Err(OpFrameError::JsonTooLarge {
+                item_id: 0,
+                bytes: 257
+            })
+        ));
+        let wide = request_of(vec![item_with(0, 200), item_with(1, 200)]);
+        match op.check_request(&wide) {
+            Err(OpFrameError::RequestTooLarge(bytes)) => assert!(bytes > 128),
+            other => panic!("expected RequestTooLarge, got {other:?}"),
+        }
+    }
+
+    /// P3: random byte strings up to well above the cap are refused or
+    /// decoded without a panic, whichever the bytes allow.
+    #[test]
+    fn op_decoder_survives_random_bytes() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for len in [
+            0usize,
+            1,
+            7,
+            8,
+            9,
+            64,
+            1024,
+            MAX_OP_REQUEST_BYTES - 1,
+            MAX_OP_REQUEST_BYTES,
+            MAX_OP_REQUEST_BYTES + 1,
+            MAX_OP_REQUEST_BYTES + 4096,
+            MAX_OP_RESPONSE_BYTES + 1,
+        ] {
+            let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+            let _ = decode_op_request(&bytes);
+            let _ = decode_op_response(&bytes);
+        }
+    }
+
+    #[test]
+    fn op_request_size_holds_the_frame_cap() {
+        let items: Vec<OpItem> = (0..5u32)
+            .map(|item_id| OpItem {
+                item_id,
+                args_json: args(MAX_OP_JSON_BYTES),
+            })
+            .collect();
+        assert!(matches!(
+            request_size(&request_of(items)),
+            Err(OpFrameError::RequestTooLarge(_))
+        ));
+        assert!(request_size(&request_of(vec![item(0)])).is_ok());
+    }
+
+    #[test]
+    fn op_response_caps_its_field_errors() {
+        let field_errors: Vec<OpFieldError> = (0..=MAX_OP_FIELD_ERRORS as u32)
+            .map(|n| OpFieldError {
+                path: format!("/f{n}"),
+                code: "X".to_owned(),
+                message: "why".to_owned(),
+            })
+            .collect();
+        let response = OpResponse {
+            request_id: 1,
+            results: vec![OpItemResult {
+                item_id: 0,
+                outcome: OpItemOutcome::Rejected {
+                    code: "X".to_owned(),
+                    message: "why".to_owned(),
+                    field_errors,
+                },
+            }],
+            undo_step: None,
+        };
+        match response.check_shape() {
+            Err(OpFrameError::TooManyFieldErrors(count)) => {
+                assert_eq!(count, MAX_OP_FIELD_ERRORS + 1)
+            }
+            other => panic!("expected TooManyFieldErrors, got {other:?}"),
+        }
+    }
+
+    /// B1 (shape): the op frames consist of text and small integers only.
+    /// Every type their wire shape contains is an op frame type, a string, a
+    /// small integer, or a container of those; no document, entity, geometry
+    /// or record type can appear in a frame.
+    #[test]
+    fn op_frames_carry_no_document_or_geometry_type() {
+        use serde_reflection::{
+            ContainerFormat, Format, Named, Samples, Tracer, TracerConfig, VariantFormat,
+        };
+
+        let samples_of = || {
+            let mut samples = Samples::new();
+            let mut request = OpRequest::new(1, OP_CATALOG, 0, "{}".to_owned());
+            request.undo = Some(OpUndo {
+                label: "Edit".to_owned(),
+                mode: OpUndoMode::Auto,
+            });
+            let _ = Tracer::new(TracerConfig::default()).trace_value(&mut samples, &request);
+            let mut tracer = Tracer::new(TracerConfig::default());
+            tracer
+                .trace_value(&mut samples, &OpUndoMode::JoinExisting)
+                .unwrap();
+            tracer
+                .trace_value(&mut samples, &OpApply::BestEffort)
+                .unwrap();
+            let applied = OpItemOutcome::Applied {
+                summary_json: "{}".to_owned(),
+            };
+            let rejected = OpItemOutcome::Rejected {
+                code: "Code".to_owned(),
+                message: "why".to_owned(),
+                field_errors: vec![OpFieldError {
+                    path: "/name".to_owned(),
+                    code: "Code".to_owned(),
+                    message: "why".to_owned(),
+                }],
+            };
+            tracer.trace_value(&mut samples, &applied).unwrap();
+            tracer.trace_value(&mut samples, &rejected).unwrap();
+            for effect in [
+                OpEffect::Read,
+                OpEffect::Mutate,
+                OpEffect::Stage,
+                OpEffect::Control,
+            ] {
+                tracer.trace_value(&mut samples, &effect).unwrap();
+            }
+            let response = OpResponse {
+                request_id: 1,
+                results: vec![
+                    OpItemResult {
+                        item_id: 0,
+                        outcome: applied,
+                    },
+                    OpItemResult {
+                        item_id: 1,
+                        outcome: rejected,
+                    },
+                ],
+                undo_step: Some(OpUndoStep {
+                    step_id: 4,
+                    label: "Edit".to_owned(),
+                }),
+            };
+            tracer.trace_value(&mut samples, &response).unwrap();
+            tracer.trace_value(&mut samples, &request).unwrap();
+            tracer.registry().unwrap()
+        };
+        let registry = samples_of();
+
+        const FRAME_TYPES: [&str; 11] = [
+            "OpRequest",
+            "OpResponse",
+            "OpUndo",
+            "OpUndoMode",
+            "OpUndoStep",
+            "OpItem",
+            "OpItemResult",
+            "OpItemOutcome",
+            "OpApply",
+            "OpFieldError",
+            "OpEffect",
+        ];
+
+        /// Text, small integers, the frame types, and an option or a list of
+        /// those are the whole vocabulary of a frame.
+        fn allowed(format: &Format, depth: usize) -> bool {
+            if depth > 8 {
+                return false;
+            }
+            match format {
+                Format::Str | Format::U32 | Format::U64 | Format::Bool => true,
+                Format::TypeName(name) => FRAME_TYPES.contains(&name.as_str()),
+                Format::Option(inner) | Format::Seq(inner) => allowed(inner, depth + 1),
+                Format::Tuple(parts) => parts.iter().all(|part| allowed(part, depth + 1)),
+                _ => false,
+            }
+        }
+
+        fn fields_allowed(fields: &[Named<Format>]) -> bool {
+            fields.iter().all(|field| allowed(&field.value, 0))
+        }
+
+        fn container_allowed(container: &ContainerFormat) -> bool {
+            match container {
+                ContainerFormat::UnitStruct => true,
+                ContainerFormat::Struct(fields) => fields_allowed(fields),
+                ContainerFormat::NewTypeStruct(format) => allowed(format, 0),
+                ContainerFormat::TupleStruct(formats) => {
+                    formats.iter().all(|format| allowed(format, 0))
+                }
+                ContainerFormat::Enum(variants) => {
+                    variants.iter().all(|(_, variant)| match &variant.value {
+                        VariantFormat::Unit => true,
+                        VariantFormat::NewType(format) => allowed(format, 0),
+                        VariantFormat::Tuple(formats) => {
+                            formats.iter().all(|format| allowed(format, 0))
+                        }
+                        VariantFormat::Struct(fields) => fields_allowed(fields),
+                        VariantFormat::Variable(_) => false,
+                    })
+                }
+            }
+        }
+
+        assert!(registry.len() >= FRAME_TYPES.len());
+        for (name, container) in registry.iter() {
+            assert!(
+                FRAME_TYPES.contains(&name.as_str()),
+                "{name} is not an op frame type (traced: {:?})",
+                registry.keys().collect::<Vec<_>>()
+            );
+            assert!(
+                container_allowed(container),
+                "{name} carries a type outside the frame vocabulary"
+            );
+        }
+        for frame_type in FRAME_TYPES {
+            assert!(registry.contains_key(frame_type), "{frame_type} was traced");
+        }
+    }
+}

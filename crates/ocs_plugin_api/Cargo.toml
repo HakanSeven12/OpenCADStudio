@@ -61,3 +61,5 @@ document = { package = "opencaddocument", git = "https://github.com/HakanSeven12
 serde_json = "1"
 bincode = "1"
 serial_test = "4.0"
+# The boundary lint of the op frames traces their wire shape (B1 of the plan).
+serde-reflection = "0.7"

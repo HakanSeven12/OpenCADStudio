@@ -275,7 +275,10 @@
 /// v46 appends `TableOperation::CivilPointStylesSet` (a civil point group's
 /// point and label styles, a COGO point's label style). A v45 host cannot
 /// decode it, so a plugin that sends it declares v46.
-pub const API_VERSION: u32 = 46;
+/// v47 appends the host-operation frames (`PluginRequest::OpInvoke` /
+/// `PluginResponse::OpResult`, [`crate::ops`] and `HostApi::op_invoke`). A v46
+/// host cannot decode them, so a plugin that sends them declares v47.
+pub const API_VERSION: u32 = 47;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -213,6 +213,12 @@ impl HostApi for HostSession<'_> {
     fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
         Ok(self.xrefs())
     }
+    fn op_invoke(
+        &mut self,
+        request: &ocs_plugin_api::ops::OpRequest,
+    ) -> Result<ocs_plugin_api::ops::OpResponse, String> {
+        crate::plugin::ops::invoke(request)
+    }
     fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
         if !self.app.ribbon.has_tool(tool_id) {
             return false;

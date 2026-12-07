@@ -5771,3 +5771,60 @@ fn plugin_saves_the_drawing_under_a_new_name() {
     assert!(!app.tabs[0].dirty);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// API v47: a plugin reaches the host's operation registry through
+/// `OpInvoke`, and the answer names the verdict on every item.
+#[test]
+fn op_invoke_serves_the_catalog_and_refuses_an_unknown_op() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_CATALOG};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let request = |op_id: &str| OpRequest {
+        request_id: 21,
+        op_id: op_id.to_owned(),
+        undo: None,
+        apply: OpApply::AllOrNothing,
+        items: vec![
+            OpItem {
+                item_id: 1,
+                args_json: "{}".to_owned(),
+            },
+            OpItem {
+                item_id: 2,
+                args_json: "{}".to_owned(),
+            },
+        ],
+    };
+    let answer = |host: &mut HostSession<'_>, request: &OpRequest| {
+        ocs_plugin_api::ipc::server::handle_plugin_request(
+            host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request.clone()),
+            },
+            &mut |_| {},
+            true,
+        )
+    };
+    let PluginResponse::OpResult(response) = answer(&mut host, &request(OP_CATALOG)) else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    assert_eq!(response.results.len(), 2);
+    assert!(matches!(
+        &response.results[1].outcome,
+        OpItemOutcome::Applied { summary_json } if summary_json.contains(OP_CATALOG)
+    ));
+    assert_eq!(response.undo_step, None);
+    let PluginResponse::OpResult(response) = answer(&mut host, &request("civil.update@1")) else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    for result in &response.results {
+        assert!(matches!(
+            &result.outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "OpFailed"
+        ));
+    }
+    assert_eq!(response.undo_step, None);
+}

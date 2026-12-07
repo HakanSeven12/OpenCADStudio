@@ -160,6 +160,7 @@ pub(crate) const READ_OPS: &[&str] = &[
     "capture",
     "compare_captures",
     "plugin_panels",
+    "plugin_ops",
 ];
 pub(crate) const EXECUTE_OPS: &[&str] = &[
     "new",

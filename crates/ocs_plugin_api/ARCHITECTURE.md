@@ -17,6 +17,71 @@ The host and each plugin run in separate OS processes. The host re-executes itse
 
 ---
 
+## API 47 — host operation frames and registry
+
+A plugin runs a host operation through one generic request, answered by one
+generic response:
+
+- `PluginRequest::OpInvoke { request: Box<OpRequest> }` (wire tag 72) and
+  `PluginResponse::OpResult(Box<OpResponse>)` (wire tag 59), appended at the
+  enum tails (`ipc/protocol.rs` pins both tags).
+- `HostApi::op_invoke`, appended at the trait tail and forwarded by the
+  client implementations. The host's registry entry point is
+  `src/plugin/ops.rs`.
+- [`src/ops.rs`](src/ops.rs): the frame types, the caps, and the functions
+  that check a request or a response against them.
+
+A request names an op (`family.name@major`) and carries items: an id and the
+JSON *text* of the arguments. The frames are bincode, which cannot read a
+self-describing value, so arguments and summaries are bounded JSON text, and
+an op over document data parses the text against its own schema. No such op
+exists in API 47.
+
+Caps: 256 items and 256 KiB per request, 1 MiB per response, 64 KiB of JSON
+text per item, 64 field errors per rejected item, 200 characters of text.
+Each op of the registry declares caps that are equal or tighter. They are
+held in three places: the client checks a request before sending it; the
+host checks the encoded size of a request when it arrives; and the host
+checks a response before sending it.
+
+Known limit of the receive path: the transport accepts a message of up to
+1 GiB and decodes a whole plugin message before any op code runs, so a
+message above the op caps is allocated first and refused after decoding.
+This is how every plugin request is received today, not only the op frames.
+`decode_op_request` and `decode_op_response` in `ops.rs` show the byte check
+before decoding on its own; they are used by tests. A limit that is applied
+before a message is read is a change to the transport and is not part of
+API 47.
+
+Rules of the host's answer (`ipc/server.rs`, `answer_op_invoke`):
+
+- A request that breaks a rule is refused with one reason for each of its
+  first 256 items. A frame with too many items is refused without an answer
+  that repeats the excess.
+- A host answer is forwarded only when it names the request id and exactly
+  one verdict per item; otherwise the request is refused as not answered.
+- The answer is checked against the response cap before it is sent.
+
+What API 47 serves: one op, the catalog read `ops.catalog@1`. It needs no
+host state, reads no document data and needs no plugin identity. Any other op
+is refused by name. The undo settings are part of the frame, and a read
+refuses them. The rule that a mutating request opens exactly one undo step
+is not implemented yet; the first mutating op implements it.
+
+Tests in `ops.rs` round-trip the frames, hold every cap, run random bytes
+through the decoders, and trace the wire shape of the frames against an
+allowlist (text, small integers and the frame types only), so no document,
+entity, geometry or record type can enter a frame. Tests in
+`ipc/server.rs` send the frames through the plugin request codec and check
+the host's answers, including an oversized request and an answer that does
+not match its request.
+
+The bridge lists the catalog through `ocs_read` with `op: plugin_ops`. It
+adds no tool of its own and cannot run an op yet.
+
+Note for later entries: `wire_schema()` (the wire fingerprint) hashes the
+document codec types only, so adding a frame does not change it.
+
 ## API 19 — styled text and SVG images in dialogs and panels
 
 API v19 appends two presentation controls to `DialogControl`:

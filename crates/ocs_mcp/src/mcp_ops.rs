@@ -536,6 +536,19 @@ pub static PLUGIN_PANELS: OpDef = OpDef {
     example: r#"{"op":"plugin_panels"}"#,
 };
 
+/// API v47: the host's registry of host operations, the same catalog a
+/// plugin reads with the op `ops.catalog@1`. Reached through `ocs_read`
+/// with `op: plugin_ops`; it adds no tool of its own.
+pub static PLUGIN_OPS: OpDef = OpDef {
+    name: "plugin_ops",
+    doc: "List the host operations (api v47): the ops a plugin runs on the host's resident data through one generic frame. Each entry names the op id, its effect (Read, Mutate, Stage or Control), whether it may be applied best-effort, and the item and JSON-text caps it accepts. The bridge lists the same registry a plugin reads; it cannot run an op yet.",
+    batchable: false,
+    params: &[],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"plugin_ops"}"#,
+};
+
 pub static PLUGIN_PANEL_ACTION: OpDef = OpDef {
     name: "plugin_panel_action",
     doc: "Activate one element of a plugin panel SURFACE (api v29) — the semantic action an agent can drive exactly like the user's gesture: `node_activated` for a widget row (a button row carries its action name to the plugin), `element_clicked` for a scene element. Delivers the owner-targeted, sequence-identified surface event the GUI path delivers; records, geometry and undo stay untouched.",

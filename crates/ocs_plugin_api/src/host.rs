@@ -2772,6 +2772,33 @@ pub trait HostApi {
     fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
         handles.into_iter().map(|h| self.remove_entity(h)).collect()
     }
+
+    // ---- Host operations (API v47, additive; appended at ABI tail). ----
+
+    /// Run a host operation of the host's registry and return the verdict
+    /// on every item (API v47, additive).
+    ///
+    /// The request names an op (the op [`crate::ops::OP_CATALOG`] lists the
+    /// registry) and carries JSON text arguments for each item. The host
+    /// checks the request against the op's caps and rules before the op runs,
+    /// and answers every item as applied or rejected with a reason. The
+    /// plugin receives no document record for an op.
+    ///
+    /// `Err` means the request was not run: its frame broke a rule, or the
+    /// host does not serve the op. The default serves the operations that
+    /// need no host state (today the catalog read) and refuses every other
+    /// op; a host overrides it with its registry.
+    ///
+    /// The undo settings in the request are accepted only for mutating ops.
+    /// No mutating op exists yet; the first one (stage S05) implements the
+    /// rule that a request which applied an item opened exactly one undo
+    /// step, named in the response.
+    fn op_invoke(
+        &mut self,
+        _request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        crate::ops::invoke_builtin(_request)
+    }
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an

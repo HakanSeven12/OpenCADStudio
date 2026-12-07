@@ -788,14 +788,26 @@ pub fn stamp_layout_plot_fields(
     if !reads_ctab || fieldeval(document) & 4 == 0 {
         return Vec::new();
     }
+    // The sheet's own entities, the attributes of its inserts and, as AutoCAD
+    // evaluates them, the entities of every block those inserts reach (a
+    // title block keeps its sheet number as text in its definition).
     let mut hosts = Vec::new();
-    for entity in document.entities() {
-        if entity.common().owner_handle != block {
-            continue;
-        }
-        hosts.push(entity.common().handle);
-        if let document::EntityType::Insert(insert) = entity {
-            hosts.extend(insert.attributes.iter().map(|a| a.common.handle));
+    let mut owners = vec![block];
+    let mut seen = std::collections::HashSet::from([block]);
+    while let Some(owner) = owners.pop() {
+        for entity in document.entities() {
+            if entity.common().owner_handle != owner {
+                continue;
+            }
+            hosts.push(entity.common().handle);
+            if let document::EntityType::Insert(insert) = entity {
+                hosts.extend(insert.attributes.iter().map(|a| a.common.handle));
+                if let Some(record) = document.block_records.get(&insert.block_name) {
+                    if seen.insert(record.handle) {
+                        owners.push(record.handle);
+                    }
+                }
+            }
         }
     }
     if hosts.is_empty() {
@@ -949,6 +961,59 @@ mod tests {
         assert_eq!(changed, vec![hosts[0]]);
         assert_eq!(shown(&document, hosts[0]), "06");
         assert_eq!(shown(&document, hosts[1]), "Model");
+    }
+
+    /// A title block that keeps the sheet number as text in its definition
+    /// (not as an attribute) shows the plotting sheet too: the field is
+    /// reached through the sheet's insert, and through a nested one.
+    #[test]
+    fn a_ctab_field_in_a_title_block_definition_plots_as_its_sheet() {
+        use document::entities::{Insert, Text};
+        use document::types::Vector3;
+        let mut document = Document::new();
+        let sheet_06 = document.add_layout("06").unwrap();
+        let block_06 = layout_block(&document, sheet_06);
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "STAMP",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::Text(Text::new())],
+        );
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "FRAME",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::Insert(Insert::new(
+                "STAMP",
+                Vector3::new(0.0, 0.0, 0.0),
+            ))],
+        );
+        let text = document
+            .entities_in_block("STAMP")
+            .find_map(|entity| match entity {
+                EntityType::Text(t) => Some(t.common.handle),
+                _ => None,
+            })
+            .expect("title block text");
+        set_text_field(
+            &mut document,
+            text,
+            Some((r"\AcVar ctab".into(), vec![])),
+            "Model",
+        );
+        document
+            .add_entity_to_layout(
+                EntityType::Insert(Insert::new("FRAME", Vector3::new(0.0, 0.0, 0.0))),
+                "06",
+            )
+            .unwrap();
+
+        let changed = stamp_layout_plot_fields(&mut document, "06", block_06);
+        assert_eq!(changed, vec![text]);
+        match document.get_entity(text) {
+            Some(EntityType::Text(t)) => assert_eq!(t.value, "06"),
+            other => panic!("expected the Text, got {other:?}"),
+        }
     }
 
     /// Existing behavior: `\AcVar <Name>` keeps resolving summary fields.

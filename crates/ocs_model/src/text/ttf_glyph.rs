@@ -965,7 +965,7 @@ pub fn char_cells(run: &ShapedRun, text: &str) -> Vec<(f32, f32)> {
             );
             let rtl = text[start..end.min(text.len())]
                 .chars()
-                .any(crate::entities::text_support::is_rtl_char);
+                .any(is_rtl_char);
             let slot = (x1 - x0) / n as f32;
             let k = if rtl { n - 1 - k } else { k };
             (x0 + slot * k as f32, x0 + slot * (k + 1) as f32)
@@ -976,6 +976,20 @@ pub fn char_cells(run: &ShapedRun, text: &str) -> Vec<(f32, f32)> {
 /// Left-to-right mark, shaped ahead of every run so its base direction is
 /// left to right; layout also uses it to close a right-to-left run.
 pub const LRM: char = '\u{200E}';
+
+/// Whether `c` is written right to left (a right-to-left letter or mark, or
+/// one of the embedding/isolate controls). The text layout in `entities`
+/// re-exports this.
+pub fn is_rtl_char(c: char) -> bool {
+    matches!(
+        unicode_bidi::bidi_class(c),
+        unicode_bidi::BidiClass::R
+            | unicode_bidi::BidiClass::AL
+            | unicode_bidi::BidiClass::RLE
+            | unicode_bidi::BidiClass::RLO
+            | unicode_bidi::BidiClass::RLI
+    )
+}
 
 // A shaped run owns positioned copies of every outline and fill triangle. A
 // drawing with thousands of distinct strings can otherwise retain those copies

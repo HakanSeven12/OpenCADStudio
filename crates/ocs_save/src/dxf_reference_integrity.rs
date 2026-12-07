@@ -18,7 +18,7 @@ use document::{
         XRecordValue,
     },
     xdata::XDataValue,
-    Document, Handle,
+    Document, DxfVersion, Handle,
 };
 
 fn find_root_dict_handle(doc: &Document) -> Handle {
@@ -96,6 +96,50 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
     }
 }
 
+/// A record the DWG writer refuses for `version`: kept only as raw bytes of
+/// another version (or none at all, read from DXF), so it has no encoding.
+fn raw_dwg_incompatible(raw: bool, source: Option<DxfVersion>, version: DxfVersion) -> bool {
+    !raw || source.is_some_and(|source| source != version) || version == DxfVersion::AC1009
+}
+
+/// Entities the DWG writer cannot encode for `version`.
+pub fn dwg_skips_entity(entity: &EntityType, version: DxfVersion) -> bool {
+    match entity {
+        EntityType::Unknown(u) => {
+            raw_dwg_incompatible(u.raw_dwg_data.is_some(), u.dwg_source_version, version)
+        }
+        EntityType::Extended(ext) => match &ext.data {
+            ExtendedEntityData::Arch(arch) => raw_dwg_incompatible(
+                arch.raw_dwg_data.is_some(),
+                arch.dwg_source_version,
+                version,
+            ),
+            ExtendedEntityData::Format(format) => raw_dwg_incompatible(
+                format.raw_dwg_data.is_some(),
+                format.raw_dwg_version,
+                version,
+            ),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Objects the DWG writer cannot encode for `version`.
+pub fn dwg_skips_object(object: &ObjectType, version: DxfVersion) -> bool {
+    match object {
+        ObjectType::Unknown {
+            raw_dwg_data,
+            raw_dwg_version,
+            ..
+        } => raw_dwg_incompatible(raw_dwg_data.is_some(), *raw_dwg_version, version),
+        ObjectType::Arch(arch) => {
+            raw_dwg_incompatible(arch.raw_dwg_data.is_some(), arch.raw_dwg_version, version)
+        }
+        _ => false,
+    }
+}
+
 fn object_owner(object: &ObjectType) -> Handle {
     match object {
         ObjectType::Dictionary(v) => v.owner,
@@ -138,7 +182,11 @@ fn object_owner(object: &ObjectType) -> Handle {
     }
 }
 
-fn collect_omitted_dxf_handles(doc: &Document) -> (HashSet<Handle>, HashSet<Handle>) {
+/// `dwg`: the DWG version being written, `None` for DXF.
+fn collect_omitted_handles(
+    doc: &Document,
+    dwg: Option<DxfVersion>,
+) -> (HashSet<Handle>, HashSet<Handle>) {
     let root_dict_handle = find_root_dict_handle(doc);
     let mut non_xref_block_handles = HashSet::new();
     let mut emitted_entity_handles = HashSet::new();
@@ -159,7 +207,11 @@ fn collect_omitted_dxf_handles(doc: &Document) -> (HashSet<Handle>, HashSet<Hand
             let Some(entity) = doc.get_entity(eh) else {
                 continue;
             };
-            if dxf_skips_entity(entity) {
+            let skipped = match dwg {
+                Some(version) => dwg_skips_entity(entity, version),
+                None => dxf_skips_entity(entity),
+            };
+            if skipped {
                 continue;
             }
             emitted_entity_handles.insert(eh);
@@ -202,13 +254,21 @@ fn collect_omitted_dxf_handles(doc: &Document) -> (HashSet<Handle>, HashSet<Hand
 
     let mut omitted_handles = HashSet::new();
     for (handle, obj) in &doc.objects {
-        if *handle != root_dict_handle && dxf_skips_object(obj, doc) {
+        let skipped = match dwg {
+            Some(version) => dwg_skips_object(obj, version),
+            None => dxf_skips_object(obj, doc),
+        };
+        if *handle != root_dict_handle && skipped {
             omitted_handles.insert(*handle);
         }
     }
     for entity in doc.entities() {
         let handle = entity.common().handle;
-        if !handle.is_null() && !emitted_entity_handles.contains(&handle) {
+        let omitted = match dwg {
+            Some(version) => dwg_skips_entity(entity, version),
+            None => !emitted_entity_handles.contains(&handle),
+        };
+        if !handle.is_null() && omitted {
             omitted_handles.insert(handle);
         }
     }
@@ -282,7 +342,7 @@ fn collect_omitted_dxf_handles(doc: &Document) -> (HashSet<Handle>, HashSet<Hand
 /// Returns `true` if `doc` contains any objects or entities that will be
 /// omitted on DXF export and require reference-integrity pruning.
 pub fn has_omitted_dxf_records(doc: &Document) -> bool {
-    !collect_omitted_dxf_handles(doc).0.is_empty()
+    !collect_omitted_handles(doc, None).0.is_empty()
 }
 
 fn clean_raw_dxf_handle_codes(
@@ -384,7 +444,19 @@ fn clean_entity_common(common: &mut EntityCommon, omitted_handles: &HashSet<Hand
 /// non-existent handles) are intentionally left untouched so structural
 /// verification continues to reject damaged native graphs.
 pub fn prune_omitted_dxf_records(doc: &mut Document) -> bool {
-    let (omitted_handles, loft_handles) = collect_omitted_dxf_handles(doc);
+    prune_omitted_records(doc, None)
+}
+
+/// The DWG counterpart of [`prune_omitted_dxf_records`]: prunes the records
+/// the DWG writer cannot encode for `version` (raw records of another version,
+/// or read from DXF with no DWG bytes at all) once the user has agreed to
+/// drop them on a Save As (#4379).
+pub fn prune_unwritable_dwg_records(doc: &mut Document, version: DxfVersion) -> bool {
+    prune_omitted_records(doc, Some(version))
+}
+
+fn prune_omitted_records(doc: &mut Document, dwg: Option<DxfVersion>) -> bool {
+    let (omitted_handles, loft_handles) = collect_omitted_handles(doc, dwg);
     if omitted_handles.is_empty() {
         return false;
     }

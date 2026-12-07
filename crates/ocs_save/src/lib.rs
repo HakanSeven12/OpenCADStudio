@@ -27,7 +27,10 @@ pub use dwg_read_limits::{
     dwg_read_options, is_dwg_decompression_budget_error, DWG_DECOMPRESSED_MIN_BYTES,
     DWG_DECOMPRESSED_RATIO,
 };
-pub use dxf_reference_integrity::{has_omitted_dxf_records, prune_omitted_dxf_records};
+pub use dxf_reference_integrity::{
+    dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
+    prune_unwritable_dwg_records,
+};
 
 /// Worker protocol version. Bumped whenever a request/response payload shape
 /// changes; the `?v=` cache-buster on the worker URL must match. v5 adds the

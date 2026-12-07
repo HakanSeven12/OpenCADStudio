@@ -1437,35 +1437,16 @@ pub fn dropped_on_save_count(
         .objects
         .values()
         .filter(|object| match object {
-            document::objects::ObjectType::Unknown {
-                raw_dxf_codes,
-                raw_dwg_data,
-                raw_dwg_version,
-                ..
-            } => {
-                if is_dxf {
-                    raw_dxf_codes.is_none()
-                } else {
-                    raw_dwg_data.is_none()
-                        || raw_dwg_version.is_some_and(|source| source != target_version)
-                }
+            document::objects::ObjectType::Unknown { raw_dxf_codes, .. } if is_dxf => {
+                raw_dxf_codes.is_none()
             }
-            _ => false,
+            _ => !is_dxf && ocs_save::dwg_skips_object(object, target_version),
         })
         .count();
     for e in doc.entities() {
         let dropped = match e {
-            document::EntityType::Unknown(entity) => {
-                if is_dxf {
-                    entity.raw_dxf_codes.is_none()
-                } else {
-                    entity.raw_dwg_data.is_none()
-                        || entity
-                            .dwg_source_version
-                            .is_some_and(|source| source != target_version)
-                }
-            }
-            _ => false,
+            document::EntityType::Unknown(entity) if is_dxf => entity.raw_dxf_codes.is_none(),
+            _ => !is_dxf && ocs_save::dwg_skips_entity(e, target_version),
         };
         if dropped {
             n += 1;
@@ -2421,6 +2402,10 @@ where
     if ext == "dxf" {
         crate::entities::spline::complete_nurbs_for_dxf(&mut doc);
         ocs_save::prune_omitted_dxf_records(&mut doc);
+    } else if ocs_save::external_format(&ext).is_none() {
+        // Records with no DWG bytes of this version cannot be written; the
+        // Save As warning already told the user they are dropped (#4379).
+        ocs_save::prune_unwritable_dwg_records(&mut doc, version);
     }
     let result = match ext.as_str() {
         "dxf" => DxfWriter::new(&doc)

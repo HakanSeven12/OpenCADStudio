@@ -951,3 +951,81 @@ fn new_tracked_views_get_fresh_keys_and_keep_warning_qualification() {
         reconcile::stage_reload(&recorded, &slice, &"ab".repeat(32), &BTreeSet::new()).is_err()
     );
 }
+
+#[test]
+fn pending_upgrade_guard_detects_insert_moves_and_new_target_dimensions() {
+    use document::objects::{
+        AssocDimensionAssociation, AssocDimensionReference, AssociativeData, AssociativeObject,
+    };
+    let (mut doc, a, _) = host();
+    storage::write_snapshot(&mut doc, a, &packet("scope-A")).unwrap();
+    let guard = transaction::ReloadGuard::capture(&doc, a).unwrap();
+    let insert = doc
+        .entities()
+        .find_map(|e| match e {
+            document::EntityType::Insert(i) if i.block_name == "IFC-A" => Some(i.common.handle),
+            _ => None,
+        })
+        .unwrap();
+    let document::EntityType::Insert(i) = doc.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    i.insert_point.x += 100.;
+    let before = doc.clone();
+    assert!(
+        transaction::commit_reload(&mut doc, a, &guard, &packet("scope-A"), |_| Ok(())).is_err()
+    );
+    assert_eq!(doc, before);
+    let guard = transaction::ReloadGuard::capture(&doc, a).unwrap();
+    let h = doc.allocate_handle();
+    let mut assoc = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
+    assoc.handle = h;
+    assoc.data = AssociativeData::DimensionAssociation(AssocDimensionAssociation {
+        references: [
+            vec![AssocDimensionReference {
+                xrefs: vec![insert],
+                xref_paths: vec!["123".into()],
+                ..Default::default()
+            }],
+            vec![],
+            vec![],
+            vec![],
+        ],
+        ..Default::default()
+    });
+    doc.objects.insert(h, ObjectType::Associative(assoc));
+    let before = doc.clone();
+    assert!(
+        transaction::commit_reload(&mut doc, a, &guard, &packet("scope-A"), |_| Ok(())).is_err()
+    );
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn complete_empty_v2_projection_can_bootstrap_to_corrected_v3_open_boundaries() {
+    let text=std::str::from_utf8(include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc")).unwrap().replace("(6.,0.,0.)","(0.,0.,0.)")
+        .replace("#24=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#23));", "#50=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(2.,2.,0.),(0.,2.,0.)));\n#51=IFCTRIANGULATEDFACESET(#50,$,.F.,((1,2,3),(1,3,4)),$);\n#24=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#51));");
+    let input = bootstrap::FrozenIfcReloadInput::prepare(
+        std::sync::Arc::new(text.into_bytes()),
+        "house.ifc",
+    )
+    .unwrap();
+    let upgrade = bootstrap::stage_v2_upgrade(
+        &input,
+        std::path::Path::new("house.ifc"),
+        &v2_recipe(input.model()),
+        "scope-A",
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(upgrade.baseline.view.lines.is_empty());
+    assert_eq!(upgrade.baseline.view.completion, Completion::Complete);
+    assert_eq!(upgrade.next.packet.view.lines.len(), 4);
+    assert!(upgrade.next.report.matches.is_empty());
+    assert!(upgrade
+        .next
+        .packet
+        .source_handles
+        .iter()
+        .all(|h| h.value() < 1 << 52));
+}

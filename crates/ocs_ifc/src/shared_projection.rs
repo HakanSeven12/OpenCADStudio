@@ -211,7 +211,7 @@ fn selected_lines_with_profile(
         l.sources.sort_unstable();
         l.sources.dedup();
     }
-    if lines.is_empty() {
+    if lines.is_empty() && !retain_comparison {
         return Err("No lines at this cut height or within the view depth.".into());
     }
     Ok(ProjectedLines {

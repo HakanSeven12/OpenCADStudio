@@ -141,3 +141,40 @@ fn comparison_capture_refuses_tampered_cad_and_does_not_promote_ambiguous_object
     let report = compare_views(&v, &v, &ComparisonPolicy::unchanged_visible_v1()).unwrap();
     assert!(report.matches.is_empty());
 }
+
+#[test]
+fn new_ifc2plan_calls_use_object_scoped_v3_but_explicit_v2_stays_frozen() {
+    let text=std::str::from_utf8(crate::TWO_WALLS_FIXTURE).unwrap().replace("(6.,0.,0.)","(0.,0.,0.)")
+        .replace("#24=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#23));", "#50=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(2.,2.,0.),(0.,2.,0.)));\n#51=IFCTRIANGULATEDFACESET(#50,$,.F.,((1,2,3),(1,3,4)),$);\n#24=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#51));");
+    let model = crate::load_model(text.as_bytes()).unwrap();
+    let new = crate::cad_plan_with_profile(
+        &model,
+        "house.ifc",
+        4.,
+        5.,
+        bim_drawing::input::ProjectionProfile::ObjectScopedV3,
+    )
+    .unwrap();
+    let old = crate::cad_plan_with_profile(
+        &model,
+        "house.ifc",
+        4.,
+        5.,
+        bim_drawing::input::ProjectionProfile::SharedV2,
+    );
+    assert_eq!(new.entities.len(), 4);
+    assert!(
+        old.is_err(),
+        "frozen v2 loses all boundaries of these open coincident faces"
+    );
+    assert_eq!(
+        crate::cad_plan(&model, "house.ifc", 4., 5.)
+            .unwrap()
+            .entities,
+        new.entities
+    );
+    assert_eq!(
+        crate::entities(&model, "house.ifc", 4., 5.).unwrap(),
+        new.entities
+    );
+}

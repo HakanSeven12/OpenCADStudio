@@ -1027,9 +1027,12 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::IfcPlan => {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
-                sized_flow(ex, 430, 285, |flow| {
-                    crate::ui::window::ifc_plan::view(state, flow)
-                })
+                sized_flow(
+                    ex,
+                    if state.upgrades.is_some() { 520 } else { 430 },
+                    if state.upgrades.is_some() { 355 } else { 285 },
+                    |flow| crate::ui::window::ifc_plan::view(state, flow),
+                )
             }
             super::super::ModalKind::DgnImport => {
                 let state = self.dialogs.import_dialogs.dgn.as_ref()?;

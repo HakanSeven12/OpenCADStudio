@@ -42,9 +42,9 @@ impl OpenCADStudio {
         {
             self.save_dialog.save_plain_reuse_fs_handle = false;
         }
-        // Default the format dropdown to the loaded file's own format — its
+        // Default the format dropdown to the loaded file's own format â€” its
         // DWG-vs-DXF kind (from the extension) and its version (from the parsed
-        // document) — so Save-As round-trips the format instead of silently
+        // document) â€” so Save-As round-trips the format instead of silently
         // re-targeting it. A new/unsaved drawing has no source format, so it
         // uses the application-wide default chosen in Options (#529).
         let converter = self.tabs[tab_idx]
@@ -146,7 +146,7 @@ impl OpenCADStudio {
         if self.tabs[self.active_tab].is_start && !matches!(event, ModuleEvent::Command(_)) {
             self.ribbon.close_dropdown();
             self.command_line
-                .push_info(crate::t!("No drawing open — use New or Open first.").as_ref());
+                .push_info(crate::t!("No drawing open â€” use New or Open first.").as_ref());
             return Task::none();
         }
         // Dismiss any open dropdown / collapsed-panel flyout on tool use.
@@ -236,7 +236,7 @@ impl OpenCADStudio {
             }
         }
         // Every non-Command event above is a one-shot (state toggle,
-        // clear, dialog spawn) — nothing stays running to clear the
+        // clear, dialog spawn) â€” nothing stays running to clear the
         // highlight later, so turn it off here. (#355)
         self.ribbon.deactivate_tool();
         Task::none()
@@ -260,7 +260,7 @@ impl OpenCADStudio {
                     self.tabs[idx].dirty = false;
                 }
                 if self.tabs.iter().any(|t| t.dirty) {
-                    // More dirty tabs remain — keep window open.
+                    // More dirty tabs remain â€” keep window open.
                     self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                 } else {
                     let close_win = self.close_unsaved_dialog_window();
@@ -337,7 +337,7 @@ impl OpenCADStudio {
         {
             // Same guard the native half runs against active_save_jobs
             // above: while a web save is between capture and completion,
-            // refuse a second one (the window is seconds — refuse, don't
+            // refuse a second one (the window is seconds â€” refuse, don't
             // queue) instead of letting two serializer rounds race for the
             // same tab's bookkeeping.
             if let Some(busy_tab) = crate::io::fs_access::web_save_in_flight() {
@@ -382,7 +382,7 @@ impl OpenCADStudio {
     }
 
     /// Build a unique block name from a file stem: the stem itself, then
-    /// "stem (2)", "stem (3)", … on collisions.
+    /// "stem (2)", "stem (3)", â€¦ on collisions.
     fn block_name_from_file(&self, stem: &str) -> String {
         let i = self.active_tab;
         let base = stem.trim();
@@ -524,7 +524,7 @@ impl OpenCADStudio {
         // Capture the imported file's nested block definitions once. When a
         // name collides with a block already in the active drawing, we must
         // *preserve both*: keep the destination's block and import the file's
-        // under a unique name, then re-point every INSERT at the renamed one —
+        // under a unique name, then re-point every INSERT at the renamed one â€”
         // otherwise a nested reference silently resolves to the destination's
         // unrelated definition. (#135-style collision, but for file imports.)
         let mut defs = deps.blocks.clone();
@@ -726,7 +726,7 @@ impl OpenCADStudio {
 
     /// Re-scan when the palette is open but showing another tab's drawing or
     /// the active drawing changed since the last scan (CLI/palette mutation,
-    /// XOPEN-return edit, undo/redo — all bump `edit_revision`). Cheap:
+    /// XOPEN-return edit, undo/redo â€” all bump `edit_revision`). Cheap:
     /// `collect_entries` stats files without re-parsing the host.
     pub(crate) fn refresh_xref_manager_if_stale(&mut self) {
         if !self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences) {
@@ -848,8 +848,8 @@ impl OpenCADStudio {
         // open-time snapshot.
         self.refresh_xref_report(i);
         if i == self.active_tab {
-            // The selection often survives these edits — a transform, an
-            // attribute change, an erase of other handles — so both surfaces
+            // The selection often survives these edits â€” a transform, an
+            // attribute change, an erase of other handles â€” so both surfaces
             // built from it describe geometry the document no longer has
             // unless they are rebuilt here. The panel rebuild carries the
             // grip refresh.
@@ -865,7 +865,7 @@ impl OpenCADStudio {
         if cfg!(target_arch = "wasm32") {
             self.command_line.push_error(
                 crate::t!(
-                    "Reference changes are not available on web — the reference list is read-only."
+                    "Reference changes are not available on web â€” the reference list is read-only."
                 )
                 .as_ref(),
             );
@@ -999,6 +999,7 @@ impl OpenCADStudio {
                                 self.tabs[i].scene.session.document.objects.get_mut(&handle)
                             {
                                 def.unloaded = false;
+                                done += 1;
                             }
                             self.tabs[i].xref_unloaded.remove(key);
                         }
@@ -1012,6 +1013,7 @@ impl OpenCADStudio {
                                     document::types::Handle::new(*key),
                                     true,
                                 );
+                                done += 1;
                             }
                         }
                         self.tabs[i].scene.bump_geometry();
@@ -1025,10 +1027,6 @@ impl OpenCADStudio {
                         done += 1;
                     }
                 }
-                for (key, _) in &dwg_picked {
-                    self.tabs[i].xref_unloaded.remove(key);
-                    self.tabs[i].xref_stat_cache.remove(key);
-                }
                 let handles: rustc_hash::FxHashSet<document::types::Handle> = self.tabs[i]
                     .scene
                     .session.document
@@ -1038,12 +1036,25 @@ impl OpenCADStudio {
                     .map(|br| br.handle)
                     .collect();
                 let xref_session = self.tabs[i].ifccad_session.clone();
-                let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
+                let (infos, upgrades) = crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
                     &mut self.tabs[i].scene.session.document,
                     &base_dir,
                     &handles,
                     xref_session.as_ref(),
                 );
+                let reload_keys: Vec<_> = dwg_picked.iter().map(|(key,_)|*key).collect();
+                self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
+                if done == 0
+                    && !upgrades.is_empty()
+                    && infos
+                        .iter()
+                        .all(|i| i.status != crate::io::xref::XrefStatus::Loaded)
+                {
+                    self.discard_last_undo_entry(i);
+                    self.offer_ifc_upgrades(i, upgrades);
+                    return;
+                }
+                self.offer_ifc_upgrades(i, upgrades);
                 // Targeted reload updates baselines only for selected rows.
                 {
                     let fresh = crate::io::xref::collect_entries_with_prev(
@@ -1186,7 +1197,7 @@ impl OpenCADStudio {
                     ) {
                         Ok(_) => {
                             self.command_line.push_output(
-                                crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name)
+                                crate::tf!("XREF: Path set for \"{}\" â€” Reload to apply.", name)
                                     .as_ref(),
                             );
                             done += 1;
@@ -1234,11 +1245,21 @@ impl OpenCADStudio {
         .map(|e| e.key)
         .collect();
         self.push_undo_snapshot(i, "XREF-RELOAD");
-        for key in &reload_keys {
-            self.tabs[i].xref_unloaded.remove(key);
-            self.tabs[i].xref_stat_cache.remove(key);
+        let (infos, upgrades) = crate::io::xref::resolve_xrefs_with_ifc_upgrades(
+            &mut self.tabs[i].scene.session.document,
+            &base_dir,
+        );
+        self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
+        if !upgrades.is_empty()
+            && infos
+                .iter()
+                .all(|i| i.status != crate::io::xref::XrefStatus::Loaded)
+        {
+            self.discard_last_undo_entry(i);
+            self.offer_ifc_upgrades(i, upgrades);
+            return;
         }
-        let infos = crate::io::xref::resolve_xrefs(&mut self.tabs[i].scene.session.document, &base_dir);
+        self.offer_ifc_upgrades(i, upgrades);
         let fresh = crate::io::xref::collect_entries_with_prev(
             &self.tabs[i].scene.session.document,
             &base_dir,
@@ -1395,7 +1416,7 @@ mod tests {
     }
 
     /// A foreign document whose model space INSERTs a `Fixture` block, whose
-    /// definition itself INSERTs a `Door` block — so the imported `Door` is a
+    /// definition itself INSERTs a `Door` block â€” so the imported `Door` is a
     /// *nested dependency*, not a top-level entity. The `Door` in this file is
     /// unrelated to any `Door` in the destination drawing.
     fn nested_foreign_doc(app: &OpenCADStudio) -> document::Document {
@@ -1514,7 +1535,7 @@ mod tests {
         let mut app = fresh();
         let i = app.active_tab;
         // Source file itself carries "Door" and "Door (2)"; destination already
-        // has "Door". The imported "Door" must land on "Door (3)" — NOT steal
+        // has "Door". The imported "Door" must land on "Door (3)" â€” NOT steal
         // "Door (2)", which the source file reserves for its own definition.
         let doc = doubly_nested_foreign_doc(&app);
         let mut dest_door = Line::new();
@@ -1534,7 +1555,7 @@ mod tests {
             .unwrap();
         let doc = &app.tabs[i].scene.session.document;
         // The file's own "Door (2)" is kept intact and targets the file's
-        // renamed "Door" (now "Door (3)" — "Door (2)" was taken by the source).
+        // renamed "Door" (now "Door (3)" â€” "Door (2)" was taken by the source).
         assert_eq!(
             nested_insert_target(doc, "Door (2)"),
             Some("Door (3)".to_string())

@@ -153,6 +153,9 @@ impl OpenCADStudio {
 
     pub(super) fn update_ifc_plan(&mut self, event: IfcPlanMsg) -> Task<Message> {
         use crate::app::ModalKind::IfcPlan;
+        if matches!(event, IfcPlanMsg::UpgradeAccept | IfcPlanMsg::UpgradeKeep) {
+            return self.decide_ifc_upgrade(matches!(event, IfcPlanMsg::UpgradeAccept));
+        }
         match event {
             IfcPlanMsg::Picked(ticket, Some(path)) if self.window_read_current(ticket, IfcPlan) => {
                 if let Some((tab_id, generation)) = self
@@ -229,7 +232,7 @@ impl OpenCADStudio {
                     else {
                         return Task::none();
                     };
-                    let view = match ifc_slice::View::new(&model, choice.index, cut, depth) {
+                    let view = match ifc_slice::tracked_view(&model, choice.index, cut, depth) {
                         Ok(view) => view,
                         Err(error) => {
                             state.error = Some(error);
@@ -242,8 +245,9 @@ impl OpenCADStudio {
                     return crate::app::update::background_task(
                         "IFC XREF",
                         move || {
-                            let read = ifc_slice::from_model(&model, &path, &view)?;
-                            Ok(std::sync::Arc::new(ifc_slice::Ready { path, view, read }))
+                            Ok(std::sync::Arc::new(ifc_slice::prepare_attachment(
+                                &model, &path, &view,
+                            )?))
                         },
                         move |result| message(IfcPlanMsg::XrefGenerated(ticket, result)),
                     );
@@ -335,8 +339,504 @@ impl OpenCADStudio {
                     Err(error) => state.error = Some(error),
                 }
             }
-            IfcPlanMsg::Picked(_, _) => unreachable!(),
+            IfcPlanMsg::Picked(_, _) | IfcPlanMsg::UpgradeAccept | IfcPlanMsg::UpgradeKeep => {
+                unreachable!()
+            }
         }
         Task::none()
+    }
+}
+
+impl OpenCADStudio {
+    pub(crate) fn offer_ifc_upgrades(
+        &mut self,
+        i: usize,
+        upgrades: Vec<crate::io::xref::ifc_slice::continuity::runtime::PendingUpgrade>,
+    ) {
+        if upgrades.is_empty() {
+            return;
+        }
+        self.close_active_modal();
+        let mut state = IfcPlanDialog::new(upgrades.last().unwrap().name.clone());
+        state.pending = false;
+        state.upgrades = Some((
+            self.tabs[i].id,
+            self.tabs[i].document_generation,
+            upgrades.into_iter().map(std::sync::Arc::new).collect(),
+        ));
+        self.dialogs.import_dialogs.ifc_plan = Some(state);
+        self.active_modal = Some(crate::app::ModalKind::IfcPlan);
+    }
+    /// Update session flags only for rows that did not stop at an upgrade offer.
+    pub(crate) fn finish_xref_reload_flags(
+        &mut self,
+        i: usize,
+        keys: &[u64],
+        upgrades: &[crate::io::xref::ifc_slice::continuity::runtime::PendingUpgrade],
+        infos: &[crate::io::xref::XrefInfo],
+    ) {
+        for key in keys {
+            let failed_ifc = self.tabs[i]
+                .scene
+                .session
+                .document
+                .block_records
+                .iter()
+                .find(|b| b.handle.value() == *key)
+                .is_some_and(|b| {
+                    crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&b.xref_path))
+                        && !infos.iter().any(|r| {
+                            r.name.eq_ignore_ascii_case(&b.name)
+                                && r.status == crate::io::xref::XrefStatus::Loaded
+                        })
+                });
+            if !failed_ifc && !upgrades.iter().any(|p| p.block.value() == *key) {
+                self.tabs[i].xref_unloaded.remove(key);
+                self.tabs[i].xref_stat_cache.remove(key);
+            }
+        }
+    }
+    fn decide_ifc_upgrade(&mut self, accept: bool) -> Task<Message> {
+        let Some((tab, generation, pending)) = self
+            .dialogs
+            .import_dialogs
+            .ifc_plan
+            .as_ref()
+            .and_then(|s| s.upgrades.as_ref())
+            .and_then(|(tab, generation, p)| p.last().map(|p| (*tab, *generation, p.clone())))
+        else {
+            return Task::none();
+        };
+        if self.active_modal != Some(crate::app::ModalKind::IfcPlan) {
+            return Task::none();
+        }
+        let Some(i) = self
+            .import_target(tab, generation)
+            .filter(|i| *i == self.active_tab)
+        else {
+            self.close_active_modal();
+            return Task::none();
+        };
+        if accept {
+            self.push_undo_snapshot(i, "IFC-XREF-UPGRADE");
+            match pending.accept(&mut self.tabs[i].scene.session.document) {
+                Ok(summary) => {
+                    self.tabs[i].xref_unloaded.remove(&pending.block.value());
+                    self.tabs[i].xref_stat_cache.remove(&pending.block.value());
+                    self.post_ref_op(i);
+                    self.refresh_xref_manager();
+                    self.command_line.push_output(&format!("IFC v3: {} unchanged lines, {} new lines, {} unresolved dimension references.",summary.retained_lines,summary.fresh_lines,summary.unresolved_references));
+                }
+                Err(error) => {
+                    self.discard_last_undo_entry(i);
+                    if let Some(state) = self.dialogs.import_dialogs.ifc_plan.as_mut() {
+                        state.error = Some(error);
+                    }
+                    return Task::none();
+                }
+            }
+        }
+        let state = self.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
+        let (_, _, queue) = state.upgrades.as_mut().unwrap();
+        queue.pop();
+        state.error = None;
+        if let Some(next) = queue.last() {
+            state.filename = next.name.clone();
+        } else {
+            self.close_active_modal();
+        }
+        Task::none()
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod upgrade_tests {
+    use super::*;
+    use crate::io::xref::{self, ifc_slice};
+    use document::{
+        objects::{
+            AssocDimensionAssociation, AssocDimensionReference, AssociativeData, AssociativeObject,
+            ObjectType,
+        },
+        types::Vector3,
+        Document, EntityType, Handle,
+    };
+
+    fn setup() -> (OpenCADStudio, tempfile::TempDir, Handle) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("building.ifc");
+        std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].current_path = Some(dir.path().join("host.dxf"));
+        let model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+        let view = ifc_slice::View::new(&model, 0, 1.2, 1.5).unwrap();
+        let doc = &mut app.tabs[i].scene.session.document;
+        let mut block = document::tables::BlockRecord::new("IFC");
+        block.handle = doc.allocate_handle();
+        block.flags.is_xref = true;
+        block.xref_path = path.to_string_lossy().into();
+        let h = block.handle;
+        doc.block_records.add(block).unwrap();
+        xref::ensure_block_entities(doc, "IFC");
+        let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
+        view.set_on_insert(&mut insert);
+        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let mut infos = vec![];
+        xref::merge_xref_reads(
+            doc,
+            vec![(
+                "IFC".into(),
+                path.to_string_lossy().into(),
+                h,
+                ifc_slice::from_model(&model, &path, &view).unwrap(),
+            )],
+            &mut infos,
+            None,
+        );
+        assert_eq!(infos[0].status, xref::XrefStatus::Loaded);
+        let copy = *ifc_slice::source_keys(doc, h)
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap();
+        let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+            panic!()
+        };
+        let p = (line.start + line.end) * 0.5;
+        let dim =
+            document::entities::DimensionLinear::horizontal(p, p + Vector3::new(100., 0., 0.));
+        let dim = doc
+            .add_entity(EntityType::Dimension(Box::new(
+                document::entities::Dimension::Linear(dim),
+            )))
+            .unwrap();
+        let a = doc.allocate_handle();
+        let mut assoc = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
+        assoc.handle = a;
+        assoc.data = AssociativeData::DimensionAssociation(AssocDimensionAssociation {
+            dimension: dim,
+            associativity: 1,
+            references: [
+                vec![AssocDimensionReference {
+                    class_name: "AcDbOsnapPointRef".into(),
+                    osnap_type: 10,
+                    xrefs: vec![insert, copy],
+                    main_subent_type: 1,
+                    main_gs_marker: 0,
+                    osnap_distance: 0.5,
+                    osnap_point: p,
+                    ..Default::default()
+                }],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            ..Default::default()
+        });
+        doc.objects.insert(a, ObjectType::Associative(assoc));
+        app.post_ref_op(i);
+        (app, dir, h)
+    }
+    fn offer(app: &mut OpenCADStudio, dir: &std::path::Path, h: Handle) {
+        let i = app.active_tab;
+        let (_, queue) = xref::resolve_xrefs_for_keys_with_ifc_upgrades(
+            &mut app.tabs[i].scene.session.document,
+            dir,
+            &[h].into_iter().collect(),
+            None,
+        );
+        assert_eq!(queue.len(), 1);
+        app.offer_ifc_upgrades(i, queue);
+    }
+    fn tag(doc: &Document) -> Vec<document::xdata::XDataValue> {
+        doc.entities()
+            .find_map(|e| match e {
+                EntityType::Insert(i) if i.block_name == "IFC" => Some(
+                    i.common
+                        .extended_data
+                        .get_record("OPENAEC_IFC_XREF")
+                        .unwrap()
+                        .values
+                        .clone(),
+                ),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn actual_ifc_upgrade_keep_accept_undo_redo_restore_profile_handles_and_packet_together() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, h) = setup();
+        let i = app.active_tab;
+        let before = app.tabs[i].scene.session.document.clone();
+        let oldtag = tag(&before);
+        let oldkeys = ifc_slice::source_keys(&before, h).unwrap();
+        let undo = app.tabs[i].history.undo_stack.len();
+        offer(&mut app, dir.path(), h);
+        let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeKeep);
+        assert_eq!(app.tabs[i].scene.session.document, before);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        offer(&mut app, dir.path(), h);
+        let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeAccept);
+        app.finish_pending_history(i);
+        let accepted =
+            ifc_slice::continuity::storage::read_snapshot(&app.tabs[i].scene.session.document, h)
+                .unwrap()
+                .unwrap();
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo + 1);
+        assert_ne!(tag(&app.tabs[i].scene.session.document), oldtag);
+        assert_eq!(
+            ifc_slice::unresolved(&app.tabs[i].scene.session.document, None, Some(h)),
+            1
+        );
+        app.undo_steps(1);
+        assert_eq!(tag(&app.tabs[i].scene.session.document), oldtag);
+        assert_eq!(
+            ifc_slice::source_keys(&app.tabs[i].scene.session.document, h).unwrap(),
+            oldkeys
+        );
+        assert!(ifc_slice::continuity::storage::read_snapshot(
+            &app.tabs[i].scene.session.document,
+            h
+        )
+        .unwrap()
+        .is_none());
+        app.redo_steps(1);
+        let restored =
+            ifc_slice::continuity::storage::read_snapshot(&app.tabs[i].scene.session.document, h)
+                .unwrap()
+                .unwrap();
+        assert_eq!(restored.source_handles, accepted.source_handles);
+        assert_eq!(restored.issued_handles, accepted.issued_handles);
+    }
+
+    #[test]
+    fn actual_upgrade_dialog_rejects_an_obsolete_target_without_an_undo_step() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, h) = setup();
+        let i = app.active_tab;
+        offer(&mut app, dir.path(), h);
+        let undo = app.tabs[i].history.undo_stack.len();
+        let doc = &mut app.tabs[i].scene.session.document;
+        let insert = doc
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Insert(i) if i.block_name == "IFC" => Some(i.common.handle),
+                _ => None,
+            })
+            .unwrap();
+        let EntityType::Insert(insert) = doc.get_entity_mut(insert).unwrap() else {
+            panic!()
+        };
+        insert.insert_point.x += 100.;
+        let before = doc.clone();
+        let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeAccept);
+        assert_eq!(app.tabs[i].scene.session.document, before);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        assert!(app
+            .dialogs
+            .import_dialogs
+            .ifc_plan
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some());
+    }
+    #[test]
+    fn actual_xreload_offers_preview_and_explicit_v2_reload_keeps_legacy_associations() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir, h) = setup();
+        let i = app.active_tab;
+        let before = app.tabs[i].scene.session.document.clone();
+        let undo = app.tabs[i].history.undo_stack.len();
+        let _ = app.dispatch_command("XRELOAD");
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::IfcPlan));
+        assert!(app
+            .dialogs
+            .import_dialogs
+            .ifc_plan
+            .as_ref()
+            .unwrap()
+            .upgrades
+            .is_some());
+        assert_eq!(app.tabs[i].scene.session.document, before);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+        let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeKeep);
+        let _ = app.dispatch_command("IFCXREFRELOADV2");
+        assert!(ifc_slice::continuity::storage::read_snapshot(
+            &app.tabs[i].scene.session.document,
+            h
+        )
+        .unwrap()
+        .is_none());
+        assert_eq!(
+            tag(&app.tabs[i].scene.session.document)[0],
+            document::xdata::XDataValue::String("v2".into())
+        );
+        assert_eq!(
+            ifc_slice::unresolved(&app.tabs[i].scene.session.document, None, Some(h)),
+            0
+        );
+    }
+    #[test]
+    fn ifc_upgrade_keep_preserves_unloaded_flags_and_targeted_reload_offers_review() {
+        let _lock = crate::headless_ui_lock();
+        for command in ["XRELOAD", "XREF Reload IFC"] {
+            let (mut app, _dir, h) = setup();
+            let i = app.active_tab;
+            crate::io::xref::unload_reference(&mut app.tabs[i].scene.session.document, h.value())
+                .unwrap();
+            app.tabs[i].xref_unloaded.add(h.value());
+            app.tabs[i]
+                .xref_stat_cache
+                .insert(h.value(), std::time::UNIX_EPOCH);
+            app.finish_pending_history(i);
+            let before = app.tabs[i].scene.session.document.clone();
+            let flags = app.tabs[i].xref_unloaded.clone();
+            let stamps = app.tabs[i].xref_stat_cache.clone();
+            let depth = app.tabs[i].history.undo_stack.len();
+            let _ = app.dispatch_command(command);
+            assert_eq!(
+                app.active_modal,
+                Some(crate::app::ModalKind::IfcPlan),
+                "{command}"
+            );
+            let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeKeep);
+            app.finish_pending_history(i);
+            assert_eq!(app.tabs[i].scene.session.document, before);
+            assert_eq!(app.tabs[i].xref_unloaded.as_set(), flags.as_set());
+            assert_eq!(app.tabs[i].xref_stat_cache.0, stamps.0);
+            assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
+        }
+    }
+
+    #[test]
+    fn ifc_upgrade_palette_keep_preserves_other_underlay_reload_undo() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir, h) = setup();
+        let i = app.active_tab;
+        crate::io::xref::unload_reference(&mut app.tabs[i].scene.session.document, h.value())
+            .unwrap();
+        app.tabs[i].xref_unloaded.add(h.value());
+        let doc = &mut app.tabs[i].scene.session.document;
+        let pdf = doc.allocate_handle();
+        let mut definition = document::objects::UnderlayDefinition::pdf("missing.pdf", "1");
+        definition.handle = pdf;
+        definition.unloaded = true;
+        doc.objects
+            .insert(pdf, ObjectType::UnderlayDefinition(definition));
+        app.refresh_xref_manager();
+        let selected = app
+            .xref_ui
+            .xref_manager
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.key == h.value() || e.key == pdf.value())
+            .map(|(i, _)| i)
+            .collect();
+        app.xref_ui.xref_manager.selected = selected;
+        app.finish_pending_history(i);
+        let depth = app.tabs[i].history.undo_stack.len();
+        app.xref_manager_op(crate::ui::window::xref_manager::XrefPaletteOp::Reload);
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::IfcPlan));
+        let _ = app.update_ifc_plan(IfcPlanMsg::UpgradeKeep);
+        app.finish_pending_history(i);
+        assert!(app.tabs[i].xref_unloaded.is_unloaded(h.value()));
+        let ObjectType::UnderlayDefinition(definition) = app.tabs[i]
+            .scene
+            .session
+            .document
+            .objects
+            .get(&pdf)
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(!definition.unloaded);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
+        app.undo_steps(1);
+        let ObjectType::UnderlayDefinition(definition) = app.tabs[i]
+            .scene
+            .session
+            .document
+            .objects
+            .get(&pdf)
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(definition.unloaded);
+    }
+
+    #[test]
+    fn ifc_actual_placement_rejects_damaged_packet_dictionary_atomically() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, dir, _) = setup();
+        let i = app.active_tab;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let root = doc.header.named_objects_dict_handle;
+        let ObjectType::Dictionary(dictionary) = doc.objects.get_mut(&root).unwrap() else {
+            panic!()
+        };
+        dictionary.entries.push((
+            crate::io::xref::ifc_slice::continuity::storage::DICTIONARY_NAME.into(),
+            Handle::new(u64::MAX),
+        ));
+        app.finish_pending_history(i);
+        let before = app.tabs[i].scene.session.document.clone();
+        let depth = app.tabs[i].history.undo_stack.len();
+        let dirty = app.tabs[i].dirty;
+        let model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+        let view = ifc_slice::tracked_view(&model, 0, 1.2, 1.5).unwrap();
+        let path = dir.path().join("building.ifc");
+        let ready = ifc_slice::from_model(&model, &path, &view).unwrap();
+        app.place_ifc_slice(i, &path, &view, ready);
+        app.finish_pending_history(i);
+        assert_eq!(app.tabs[i].scene.session.document, before);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
+        assert_eq!(app.tabs[i].dirty, dirty);
+    }
+    #[test]
+    fn ifc_failed_reload_keeps_accepted_unloaded_flags_and_cache() {
+        let _lock = crate::headless_ui_lock();
+        for command in ["XRELOAD", "XREF Reload IFC"] {
+            for missing in [false, true] {
+                let (mut app, dir, h) = setup();
+                let i = app.active_tab;
+                crate::io::xref::unload_reference(
+                    &mut app.tabs[i].scene.session.document,
+                    h.value(),
+                )
+                .unwrap();
+                app.post_ref_op(i);
+                app.tabs[i].xref_unloaded.add(h.value());
+                app.tabs[i]
+                    .xref_stat_cache
+                    .insert(h.value(), std::time::UNIX_EPOCH);
+                app.finish_pending_history(i);
+                let flags = app.tabs[i].xref_unloaded.as_set().clone();
+                let stamps = app.tabs[i].xref_stat_cache.0.clone();
+                if missing {
+                    std::fs::remove_file(dir.path().join("building.ifc")).unwrap();
+                } else {
+                    std::fs::write(dir.path().join("building.ifc"), "invalid IFC").unwrap();
+                }
+                let _ = app.dispatch_command(command);
+                app.finish_pending_history(i);
+                assert_eq!(
+                    app.tabs[i].xref_unloaded.as_set(),
+                    &flags,
+                    "{command}, missing={missing}: failed IFC reload must retain accepted flags"
+                );
+                assert_eq!(
+                    app.tabs[i].xref_stat_cache.0, stamps,
+                    "failed IFC projection is not a new source baseline"
+                );
+            }
+        }
     }
 }

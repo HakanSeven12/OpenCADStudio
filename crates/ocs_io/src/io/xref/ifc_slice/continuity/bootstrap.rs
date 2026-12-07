@@ -113,8 +113,18 @@ pub fn stage_v2_upgrade(
     )?;
     let mut previous = capture_view(&old_slice).map_err(|e| e.to_string())?;
     validate_v2_recipe(&previous)?;
-    let old_source = legacy::generate(model, path, recipe)?;
-    let lines: Vec<_> = old_source.document.entities().collect();
+    // A complete v2 projection can legitimately be empty (for example,
+    // coincident object boundaries cancelled by its scene-wide adjacency).
+    // It has no recoverable keys; v3 may still produce valid fresh lines.
+    let lines: Vec<_> = if old_slice.cad.entities.is_empty() {
+        Vec::new()
+    } else {
+        legacy::generate(model, path, recipe)?
+            .document
+            .entities()
+            .cloned()
+            .collect()
+    };
     if lines.len() != old_slice.cad.entities.len() {
         return Err("Frozen v2 key/materialization counts differ".into());
     }

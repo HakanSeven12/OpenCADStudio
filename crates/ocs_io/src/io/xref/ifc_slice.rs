@@ -1,6 +1,5 @@
 use super::*;
 use crate::ifc_plan::{self, PlanModel};
-#[cfg(test)]
 use bim_drawing::input::ProjectionProfile;
 use document::{
     objects::{AssociativeData, ObjectType},
@@ -87,7 +86,7 @@ pub(super) fn failed_read(raw: &str, base: &Path, error: &str) -> XrefRead {
     read_result(Some(base.join(raw)), Some(Err(error.to_owned())))
 }
 
-type SourceModel = OnceLock<Result<PlanModel, String>>;
+type SourceModel = OnceLock<Result<continuity::bootstrap::FrozenIfcReloadInput, String>>;
 
 /// Share a source snapshot across slices in one open or reload operation.
 pub struct ReadBatch {
@@ -114,6 +113,34 @@ impl ReadBatch {
     }
 
     pub fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
+        self.read_mode(raw, base, view, None)
+    }
+    pub fn read_for_host(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        doc: &Document,
+        block: Handle,
+        offer_upgrade: bool,
+    ) -> XrefRead {
+        if !offer_upgrade && view.profile == ProjectionProfile::SharedV2 && view.token.is_none() {
+            match continuity::storage::read_snapshot(doc, block) {
+                Ok(None) => return self.read(raw, base, view),
+                Ok(Some(_)) => return failed_read(raw, base, "Saved IFC snapshot has no matching tracked view tag"),
+                Err(error) => return failed_read(raw, base, &error),
+            }
+        }
+        self.read_mode(raw, base, view, Some((doc, block)))
+    }
+    fn read_mode(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        host: Option<(&Document, Handle)>,
+    ) -> XrefRead {
+        let mut pending = None;
         let resolved = if self.registered {
             find_registered_source(raw).map(PathBuf::from)
         } else {
@@ -134,18 +161,37 @@ impl ReadBatch {
                 } else {
                     Arc::new(std::fs::read(path).map_err(|error| error.to_string())?)
                 };
-                ifc_plan::load_model_for_source(
-                    &bytes,
+                continuity::bootstrap::FrozenIfcReloadInput::prepare(
+                    bytes,
                     ifc_plan::source_basename(&path.to_string_lossy()),
                 )
             });
-            generate(model.as_ref().map_err(String::clone)?, path, view)
+            let input = model.as_ref().map_err(String::clone)?;
+            if let Some((doc, block)) = host {
+                if view.profile != ProjectionProfile::OcsLegacyV1 || view.token.is_some() {
+                    let (out, p) = continuity::runtime::prepare(input, path, view, doc, block)?;
+                    pending = Some(Box::new(p));
+                    return Ok(out);
+                }
+                if continuity::storage::read_snapshot(doc, block)?.is_some() {
+                    return Err("Legacy IFC view conflicts with a saved tracked snapshot".into());
+                }
+            }
+            generate(input.model(), path, view)
         });
-        read_result(resolved, outcome)
+        let mut read = read_result(resolved, outcome);
+        read.ifc_reload = pending;
+        read
     }
 }
 
 pub fn from_model(model: &PlanModel, path: &Path, view: &View) -> Result<XrefRead, String> {
+    if view.token.is_some() {
+        let (out, pending) = continuity::runtime::initial(model, path, view)?;
+        let mut read = read_result(Some(path.to_path_buf()), Some(Ok(out)));
+        read.ifc_reload = Some(Box::new(pending));
+        return Ok(read);
+    }
     Ok(read_result(
         Some(path.to_path_buf()),
         Some(Ok(generate(model, path, view)?)),
@@ -167,6 +213,7 @@ fn read_result(
         graph_diagnostics: Vec::new(),
         guard: None,
         circular_root: false,
+        ifc_reload: None,
     }
 }
 
@@ -294,3 +341,69 @@ pub(super) fn warn_unresolved(
 
 #[cfg(test)]
 mod compatibility_tests;
+
+pub fn fresh_token() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+pub fn tracked_view(
+    model: &PlanModel,
+    storey: usize,
+    cut: f64,
+    depth: f64,
+) -> Result<View, String> {
+    View::new(model, storey, cut, depth)?
+        .tracked(ProjectionProfile::ObjectScopedV3, &fresh_token()?)
+}
+
+#[cfg(test)]
+mod continuity_tests;
+
+/// Explicit opt-out for existing untracked v2 references. Does not downgrade
+/// tracked references and never fabricates a comparison baseline.
+pub fn reload_v2(doc:&mut Document,base:&Path)->Vec<XrefInfo> {
+    let views=view_requests(doc);
+    let entries:Vec<_>=doc.block_records.iter().filter_map(|b| {
+        let view=views.get(&b.handle)?.as_ref().ok()?;
+        (view.profile==ProjectionProfile::SharedV2 && view.token.is_none())
+            .then(||(b.name.clone(),b.xref_path.clone(),b.handle,view.clone()))
+    }).collect();
+    let batch=ReadBatch::default();let mut result=vec![];
+    for (name,path,block,view) in entries {
+        let mut read=if continuity::storage::read_snapshot(doc,block).map(|p|p.is_some()).unwrap_or(true) {
+            failed_read(&path,base,"v2 view conflicts with tracked or corrupt snapshot metadata")
+        } else {batch.read(&path,base,&view)};
+        // Candidate-only legacy relinking keeps errors from modifying the
+        // accepted source paths. Existing v2 source keys/anchor rules are used.
+        let mut candidate=doc.clone();
+        if matches!(read.outcome.as_ref(),Some(Ok(_))) {super::store_references_by_source(&mut candidate,block);}
+        read.guard=None;
+        let mut infos=vec![];super::merge_xref_reads(&mut candidate,vec![(name,path,block,read)],&mut infos,None);
+        if infos.iter().any(|i|i.status==XrefStatus::Loaded) {continuity::transaction::commit_candidate(doc,candidate);}
+        result.extend(infos);
+    }
+    result
+}
+
+/// Prepare the actual new-attachment view and read together. Unqualified
+/// geometry remains usable in frozen v2 without installing an unusable tracked
+/// baseline. Explicit tracked callers still fail closed.
+pub fn prepare_attachment(model:&PlanModel,path:&Path,view:&View)->Result<Ready,String> {
+    let mut selected=view.clone();
+    let read = if selected.token.is_some() {
+        if let Some((out,pending))=continuity::runtime::try_initial(model,path,&selected)? {
+            let mut read=read_result(Some(path.to_path_buf()),Some(Ok(out)));
+            read.ifc_reload=Some(Box::new(pending));read
+        } else {
+            selected.profile=ProjectionProfile::SharedV2;selected.token=None;
+            let mut read=from_model(model,path,&selected)?;
+            if let Some(Ok(out))=read.outcome.as_mut() {
+                out.document.notifications.notify(document::notification::NotificationType::Warning,
+                    "IFC geometry is usable but not qualified for tracked comparison; this reference uses frozen v2.");
+            }
+            read
+        }
+    } else {from_model(model,path,&selected)?};
+    Ok(Ready{path:path.to_path_buf(),view:selected,read})
+}

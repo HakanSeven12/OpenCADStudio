@@ -523,7 +523,11 @@ impl OpenCADStudio {
             self.restore_pre_cmd_tangent();
             return;
         }
-        let pending = self.begin_undo(i, "XATTACH", 1, false);
+        let ifc_attach = crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path));
+        let tracked = matches!(&entity,document::EntityType::Insert(i) if i.common.extended_data.get_record("OPENAEC_IFC_XREF").is_some_and(|r| matches!(r.values.first(),Some(document::xdata::XDataValue::String(v)) if v=="tracked-v1")));
+        let before = ifc_attach.then(||self.tabs[i].scene.session.document.clone());
+        let pending = if ifc_attach { self.push_undo_snapshot(i,"XATTACH"); None }
+            else { self.begin_undo(i, "XATTACH", 1, false) };
         let stem = path_to_block_name(&request.path);
         let stem = if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path)) {
             let doc = &mut self.tabs[i].scene.session.document;
@@ -540,6 +544,21 @@ impl OpenCADStudio {
             &stem,
             read,
         );
+        if tracked {
+            let doc=&self.tabs[i].scene.session.document;
+            let installed=doc.block_records.get(&name).ok_or_else(||"Missing IFC reference definition".to_owned())
+                .and_then(|b|crate::io::xref::ifc_slice::continuity::storage::read_snapshot(doc,b.handle))
+                .and_then(|p|p.ok_or_else(||"IFC reference projection could not be installed".to_owned()));
+            if let Err(error)=installed {
+                crate::io::xref::ifc_slice::continuity::transaction::commit_candidate(&mut self.tabs[i].scene.session.document,before.expect("IFC pre-placement state"));
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&error);
+                self.tabs[i].active_cmd=None;
+                self.tabs[i].scene.clear_preview_wire();
+                self.restore_pre_cmd_tangent();
+                return;
+            }
+        }
         if host.is_none() && request.path_type == Pathtype::Relative {
             self.tabs[i].xref_relative_on_save.insert(name.clone());
         }
@@ -623,8 +642,9 @@ impl OpenCADStudio {
             },
             ignore_units: false,
         };
+        let blocks=self.tabs[i].scene.session.document.block_records.iter().count();
         self.place_xref_attach(i, request, document::EntityType::Insert(insert), Some(read));
-        self.post_ref_op(i);
+        if self.tabs[i].scene.session.document.block_records.iter().count()>blocks { self.post_ref_op(i); }
     }
 
     /// Opens the Attach External Reference dialog for `path`; the file's

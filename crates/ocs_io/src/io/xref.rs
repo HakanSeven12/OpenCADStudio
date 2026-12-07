@@ -1033,6 +1033,7 @@ fn resolve_xrefs_with_filter(
         honor_unloaded,
         session,
         ifc_slice::ReadBatch::default(),
+        None,
     )
 }
 
@@ -1048,6 +1049,7 @@ pub fn resolve_xrefs_from_registered_ifc(doc: &mut Document) -> Vec<XrefInfo> {
         false,
         None,
         ifc_slice::ReadBatch::from_registry(),
+        None,
     )
 }
 
@@ -1059,6 +1061,7 @@ fn resolve_xrefs_with_ifc_batch(
     honor_unloaded: bool,
     session: Option<&ocs_save::IfccadSession>,
     ifc_sources: ifc_slice::ReadBatch,
+    upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
 ) -> Vec<XrefInfo> {
     let mut result = Vec::new();
     let ifc_views = ifc_slice::view_requests(doc);
@@ -1133,7 +1136,7 @@ fn resolve_xrefs_with_ifc_batch(
                 .and_then(|s| s.external_source(br_handle))
                 .map(|source| source.source.format());
             let ifc_read = ifc_views.get(&br_handle).map(|view| match view {
-                Ok(view) => ifc_sources.read(&raw_path, base_dir, view),
+                Ok(view) => ifc_sources.read_for_host(&raw_path, base_dir, view, doc, br_handle, upgrades.is_some()),
                 Err(error) => ifc_slice::failed_read(&raw_path, base_dir, error),
             });
             let mut read = if let Some(read) = ifc_read {
@@ -1186,6 +1189,7 @@ fn resolve_xrefs_with_ifc_batch(
                     graph_diagnostics: Vec::new(),
                     guard: None,
                     circular_root: false,
+                    ifc_reload: None,
                 }
             } else {
                 read_xref_file_for_format(&raw_path, base_dir, nested_progress, format)
@@ -1211,9 +1215,21 @@ fn resolve_xrefs_with_ifc_batch(
         .map(|(name, _, handle, _)| (name.clone(), *handle))
         .collect();
     for (_, handle) in &updated_ifc {
-        store_references_by_source(doc, *handle);
+        if parsed
+            .iter()
+            .any(|(_, _, h, r)| h == handle && r.ifc_reload.is_none())
+        {
+            store_references_by_source(doc, *handle);
+        }
     }
-    merge_xref_reads_in_session(doc, parsed, &mut result, progress.as_ref(), session);
+    merge_xref_reads_with_ifc_upgrades(
+        doc,
+        parsed,
+        &mut result,
+        progress.as_ref(),
+        session,
+        upgrades,
+    );
     ifc_slice::warn_unresolved(doc, &updated_ifc, &mut result);
     result
 }
@@ -1235,6 +1251,7 @@ pub struct XrefRead {
     graph_diagnostics: Vec<String>,
     guard: Option<(String, bool, u64)>,
     circular_root: bool,
+    ifc_reload: Option<Box<ifc_slice::continuity::runtime::PendingReload>>,
 }
 
 impl XrefRead {
@@ -1318,6 +1335,7 @@ fn read_xref_file_for_format(
             graph_diagnostics: Vec::new(),
             guard: None,
             circular_root: false,
+            ifc_reload: None,
         };
     }
     let resolved = resolve_path(raw_path, base_dir);
@@ -1421,6 +1439,7 @@ fn read_xref_file_for_format(
         graph_diagnostics: Vec::new(),
         guard: None,
         circular_root: false,
+        ifc_reload: None,
     }
 }
 
@@ -1442,6 +1461,16 @@ pub fn merge_xref_reads_in_session(
     result: &mut Vec<XrefInfo>,
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
+) {
+    merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None)
+}
+fn merge_xref_reads_with_ifc_upgrades(
+    doc: &mut Document,
+    parsed: Vec<(String, String, Handle, XrefRead)>,
+    result: &mut Vec<XrefInfo>,
+    progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
+    session: Option<&ocs_save::IfccadSession>,
+    mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
@@ -1471,6 +1500,64 @@ pub fn merge_xref_reads_in_session(
                 source_sha256: None,
                 other_drawing: false,
             });
+            continue;
+        }
+        if read.ifc_reload.is_some() {
+            use ifc_slice::continuity::runtime::{self, Applied};
+            let mut diagnostics: Vec<String> = read
+                .outcome
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .map(|o| {
+                    o.document
+                        .notifications
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let status = match runtime::apply(doc, &block_name, br_handle, &read, false) {
+                Ok(Applied::Committed(s)) => {
+                    diagnostics.push(format!("IFC XREF: {} unchanged lines, {} fresh lines, {} unresolved dimension references.",s.retained_lines,s.fresh_lines,s.unresolved_references));
+                    XrefStatus::Loaded
+                }
+                Ok(Applied::Preview(p)) => {
+                    diagnostics.push(format!("IFC v3 upgrade requires review: {} dimension references will remain unresolved. Keep v2 or accept the upgrade.",p.summary.unresolved_references));
+                    if let Some(queue) = upgrades.as_deref_mut() {
+                        queue.push(p);
+                    }
+                    XrefStatus::Failed
+                }
+                Err(error) => {
+                    diagnostics.push(error);
+                    XrefStatus::Failed
+                }
+            };
+            result.push(XrefInfo {
+                name: block_name,
+                path: read
+                    .resolved
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or(raw_path),
+                status,
+                diagnostics,
+                read_stats: read
+                    .outcome
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .map(|o| o.stats.clone()),
+                source_sha256: read.source_sha256.clone(),
+                other_drawing: false,
+            });
+            if let Some(progress) = progress {
+                progress(
+                    xref_count
+                        .saturating_mul(1000)
+                        .saturating_add((merge_index + 1).saturating_mul(1000)),
+                    total_units,
+                );
+            }
             continue;
         }
         if let Err(error) = graph::prepare_read(doc, br_handle, &raw_path, &mut read, session) {
@@ -1585,20 +1672,25 @@ pub fn merge_xref_reads_in_session(
                     } else {
                         HashMap::default()
                     };
-                    let previous = merged_copies()
-                        .lock()
-                        .ok()
-                        .and_then(|mut map| map.remove(&br_handle))
-                        .filter(|copies| matches_block(doc, br_handle, copies));
+                    let is_ifc = ifc_slice::is_ifc(Path::new(&raw_path));
+                    let previous = if is_ifc { None } else {
+                        merged_copies().lock().ok()
+                            .and_then(|mut map| map.remove(&br_handle))
+                            .filter(|copies| matches_block(doc, br_handle, copies))
+                    };
                     let _ = unload_reference(doc, br_handle.value());
                     remove_pipe_symbols(doc, &block_name);
                     ensure_block_entities(doc, &block_name);
-                    merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
-                    // IFC references have already gone through their saved source keys.
-                    // The session-wide DWG copy map is not authoritative for them.
-                    let is_ifc = Path::new(&raw_path)
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ifc"));
+                    if is_ifc {
+                        merge_xref_display_block(doc, &block_name, br_handle, outcome.document);
+                        let copies = ifc_slice::source_keys(doc, br_handle).unwrap_or_default()
+                            .into_iter().map(|(copy,source)|(source,copy)).collect();
+                        link_stored_references(doc, br_handle, &copies);
+                    } else {
+                        merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
+                    }
+                    // Frozen IFC relinking is host-local; never read/write another
+                    // drawing's numeric-keyed DWG copy map.
                     if let Some(previous) = previous.filter(|_| !is_ifc) {
                         relink_reloaded_references(doc, br_handle, previous);
                     }
@@ -3246,6 +3338,9 @@ pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> 
     };
     match target {
         RefTarget::DwgXref { handle, name } => {
+            if ifc_slice::source_keys(doc, handle).is_some() {
+                store_references_by_source(doc, handle);
+            }
             let owned: Vec<Handle> = doc
                 .entities()
                 .filter(|e| e.common().owner_handle == handle)
@@ -3321,6 +3416,14 @@ pub fn detach_reference(doc: &mut Document, key: u64) -> Result<String, String> 
     };
     match target {
         RefTarget::DwgXref { handle, name } => {
+            if ifc_slice::is_ifc(Path::new(
+                &doc.block_records
+                    .get(&name)
+                    .ok_or("Missing XREF block")?
+                    .xref_path,
+            )) {
+                ifc_slice::continuity::storage::remove_snapshot(doc, handle)?;
+            }
             // (b) erase ALL INSERT instances (flat store includes block-owned).
             let inserts: Vec<Handle> = doc
                 .entities()
@@ -6488,4 +6591,36 @@ mod web_registry_tests {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+/// Same actual resolver, returning drawing-owned upgrade previews to the UI.
+/// Callers without this sink keep the old XREF intact and receive diagnostics.
+pub fn resolve_xrefs_for_keys_with_ifc_upgrades(
+    doc: &mut Document,
+    base: &Path,
+    keys: &HashSet<Handle>,
+    session: Option<&ocs_save::IfccadSession>,
+) -> (
+    Vec<XrefInfo>,
+    Vec<ifc_slice::continuity::runtime::PendingUpgrade>,
+) {
+    let mut upgrades = vec![];
+    let infos = resolve_xrefs_with_ifc_batch(
+        doc,
+        base,
+        None,
+        Some(keys),
+        false,
+        session,
+        ifc_slice::ReadBatch::default(),
+        Some(&mut upgrades),
+    );
+    (infos, upgrades)
+}
+
+pub fn resolve_xrefs_with_ifc_upgrades(doc:&mut Document,base:&Path)
+    ->(Vec<XrefInfo>,Vec<ifc_slice::continuity::runtime::PendingUpgrade>) {
+    let mut upgrades=vec![];
+    let infos=resolve_xrefs_with_ifc_batch(doc,base,None,None,false,None,ifc_slice::ReadBatch::default(),Some(&mut upgrades));
+    (infos,upgrades)
 }

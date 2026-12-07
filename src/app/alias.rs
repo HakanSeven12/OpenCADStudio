@@ -399,17 +399,52 @@ impl OpenCADStudio {
             // keeping any `_` / `.` prefix for the dispatch below.
             None => {
                 let name = upper.trim_start_matches(['_', '.']);
-                let english = pgp::canonical(name);
+                let prefix = &upper[..upper.len() - name.len()];
+                let mut english = pgp::canonical(name);
                 if english == name {
-                    return None;
+                    // `_` asks for the English command by name: no Polish there.
+                    if prefix.contains('_') {
+                        return None;
+                    }
+                    english = self.polish_command(name)?.to_string();
                 }
-                format!("{}{english}", &upper[..upper.len() - name.len()])
+                format!("{prefix}{english}")
             }
         };
         Some(match rest {
             Some(r) => format!("{canon} {r}"),
             None => canon,
         })
+    }
+
+    /// The command a Polish name (LINIA, ROZCIĄGNIJ, or a prefix only one
+    /// command shares, such as ROZC) stands for, while the interface is in
+    /// Polish. A name that is already a command of its own, built in or a
+    /// plugin's, stays that command.
+    fn polish_command(&self, name: &str) -> Option<&'static str> {
+        let polish = crate::i18n::loader()
+            .current_languages()
+            .first()
+            .is_some_and(|language| language.language.as_str() == "pl");
+        self.polish_command_for(name, polish)
+    }
+
+    fn polish_command_for(&self, name: &str, polish: bool) -> Option<&'static str> {
+        if !polish || self.is_command_name(name) {
+            return None;
+        }
+        crate::command::aliases::polish::command(name)
+    }
+
+    /// Whether `name` is a command in its own right, built in or a plugin's.
+    fn is_command_name(&self, name: &str) -> bool {
+        let bare = name.trim_start_matches('-');
+        crate::command::all_registered_command_names()
+            .into_iter()
+            .chain(self.command_line.dynamic_commands.iter().map(String::as_str))
+            .any(|command| {
+                command.eq_ignore_ascii_case(name) || command.eq_ignore_ascii_case(bare)
+            })
     }
 
     /// Replace the alias table (from the editor), persist it, and mirror it into
@@ -543,6 +578,42 @@ mod tests {
         let staged = app.alias_editor.alias_editor_rows.clone();
         app.import_alias_pgp(b"; no aliases\n");
         assert_eq!(app.alias_editor.alias_editor_rows, staged);
+    }
+
+    /// Polish names resolve only in Polish, and never over a command's own
+    /// name, a plugin's included.
+    #[test]
+    fn polish_names_resolve_only_in_polish_and_never_over_a_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        assert_eq!(app.polish_command_for("ROZC", true), Some("STRETCH"));
+        assert_eq!(app.polish_command_for("LINIA", true), Some("LINE"));
+        assert_eq!(app.polish_command_for("ROZC", false), None);
+        assert_eq!(app.polish_command_for("LINE", true), None);
+        app.command_line.dynamic_commands.push("ODSUN".into());
+        assert_eq!(app.polish_command_for("ODSUN", true), None);
+        assert_eq!(app.polish_command_for("ODSUŃ", true), Some("OFFSET"));
+    }
+
+    /// Every Polish name stands for a command this application has.
+    #[test]
+    fn every_polish_name_stands_for_a_command() {
+        let app = OpenCADStudio::new_for_test();
+        let unknown: Vec<String> = crate::command::aliases::polish::NAMES
+            .iter()
+            .filter(|(_, command)| !app.is_command_name(command))
+            .map(|(name, command)| format!("{name} → {command}"))
+            .collect();
+        assert!(unknown.is_empty(), "not commands: {unknown:?}");
+        // Typed in English, no command is read as a Polish abbreviation of
+        // another one.
+        let taken: Vec<String> = crate::command::aliases::polish::NAMES
+            .iter()
+            .filter_map(|(_, command)| {
+                let read = crate::command::aliases::polish::command(command)?;
+                (read != *command).then(|| format!("{command} → {read}"))
+            })
+            .collect();
+        assert!(taken.is_empty(), "English names read as Polish: {taken:?}");
     }
 
     fn map(pairs: &[(&str, &str)]) -> FxHashMap<String, String> {

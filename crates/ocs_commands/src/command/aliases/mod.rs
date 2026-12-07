@@ -4,6 +4,7 @@
 use rustc_hash::FxHashMap;
 
 pub mod pgp;
+pub mod polish;
 
 /// Sorted factory-default rows for the ALIASEDIT reset action.
 pub fn default_alias_rows() -> Vec<(String, String)> {

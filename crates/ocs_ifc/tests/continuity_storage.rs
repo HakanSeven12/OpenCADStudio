@@ -561,3 +561,280 @@ fn staged_actual_ifc_cad_uses_saved_handles_and_endpoint_order() {
         reconcile::stage_reload(&previous, &tampered, &"cd".repeat(32), &BTreeSet::new()).is_err()
     );
 }
+
+#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/transaction.rs"]
+mod transaction;
+
+#[test]
+fn host_commit_keeps_unrelated_edits_and_rejects_stale_or_failed_reloads() {
+    let (mut doc, a, b) = host();
+    storage::write_snapshot(&mut doc, a, &packet("scope-A")).unwrap();
+    storage::write_snapshot(&mut doc, b, &packet("scope-B")).unwrap();
+    let guard = transaction::ReloadGuard::capture(&doc, a).unwrap();
+    let line = document::EntityType::Line(document::entities::Line::from_points(
+        document::types::Vector3::ZERO,
+        document::types::Vector3::new(1., 2., 0.),
+    ));
+    let manual = doc.add_entity(line).unwrap();
+    let before = doc.clone();
+    let mut next = packet("scope-A");
+    next.source_digest = "cd".repeat(32);
+    assert!(
+        transaction::commit_reload(&mut doc, a, &guard, &next, |candidate| {
+            candidate.remove_entity(manual);
+            Err::<(), _>("Injected replacement failure".into())
+        })
+        .is_err()
+    );
+    assert_eq!(doc, before);
+    let mut invalid = next.clone();
+    invalid.source_handles.clear();
+    assert!(
+        transaction::commit_reload(&mut doc, a, &guard, &invalid, |candidate| {
+            candidate.remove_entity(manual);
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(doc, before);
+    transaction::commit_reload(&mut doc, a, &guard, &next, |candidate| {
+        let line = document::EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(3., 4., 0.),
+        ));
+        let h = candidate.add_entity(line).map_err(|e| e.to_string())?;
+        candidate
+            .get_entity_mut(h)
+            .unwrap()
+            .common_mut()
+            .owner_handle = a;
+        Ok(())
+    })
+    .unwrap();
+    assert!(doc.get_entity(manual).is_some());
+    assert_eq!(
+        storage::read_snapshot(&doc, a)
+            .unwrap()
+            .unwrap()
+            .source_digest,
+        next.source_digest
+    );
+    assert_eq!(
+        storage::read_snapshot(&doc, b).unwrap().unwrap().token,
+        "scope-B"
+    );
+    let accepted = doc.clone();
+    assert!(transaction::commit_reload(&mut doc, a, &guard, &next, |_| Ok(())).is_err());
+    assert_eq!(doc, accepted);
+    // The host history must restore the whole document candidate, not an
+    // out-of-band map. This test makes no claim to qualify the app undo hook.
+    doc = before.clone();
+    assert_eq!(
+        wire::encode_packet(&storage::read_snapshot(&doc, a).unwrap().unwrap()).unwrap(),
+        wire::encode_packet(&packet("scope-A")).unwrap()
+    );
+}
+
+#[test]
+fn equal_block_handles_in_other_documents_cannot_share_reload_guards() {
+    let (mut first, a, _) = host();
+    let (mut second, b, _) = host();
+    assert_eq!(a, b);
+    storage::write_snapshot(&mut first, a, &packet("scope-A")).unwrap();
+    storage::write_snapshot(&mut second, b, &packet("scope-B")).unwrap();
+    let guard = transaction::ReloadGuard::capture(&first, a).unwrap();
+    let before = second.clone();
+    assert!(
+        transaction::commit_reload(&mut second, b, &guard, &packet("scope-A"), |_| Ok(())).is_err()
+    );
+    assert_eq!(second, before);
+}
+
+#[path = "../../ocs_io/src/io/xref/ifc_slice/legacy.rs"]
+mod legacy;
+
+#[test]
+fn extracted_legacy_generation_keeps_original_geometry_xdata_and_source_handles() {
+    let bytes = include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc");
+    let model = ocs_ifc::load_model(bytes).unwrap();
+    let level = model.storeys.first();
+    let recipe = legacy::LegacyRecipe {
+        project: model.project_global_id.clone().unwrap(),
+        storey: level.and_then(|s| s.global_id.clone()).unwrap_or_default(),
+        cut: 1.2,
+        absolute_cut: level.map_or(1.2, |s| s.elevation + 1.2),
+        depth: 1.5,
+        profile: ProjectionProfile::OcsLegacyV1,
+    };
+    let outcome = legacy::generate(&model, std::path::Path::new("building.ifc"), &recipe).unwrap();
+    let mut lines:Vec<_>=outcome.document.entities().map(|entity| {
+        let document::EntityType::Line(line)=entity else {panic!("line expected")};
+        let bits=|p:document::types::Vector3|[p.x,p.y,p.z].map(|v|format!("{:016x}",v.to_bits()));
+        serde_json::json!({"handle":format!("{:X}",line.common.handle.value()),"layer":line.common.layer,"start_bits":bits(line.start),"end_bits":bits(line.end),"source_xdata":line.common.extended_data.get_record(ocs_ifc::source::APPLICATION).unwrap().values.iter().map(|value| match value {document::xdata::XDataValue::String(value)=>value.clone(),_=>panic!("string expected")}).collect::<Vec<_>>()})
+    }).collect();
+    lines.sort_by_key(|l| l["handle"].as_str().unwrap().to_owned());
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/ifc-xref/legacy-ocs-v1.json"
+    ))
+    .unwrap();
+    assert_eq!(serde_json::json!(lines), golden["cases"]["two-walls"]);
+    let mut invalid = recipe;
+    invalid.profile = ProjectionProfile::ObjectScopedV3;
+    assert!(legacy::generate(&model, std::path::Path::new("building.ifc"), &invalid).is_err());
+}
+
+#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity/bootstrap.rs"]
+mod bootstrap;
+
+fn v2_recipe(model: &ocs_ifc::PlanModel) -> legacy::LegacyRecipe {
+    let level = model.storeys.first();
+    legacy::LegacyRecipe {
+        project: model.project_global_id.clone().unwrap(),
+        storey: level.and_then(|s| s.global_id.clone()).unwrap_or_default(),
+        cut: 1.2,
+        absolute_cut: level.map_or(1.2, |s| s.elevation + 1.2),
+        depth: 1.5,
+        profile: ProjectionProfile::SharedV2,
+    }
+}
+
+#[test]
+fn v2_bootstrap_uses_one_frozen_input_and_followup_reloads_use_the_saved_v3_snapshot() {
+    let bytes = std::sync::Arc::new(
+        include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc").to_vec(),
+    );
+    let frozen = bootstrap::FrozenIfcReloadInput::prepare(bytes.clone(), "house.ifc").unwrap();
+    assert_eq!(frozen.bytes(), bytes.as_slice());
+    let recipe = v2_recipe(frozen.model());
+    let upgraded = bootstrap::stage_v2_upgrade(
+        &frozen,
+        std::path::Path::new("house.ifc"),
+        &recipe,
+        "scope-A",
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        upgraded.baseline.view.context.generation.semantics.revision,
+        "2"
+    );
+    assert_eq!(
+        upgraded
+            .next
+            .packet
+            .view
+            .context
+            .generation
+            .semantics
+            .revision,
+        "3"
+    );
+    assert_eq!(
+        upgraded.next.report.matches.len(),
+        upgraded.baseline.view.lines.len()
+    );
+    assert!(upgraded
+        .baseline
+        .source_handles
+        .iter()
+        .all(|h| h.value() >> 52 == 1));
+    let saved = wire::decode_packet(&wire::encode_packet(&upgraded.next.packet).unwrap()).unwrap();
+    let next = ocs_ifc::comparison::project_cad_slice(
+        frozen.model(),
+        "relocated.ifc",
+        recipe.absolute_cut,
+        recipe.depth,
+        ProjectionProfile::ObjectScopedV3,
+        "scope-A",
+    )
+    .unwrap();
+    let reloaded =
+        reconcile::stage_reload(&saved, &next, frozen.digest(), &BTreeSet::new()).unwrap();
+    assert_eq!(reloaded.report.matches.len(), saved.source_handles.len());
+    assert_eq!(reloaded.packet.source_handles, saved.source_handles);
+    let mut invalid = upgraded.baseline.view.clone();
+    invalid
+        .context
+        .preparation
+        .configuration
+        .push_str(";new-f64-backend");
+    assert!(bootstrap::validate_v2_recipe(&invalid).is_err());
+    let mut invalid_recipe = recipe.clone();
+    invalid_recipe.absolute_cut += 1.;
+    assert!(bootstrap::stage_v2_upgrade(
+        &frozen,
+        std::path::Path::new("house.ifc"),
+        &invalid_recipe,
+        "scope-A",
+        &BTreeSet::new()
+    )
+    .is_err());
+}
+
+#[test]
+fn bootstrap_never_promotes_local_fallback_handles_or_recovers_absent_old_keys_by_nearness() {
+    let text = std::str::from_utf8(include_bytes!(
+        "../../../tests/fixtures/ifc-xref/two-walls.ifc"
+    ))
+    .unwrap();
+    let prepare = |s: &str| {
+        bootstrap::FrozenIfcReloadInput::prepare(
+            std::sync::Arc::new(s.as_bytes().to_vec()),
+            "house.ifc",
+        )
+        .unwrap()
+    };
+    let original = prepare(text);
+    let first = bootstrap::stage_v2_upgrade(
+        &original,
+        std::path::Path::new("house.ifc"),
+        &v2_recipe(original.model()),
+        "scope-A",
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let changed = prepare(&text.replace("'0000000000000000000006'", "'0000000000000000000008'"));
+    let later = bootstrap::stage_v2_upgrade(
+        &changed,
+        std::path::Path::new("house.ifc"),
+        &v2_recipe(changed.model()),
+        "scope-A",
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let old: BTreeSet<_> = first
+        .baseline
+        .source_handles
+        .iter()
+        .map(|h| h.value())
+        .collect();
+    let current: BTreeSet<_> = later
+        .baseline
+        .source_handles
+        .iter()
+        .map(|h| h.value())
+        .collect();
+    assert!(!old.difference(&current).collect::<Vec<_>>().is_empty());
+    assert_ne!(first.baseline.source_digest, later.baseline.source_digest);
+    let ambiguous = prepare(&text.replace("'0000000000000000000007'", "'0000000000000000000006'"));
+    let result = bootstrap::stage_v2_upgrade(
+        &ambiguous,
+        std::path::Path::new("house.ifc"),
+        &v2_recipe(ambiguous.model()),
+        "scope-A",
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(result
+        .baseline
+        .source_handles
+        .iter()
+        .all(|h| h.value() >> 52 == 2));
+    assert!(result.next.report.matches.is_empty());
+    assert!(result
+        .next
+        .packet
+        .source_handles
+        .iter()
+        .all(|h| h.value() < 1 << 52));
+}

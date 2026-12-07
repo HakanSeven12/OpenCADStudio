@@ -86,10 +86,13 @@ fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
             }
             let tap = textureLoad(t_resolved, vec2<i32>(x, p.y), 0);
             // Highlight colours peak at about 1 in their brightest channel;
-            // gaps of dashed lines come at half that.
+            // gaps of dashed lines come at half that. The mask's alpha is the
+            // selection highlight opacity (down to 0.1), so a tap counts from
+            // the same floor as the centre test: a higher one left a vertical
+            // line without a halo at low opacity (#4317).
             let c = tap.rgb / max(tap.a, 1e-4);
             let m = max(c.r, max(c.g, c.b));
-            if tap.a > 0.25 && m > 0.05 {
+            if tap.a > 0.02 && m > 0.05 {
                 let reach = f32(GLOW_RADIUS + 1);
                 return vec4<f32>(c / m, 0.5 * (reach - f32(dx)) / reach);
             }

@@ -14,6 +14,8 @@ struct VertexOutput {
 struct BlitUniforms {
     uv_offset: vec2<f32>,
     uv_scale:  vec2<f32>,
+    // x = halo strength (selection highlight opacity), y = halo reach in px.
+    glow: vec4<f32>,
 }
 
 var<private> POSITIONS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
@@ -56,14 +58,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 // Hover and selection halo: the highlight overlay holds the highlighted
 // objects as a mask (premultiplied, in their highlight colour). Each pixel
 // outside it takes the colour of the nearest masked pixel within
-// `GLOW_RADIUS`, fading with distance; the objects themselves are left as
+// the halo reach (`u_blit.glow.y`), fading with distance; the objects themselves are left as
 // the base frame drew them, so their own colour and linetype show.
 //
 // Two passes find the true distance: `fs_halo_rows` (run only when the mask
 // changes) stores per pixel the nearest masked pixel along its row, and
 // `fs_glow` (every frame) takes the nearest of those over the column.
-const GLOW_RADIUS: i32 = 8;
-const GLOW_STRENGTH: f32 = 0.85;
+// Reach follows the selection highlight extra width, strength the
+// selection highlight opacity (both set in Options > Selection).
+fn glow_radius() -> i32 {
+    return clamp(i32(u_blit.glow.y), 1, 12);
+}
 
 // Row pass output: rgb = tint of the nearest masked pixel in the row,
 // a = 1 when the pixel itself is the object, else 0.5 * (R + 1 - dx) / (R + 1)
@@ -78,7 +83,7 @@ fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
     if center.a > 0.02 && peak > 0.75 {
         return vec4<f32>(colour / peak, 1.0);
     }
-    for (var dx = 0; dx <= GLOW_RADIUS; dx = dx + 1) {
+    for (var dx = 0; dx <= glow_radius(); dx = dx + 1) {
         for (var side = -1; side <= 1; side = side + 2) {
             let x = p.x + dx * side;
             if x < 0 || x >= size.x {
@@ -93,7 +98,7 @@ fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
             let c = tap.rgb / max(tap.a, 1e-4);
             let m = max(c.r, max(c.g, c.b));
             if tap.a > 0.02 && m > 0.05 {
-                let reach = f32(GLOW_RADIUS + 1);
+                let reach = f32(glow_radius() + 1);
                 return vec4<f32>(c / m, 0.5 * (reach - f32(dx)) / reach);
             }
         }
@@ -110,10 +115,10 @@ fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
     if textureLoad(t_resolved, p, 0).a > 0.99 {
         return vec4<f32>(0.0);
     }
-    let reach = f32(GLOW_RADIUS + 1);
+    let reach = f32(glow_radius() + 1);
     var best = 1e9;
     var tint = vec3<f32>(0.0);
-    for (var dy = -GLOW_RADIUS; dy <= GLOW_RADIUS; dy = dy + 1) {
+    for (var dy = -glow_radius(); dy <= glow_radius(); dy = dy + 1) {
         let y = p.y + dy;
         if y < 0 || y >= size.y {
             continue;
@@ -129,7 +134,7 @@ fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
             tint = row.rgb;
         }
     }
-    let fade = clamp(1.0 - (sqrt(best) - 1.0) / f32(GLOW_RADIUS), 0.0, 1.0);
-    let strength = fade * GLOW_STRENGTH;
+    let fade = clamp(1.0 - (sqrt(best) - 1.0) / f32(glow_radius()), 0.0, 1.0);
+    let strength = fade * clamp(u_blit.glow.x, 0.0, 1.0);
     return vec4<f32>(tint * strength, strength);
 }

@@ -2000,6 +2000,7 @@ impl OpenCADStudio {
             return;
         }
         let input = a.input.legs.clone();
+        let c = w.settings.color(Some(w.apply));
         let i = self.active_tab;
         let layer = self.tabs[i].active_layer.clone();
         let mut ents = Vec::new();
@@ -2021,6 +2022,7 @@ impl OpenCADStudio {
         for l in &adjusted.legs {
             let mut line = document::entities::Line::from_points(Vector3::new(l.start[0], l.start[1], 0.0), Vector3::new(l.end[0], l.end[1], 0.0));
             line.common.layer = layer.clone();
+            line.common.color = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
             ents.push(EntityType::Line(line));
         }
         self.push_undo_snapshot(i, "TRAVERSEADJUSTMENT");

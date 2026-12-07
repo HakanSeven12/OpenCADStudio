@@ -48,7 +48,6 @@ lru = { version = "0.19", default-features = false }
 pollster = "1"
 parry2d-f64 = "0.31"
 parry3d-f64 = "0.31"
-i18n-embed-fl = "0.10"
 
 [dev-dependencies]
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }

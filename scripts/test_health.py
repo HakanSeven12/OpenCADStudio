@@ -686,7 +686,7 @@ class Page(unittest.TestCase):
         page = code_health.render(cur, goals, [], [], "v1")
         self.assertLess(page.index("## Crate readiness"), page.index("## Thanks"))
         self.assertIn("| `ocs_base` | `par`, `perf`,", page)
-        self.assertIn("| `ocs_io` | `io`, `ifc_plan` | 1 file | ready |", page)
+        self.assertIn("| `ocs_io` | `io` | 1 file | ready |", page)
         self.assertIn("| `ocs_session` | — | no modules yet | no modules yet |", page)
         self.assertIn("| `ocs_ui` | `ui`, `input` | ready | 1 file |", page)
         self.assertIn(f"- `io -> scene`: 1 file, for example [`src/io/a.rs:2`]({code_health.BLOB}/{'a' * 40}/src/io/a.rs#L2)", page)

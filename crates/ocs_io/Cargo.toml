@@ -9,14 +9,14 @@ publish = false
 [features]
 # Set by the application's dev-dependency on this crate: the helpers its
 # tests share with the file code's own tests become part of the build.
-test-hooks = []
+test-hooks = ["ocs_ifc/test-hooks"]
 
 [lints]
 workspace = true
 
 [dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
-bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
+ocs_ifc = { path = "../ocs_ifc" }
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
 ocs_session = { path = "../ocs_session" }
@@ -51,11 +51,11 @@ rustc-hash = "2"
 sha2 = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
-i18n-embed-fl = "0.10"
 
 [dev-dependencies]
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "../ocs_model", features = ["test-hooks"] }
+ocs_ifc = { path = "../ocs_ifc", features = ["test-hooks"] }
 tempfile = "3.27"
 
 [target.'cfg(target_os = "windows")'.dependencies]

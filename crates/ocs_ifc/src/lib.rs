@@ -35,7 +35,7 @@ pub struct PlanModel {
 }
 
 impl PlanModel {
-    pub(crate) fn ambiguous_global_ids(&self) -> impl Iterator<Item = &str> {
+    pub fn ambiguous_global_ids(&self) -> impl Iterator<Item = &str> {
         self.prepared.ambiguous_global_ids()
     }
 }

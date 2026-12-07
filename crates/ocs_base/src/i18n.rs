@@ -634,28 +634,31 @@ pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
     }
 }
 
+/// Looks up a Fluent message (and optional attribute) at run time. The ids
+/// are checked against the en-US catalog by `tr_ids_exist_in_catalog`, not
+/// by a proc macro: `i18n_embed_fl::fl!` re-parsed the whole catalog on
+/// every call and dominated the compile time of every crate using it.
 #[macro_export]
 macro_rules! tr {
     ($message_id:literal, $attribute_id:literal $(,)?) => {
-        i18n_embed_fl::fl!($crate::i18n::loader(), $message_id, $attribute_id)
+        $crate::i18n::loader().get_attr($message_id, $attribute_id)
     };
     ($message_id:literal, $attribute_id:literal, $($name:ident = $value:expr),+ $(,)?) => {
-        i18n_embed_fl::fl!(
-            $crate::i18n::loader(),
-            $message_id,
-            $attribute_id,
-            $($name = $value),+
-        )
+        $crate::i18n::loader().get_attr_args_concrete($message_id, $attribute_id, {
+            let mut args = ::std::collections::HashMap::new();
+            $(args.insert(stringify!($name), $value.into());)+
+            args
+        })
     };
     ($message_id:literal $(,)?) => {
-        i18n_embed_fl::fl!($crate::i18n::loader(), $message_id)
+        $crate::i18n::loader().get($message_id)
     };
     ($message_id:literal, $($name:ident = $value:expr),+ $(,)?) => {
-        i18n_embed_fl::fl!(
-            $crate::i18n::loader(),
-            $message_id,
-            $($name = $value),+
-        )
+        $crate::i18n::loader().get_args_concrete($message_id, {
+            let mut args = ::std::collections::HashMap::new();
+            $(args.insert(stringify!($name), $value.into());)+
+            args
+        })
     };
 }
 
@@ -1398,6 +1401,63 @@ mod tests {
             std::ptr::eq(english_label, english_again),
             "switching back to a previously visited language must reuse its allocation without leaking again"
         );
+    }
+
+    /// Every `tr!` call with literal ids in the workspace must name a message
+    /// (and attribute) of the en-US catalog.
+    #[test]
+    fn tr_ids_exist_in_catalog() {
+        fn literal(s: &str) -> Option<(&str, &str)> {
+            let s = s.trim_start().strip_prefix('"')?;
+            let end = s.find('"')?;
+            let id = &s[..end];
+            let is_id = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            is_id.then(|| (id, &s[end + 1..]))
+        }
+        fn scan(dir: &std::path::Path, loader: &FluentLanguageLoader, missing: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if !matches!(path.file_name().and_then(|n| n.to_str()), Some("target" | ".git")) {
+                        scan(&path, loader, missing);
+                    }
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for (at, _) in text.match_indices("tr!(") {
+                    let before = text[..at].chars().next_back();
+                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let Some((id, rest)) = literal(&text[at + 4..]) else {
+                        continue;
+                    };
+                    let attr = rest
+                        .trim_start()
+                        .strip_prefix(',')
+                        .and_then(literal)
+                        .map(|(attr, _)| attr);
+                    let found = match attr {
+                        Some(attr) => loader.has_attr(id, attr),
+                        None => loader.has(id),
+                    };
+                    if !found {
+                        missing.push(format!("{}: {id} {}", path.display(), attr.unwrap_or("")));
+                    }
+                }
+            }
+        }
+        let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&loader, Language::EnUs).expect("Fluent resources must parse");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut missing = Vec::new();
+        for dir in ["src", "crates", "tests"] {
+            scan(&root.join(dir), &loader, &mut missing);
+        }
+        assert!(missing.is_empty(), "tr! ids missing from en-US:\n{}", missing.join("\n"));
     }
 
     #[test]

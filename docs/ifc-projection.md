@@ -69,7 +69,7 @@ projection remains available directly through the shared crate.
 
 ## Focused qualification
 
-`cargo test -p ocs_io --locked ifc_plan` exercises IFC-to-CAD materialization.
+`cargo test -p ocs_ifc --locked` exercises IFC-to-CAD materialization without building the app's windowing, GPU or solid-modelling dependencies; `cargo test -p ocs_io --locked ifc_` adds the XREF import and reload.
 `cargo test -p ocs_io --locked compatibility_tests` compares exact legacy CAD
 endpoint bits and XREF handles with a frozen export from unchanged OCS main
 e766db75 (section blob 52de5264d356fe263ee2567141f8163c55999675).

@@ -177,7 +177,7 @@ fn selected_lines_with_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ifc_plan::{entities, load_model_for_source, source};
+    use crate::{entities, load_model_for_source, source};
 
     #[test]
     fn directory_paths_keep_basename_source_and_frame_keys() {

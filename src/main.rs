@@ -14,7 +14,7 @@ use OpenCADStudio::app;
 #[cfg(target_arch = "wasm32")]
 use OpenCADStudio::sys;
 #[cfg(not(target_arch = "wasm32"))]
-use OpenCADStudio::{cli, io, mcp, mcp_http, rest};
+use OpenCADStudio::{cli, io, mcp, mcp_http};
 
 fn main() -> iced::Result {
     #[cfg(not(target_arch = "wasm32"))]
@@ -169,14 +169,14 @@ fn main() -> iced::Result {
             }
             let port = addr.port;
             if args.files.is_empty() {
-                rest::serve(port, args.read_only);
+                app::rest_host::serve_rest(port, args.read_only);
                 return Ok(());
             }
             // Files + --http: boot the GUI and host the loopback REST channel
             // on this very process, so a client can open a drawing, let the
             // person pick sample entities, and read them back with
             // get_selection (see app::control::http_bridge).
-            rest::set_gui_http_port(port);
+            app::rest_host::set_gui_http_port(port);
         }
         if args.serve {
             // `app::serve` reads --port itself from the raw args.

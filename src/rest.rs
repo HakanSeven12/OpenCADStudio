@@ -26,7 +26,6 @@
 //! executes over the live editor's envelope queue (`app::control::http_bridge`),
 //! so both `--http` modes serve the identical surface.
 
-use crate::app::OpenCADStudio;
 use crate::io::line_read::{is_line_too_long, read_line_capped, DeadlineStream};
 use serde_json::{json, Value};
 use std::io::{BufReader, Read, Write};
@@ -65,13 +64,18 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 /// idle socket teardown.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Loopback REST channel hosted by the GUI process: `OpenCADStudio.exe
-/// "<file>" --http <port>` boots the editor with a bridge that forwards
-/// requests into the live app (see `app::control::http_bridge`), so a client
-/// can read what the person at the screen selected. `--http` without files
-/// keeps the headless server above.
-pub fn set_gui_http_port(port: u16) {
-    crate::app::control::http_bridge::set_gui_http_port(port);
+/// What the REST server needs from the drawing session it serves: the
+/// automation dispatcher and the plugin pump the window's timer would run.
+/// The application implements it; the GUI-hosted bridge serves the same
+/// plans over the live editor's envelope queue.
+pub trait RestHost {
+    fn automation_op(&mut self, request: &str) -> Value;
+    fn pump_plugin_requests(&mut self);
+}
+
+/// Headless REST channel: serves `host` on loopback until the process ends.
+pub fn serve<H: RestHost>(host: H, port: u16) {
+    listen(host, port, Arc::new(AtomicU16::new(0)));
 }
 
 /// Failure codes worth one state refresh + retry (the request never started).
@@ -82,14 +86,6 @@ pub(crate) const RETRYABLE: &[&str] = &[
     "stale_state",
     "session_changed",
 ];
-
-pub fn serve(port: u16, read_only: bool) {
-    listen(
-        OpenCADStudio::new_headless(read_only),
-        port,
-        Arc::new(AtomicU16::new(0)),
-    );
-}
 
 /// The secret every TCP automation client presents: `OCS_API_TOKEN` when the
 /// launcher set one (so a script knows it in advance), otherwise 32 random
@@ -181,7 +177,7 @@ struct Job {
     reply: std::sync::mpsc::Sender<(u16, Value)>,
 }
 
-fn listen(mut app: OpenCADStudio, port: u16, bound_port: Arc<AtomicU16>) {
+fn listen<H: RestHost>(mut app: H, port: u16, bound_port: Arc<AtomicU16>) {
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => listener,
         Err(error) => {
@@ -946,8 +942,8 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
 
 /// The headless executor: run a resolved plan against this server's private
 /// app. The GUI-hosted bridge runs the same plans over its envelope queue.
-fn route(
-    app: &mut OpenCADStudio,
+fn route<H: RestHost>(
+    app: &mut H,
     request: &HttpRequest,
     document_id: &mut Option<u64>,
     counter: &mut u64,
@@ -1046,15 +1042,15 @@ fn harvest(document_id: &mut Option<u64>, response: &Value) {
 /// Wrap an operation in the protocol-1 envelope with a server-generated
 /// request_id, address the active document, and — when the dispatcher
 /// refuses because our cached state is behind — refresh once and retry.
-fn run_mutation(
-    app: &mut OpenCADStudio,
+fn run_mutation<H: RestHost>(
+    app: &mut H,
     op: &str,
     mut fields: Value,
     document_id: &mut Option<u64>,
     counter: &mut u64,
     created: u16,
 ) -> (u16, Value) {
-    let mut attempt = |app: &mut OpenCADStudio, id: u64, document_id: &mut Option<u64>| -> Value {
+    let mut attempt = |app: &mut H, id: u64, document_id: &mut Option<u64>| -> Value {
         *counter += 1;
         let cached = *document_id;
         let mut envelope = json!({
@@ -1103,7 +1099,7 @@ fn compact(response: Value) -> Value {
     response
 }
 
-fn fetch_state(app: &mut OpenCADStudio) -> Option<u64> {
+fn fetch_state<H: RestHost>(app: &mut H) -> Option<u64> {
     let state = app.automation_op(r#"{"protocol":1,"op":"state"}"#);
     state["document_id"].as_u64()
 }

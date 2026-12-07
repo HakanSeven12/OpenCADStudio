@@ -162,6 +162,7 @@ mod quick_calc;
 mod recent;
 mod record_api;
 mod rename_dialog;
+pub mod rest_host;
 mod design_center;
 mod saved_filters;
 pub(crate) use ocs_prefs::settings;

@@ -8,7 +8,8 @@ use document::entities::{LwPolyline, LwVertex, Polyline3D, Vertex3DPolyline};
 use document::types::Vector2;
 use document::{Document, EntityType, Handle};
 
-use crate::scene::convert::acad_to_render::{convert, RenderObject};
+use crate::entities::traits::EntityTypeOps;
+use crate::scene::convert::acad_to_render::RenderObject;
 
 /// The outlines replacing each explodable text of `selected`, as
 /// (text, polylines) pairs ready for `apply_explode_replacements`.
@@ -32,7 +33,7 @@ pub fn text_outlines(entity: &EntityType, document: &Document) -> Vec<EntityType
         EntityType::MText(text) => (&text.common, text.insertion_point.z),
         _ => return Vec::new(),
     };
-    let Some(RenderObject::Text(groups)) = convert(entity, document).map(|render| render.object)
+    let Some(RenderObject::Text(groups)) = entity.to_render_entity(document).map(|render| render.object)
     else {
         return Vec::new();
     };

@@ -18,7 +18,8 @@ use ocs_commands::output::multiplot::{
 
 use super::file::plot::{plot_render_mode_override, plot_scene_content};
 use crate::app::{Message, ModalKind, OpenCADStudio};
-use crate::io::paper_catalog::{self, Orientation, PaperSize, PaperUnits, PlotScale};
+use crate::entities::layout_sheet::{window_to_sheet, PlotScale};
+use crate::io::paper_catalog::{self, Orientation, PaperSize, PaperUnits};
 use crate::io::plot_style::{PlotStyleTable, PlotStyleTableExt};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::output::pdf_export::{render_pdf_document, FontEmbedding};
@@ -702,7 +703,7 @@ impl OpenCADStudio {
             };
             let (sheet_w, sheet_h) = paper.sheet_mm(orientation);
             let (scale, centered_x, centered_y) =
-                paper_catalog::window_to_sheet((frame.width, frame.height), (sheet_w, sheet_h), scale_sel);
+                window_to_sheet((frame.width, frame.height), (sheet_w, sheet_h), scale_sel);
             let (target_x, target_y) = if self.multiplot.center {
                 (centered_x, centered_y)
             } else {

@@ -561,6 +561,107 @@ fn eval_filter_block(
     (combined, idx)
 }
 
+/// Decides a filter from only some of an entity's groups, before the whole list is built.
+/// `known` holds the groups of the entity that are available for the codes in `known_codes`
+/// (what the full list would also hold for them); every other group code is unknown.
+/// Returns `Some(false)` when the exact filter surely rejects the entity (also a filter that
+/// is not well formed), `Some(true)` when it surely accepts it and `None` when the other
+/// groups decide. The grouping rules are those of `eval_dxf_filter`, in three values.
+pub fn eval_dxf_filter_known(
+    known: &[(i16, DxfValue)],
+    known_codes: &[i16],
+    filter: &[(i16, DxfValue)],
+) -> Option<bool> {
+    if filter.is_empty() {
+        return Some(true);
+    }
+    if !filter_is_well_formed(filter) {
+        return Some(false);
+    }
+    eval_filter_known(known, known_codes, filter, 0, "AND").0
+}
+
+fn eval_filter_known(
+    known: &[(i16, DxfValue)],
+    known_codes: &[i16],
+    filter: &[(i16, DxfValue)],
+    mut idx: usize,
+    block_type: &str,
+) -> (Option<bool>, usize) {
+    let mut results: Vec<Option<bool>> = Vec::new();
+    let mut current_op = "=".to_string();
+    while idx < filter.len() {
+        let (code, val) = &filter[idx];
+        if *code == -4 {
+            let s = match val {
+                DxfValue::Str(s) => s.trim().to_uppercase(),
+                _ => String::new(),
+            };
+            if matches!(s.as_str(), "<AND" | "<OR" | "<NOT" | "<XOR") {
+                let inner = s.trim_start_matches('<').to_string();
+                let (sub, next) = eval_filter_known(known, known_codes, filter, idx + 1, &inner);
+                results.push(sub);
+                idx = next;
+                continue;
+            } else if matches!(s.as_str(), "AND>" | "OR>" | "NOT>" | "XOR>") {
+                idx += 1;
+                break;
+            }
+            current_op = s;
+            idx += 1;
+            continue;
+        }
+        let op = std::mem::replace(&mut current_op, "=".to_string());
+        idx += 1;
+        // Subclass markers pass every entity and are left out of the results.
+        if *code == 100 {
+            continue;
+        }
+        results.push(if known_codes.contains(code) {
+            Some(group_matches(known, *code, &op, val))
+        } else {
+            None
+        });
+    }
+    (combine_results_known(&results, block_type), idx)
+}
+
+fn combine_results_known(results: &[Option<bool>], mode: &str) -> Option<bool> {
+    if results.is_empty() {
+        return Some(true);
+    }
+    let all_known = results.iter().all(|r| r.is_some());
+    let any = |want: bool| results.iter().any(|r| *r == Some(want));
+    // All of them true / one of them false, as `combine_results` "AND".
+    let and = if any(false) {
+        Some(false)
+    } else if all_known {
+        Some(true)
+    } else {
+        None
+    };
+    match mode {
+        "OR" => {
+            if any(true) {
+                Some(true)
+            } else if all_known {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        "NOT" => and.map(|a| !a),
+        "XOR" => {
+            if all_known {
+                Some(results.iter().filter(|r| **r == Some(true)).count() == 1)
+            } else {
+                None
+            }
+        }
+        _ => and,
+    }
+}
+
 fn combine_results(results: &[bool], mode: &str) -> bool {
     if results.is_empty() {
         return true;

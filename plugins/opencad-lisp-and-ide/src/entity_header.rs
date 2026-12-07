@@ -85,6 +85,23 @@ fn is_common(code: i16) -> bool {
     matches!(code, -1 | 0 | 5 | 330 | 100 | 67 | 410 | 8 | 6 | 62 | 370 | 48 | 60 | 420 | 430 | 440 | 347 | 390 | 284)
 }
 
+/// The paper-space (67) and layout (410) groups `add` gives `ent`, without building its list.
+pub(super) fn space_groups(ent: &EntityType, layouts: &Layouts) -> Vec<(i16, DxfValue)> {
+    let mut out = Vec::new();
+    if let Some((_, layout)) = layouts.place(ent.common().owner_handle.value()) {
+        out.push((
+            67,
+            DxfValue::Int(if layout.eq_ignore_ascii_case("Model") {
+                0
+            } else {
+                1
+            }),
+        ));
+        out.push((410, DxfValue::Str(layout.to_string())));
+    }
+    out
+}
+
 /// Adds the header groups to `list`, the entity list of `ent` read by `entity_to_dxf`.
 pub(super) fn add(list: &mut Vec<(i16, DxfValue)>, ent: &EntityType, layouts: &Layouts) {
     let handle = ent.common().handle.value();

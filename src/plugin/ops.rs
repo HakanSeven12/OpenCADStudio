@@ -21,6 +21,25 @@ pub fn catalog() -> Vec<OpDescriptor> {
     ops::builtin_ops().to_vec()
 }
 
+/// The catalog as the bridge reports it: one entry per op.
+pub fn catalog_entries() -> Vec<serde_json::Value> {
+    catalog()
+        .into_iter()
+        .map(|op| {
+            serde_json::json!({
+                "op_id": op.op_id,
+                "effect": format!("{:?}", op.effect),
+                "best_effort": op.best_effort,
+                "max_items": op.max_items,
+                "max_item_json_bytes": op.max_item_json_bytes,
+                "max_request_bytes": op.max_request_bytes,
+                "max_response_bytes": op.max_response_bytes,
+                "max_rows_examined": op.max_rows_examined,
+            })
+        })
+        .collect()
+}
+
 /// Runs a request against the registry. `Err` refuses the request as a whole
 /// (a frame rule, or an op this host does not serve); an `Ok` response holds
 /// the verdict on every item.

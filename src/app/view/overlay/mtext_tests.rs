@@ -602,3 +602,84 @@ fn the_style_menu_opens_under_the_style_list_and_picks_its_actions() {
         "{messages:?}"
     );
 }
+
+fn preview_luminances(app: &crate::app::OpenCADStudio) -> Vec<f32> {
+    let ed = app.mtext_editor.as_ref().unwrap();
+    ed.preview_wires
+        .iter()
+        .map(|w| 0.299 * w.color[0] + 0.587 * w.color[1] + 0.114 * w.color[2])
+        .collect()
+}
+
+#[test]
+fn the_editor_text_is_dark_on_a_light_sheet_and_light_on_a_dark_model() {
+    let mut app = app_with("Index J");
+    let scene = &mut app.tabs[1].scene;
+    scene.view_state.bg_color = [0.1, 0.1, 0.1, 1.0];
+    scene.view_state.paper_bg_color = [1.0; 4];
+    app.rebuild_mtext_preview();
+    let model = preview_luminances(&app);
+    assert!(!model.is_empty());
+    assert!(
+        model.iter().all(|&l| l > 0.5),
+        "light text on the dark model: {model:?}"
+    );
+
+    let scene = &mut app.tabs[1].scene;
+    scene.session.document.add_layout("Sheet").unwrap();
+    scene.set_current_layout("Sheet".into());
+    app.rebuild_mtext_preview();
+    let sheet = preview_luminances(&app);
+    assert!(!sheet.is_empty());
+    assert!(
+        sheet.iter().all(|&l| l < 0.5),
+        "dark text on the white sheet: {sheet:?}"
+    );
+}
+
+#[test]
+fn inline_colour_seven_follows_the_background_and_other_colours_stay() {
+    // \C7 is colour 7 (white on dark, black on light); \C1 stays red.
+    let mut app = app_with("{\\C7;A}{\\C1;B}");
+    let scene = &mut app.tabs[1].scene;
+    scene.view_state.paper_bg_color = [1.0; 4];
+    scene.session.document.add_layout("Sheet").unwrap();
+    scene.set_current_layout("Sheet".into());
+    app.rebuild_mtext_preview();
+    let ed = app.mtext_editor.as_ref().unwrap();
+    assert!(
+        ed.preview_wires.iter().all(|w| w.color[..3] != [1.0; 3]),
+        "no white stroke on the sheet"
+    );
+    assert!(
+        ed.preview_wires
+            .iter()
+            .any(|w| w.color[0] > 0.8 && w.color[1] < 0.3),
+        "the red letter keeps its colour"
+    );
+}
+
+#[test]
+fn truetype_letters_are_filled_and_dark_on_a_light_sheet() {
+    let mut app = app_with("F");
+    let scene = &mut app.tabs[1].scene;
+    if let Some(style) = scene.session.document.text_styles.get_mut("Standard") {
+        style.font_file = "arial.ttf".to_string();
+        style.true_type_font = "Arial".to_string();
+    }
+    scene.view_state.paper_bg_color = [1.0; 4];
+    scene.session.document.add_layout("Sheet").unwrap();
+    scene.set_current_layout("Sheet".into());
+    app.rebuild_mtext_preview();
+    let fills = mtext_preview_fills(app.mtext_editor.as_ref().unwrap());
+    assert!(
+        fills.iter().any(|(tris, _)| tris.len() >= 3),
+        "a TrueType letter brings its fill"
+    );
+    assert!(
+        fills
+            .iter()
+            .all(|(_, c)| 0.299 * c.r + 0.587 * c.g + 0.114 * c.b < 0.5),
+        "the fill is dark on the white sheet"
+    );
+}

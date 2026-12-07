@@ -861,12 +861,7 @@ impl OpenCADStudio {
             let mut pages = Vec::with_capacity(targets.len());
             for name in &targets {
                 let is_model = name.eq_ignore_ascii_case("Model");
-                {
-                    let scene = &mut app.tabs[i].scene;
-                    scene.session.current_layout = name.clone();
-                    scene.session.active_viewport = None;
-                    scene.load_current_layout_state();
-                }
+                app.enter_plot_layout(i, name);
                 let mut page_dialog = request.clone();
                 page_dialog.paper_space = !is_model;
                 if is_model {

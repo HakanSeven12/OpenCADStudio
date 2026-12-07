@@ -1661,6 +1661,26 @@ impl OpenCADStudio {
         Ok(pages)
     }
 
+    /// Make `name` the current layout of tab `i` for plotting it. While a
+    /// sheet plots it is the current layout, so its CTAB fields (sheet
+    /// numbers in a title block) read its name.
+    pub(in crate::app) fn enter_plot_layout(&mut self, i: usize, name: &str) {
+        let scene = &mut self.tabs[i].scene;
+        scene.session.current_layout = name.to_string();
+        scene.session.active_viewport = None;
+        scene.load_current_layout_state();
+        let block = scene.current_layout_block_handle();
+        let hosts = crate::entities::field::stamp_layout_plot_fields(
+            &mut scene.session.document,
+            name,
+            block,
+        );
+        if !hosts.is_empty() {
+            scene.bump_text_hosts(&hosts);
+            self.tabs[i].dirty = true;
+        }
+    }
+
     /// The pages of `sheets` in the active drawing, each layout plotted with
     /// its own page setup or with the page setup given beside it.
     pub(in crate::app) fn plot_layout_pages(
@@ -1697,24 +1717,7 @@ impl OpenCADStudio {
                         crate::tf!("Layout '{name}' has no page setup.").into_owned()
                     })?,
                 };
-                {
-                    let scene = &mut self.tabs[i].scene;
-                    scene.session.current_layout = name.clone();
-                    scene.session.active_viewport = None;
-                    scene.load_current_layout_state();
-                    // While a sheet plots it is the current layout: its CTAB
-                    // fields (sheet numbers in a title block) read its name.
-                    let block = scene.current_layout_block_handle();
-                    let hosts = crate::entities::field::stamp_layout_plot_fields(
-                        &mut scene.session.document,
-                        name,
-                        block,
-                    );
-                    if !hosts.is_empty() {
-                        scene.bump_text_hosts(&hosts);
-                        self.tabs[i].dirty = true;
-                    }
-                }
+                self.enter_plot_layout(i, name);
                 if let Some(dialog) = &override_dialog {
                     self.plot_ui.plot_dialog = dialog.clone();
                     self.plot_style_panel.active_plot_style = override_style.clone().flatten();

@@ -838,3 +838,69 @@ fn bootstrap_never_promotes_local_fallback_handles_or_recovers_absent_old_keys_b
         .iter()
         .all(|h| h.value() < 1 << 52));
 }
+
+#[path = "../../ocs_io/src/io/xref/ifc_slice/view.rs"]
+mod view;
+
+#[test]
+fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_token() {
+    let model = ocs_ifc::load_model(include_bytes!(
+        "../../../tests/fixtures/ifc-xref/two-walls.ifc"
+    ))
+    .unwrap();
+    let original = view::View::new(&model, 0, 1.2, 1.5).unwrap();
+    assert_eq!(
+        original.elevation(&model).unwrap(),
+        v2_recipe(&model).absolute_cut
+    );
+    let mut insert = document::entities::Insert::new("IFC", document::types::Vector3::ZERO);
+    original.set_on_insert(&mut insert);
+    assert_eq!(view::View::from_insert(&insert), Some(original.clone()));
+    let old_record = insert
+        .common
+        .extended_data
+        .get_record("OPENAEC_IFC_XREF")
+        .unwrap()
+        .clone();
+    assert_eq!(old_record.values.len(), 6);
+    for profile in [
+        ProjectionProfile::SharedV2,
+        ProjectionProfile::ObjectScopedV3,
+    ] {
+        let tracked = original.tracked(profile, "scope-A").unwrap();
+        tracked.set_on_insert(&mut insert);
+        let record = insert
+            .common
+            .extended_data
+            .get_record("OPENAEC_IFC_XREF")
+            .unwrap()
+            .clone();
+        assert_eq!(record.values.len(), 7);
+        assert_eq!(
+            record.values[0],
+            document::xdata::XDataValue::String("tracked-v1".into())
+        );
+        assert_eq!(view::View::from_insert(&insert), Some(tracked));
+        let mut damaged = record.clone();
+        damaged.values.pop();
+        insert.common.extended_data.upsert_record(damaged);
+        assert!(view::View::from_insert(&insert).is_none());
+        let mut damaged = record.clone();
+        damaged.values[6] = document::xdata::XDataValue::String("bad/token".into());
+        insert.common.extended_data.upsert_record(damaged);
+        assert!(view::View::from_insert(&insert).is_none());
+        let mut damaged = record.clone();
+        damaged.values[5] =
+            document::xdata::XDataValue::String("bim-drawing.downward-plan/999".into());
+        insert.common.extended_data.upsert_record(damaged);
+        assert!(view::View::from_insert(&insert).is_none());
+    }
+    assert!(original
+        .tracked(ProjectionProfile::OcsLegacyV1, "scope-A")
+        .is_err());
+    assert!(original
+        .tracked(ProjectionProfile::ObjectScopedV3, "")
+        .is_err());
+    insert.common.extended_data.upsert_record(old_record);
+    assert_eq!(view::View::from_insert(&insert), Some(original));
+}

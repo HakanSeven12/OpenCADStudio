@@ -344,17 +344,21 @@ pub(super) struct CrosshairMarks {
 }
 
 /// Where the crosshairs are drawn: on a hovered grip; else on a grid snap
-/// point; else, with the AutoSnap Magnet on, on the object snap point; else
-/// at the pointer. A grid snap is SNAP mode, not AutoSnap, so it moves the
-/// crosshairs with the magnet on or off.
+/// point; else, with the AutoSnap Magnet on, on an object snap point within
+/// the aperture; else at the pointer. A grid snap is SNAP mode, not AutoSnap,
+/// so it moves the crosshairs with the magnet on or off. A marker farther than
+/// the aperture (the hovered object's nearest snap) is only shown, like the
+/// rubber band that stays on the pointer for it (#2882).
 pub(super) fn crosshair_centre(
     hovered_grip: Option<Point>,
     snap: Option<(Point, SnapType)>,
     magnet: bool,
+    aperture: f32,
     pointer: Option<Point>,
 ) -> Option<Point> {
+    let near = |point: Point| pointer.is_none_or(|p| p.distance(point) <= aperture);
     let snap_point = snap
-        .filter(|&(_, snap_type)| magnet || snap_type == SnapType::Grid)
+        .filter(|&(point, snap_type)| snap_type == SnapType::Grid || (magnet && near(point)))
         .map(|(point, _)| point);
     hovered_grip.or(snap_point).or(pointer)
 }
@@ -462,6 +466,9 @@ pub struct CrosshairOptions {
     pub snap_size: f32,
     /// The AutoSnap Magnet: draw the crosshairs on the object snap point.
     pub magnet: bool,
+    /// The object snap aperture in pixels (APERTURE): the magnet locks onto
+    /// a snap point only this near the pointer.
+    pub aperture: f32,
 }
 
 /// Rendering style for the viewport grid.
@@ -3333,7 +3340,13 @@ impl canvas::Program<Message> for SelectionCanvas {
                 // even when a geometry update is waiting for its coalesced move.
                 let pointer = cursor.position_in(bounds)
                     .or_else(|| self.selection.borrow().input.last_move_pos);
-                if let Some(cp) = crosshair_centre(hovered_grip, self.snap, self.crosshair.magnet, pointer) {
+                if let Some(cp) = crosshair_centre(
+                    hovered_grip,
+                    self.snap,
+                    self.crosshair.magnet,
+                    self.crosshair.aperture,
+                    pointer,
+                ) {
                     let [r, g, b, a] = self.crosshair.color.map_or_else(
                         || {
                             crate::scene::view::render::adapt_to_bg(
@@ -7831,6 +7844,7 @@ mod autosnap_magnet_tests {
 
     const POINTER: Point = Point::new(400.0, 300.0);
     const SNAP: Point = Point::new(409.0, 294.0);
+    const APERTURE: f32 = 25.0;
 
     #[test]
     fn the_magnet_draws_the_crosshairs_on_the_snap_point() {
@@ -7841,7 +7855,7 @@ mod autosnap_magnet_tests {
             SnapType::ObjectPick,
         ] {
             assert_eq!(
-                crosshair_centre(None, Some((SNAP, snap_type)), true, Some(POINTER)),
+                crosshair_centre(None, Some((SNAP, snap_type)), true, APERTURE, Some(POINTER)),
                 Some(SNAP),
                 "{snap_type:?}"
             );
@@ -7852,7 +7866,7 @@ mod autosnap_magnet_tests {
     fn without_the_magnet_the_crosshairs_stay_at_the_pointer() {
         let snap = Some((SNAP, SnapType::Endpoint));
         assert_eq!(
-            crosshair_centre(None, snap, false, Some(POINTER)),
+            crosshair_centre(None, snap, false, APERTURE, Some(POINTER)),
             Some(POINTER)
         );
     }
@@ -7861,7 +7875,7 @@ mod autosnap_magnet_tests {
     fn a_grid_snap_moves_the_crosshairs() {
         let snap = Some((SNAP, SnapType::Grid));
         assert_eq!(
-            crosshair_centre(None, snap, true, Some(POINTER)),
+            crosshair_centre(None, snap, true, APERTURE, Some(POINTER)),
             Some(SNAP)
         );
     }
@@ -7870,7 +7884,7 @@ mod autosnap_magnet_tests {
     fn a_grid_snap_moves_the_crosshairs_with_the_magnet_off() {
         let snap = Some((SNAP, SnapType::Grid));
         assert_eq!(
-            crosshair_centre(None, snap, false, Some(POINTER)),
+            crosshair_centre(None, snap, false, APERTURE, Some(POINTER)),
             Some(SNAP)
         );
     }
@@ -7878,7 +7892,16 @@ mod autosnap_magnet_tests {
     #[test]
     fn with_no_snap_marker_the_crosshairs_are_at_the_pointer() {
         assert_eq!(
-            crosshair_centre(None, None, true, Some(POINTER)),
+            crosshair_centre(None, None, true, APERTURE, Some(POINTER)),
+            Some(POINTER)
+        );
+    }
+
+    #[test]
+    fn the_magnet_leaves_a_marker_past_the_aperture() {
+        let far = Some((Point::new(460.0, 300.0), SnapType::Endpoint));
+        assert_eq!(
+            crosshair_centre(None, far, true, APERTURE, Some(POINTER)),
             Some(POINTER)
         );
     }
@@ -7888,7 +7911,7 @@ mod autosnap_magnet_tests {
         let grip = Point::new(395.0, 305.0);
         let snap = Some((SNAP, SnapType::Endpoint));
         assert_eq!(
-            crosshair_centre(Some(grip), snap, true, Some(POINTER)),
+            crosshair_centre(Some(grip), snap, true, APERTURE, Some(POINTER)),
             Some(grip)
         );
     }

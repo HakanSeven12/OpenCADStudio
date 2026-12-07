@@ -2434,6 +2434,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     snap_color: self.prefs.snap_marker_color,
                     snap_size: self.theme.model_space.snap_marker_size as f32,
                     magnet: self.prefs.autosnap_magnet,
+                    aperture: self.snapper.osnap_radius_px,
                 },
                 // MATCHPROP paints properties onto destinations; it gets the
                 // paintbrush cursor instead of the crosshair.

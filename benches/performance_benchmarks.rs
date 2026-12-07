@@ -1639,6 +1639,7 @@ fn build_selection_overlay_element(
             snap_color: None,
             snap_size: Default::default(),
             magnet: true,
+            aperture: 25.0,
         },
         false,
         SelectionVisualOptions::default(),

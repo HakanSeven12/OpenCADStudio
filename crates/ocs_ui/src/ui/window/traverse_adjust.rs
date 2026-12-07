@@ -388,7 +388,7 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
         let mut label = String::new();
         for (k, r) in a.table(&state.points).into_iter().enumerate() {
             if let Some((n, kind)) = r.side {
-                label = format!("{n} {}", t!(kind.name()));
+                label = format!("{n} {}", trv::leg_name(kind, r.part));
             }
             let (color, keep) = match r.method.as_str() {
                 "Input" => (INPUT_COLOR, true),

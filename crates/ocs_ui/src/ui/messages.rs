@@ -1202,6 +1202,7 @@ pub enum SelectionMsg {
     OpacityChanged(u8),
     HighlightOpacityChanged(u8),
     HighlightWidenChanged(u8),
+    HaloWidthChanged(u8),
     /// Change Window selection color ACI index (0 = Theme Primary, 1..=255 = ACI).
     WindowColorChanged(u8),
     /// Change Crossing selection color ACI index (0 = Theme Success, 1..=255 = ACI).

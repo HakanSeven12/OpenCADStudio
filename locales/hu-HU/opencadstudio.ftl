@@ -2019,6 +2019,7 @@ common =
     .selection-highlight-color = Kijelölés kiemelőszíne
     .selection-highlight-opacity = Kijelöléskiemelés átlátszatlansága
     .selection-highlight-extra-width = Kijelöléskiemelés többletvastagsága
+    .selection-halo-width = Selection halo width
     .grip-settings = Fogópont-beállítások
     .grip-size = Fogópontméret
     .unselected-grip-color = Ki nem jelölt fogópont színe

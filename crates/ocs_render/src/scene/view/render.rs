@@ -347,6 +347,8 @@ pub struct Primitive {
     pub(in crate::scene) selection_glow: bool,
     /// Selection highlight extra width (px): widens the halo reach.
     pub(in crate::scene) selection_widen: f32,
+    /// Selection halo width (px): how far the halo reaches.
+    pub(in crate::scene) selection_halo: f32,
     /// One input-to-render sample, carried only when PERF tracing is enabled.
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
     /// The scene's `geometry_epoch` when the frame was built.
@@ -957,7 +959,13 @@ impl Primitive {
                 .viewcube
                 .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
             inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
-            inner.upload_halo(queue, self.selection_color[3], self.selection_widen, 8.0, self.selection_glow);
+            inner.upload_halo(
+                queue,
+                self.selection_color[3],
+                self.selection_widen,
+                self.selection_halo,
+                self.selection_glow,
+            );
             inner.upload_background_images(
                 device,
                 queue,
@@ -5819,6 +5827,7 @@ impl Scene {
             selection_effect: true,
             selection_glow: self.display_settings.selection_effect,
             selection_widen: self.display_settings.selection_widen,
+            selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
         }
     }
@@ -6039,6 +6048,7 @@ impl Scene {
             selection_effect,
             selection_glow: true,
             selection_widen: self.display_settings.selection_widen,
+            selection_halo: self.display_settings.selection_halo,
             nav_perf: None,
         }
     }
@@ -6076,6 +6086,7 @@ impl Scene {
                 selection_effect: true,
                 selection_glow: self.display_settings.selection_effect,
                 selection_widen: self.display_settings.selection_widen,
+                selection_halo: self.display_settings.selection_halo,
                 nav_perf: None,
             };
         };
@@ -6144,6 +6155,7 @@ impl Scene {
             selection_effect: true,
             selection_glow: self.display_settings.selection_effect,
             selection_widen: self.display_settings.selection_widen,
+            selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
         }
     }

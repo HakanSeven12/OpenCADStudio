@@ -2526,6 +2526,7 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
 mod tests {
     use crate::ui::messages::StatusBarMsg;
     use crate::ui::messages::GripMsg;
+    use crate::ui::messages::SelectionMsg;
     use crate::app::OpenCADStudio;
 
     fn fresh_app() -> OpenCADStudio {
@@ -2797,6 +2798,10 @@ mod tests {
 
         app.theme.model_space.selection_highlight_opacity = 40;
         app.theme.model_space.selection_highlight_widen = 5;
+        let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(2)));
+        assert_eq!(app.theme.model_space.selection_halo_width, 2, "Options sets the halo width");
+        let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(40)));
+        assert_eq!(app.theme.model_space.selection_halo_width, 14, "the halo width stops at 14 px");
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
             app.theme.model_space.selection_opacity, 12,
@@ -2809,6 +2814,10 @@ mod tests {
         assert_eq!(
             app.theme.model_space.selection_highlight_widen, 0,
             "Selection restore resets the highlight extra width"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_halo_width, 8,
+            "Selection restore resets the halo width"
         );
     }
 

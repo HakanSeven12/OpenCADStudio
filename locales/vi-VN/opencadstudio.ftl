@@ -2022,6 +2022,7 @@ common =
     .selection-highlight-color = Màu tô sáng vùng chọn
     .selection-highlight-opacity = Độ mờ tô sáng vùng chọn
     .selection-highlight-extra-width = Độ rộng bổ sung tô sáng vùng chọn
+    .selection-halo-width = Selection halo width
     .grip-settings = Cài đặt Grip
     .grip-size = Kích thước Grip
     .unselected-grip-color = Màu grip chưa chọn

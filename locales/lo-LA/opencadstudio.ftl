@@ -2026,6 +2026,7 @@ common =
     .selection-highlight-color = ສີການເນັ້ນການເລືອກ
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
+    .selection-halo-width = Selection halo width
     .grip-settings = ການຕັ້ງຄ່າຈຸດກຣິບ
     .grip-size = ຂະໜາດຈຸດກຣິບ
     .unselected-grip-color = ສີຈຸດກຣິບທີ່ບໍ່ໄດ້ເລືອກ

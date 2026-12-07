@@ -1196,6 +1196,18 @@ pub fn view_window<'a>(
                             format!("{} px", model_space.selection_highlight_widen.min(6)),
                         ),
                     ),
+                    Setting::new(
+                        crate::t!("Selection halo width"),
+                        slider_value(
+                            slider(
+                                1..=14,
+                                model_space.selection_halo_width.clamp(1, 14),
+                                |v0| Message::Selection(SelectionMsg::HaloWidthChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{} px", model_space.selection_halo_width.clamp(1, 14)),
+                        ),
+                    ),
                 ],
             )
             .action(row_button(

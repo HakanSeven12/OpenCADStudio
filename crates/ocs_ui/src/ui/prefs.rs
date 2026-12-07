@@ -570,6 +570,9 @@ pub struct ModelSpaceThemeConfig {
     pub selection_highlight_opacity: u8,
     /// Extra screen pixels the selection highlight is drawn wider (0–6).
     pub selection_highlight_widen: u8,
+    /// Screen pixels the selection halo reaches beyond the object (1–14,
+    /// default 8); the extra width adds to it.
+    pub selection_halo_width: u8,
     /// SELECTIONEFFECT: whether selected objects glow with solid highlight (true) or dash (false).
     pub selection_effect: bool,
     /// SELECTIONPREVIEW bitmask: 1 = idle, 2 = during a command, 3 = both.
@@ -709,6 +712,7 @@ impl Default for ModelSpaceThemeConfig {
             hatch_dialog_mode: 2,
             selection_highlight_opacity: 100,
             selection_highlight_widen: 0,
+            selection_halo_width: 8,
             selection_effect: true,
             selection_preview: 3,
             selection_preview_limit: 20_000,

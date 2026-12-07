@@ -574,6 +574,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));
         tab.scene.display_settings.selection_anno_display = self.prefs.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
         tab.scene.display_settings.pick_locked = self.prefs.pick_locked;
@@ -1006,6 +1007,7 @@ impl OpenCADStudio {
         let sel_color = self.theme.model_space.resolve_selection_color();
         let sel_effect = self.theme.model_space.selection_effect;
         let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
+        let sel_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));
         self.theme.default_bg_color = Some(model_bg);
         self.theme.default_paper_bg_color = Some(paper_bg);
 
@@ -1020,6 +1022,7 @@ impl OpenCADStudio {
             tab.scene.display_settings.selection_color = sel_color;
             tab.scene.display_settings.selection_effect = sel_effect;
             let old_sel_widen = std::mem::replace(&mut tab.scene.display_settings.selection_widen, sel_widen);
+            let old_sel_halo = std::mem::replace(&mut tab.scene.display_settings.selection_halo, sel_halo);
             tab.scene.display_settings.edge_color = self.theme.model_space.edge_color;
             tab.scene.display_settings.occluded_edges = self.theme.model_space.occluded_edges;
             tab.bg_color = Some(model_bg);
@@ -1028,6 +1031,7 @@ impl OpenCADStudio {
             if old_sel_color != sel_color
                 || old_sel_effect != sel_effect
                 || old_sel_widen != sel_widen
+                || old_sel_halo != sel_halo
             {
                 tab.scene.session.selection_set.selection_generation = tab.scene.session.selection_set.selection_generation.wrapping_add(1);
             }

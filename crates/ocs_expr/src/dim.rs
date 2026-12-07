@@ -286,3 +286,7 @@ fn promote<E: DimEnv>(x: Dimensioned, y: Dimensioned, env: &E) -> (Dimensioned, 
         _ => (x, y),
     }
 }
+
+#[cfg(test)]
+#[path = "dim_tests.rs"]
+mod dim_tests;

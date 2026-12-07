@@ -107,3 +107,7 @@ pub fn apply_unit(value: f64, unit: Unit, base_unit: f64, mode: AngleMode) -> f6
         Unit::InchMark(inches) => value * inches * 25.4 / base_unit,
     }
 }
+
+#[cfg(test)]
+#[path = "units_tests.rs"]
+mod units_tests;

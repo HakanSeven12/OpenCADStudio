@@ -848,3 +848,7 @@ fn touching(a: &Token, b: &Token) -> bool {
 fn is_mod(name: &str) -> bool {
     name.eq_ignore_ascii_case("mod")
 }
+
+#[cfg(test)]
+#[path = "notation_tests.rs"]
+mod notation_tests;

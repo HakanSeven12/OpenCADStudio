@@ -39,64 +39,14 @@ impl CoordKind {
 /// `#` forces absolute; a `*` after either (or alone) reads it along the
 /// world axes. Separators: comma or semicolon.
 ///
-/// Each number is read by the same pair that writes it, so anything the
-/// drawing displays can be typed straight back: `5'-6 1/2"`, `9 1/2`,
-/// `@72'8"<n45d20'6"e`. Angles after `<` are directions, and so are counted
-/// from the drawing's zero and run the way it says.
+/// [`parse_coord_entry`](crate::entities::entry::parse_coord_entry) reads
+/// it, so anything the drawing displays can be typed straight back
+/// (`5'-6 1/2"`, `9 1/2`, `@72'8"<n45d20'6"e`), and unit names and
+/// arithmetic work in every part (`@2m,30cm`). Angles after `<` are
+/// directions, and so are counted from the drawing's zero and run the way it
+/// says. On `None`, `entry::last_entry_error` says why.
 pub fn parse_coord(text: &str) -> Option<(glam::DVec3, CoordKind)> {
-    use crate::entities::common::{parse_direction, parse_length};
-    let trimmed = text.trim();
-    let (kind, rest) = if let Some(r) = trimmed.strip_prefix("@*") {
-        (CoordKind::WorldRelative, r)
-    } else if let Some(r) = trimmed
-        .strip_prefix("#*")
-        .or_else(|| trimmed.strip_prefix('*'))
-    {
-        (CoordKind::World, r)
-    } else if let Some(r) = trimmed.strip_prefix('@') {
-        (CoordKind::Relative, r)
-    } else if let Some(r) = trimmed.strip_prefix('#') {
-        (CoordKind::Absolute, r)
-    } else {
-        (CoordKind::Default, trimmed)
-    };
-    if let Some((distance, angles)) = rest.split_once('<') {
-        let distance = parse_length(distance)?;
-        if let Some((azimuth, elevation)) = angles.split_once('<') {
-            let azimuth = parse_direction(azimuth)?;
-            // The rise out of the plane is a size, not a compass direction, so
-            // it is not counted from the drawing's zero.
-            let elevation = crate::entities::common::parse_angle(elevation)?;
-            let horizontal = distance * elevation.cos();
-            return Some((
-                glam::DVec3::new(
-                    horizontal * azimuth.cos(),
-                    horizontal * azimuth.sin(),
-                    distance * elevation.sin(),
-                ),
-                kind,
-            ));
-        }
-        // A cylindrical `distance<angle,z` splits on the comma — but a
-        // surveyor's bearing has none, so nothing here can eat one.
-        let (angle, z) = match angles.split_once([',', ';']) {
-            Some((angle, z)) => (parse_direction(angle)?, parse_length(z)?),
-            None => (parse_direction(angles)?, 0.0),
-        };
-        return Some((
-            glam::DVec3::new(distance * angle.cos(), distance * angle.sin(), z),
-            kind,
-        ));
-    }
-    let parts: Vec<f64> = rest
-        .split([',', ';'])
-        .map(parse_length)
-        .collect::<Option<Vec<f64>>>()?;
-    match parts.as_slice() {
-        [x, y] => Some((glam::DVec3::new(*x, *y, 0.0), kind)),
-        [x, y, z] => Some((glam::DVec3::new(*x, *y, *z), kind)),
-        _ => None,
-    }
+    crate::entities::entry::parse_coord_entry(text).ok()
 }
 
 #[cfg(test)]
@@ -243,21 +193,35 @@ mod coordinate_parsing_tests {
         assert_coord("-10<0", dvec3(-10.0, 0.0, 0.0), CoordKind::Default);
     }
 
-    /// Feet and inches read as inches, so what an architectural readout shows
-    /// can be typed straight back.
+    /// Feet and inch marks read inside a coordinate and convert to the
+    /// drawing's unit, as in a single value.
     #[test]
     fn feet_and_inches_are_read_inside_a_coordinate() {
-        assert_coord("5'-6 1/2\",3'", dvec3(66.5, 36.0, 0.0), CoordKind::Default);
+        // The default drawing (unitless, metric, decimal display) reads
+        // millimetres.
+        const IN: f64 = 25.4;
+        assert_coord(
+            "5'-6 1/2\",3'",
+            dvec3(66.5 * IN, 36.0 * IN, 0.0),
+            CoordKind::Default,
+        );
         assert_coord("9 1/2,1/4", dvec3(9.5, 0.25, 0.0), CoordKind::Default);
-        assert_coord("@1',2',3'", dvec3(12.0, 24.0, 36.0), CoordKind::Relative);
-        assert_coord("5'6\"<90", dvec3(0.0, 66.0, 0.0), CoordKind::Default);
-        assert_coord("10<90,1'", dvec3(0.0, 10.0, 12.0), CoordKind::Default);
+        assert_coord(
+            "@1',2',3'",
+            dvec3(12.0 * IN, 24.0 * IN, 36.0 * IN),
+            CoordKind::Relative,
+        );
+        assert_coord("5'6\"<90", dvec3(0.0, 66.0 * IN, 0.0), CoordKind::Default);
+        assert_coord("10<90,1'", dvec3(0.0, 10.0, 12.0 * IN), CoordKind::Default);
     }
 
     /// The cylindrical form splits on the comma after the angle; a bearing
     /// has none, so it is never cut in two.
     #[test]
     fn a_surveyors_bearing_is_a_direction() {
+        // Feet and inch marks convert to the drawing's unit: the default
+        // drawing (unitless, metric, decimal display) reads millimetres.
+        const IN: f64 = 25.4;
         let north_45_east = 45.0_f64.to_radians();
         assert_coord(
             "10<n45de",
@@ -284,7 +248,7 @@ mod coordinate_parsing_tests {
         let bearing = (90.0_f64 - (45.0 + 20.0 / 60.0 + 6.0 / 3600.0)).to_radians();
         assert_coord(
             "@72'8\"<n45d20'6\"e",
-            dvec3(872.0 * bearing.cos(), 872.0 * bearing.sin(), 0.0),
+            dvec3(872.0 * IN * bearing.cos(), 872.0 * IN * bearing.sin(), 0.0),
             CoordKind::Relative,
         );
     }

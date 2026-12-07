@@ -21,6 +21,8 @@ fn architectural() -> UnitContext {
         angbase: 0.0,
         angdir_cw: false,
         dimzin: 0,
+        insunits: 0,
+        measurement: 1,
     }
 }
 

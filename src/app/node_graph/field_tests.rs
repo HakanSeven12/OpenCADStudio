@@ -638,7 +638,9 @@ fn coordinate_groups_refuse_text_on_commit() {
 fn object_number_fields_take_what_the_panel_takes() {
     for (text, expected) in [
         ("2*3", 6.0),
-        ("5'6\"", 66.0),
+        // Feet and inch marks convert to the drawing's unit: 66 inches in
+        // the new drawing's metres.
+        ("5'6\"", 1.6764),
         ("-12.75", -12.75),
         ("-2*3.5", -7.0),
     ] {

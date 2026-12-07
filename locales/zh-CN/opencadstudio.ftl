@@ -8429,6 +8429,23 @@ calc =
     .getvar-not-number = getvar(__ocs_fmt_0__) 不是数字
     .unknown-sysvar = 未知系统变量 __ocs_fmt_0__
     .leave-out-assignment = 去掉 $name = 部分
+    .entry-empty = enter a value
+    .entry-syntax = cannot read this value
+    .entry-wrong-kind = expected __ocs_fmt_0__, found __ocs_fmt_1__
+    .entry-not-whole = expected a whole number
+    .entry-out-of-range = value is out of range
+    .entry-unitless = this drawing has no unit; unit names are off
+    .entry-needs-equals = start arithmetic with =
+    .entry-comma = a comma cannot be a decimal point here
+    .entry-unit-mismatch = units do not match
+    .entry-a-length = a length
+    .entry-an-area = an area
+    .entry-a-volume = a volume
+    .entry-length-units = a value with length units
+    .entry-an-angle = an angle
+    .entry-a-direction = a direction
+    .entry-a-number = a number
+    .entry-a-whole-number = a whole number
 
 quickcalc =
     .trigonometry = 三角函数

@@ -24,6 +24,7 @@ pub mod dispatch;
 pub mod drawing_vars;
 pub mod doc_edit;
 pub mod ellipse;
+pub mod entry;
 pub mod expr_eval;
 pub mod extended;
 pub mod filer_fields;

@@ -156,7 +156,9 @@ impl OpenCADStudio {
                 return format!("{n}");
             }
         }
-        crate::app::expr_eval::eval_to_string(raw)
+        // The same early step as the command line: unit text the row's
+        // reader reads itself passes through unchanged.
+        crate::entities::entry::early_evaluation(raw)
     }
 
     /// QUICKCALC / QC: show the pallet (docked on the right the first time)

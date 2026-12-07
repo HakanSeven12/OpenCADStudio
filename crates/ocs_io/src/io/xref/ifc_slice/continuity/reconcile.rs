@@ -74,16 +74,7 @@ pub fn stage_lines(
         let handle = if let Some(h) = existing {
             h
         } else {
-            while next < END_TRACKED && (occupied.contains(&next) || issued.contains(&next)) {
-                next += 1;
-            }
-            if next >= END_TRACKED {
-                return Err("IFC tracked source-handle namespace exhausted".into());
-            }
-            let h = Handle::new(next);
-            issued.insert(next);
-            next += 1;
-            h
+            fresh_handle(&mut next, &mut issued, occupied)?
         };
         assigned.push(handle);
     }
@@ -121,15 +112,28 @@ pub fn stage_reload(
 ) -> Result<StagedReload, String> {
     let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
     let staged = stage_lines(previous, view, digest, occupied)?;
+    let cad = bind_cad(slice, &staged.packet, &staged.reverse_current)?;
+    Ok(StagedReload {
+        packet: staged.packet,
+        cad,
+        report: staged.report,
+    })
+}
+
+fn bind_cad(
+    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    packet: &SavedIfcXrefSnapshotV1,
+    reverse: &BTreeSet<usize>,
+) -> Result<ocs_ifc::CadPlan, String> {
     let mut cad = slice.cad.clone();
     for (i, entity) in cad.entities.iter_mut().enumerate() {
         let document::EntityType::Line(line) = entity else {
             return Err("IFC comparison materialization is not a line".into());
         };
-        if staged.reverse_current.contains(&i) {
+        if reverse.contains(&i) {
             std::mem::swap(&mut line.start, &mut line.end);
         }
-        let key = staged.packet.source_handles[i];
+        let key = packet.source_handles[i];
         line.common.handle = key;
         let mut data = line
             .common
@@ -151,16 +155,72 @@ pub fn stage_reload(
             [line.start.x / 1000., line.start.y / 1000.],
             [line.end.x / 1000., line.end.y / 1000.],
         ];
-        if points != staged.packet.view.lines[i].ends_metres
-            || line.start.z != 0.
-            || line.end.z != 0.
-        {
+        if points != packet.view.lines[i].ends_metres || line.start.z != 0. || line.end.z != 0. {
             return Err("Staged IFC snapshot does not match the final CAD stroke".into());
         }
     }
-    Ok(StagedReload {
-        packet: staged.packet,
-        cad,
-        report: staged.report,
-    })
+    Ok(cad)
+}
+
+#[derive(Clone, Debug)]
+pub struct StagedInitial {
+    pub packet: SavedIfcXrefSnapshotV1,
+    pub cad: ocs_ifc::CadPlan,
+}
+
+/// A new view has no historical correspondence to certify. Preserve its
+/// actual qualification (including preparation warnings) in the first packet;
+/// do not forge a qualified empty comparison to make initialization succeed.
+pub fn initial_packet(
+    view: ComparisonView,
+    digest: &str,
+    token: &str,
+    occupied: &BTreeSet<u64>,
+) -> Result<SavedIfcXrefSnapshotV1, String> {
+    validate_snapshot(&view).map_err(|e| e.to_string())?;
+    let mut issued = BTreeSet::new();
+    let mut next = FIRST_TRACKED;
+    let source_handles = (0..view.lines.len())
+        .map(|_| fresh_handle(&mut next, &mut issued, occupied))
+        .collect::<Result<Vec<_>, _>>()?;
+    let packet = SavedIfcXrefSnapshotV1 {
+        schema: 1,
+        token: token.into(),
+        view,
+        source_handles,
+        issued_handles: issued,
+        source_digest: digest.into(),
+        policy: policy().identity,
+    };
+    wire::encode_packet(&packet)?;
+    Ok(packet)
+}
+
+pub fn stage_initial(
+    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    digest: &str,
+    token: &str,
+    occupied: &BTreeSet<u64>,
+) -> Result<StagedInitial, String> {
+    let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
+    let packet = initial_packet(view, digest, token, occupied)?;
+    let cad = bind_cad(slice, &packet, &BTreeSet::new())?;
+    Ok(StagedInitial { packet, cad })
+}
+
+fn fresh_handle(
+    next: &mut u64,
+    issued: &mut BTreeSet<u64>,
+    occupied: &BTreeSet<u64>,
+) -> Result<Handle, String> {
+    while *next < END_TRACKED && (occupied.contains(next) || issued.contains(next)) {
+        *next += 1;
+    }
+    if *next >= END_TRACKED {
+        return Err("IFC tracked source-handle namespace exhausted".into());
+    }
+    let h = Handle::new(*next);
+    issued.insert(*next);
+    *next += 1;
+    Ok(h)
 }

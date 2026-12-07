@@ -904,3 +904,50 @@ fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_t
     insert.common.extended_data.upsert_record(old_record);
     assert_eq!(view::View::from_insert(&insert), Some(original));
 }
+
+#[test]
+fn new_tracked_views_get_fresh_keys_and_keep_warning_qualification() {
+    let model = ocs_ifc::load_model(include_bytes!(
+        "../../../tests/fixtures/ifc-xref/two-walls.ifc"
+    ))
+    .unwrap();
+    let slice = ocs_ifc::comparison::project_cad_slice(
+        &model,
+        "house.ifc",
+        1.2,
+        1.5,
+        ProjectionProfile::ObjectScopedV3,
+        "scope-A",
+    )
+    .unwrap();
+    let first = reconcile::stage_initial(
+        &slice,
+        &"ab".repeat(32),
+        "scope-A",
+        &BTreeSet::from([1 << 51]),
+    )
+    .unwrap();
+    assert_eq!(first.packet.source_handles[0].value(), (1 << 51) + 1);
+    assert_eq!(first.packet.source_handles.len(), first.cad.entities.len());
+    let reloaded =
+        reconcile::stage_reload(&first.packet, &slice, &"ab".repeat(32), &BTreeSet::new()).unwrap();
+    assert_eq!(
+        reloaded.report.matches.len(),
+        first.packet.source_handles.len()
+    );
+    assert_eq!(reloaded.packet.source_handles, first.packet.source_handles);
+    let mut unqualified = first.packet.view.clone();
+    unqualified.completion = Completion::Partial;
+    unqualified.preparation = PreparationQualification::UnlocalizedFailure;
+    let recorded =
+        reconcile::initial_packet(unqualified, &"ab".repeat(32), "scope-A", &BTreeSet::new())
+            .unwrap();
+    assert_eq!(recorded.view.completion, Completion::Partial);
+    assert_eq!(
+        recorded.view.preparation,
+        PreparationQualification::UnlocalizedFailure
+    );
+    assert!(
+        reconcile::stage_reload(&recorded, &slice, &"ab".repeat(32), &BTreeSet::new()).is_err()
+    );
+}

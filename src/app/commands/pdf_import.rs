@@ -3,7 +3,9 @@
 //! the underlay (Keep / Detach / Unload).
 
 use super::*;
-use crate::modules::insert::pdf_import::{self, ImportArea, PdfImportRequest, UnderlayMode};
+use crate::modules::insert::pdf_import::{
+    self, ImportArea, ImportResult, PdfImportRequest, UnderlayMode,
+};
 pub use crate::modules::insert::pdf_import::{JobKind, PdfConverted, PdfImportJob};
 
 /// What an import reads: a placed underlay, or a file imported at the
@@ -48,6 +50,75 @@ fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> Pdf
         page_size,
         notice,
         result,
+    }
+}
+
+/// The file name stem imported images and blocks are named after.
+fn pdf_stem(path: &str) -> String {
+    std::path::Path::new(&path.replace('\\', "/"))
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "PDF".to_string())
+}
+
+/// The images of an import, on the worker: each written as a PNG in the
+/// PDFIMPORTIMAGEPATH folder (`image_dir`, read on the UI thread because the
+/// setting belongs to it), named after the PDF with 8 hex digits, and then
+/// referenced by a raster image object added to the result. The pixels are
+/// dropped once written, so the UI thread only receives file paths. A folder
+/// that cannot be created ends the images, a file that cannot be written
+/// skips that image; neither is reported.
+fn place_images(
+    job: &PdfImportJob,
+    image_dir: Option<&std::path::Path>,
+    result: &mut ImportResult,
+) {
+    let images = std::mem::take(&mut result.images);
+    let stem = pdf_stem(&job.path);
+    for (n, image) in images.iter().enumerate() {
+        let Some(dir) = image_dir else { break };
+        if std::fs::create_dir_all(dir).is_err() {
+            break;
+        }
+        let file = dir.join(format!(
+            "{stem}{:08x}.png",
+            image_file_id(&job.path, &job.page, n)
+        ));
+        if image::save_buffer(
+            &file,
+            &image.rgba,
+            image.width,
+            image.height,
+            image::ColorType::Rgba8,
+        )
+        .is_err()
+        {
+            continue;
+        }
+        // Rebuilt from its components: one separator style, the platform's.
+        let stored = file
+            .components()
+            .collect::<std::path::PathBuf>()
+            .to_string_lossy()
+            .into_owned();
+        let mut raster = document::entities::RasterImage::with_size(
+            &stored,
+            image.insertion,
+            image.width as f64,
+            image.height as f64,
+            1.0,
+            1.0,
+        );
+        raster.u_vector = image.u;
+        raster.v_vector = image.v;
+        raster.flags = document::entities::ImageDisplayFlags::SHOW_IMAGE
+            | document::entities::ImageDisplayFlags::SHOW_NOT_ALIGNED
+            | document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY
+            | document::entities::ImageDisplayFlags::TRANSPARENCY_ON;
+        raster.common.layer = image.layer.clone();
+        result
+            .entities
+            .push(document::EntityType::RasterImage(raster));
     }
 }
 
@@ -135,9 +206,18 @@ impl OpenCADStudio {
         let tab_id = self.tabs[i].id;
         let generation = self.tabs[i].document_generation;
         let worker_job = job.clone();
+        let image_dir = pdf_import::image_dir(&job.path);
         crate::app::update::background_task(
-            "PDFIMPORT",
-            move || worker(&worker_job, &naming),
+            // Shown in the status bar while the page is converted, and in
+            // "<label> failed: ..." if the worker panics.
+            format!("Importing PDF page {}", job.page),
+            move || {
+                let mut converted = worker(&worker_job, &naming);
+                if let Some(result) = converted.result.as_mut() {
+                    place_images(&worker_job, image_dir.as_deref(), result);
+                }
+                converted
+            },
             move |converted| {
                 Message::PdfDialog(PdfDialogMsg::ImportConverted(
                     tab_id,
@@ -185,16 +265,13 @@ impl OpenCADStudio {
         if let Some(notice) = notice {
             self.command_line.push_output(&notice);
         }
-        let Some(mut result) = result else {
+        let Some(result) = result else {
             let shown = crate::entities::underlay::display_path(&job.path);
             self.command_line.push_error(&format!("{shown} not found."));
             return;
         };
-        let (path, page) = (&job.path, &job.page);
         let settings = job.settings;
         let current_layer = job.current_layer.clone();
-        let images = std::mem::take(&mut result.images);
-        let image_dir = pdf_import::image_dir(path);
 
         self.push_undo_snapshot(i, "PDFIMPORT");
         let scene = &mut self.tabs[i].scene;
@@ -210,54 +287,6 @@ impl OpenCADStudio {
             lt.add_element(document::tables::LineTypeElement::space(0.2));
             lt.pattern_length = 1.0;
             let _ = scene.session.document.line_types.add(lt);
-        }
-        // Raster images: each written as a PNG in the PDFIMPORTIMAGEPATH
-        // folder, named after the PDF with 8 hex digits, then referenced.
-        let stem = std::path::Path::new(&path.replace('\\', "/"))
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "PDF".to_string());
-        for (n, image) in images.iter().enumerate() {
-            let Some(dir) = &image_dir else { break };
-            if std::fs::create_dir_all(dir).is_err() {
-                break;
-            }
-            let file = dir.join(format!("{stem}{:08x}.png", image_file_id(path, page, n)));
-            if image::save_buffer(
-                &file,
-                &image.rgba,
-                image.width,
-                image.height,
-                image::ColorType::Rgba8,
-            )
-            .is_err()
-            {
-                continue;
-            }
-            // Rebuilt from its components: one separator style, the platform's.
-            let stored = file
-                .components()
-                .collect::<std::path::PathBuf>()
-                .to_string_lossy()
-                .into_owned();
-            let mut raster = document::entities::RasterImage::with_size(
-                &stored,
-                image.insertion,
-                image.width as f64,
-                image.height as f64,
-                1.0,
-                1.0,
-            );
-            raster.u_vector = image.u;
-            raster.v_vector = image.v;
-            raster.flags = document::entities::ImageDisplayFlags::SHOW_IMAGE
-                | document::entities::ImageDisplayFlags::SHOW_NOT_ALIGNED
-                | document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY
-                | document::entities::ImageDisplayFlags::TRANSPARENCY_ON;
-            raster.common.layer = image.layer.clone();
-            result
-                .entities
-                .push(document::EntityType::RasterImage(raster));
         }
         for (name, color) in &result.layers {
             if !scene.session.document.layers.contains(name) {
@@ -277,6 +306,7 @@ impl OpenCADStudio {
         }
         if settings.as_block && !result.entities.is_empty() {
             // A file page is stored in local coordinates on the current layer.
+            let stem = pdf_stem(&job.path);
             let mut name = stem.clone();
             let mut n = 1;
             while scene.session.document.block_records.get(&name).is_some() {
@@ -304,9 +334,10 @@ impl OpenCADStudio {
                 scene.add_entity(document::EntityType::Insert(insert));
             }
         } else {
-            for entity in result.entities {
-                scene.add_entity(entity);
-            }
+            // One batch: the same per-object work as `add_entity` (layer,
+            // application ids, undo before-images, hatch / solid / image
+            // display models), with the caches told once at the end.
+            scene.add_entities(result.entities);
         }
         if let JobKind::Underlay { request, .. } = &job.kind {
             let handle = request.underlay;
@@ -1883,6 +1914,99 @@ mod pdfimport_tests {
         assert!(!content(&app).0.is_empty());
     }
 
+    /// The worker writes an image's PNG and the import places the raster
+    /// image pointing at that file, in one undo step.
+    #[test]
+    fn the_worker_writes_the_png_and_the_import_places_the_image() {
+        let mut app = new_app();
+        let handle = attached(&mut app);
+        let i = app.active_tab;
+        let folder = tempfile::tempdir().unwrap();
+        pdf_import::set_image_path(folder.path().to_string_lossy().into_owned());
+        let before = app.tabs[i].history.undo_stack.len();
+        let task =
+            app.run_pdf_import_with(i, whole(handle, UnderlayMode::Keep), |_, _| PdfConverted {
+                underlay: document::entities::Underlay::pdf(),
+                page_size: None,
+                notice: None,
+                result: Some(ImportResult {
+                    images: vec![pdf_import::ImageImport {
+                        rgba: vec![255, 0, 0, 255, 0, 255, 0, 255],
+                        width: 2,
+                        height: 1,
+                        insertion: document::types::Vector3::new(1.0, 2.0, 0.0),
+                        u: document::types::Vector3::new(1.0, 0.0, 0.0),
+                        v: document::types::Vector3::new(0.0, 1.0, 0.0),
+                        layer: "PDF_Images".into(),
+                    }],
+                    ..ImportResult::default()
+                }),
+            });
+        app.drive_headless_task(task).expect("the import task");
+        assert_eq!(app.tabs[i].history.undo_stack.len() - before, 1);
+        let files: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1, "one PNG written");
+        let placed: Vec<String> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::RasterImage(image) => Some(image.file_path.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(placed.len(), 1, "one image entity");
+        assert_eq!(std::path::Path::new(&placed[0]), files[0]);
+        assert!(std::path::Path::new(&placed[0]).exists());
+        let decoded = image::open(&files[0]).unwrap().to_rgba8();
+        assert_eq!((decoded.width(), decoded.height()), (2, 1));
+        assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
+    }
+
+    /// A folder that cannot be made loses the images quietly and the rest
+    /// of the import still lands.
+    #[test]
+    fn an_image_folder_that_cannot_be_made_skips_the_images() {
+        let mut app = new_app();
+        let handle = attached(&mut app);
+        let i = app.active_tab;
+        let folder = tempfile::tempdir().unwrap();
+        let blocker = folder.path().join("file");
+        std::fs::write(&blocker, b"x").unwrap();
+        pdf_import::set_image_path(blocker.join("sub").to_string_lossy().into_owned());
+        let task =
+            app.run_pdf_import_with(i, whole(handle, UnderlayMode::Keep), |_, _| PdfConverted {
+                underlay: document::entities::Underlay::pdf(),
+                page_size: None,
+                notice: None,
+                result: Some(ImportResult {
+                    images: vec![pdf_import::ImageImport {
+                        rgba: vec![0, 0, 0, 255],
+                        width: 1,
+                        height: 1,
+                        insertion: document::types::Vector3::new(0.0, 0.0, 0.0),
+                        u: document::types::Vector3::new(1.0, 0.0, 0.0),
+                        v: document::types::Vector3::new(0.0, 1.0, 0.0),
+                        layer: "0".into(),
+                    }],
+                    ..ImportResult::default()
+                }),
+            });
+        app.drive_headless_task(task).expect("the import task");
+        let images = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|e| matches!(e, EntityType::RasterImage(_)))
+            .count();
+        assert_eq!(images, 0);
+    }
+
     /// A worker that panics gives an error, the drawing does not change,
     /// and the next import works.
     #[test]
@@ -1897,7 +2021,7 @@ mod pdfimport_tests {
         app.drive_headless_task(task).expect("the import task");
         assert_eq!(
             app.command_line.last_error.as_deref(),
-            Some("PDFIMPORT failed: a reader bug")
+            Some("Importing PDF page 1 failed: a reader bug")
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), before);
         assert_eq!(content(&app), (Vec::new(), Vec::new()));

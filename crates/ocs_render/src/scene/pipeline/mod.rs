@@ -39,6 +39,8 @@ pub mod image_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]
 mod paper_lineweight_tests;
+#[cfg(test)]
+mod selection_halo_tests;
 pub mod point_cloud_gpu;
 pub mod text_gpu;
 pub mod uniforms;
@@ -3180,7 +3182,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// defaults (100 %, 0 px) keep the 8 px halo. Without `glow`
     /// (SELECTIONEFFECT 0) the highlighted objects are drawn in their
     /// highlight colour at that opacity instead, with no halo.
-    pub fn upload_halo(&self, queue: &wgpu::Queue, opacity: f32, widen: f32, glow: bool) {
+    pub fn upload_halo(&self, queue: &wgpu::Queue, opacity: f32, widen: f32, _halo: f32, glow: bool) {
         let opacity = opacity.clamp(0.1, 1.0);
         let (strength, recolour) = if glow { (0.85 * opacity, 0.0) } else { (0.0, opacity) };
         let reach = 8.0 + widen.clamp(0.0, 6.0);

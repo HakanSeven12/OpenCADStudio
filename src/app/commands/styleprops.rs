@@ -2795,10 +2795,20 @@ mod tests {
             "Selection visual must not be wiped by display restore"
         );
 
+        app.theme.model_space.selection_highlight_opacity = 40;
+        app.theme.model_space.selection_highlight_widen = 5;
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
             app.theme.model_space.selection_opacity, 12,
             "Selection restore resets selection visual defaults"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_highlight_opacity, 100,
+            "Selection restore resets the highlight opacity"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_highlight_widen, 0,
+            "Selection restore resets the highlight extra width"
         );
     }
 

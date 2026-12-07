@@ -957,7 +957,7 @@ impl Primitive {
                 .viewcube
                 .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
             inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
-            inner.upload_halo(queue, self.selection_color[3], self.selection_widen, self.selection_glow);
+            inner.upload_halo(queue, self.selection_color[3], self.selection_widen, 8.0, self.selection_glow);
             inner.upload_background_images(
                 device,
                 queue,

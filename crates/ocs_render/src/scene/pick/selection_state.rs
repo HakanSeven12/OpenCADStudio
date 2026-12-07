@@ -19,6 +19,8 @@ pub struct SelectionState {
 #[derive(Clone, Default)]
 pub struct SelectionView {
     pub vp_size: (f32, f32),
+    /// The canvas's top-left corner in the window (logical pixels).
+    pub vp_origin: (f32, f32),
 }
 
 /// One box-or-lasso gesture: anchor/current corners, crossing sense, and the

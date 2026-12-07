@@ -5764,7 +5764,11 @@ impl Scene {
         let hover_region = show_interaction
             .then(|| self.view_state.viewcube_hover.get())
             .flatten();
-        self.selection.borrow_mut().view.vp_size = (bounds.width, bounds.height);
+        {
+            let mut sel = self.selection.borrow_mut();
+            sel.view.vp_size = (bounds.width, bounds.height);
+            sel.view.vp_origin = (bounds.x, bounds.y);
+        }
         if bounds.height > 0.0 {
             self.set_render_aspect(bounds.width / bounds.height);
             self.set_render_pixel_scale(bounds.width, bounds.height);

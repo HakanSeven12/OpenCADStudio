@@ -3906,6 +3906,10 @@ pub struct ViewState {
     /// Latest pan / zoom / rotate event waiting for the renderer. Present only
     /// while PERF tracing is enabled; consumed by the active shader primitive.
     nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
+    /// A floating pallet over the model view (x, y, width, height in the
+    /// view's own pixels): zooms that frame something frame it in the part
+    /// of the view it leaves free.
+    pub fit_cover: std::cell::Cell<Option<[f32; 4]>>,
 }
 
 impl ViewState {
@@ -3945,6 +3949,7 @@ impl ViewState {
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
             nav_perf_pending: std::cell::Cell::new(None),
+            fit_cover: std::cell::Cell::new(None),
         }
     }
 }

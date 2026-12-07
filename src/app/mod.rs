@@ -938,6 +938,9 @@ pub(crate) struct Palettes {
     pub(crate) traverse_float_at: Option<(f32, f32, f32, f32)>,
     /// Drawing units a pixel when the editor's labels were last drawn.
     pub(crate) traverse_labels_wpp: f64,
+    /// Where the view centre stood when a glow was last pixel-aligned
+    /// (`None` when nothing is aligned).
+    pub(crate) traverse_labels_target: Option<[f64; 2]>,
     /// The Traverse Adjustment window and its settings while open.
     pub(crate) traverse_adjust: Option<crate::ui::window::traverse_adjust::AdjustWindow>,
     pub(crate) traverse_adjust_settings: Option<crate::ui::window::traverse_adjust::AdjustSettingsWindow>,
@@ -2797,6 +2800,7 @@ impl OpenCADStudio {
                 traverse_adjust_last: None,
                 traverse_float_at: None,
                 traverse_labels_wpp: 0.0,
+                traverse_labels_target: None,
                 traverse_adjust_settings: None,
                 graphic_attributes: Default::default(),
                 authoring_palette_tab: Default::default(),

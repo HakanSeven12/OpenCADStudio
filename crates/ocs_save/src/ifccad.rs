@@ -228,7 +228,7 @@ impl IfccadSession {
     }
 
     pub fn check_cad_plot_style_bindings(&self, doc: &Document) -> Result<(), String> {
-        document::Ifcx
+        document::Ifccad
             .validate_cad_plot_style_sources(doc.objects.iter().filter_map(|(handle, object)| {
                 let document::objects::ObjectType::Layout(layout) = object else {
                     return None;
@@ -331,7 +331,7 @@ impl IfccadSession {
                         .map_err(|e| e.to_string())?;
                 }
             }
-            let result = document::Ifcx
+            let result = document::Ifccad
                 .export_ifccad_preserving(doc, &mut candidate)
                 .map_err(|e| e.to_string())?;
             if !preview {
@@ -339,7 +339,7 @@ impl IfccadSession {
             }
             return Ok(result);
         }
-        let mut result = document::Ifcx
+        let mut result = document::Ifccad
             .export_ifccad(doc)
             .map_err(|e| e.to_string())?;
         let drawing = &mut result.drawing;
@@ -425,7 +425,7 @@ pub fn read_ifccad_source(bytes: &[u8]) -> Result<IfccadSourceRead, String> {
             document::ifccad::load_ifccad_cbor_bytes(bytes, Default::default())?.into_document()
         };
         let content = document::ifccad_external_source_content(&drawing)?;
-        let (outcome, context) = document::Ifcx.import_ifccad_preserving(&drawing)?;
+        let (outcome, context) = document::Ifccad.import_ifccad_preserving(&drawing)?;
         Ok(IfccadSourceRead {
             outcome: super::external_read_outcome(outcome.document, outcome.losses),
             content,
@@ -442,7 +442,7 @@ pub fn read_ifccad_for_edit(
     let read = || -> Result<_, Error> {
         let file = document::ifccad::load_ifccad_bytes(bytes, Default::default())?;
         let drawing = file.document();
-        let (outcome, context) = document::Ifcx.import_ifccad_preserving(drawing)?;
+        let (outcome, context) = document::Ifccad.import_ifccad_preserving(drawing)?;
         let layouts = std::iter::once((drawing.model.id, "Model")).chain(
             drawing
                 .paper_layouts
@@ -483,7 +483,7 @@ pub(super) struct IfccadFormat;
 
 impl Format for IfccadFormat {
     fn name(&self) -> &str {
-        document::Ifcx.name()
+        document::Ifccad.name()
     }
 
     fn extensions(&self) -> &[&str] {
@@ -491,17 +491,17 @@ impl Format for IfccadFormat {
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
-        document::Ifcx.read(bytes)
+        document::Ifccad.read(bytes)
     }
 
     fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {
-        document::Ifcx.write(document)
+        document::Ifccad.write(document)
     }
 }
 
 // Ask the pinned writer for its profile instead of maintaining a second version constant.
 static SUPPORTED_PROFILE: LazyLock<Option<String>> = LazyLock::new(|| {
-    let (bytes, _) = document::Ifcx.write(&Document::new()).ok()?;
+    let (bytes, _) = document::Ifccad.write(&Document::new()).ok()?;
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     drawing_values(&value)?
         .values()

@@ -1,4 +1,4 @@
-use document::{entities::Line, ifccad::*, Document, EntityType, Ifcx};
+use document::{entities::Line, ifccad::*, Document, EntityType, Ifccad};
 
 fn source() -> IfccadDocument {
     let mut source = Document::new();
@@ -6,7 +6,7 @@ fn source() -> IfccadDocument {
     source
         .add_entity(EntityType::Line(Line::from_coords(0., 0., 0., 2., 0., 0.)))
         .unwrap();
-    Ifcx.export_ifccad(&source).unwrap().drawing
+    Ifccad.export_ifccad(&source).unwrap().drawing
 }
 
 #[test]

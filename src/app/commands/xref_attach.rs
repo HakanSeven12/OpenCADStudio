@@ -1151,7 +1151,7 @@ mod xref_attach_read_tests {
                 document::entities::Line::from_coords(0., 0., 0., 2., 0., 0.),
             ))
             .unwrap();
-        let native = document::Ifcx.export_ifccad(&source).unwrap().drawing;
+        let native = document::Ifccad.export_ifccad(&source).unwrap().drawing;
         let json = document::ifccad::encode_ifccad_document(&native).unwrap();
         let dxf = document::DxfWriter::new(&source).write_to_vec().unwrap();
         for (name, bytes) in [
@@ -1199,7 +1199,7 @@ mod xref_attach_read_tests {
     fn attach_window_reads_native_cbor_source_units() {
         let mut source = document::Document::new();
         source.header.insertion_units = 6;
-        let native = document::Ifcx.export_ifccad(&source).unwrap().drawing;
+        let native = document::Ifccad.export_ifccad(&source).unwrap().drawing;
         let bytes = document::ifccad::encode_ifccad_cbor_document(&native).unwrap();
         let path = std::env::temp_dir().join(format!(
             "ocs-xattach-cbor-units-{}.cbor",

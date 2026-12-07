@@ -13,7 +13,7 @@ fn ifccad_format_label_prefers_ifccad_and_keeps_legacy_selection() {
         assert_eq!(crate::io::parse_save_format(label).0, "ifccad");
         assert_eq!(crate::io::canonical_save_format(label), "IFCCAD");
     }
-    assert_eq!(document::Format::name(&document::Ifcx), "IFCX");
+    assert_eq!(document::Format::name(&document::Ifccad), "IFCCAD");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

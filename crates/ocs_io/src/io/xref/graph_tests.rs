@@ -206,7 +206,7 @@ fn missing_child_does_not_hide_parent_or_sibling() {
 }
 
 fn native_drawing(children: &[(&str, bool)]) -> document::ifccad::IfccadDocument {
-    document::Ifcx
+    document::Ifccad
         .export_ifccad(&source(children).document)
         .unwrap()
         .drawing
@@ -620,7 +620,7 @@ fn nested_mixed_chain_uses_immediate_owner_paths() {
                 document::dxf_external_source_content(&cad),
             ),
             _ => {
-                let drawing = document::Ifcx.export_ifccad(&cad).unwrap().drawing;
+                let drawing = document::Ifccad.export_ifccad(&cad).unwrap().drawing;
                 (
                     encode_ifccad_cbor_document(&drawing)
                         .unwrap()

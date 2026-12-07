@@ -1,4 +1,4 @@
-use document::{ifccad::*, objects::ObjectType, Document, Ifcx};
+use document::{ifccad::*, objects::ObjectType, Document, Ifccad};
 
 #[test]
 fn selected_plot_bytes_keep_native_source_identity_across_session_saves() {
@@ -13,7 +13,7 @@ fn selected_plot_bytes_keep_native_source_identity_across_session_saves() {
             })
             .unwrap();
         layout.plot_style_sheet = "proof.ctb".into();
-        let native = Ifcx.export_ifccad(&cad).unwrap().drawing;
+        let native = Ifccad.export_ifccad(&cad).unwrap().drawing;
         let original_id = native.plot_styles.layout_sources[&native.paper_layouts[0].id];
         let selected = IfccadExternalSource {
             id: IfccadExternalSourceId(0),
@@ -45,7 +45,7 @@ fn selected_plot_bytes_keep_native_source_identity_across_session_saves() {
         let mut prior = None;
         for _ in 0..2 {
             let bytes =
-                ocs_save::write_external_for_edit(&cad, &Ifcx, true, Some(&session)).unwrap();
+                ocs_save::write_external_for_edit(&cad, &Ifccad, true, Some(&session)).unwrap();
             let drawing = load_ifccad_bytes(&bytes, Default::default())
                 .unwrap()
                 .into_document();

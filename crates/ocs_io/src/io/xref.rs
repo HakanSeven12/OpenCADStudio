@@ -46,7 +46,7 @@ mod native_attachment_tests {
                 0., 0., 0., 2., 0., 0.,
             )))
             .unwrap();
-        document::Ifcx.export_ifccad(&source).unwrap().drawing
+        document::Ifccad.export_ifccad(&source).unwrap().drawing
     }
 
     #[test]

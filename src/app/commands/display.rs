@@ -2091,9 +2091,21 @@ fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     Some(Task::none())
 }
 
+/// Bare WSCURRENT names the current workspace and asks for a new one.
+fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let _ = start_wscurrent_args(app, command_text, i);
+    let c = crate::command::FreeTextValuePromptCommand::new(
+        "WSCURRENT",
+        "WSCURRENT  Enter new value [Classic/Ribbon]:",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["WSCURRENT"],
-    start: start_wscurrent_args,
+    start: start_wscurrent,
 });
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

@@ -4,8 +4,8 @@ related: RIBBON, MENUBAR, TOOLBAR
 ---
 
 ## Usage
-- Type `WSCURRENT` to see the current workspace: `WSCURRENT  current workspace: <name> [Classic/Ribbon]`.
-- Type `WSCURRENT Classic` or `WSCURRENT Ribbon` as one line to switch. Start the line with `>` so that Space does not end the entry (`>WSCURRENT Classic`), or use it in a script.
+- Type `WSCURRENT`: it shows the current workspace and asks `Enter new value [Classic/Ribbon]:`. Answer `Classic` or `Ribbon` to switch, or press Enter to keep the current one.
+- `WSCURRENT Classic` or `WSCURRENT Ribbon` as one line switches at once. Start the line with `>` so that Space does not end the entry (`>WSCURRENT Classic`), or use it in a script.
 
 ## Options
 | Option | What it does |

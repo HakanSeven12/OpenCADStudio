@@ -1197,6 +1197,19 @@ impl Conic {
     }
 }
 
+/// Diagonal of the bounding box of a run of points.
+fn run_diagonal(points: &[[f64; 2]]) -> f64 {
+    let (lo, hi) = points
+        .iter()
+        .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+            (
+                [lo[0].min(p[0]), lo[1].min(p[1])],
+                [hi[0].max(p[0]), hi[1].max(p[1])],
+            )
+        });
+    (hi[0] - lo[0]).hypot(hi[1] - lo[1])
+}
+
 /// Turning of a run of points about a centre: positive counter-clockwise.
 fn sweep_sign(points: &[[f64; 2]], c: [f64; 2]) -> f64 {
     points
@@ -1220,6 +1233,11 @@ const CIRCLE_RATIO: f64 = 0.96;
 /// Least turn of an open run read as an ARC: a flatter run is a nearly
 /// straight line, whose fitted circle runs far off the page.
 const ARC_MIN_SWEEP: f64 = 0.5;
+/// A fitted ARC's radius may be at most this many times the diagonal of the
+/// vertices it came from. An arc turning at least [`ARC_MIN_SWEEP`] has a
+/// radius of about twice its chord at most; a run that is not an arc fits
+/// circles thousands of times larger.
+const ARC_MAX_REACH: f64 = 10.0;
 /// Least turn of an open run read as an elliptical arc (radians).
 const ELLIPSE_MIN_SWEEP: f64 = 1.0;
 /// Widest gap between neighbouring vertices round a closed ELLIPSE
@@ -1241,7 +1259,7 @@ const ELLIPSE_MAX_REACH: f64 = 10.0;
 // and exact polygons); an ellipse allows 15% of its vertices off it, an arc
 // none.
 fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option<EntityType> {
-    use std::f64::consts::TAU;
+    use std::f64::consts::{PI, TAU};
     let n = points.len();
     let segs = if closed { n } else { n.saturating_sub(1) };
     if segs == 0 {
@@ -1309,8 +1327,23 @@ fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option
                 .all(|p| ((p[0] - c[0]).hypot(p[1] - c[1]) - r).abs() <= ARC_TOLERANCE * r);
             let ccw = sweep_sign(points, c) > 0.0;
             let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
-            let turn = (angle(points[n - 1]) - angle(points[0])) * if ccw { 1.0 } else { -1.0 };
-            if on && turn.rem_euclid(TAU) >= ARC_MIN_SWEEP {
+            // The turn the vertices make about the centre, in the arc's
+            // direction: the sum of the steps, each taken the short way
+            // round. A run that goes out and back, or that runs the wrong
+            // way, turns nothing (the end-to-end angle taken modulo a whole
+            // turn would count a hair's breadth backwards as nearly 360 degrees).
+            let turn: f64 = points
+                .windows(2)
+                .map(|w| {
+                    let step = angle(w[1]) - angle(w[0]);
+                    (step + PI).rem_euclid(TAU) - PI
+                })
+                .sum::<f64>()
+                * if ccw { 1.0 } else { -1.0 };
+            // A circle far larger than the run it was fitted to (a loose
+            // radial tolerance of 2% of a huge radius admits almost any run).
+            let reach = run_diagonal(points) * ARC_MAX_REACH;
+            if on && turn >= ARC_MIN_SWEEP && r <= reach {
                 return Some(arc(c, r, points[0], points[n - 1], ccw));
             }
         }
@@ -1343,15 +1376,7 @@ fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option
     if !enough(inliers) {
         return None;
     }
-    let (lo, hi) = points
-        .iter()
-        .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
-            (
-                [lo[0].min(p[0]), lo[1].min(p[1])],
-                [hi[0].max(p[0]), hi[1].max(p[1])],
-            )
-        });
-    if !(e.a <= ELLIPSE_MAX_REACH * (hi[0] - lo[0]).hypot(hi[1] - lo[1])) {
+    if !(e.a <= ELLIPSE_MAX_REACH * run_diagonal(points)) {
         return None;
     }
     if closed && e.b / e.a >= CIRCLE_RATIO {

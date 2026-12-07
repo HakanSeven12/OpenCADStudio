@@ -116,6 +116,7 @@ mod civil;
 mod civil_tests;
 mod civil_packages;
 mod civil_query;
+mod objects_query;
 mod meshing;
 mod surfacing;
 mod sysvars;

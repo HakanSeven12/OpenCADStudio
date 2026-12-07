@@ -542,8 +542,11 @@ fn in_dash_pattern(
 // (round joints / end caps outside the segment span) against the stroke
 // radius, in device pixels via the screen gradient of `cap.y`. 0 = outside
 // (discard), 1 = inside, a one-pixel ramp across the edge.
-fn edge_coverage(cap: vec2<f32>, cap_ends: vec3<f32>, px: f32) -> f32 {
-    var d = abs(cap.y);
+fn edge_coverage(cap: vec2<f32>, cap_ends: vec3<f32>, px: vec2<f32>) -> f32 {
+    // LINESMOOTHING off measures the stroke along the screen axis across
+    // it, as a stepped line is drawn: one pixel per column (or row) of a
+    // slanted line instead of one or two by the slanted distance (#4325).
+    var d = abs(cap.y) / select(1.0, px.y, u.view_tone.w > 0.5);
     var r = mix(cap_ends.y, cap_ends.z, clamp(cap.x / max(cap_ends.x, 1e-6), 0.0, 1.0));
     if cap.x < 0.0 {
         d = length(cap);
@@ -552,13 +555,17 @@ fn edge_coverage(cap: vec2<f32>, cap_ends: vec3<f32>, px: f32) -> f32 {
         d = length(vec2<f32>(cap.x - cap_ends.x, cap.y));
         r = cap_ends.z;
     }
-    return line_coverage(clamp(0.5 + (r - d) / px, 0.0, 1.0));
+    return line_coverage(clamp(0.5 + (r - d) / px.x, 0.0, 1.0));
 }
 
 // Size of one device pixel in `cap` units. Called first in the fragment
 // entry points (derivatives need uniform control flow, before any discard).
-fn cap_pixel(cap: vec2<f32>) -> f32 {
-    return max(length(vec2<f32>(dpdx(cap.y), dpdy(cap.y))), 1e-6);
+// With it, the share of that size the steeper screen axis carries (1 for
+// an axis-aligned stroke, 0.707 at 45 degrees).
+fn cap_pixel(cap: vec2<f32>) -> vec2<f32> {
+    let g = vec2<f32>(dpdx(cap.y), dpdy(cap.y));
+    let len = max(length(g), 1e-6);
+    return vec2<f32>(len, max(max(abs(g.x), abs(g.y)) / len, 0.5));
 }
 
 fn visible_fragment(in: VertexOut, cov: f32) -> bool {

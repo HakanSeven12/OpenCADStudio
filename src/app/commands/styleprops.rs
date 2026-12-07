@@ -1598,6 +1598,9 @@ fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     let only = app.dialogs.purge_only.take();
     let chosen =
         |kind: usize, name: &str| only.as_ref().is_none_or(|o| o.allows(kind, name));
+    if matches!(sub.as_str(), "ORPHANED" | "O") {
+        return Some(purge_orphaned(app, command_text, i));
+    }
     let mut kinds = [false; KINDS];
     match sub.as_str() {
         // ALL takes every named kind; geometry only when asked
@@ -1805,6 +1808,78 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "PURGE ",
     start: start_purge_args,
 });
+
+/// PURGE ORPHANED: extension dictionaries whose owner no longer exists (the
+/// object they described was erased, e.g. GIS object data left behind by Map
+/// exports), with everything they own. Only dictionaries the audit reports
+/// with a dangling owner start a removal, so data still attached to a live
+/// object, a table record or a table control stays.
+fn purge_orphaned(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Task<Message> {
+    use document::objects::ObjectType;
+    use document::{AuditIssueCode, AuditLocation, Handle};
+    let doc = &app.tabs[i].scene.session.document;
+    let before = doc.objects.len();
+    let report = doc.audit();
+    let mut roots: Vec<Handle> = report
+        .issues
+        .iter()
+        .filter_map(|issue| match (&issue.code, &issue.location) {
+            (AuditIssueCode::DanglingReference, AuditLocation::Reference { owner: object, target })
+                if doc.object_owner(*object) == Some(*target)
+                    && matches!(doc.objects.get(object), Some(ObjectType::Dictionary(_))) =>
+            {
+                Some(*object)
+            }
+            _ => None,
+        })
+        .collect();
+    roots.sort_unstable();
+    roots.dedup();
+    // Everything a removed object owns goes with it.
+    let mut children: rustc_hash::FxHashMap<Handle, Vec<Handle>> = rustc_hash::FxHashMap::default();
+    for handle in doc.objects.keys() {
+        if let Some(owner) = doc.object_owner(*handle) {
+            children.entry(owner).or_default().push(*handle);
+        }
+    }
+    let mut gone: rustc_hash::FxHashSet<Handle> = rustc_hash::FxHashSet::default();
+    let mut stack = roots.clone();
+    while let Some(handle) = stack.pop() {
+        if !gone.insert(handle) {
+            continue;
+        }
+        if let Some(owned) = children.get(&handle) {
+            stack.extend(owned.iter().copied());
+        }
+    }
+    if gone.is_empty() {
+        app.command_line
+            .push_output(crate::t!("PURGE: nothing to purge.").as_ref());
+        return app.finish_dispatch(command_text);
+    }
+    app.push_undo_snapshot(i, "Purge");
+    let doc = &mut app.tabs[i].scene.session.document;
+    doc.objects.retain(|handle, _| !gone.contains(handle));
+    // A surviving dictionary must not keep an entry to what went.
+    for object in doc.objects.values_mut() {
+        match object {
+            ObjectType::Dictionary(dictionary) => {
+                dictionary.entries.retain(|(_, target)| !gone.contains(target));
+            }
+            ObjectType::DictionaryWithDefault(dictionary) => {
+                dictionary.entries.retain(|(_, target)| !gone.contains(target));
+            }
+            _ => {}
+        }
+    }
+    let removed = before - doc.objects.len();
+    app.tabs[i].dirty = true;
+    app.tabs[i].scene.rebuild_derived_caches();
+    app.command_line.push_output(
+        crate::tf!("PURGE: {} item(s) removed — {}.", removed, crate::t!("Orphaned")).as_ref(),
+    );
+    app.finish_dispatch(command_text)
+}
 
 fn start_overkill_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let value = command_text;

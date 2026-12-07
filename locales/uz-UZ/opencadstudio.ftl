@@ -2026,6 +2026,7 @@ common =
     .selection-highlight-color = Tanlov ajratuv rangi
     .selection-highlight-opacity = Tanlov ajratuvi şaffofligi
     .selection-highlight-extra-width = Tanlov ajratuvi qöşimça kengligi
+    .selection-halo-width = Selection halo width
     .grip-settings = Tutqiç sozlamalari
     .grip-size = Tutqiç ölçami
     .unselected-grip-color = Tanlanmagan tutqiç rangi

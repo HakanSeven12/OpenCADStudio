@@ -2026,6 +2026,7 @@ common =
     .selection-highlight-color = Selection highlight color
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
+    .selection-halo-width = Selection halo width
     .grip-settings = Grip Settings
     .grip-size = Grip size
     .unselected-grip-color = Unselected grip color

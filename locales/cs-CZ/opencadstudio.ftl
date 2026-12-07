@@ -2031,6 +2031,7 @@ common =
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Neprůhlednost zvýraznění výběru
     .selection-highlight-extra-width = Dodatečná šířka zvýraznění výběru
+    .selection-halo-width = Selection halo width
     .grip-settings = { common.grips }: { properties.settings }
     .grip-size = { common.grips }: { common.size }
     .unselected-grip-color = { common.grips }: { common.unselected }: { common.color }

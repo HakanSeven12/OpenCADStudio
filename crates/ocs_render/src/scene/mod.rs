@@ -3643,6 +3643,8 @@ pub struct DisplaySettings {
     pub selection_effect: bool,
     /// Extra screen pixels the selection highlight is drawn wider.
     pub selection_widen: f32,
+    /// Screen pixels the selection halo reaches beyond the object.
+    pub selection_halo: f32,
     /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
     pub edge_color: Option<[u8; 3]>,
     /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
@@ -3684,6 +3686,7 @@ impl DisplaySettings {
         Self {
             selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
             selection_widen: 0.0,
+            selection_halo: 8.0,
             edge_color: None,
             occluded_edges: false,
             selection_effect: true,

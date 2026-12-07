@@ -2026,6 +2026,7 @@ common =
     .selection-highlight-color = { common.selection }：{ common.highlight }：{ common.color }
     .selection-highlight-opacity = 選取亮顯透明度
     .selection-highlight-extra-width = 選取亮顯額外寬度
+    .selection-halo-width = Selection halo width
     .grip-settings = { common.grips }：{ properties.settings }
     .grip-size = { common.grips }：{ common.size }
     .unselected-grip-color = { common.grips }：{ common.unselected }：{ common.color }

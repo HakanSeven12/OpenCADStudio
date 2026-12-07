@@ -7317,6 +7317,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Selection highlight extra width" => {
             Some(("common", "selection-highlight-extra-width"))
         }
+        "Selection halo width" => Some(("common", "selection-halo-width")),
         "Grip Settings" => Some(("common", "grip-settings")),
         "Grip size" => Some(("common", "grip-size")),
         "Unselected grip color" => Some(("common", "unselected-grip-color")),

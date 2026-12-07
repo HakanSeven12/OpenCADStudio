@@ -410,6 +410,9 @@ impl OpenCADStudio {
                 self.theme.model_space.selection_window_color = 0;
                 self.theme.model_space.selection_crossing_color = 0;
                 self.theme.model_space.selection_highlight_color = 0;
+                self.theme.model_space.selection_highlight_opacity = 100;
+                self.theme.model_space.selection_highlight_widen = 0;
+                self.theme.model_space.selection_halo_width = 8;
                 self.theme.model_space.selection_effect = true;
                 self.theme.model_space.selection_preview = 3;
                 self.theme.model_space.selection_preview_limit = 20_000;

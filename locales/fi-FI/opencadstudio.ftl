@@ -2026,6 +2026,7 @@ common =
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
+    .selection-halo-width = Selection halo width
     .grip-settings = { common.grips }: { properties.settings }
     .grip-size = { common.grips }: { common.size }
     .unselected-grip-color = { common.grips }: { common.unselected }: { common.color }

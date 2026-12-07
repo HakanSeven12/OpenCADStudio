@@ -135,7 +135,8 @@ use ocs_geom::geom2d::{Circle, Curve, Line};
 
 use crate::entities::transform::WorkingPlane;
 use crate::scene::model::{presspull_model::region_from_loops, wire_model::WireModel};
-use crate::scene::pick::interaction_index::{InteractionIndex, WireSource};
+use crate::scene::pick::interaction_index::InteractionIndex;
+use crate::snap::wire_source::WireSource;
 use crate::snap::{SnapResult, SnapType, Snapper};
 
 fn ring(points: &[[f64; 2]]) -> Vec<Curve> {

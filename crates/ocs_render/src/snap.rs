@@ -11,10 +11,11 @@ use iced::{Point, Rectangle};
 use document::types::Handle;
 use ocs_geom::geom2d::Curve;
 
-use crate::scene::model::wire_model::{SnapHint, TangentGeom, WireModel};
-use crate::scene::pick::interaction_index::WireSource;
+use crate::display::wire_model::{SnapHint, TangentGeom, WireModel};
+use crate::snap::wire_source::WireSource;
 
 pub mod deferred;
+pub mod wire_source;
 pub use deferred::{
     DeferredCurve, DeferredMode, DeferredPick, LineEnd as DeferredLineEnd,
 };
@@ -8357,4 +8358,3 @@ mod ext_tests {
         assert_eq!(parse_snap_override("close"), None);
     }
 }
-

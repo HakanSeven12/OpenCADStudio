@@ -25,7 +25,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use OpenCADStudio::scene::model::wire_model::WireModel;
-use OpenCADStudio::scene::pick::interaction_index::{InteractionCandidates, WireSource};
+use OpenCADStudio::scene::pick::interaction_index::InteractionCandidates;
+use OpenCADStudio::snap::wire_source::WireSource;
 
 const CANDIDATE_WIRES: usize = 80;
 const REFERENCE_WIRES: usize = 10;

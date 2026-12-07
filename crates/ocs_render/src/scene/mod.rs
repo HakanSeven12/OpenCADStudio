@@ -1340,7 +1340,7 @@ type OverlayBase = (
 /// A zero-copy overlay gather: shared wire runs plus the base and changed
 /// slot maps remapping `(handle, ordinal)` keys onto run slots.
 type OverlayGather = (
-    Arc<crate::scene::pick::interaction_index::SharedWireRuns>,
+    Arc<crate::snap::wire_source::SharedWireRuns>,
     HashMap<(u64, u32), u32>,
     HashMap<(u64, u32), u32>,
 );
@@ -11107,7 +11107,7 @@ impl Scene {
         let base_iter = base_keys.into_iter();
         let base_hint = base_iter.size_hint().0;
         let mut wires =
-            crate::scene::pick::interaction_index::SharedWireRuns::with_capacity(base_hint);
+            crate::snap::wire_source::SharedWireRuns::with_capacity(base_hint);
         let mut base_slots = HashMap::with_capacity_and_hasher(base_hint, Default::default());
         let mut misses: HashMap<Handle, Vec<u32>> = HashMap::default();
         let mut prev_handle = Handle::NULL;

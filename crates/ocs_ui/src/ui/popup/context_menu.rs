@@ -1511,9 +1511,62 @@ pub fn customize_rows(rows: Vec<MenuRow>, custom: &MenuCustomization) -> Vec<Men
     tidy
 }
 
-/// Width of the menu's editor.
-pub fn editor_width(_rows: &[MenuRow], _custom: &MenuCustomization) -> f32 {
-    300.0
+/// Width of the menu's editor: as wide as its widest row, as the menu is.
+/// Every row it lists, a submenu's entries too, is laid out as a top-level
+/// menu row with the check mark at the end; the user's commands add their command name and the up / down /
+/// remove buttons; the add row needs room for its placeholder and the Add
+/// button.
+pub fn editor_width(rows: &[MenuRow], custom: &MenuCustomization) -> f32 {
+    use crate::ui::style::kit_metrics as km;
+    use crate::ui::style::text::UI;
+    use crate::ui::style::text_metrics::width;
+    let text_w = |text: &str| width(text, UI, false);
+    let tick = |text: &str| text_w(text) + END_GAP + CHECK_W;
+    let mut widest = 0.0f32;
+    for row in rows {
+        match row {
+            // Repeat is not listed: it always stays.
+            MenuRow::Item(item) if item.default => {}
+            MenuRow::Item(item) => widest = widest.max(tick(&item.label)),
+            MenuRow::Submenu {
+                id, label, items, ..
+            } => {
+                widest = widest.max(tick(label));
+                if *id != SubmenuId::RecentInput {
+                    for item in items {
+                        widest = widest.max(tick(&item.label));
+                    }
+                }
+            }
+            MenuRow::Separator => {}
+        }
+    }
+    for (label, command) in &custom.custom {
+        let mut row = text_w(label) + END_GAP + 3.0 * km::BAR_BUTTON;
+        if command != MENU_SEPARATOR {
+            row += text_w(command) + GUTTER_GAP;
+        }
+        widest = widest.max(row);
+    }
+    for heading in [
+        crate::tr!("context-menu", "editor-title"),
+        crate::tr!("context-menu", "my-commands"),
+    ] {
+        widest = widest.max(text_w(&heading));
+    }
+    let rows_w = ROW_PAD_LEFT + GUTTER_W + GUTTER_GAP + widest + ROW_PAD_RIGHT;
+    let field = crate::ui::kit::BOX_PAD;
+    let add_w = ROW_PAD_LEFT
+        + field.left
+        + text_w(&crate::tr!("context-menu", "command-placeholder"))
+        + field.right
+        + 2.0 * km::LINE
+        + GUTTER_GAP
+        + 2.0 * km::MENU_PAD_X
+        + text_w(&crate::tr!("context-menu", "add"))
+        + ROW_PAD_RIGHT;
+    // The panel's border on both sides.
+    rows_w.max(add_w) + 2.0 * km::LINE
 }
 
 #[cfg(test)]

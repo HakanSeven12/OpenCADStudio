@@ -4521,9 +4521,7 @@ impl Scene {
     }
 
     fn display_plot_style(&self) -> Option<Arc<crate::catalog::plot_style::PlotStyleTable>> {
-        if self.session.current_layout == "Model" {
-            return None;
-        }
+        // Model has a page setup of its own, so it can show its plot styles too.
         let settings = self.session.effective_plot_settings()?;
         if !settings.flags.show_plot_styles || settings.current_style_sheet.is_empty() {
             return None;
@@ -4561,7 +4559,12 @@ impl Scene {
             color[..3].copy_from_slice(&rgb);
         }
         let screening = style.resolve_screening(aci);
-        for (channel, paper) in color[..3].iter_mut().zip(self.view_state.paper_bg_color[..3].iter()) {
+        let background = if self.session.current_layout == "Model" {
+            self.view_state.bg_color
+        } else {
+            self.view_state.paper_bg_color
+        };
+        for (channel, paper) in color[..3].iter_mut().zip(background[..3].iter()) {
             *channel = *channel * screening + *paper * (1.0 - screening);
         }
     }

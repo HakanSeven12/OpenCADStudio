@@ -1895,7 +1895,7 @@ pub fn view_window(
                 t!("Display plot styles"),
                 s.show_plot_styles,
                 PlotFlag::DisplayStyles,
-                s.paper_space && !s.style_name.is_empty(),
+                !s.style_name.is_empty(),
             ),
             row![
                 button(text(t!("Load…")).size(11))

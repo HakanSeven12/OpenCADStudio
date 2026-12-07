@@ -879,7 +879,12 @@ fn slide_dimension_line(
     let point = *definition_point;
     let base = dim.base_mut();
     base.definition_point = point;
-    base.text_middle_point = base.text_middle_point + delta;
+    // A zero text point is the "placed automatically" sentinel, not a
+    // location: shifting it pinned every text near the origin (#4390).
+    let p = base.text_middle_point;
+    if base.text_user_positioned || p.x != 0.0 || p.y != 0.0 || p.z != 0.0 {
+        base.text_middle_point = p + delta;
+    }
     true
 }
 
@@ -1016,4 +1021,36 @@ fn dimension_auto_spacing(
             (2.0 * style.dimtxt.abs() * scale).max(1.0e-6)
         })
         .unwrap_or(3.75)
+}
+
+#[cfg(test)]
+mod dimspace_tests {
+    use crate::app::OpenCADStudio;
+
+    /// Text placed automatically (a zero text point) stays automatic when
+    /// DIMSPACE moves the dimension line, so it follows the line (#4390).
+    #[test]
+    fn dimspace_keeps_automatic_text_automatic() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("DIMLINEAR 0,0 10,0 5,-5");
+        let _ = app.run_command_line("DIMLINEAR 0,0 20,0 10,-8");
+        let i = app.active_tab;
+        let handles: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|e| matches!(e, document::EntityType::Dimension(_)))
+            .map(|e| e.common().handle)
+            .collect();
+        assert!(super::apply_dimspace(&mut app.tabs[i].scene, handles[0], &handles[1..], None));
+        let Some(document::EntityType::Dimension(moved)) =
+            app.tabs[i].scene.session.document.get_entity(handles[1])
+        else {
+            panic!("expected the spaced dimension");
+        };
+        assert_ne!(moved.base().definition_point.y, -8.0, "the line moved");
+        assert_eq!(moved.base().text_middle_point, document::types::Vector3::ZERO);
+    }
 }

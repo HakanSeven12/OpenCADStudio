@@ -14,7 +14,9 @@ struct VertexOutput {
 struct BlitUniforms {
     uv_offset: vec2<f32>,
     uv_scale:  vec2<f32>,
-    // x = halo strength (selection highlight opacity), y = halo reach in px.
+    // x = halo strength (selection highlight opacity), y = halo reach in px,
+    // z = opacity of the highlight colour over the objects themselves
+    // (SELECTIONEFFECT 0, when there is no halo).
     glow: vec4<f32>,
 }
 
@@ -111,8 +113,14 @@ fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = in.uv * u_blit.uv_scale + u_blit.uv_offset;
     let size = vec2<i32>(textureDimensions(t_resolved));
     let p = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
-    // A pixel the object itself draws is left alone.
-    if textureLoad(t_resolved, p, 0).a > 0.99 {
+    // A pixel the object itself draws is left alone, or takes the
+    // highlight colour when there is no halo.
+    let own = textureLoad(t_resolved, p, 0);
+    if own.a > 0.99 {
+        let recolour = clamp(u_blit.glow.z, 0.0, 1.0);
+        return vec4<f32>(own.rgb * recolour, recolour);
+    }
+    if u_blit.glow.x <= 0.0 {
         return vec4<f32>(0.0);
     }
     let reach = f32(glow_radius() + 1);

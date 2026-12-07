@@ -2278,6 +2278,7 @@ impl Pipeline {
             wire_highlight_dirty: false,
             blit_pipeline,
             glow_pipeline,
+            halo_glow: std::sync::atomic::AtomicBool::new(true),
             halo_rows_pipeline,
             blit_bind_group_layout: blit_bgl,
             blit_sampler,

@@ -278,7 +278,7 @@ impl OpenCADStudio {
 
     pub(crate) fn on_traverse(&mut self, m: TraverseMsg) -> Task<Message> {
         let t = &mut self.palettes.traverse;
-        if !matches!(m, TraverseMsg::Edit(..) | TraverseMsg::ToggleMenu(_) | TraverseMsg::GridScrolled(_)) {
+        if !matches!(m, TraverseMsg::Edit(..) | TraverseMsg::ToggleMenu(_) | TraverseMsg::GridScrolled(_) | TraverseMsg::ScrollGrid(_)) {
             t.menu = None;
         }
         match m {
@@ -287,6 +287,15 @@ impl OpenCADStudio {
                     iced::widget::Id::new(crate::ui::traverse_editor::HEADER_SCROLL),
                     iced::widget::scrollable::AbsoluteOffset { x, y: 0.0 },
                 );
+            }
+            // A scroll set by a program does not report itself, so the
+            // headings are moved here as the rows' own report would.
+            TraverseMsg::ScrollGrid(x) => {
+                let rows = iced::widget::operation::scroll_to(
+                    iced::widget::Id::new(crate::ui::traverse_editor::ROWS_SCROLL),
+                    iced::widget::scrollable::AbsoluteOffset { x: Some(x), y: None },
+                );
+                return Task::batch([rows, self.on_traverse(TraverseMsg::GridScrolled(x))]);
             }
             TraverseMsg::New => return self.traverse_guarded(Pending::New),
             TraverseMsg::Open => return self.traverse_guarded(Pending::Open),

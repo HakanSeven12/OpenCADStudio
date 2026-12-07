@@ -4049,7 +4049,8 @@ impl OpenCADStudio {
             // "row=<row>:<insert_before|insert_after|delete|move_up|
             // move_down|renumber|copy|copy_selected>",
             // "draw=both|points|lines", "zoom=extents|row|none",
-            // "arcs=on|off", "pick=<row>", "unsaved=save|discard|cancel";
+            // "arcs=on|off", "pick=<row>", "unsaved=save|discard|cancel",
+            // "scroll_x=<px>" (the rows and headings scrolled sideways);
             // Traverse Editor Settings: "set=<auto_scale|decimal_dms|
             // overwrite|erase_new|erase_open|erase_load|erase_close>:on|off",
             // "settings_ok", "settings_cancel".
@@ -4082,6 +4083,7 @@ impl OpenCADStudio {
                     "open_path" => Message::Traverse(T::OpenPath(value.into())),
                     "save_path" => Message::Traverse(T::SavePath(value.into())),
                     "commit" => Message::Traverse(T::Commit),
+                    "scroll_x" => Message::Traverse(T::ScrollGrid(value.parse::<f32>().map_err(|_| bad())?)),
                     "select" => Message::Traverse(T::Select(row(value)?)),
                     // "focus=<row>:<cell>": the row selected and that cell open for editing.
                     "focus" => {

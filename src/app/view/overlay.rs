@@ -2001,8 +2001,6 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
 /// Horizontal inset so the pointer rests inside the default row, not on the
 /// panel's border, when the menu opens.
 const MENU_CURSOR_INSET_X: f32 = 24.0;
-/// Width of the right-click menu's editor.
-const MENU_EDITOR_W: f32 = 300.0;
 /// Width of the icon gutter every row reserves so labels line up whether or
 /// not the row carries a glyph (object snaps, command icons).
 const MENU_GUTTER_W: f32 = 18.0;
@@ -2147,10 +2145,13 @@ pub(super) fn viewport_context_menu_overlay(
     position_canvas_overlay_placed(pos, bottom_inset, offset, placed, panel.into())
 }
 
-/// The right-click menu turned into its editor, where it was: every row
-/// with a tick to show or hide it (submenu entries indented under their
-/// submenu), the user's own commands with up / down / remove, and a field
-/// to add a command by name or alias.
+/// The right-click menu turned into its editor, where it was, drawn as
+/// the menu is (#2619): every row with its icon and a check mark at the end
+/// while it is shown, faded while hidden, a click on the row showing or
+/// hiding it (submenu entries listed under their submenu, icons in one
+/// column and labels in another, as in every row); the user's own
+/// commands with up / down / remove; a field to add a command by name or
+/// alias. As wide as its widest row.
 pub(super) fn context_menu_editor_overlay(
     pos: iced::Point,
     bottom_inset: f32,
@@ -2159,57 +2160,100 @@ pub(super) fn context_menu_editor_overlay(
     draft: &str,
 ) -> Element<'static, Message> {
     use crate::app::ContextMenuEditMsg as E;
-    use crate::ui::popup::context_menu::row_key;
+    use crate::ui::popup::context_menu::{editor_width, row_key, user_rows, MENU_SEPARATOR};
     let edit = |msg: E| Message::ContextMenuEdit(msg);
     let shown = |key: &str| !custom.hidden.iter().any(|hidden| hidden == key);
-    let tick = |key: String, label: String, indent: f32| -> Element<'static, Message> {
-        let on = shown(&key);
-        row![
-            iced::widget::Space::new().width(indent),
-            iced::widget::checkbox(on)
-                .label(label)
-                .text_size(ui_text::UI)
-                .size(km::CHECK)
-                .on_toggle(move |_| Message::ContextMenuEdit(E::Toggle(key.clone()))),
-        ]
-        .into()
+    let sep = || crate::ui::kit::menu::entry(crate::ui::kit::menu::Item::Separator);
+    let label_text = |label: String, faded: bool| {
+        text(label)
+            .size(ui_text::UI)
+            .line_height(ui_text::line())
+            .wrapping(iced::widget::text::Wrapping::None)
+            .style(move |theme: &Theme| iced::widget::text::Style {
+                color: Some(if faded {
+                    chrome::muted(theme)
+                } else {
+                    chrome::text(theme)
+                }),
+            })
     };
-    let mut items: Vec<Element<'static, Message>> = vec![crate::ui::kit::value_text(
-        crate::tr!("context-menu", "editor-title"),
-        true,
-    )];
+    // A row as the menu draws it, the check mark at its end while shown.
+    let tick = |key: String, label: String, icon: Option<MenuIcon>| {
+        let on = shown(&key);
+        let mut content = row![
+            context_menu_gutter(icon, on),
+            label_text(label, !on),
+            iced::widget::Space::new().width(Fill),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+        if on {
+            content = content.push(crate::ui::icons::themed(
+                crate::ui::icons::CHECK,
+                MENU_CHECK_SIZE,
+            ));
+        }
+        let row: Element<'static, Message> = button(content)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: km::MENU_PAD_X,
+                bottom: 0.0,
+                left: km::TOOL_GAP,
+            })
+            .width(Fill)
+            .height(Length::Fixed(MENU_ROW_H))
+            .style(|theme: &Theme, status| context_menu_row_style(theme, status, false))
+            .on_press(Message::ContextMenuEdit(E::Toggle(key)))
+            .into();
+        row
+    };
+    // Headings line up with the rows' labels.
+    let heading = |caption: String| -> Element<'static, Message> {
+        container(crate::ui::kit::value_text(caption, true))
+            .padding(iced::Padding {
+                top: 0.0,
+                right: km::MENU_PAD_X,
+                bottom: 0.0,
+                left: km::TOOL_GAP + MENU_GUTTER_W + km::TOOL_GAP,
+            })
+            .width(Fill)
+            .height(Length::Fixed(MENU_ROW_H))
+            .align_y(iced::Center)
+            .into()
+    };
+    let mut items: Vec<Element<'static, Message>> =
+        vec![heading(crate::tr!("context-menu", "editor-title"))];
     for row in rows {
         match row {
             // Repeat stays: it is the menu's default row.
             MenuRow::Item(item) if item.default => {}
             MenuRow::Item(item) => {
                 if let Some(key) = row_key(row) {
-                    items.push(tick(key, item.label.clone(), 0.0));
+                    items.push(tick(key, item.label.clone(), item.icon));
                 }
             }
             MenuRow::Submenu {
                 id,
                 label,
+                icon,
                 items: children,
                 ..
             } => {
                 if let Some(key) = row_key(row) {
-                    items.push(tick(key, label.clone(), 0.0));
+                    items.push(tick(key, label.clone(), *icon));
                 }
                 // Recent Input lists whatever ran last: only the whole of it hides.
                 let fixed = *id != crate::ui::popup::context_menu::SubmenuId::RecentInput;
                 for child in children.iter().filter(|_| fixed) {
                     let key = row_key(&MenuRow::Item(child.clone())).unwrap_or_default();
-                    items.push(tick(key, child.label.clone(), km::INDENT));
+                    items.push(tick(key, child.label.clone(), child.icon));
                 }
             }
             MenuRow::Separator => {}
         }
     }
-    items.push(crate::ui::kit::value_text(
-        crate::tr!("context-menu", "my-commands"),
-        true,
-    ));
+    items.push(sep());
+    items.push(heading(crate::tr!("context-menu", "my-commands")));
     let small = |glyph: &'static str, msg: Message| {
         button(container(text(glyph).size(ui_text::UI).line_height(ui_text::line())).center(Fill))
             .on_press(msg)
@@ -2218,64 +2262,97 @@ pub(super) fn context_menu_editor_overlay(
             .padding(0)
             .style(crate::ui::kit::flat_button_style(false))
     };
+    let icons = user_rows(custom);
     for (index, (label, command)) in custom.custom.iter().enumerate() {
-        items.push(
-            row![
-                crate::ui::kit::one_line(text(format!("{label}  ({command})")))
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .width(Fill),
-                small("↑", edit(E::Move(index, true))),
-                small("↓", edit(E::Move(index, false))),
-                small("×", edit(E::Remove(index))),
-            ]
-            .align_y(iced::Center)
-            .into(),
-        );
-    }
-    items.push(
-        row![
-            iced::widget::text_input(&crate::tr!("context-menu", "command-placeholder"), draft)
-                .on_input(|typed| Message::ContextMenuEdit(E::Draft(typed)))
-                .on_submit(edit(E::Add))
-                .size(ui_text::UI)
-                .line_height(ui_text::line())
-                .padding(crate::ui::kit::BOX_PAD)
-                .style(crate::ui::kit::combo_style)
-                .width(Fill),
-            crate::ui::kit::text_button(
-                crate::tr!("context-menu", "add"),
-                Some(edit(E::Add)),
-                false
-            ),
+        let icon = match icons.get(index) {
+            Some(MenuRow::Item(item)) => item.icon,
+            _ => None,
+        };
+        let mut content = row![
+            context_menu_gutter(icon, true),
+            label_text(label.clone(), false),
+            iced::widget::Space::new().width(Fill),
         ]
         .spacing(km::TOOL_GAP)
-        .align_y(iced::Center)
+        .align_y(iced::Center);
+        // The command the row runs, muted as a hint, unless it is a line.
+        if command != MENU_SEPARATOR {
+            content = content.push(label_text(command.clone(), true));
+        }
+        content = content.push(row![
+            small("↑", edit(E::Move(index, true))),
+            small("↓", edit(E::Move(index, false))),
+            small("×", edit(E::Remove(index))),
+        ]);
+        items.push(
+            container(content)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: km::MENU_PAD_X,
+                    bottom: 0.0,
+                    left: km::TOOL_GAP,
+                })
+                .width(Fill)
+                .height(Length::Fixed(MENU_ROW_H))
+                .align_y(iced::Center)
+                .into(),
+        );
+    }
+    let pad = iced::Padding {
+        top: km::TOOL_GAP,
+        right: km::MENU_PAD_X,
+        bottom: km::TOOL_GAP,
+        left: km::TOOL_GAP,
+    };
+    items.push(
+        container(
+            row![
+                iced::widget::text_input(&crate::tr!("context-menu", "command-placeholder"), draft)
+                    .on_input(|typed| Message::ContextMenuEdit(E::Draft(typed)))
+                    .on_submit(edit(E::Add))
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .padding(crate::ui::kit::BOX_PAD)
+                    .style(crate::ui::kit::combo_style)
+                    .width(Fill),
+                crate::ui::kit::text_button(
+                    crate::tr!("context-menu", "add"),
+                    Some(edit(E::Add)),
+                    false
+                ),
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center),
+        )
+        .padding(pad)
         .into(),
     );
+    items.push(sep());
     items.push(
-        row![
+        container(row![
             iced::widget::Space::new().width(Fill),
             crate::ui::kit::text_button(
                 crate::tr!("context-menu", "done"),
                 Some(edit(E::Done)),
-                true
+                false
             ),
-        ]
+        ])
+        .padding(pad)
         .into(),
     );
-    let body = scrollable(
-        column(items)
-            .spacing(km::TOOL_GAP)
-            .padding([km::TOOL_GAP, km::GRID_INSET_L])
-            .width(Length::Fixed(MENU_EDITOR_W)),
-    )
-    .style(crate::ui::kit::scroll_style)
-    .height(Length::Shrink);
+    let width = editor_width(rows, custom);
+    let body = scrollable(column(items).spacing(0).width(Length::Fill))
+        .height(Length::Shrink)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(km::SCROLL_THUMB_W)
+                .scroller_width(km::SCROLL_THUMB_W),
+        ))
+        .style(crate::ui::kit::scroll_style);
     let panel = container(body)
         .style(crate::ui::kit::menu::frame_style)
         .padding(crate::ui::kit::menu::inset(MENU_PAD_TOP))
-        .width(Length::Fixed(MENU_EDITOR_W));
+        .width(Length::Fixed(width));
     position_canvas_overlay_clamped(
         pos,
         bottom_inset,

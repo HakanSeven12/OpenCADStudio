@@ -196,6 +196,16 @@ pub fn edit(doc: &Document, table: &mut Table, edit: &TableEdit) -> Result<(), S
                     let style = table.rows[row].style.get_or_insert_with(CellStyle::new);
                     style.text_height = *height;
                     style.property_flags.insert(Prop::TEXT_HEIGHT);
+                    // The row's cells and their contents keep the new
+                    // height too, so one set of their own can't win over it.
+                    for cell in &mut table.rows[row].cells {
+                        if let Some(style) = cell.style.as_mut().filter(|s| s.sets(Prop::TEXT_HEIGHT)) {
+                            style.text_height = *height;
+                        }
+                        for part in &mut cell.contents {
+                            part.text_height = *height;
+                        }
+                    }
                 }
             }
         }
@@ -266,6 +276,22 @@ pub fn get(doc: &Document, table: &Table, query: TableQuery) -> Result<DxfValue,
                 .ok_or_else(|| format!("The table has no cell at row {row}, column {col}"))?
                 .to_string(),
         ),
+        TableQuery::CellAlignment { row, col } => {
+            let cell = table
+                .rows
+                .get(row)
+                .and_then(|r| r.cells.get(col))
+                .ok_or_else(|| format!("The table has no cell at row {row}, column {col}"))?;
+            // The cell's own, else its row's, else the table style's row kind.
+            let own = [cell.style.as_ref(), table.rows[row].style.as_ref()]
+                .into_iter()
+                .flatten()
+                .find(|s| s.sets(Prop::ALIGNMENT))
+                .map(|s| i64::from(s.alignment));
+            DxfValue::Int(own.unwrap_or_else(|| {
+                style.map_or(5, |s| style_row(s, row_kind(doc, table, row)).alignment as i64)
+            }))
+        }
         TableQuery::RowHeight(row) => {
             DxfValue::Real(table.rows.get(row).ok_or_else(|| format!("The table has no row {row}"))?.height)
         }

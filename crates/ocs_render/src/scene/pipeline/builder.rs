@@ -2027,7 +2027,7 @@ impl Pipeline {
             device,
             queue,
             "blit.uniform_buffer",
-            &[0.0f32, 0.0, 1.0, 1.0],
+            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
 
@@ -2278,6 +2278,7 @@ impl Pipeline {
             wire_highlight_dirty: false,
             blit_pipeline,
             glow_pipeline,
+            halo_glow: std::sync::atomic::AtomicBool::new(true),
             halo_rows_pipeline,
             blit_bind_group_layout: blit_bgl,
             blit_sampler,

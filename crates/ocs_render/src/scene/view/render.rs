@@ -339,8 +339,14 @@ pub struct Primitive {
     pub(in crate::scene) viewcube_text_color: [f32; 4],
     /// Color used to draw the selection highlight overlay wires.
     pub(in crate::scene) selection_color: [f32; 4],
-    /// Whether selection visual effect (glow/highlight) is enabled.
+    /// Whether the selection is highlighted at all (off in exported and
+    /// plotted pictures).
     pub(in crate::scene) selection_effect: bool,
+    /// SELECTIONEFFECT: the highlight rings the objects with light (on) or
+    /// draws them in the highlight colour (off).
+    pub(in crate::scene) selection_glow: bool,
+    /// Selection highlight extra width (px): widens the halo reach.
+    pub(in crate::scene) selection_widen: f32,
     /// One input-to-render sample, carried only when PERF tracing is enabled.
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
     /// The scene's `geometry_epoch` when the frame was built.
@@ -951,6 +957,7 @@ impl Primitive {
                 .viewcube
                 .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
             inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
+            inner.upload_halo(queue, self.selection_color[3], self.selection_widen, self.selection_glow);
             inner.upload_background_images(
                 device,
                 queue,
@@ -5809,7 +5816,9 @@ impl Scene {
             bg_color,
             viewcube_text_color,
             selection_color: self.display_settings.selection_color,
-            selection_effect: self.display_settings.selection_effect,
+            selection_effect: true,
+            selection_glow: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }
@@ -6028,6 +6037,8 @@ impl Scene {
             viewcube_text_color: [1.0, 1.0, 1.0, 1.0],
             selection_color,
             selection_effect,
+            selection_glow: true,
+            selection_widen: self.display_settings.selection_widen,
             nav_perf: None,
         }
     }
@@ -6062,7 +6073,9 @@ impl Scene {
                 bg_color,
                 viewcube_text_color,
                 selection_color: self.display_settings.selection_color,
-                selection_effect: self.display_settings.selection_effect,
+                selection_effect: true,
+                selection_glow: self.display_settings.selection_effect,
+                selection_widen: self.display_settings.selection_widen,
                 nav_perf: None,
             };
         };
@@ -6128,7 +6141,9 @@ impl Scene {
             bg_color,
             viewcube_text_color,
             selection_color: self.display_settings.selection_color,
-            selection_effect: self.display_settings.selection_effect,
+            selection_effect: true,
+            selection_glow: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }
@@ -6496,6 +6511,7 @@ impl Scene {
             height: full.height.max(1.0),
         };
         let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.session.lineweights_on_screen());
+        uniforms.pixel_scale[0] = device_scale();
         if self.session.current_layout == "Model" {
             uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;
         } else {

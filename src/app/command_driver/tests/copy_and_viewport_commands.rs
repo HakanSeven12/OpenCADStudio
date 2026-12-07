@@ -507,6 +507,9 @@ mod copy_and_viewport_commands {
         let _ = app.feed_command(StepInput::Text("G".into()));
         let _ = app.feed_command(StepInput::Text("A".into()));
         let _ = app.feed_command(StepInput::SelectionComplete(vec![lines[2]]));
+        // Picks build up until Enter ends the step.
+        assert_eq!(members(&app), vec![("G".to_string(), vec![lines[1]])]);
+        let _ = app.feed_command(StepInput::Enter);
         let _ = app.dispatch_command("GROUPEDIT");
         let _ = app.feed_command(StepInput::Text("N".into()));
         let _ = app.feed_command(StepInput::Text("G".into()));

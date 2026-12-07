@@ -118,7 +118,7 @@ impl Scene {
         .to_owned();
         let legacy = self
             .centerline_settings_owner()
-            .and_then(|owner| self.session.document.xrecord(owner, SETTINGS_RECORD));
+            .and_then(|owner| self.xrecord_cached(owner, SETTINGS_RECORD));
         let legacy_value = |code| {
             legacy.and_then(|record| {
                 record

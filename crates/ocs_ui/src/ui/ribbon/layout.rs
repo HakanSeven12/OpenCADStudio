@@ -191,11 +191,13 @@ impl FloatingPanel {
     }
 }
 
-/// The window edge a docked toolbar runs down.
+/// The edge of the drawing a docked toolbar runs along.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum ToolbarEdge {
     Left,
     Right,
+    Top,
+    Bottom,
 }
 
 /// A ribbon panel docked as a one-column toolbar at a window edge, beside

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::ast::{Expr, ExprKind, Statement};
 use crate::lexer::{tokenize, LexError, TokKind, Token, LexOptions};
-use crate::units;
+use crate::units::{self, Unit, UnitTable, DEGREE};
 
 /// Controls which optional grammar constructs the parser accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,18 @@ pub struct ParseOptions {
     pub allow_points: bool,
     /// Recognize `first:last` cell ranges (`A1:B2`) (Table formulas).
     pub allow_ranges: bool,
+    /// Read typed-entry number notation: unit names, fractions, mixed
+    /// numbers, feet-inch compounds and degrees-minutes-seconds.
+    pub entry: Option<EntryNotation>,
+}
+
+/// How a typed entry reads number notation (see [`ParseOptions::entry`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryNotation {
+    /// The units the entry accepts; it also decides what `'` and `"` mean.
+    pub table: UnitTable,
+    /// Read `9-1/2` (all touching) as the mixed number 9 1/2, not 9 - 1/2.
+    pub dash_joins_fraction: bool,
 }
 
 impl ParseOptions {
@@ -44,6 +56,7 @@ impl ParseOptions {
         allow_units: false,
         allow_points: false,
         allow_ranges: false,
+        entry: None,
     };
 
     pub const CALC: Self = Self {
@@ -57,6 +70,7 @@ impl ParseOptions {
         allow_units: true,
         allow_points: true,
         allow_ranges: false,
+        entry: None,
     };
 
     pub const PARAMETERS: Self = Self {
@@ -75,6 +89,39 @@ impl ParseOptions {
         allow_ranges: true,
         ..Self::STANDARD
     };
+
+    /// A typed number entry: arithmetic plus number notation, where each
+    /// notation (`5'-9 1/2"`, `45d30'`, `3/4in`) parses as one
+    /// [`ExprKind::Number`] or [`ExprKind::Quantity`] node.
+    pub const fn entry(table: UnitTable, dash_joins_fraction: bool) -> Self {
+        Self {
+            lex: LexOptions {
+                dollar_vars: true,
+                backtick_idents: false,
+                percent_mod: true,
+                brackets: false,
+                colons: false,
+                equals: false,
+                feet_inches: true,
+                scientific_notation: true,
+                degree_sign: true,
+                unit_suffix_stops_at_digit: true,
+            },
+            max_input_len: Some(1024),
+            max_depth: 41,
+            allow_assignment: false,
+            allow_leading_ans_op: false,
+            allow_ans_keyword: true,
+            allow_mod_keyword: false,
+            allow_units: true,
+            allow_points: false,
+            allow_ranges: false,
+            entry: Some(EntryNotation {
+                table,
+                dash_joins_fraction,
+            }),
+        }
+    }
 }
 
 impl Default for ParseOptions {
@@ -158,7 +205,7 @@ pub fn parse_statement(input: &str, opts: ParseOptions) -> Result<Statement, Par
         }
     }
     let tokens = tokenize(input, opts.lex)?;
-    parse_tokens_statement(&tokens, input.len(), opts)
+    parse_tokens(&tokens, input.len(), Some(input), opts)
 }
 
 /// Parses `input` into an [`Expr`] (disallowing assignments).
@@ -177,6 +224,17 @@ pub fn parse_tokens_statement(
     input_len: usize,
     opts: ParseOptions,
 ) -> Result<Statement, ParseError> {
+    parse_tokens(tokens, input_len, None, opts)
+}
+
+/// `src` is the text the tokens came from, when known: entry notation reads
+/// it to tell `2` from `2.0`.
+fn parse_tokens(
+    tokens: &[Token],
+    input_len: usize,
+    src: Option<&str>,
+    opts: ParseOptions,
+) -> Result<Statement, ParseError> {
     if tokens.is_empty() {
         return Err(ParseError {
             kind: ParseErrorKind::Empty,
@@ -187,6 +245,7 @@ pub fn parse_tokens_statement(
         tokens,
         pos: 0,
         input_len,
+        src,
         opts,
     };
     let statement = if opts.allow_assignment {
@@ -237,6 +296,7 @@ struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
     input_len: usize,
+    src: Option<&'a str>,
     opts: ParseOptions,
 }
 
@@ -383,6 +443,9 @@ impl<'a> Parser<'a> {
                 Ok(Expr::new(ExprKind::Ans, t.span.clone()))
             }
             TokKind::Number(n) => {
+                if let Some(entry) = self.opts.entry {
+                    return self.entry_number(entry);
+                }
                 self.pos += 1;
                 if self.opts.allow_units {
                     self.quantity(*n, t.span.clone())
@@ -546,8 +609,246 @@ impl<'a> Parser<'a> {
         }
         Ok(feet)
     }
+
+    /// Typed-entry number notation at a number token: a number, fraction
+    /// or mixed number with an optional unit, a feet-inch compound
+    /// (`5'-9 1/2"`) or degrees-minutes-seconds (`45d30'15"`). Each becomes
+    /// one `Number` or `Quantity` node, never an `Add`, so a later check can
+    /// tell notation from arithmetic.
+    fn entry_number(&mut self, entry: EntryNotation) -> Result<Expr, ParseError> {
+        let first = self.pos;
+        let (value, span, bare_fraction) = self.entry_value(entry);
+        let Some((unit, mark)) = self.entry_unit(entry.table, span.end)? else {
+            if bare_fraction {
+                // `1/2` with no unit stays a division (same value): give
+                // back all but the numerator and let `product` read the `/`.
+                self.pos = first + 1;
+                let numerator = &self.tokens[first];
+                return Ok(Expr::new(
+                    ExprKind::Number(self.number_at(first)),
+                    numerator.span.clone(),
+                ));
+            }
+            return Ok(Expr::new(ExprKind::Number(value), span));
+        };
+        let start = span.start;
+        let end = mark.span.end;
+        match (entry.table, &mark.kind) {
+            (UnitTable::Length, TokKind::Feet) => {
+                if let Some((inches, end)) = self.inches_after_feet(entry, end) {
+                    let total = value * 12.0 + inches;
+                    return Ok(Expr::new(
+                        ExprKind::Quantity(total, Unit::InchMark(1.0)),
+                        start..end,
+                    ));
+                }
+            }
+            // `d`, `deg` or `°`, then optional minutes and seconds.
+            (UnitTable::Angle, _) if unit == DEGREE => {
+                let (mut total, mut end) = (value, end);
+                if let Some((minutes, e)) = self.marked_number(TokKind::Feet) {
+                    total += minutes / 60.0;
+                    end = e;
+                }
+                if let Some((seconds, e)) = self.marked_number(TokKind::Inches) {
+                    total += seconds / 3600.0;
+                    end = e;
+                }
+                return Ok(Expr::new(ExprKind::Quantity(total, DEGREE), start..end));
+            }
+            // `30'15"`: minutes and seconds with no degrees.
+            (UnitTable::Angle, TokKind::Feet) => {
+                if let Some((seconds, end)) = self.marked_number(TokKind::Inches) {
+                    let total = value / 60.0 + seconds / 3600.0;
+                    return Ok(Expr::new(ExprKind::Quantity(total, DEGREE), start..end));
+                }
+            }
+            _ => {}
+        }
+        Ok(Expr::new(ExprKind::Quantity(value, unit), start..end))
+    }
+
+    /// A number, a fraction (`1/2`) or a mixed number (`9 1/2`, or `9-1/2`
+    /// with `dash_joins_fraction`) at a number token; consumes it. The flag
+    /// marks a bare fraction, which is one number only before a unit or
+    /// inside a compound.
+    fn entry_value(&mut self, entry: EntryNotation) -> (f64, Range<usize>, bool) {
+        let i = self.pos;
+        let t = &self.tokens[i];
+        let value = self.number_at(i);
+        let next = self.tokens.get(i + 1);
+        // A number right after a touching `/` is a denominator (`3/4/5in`),
+        // so it starts no fraction of its own.
+        let after_slash =
+            i > 0 && self.tokens[i - 1].kind == TokKind::Slash && touching(&self.tokens[i - 1], t);
+        if self.is_integer(i) && !after_slash {
+            // `9 1/2`: the space is what tells it from `91/2`.
+            if next.is_some_and(|n| n.span.start > t.span.end) {
+                if let Some((fraction, end)) = self.fraction_at(i + 1) {
+                    self.pos = i + 4;
+                    return (value + fraction, t.span.start..end, false);
+                }
+            }
+            if entry.dash_joins_fraction
+                && next.is_some_and(|n| n.kind == TokKind::Minus && touching(t, n))
+                && self
+                    .tokens
+                    .get(i + 2)
+                    .is_some_and(|n| touching(&self.tokens[i + 1], n))
+            {
+                if let Some((fraction, end)) = self.fraction_at(i + 2) {
+                    self.pos = i + 5;
+                    return (value + fraction, t.span.start..end, false);
+                }
+            }
+            if let Some((fraction, end)) = self.fraction_at(i) {
+                self.pos = i + 3;
+                return (fraction, t.span.start..end, true);
+            }
+        }
+        self.pos = i + 1;
+        (value, t.span.clone(), false)
+    }
+
+    /// `INT/INT` at token `i`, all three tokens touching: its value and end.
+    fn fraction_at(&self, i: usize) -> Option<(f64, usize)> {
+        let [num, slash, den] = self.tokens.get(i..i + 3)? else {
+            return None;
+        };
+        let fraction = slash.kind == TokKind::Slash
+            && touching(num, slash)
+            && touching(slash, den)
+            && self.is_integer(i)
+            && self.is_integer(i + 2)
+            // `1/2/3` is a division chain, not a fraction.
+            && !self
+                .tokens
+                .get(i + 3)
+                .is_some_and(|t| t.kind == TokKind::Slash && touching(den, t))
+            // `1/0"` stays a division, so evaluation reports division by zero.
+            && self.number_at(i + 2) != 0.0;
+        fraction.then(|| (self.number_at(i) / self.number_at(i + 2), den.span.end))
+    }
+
+    /// The unit after a value ending at `value_end`, if any; consumes it.
+    fn entry_unit(
+        &mut self,
+        table: UnitTable,
+        value_end: usize,
+    ) -> Result<Option<(Unit, &'a Token)>, ParseError> {
+        let Some(t) = self.peek_token() else {
+            return Ok(None);
+        };
+        let name = match &t.kind {
+            TokKind::Feet => "'",
+            TokKind::Inches => "\"",
+            TokKind::Degree => "°",
+            TokKind::Ident(name) => name.as_str(),
+            _ => return Ok(None),
+        };
+        match units::lookup_entry_unit(name, table) {
+            Some(unit) => {
+                self.pos += 1;
+                Ok(Some((unit, t)))
+            }
+            // `2x` reads as a typo'd unit; `2 x` as a stray name.
+            None if t.span.start == value_end => Err(ParseError {
+                kind: ParseErrorKind::UnknownUnit(name.to_string()),
+                span: t.span.clone(),
+            }),
+            None => Ok(None),
+        }
+    }
+
+    /// The inch part of a feet-inch compound, after the feet mark ending at
+    /// `mark_end`: its inches and end. Consumes it; consumes nothing if
+    /// there is none.
+    fn inches_after_feet(&mut self, entry: EntryNotation, mark_end: usize) -> Option<(f64, usize)> {
+        let save = self.pos;
+        let mut i = self.pos;
+        if let Some(dash) = self.tokens.get(i).filter(|t| t.kind == TokKind::Minus) {
+            // The dash is a separator only when it touches the mark and the
+            // number (`5'-9"`); `5' - 9"` subtracts.
+            match self.tokens.get(i + 1) {
+                Some(n)
+                    if dash.span.start == mark_end
+                        && touching(dash, n)
+                        && matches!(n.kind, TokKind::Number(_)) =>
+                {
+                    i += 1;
+                }
+                _ => return None,
+            }
+        }
+        if !matches!(
+            self.tokens.get(i).map(|t| &t.kind),
+            Some(TokKind::Number(_))
+        ) {
+            return None;
+        }
+        self.pos = i;
+        let (inches, span, _) = self.entry_value(entry);
+        match self.peek() {
+            Some(TokKind::Inches) => {
+                let end = self.tokens[self.pos].span.end;
+                self.pos += 1;
+                Some((inches, end))
+            }
+            // `5'-2'` is two feet values and `5'9mm` mixes units: no compound.
+            Some(TokKind::Feet | TokKind::Degree | TokKind::Ident(_)) => {
+                self.pos = save;
+                None
+            }
+            _ => Some((inches, span.end)),
+        }
+    }
+
+    /// A number followed by `mark` (`30'`), with spaces allowed; consumes
+    /// both. Gives the number and the mark's end.
+    fn marked_number(&mut self, mark: TokKind) -> Option<(f64, usize)> {
+        let [n, m] = self.tokens.get(self.pos..self.pos + 2)? else {
+            return None;
+        };
+        let TokKind::Number(value) = n.kind else {
+            return None;
+        };
+        if m.kind != mark {
+            return None;
+        }
+        self.pos += 2;
+        Some((value, m.span.end))
+    }
+
+    fn number_at(&self, i: usize) -> f64 {
+        match self.tokens[i].kind {
+            TokKind::Number(n) => n,
+            _ => unreachable!("token {i} is a number"),
+        }
+    }
+
+    /// The number at token `i` is written without a decimal point or an
+    /// exponent. With no source text, a whole value counts.
+    fn is_integer(&self, i: usize) -> bool {
+        let t = &self.tokens[i];
+        let TokKind::Number(n) = t.kind else {
+            return false;
+        };
+        match self.src.and_then(|src| src.get(t.span.clone())) {
+            Some(text) => text.bytes().all(|b| b.is_ascii_digit()),
+            None => n.is_finite() && n.fract() == 0.0,
+        }
+    }
+}
+
+/// The span of `a` ends where the span of `b` begins.
+fn touching(a: &Token, b: &Token) -> bool {
+    a.span.end == b.span.start
 }
 
 fn is_mod(name: &str) -> bool {
     name.eq_ignore_ascii_case("mod")
 }
+
+#[cfg(test)]
+#[path = "notation_tests.rs"]
+mod notation_tests;

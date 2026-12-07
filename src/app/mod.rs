@@ -116,6 +116,7 @@ mod civil;
 mod civil_tests;
 mod civil_packages;
 mod civil_query;
+mod objects_query;
 mod meshing;
 mod surfacing;
 mod sysvars;
@@ -162,6 +163,7 @@ mod quick_calc;
 mod recent;
 mod record_api;
 mod rename_dialog;
+pub mod rest_host;
 mod design_center;
 mod saved_filters;
 pub(crate) use ocs_prefs::settings;
@@ -2261,6 +2263,10 @@ pub(crate) struct GripEditing {
     /// `flush_rigid_grip_drag` before the edit is placed.
     grip_rigid_deferred: bool,
     grip_rigid_doc_world: glam::DVec3,
+    /// The fills (hatches, solids, fills inside block references) of a
+    /// deferred rigid drag, built once at drag start: each move slides
+    /// copies of them instead of rebuilding them from the document.
+    grip_rigid_hatches: std::sync::Arc<Vec<crate::scene::model::hatch_model::HatchModel>>,
 }
 
 
@@ -3380,6 +3386,7 @@ impl OpenCADStudio {
                 grip_rigid_translate: false,
                 grip_rigid_deferred: false,
                 grip_rigid_doc_world: glam::DVec3::ZERO,
+                grip_rigid_hatches: std::sync::Arc::new(Vec::new()),
             },
             scale_list: ScaleListDialog {
                 scale_popup_open: false,

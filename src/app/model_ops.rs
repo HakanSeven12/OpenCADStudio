@@ -1806,13 +1806,7 @@ impl super::OpenCADStudio {
             }
         }
         handles.retain(|handle| bodies.contains_key(handle));
-        if !open_meshes.is_empty() {
-            let sliced = self.slice_open_meshes(&open_meshes, &tool, keep_point);
-            if handles.is_empty() || sliced.is_none() {
-                return Task::none();
-            }
-        }
-        if handles.is_empty() {
+        if handles.is_empty() && open_meshes.is_empty() {
             self.command_line
                 .push_error(crate::t!("SLICE: select at least one solid or surface.").as_ref());
             return Task::none();
@@ -1836,8 +1830,17 @@ impl super::OpenCADStudio {
             None
         };
 
+        // A closed mesh whose volume the kernel cannot cut is clipped face by
+        // face instead, as an open one is, and stays a mesh.
+        let is_mesh = |entity: Option<&EntityType>| {
+            matches!(
+                entity,
+                Some(EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_))
+            )
+        };
         let mut prepared = Vec::with_capacity(handles.len());
         for handle in &handles {
+            let mesh_source = is_mesh(self.tabs[i].scene.session.document.get_entity(*handle));
             let result = match tool.split(&bodies[handle]) {
                 Ok(Some(result)) => result,
                 Ok(None) => {
@@ -1846,6 +1849,10 @@ impl super::OpenCADStudio {
                             .as_ref(),
                     );
                     return Task::none();
+                }
+                Err(_) if mesh_source => {
+                    open_meshes.push(*handle);
+                    continue;
                 }
                 Err(error) => {
                     self.command_line.push_error(&format!("SLICE: {}", modelling_error(&error)));
@@ -1860,18 +1867,23 @@ impl super::OpenCADStudio {
             let Some(source) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 return Task::none();
             };
-            let Some(entity) = entity_with_boolean_body(source.clone(), &body) else {
+            let entity = entity_with_boolean_body(source.clone(), &body);
+            let display = self.tabs[i]
+                .scene
+                .prepare_solid_model_display(*handle, &body)
+                .filter(|display| display.0.complete);
+            if (entity.is_none() || display.is_none()) && mesh_source {
+                open_meshes.push(*handle);
+                continue;
+            }
+            let Some(entity) = entity else {
                 self.command_line.push_error(
                     crate::t!("SLICE: a result could not be encoded; no object was changed.")
                         .as_ref(),
                 );
                 return Task::none();
             };
-            let Some(display) = self.tabs[i]
-                .scene
-                .prepare_solid_model_display(*handle, &body)
-                .filter(|display| display.0.complete)
-            else {
+            let Some(display) = display else {
                 self.command_line.push_error(
                     crate::t!(
                         "SLICE: a result could not be displayed completely; no object was changed."
@@ -1906,6 +1918,12 @@ impl super::OpenCADStudio {
                 display,
                 extra,
             });
+        }
+        if !open_meshes.is_empty() {
+            let sliced = self.slice_open_meshes(&open_meshes, &tool, keep_point);
+            if prepared.is_empty() || sliced.is_none() {
+                return Task::none();
+            }
         }
 
         self.push_undo_snapshot(i, "SLICE");

@@ -3983,6 +3983,7 @@ layers =
     .layer-s-frozen = Capas inutilizadas.
     .layer-s-locked = Capas bloqueadas.
     .layer-s-turned-off = Capas desactivadas.
+    .current-layer-turned-off = La capa "__ocs_fmt_0__" es la capa ACTUAL y ahora está desactivada.
     .layoff-select-object-on-layer-undo = LAYOFF  Seleccione un objeto de la capa que desea desactivar o [Undo]:
     .layer-s-unlocked = Capas desbloqueadas.
     .layers = Capas: __ocs_fmt_0__

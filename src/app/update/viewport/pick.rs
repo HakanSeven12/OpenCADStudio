@@ -1478,8 +1478,11 @@ impl OpenCADStudio {
                 }
                 // Open popup once dwell crosses the threshold. The visibility
                 // grip has its own click-to-open dropdown, so it gets no
-                // hover grip-menu.
+                // hover grip-menu. A group's centre grip only moves the whole
+                // group: its owner is just the first member, whose own menu
+                // (a polyline's Add / Remove Vertex) does not apply.
                 if self.grip_edit.grip_popup.is_none()
+                    && grip_id != crate::scene::GROUP_GRIP_ID
                     && grip_id != crate::app::visibility::VIS_GRIP_ID
                     && grip_id != crate::app::visibility::TABLE_GRIP_ID
                     && !crate::app::block_actions::is_test_grip(grip_id)

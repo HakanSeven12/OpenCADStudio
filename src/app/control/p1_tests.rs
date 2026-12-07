@@ -4262,7 +4262,7 @@ fn ifccad_undo_does_not_reissue_a_saved_linetype_handle() {
     use document::ifccad::{encode_ifccad_document, load_ifccad_bytes};
     use serde_json::json;
 
-    let drawing = document::Ifcx
+    let drawing = document::Ifccad
         .export_ifccad(&document::Document::new())
         .unwrap()
         .drawing;
@@ -4522,7 +4522,7 @@ fn ifccad_blocked_mline_survives_studio_edit_save_and_reopen() {
             Vector3::new(1.0, 1.0, 0.0),
         )))
         .unwrap();
-    let mut drawing = document::Ifcx.export_ifccad(&source).unwrap().drawing;
+    let mut drawing = document::Ifccad.export_ifccad(&source).unwrap().drawing;
     drawing
         .line_patterns
         .retain(|pattern| pattern.name != "Wall dash");

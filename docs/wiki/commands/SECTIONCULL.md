@@ -11,8 +11,8 @@ ribbon: Model tab › Section panel
 
 ## Notes
 - In the menu bar it is **Draw › Section › Section Cull**.
-- Solids, surfaces and closed meshes that cross the section are cut to it. Open meshes are clipped face by face.
+- Solids, surfaces and closed meshes that cross the section are cut to it. Open meshes, and closed meshes whose volume cannot be cut, are clipped face by face and stay meshes.
 - Objects wholly outside the section are erased. Objects across its boundary that cannot be cut stay whole.
-- Objects on locked layers are not changed.
+- Objects on locked layers are not changed, and neither are invisible objects other than solids, surfaces and meshes.
 - If nothing lies outside the section, nothing changes. If a cut object cannot be prepared, the whole command is cancelled.
 - The change is one undo step.

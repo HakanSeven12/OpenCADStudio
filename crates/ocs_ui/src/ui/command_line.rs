@@ -1460,10 +1460,15 @@ impl CommandLine {
                         });
                     col = col.push(row);
                 }
-                container(col)
-                    .style(container::bordered_box)
-                    .width(Length::Fill)
-                    .into()
+                // A right-click on the list is Enter, as it is on the drawing
+                // under it: the list never swallows the click that confirms.
+                iced::widget::mouse_area(
+                    container(col)
+                        .style(container::bordered_box)
+                        .width(Length::Fill),
+                )
+                .on_right_press(Message::CommandLine(CommandLineMsg::Submit))
+                .into()
             }
         } else {
             container(column![]).height(0).into()

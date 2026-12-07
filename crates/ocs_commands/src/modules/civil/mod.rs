@@ -81,6 +81,15 @@ pub const COMMANDS: &[&str] = &[
     "CREATEASSEMBLY",
     "CREATEPIPENETWORK",
     "CREATEPRESSURENETWORK",
+    "CREATESITE",
+    "CREATESURVEYFIGURE",
+    "CREATEMASSHAULLINE",
+    "ADDALIGNMENTLABELGROUP",
+    "ADDPROFILELABELGROUP",
+    "ADDSECTIONBAND",
+    "ADDSEGMENTLABEL",
+    "ADDPARCELSEGMENTLABEL",
+    "CREATEGRADINGGROUP",
 ];
 
 const VIEW_OPTIONS: &[Opt] = &[
@@ -240,6 +249,46 @@ const PRESSURE_NETWORK_OPTIONS: &[Opt] = &[
     Opt { label: "Pipe size", keyword: "P", key: "pipe", prompt: "Pressure pipe (? to list)", kind: OptKind::Choice(pressure_pipe_sizes) },
 ];
 
+const SITE_OPTIONS: &[Opt] = &[
+    Opt { label: "Description", keyword: "D", key: "description", prompt: "Description of the site", kind: OptKind::Text },
+];
+
+const MASS_HAUL_OPTIONS: &[Opt] = &[
+    Opt { label: "Free haul", keyword: "F", key: "free_haul", prompt: "Free haul distance", kind: OptKind::Number },
+];
+
+/// The label sets ADDALIGNMENTLABELGROUP places along an alignment.
+pub const ALIGNMENT_LABEL_GROUPS: [&str; 3] = ["Major stations", "Minor stations", "Geometry points"];
+
+fn alignment_label_groups() -> Vec<&'static str> {
+    ALIGNMENT_LABEL_GROUPS.to_vec()
+}
+
+const ALIGNMENT_LABEL_GROUP_OPTIONS: &[Opt] = &[
+    Opt { label: "Kind", keyword: "K", key: "kind", prompt: "Which labels to place (? to list)", kind: OptKind::Choice(alignment_label_groups) },
+    Opt { label: "Increment", keyword: "I", key: "increment", prompt: "Distance between the labels", kind: OptKind::Number },
+];
+
+/// The label sets ADDPROFILELABELGROUP places on a profile's view.
+pub const PROFILE_LABEL_GROUPS: [&str; 5] = ["Sag curves", "Crest curves", "Stations", "Minor stations", "Horizontal geometry points"];
+
+fn profile_label_groups() -> Vec<&'static str> {
+    PROFILE_LABEL_GROUPS.to_vec()
+}
+
+const PROFILE_LABEL_GROUP_OPTIONS: &[Opt] = &[
+    Opt { label: "Kind", keyword: "K", key: "kind", prompt: "Which labels to place (? to list)", kind: OptKind::Choice(profile_label_groups) },
+];
+
+const SEGMENT_LABEL_OPTIONS: &[Opt] = &[
+    Opt { label: "Station", keyword: "S", key: "station", prompt: "Station of the label along the feature line", kind: OptKind::Number },
+];
+
+const PARCEL_SEGMENT_LABEL_OPTIONS: &[Opt] = &[
+    Opt { label: "Segment", keyword: "S", key: "segment", prompt: "Which segment of the lot line the label anchors to (0-based)", kind: OptKind::Number },
+    Opt { label: "Fraction", keyword: "F", key: "fraction", prompt: "How far along that segment the label sits (0-1)", kind: OptKind::Number },
+];
+
 /// The package parameters CREATEASSEMBLY's options set.
 pub const ASSEMBLY_KEYS: [&str; 7] = ["LaneWidth", "LaneSlope", "ShoulderWidth", "ShoulderSlope", "PaveDepth", "SideSlopeWidth", "SideSlope"];
 
@@ -349,6 +398,39 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Accept { prompt: "Press Enter to create the pressure network or [Pipe size]:", options: PRESSURE_NETWORK_OPTIONS },
         ],
         "CREATEFEATURELINE" => vec![Step::Objects { prompt: "Select lines or polylines to make feature lines of:", filter: Paths, slot: 0 }],
+        "CREATESITE" => vec![Step::Accept { prompt: "Press Enter to create the site or [Description]:", options: SITE_OPTIONS }],
+        "CREATESURVEYFIGURE" => vec![
+            Step::Objects { prompt: "Select closed polylines to make survey figures of:", filter: Paths, slot: 0 },
+            Step::Accept { prompt: "Press Enter to create the survey figures:", options: &[] },
+        ],
+        "CREATEMASSHAULLINE" => vec![
+            Step::Objects { prompt: "Select a sample line group for the mass haul line:", filter: SampleLineGroups, slot: 0 },
+            Step::Points { prompt: "Specify station,cumulative volume or press Enter to end:" },
+            Step::Accept { prompt: "Press Enter to create the mass haul line or [Free haul]:", options: MASS_HAUL_OPTIONS },
+        ],
+        "ADDALIGNMENTLABELGROUP" => vec![
+            Step::Objects { prompt: "Select an alignment to label:", filter: Alignments, slot: 0 },
+            Step::Accept { prompt: "Press Enter to add the label group or [Kind/Increment]:", options: ALIGNMENT_LABEL_GROUP_OPTIONS },
+        ],
+        "ADDPROFILELABELGROUP" => vec![
+            Step::Objects { prompt: "Select a profile to label:", filter: Profiles, slot: 0 },
+            Step::Objects { prompt: "Select the profile view to label it in:", filter: ProfileViews, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the label group or [Kind]:", options: PROFILE_LABEL_GROUP_OPTIONS },
+        ],
+        "ADDSECTIONBAND" => vec![Step::Objects { prompt: "Select a section view to give a data band:", filter: SectionViews, slot: 0 }],
+        "ADDSEGMENTLABEL" => vec![
+            Step::Objects { prompt: "Select a feature line to label:", filter: FeatureLines, slot: 0 },
+            Step::Accept { prompt: "Press Enter to add the segment label or [Station]:", options: SEGMENT_LABEL_OPTIONS },
+        ],
+        "ADDPARCELSEGMENTLABEL" => vec![
+            Step::Objects { prompt: "Select a lot line to label:", filter: ParcelSegments, slot: 0 },
+            Step::Point { prompt: "Specify the label position:" },
+            Step::Accept { prompt: "Press Enter to add the label or [Segment/Fraction]:", options: PARCEL_SEGMENT_LABEL_OPTIONS },
+        ],
+        "CREATEGRADINGGROUP" => vec![
+            Step::Objects { prompt: "Select gradings to group or press Enter for an empty group:", filter: Gradings, slot: 0 },
+            Step::Accept { prompt: "Press Enter to create the grading group:", options: &[] },
+        ],
         _ => return None,
     })
 }
@@ -404,6 +486,8 @@ impl CadModule for CivilModule {
                             ],
                             default: "",
                         },
+                        tool("CREATESITE", "Create Site", icon!("site")),
+                        tool("CREATESURVEYFIGURE", "Create Survey Figure", icon!("surveyfigure")),
                     ],
                 },
                 RibbonGroup {
@@ -427,6 +511,13 @@ impl CadModule for CivilModule {
                         tool("CREATESECTIONVIEWS", "Create Section Views", icon!("sectionviews")),
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),
                         tool("CREATECURBRETURN", "Create Curb Return", icon!("curbreturn")),
+                        tool("CREATEMASSHAULLINE", "Create Mass Haul Line", icon!("masshaul")),
+                        tool("ADDALIGNMENTLABELGROUP", "Add Alignment Label Group", icon!("alignmentlabelgroup")),
+                        tool("ADDPROFILELABELGROUP", "Add Profile Label Group", icon!("profilelabelgroup")),
+                        tool("ADDSECTIONBAND", "Add Section Data Band", icon!("sectionband")),
+                        tool("ADDSEGMENTLABEL", "Add Segment Label", icon!("segmentlabel")),
+                        tool("ADDPARCELSEGMENTLABEL", "Add Parcel Segment Label", icon!("parcelsegmentlabel")),
+                        tool("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
                     ],
                 },
                 RibbonGroup {

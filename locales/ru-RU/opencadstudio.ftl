@@ -3986,6 +3986,7 @@ layers =
     .layer-s-frozen = Слой(ы) заморожен.
     .layer-s-locked = Слои заблокированы.
     .layer-s-turned-off = Слой(ы) выключен(ы).
+    .current-layer-turned-off = Слой "__ocs_fmt_0__" является ТЕКУЩИМ и теперь выключен.
     .layoff-select-object-on-layer-undo = LAYOFF  Выберите объект на слое, который нужно отключить, или [Undo]:
     .layer-s-unlocked = Слой(ы) незапертый.
     .layers = Слои: __ocs_fmt_0__

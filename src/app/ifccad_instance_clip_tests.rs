@@ -30,7 +30,7 @@ fn clip_action_undo_redo_and_native_save_agree_with_dependent_wires() {
     app.tabs[i]
         .scene
         .add_entity(EntityType::Insert(Insert::new("CLIP_LINE", Vector3::ZERO)));
-    let native = document::Ifcx
+    let native = document::Ifccad
         .export_ifccad(&app.tabs[i].scene.session.document)
         .unwrap()
         .drawing;

@@ -27,7 +27,10 @@ pub use dwg_read_limits::{
     dwg_read_options, is_dwg_decompression_budget_error, DWG_DECOMPRESSED_MIN_BYTES,
     DWG_DECOMPRESSED_RATIO,
 };
-pub use dxf_reference_integrity::{has_omitted_dxf_records, prune_omitted_dxf_records};
+pub use dxf_reference_integrity::{
+    dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
+    prune_unwritable_dwg_records,
+};
 
 /// Worker protocol version. Bumped whenever a request/response payload shape
 /// changes; the `?v=` cache-buster on the worker URL must match. v5 adds the
@@ -88,6 +91,8 @@ pub fn external_format_label(format: &dyn Format) -> &str {
 
 /// Accept the display label and the old converter name in stored settings.
 pub fn external_format_by_label(label: &str) -> Option<&'static (dyn Format + Sync)> {
+    // "IFCX" is the IFCCAD converter's former name.
+    let label = if label.eq_ignore_ascii_case("IFCX") { "IFCCAD" } else { label };
     external_formats().iter().copied().find(|format| {
         external_format_label(*format).eq_ignore_ascii_case(label)
             || format.name().eq_ignore_ascii_case(label)
@@ -453,7 +458,7 @@ mod tests {
     #[test]
     fn ifccad_read_explains_missing_drawing_without_calling_bim_invalid() {
         let bytes = br#"{"header":{"ifcxVersion":"ifcx_alpha"},"imports":[],"schemas":{},"data":[{"path":"wall","attributes":{"usd::usdgeom::mesh":{"points":[]}}}]}"#;
-        let error = read_external(&document::Ifcx, bytes).unwrap_err();
+        let error = read_external(&document::Ifccad, bytes).unwrap_err();
         assert!(
             error.contains("does not contain an IFCCAD drawing"),
             "{error}"
@@ -464,7 +469,7 @@ mod tests {
 
     #[test]
     fn ifccad_read_keeps_malformed_input_distinct_from_missing_drawing() {
-        let error = read_external(&document::Ifcx, b"{broken").unwrap_err();
+        let error = read_external(&document::Ifccad, b"{broken").unwrap_err();
         assert!(error.contains("could not be read"), "{error}");
         assert!(
             !error.contains("does not contain an IFCCAD drawing"),
@@ -475,7 +480,7 @@ mod tests {
 
     #[test]
     fn ifccad_read_explains_unsupported_profile_and_preserves_reader_details() {
-        let (bytes, _) = document::Ifcx.write(&Document::new()).unwrap();
+        let (bytes, _) = document::Ifccad.write(&Document::new()).unwrap();
         // Change only the explicit profile version; retain all real writer output.
         let text = String::from_utf8(bytes).unwrap();
         let start = text.find("\"profileVersion\"").unwrap();
@@ -483,7 +488,7 @@ mod tests {
         let quote_start = value_start + text[value_start..].find('"').unwrap();
         let quote_end = quote_start + 1 + text[quote_start + 1..].find('"').unwrap();
         let changed = format!("{}999.0.0{}", &text[..quote_start + 1], &text[quote_end..]);
-        let error = read_external(&document::Ifcx, changed.as_bytes()).unwrap_err();
+        let error = read_external(&document::Ifccad, changed.as_bytes()).unwrap_err();
         assert!(
             error.contains("unsupported IFCCAD profile version"),
             "{error}"
@@ -495,8 +500,8 @@ mod tests {
     #[test]
     fn ifccad_read_accepts_empty_and_populated_production_output() {
         for doc in [Document::new(), sample_document()] {
-            let (bytes, _) = document::Ifcx.write(&doc).unwrap();
-            let read = read_external(&document::Ifcx, &bytes).unwrap();
+            let (bytes, _) = document::Ifccad.write(&doc).unwrap();
+            let read = read_external(&document::Ifccad, &bytes).unwrap();
             // The importer may add a model viewport helper to an empty drawing.
             let geometry_count = |doc: &Document| {
                 doc.entities()

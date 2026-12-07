@@ -1341,4 +1341,43 @@ mod tests {
         let g = shape(sh).unwrap_or_else(|| panic!("shape {sh} missing"));
         assert!(!g.strokes.is_empty(), "shape {sh} has no strokes");
     }
+
+    #[test]
+    fn turkish_letters_stay_single_stroke_with_spacing() {
+        let turkish = ['Ğ', 'ğ', 'İ', 'ı', 'Ş', 'ş'];
+        for font in ["standard", "iso", "simplex", "romans", "iso3098"] {
+            let face = crate::text::font_face::Face::resolve(font);
+            for ch in turkish {
+                let g = face
+                    .glyph(ch)
+                    .unwrap_or_else(|| panic!("{font} lacks Turkish {ch:?}"));
+                assert!(g.fill_tris.is_empty(), "{font} {ch:?} fell back to filled TTF");
+                assert!(!g.strokes.is_empty(), "{font} {ch:?} has no strokes");
+                assert!(
+                    face.glyph_source(ch).is_none(),
+                    "{font} {ch:?} leaked a TTF glyph_source for PDF export"
+                );
+                assert_eq!(
+                    face.spacing_after(ch),
+                    face.letter_spacing(),
+                    "{font} {ch:?} dropped letter spacing after unicode LFF fallback"
+                );
+            }
+        }
+
+        // Verify the breve on Ğ / ğ is cup-shaped (curves downward at mid-span)
+        // and sits cleanly above the base letter (`C<hex>` base strokes append
+        // after the glyph's own diacritic stroke).
+        let unicode = get_font("unicode");
+        for (ch, min_breve_y) in [('Ğ', 9.0_f32), ('ğ', 6.0_f32)] {
+            let g = unicode.glyph(ch).expect("breve glyph");
+            let breve = g.strokes.first().expect("breve stroke");
+            assert!(breve.len() >= 3, "{ch:?} breve was not tessellated as an arc");
+            let mid_y = breve[breve.len() / 2][1];
+            assert!(
+                mid_y < breve[0][1] && mid_y > min_breve_y,
+                "{ch:?} breve should curve downward above base letter: {breve:?}"
+            );
+        }
+    }
 }

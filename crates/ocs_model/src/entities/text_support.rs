@@ -1066,16 +1066,8 @@ pub struct LayoutAtom {
     pub char_offset: usize,
 }
 
-pub fn is_rtl_char(c: char) -> bool {
-    matches!(
-        unicode_bidi::bidi_class(c),
-        unicode_bidi::BidiClass::R
-            | unicode_bidi::BidiClass::AL
-            | unicode_bidi::BidiClass::RLE
-            | unicode_bidi::BidiClass::RLO
-            | unicode_bidi::BidiClass::RLI
-    )
-}
+/// Right-to-left characters, defined with the shaper in `text`.
+pub use crate::text::ttf_glyph::is_rtl_char;
 
 /// Left-to-right mark: keeps the shaper's paragraph direction left to right
 /// and closes a right-to-left run inside a word.

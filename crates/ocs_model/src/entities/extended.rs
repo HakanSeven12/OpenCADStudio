@@ -1747,11 +1747,18 @@ fn civil_properties(data: &document::classes::arch::ArchEntityData, kind: docume
         // A pipe network part carries its name where its record's layout
         // pins the name slot (the text after the record's
         // `AeccNetworkPartDataField` groups), so renamed parts read too —
-        // the grammar read 2c545f67e asked this row to wait for.
+        // the grammar read 2c545f67e asked this row to wait for. The row
+        // edits: the codec writes the part's name back into its slot.
         CivilKind::Other if matches!(data.dxf_name.as_str(), "AECC_STRUCTURE" | "AECC_PIPE") => data
             .network_part_name()
             .filter(|name| !name.is_empty())
-            .map(|name| vec![ro_prop(t!("Name").as_ref(), "ext_civil_name", name)])
+            .map(|name| {
+                vec![Property {
+                    label: t!("Name").into_owned(),
+                    field: crate::entities::civil::NETWORK_PART_NAME,
+                    value: PropValue::PlainText(name),
+                }]
+            })
             .unwrap_or_default(),
         // The network's own name is its third text.
         CivilKind::Other if data.dxf_name == "AECC_NETWORK" => data

@@ -1103,11 +1103,12 @@ impl OpenCADStudio {
                             | "REGAPPS"
                             | "ZEROLENGTH"
                             | "EMPTYTEXT"
+                            | "ORPHANED"
                     ) {
                         return Some(self.dispatch_command(&format!("PURGE {} {}", arg(0), arg(1))));
                     }
-                    // ponytail: detail view, plot and visual styles,
-                    // shapes and orphaned data are not purged: their users are
+                    // ponytail: detail view, plot and visual styles
+                    // and shapes are not purged: their users are
                     // not all known to the drawing model (raw passthrough data
                     // can name them), so removing one could break the file. They
                     // answer so a script keeps going.

@@ -28,6 +28,10 @@ struct Uniforms {
     // x = the viewport's face colour mode: 2 paints faces in the background
     // colour (Hidden, Sketchy), which leaves out solid and gradient fills.
     visual_style:        vec4<f32>,
+    _visual_style_color: vec4<f32>,
+    _viewport_background: vec4<f32>,
+    // w = 1 draws lines with sharp pixels (LINESMOOTHING off).
+    view_tone:           vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -154,7 +158,7 @@ fn check_family(
     cos_off: f32,
     sin_off: f32,
     scale:   f32,
-) -> bool {
+) -> f32 {
     let cos_a = fam.cos_a * cos_off - fam.sin_a * sin_off;
     let sin_a = fam.sin_a * cos_off + fam.cos_a * sin_off;
 
@@ -165,7 +169,7 @@ fn check_family(
     let pz = xz.y - oz;
 
     let perp_step = fam.perp_step * scale;
-    if abs(perp_step) <= 1e-12 { return false; }
+    if abs(perp_step) <= 1e-12 { return 0.0; }
 
     let perp   = -px * sin_a + pz * cos_a;
     let k      = round(perp / perp_step);
@@ -179,17 +183,24 @@ fn check_family(
     )) * 0.5;
     let width_px = select(1.0, display_lineweight(fam.line_width), u.lwdisplay_enable > 0.5);
     let half_line = half_px * width_px;
+    // Soft edges: the share of a pixel the stroke covers, a one-pixel ramp
+    // centred on its edge; LINESMOOTHING off lights whole pixels.
+    let edge = select(
+        clamp(0.5 + (half_line - d) / (2.0 * half_px), 0.0, 1.0),
+        select(0.0, 1.0, d <= half_line),
+        u.view_tone.w > 0.5,
+    );
 
     let wpx = length(vec2<f32>(ddx_xz.x, ddy_xz.x));
     let wpy = length(vec2<f32>(ddx_xz.y, ddy_xz.y));
 
-    if d > max(half_line, half_px * 2.0) { return false; }
+    if d > half_line + half_px * 2.0 { return 0.0; }
 
-    if fam.n_dashes == 0u { return d <= half_line; }
+    if fam.n_dashes == 0u { return edge; }
 
     let along_step = fam.along_step * scale;
     let period     = fam.period * scale;
-    if abs(period) <= 1e-12 { return d <= half_line; }
+    if abs(period) <= 1e-12 { return edge; }
     let along      = px * cos_a + pz * sin_a;
     let t          = along - k * along_step;
     let t_mod      = ((t % period) + period) % period;
@@ -199,7 +210,7 @@ fn check_family(
         let idx = fam.dash_off + j;
         let sv  = texel(h.dash_off + idx / 4u)[idx % 4u] * scale;
         if sv > 0.0 {
-            if d <= half_line && t_mod >= pos && t_mod < pos + sv { return true; }
+            if t_mod >= pos && t_mod < pos + sv { return edge; }
             pos = pos + sv;
         } else if sv < 0.0 {
             pos = pos - sv;
@@ -208,10 +219,10 @@ fn check_family(
             let owx = -dtv * cos_a + dperp * sin_a;
             let owy = -dtv * sin_a - dperp * cos_a;
             let dot_half = width_px * 0.5;
-            if abs(owx) <= dot_half * wpx && abs(owy) <= dot_half * wpy { return true; }
+            if abs(owx) <= dot_half * wpx && abs(owy) <= dot_half * wpy { return 1.0; }
         }
     }
-    return false;
+    return 0.0;
 }
 
 // ── Fragment shader ────────────────────────────────────────────────────────
@@ -337,12 +348,16 @@ fn family_coverage(fam: LineFamily, scale: f32) -> f32 {
     }
 
     let cos_off = cos(h.angle_offset);
+    var cov = 0.0;
     let sin_off = sin(h.angle_offset);
     for (var i = 0u; i < h.n_families; i++) {
         let fam = load_family(i);
-        if check_family(v.xz, ddx_xz, ddy_xz, fam, cos_off, sin_off, h.scale) {
-            return shown(h.color);
-        }
+        cov = max(cov, check_family(v.xz, ddx_xz, ddy_xz, fam, cos_off, sin_off, h.scale));
+        if cov >= 1.0 { break; }
+    }
+    if cov > 0.0 {
+        let color = shown(h.color);
+        return vec4<f32>(color.rgb, color.a * cov);
     }
     discard;
     // Unreachable, but FXC/DX12 requires a return after every terminal discard.

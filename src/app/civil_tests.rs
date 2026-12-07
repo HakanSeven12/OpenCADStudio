@@ -256,3 +256,270 @@ fn the_radius_choice_stands_down_beside_an_arc() {
     assert_eq!(arcs, 1);
     assert_eq!(fillets, 1);
 }
+
+/// A civil command carried out with the selections, points, values and texts given.
+fn run(
+    app: &mut OpenCADStudio,
+    command: &'static str,
+    objects: [Vec<Handle>; 3],
+    points: &[[f64; 3]],
+    values: &[(&'static str, f64)],
+    texts: &[(&'static str, &str)],
+) -> Result<String, String> {
+    run_at(app.active_tab, app, command, objects, points, values, texts)
+}
+
+fn run_at(
+    i: usize,
+    app: &mut OpenCADStudio,
+    command: &'static str,
+    objects: [Vec<Handle>; 3],
+    points: &[[f64; 3]],
+    values: &[(&'static str, f64)],
+    texts: &[(&'static str, &str)],
+) -> Result<String, String> {
+    let req = SurfaceRequest {
+        command,
+        objects,
+        picks: Default::default(),
+        points: points.iter().map(|p| glam::DVec3::new(p[0], p[1], p[2])).collect(),
+        values: values.iter().copied().collect(),
+        texts: texts.iter().map(|(k, v)| (*k, v.to_string())).collect(),
+    };
+    app.civil(i, &req)
+}
+
+/// The handles of the drawing's civil entities of class `dxf`, in creation order.
+fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Extended(x) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => Some(x.common.handle),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The arch entity data of `handle`.
+fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::arch::ArchEntityData {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
+        Some(EntityType::Extended(x)) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) => a,
+            _ => panic!("not arch"),
+        },
+        _ => panic!("missing"),
+    }
+}
+
+/// A site is created by name with its description, and the next one is
+/// named anew: site names are unique.
+#[test]
+fn a_site_is_created_and_the_next_one_named_anew() {
+    let (mut app, _) = app();
+    run(&mut app, "CREATESITE", Default::default(), &[], &[], &[("description", "The first site")]).expect("the site is created");
+    run(&mut app, "CREATESITE", Default::default(), &[], &[], &[]).expect("the second site is created");
+    let sites = civil_of(&app, "AECC_PARCEL");
+    let names: Vec<String> = sites.iter().map(|h| arch_data(&app, *h).decode().strings[2].clone()).collect();
+    assert!(names.iter().any(|n| n == "Site 1"));
+    assert!(names.iter().any(|n| n.starts_with("Site ")));
+    assert!(names.iter().all(|n| n != "Site 1" || names.iter().filter(|o| *o == n).count() == 1));
+    let described = sites.iter().map(|h| arch_data(&app, *h).decode().strings[3].clone()).collect::<Vec<_>>();
+    assert!(described.iter().any(|d| d == "The first site"));
+}
+
+/// A drawing without a survey figure has no survey database to join: the
+/// command names that instead of writing a record that cannot load.
+#[test]
+fn a_survey_figure_needs_the_drawing_s_own_survey_database() {
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([100.0, 100.0], 0.0), ([0.0, 100.0], 0.0)], true);
+    let error = run(&mut app, "CREATESURVEYFIGURE", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect_err("the figure is refused");
+    assert!(error.contains("survey database"), "{error}");
+}
+
+/// A polyline with arcs is not a survey figure yet.
+#[test]
+fn a_survey_figure_of_arcs_is_refused() {
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.5), ([100.0, 100.0], 0.0), ([0.0, 100.0], 0.0)], true);
+    let error = run(&mut app, "CREATESURVEYFIGURE", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect_err("the figure is refused");
+    assert!(error.contains("arcs"), "{error}");
+}
+
+/// A mass haul line joins the sample line group over the typed curve,
+/// against the drawing's mass haul line style; without a style it is
+/// named.
+#[test]
+fn a_mass_haul_line_is_written_against_its_style() {
+    let (mut app, i) = app();
+    // The stub style the codec's own writer tests place: a record of the
+    // style's class the drawing carries (a real one opens with a drawing
+    // that has mass haul styles).
+    let doc = &mut app.tabs[i].scene.session.document;
+    let style = doc.allocate_handle();
+    doc.objects.insert(
+        style,
+        document::objects::ObjectType::Arch(document::classes::arch::ArchObject::new("AECC_MASS_HAUL_LINE_STYLE", style, Handle::NULL)),
+    );
+    let (group, _) = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let al = c3d::add_alignment(doc, "AL-MH", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+        let g = c3d::add_sample_line_group(doc, al, "SLG-MH", None).unwrap();
+        (g, al)
+    };
+    let line = run_at(
+        i,
+        &mut app,
+        "CREATEMASSHAULLINE",
+        [vec![group], Vec::new(), Vec::new()],
+        &[[0.0, 0.0, 0.0], [100.0, 500.0, 0.0], [200.0, 250.0, 0.0]],
+        &[("free_haul", 50.0)],
+        &[],
+    )
+    .expect("the mass haul line is created");
+    assert!(line.contains("Mass Haul Line 1"), "{line}");
+    let lines = civil_of(&app, "AECC_MASSHAULLINE");
+    assert_eq!(lines.len(), 1);
+    // Three curve points behind the record's count word.
+    let data = arch_data(&app, lines[0]);
+    assert_eq!(data.decode().strings.first().map(String::as_str), Some("AeccImpMassHaulLine"));
+}
+
+/// Without a mass haul line style the command names it.
+#[test]
+fn a_mass_haul_line_needs_its_style() {
+    let (mut app, i) = app();
+    let (group, _) = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let al = c3d::add_alignment(doc, "AL-MH2", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+        let g = c3d::add_sample_line_group(doc, al, "SLG-MH2", None).unwrap();
+        (g, al)
+    };
+    let error = run_at(i, &mut app, "CREATEMASSHAULLINE", [vec![group], Vec::new(), Vec::new()], &[[0.0, 0.0, 0.0], [100.0, 5.0, 0.0]], &[], &[])
+        .expect_err("the line is refused");
+    assert!(error.contains("mass haul line style"), "{error}");
+}
+
+/// An alignment's major station group labels the stations between its
+/// begin and end marks.
+#[test]
+fn an_alignment_label_group_labels_the_stations() {
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0)], false);
+    create(&mut app, handle, 0.0).expect("the alignment is created");
+    let alignment = civil_of(&app, "AECC_ALIGNMENT")[0];
+    run(&mut app, "ADDALIGNMENTLABELGROUP", [vec![alignment], Vec::new(), Vec::new()], &[], &[("increment", 25.0)], &[]).expect("the label group is added");
+    let groups = civil_of(&app, "AECC_ALIGNMENT_STATION_LABEL_GROUP");
+    assert_eq!(groups.len(), 1);
+    let stations = arch_data(&app, groups[0]).label_stations();
+    assert_eq!(stations, vec![25.0, 50.0, 75.0]);
+}
+
+/// The profile's label group names the profile, its style and the view it
+/// labels in.
+#[test]
+fn a_profile_label_group_joins_its_profile_and_view() {
+    let (mut app, i) = app();
+    let (profile, view) = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let al = c3d::add_alignment(doc, "AL-PV", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+        let profile = c3d::add_profile(doc, al, "PF-PV", &[Vector2::new(0.0, 100.0), Vector2::new(200.0, 104.0), Vector2::new(400.0, 100.0)], &[0.0], None).unwrap();
+        let view = c3d::add_profile_view(doc, al, "PV-PV", Vector2::new(0.0, 0.0), None).unwrap();
+        (profile, view)
+    };
+    run_at(i, &mut app, "ADDPROFILELABELGROUP", [vec![profile], vec![view], Vec::new()], &[], &[], &[("kind", "Stations")]).expect("the label group is added");
+    let groups = civil_of(&app, "AECC_VALIGNMENT_STATION_LABEL_GROUP");
+    assert_eq!(groups.len(), 1);
+    let refs = arch_data(&app, groups[0]).typed_handles();
+    assert_eq!(refs[2], (profile.value(), 4));
+    assert_eq!(refs[3].1, 5);
+    assert_eq!(refs[4], (view.value(), 4));
+}
+
+/// A section view gains its data band: the corpus's edges around the
+/// view's offsets.
+#[test]
+fn a_section_view_gains_a_data_band() {
+    let (mut app, i) = app();
+    let view = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let al = c3d::add_alignment(doc, "AL-SB", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+        let g = c3d::add_sample_line_group(doc, al, "SLG-SB", None).unwrap();
+        let line = c3d::add_sample_line(doc, g, "SL-SB", 20.0, 10.0, 10.0, None).unwrap();
+        c3d::add_section_view(doc, line, "SV-SB", Vector2::new(0.0, 0.0), None).unwrap()
+    };
+    run_at(i, &mut app, "ADDSECTIONBAND", [vec![view], Vec::new(), Vec::new()], &[], &[], &[]).expect("the band is added");
+    assert_eq!(civil_of(&app, "AECC_SECTIONDATABAND_LABELGROUP").len(), 1);
+}
+
+/// A lot line gains its label at the typed segment and fraction.
+#[test]
+fn a_lot_line_gains_its_label() {
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([100.0, 100.0], 0.0), ([0.0, 100.0], 0.0)], true);
+    run(&mut app, "CREATEPARCEL", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect("the parcel is created");
+    let lines = civil_of(&app, "AECC_PARCEL_SEGMENT");
+    assert!(!lines.is_empty(), "the lot line exists");
+    let made = run(
+        &mut app,
+        "ADDPARCELSEGMENTLABEL",
+        [vec![lines[0]], Vec::new(), Vec::new()],
+        &[[50.0, 0.0, 0.0]],
+        &[("segment", 0.0), ("fraction", 0.5)],
+        &[],
+    )
+    .expect("the label is added");
+    assert!(made.contains("added"), "{made}");
+    assert_eq!(civil_of(&app, "AECC_PARCEL_SEGMENT_LABEL").len(), 1);
+}
+
+/// A segment label rides the drawing's own general segment label's form;
+/// a drawing without one is named.
+#[test]
+fn a_segment_label_needs_the_drawing_s_own_form() {
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0)], false);
+    run(&mut app, "CREATEFEATURELINE", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect("the feature line is created");
+    let line = civil_of(&app, "AECC_FEATURE_LINE")[0];
+    let error = run(&mut app, "ADDSEGMENTLABEL", [vec![line], Vec::new(), Vec::new()], &[], &[("station", 10.0)], &[]).expect_err("the label is refused");
+    assert!(error.contains("general segment label"), "{error}");
+}
+
+/// An empty grading group is created; members must be gradings of the
+/// drawing.
+#[test]
+fn a_grading_group_is_created_and_names_its_members_only_when_they_are_gradings() {
+    let (mut app, _) = app();
+    run(&mut app, "CREATEGRADINGGROUP", Default::default(), &[], &[], &[]).expect("the empty group is created");
+    let handle = polyline(&mut app, &[([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0)], false);
+    let error = run(&mut app, "CREATEGRADINGGROUP", [vec![handle], Vec::new(), Vec::new()], &[], &[], &[]).expect_err("a line is no grading");
+    assert!(error.contains("AECC_GRADING"), "{error}");
+}
+
+/// A network part's name row renames the part in its record.
+#[test]
+fn a_network_part_s_name_is_set_in_its_record() {
+    let (mut app, _) = app();
+    run(&mut app, "CREATEPIPENETWORK", Default::default(), &[[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]], &[], &[]).expect("the network is created");
+    let structures = civil_of(&app, "AECC_STRUCTURE");
+    assert_eq!(structures.len(), 2);
+    let i = app.active_tab;
+    let name = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        c3d::set_network_part_name(doc, structures[0], "Inlet 1").expect("the part is renamed");
+        let doc = &app.tabs[i].scene.session.document;
+        doc.get_entity(structures[0])
+            .and_then(|e| match e {
+                EntityType::Extended(x) => match &x.data {
+                    document::entities::ExtendedEntityData::Arch(a) => a.network_part_name(),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the name reads back")
+    };
+    assert_eq!(name, "Inlet 1");
+}

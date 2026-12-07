@@ -1,7 +1,8 @@
-//! Ribbon panels docked as one-column toolbars at the window's left and
-//! right edges (`RibbonLayout::docked`), beside the drawing.
+//! Ribbon panels docked as toolbars beside the drawing
+//! (`RibbonLayout::docked`): one column at its left or right edge, one row
+//! above or below it.
 
-use iced::widget::{button, column, container, tooltip, Space};
+use iced::widget::{button, column, container, row, tooltip, Space};
 use iced::{Background, Border, Element, Length, Point, Theme};
 
 use super::extras;
@@ -12,6 +13,10 @@ use crate::modules::{ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
 /// How near the window's side a floating panel is dropped to dock there.
 pub(super) const DOCK_DROP_MARGIN: f32 = 24.0;
+
+/// The id the drawing area reports its bounds under; a panel dropped near
+/// its top or bottom edge docks there.
+pub const VIEWPORT_BOUNDS_ID: &str = "viewport-capture-bounds";
 
 /// The id a docked toolbar reports its bounds under.
 fn docked_id(key: &str) -> String {
@@ -130,6 +135,8 @@ impl Ribbon {
             |b| match toolbar.edge {
                 ToolbarEdge::Left => (b.x + b.width + 8.0, b.y),
                 ToolbarEdge::Right => (b.x - 268.0, b.y),
+                ToolbarEdge::Top => (b.x, b.y + b.height + 8.0),
+                ToolbarEdge::Bottom => (b.x, b.y - 160.0),
             },
         );
         self.undock_toolbar(key);
@@ -145,7 +152,16 @@ impl Ribbon {
         } else if at.x >= self.win_w - DOCK_DROP_MARGIN {
             Some(ToolbarEdge::Right)
         } else {
-            None
+            let drawing = crate::ui::wrap_bar::recent_bounds(VIEWPORT_BOUNDS_ID)?;
+            if !(drawing.x..=drawing.x + drawing.width).contains(&at.x) {
+                None
+            } else if (at.y - drawing.y).abs() <= DOCK_DROP_MARGIN {
+                Some(ToolbarEdge::Top)
+            } else if (at.y - (drawing.y + drawing.height)).abs() <= DOCK_DROP_MARGIN {
+                Some(ToolbarEdge::Bottom)
+            } else {
+                None
+            }
         }
     }
 
@@ -156,15 +172,25 @@ impl Ribbon {
         let tip = match edge {
             ToolbarEdge::Left => tooltip::Position::Right,
             ToolbarEdge::Right => tooltip::Position::Left,
+            ToolbarEdge::Top => tooltip::Position::Bottom,
+            ToolbarEdge::Bottom => tooltip::Position::Top,
         };
+        let across = matches!(edge, ToolbarEdge::Top | ToolbarEdge::Bottom);
         let bars: Vec<Element<'_, Message>> = self
             .docked_groups()
             .into_iter()
             .filter(|(_, toolbar)| toolbar.edge == edge)
             .map(|(group, toolbar)| {
-                let grip = button(Space::new().width(Length::Fill).height(4.0))
-                    .padding([3, 4])
-                    .width(Length::Fill)
+                let grip = if across {
+                    button(Space::new().width(4.0).height(Length::Fill))
+                        .padding([4, 3])
+                        .height(Length::Fill)
+                } else {
+                    button(Space::new().width(Length::Fill).height(4.0))
+                        .padding([3, 4])
+                        .width(Length::Fill)
+                };
+                let grip = grip
                     .on_press(Message::RibbonFloat(super::FloatMsg::Undock(
                         toolbar.key.clone(),
                     )))
@@ -192,22 +218,37 @@ impl Ribbon {
                         .style(container::bordered_box),
                     tip,
                 );
-                let mut col = column![grip].spacing(2).width(32.0);
-                for tool in column_tools(group, &self.last_cmd) {
-                    col = col.push(crate::ui::side_toolbar::compact_button(&tool, tip));
-                }
-                crate::ui::wrap_bar::PosReport::owned(docked_id(&toolbar.key), col).into()
+                let buttons = column_tools(group, &self.last_cmd)
+                    .into_iter()
+                    .map(|tool| crate::ui::side_toolbar::compact_button(&tool, tip));
+                let bar: Element<'_, Message> = if across {
+                    row![grip].extend(buttons).spacing(2).height(32.0).into()
+                } else {
+                    column![grip].extend(buttons).spacing(2).width(32.0).into()
+                };
+                crate::ui::wrap_bar::PosReport::owned(docked_id(&toolbar.key), bar).into()
             })
             .collect();
         if bars.is_empty() {
             return None;
         }
-        // ponytail: a column taller than the window is cut off; wrap into a
-        // second column if long panels get docked.
+        // ponytail: a column taller than the window (a row wider than it) is
+        // cut off; wrap into a second one if long panels get docked.
+        let band: Element<'_, Message> = if across {
+            iced::widget::row(bars).spacing(6).into()
+        } else {
+            iced::widget::column(bars).spacing(6).into()
+        };
+        let (width, height) = if across {
+            (Length::Fill, Length::Shrink)
+        } else {
+            (Length::Shrink, Length::Fill)
+        };
         Some(
-            container(iced::widget::column(bars).spacing(6))
+            container(band)
                 .padding(2)
-                .height(Length::Fill)
+                .width(width)
+                .height(height)
                 .clip(true)
                 .style(|theme: &Theme| container::Style {
                     background: Some(Background::Color(theme.palette().background.weak.color)),

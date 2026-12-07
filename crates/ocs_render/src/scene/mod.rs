@@ -1340,7 +1340,7 @@ type OverlayBase = (
 /// A zero-copy overlay gather: shared wire runs plus the base and changed
 /// slot maps remapping `(handle, ordinal)` keys onto run slots.
 type OverlayGather = (
-    Arc<crate::scene::pick::interaction_index::SharedWireRuns>,
+    Arc<crate::snap::wire_source::SharedWireRuns>,
     HashMap<(u64, u32), u32>,
     HashMap<(u64, u32), u32>,
 );
@@ -4166,6 +4166,17 @@ pub struct RenderCaches {
     /// which references hide inside it on every frame; without this the answer
     /// came from a full document scan per viewport.
     view_rep_reference_cache: RefCell<Option<(u64, Handle, Arc<Vec<(Handle, Handle)>>)>>,
+    /// Handles of the drawing's `Scale` objects, keyed by
+    /// `(geometry_epoch, scale_epoch, objects.len())`. Paper viewports ask for
+    /// their annotation scale several times per frame; a drawing carrying
+    /// hundreds of thousands of non-scale objects (GIS object data) paid a
+    /// full object-table scan for each ask.
+    scale_handle_cache: RefCell<Option<((u64, u64, usize), Arc<Vec<Handle>>)>>,
+    /// `document.extension_dictionary_handle(owner)` answers, for the
+    /// `(geometry_epoch, objects.len())` they were found at. An owner with no
+    /// extension dictionary (most viewports and layouts) sends that lookup
+    /// over every object; paper views asked it several times per frame.
+    ext_dict_cache: RefCell<((u64, usize), HashMap<Handle, Option<Handle>>)>,
     /// Cached block-instance hatches for hit-testing, keyed by geometry_epoch.
     /// The set is geometry-derived, so a camera move or hover never invalidates
     /// the shared graph result.
@@ -4390,6 +4401,8 @@ impl RenderCaches {
             frozen_mesh_cache: RefCell::new(HashMap::default()),
             viewport_style_override_cache: RefCell::new(None),
             view_rep_reference_cache: RefCell::new(None),
+            scale_handle_cache: RefCell::new(None),
+            ext_dict_cache: RefCell::new(((u64::MAX, 0), HashMap::default())),
             insert_hatch_cache: RefCell::new(Vec::new()),
             paper_sheet_cache: RefCell::new(HashMap::default()),
             paper_viewport_cache: RefCell::new(HashMap::default()),
@@ -6536,8 +6549,92 @@ impl Scene {
             })
     }
 
+    /// [`document::Document::extension_dictionary_handle`], remembered until
+    /// the geometry or the object count changes.
+    pub fn extension_dictionary_cached(&self, owner: Handle) -> Option<Handle> {
+        let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
+        {
+            let cache = self.caches.ext_dict_cache.borrow();
+            if cache.0 == key {
+                if let Some(found) = cache.1.get(&owner) {
+                    return *found;
+                }
+            }
+        }
+        let found = self.session.document.extension_dictionary_handle(owner);
+        let mut cache = self.caches.ext_dict_cache.borrow_mut();
+        if cache.0 != key {
+            cache.0 = key;
+            cache.1.clear();
+        }
+        cache.1.insert(owner, found);
+        found
+    }
+
+    /// [`document::Document::xrecord`] through
+    /// [`Self::extension_dictionary_cached`].
+    pub fn xrecord_cached(&self, owner: Handle, key: &str) -> Option<&document::objects::XRecord> {
+        let dictionary = self.extension_dictionary_cached(owner)?;
+        let record = match self.session.document.objects.get(&dictionary)? {
+            ObjectType::Dictionary(dictionary) => dictionary.get(key)?,
+            _ => return None,
+        };
+        match self.session.document.objects.get(&record)? {
+            ObjectType::XRecord(record) => Some(record),
+            _ => None,
+        }
+    }
+
+    /// Handles of every `Scale` object in the drawing (temporary ones
+    /// included), without scanning the whole object table on every call.
+    pub fn scale_object_handles(&self) -> Arc<Vec<Handle>> {
+        let key = (
+            self.epochs.geometry_epoch,
+            self.epochs.scale_epoch,
+            self.session.document.objects.len(),
+        );
+        if let Some((cached_key, handles)) = self.caches.scale_handle_cache.borrow().as_ref() {
+            if *cached_key == key
+                && handles.iter().all(|h| {
+                    matches!(self.session.document.objects.get(h), Some(ObjectType::Scale(_)))
+                })
+            {
+                return Arc::clone(handles);
+            }
+        }
+        let handles: Vec<Handle> = self
+            .session.document
+            .objects
+            .iter()
+            .filter_map(|(handle, object)| matches!(object, ObjectType::Scale(_)).then_some(*handle))
+            .collect();
+        // Handle order, not the object map's hash order: scales with the same
+        // factor ("1:1" and "1'-0\" = 1'-0\"") tie in the nearest-scale pick,
+        // and the hash order made a reopened drawing show the other name.
+        let mut handles = handles;
+        handles.sort_unstable();
+        let handles = Arc::new(handles);
+        *self.caches.scale_handle_cache.borrow_mut() = Some((key, Arc::clone(&handles)));
+        handles
+    }
+
+    /// The drawing's `Scale` objects, in handle order.
+    pub fn scale_objects(&self) -> impl Iterator<Item = (Handle, &document::objects::Scale)> + '_ {
+        let handles = self.scale_object_handles();
+        (0..handles.len()).filter_map(move |i| {
+            let handle = handles[i];
+            match self.session.document.objects.get(&handle) {
+                Some(ObjectType::Scale(scale)) => Some((handle, scale)),
+                _ => None,
+            }
+        })
+    }
+
     pub fn viewport_scale_handle(&self, viewport: Handle) -> Option<Handle> {
-        if let Some(handle) = self.session.document.viewport_annotation_scale(viewport) {
+        if let Some(handle) = self
+            .xrecord_cached(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+            .and_then(|record| record.annotation_scale_handle())
+        {
             if matches!(
                 self.session.document.objects.get(&handle),
                 Some(ObjectType::Scale(_))
@@ -6549,14 +6646,10 @@ impl Scene {
             return None;
         };
         let factor = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
-        self.session.document
-            .objects
-            .iter()
-            .filter_map(|(handle, object)| match object {
-                ObjectType::Scale(scale) if !scale.is_temporary => {
-                    Some((*handle, (self.effective_scale_factor(scale) - factor).abs()))
-                }
-                _ => None,
+        self.scale_objects()
+            .filter_map(|(handle, scale)| {
+                (!scale.is_temporary)
+                    .then(|| (handle, (self.effective_scale_factor(scale) - factor).abs()))
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(handle, _)| handle)
@@ -7189,6 +7282,9 @@ impl Scene {
         let mut paper =
             crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc())
                 .into_owned();
+        // The sheet itself always displays and plots as a 2-D wireframe:
+        // its 3-D faces are outlines, as on screen.
+        apply_mode(&mut paper, document::entities::ViewportRenderMode::Wireframe2D);
         view::render::resolve_rules_for_bg(&mut paper, self.current_bg());
         (paper, model_wires)
     }
@@ -11104,7 +11200,7 @@ impl Scene {
         let base_iter = base_keys.into_iter();
         let base_hint = base_iter.size_hint().0;
         let mut wires =
-            crate::scene::pick::interaction_index::SharedWireRuns::with_capacity(base_hint);
+            crate::snap::wire_source::SharedWireRuns::with_capacity(base_hint);
         let mut base_slots = HashMap::with_capacity_and_hasher(base_hint, Default::default());
         let mut misses: HashMap<Handle, Vec<u32>> = HashMap::default();
         let mut prev_handle = Handle::NULL;

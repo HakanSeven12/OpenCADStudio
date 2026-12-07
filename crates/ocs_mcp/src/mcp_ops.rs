@@ -2152,6 +2152,8 @@ pub const BATCHABLE_READ_OPS: &[&str] = &[
     "civil_station_offset",
     "civil_surface_stats",
     "civil_surface_mesh",
+    "list_objects",
+    "get_object",
     "hatch_patterns",
 ];
 

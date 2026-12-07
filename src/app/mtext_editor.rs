@@ -943,13 +943,18 @@ impl super::OpenCADStudio {
         mt.normal = Vector3::new(0.0, 0.0, 1.0);
         let entity = EntityType::MText(Box::new(mt.clone()));
         let anno = 1.0;
-        let bg = self.tabs[i].scene.view_state.bg_color;
-        let wires: Vec<WireModel> = tessellate::tessellate(
+        // The editor shows the strokes over what is really behind it: the
+        // sheet in a paper layout, the model background otherwise. On a light
+        // sheet the text is black, as colour 7 is drawn there; on a dark
+        // background it keeps its light grey.
+        let bg = self.tabs[i].scene.current_bg();
+        let ink = preview_ink(bg);
+        let mut wires: Vec<WireModel> = tessellate::tessellate(
             &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),
             &entity,
             false,
-            [0.92, 0.92, 0.92, 1.0],
+            ink,
             0.0,
             [0.0; 8],
             1.0,
@@ -962,6 +967,11 @@ impl super::OpenCADStudio {
             true,
             self.tabs[i].scene.display_settings.display_options,
         );
+        // Inline colour 7 (pure white or black) swaps like it does on the
+        // drawing; other colours stay as authored.
+        for wire in &mut wires {
+            wire.color = crate::scene::view::render::adapt_to_bg(wire.color, bg);
+        }
         // Per-character boxes share the preview wires' absolute coordinate frame.
         let boxes = crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.session.document);
         if let Some(ed) = self.mtext_editor.as_mut() {
@@ -1636,5 +1646,17 @@ impl MTextEditorState {
         }
         self.caret_blink_on = true;
         true
+    }
+}
+
+/// The default ink of the MTEXT and table-cell editor previews against the
+/// background they are drawn over: black on a light sheet (as colour 7 is
+/// drawn there), the editor's light grey on a dark background.
+pub(crate) fn preview_ink(bg: [f32; 4]) -> [f32; 4] {
+    let luminance = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2];
+    if luminance > 0.5 {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        [0.92, 0.92, 0.92, 1.0]
     }
 }

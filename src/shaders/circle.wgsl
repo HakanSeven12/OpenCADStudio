@@ -34,8 +34,18 @@ struct Uniforms {
     visual_style_color: vec4<f32>,
     viewport_background: vec4<f32>,
     view_tone: vec4<f32>,
+    // The shared Uniforms from `background_top` to `light_web_rotation`
+    // (33 vec4s), then the device pixel scale.
+    _shared_tail: array<vec4<f32>, 33>,
+    pixel_scale: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
+
+// Pixels of `viewport_size` per device pixel's worth: a hairline and the
+// anti-aliased edge are one device pixel, not one logical pixel, wide.
+fn device_px() -> f32 {
+    return 1.0 / max(u.pixel_scale.x, 1e-3);
+}
 
 // The view's background as packed by `pack_adapt_bg` in view_tone.z
 // (1 + 0xRRGGBB, 0 for none), and a colour resolved against it by its
@@ -122,7 +132,7 @@ fn resolve_px_hw(px_hw: f32) -> f32 {
 }
 
 fn resolve_px_hw_base(px_hw: f32) -> f32 {
-    var display_hw = max(px_hw * u.lineweight_scale, 0.5);
+    var display_hw = max(px_hw * u.lineweight_scale, 0.5 * device_px());
     if u.lineweight_scale < 0.0 {
         let scale = -u.lineweight_scale;
         let base_hw = select(
@@ -130,9 +140,9 @@ fn resolve_px_hw_base(px_hw: f32) -> f32 {
             0.5,
             px_hw <= 0.5,
         );
-        display_hw = max(base_hw * scale, 0.5);
+        display_hw = max(base_hw * scale, 0.5 * device_px());
     }
-    return select(0.5, display_hw, u.lwdisplay_enable > 0.5);
+    return select(0.5 * device_px(), display_hw, u.lwdisplay_enable > 0.5);
 }
 
 @vertex fn vs_main(@builtin(vertex_index) vid: u32, in: InstanceIn) -> VertexOut {

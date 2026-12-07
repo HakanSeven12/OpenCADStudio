@@ -3982,6 +3982,7 @@ layers =
     .layer-s-frozen = Livello/i congelato/i.
     .layer-s-locked = Livelli bloccati.
     .layer-s-turned-off = Livelli disattivati.
+    .current-layer-turned-off = Il layer "__ocs_fmt_0__" è il layer CORRENTE ed è ora disattivato.
     .layoff-select-object-on-layer-undo = LAYOFF  Selezionare un oggetto sul layer da disattivare o [Undo]:
     .layer-s-unlocked = Livelli sbloccati.
     .layers = Livelli: __ocs_fmt_0__

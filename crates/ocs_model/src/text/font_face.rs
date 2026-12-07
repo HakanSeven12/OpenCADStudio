@@ -221,7 +221,7 @@ impl Face {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn glyph_source(&self, ch: char) -> Option<ttf_glyph::GlyphSource> {
         match self {
-            Face::Lff(f) => match f.glyph(ch) {
+            Face::Lff(f) => match f.glyph(ch).or_else(|| lff::get_font("unicode").glyph(ch)) {
                 Some(_) => None,
                 None => ttf_glyph::fallback_source(ch),
             },
@@ -270,7 +270,11 @@ impl Face {
     /// by a third of the height per character (#1470).
     pub fn spacing_after(&self, ch: char) -> f32 {
         match self {
-            Face::Lff(f) if f.glyph(ch).is_none() => 0.0,
+            Face::Lff(f)
+                if f.glyph(ch).is_none() && lff::get_font("unicode").glyph(ch).is_none() =>
+            {
+                0.0
+            }
             Face::WithBig { primary, big } => {
                 if ttf_glyph::is_full_width(ch) && shx::bigfont_glyph(big, ch).is_some() {
                     0.0
@@ -428,32 +432,38 @@ mod tests {
             return;
         }
 
-        // Arial and Cambria are typical on Windows/Mac/Linux
+        // Arial and Cambria resolve to their installed family or a desktop
+        // metric twin (e.g. Liberation Sans / Liberation Serif on Linux).
         for test_name in &["arial", "ARIAL", "ARIALN", "cambria"] {
             let resolved = Face::resolve(test_name);
+            let expected = sysfont::canonical_family_name(test_name);
             match resolved {
                 Face::Ttf { family, .. } => {
-                    assert!(
-                        family == "Arial" || family == "Arial Narrow" || family == "Cambria",
-                        "Resolved to unexpected family name: {}",
-                        family
+                    assert_eq!(
+                        Some(family.as_str()),
+                        expected.as_deref(),
+                        "Resolved to unexpected family name: {family}"
                     );
                 }
                 Face::Lff(_) => {
-                    // It's possible some test environments don't have Arial or Cambria,
-                    // but if they are present in sysfont::families() (or we can fallback),
-                    // they should resolve to Ttf. If they aren't installed, Lff fallback is accepted.
+                    assert!(
+                        expected.is_none(),
+                        "Font {test_name} resolved to Lff despite canonical family {expected:?}"
+                    );
                     eprintln!(
-                        "Font {} resolved to Lff (probably not installed)",
+                        "Font {} resolved to Lff (no installed family or metric twin)",
                         test_name
                     );
                 }
                 Face::Shx { .. } | Face::WithBig { .. } => {
-                    // A system TTF name never resolves to an SHX shape font
-                    // (nor gains a big font without the pairing separator).
-                    eprintln!("Font {} resolved to Shx (unexpected)", test_name);
+                    panic!("Font {test_name} resolved unexpectedly");
                 }
             }
+        }
+        if let (Face::Ttf { family: lower, .. }, Face::Ttf { family: upper, .. }) =
+            (Face::resolve("arial"), Face::resolve("ARIAL"))
+        {
+            assert_eq!(lower, upper, "case-insensitive Arial lookup must match");
         }
     }
 

@@ -3983,6 +3983,7 @@ layers =
     .layer-s-frozen = Laag(s) bevroren.
     .layer-s-locked = Laag(s) vergrendeld.
     .layer-s-turned-off = Laag(s) uitgeschakeld.
+    .current-layer-turned-off = Laag "__ocs_fmt_0__" is de HUIDIGE laag en is nu uitgeschakeld.
     .layoff-select-object-on-layer-undo = LAYOFF  Selecteer een object op de laag die uit moet of [Undo]:
     .layer-s-unlocked = Laag(s) ontgrendeld.
     .layers = Lagen: __ocs_fmt_0__

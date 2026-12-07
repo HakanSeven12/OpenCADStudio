@@ -37,6 +37,16 @@ pub enum Filter {
     TinSurfaces,
     /// Civil 3D feature lines.
     FeatureLines,
+    /// Civil 3D layout profiles.
+    Profiles,
+    /// Civil 3D profile views.
+    ProfileViews,
+    /// Civil 3D section views.
+    SectionViews,
+    /// Civil 3D gradings; a step of them may be passed with none selected.
+    Gradings,
+    /// Civil 3D lot lines (parcel segments).
+    ParcelSegments,
     /// Lines, 2D and 3D polylines.
     Paths,
     /// Lines, 2D and 3D polylines; a step of them may be passed with none selected.
@@ -80,6 +90,11 @@ impl Filter {
             Filter::SampleLineGroups => |e| civil_class(e) == Some("AECC_SAMPLE_LINE_GROUP"),
             Filter::TinSurfaces => |e| civil_class(e) == Some("AECC_TIN_SURFACE"),
             Filter::FeatureLines => |e| civil_class(e) == Some("AECC_FEATURE_LINE"),
+            Filter::Profiles => |e| civil_class(e) == Some("AECC_PROFILE"),
+            Filter::ProfileViews => |e| civil_class(e) == Some("AECC_PROFILE_VIEW"),
+            Filter::SectionViews => |e| civil_class(e) == Some("AECC_GRAPH_SECTION_VIEW"),
+            Filter::Gradings => |e| civil_class(e) == Some("AECC_GRADING"),
+            Filter::ParcelSegments => |e| civil_class(e) == Some("AECC_PARCEL_SEGMENT"),
             Filter::Meshes => |e| matches!(e, EntityType::Mesh(_)),
             Filter::AnyMeshes => |e| matches!(e, EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)),
             Filter::MeshSources => crate::modules::mesh::mesh_source,
@@ -464,7 +479,8 @@ impl CadCommand for SurfaceCommand {
         match self.step() {
             // Enter with nothing selected ends the command.
             Some(Step::Objects { slot, filter, .. })
-                if self.request.objects[slot].is_empty() && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::OptionalPaths) =>
+                if self.request.objects[slot].is_empty()
+                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::OptionalPaths | Filter::Gradings) =>
             {
                 CmdResult::Done
             }

@@ -3982,6 +3982,7 @@ layers =
     .layer-s-frozen = Warstwy zamrożone.
     .layer-s-locked = Warstwy zablokowane.
     .layer-s-turned-off = Warstwy wyłączone.
+    .current-layer-turned-off = Warstwa "__ocs_fmt_0__" jest warstwą BIEŻĄCĄ i jest teraz wyłączona.
     .layoff-select-object-on-layer-undo = LAYOFF  Wskaż obiekt na warstwie do wyłączenia lub [Undo]:
     .layer-s-unlocked = Warstwy odblokowane.
     .layers = Warstwy: __ocs_fmt_0__

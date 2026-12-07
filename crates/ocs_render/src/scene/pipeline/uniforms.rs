@@ -113,6 +113,10 @@ pub struct Uniforms {
     pub light_web_profile_b: [[f32; 4]; 4],
     /// xyz = web rotation, w = profile enabled.
     pub light_web_rotation: [[f32; 4]; 4],
+    /// x = device pixels per pixel of `viewport_size` (the display's
+    /// scale): line shaders keep a hairline and the anti-aliased edge one
+    /// device pixel wide.
+    pub pixel_scale: [f32; 4],
 }
 
 /// The background colours are adapted against (see `WireModel::bg_adapt`),
@@ -174,6 +178,7 @@ impl Uniforms {
             light_web_profile_a: [[1.0; 4]; 4],
             light_web_profile_b: [[1.0; 4]; 4],
             light_web_rotation: [[0.0; 4]; 4],
+            pixel_scale: [1.0, 0.0, 0.0, 0.0],
         }
     }
 }

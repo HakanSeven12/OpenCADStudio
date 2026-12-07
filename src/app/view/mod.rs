@@ -364,7 +364,8 @@ use crate::ui::messages::ChromeMsg;
 // the `view::` path as before the split.
 pub(in crate::app) use overlay::{MTEXT_TEXT_ID, TEXT_INLINE_ID};
 
-pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str = "viewport-capture-bounds";
+pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str =
+    crate::ui::ribbon::VIEWPORT_BOUNDS_ID;
 
 const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 
@@ -2786,13 +2787,23 @@ bg={bg_ms:.1}ms n={view_count}"
         } else if self.prefs.dyn_input
             && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
             && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some() || !self.command_line.input.is_empty())
+            && (tab.active_cmd.is_some()
+                || self.pending.pending_setvar.is_some()
+                || !self.command_line.input.is_empty())
         {
             // Dynamic prompts (DYNPROMPT), or the command line hidden
             // (Ctrl+9): a step without value boxes (a keyword, a selection, a
             // name) shows its prompt at the cursor, and what is typed, a
             // command name included, shows there too with its first matches.
-            let prompt = tab.active_cmd.as_ref().map(|c| c.prompt()).unwrap_or_default();
+            // A system variable waiting for its value (MENUBAR) asks with the
+            // line it printed last.
+            let prompt = match &tab.active_cmd {
+                Some(command) => command.prompt(),
+                None if self.pending.pending_setvar.is_some() => {
+                    self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
+                }
+                None => String::new(),
+            };
             let prompt = prompt
                 .lines()
                 .rev()
@@ -3892,6 +3903,11 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             viewport
         };
+        // Toolbars docked at the top run above the drawing and its tabs.
+        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Top) {
+            Some(top) => column![top, center].width(Fill).height(Fill).into(),
+            None => center,
+        };
         // Under a pallet docked along the bottom the command bar has a band
         // of its own below the drawing (`command_line_band`); one prompt
         // line floats over the drawing's bottom.
@@ -3946,6 +3962,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 .width(Fill)
                 .height(Fill)
                 .into()
+        };
+        // Toolbars docked at the bottom run under the drawing and the
+        // command line floating over it.
+        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Bottom) {
+            Some(bottom) => column![center, bottom].width(Fill).height(Fill).into(),
+            None => center,
         };
         parts.push(center);
         if let Some(e) = docked_toolbar(crate::ui::ribbon::ToolbarEdge::Right) {
@@ -4123,6 +4145,16 @@ bg={bg_ms:.1}ms n={view_count}"
                             &tab.scene.session.document.header,
                         ),
                     );
+                    // The style the visual style pill shows: the one the view
+                    // is drawn with, an entered layout viewport's own or the tab's.
+                    let status_render_mode = if tab.scene.session.current_layout != "Model" {
+                        tab.scene
+                            .session
+                            .active_viewport_render_mode()
+                            .unwrap_or(tab.render_mode)
+                    } else {
+                        tab.render_mode
+                    };
                     let status_menu_data = crate::ui::statusbar::StatusMenuData {
                         layout_names: Arc::clone(&layout_names),
                         polar_custom_input: &self.status_ui.polar_custom_input,
@@ -4182,6 +4214,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            render_mode: status_render_mode,
+                            render_style_name: named_visual_style(&tab.scene, status_render_mode),
                         },
                         crate::ui::statusbar::StatusBarReadout {
                             cursor_world: cursor_coord,
@@ -6333,23 +6367,49 @@ fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Me
     .into()
 }
 
+/// Takes one file off the recent list.
+fn recent_remove_button<'a>(path: &std::path::Path) -> Element<'a, Message> {
+    button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 11.0))
+        .on_press(Message::Recent(RecentMsg::Remove(path.to_path_buf())))
+        .padding([4, 8])
+        .style(|theme: &Theme, status| {
+            let palette = theme.palette();
+            button::Style {
+                background: matches!(status, button::Status::Hovered)
+                    .then_some(Background::Color(palette.danger.weak.color)),
+                text_color: crate::ui::style::readable::muted_text(theme),
+                border: Border {
+                    color: Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: 3.0.into(),
+                },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+/// The width of a tile in the Icons view: its name, cut in the middle, with
+/// the pin and remove buttons at its right.
+const ICON_TILE_W: f32 = 176.0;
+
 fn recent_tiles<'a>(
     recents: &'a [std::path::PathBuf],
     pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     large: bool,
 ) -> iced::widget::Column<'a, Message> {
-    let (thumb_w, thumb_h, name_chars) = if large {
+    let (thumb_w, thumb_h, tile_w) = if large {
         (
             Fill,
             iced::Length::Fixed(crate::ui::style::start_metrics::TILE_PREVIEW_H),
-            40,
+            Fill,
         )
     } else {
         (
             iced::Length::Fixed(crate::ui::style::start_metrics::SMALL_TILE_W),
             iced::Length::Fixed(crate::ui::style::start_metrics::SMALL_TILE_H),
-            11,
+            iced::Length::Fixed(ICON_TILE_W),
         )
     };
     let tile = |(i, path): (usize, &'a std::path::PathBuf)| -> Element<'a, Message> {
@@ -6380,10 +6440,11 @@ fn recent_tiles<'a>(
                 ..Default::default()
             });
         let mut label = column![row![
-            text(crate::ui::text_util::elide(&name, name_chars))
+            crate::ui::kit::one_line_middle(text(name))
                 .size(crate::ui::style::text::UI_LARGE)
-                .width(if large { Fill } else { iced::Length::Shrink }),
+                .width(Fill),
             recent_pin_button(path, i < pinned),
+            recent_remove_button(path),
         ]
         .spacing(crate::ui::style::start_metrics::GAP_XS)
         .align_y(iced::Center)];
@@ -6407,7 +6468,7 @@ fn recent_tiles<'a>(
         )
         .on_press(Message::FileOpen(FileOpenMsg::OpenRecent(path.clone())))
         .padding(6)
-        .width(if large { Fill } else { iced::Length::Shrink })
+        .width(tile_w)
         .style(|theme: &Theme, status| button::Style {
             background: matches!(status, button::Status::Hovered)
                 .then_some(Background::Color(crate::ui::style::chrome::hover(theme))),
@@ -6593,30 +6654,8 @@ pub(super) fn recent_files_panel<'a>(
                 ..Default::default()
             });
 
-            let path_for_remove = path.clone();
-            let remove_btn = button(crate::ui::icons::themed_secondary(
-                crate::ui::icons::CLOSE,
-                11.0,
-            ))
-            .on_press(Message::Recent(RecentMsg::Remove(path_for_remove)))
-            .padding([4, 8])
-            .style(|theme: &Theme, status| {
-                let palette = theme.palette();
-                button::Style {
-                    background: matches!(status, button::Status::Hovered)
-                        .then_some(Background::Color(palette.danger.weak.color)),
-                    text_color: crate::ui::style::readable::muted_text(theme),
-                    border: Border {
-                        color: Color::TRANSPARENT,
-                        width: 0.0,
-                        radius: 3.0.into(),
-                    },
-                    ..Default::default()
-                }
-            });
-
             col = col.push(
-                row![open_btn, recent_pin_button(path, i < pinned), remove_btn]
+                row![open_btn, recent_pin_button(path, i < pinned), recent_remove_button(path)]
                     .spacing(0)
                     .align_y(iced::Center),
             );

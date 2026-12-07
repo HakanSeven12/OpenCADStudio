@@ -17,8 +17,8 @@ enum Step {
     Name,
     /// Add objects / Remove objects / REName.
     Option { group: String },
-    /// Select the objects to add.
-    Add { group: String },
+    /// Select the objects to add; picks build up until Enter.
+    Add { group: String, picked: Vec<Handle> },
     /// Pick members one by one to take out; Enter ends.
     Remove { group: String, picked: Vec<Handle> },
     /// Type the new name.
@@ -150,7 +150,10 @@ impl CadCommand for GroupEditCommand {
             Step::Option { group } => {
                 let group = group.clone();
                 self.step = match upper.as_str() {
-                    "A" | "ADD" => Step::Add { group },
+                    "A" | "ADD" => Step::Add {
+                        group,
+                        picked: Vec::new(),
+                    },
                     "R" | "REMOVE" => Step::Remove {
                         group,
                         picked: Vec::new(),
@@ -212,6 +215,9 @@ impl CadCommand for GroupEditCommand {
             Step::Remove { group, picked } if !picked.is_empty() => {
                 CmdResult::Dispatch(format!("GROUP REMOVE {group} {}", handle_list(picked)))
             }
+            Step::Add { group, picked } if !picked.is_empty() => {
+                CmdResult::Dispatch(format!("GROUP ADD {group} {}", handle_list(picked)))
+            }
             _ => CmdResult::Cancel,
         }
     }
@@ -245,14 +251,17 @@ impl crate::command::SelectionGathering for GroupEditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Add { .. })
     }
+    /// Each pick or window hands over the running selection; the objects
+    /// are added once Enter (or an empty selection) ends the step.
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let Step::Add { group } = &self.step else {
+        let Step::Add { picked, .. } = &mut self.step else {
             return CmdResult::NeedPoint;
         };
         if handles.is_empty() {
-            return CmdResult::Cancel;
+            return self.on_enter();
         }
-        CmdResult::Dispatch(format!("GROUP ADD {group} {}", handle_list(&handles)))
+        *picked = handles;
+        CmdResult::NeedPoint
     }
 }
 
@@ -268,7 +277,7 @@ impl crate::command::PreviewExtras for GroupEditCommand {
                 .filter(|handle| !picked.contains(handle))
                 .copied()
                 .collect(),
-            Step::Option { group } | Step::Add { group } | Step::Rename { group } => {
+            Step::Option { group } | Step::Add { group, .. } | Step::Rename { group } => {
                 self.members(group).to_vec()
             }
         }
@@ -321,8 +330,13 @@ mod tests {
         command.on_text_input("b");
         command.on_text_input("A");
         assert!(command.is_selection_gathering());
-        let line = dispatched(command.on_selection_complete(vec![Handle::new(0x2A)]));
-        assert_eq!(line, "GROUP ADD B 2A");
+        // Picks build up; Enter adds them all.
+        assert!(matches!(
+            command.on_selection_complete(vec![Handle::new(0x2A)]),
+            CmdResult::NeedPoint
+        ));
+        command.on_selection_complete(vec![Handle::new(0x2A), Handle::new(0x2B)]);
+        assert_eq!(dispatched(command.on_enter()), "GROUP ADD B 2A 2B");
 
         let mut command = GroupEditCommand::for_selection(groups(), &[Handle::new(0x20)]);
         command.on_text_input("REN");

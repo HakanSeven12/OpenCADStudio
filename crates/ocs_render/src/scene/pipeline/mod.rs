@@ -361,6 +361,9 @@ pub struct Pipeline {
     blit_pipeline: wgpu::RenderPipeline,
     /// Composites the highlight overlay as a halo around the objects.
     glow_pipeline: wgpu::RenderPipeline,
+    /// The highlight is a halo (SELECTIONEFFECT 1), not the objects drawn
+    /// in its colour; set by `upload_halo`.
+    halo_glow: std::sync::atomic::AtomicBool,
     halo_rows_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
@@ -3172,10 +3175,31 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         );
     }
 
+    /// Write the halo strength and reach that follow the selection
+    /// highlight opacity (0.1..1) and extra width (0..6 px) settings; the
+    /// defaults (100 %, 0 px) keep the 8 px halo. Without `glow`
+    /// (SELECTIONEFFECT 0) the highlighted objects are drawn in their
+    /// highlight colour at that opacity instead, with no halo.
+    pub fn upload_halo(&self, queue: &wgpu::Queue, opacity: f32, widen: f32, glow: bool) {
+        let opacity = opacity.clamp(0.1, 1.0);
+        let (strength, recolour) = if glow { (0.85 * opacity, 0.0) } else { (0.0, opacity) };
+        let reach = 8.0 + widen.clamp(0.0, 6.0);
+        self.halo_glow.store(glow, std::sync::atomic::Ordering::Relaxed);
+        queue.write_buffer(
+            &self.blit_uniform_buffer,
+            16,
+            bytemuck::cast_slice(&[strength, reach, recolour, 0.0f32]),
+        );
+    }
+
     /// The faces of the selected and hovered solids into the halo mask: the
     /// halo rings their outline on screen and leaves their edges and faces
     /// as the frame drew them.
     fn draw_mesh_highlights<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
+        // Drawn in the highlight colour, a solid's faces would cover it.
+        if !self.halo_glow.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         // Selection / hover highlight reuses index ranges already
         // resident in the chunk buffers; hover never uploads geometry.
         for kind in [MeshHighlightKind::Selected, MeshHighlightKind::Hover] {

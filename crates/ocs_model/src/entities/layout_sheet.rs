@@ -243,6 +243,42 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
     Some(((ox, oy), (ox + pw, oy + ph)))
 }
 
+// ── Plot geometry helpers ─────────────────────────────────────────────────
+
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum PlotScale {
+    /// Scale so the window fills the sheet minus a 5% margin.
+    Fit,
+    /// Exact scale factor (mm per drawing unit).
+    Ratio(f64),
+}
+
+/// Map a world-space window onto a sheet. Returns (scale, offset_x, offset_y),
+/// where the scaled window is centered on the sheet and (offset_x, offset_y) is
+/// the sheet-mm position of the window's min corner. The caller turns that into
+/// its own coordinate offset.
+pub fn window_to_sheet(
+    window_wh: (f64, f64),
+    sheet_mm: (f64, f64),
+    scale: PlotScale,
+) -> (f64, f64, f64) {
+    let (ww, wh) = (window_wh.0.max(1e-9), window_wh.1.max(1e-9));
+    let scale = match scale {
+        PlotScale::Ratio(r) => r.max(1e-9),
+        PlotScale::Fit => {
+            const MARGIN: f64 = 1.05;
+            let sx = (sheet_mm.0 / MARGIN) / ww;
+            let sy = (sheet_mm.1 / MARGIN) / wh;
+            sx.min(sy)
+        }
+    };
+    let scaled_w = ww * scale;
+    let scaled_h = wh * scale;
+    let offset_x = (sheet_mm.0 - scaled_w) / 2.0;
+    let offset_y = (sheet_mm.1 - scaled_h) / 2.0;
+    (scale, offset_x, offset_y)
+}
+
 /// Millimetre → paper-space-unit factor for a specific layout (see
 /// [`Scene::paper_space_unit_factor`]).
 pub fn layout_unit_factor(l: &document::objects::Layout) -> f64 {
@@ -270,10 +306,10 @@ pub fn layout_unit_factor(l: &document::objects::Layout) -> f64 {
             (l.paper_width, l.paper_height)
         };
         if pw > 1e-6 && ph > 1e-6 {
-            let (mm_per_unit, ..) = crate::catalog::paper_catalog::window_to_sheet(
+            let (mm_per_unit, ..) = window_to_sheet(
                 (wx1 - wx0, wy1 - wy0),
                 (pw, ph),
-                crate::catalog::paper_catalog::PlotScale::Fit,
+                PlotScale::Fit,
             );
             return 1.0 / mm_per_unit.max(1e-9);
         }
@@ -330,5 +366,32 @@ pub fn rotated_margins(
         2 => (right, top, left, bottom),
         3 => (bottom, right, top, left),
         _ => (left, bottom, right, top),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_centers_and_scales_within_margin() {
+        // 100x100 window onto a 210x297 sheet, Fit. Limiting axis is width:
+        // usable = 210/1.05 = 200; scale = 200/100 = 2.0.
+        let (s, ox, oy) = window_to_sheet((100.0, 100.0), (210.0, 297.0), PlotScale::Fit);
+        assert!((s - 2.0).abs() < 1e-9, "scale {s}");
+        // Window is 100*2 = 200 wide/tall; centered on 210x297.
+        assert!((ox - (210.0 - 200.0) / 2.0).abs() < 1e-9, "ox {ox}");
+        assert!((oy - (297.0 - 200.0) / 2.0).abs() < 1e-9, "oy {oy}");
+    }
+
+    #[test]
+    fn ratio_applies_exact_scale_and_centers() {
+        // Ratio(0.5): scale is exactly 0.5; the scaled window is centered and
+        // (ox, oy) is the sheet-mm position of its min corner.
+        let (s, ox, oy) = window_to_sheet((100.0, 80.0), (210.0, 297.0), PlotScale::Ratio(0.5));
+        assert!((s - 0.5).abs() < 1e-9);
+        // scaled window = 50x40; centered box origin = ((210-50)/2,(297-40)/2).
+        assert!((ox - (210.0 - 50.0) / 2.0).abs() < 1e-9, "ox {ox}");
+        assert!((oy - (297.0 - 40.0) / 2.0).abs() < 1e-9, "oy {oy}");
     }
 }

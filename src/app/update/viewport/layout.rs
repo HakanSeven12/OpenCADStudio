@@ -620,6 +620,7 @@ impl OpenCADStudio {
             self.grip_edit.grip_text_slide = false;
             self.grip_edit.grip_rigid_translate = false;
             self.grip_edit.grip_rigid_deferred = false;
+            self.grip_edit.grip_rigid_hatches = std::sync::Arc::new(Vec::new());
             for &handle in &handles {
                 self.tabs[i].scene.previews.preview_hidden.remove(&handle);
             }
@@ -766,6 +767,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_text_slide = false;
         self.grip_edit.grip_rigid_translate = false;
         self.grip_edit.grip_rigid_deferred = false;
+        self.grip_edit.grip_rigid_hatches = std::sync::Arc::new(Vec::new());
         for &handle in &handles {
             self.tabs[i].scene.previews.preview_hidden.remove(&handle);
         }

@@ -538,6 +538,16 @@ fn begin_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
     }
 }
 
+/// A batch that is one undo step: what an evaluation, a load or a LISP
+/// command writes undoes with one U. The host drops the step when nothing
+/// changed; inside an input the command it drives keeps its own steps.
+fn begin_command_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
+    begin_host_dirty_batch(bridge);
+    if active_interactive().is_none() {
+        let _ = crate::context::with_host(|h| h.push_undo("OpenCAD LISP"));
+    }
+}
+
 fn finish_host_dirty_batch(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
     let should_flush_dirty = if let Ok(mut br) = bridge.lock() {
         br.flush_host_writes_now();
@@ -820,7 +830,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
-                            begin_host_dirty_batch(&global_bridge);
+                            begin_command_batch(&global_bridge);
                             let eval_res = with_lisp_reactors(&code, &mut env, |env| eval_str(&code, env));
                             finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
@@ -845,7 +855,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
-                            begin_host_dirty_batch(&global_bridge);
+                            begin_command_batch(&global_bridge);
                             let eval_res = lisp_core::eval_str_unspanned(&code, &mut env);
                             finish_host_dirty_batch(&global_bridge);
                             close_leaked_undo_marks(&global_bridge);
@@ -869,7 +879,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx));
-                            begin_host_dirty_batch(&global_bridge);
+                            begin_command_batch(&global_bridge);
                             let res = match read_lsp_text(&path) {
                                 Ok(content) => {
                                     let eval_res = eval_str(&content, &mut env)
@@ -923,7 +933,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             global_bridge.lock().unwrap().reset_stream();
                             LISP_OUTPUT_BUFFER.lock().unwrap().clear();
                             crate::context::set_worker_tx(Some(worker_tx.clone()));
-                            begin_host_dirty_batch(&global_bridge);
+                            begin_command_batch(&global_bridge);
                             let eval_res = with_lisp_reactors(&lisp_call, &mut env, |env| {
                                 lisp_core::eval_str_unspanned(&lisp_call, env)
                             });
@@ -4896,6 +4906,29 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn table_edit(&mut self, handle: u64, edit: &lisp_cad::bridge::TableEdit) -> Result<(), String> {
+        // In a batched evaluation the edited table waits in the write batch,
+        // like an entmod: storing it on every cell edit made the next read
+        // fetch the whole drawing again, so filling a table took minutes.
+        if self.defer_host_dirty && active_interactive().is_none() {
+            let h = Handle::new(handle);
+            let buffered = match self.write_batch.lock().unwrap().lookup(h) {
+                BatchLookup::Updated(EntityType::Table(table)) => Some((**table).clone()),
+                BatchLookup::Deleted => return Err(format!("{handle:X} is not a table")),
+                _ => None,
+            };
+            let mut table = match buffered {
+                Some(table) => table,
+                None => self.find_table(handle)?,
+            };
+            with_document(|doc| crate::table_ops::edit(doc, &mut table, edit))??;
+            let need_flush = self.write_batch.lock().unwrap().queue_update(h, EntityType::Table(Box::new(table)));
+            self.host_geometry_dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            if need_flush {
+                self.flush_host_writes_now();
+            }
+            return Ok(());
+        }
         let mut table = self.find_table(handle)?;
         with_document(|doc| crate::table_ops::edit(doc, &mut table, edit))??;
         self.store_entity(EntityType::Table(Box::new(table)))
@@ -6230,6 +6263,13 @@ impl CadBridge for OpenCadRustBridge {
         if key == "ROAMABLEROOTPREFIX" {
             // Routines keep their own files (dialogs, settings) in its Support folder.
             let _ = std::fs::create_dir_all(crate::paths::ocs_config_dir().join("Support"));
+        }
+        if key == "MILLISECS" {
+            // Milliseconds on a running clock; routines time a span by the
+            // difference of two reads.
+            static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            let elapsed = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
+            return Ok(DxfValue::Int((elapsed % i32::MAX as u128) as i64));
         }
         if let "DATE" | "CDATE" = key.as_str() {
             let now = crate::clock::local_time().ok_or("The local time is not available")?;
@@ -12671,6 +12711,30 @@ NEGF=empty"))
         }
     }
 
+    /// Every AcCellAlignment name is bound: a routine aligning its count
+    /// column with acMiddleRight used to fail on the unbound name.
+    #[test]
+    fn table_cell_alignment_names() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (vl-load-com)
+          (setq ln (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object ln))))
+          (setq tb (vla-AddTable ms (vlax-3d-point 0 0 0) 4 2 8.0 50.0))
+          (vla-SetText tb 2 0 "LINE")
+          (vla-SetText tb 2 1 "1")
+          (vla-SetCellAlignment tb 2 0 acMiddleLeft)
+          (vla-SetCellAlignment tb 2 1 acMiddleRight)
+          (princ (strcat "ALIGN=" (vl-prin1-to-string
+            (list (vla-GetCellAlignment tb 2 0) (vla-GetCellAlignment tb 2 1)
+                  acTopLeft acTopCenter acTopRight acMiddleCenter
+                  acBottomLeft acBottomCenter acBottomRight))))
+        "#;
+        eval_lisp_expr(code, &mut host);
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(out.contains("ALIGN=(4 6 1 2 3 5 7 8 9)"), "{out}");
+    }
+
     /// A table made and filled the way parts-list routines do it.
     #[test]
     fn test_vla_table_made_and_filled() {
@@ -12701,6 +12765,8 @@ NEGF=empty"))
           (show "TEXT" (list (vla-GetText tb 0 0) (vla-GetText tb 2 1) (vla-GetText tb 3 2)))
           (show "ROW" (list (vla-GetRowHeight tb 0) (vla-GetRowHeight tb 1) (vla-GetColumnWidth tb 2)))
           (show "KIND" (list (vla-GetTextHeight tb 1) (vla-GetTextStyle tb 1)))
+          (vla-SetCellAlignment tb 2 2 3)
+          (show "ALIGN" (list (vla-GetCellAlignment tb 2 1) (vla-GetCellAlignment tb 2 2)))
           (show "STYLE" (vla-get-StyleName tb))
           (show "SEL" (sslength (ssget "_X" '((0 . "ACAD_TABLE")))))
           (show "CAN" (list (vlax-method-applicable-p tb 'SetText) (vlax-method-applicable-p tb 'Rotate)
@@ -12722,6 +12788,7 @@ NEGF=empty"))
             "TEXT=(\"Title\" \"x\" \"\")",
             "ROW=(8.0 6.0 20.0)",
             "KIND=(2.0 \"Standard\")",
+            "ALIGN=(5 3)",
             "STYLE=\"Standard\"",
             "SEL=1",
             "CAN=(T nil T nil)",

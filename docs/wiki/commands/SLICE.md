@@ -25,5 +25,6 @@ related: SECTIONPLANE, SECTION, INTERFERE, SUBTRACT
 
 ## Notes
 - If the plane does not cross every selected object, nothing is changed and a message says so.
+- A closed mesh whose volume cannot be cut is clipped face by face instead and stays a mesh, open along the cut.
 - Objects on locked layers are not sliced.
 - The cut can be undone.

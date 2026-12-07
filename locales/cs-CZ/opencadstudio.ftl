@@ -3987,6 +3987,7 @@ layers =
     .layer-s-frozen = Hladiny zmrazeny.
     .layer-s-locked = Hladiny zamknuty.
     .layer-s-turned-off = Hladiny vypnuty.
+    .current-layer-turned-off = Hladina "__ocs_fmt_0__" je AKTUÁLNÍ hladina a je nyní vypnuta.
     .layoff-select-object-on-layer-undo = LAYOFF  Vyberte objekt v hladině, která se má vypnout, nebo [Undo]:
     .layer-s-unlocked = Hladiny odemknuty.
     .layers = Hladiny: __ocs_fmt_0__

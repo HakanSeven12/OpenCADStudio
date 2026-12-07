@@ -126,7 +126,16 @@ pub enum TraverseMsg {
     /// Load Balance Tool's save dialog closed: the file saved to, or none
     /// (the traverse's own file is used).
     BalancePath(Option<std::path::PathBuf>),
+    /// The rows scrolled sideways to this offset: the headings follow.
+    GridScrolled(f32),
+    /// Scroll the rows sideways to this offset, as dragging their bar does.
+    ScrollGrid(f32),
 }
+
+/// The column headings' scroller, kept at the rows' sideways offset.
+pub const HEADER_SCROLL: &str = "traverse-grid-headings";
+/// The rows' scroller.
+pub const ROWS_SCROLL: &str = "traverse-grid-rows";
 
 /// The editor's settings (Traverse Editor Settings).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -739,25 +748,44 @@ fn grid_width(arcs: bool) -> f32 {
     W_NUM + Cell::ALL.iter().filter(|c| **c != Cell::Name && **c != Cell::Description && shown(c)).map(|c| width(*c)).sum::<f32>() + 2.0 * W_COORD + width(Cell::Name) + width(Cell::Description)
 }
 
-/// The floated pallet's first height: its title, toolbar, column headings
-/// and six rows.
-pub const FLOAT_HEIGHT: f32 = 232.0;
+/// The floated pallet's first height: its toolbar, column headings, six
+/// rows and the sideways scroll bar.
+pub const FLOAT_HEIGHT: f32 = 236.0;
 
 /// The pallet's width that shows the whole grid: the grid plus its title
 /// strip, side tools and margins.
 pub fn content_width(arcs: bool) -> f32 {
-    grid_width(arcs) + 100.0
+    // Side tools (with their padding), their rule and the grid's insets.
+    grid_width(arcs) + km::TOOL_H + 8.0 + km::LINE + km::GRID_INSET_L + km::GRID_INSET_R
 }
 
 /// The pallet.
 pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::TraverseEditor, t!("Traverse Editor").into_owned(), chrome_);
-    let mut rows = column![];
-    for k in 0..state.rows.len() {
-        rows = rows.push(grid_row(state, k));
-    }
-    let grid = column![header(state.arcs), scrollable(rows).height(Length::Fill)].width(Length::Fixed(grid_width(state.arcs)));
-    let grid = scrollable(grid).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())).height(Length::Fill);
+    // The rows scroll both ways with their bars on the pallet's visible
+    // edges; the headings follow them sideways. Whole rows only, above the
+    // sideways bar when the grid is wider than the pallet: the last row
+    // shown is never cut in half.
+    let wide = grid_width(state.arcs);
+    let bar = if width < content_width(state.arcs) { 10.0 } else { 0.0 };
+    let rows = iced::widget::responsive(move |size| {
+        let mut rows = column![];
+        for k in 0..state.rows.len() {
+            rows = rows.push(grid_row(state, k));
+        }
+        let pitch = ROW_H + 2.0;
+        let room = ((size.height - bar) / pitch).floor().max(1.0) * pitch;
+        scrollable(rows.width(Length::Fixed(wide)))
+            .id(iced::widget::Id::new(ROWS_SCROLL))
+            .direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::new(), horizontal: scrollable::Scrollbar::new() })
+            .on_scroll(|v| msg(TraverseMsg::GridScrolled(v.absolute_offset().x)))
+            // The sideways bar floats over the scroller's foot, below the rows.
+            .height(Length::Fixed(room + bar))
+    });
+    let headings = scrollable(container(header(state.arcs)).width(Length::Fixed(wide)))
+        .id(iced::widget::Id::new(HEADER_SCROLL))
+        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(0).scroller_width(0)));
+    let grid = column![headings, rows].height(Length::Fill);
     let status: Element<'_, Message> = match &state.status {
         Some((s, error)) => {
             let error = *error;

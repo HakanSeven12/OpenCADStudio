@@ -13,7 +13,7 @@ use iced::{Point, Rectangle};
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::mesh_model::MeshModel;
 use crate::scene::model::wire_model::WireModel;
-use crate::scene::pick::interaction_index::{SegmentRef, WireSource};
+use crate::snap::wire_source::{SegmentRef, WireSource};
 use crate::scene::view::projection;
 use crate::par::prelude::*;
 

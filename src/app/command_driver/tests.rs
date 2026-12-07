@@ -1027,12 +1027,11 @@ mod layer_tool_tests {
             .expect("the layer exists")
     }
 
-    /// LAYOFF and LAYFRZ pick the layers of the selection; the layer new
-    /// objects are drawn on has to survive, exactly as `-LAYER OFF` and
-    /// `-LAYER FREEZE` refuse the current layer. The plain commands used to
-    /// hide it like any other, leaving no visible layer for the next line.
+    /// LAYOFF and LAYFRZ pick the layers of the selection. The current layer
+    /// cannot be frozen, as `-LAYER FREEZE` refuses it; it can be turned off,
+    /// as `-LAYER OFF` and the layer manager allow, with a warning.
     #[test]
-    fn layer_tools_leave_the_current_layer_alone() {
+    fn layer_tools_freeze_spares_the_current_layer_off_does_not() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let _ = app.run_command_line("-LAYER NEW WALLS");
@@ -1057,17 +1056,17 @@ mod layer_tool_tests {
         app.tabs[i].scene.select_entities(&[current, other]);
         let _ = app.run_command_line("LAYOFF");
         assert!(
-            !layer(&app, "WALLS").flags.off,
-            "the current layer must stay on"
+            layer(&app, "WALLS").flags.off,
+            "the current layer turns off too"
         );
         assert!(layer(&app, "DIMS").flags.off, "the picked layer still turns off");
 
-        // The one-at-a-time pick path refuses the same layer.
-        let _ = app.run_command_line("-LAYER ON DIMS");
+        // The one-at-a-time pick path turns it off the same way.
+        let _ = app.run_command_line("-LAYER ON WALLS");
         app.set_layer_on_from_command(i, "WALLS", false);
         assert!(
-            !layer(&app, "WALLS").flags.off,
-            "a pick on the current layer must leave it on"
+            layer(&app, "WALLS").flags.off,
+            "a pick on the current layer turns it off"
         );
     }
 }

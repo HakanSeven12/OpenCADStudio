@@ -1221,14 +1221,49 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_stlout,
 });
 
-/// FBXEXPORT — export 3D meshes to FBX for visualisation tools
-fn start_fbxexport(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)))
+/// FBXEXPORT — export 3D meshes to FBX for visualisation tools. The file
+/// comes from the save dialog, or with FILEDIA 0 from the command line.
+fn start_fbxexport(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if crate::sys::file_dia() {
+        return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
+    }
+    let command = crate::command::FreeTextValuePromptCommand::new("FBXEXPORT", "Enter FBX file name:");
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["FBXEXPORT", "EXPORTFBX"],
     start: start_fbxexport,
+});
+
+/// FBXEXPORT with the file named after it (a script, the automation
+/// server, or the FILEDIA 0 prompt): exports there without a dialog.
+fn start_fbxexport_file(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest.trim().trim_matches('"'));
+    if rest.is_empty() {
+        return Some(Task::none());
+    }
+    if app.tabs[i].scene.models.meshes.is_empty() {
+        app.command_line.push_error(crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref());
+        return Some(Task::none());
+    }
+    let mut path = std::path::PathBuf::from(rest);
+    if path.extension().is_none() {
+        path.set_extension("fbx");
+    }
+    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExportPath(Some(path)))))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FBXEXPORT ",
+    start: start_fbxexport_file,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORTFBX ",
+    start: start_fbxexport_file,
 });
 
 /// ── Plot Style Editor GUI ─────────────────────────────────────
@@ -2056,9 +2091,21 @@ fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     Some(Task::none())
 }
 
+/// Bare WSCURRENT names the current workspace and asks for a new one.
+fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let _ = start_wscurrent_args(app, command_text, i);
+    let c = crate::command::FreeTextValuePromptCommand::new(
+        "WSCURRENT",
+        "WSCURRENT  Enter new value [Classic/Ribbon]:",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["WSCURRENT"],
-    start: start_wscurrent_args,
+    start: start_wscurrent,
 });
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -4146,7 +4193,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
 /// TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
-/// [Show|Hide|Left|Right|Float] shows one over the drawing, docks
+/// [Show|Hide|Left|Right|Top|Bottom|Float] shows one over the drawing, docks
 /// it at a window side or puts it back (a bare name toggles it).
 /// They stay while the ribbon is closed.
 fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -4178,7 +4225,7 @@ fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
                 && matches!(
                     last.as_str(),
                     "SHOW" | "S" | "HIDE" | "H" | "LEFT" | "L" | "RIGHT" | "R"
-                        | "FLOAT" | "F"
+                        | "TOP" | "T" | "BOTTOM" | "B" | "FLOAT" | "F"
                 ) =>
         {
             (words[..words.len() - 1].join(" "), Some(last))
@@ -4203,6 +4250,8 @@ fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
                 Some('R') => {
                     app.ribbon.dock_toolbar(module, title, ToolbarEdge::Right)
                 }
+                Some('T') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Top),
+                Some('B') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Bottom),
                 // Show keeps a docked toolbar where it is.
                 Some('S') if shown => false,
                 Some('S' | 'F') => {

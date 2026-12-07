@@ -44,7 +44,8 @@ fn ensure_layer(doc: &mut document::Document, name: &str, color: i16) -> Option<
 /// The point label style the editor's points take: the one a new drawing
 /// has (measured in a metric and a feet drawing),
 /// "Point#-Elevation-Description" on layer V-NODE-TEXT (colour 11), its
-/// texts by layer in the stroke font simplex, the number over and the
+/// texts (number, elevation, description) by layer in the stroke font
+/// simplex, the number over and the
 /// description under the elevation, which is to the right of the marker
 /// with two decimals; metric texts 2.5 mm high.
 fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
@@ -71,13 +72,13 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
                 c.border.gap = 0.0020833333333333333;
             }
             c.x_offset = 0.0;
+            // Measured: number, elevation and description all ByLayer (the
+            // elevation drew red, the colour of the point's own layer).
+            c.text_color = Some(document::types::Color::ByLayer);
             if c.contents.starts_with("<[16797697(") {
                 c.contents = "<[16797697(2593)]>".into();
-                c.text_color = Some(document::types::Color::ByLayer);
             } else if c.contents.starts_with("<[33574914(") {
                 c.contents = if metric { "<[33574914(2098|2387|2433|2657|2593|2609)]>" } else { "<[33574914(2097|2387|2433|2657|2593|2609)]>" }.into();
-            } else if c.contents.starts_with("<[67129348(") {
-                c.text_color = Some(document::types::Color::ByLayer);
             }
         }
     })
@@ -221,12 +222,17 @@ impl OpenCADStudio {
     pub(crate) fn traverse_sync_cover(&mut self) {
         let id = PanelId::TraverseEditor;
         let floated = self.palettes.traverse.open && self.dock_panel_visible(id) && self.dock_bottom_inset() <= 0.0;
+        let left = self.dock_edge_insets().0;
         let cover = floated.then(|| self.dock_ui.dock.float_rect(id)).flatten().map(|f| {
-            let (ww, wh) = self.dock_workspace_size();
+            let (_, wh) = self.dock_workspace_size();
             let tab = &self.tabs[self.active_tab];
-            let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+            let (_, vh) = tab.scene.selection.borrow().view.vp_size;
             let top = wh - vh - tab.dock_inset.map_or(0.0, |d| d.2);
-            [f.x - (ww - vw), f.y - top, f.w, f.h]
+            // The drawing starts after the left dock (one on the right
+            // takes no room on this side).
+            // The frame: the pallet, its title bar and contour.
+            let outer = f.w + crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
+            [f.x - left, f.y - top, outer, f.h]
         });
         if let Some(tab) = self.tabs.get(self.active_tab) {
             tab.scene.view_state.fit_cover.set(cover);
@@ -332,18 +338,20 @@ impl OpenCADStudio {
                 } else if let Some(at) = self.palettes.traverse_float_at {
                     at
                 } else {
-                    // As wide as its grid's columns but at most half the
-                    // drawing (it scrolls across beyond that); six rows tall,
-                    // in the corner of the drawing that covers least of the
-                    // traverse.
+                    // As wide as all its grid's columns (narrower only where
+                    // the drawing is), six rows tall, in the corner of the
+                    // drawing that covers least of the traverse.
                     let tab = &self.tabs[self.active_tab];
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(0.5 * vw).min(ww - 16.0);
+                    // The frame adds its title bar and contour to the pallet.
+                    let chrome = crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(vw - 16.0 - chrome);
                     let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;
-                    let left = ww - vw;
-                    let xs = [8.0, (ww - w - 8.0).max(0.0)];
+                    // The drawing's corners, between the docks on either side.
+                    let left = self.dock_edge_insets().0;
+                    let xs = [left + 8.0, (left + vw - w - chrome - 8.0).max(left + 8.0)];
                     let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
                     // Where the traverse will be once floated: the drawing
                     // then takes the docked editor's room (the command bar
@@ -358,7 +366,7 @@ impl OpenCADStudio {
                         (x(x0), y(y0), x(x1), y(y1))
                     });
                     let cover = |x: f32, y: f32| {
-                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
+                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w + chrome).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
                     };
                     let mut best = (xs[1], ys[1]);
                     for y in ys.into_iter().rev() {

@@ -1519,12 +1519,11 @@ impl Pipeline {
             }
         }
         let t_gather = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
+        // With the selection effect off (no tint) a selected circle or
+        // ellipse shows no highlight either, as lines and blocks don't.
+        let selected_shapes: &[&WireModel] = if selected_tint.is_some() { &selected_wires } else { &[] };
         let (mut selected_circles, mut selected_ellipses, selected_regular, selected_blocks) =
-            Self::classify_highlight_wires(
-                &selected_wires,
-                Some(selected_tint.unwrap_or(WireModel::SELECTED)),
-                depth_map,
-            );
+            Self::classify_highlight_wires(selected_shapes, selected_tint, depth_map);
         let (hover_circles, hover_ellipses, hover_regular, hover_blocks) =
             Self::classify_highlight_wires(&hover_wires, Some(WireModel::HOVER), depth_map);
         selected_circles.extend(hover_circles);

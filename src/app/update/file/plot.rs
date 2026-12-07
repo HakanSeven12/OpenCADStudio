@@ -1702,6 +1702,18 @@ impl OpenCADStudio {
                     scene.session.current_layout = name.clone();
                     scene.session.active_viewport = None;
                     scene.load_current_layout_state();
+                    // While a sheet plots it is the current layout: its CTAB
+                    // fields (sheet numbers in a title block) read its name.
+                    let block = scene.current_layout_block_handle();
+                    let hosts = crate::entities::field::stamp_layout_plot_fields(
+                        &mut scene.session.document,
+                        name,
+                        block,
+                    );
+                    if !hosts.is_empty() {
+                        scene.bump_text_hosts(&hosts);
+                        self.tabs[i].dirty = true;
+                    }
                 }
                 if let Some(dialog) = &override_dialog {
                     self.plot_ui.plot_dialog = dialog.clone();

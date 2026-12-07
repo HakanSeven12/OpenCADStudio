@@ -1839,6 +1839,9 @@ impl OpenCADStudio {
         if field == crate::entities::civil::COGO_POINT_NAME {
             return self.commit_cogo_point_name();
         }
+        if field == crate::entities::civil::NETWORK_PART_NAME {
+            return self.commit_network_part_name();
+        }
         if field == "authoring_grip_count" {
             return self.commit_block_grip_count();
         }

@@ -217,6 +217,141 @@ fn alignment_curves(a: &document::classes::arch::ArchEntityData) -> Option<Vec<(
     Some(out)
 }
 
+/// The drawing's first object of class `dxf` (a class the styles and other records live in).
+fn first_object_of(document: &document::Document, dxf: &str) -> Option<Handle> {
+    document.objects.values().find_map(|o| match o {
+        document::objects::ObjectType::Arch(a) if a.dxf_name == dxf => Some(a.handle),
+        _ => None,
+    })
+}
+
+/// The styles and site face a drawing's survey figure names: the display style and figure
+/// style records its handle stream keeps, and the parcel face the figure sits on.
+fn survey_figure_context(document: &document::Document, donor: Handle) -> Option<(Handle, Handle, Handle)> {
+    let (mut display, mut style, mut face) = (None, None, None);
+    for r in arch(document, donor)?.typed_handles() {
+        if r.0 == 0 {
+            continue;
+        }
+        let h = Handle::new(r.0);
+        let dxf = match document.objects.get(&h) {
+            Some(document::objects::ObjectType::Arch(o)) => Some(o.dxf_name.as_str()),
+            _ => None,
+        };
+        match dxf {
+            Some("AECC_FEATURE_STYLE") if display.is_none() => display = Some(h),
+            Some("AECC_SVFIGURE_STYLE") if style.is_none() => style = Some(h),
+            _ => {
+                if face.is_none()
+                    && matches!(document.get_entity(h), Some(EntityType::Extended(x)) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL"))
+                {
+                    face = Some(h);
+                }
+            }
+        }
+    }
+    Some((display?, style?, face?))
+}
+
+/// A label collector style of the drawing, the first two; written like the application's
+/// own when the drawing carries fewer (the two every segment label keeps).
+fn collector_styles(doc: &mut document::Document) -> Result<(Handle, Handle), document::error::DxfError> {
+    let mut found: Vec<Handle> = doc
+        .objects
+        .values()
+        .filter_map(|o| match o {
+            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" => Some(a.handle),
+            _ => None,
+        })
+        .take(2)
+        .collect();
+    while found.len() < 2 {
+        let k = found.len() + 1;
+        found.push(c3d::add_point_label_style(doc, &format!("Label Style {k}"), |_| {})?);
+    }
+    Ok((found[0], found[1]))
+}
+
+/// An alignment label group over `start`..`start + length`: the begin and end marks around a
+/// label at each increment (a minor group's major marks sit `2 × increment` apart), or one
+/// label per geometry point of the alignment's first solved run.
+fn alignment_label_group(
+    kind: c3d::AlignmentLabelGroupKind,
+    start: f64,
+    length: f64,
+    increment: f64,
+    a: &document::classes::arch::ArchEntityData,
+) -> Option<c3d::AlignmentLabelGroup> {
+    use c3d::AlignmentLabelGroupKind as Kind;
+    let mut group = c3d::AlignmentLabelGroup {
+        kind,
+        labels: Vec::new(),
+        words: (69, 1),
+        doubles: [0.0, 0.0, 0.0, 1.0 / 12.0, 1.0 / 6.0],
+        range: (7, 0.0, 0.0),
+        increment: None,
+        point_kinds: Vec::new(),
+        guid: [0; 16],
+    };
+    match kind {
+        Kind::Station => {
+            if length <= 0.0 {
+                return None;
+            }
+            let major = |v: f64| vec![(0x0200_D61F, c3d::LabelKeyValue::Double(v))];
+            // The begin mark, a label at each increment inside, the end mark.
+            group.labels.push(c3d::AlignmentGroupLabel { keys: vec![(0x0300_D622, c3d::LabelKeyValue::Byte(1))].into_iter().chain(major(increment)).collect(), ids: Vec::new(), overrides: Vec::new() });
+            let mut s = start + increment;
+            while s < start + length - 1e-9 {
+                group.labels.push(c3d::AlignmentGroupLabel { keys: major(increment).into_iter().chain(vec![(0x0200_D020, c3d::LabelKeyValue::Double(s))]).collect(), ids: Vec::new(), overrides: Vec::new() });
+                s += increment;
+            }
+            group.labels.push(c3d::AlignmentGroupLabel { keys: major(increment).into_iter().chain(vec![(0x0300_D623, c3d::LabelKeyValue::Byte(1))]).collect(), ids: Vec::new(), overrides: Vec::new() });
+            group.increment = Some(increment);
+        }
+        Kind::MinorStation => {
+            if length <= 0.0 {
+                return None;
+            }
+            let keys = |s: f64| {
+                vec![
+                    (0x0200_D61F, c3d::LabelKeyValue::Double(2.0 * increment)),
+                    (0x0200_D620, c3d::LabelKeyValue::Double(increment)),
+                    (0x0200_D020, c3d::LabelKeyValue::Double(s)),
+                ]
+            };
+            let mut s = start;
+            while s < start + length - 1e-9 {
+                group.labels.push(c3d::AlignmentGroupLabel { keys: keys(s), ids: Vec::new(), overrides: Vec::new() });
+                s += increment;
+            }
+            group.increment = Some(increment);
+        }
+        Kind::GeomPoint => {
+            // One label per geometry point: the begin and end named, the points between
+            // carried as curve points (the corpus's own begin/end/curve-point properties).
+            for (k, p) in a.alignment_geometry_points().into_iter().enumerate() {
+                let (property, mark) = match p.name {
+                    "BP" => (0x0200_D004, 0.0),
+                    "EP" => (0x0200_D005, 1.0),
+                    _ => (0x0400_D052, 1.0),
+                };
+                group.labels.push(c3d::AlignmentGroupLabel {
+                    keys: vec![
+                        (0x0200_D61D, c3d::LabelKeyValue::Double(mark)),
+                        (0x0100_D068, c3d::LabelKeyValue::Long(property)),
+                        (0x0100_D61E, c3d::LabelKeyValue::Long(k as u32 + 1)),
+                    ],
+                    ids: Vec::new(),
+                    overrides: Vec::new(),
+                });
+            }
+            group.point_kinds = (1..=13).map(|k| 0x100 | k).collect();
+        }
+    }
+    (!group.labels.is_empty()).then_some(group)
+}
+
 impl OpenCADStudio {
     pub(super) fn civil(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
         let name = req.command;
@@ -1026,6 +1161,265 @@ impl OpenCADStudio {
                 }
                 crate::tf!("Pressure network {} created with {} pipe(s).", network, req.points.len() - 1).into_owned()
             }
+            "CREATESITE" => {
+                let description = req.text("description").unwrap_or("").to_owned();
+                let base = next_name(&self.tabs[i].scene.session.document, "AECC_PARCEL", "Site");
+                let first = base.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok()).unwrap_or(1);
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                // Site names are unique: count on when the counted name is taken.
+                let mut k = first;
+                let (site_name, site) = loop {
+                    let candidate = if k == first { base.clone() } else { format!("Site {k}") };
+                    match c3d::add_site(doc, &candidate, &description) {
+                        Ok(h) => break (candidate, h),
+                        Err(e) if k < 1000 && e.to_string().contains("exists") => k += 1,
+                        Err(e) => return Err(refused(e)),
+                    }
+                };
+                // The site joins the node of sites and brings its container: redraw everything.
+                changes.push((site, ChangeKind::Added));
+                crate::tf!("Site {} created.", site_name).into_owned()
+            }
+            "CREATESURVEYFIGURE" => {
+                let doc = &self.tabs[i].scene.session.document;
+                // Each closed polyline is the figure's traverse; the writer closes it itself.
+                let paths = req.objects[0]
+                    .iter()
+                    .filter_map(|h| doc.get_entity(*h))
+                    .map(|e| {
+                        let mut points = vertices(e)?;
+                        if points.len() > 1 && points.first().map(|p| (p.0.x, p.0.y)) == points.last().map(|p| (p.0.x, p.0.y)) {
+                            points.pop();
+                        }
+                        if points.iter().any(|p| p.1 != 0.0) {
+                            return Err(crate::t!("Survey figures of arcs are not written yet.").into_owned());
+                        }
+                        Ok(points.into_iter().map(|p| (p.0.x, p.0.y)).collect::<Vec<_>>())
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                // A figure joins the drawing's own survey database: its record carries the
+                // context of the drawing's straight-2D survey figure, styles and site face
+                // included (the writer refuses a drawing that has none).
+                let donor = doc
+                    .entities()
+                    .find_map(|e| match e {
+                        EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
+                        _ => None,
+                    })
+                    .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
+                let (display, style, face) = survey_figure_context(doc, donor)
+                    .ok_or_else(|| crate::t!("The drawing's survey figure does not name its display style, figure style and site face.").into_owned())?;
+                let site = arch(doc, donor)
+                    .and_then(|a| a.decode().strings.get(4).cloned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Site 1".to_owned());
+                let first = next_name(doc, "AECC_SVFIGURE", "Figure");
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let base = first.rsplit_once(' ').and_then(|(_, n)| n.parse::<usize>().ok()).unwrap_or(1);
+                let mut failed = None;
+                for (k, points) in paths.iter().enumerate() {
+                    let figure = format!("Figure {}", base + k);
+                    match c3d::add_survey_figure(doc, face, display, style, &figure, &site, points, layer) {
+                        Ok(h) => changes.push((h, ChangeKind::Added)),
+                        Err(e) => {
+                            failed = Some(refused(e));
+                            break;
+                        }
+                    }
+                }
+                match failed {
+                    Some(error) if changes.is_empty() => return Err(error),
+                    Some(error) => format!("{} {error}", crate::tf!("{} survey figure(s) created.", changes.len())),
+                    None => crate::tf!("{} survey figure(s) created.", changes.len()).into_owned(),
+                }
+            }
+            "CREATEMASSHAULLINE" => {
+                if req.points.is_empty() {
+                    return Ok(String::new());
+                }
+                let group = *req.objects[0].first().ok_or("no sample line group")?;
+                let doc = &self.tabs[i].scene.session.document;
+                let style = first_object_of(doc, "AECC_MASS_HAUL_LINE_STYLE")
+                    .ok_or_else(|| crate::t!("The drawing has no mass haul line style.").into_owned())?;
+                let line = next_name(doc, "AECC_MASSHAULLINE", "Mass Haul Line");
+                let free_haul = req.value("free_haul", 0.0);
+                let mut curve: Vec<(f64, f64)> = req.points.iter().map(|p| (p.x, p.y)).collect();
+                curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // The application numbers its lines' GUIDs; the drawing's count makes this one's.
+                let n = doc
+                    .entities()
+                    .filter(|e| {
+                        matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_MASSHAULLINE"))
+                    })
+                    .count() as u128
+                    + 1;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let h = c3d::add_mass_haul_line(doc, group, style, &line, free_haul, &curve, n.to_be_bytes(), layer).map_err(refused)?;
+                changes.push((h, ChangeKind::Added));
+                crate::tf!("Mass haul line {} created with {} point(s).", line, curve.len()).into_owned()
+            }
+            "ADDALIGNMENTLABELGROUP" => {
+                let alignment = *req.objects[0].first().ok_or("no alignment")?;
+                let doc = &self.tabs[i].scene.session.document;
+                let increment = req.value("increment", 25.0);
+                if increment <= 0.0 {
+                    return Err(crate::t!("The increment must be positive.").into_owned());
+                }
+                let a = arch(doc, alignment).ok_or("no alignment")?;
+                let start = a.alignment_start_station().unwrap_or(0.0);
+                let length: f64 = a.alignment_pieces().iter().map(|(_, p)| p.windows(2).map(|w| w[0].distance(&w[1])).sum::<f64>()).sum();
+                let kind = match req.text("kind").unwrap_or(crate::modules::civil::ALIGNMENT_LABEL_GROUPS[0]) {
+                    "Minor stations" => c3d::AlignmentLabelGroupKind::MinorStation,
+                    "Geometry points" => c3d::AlignmentLabelGroupKind::GeomPoint,
+                    _ => c3d::AlignmentLabelGroupKind::Station,
+                };
+                let group = alignment_label_group(kind, start, length, increment, a)
+                    .ok_or_else(|| crate::t!("The alignment cannot be solved.").into_owned())?;
+                let label = a.decode().strings.get(3).cloned().unwrap_or_else(|| "the alignment".into());
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let style = match first_object_of(doc, "AECC_LABEL_COLLECTOR_STYLE") {
+                    Some(h) => h,
+                    None => c3d::add_point_label_style(doc, "Label Group", |_| {}).map_err(refused)?,
+                };
+                let h = c3d::add_alignment_label_group(doc, alignment, style, layer, &group).map_err(refused)?;
+                changes.push((alignment, ChangeKind::Modified));
+                changes.push((h, ChangeKind::Added));
+                crate::tf!("Label group added to {}.", label).into_owned()
+            }
+            "ADDPROFILELABELGROUP" => {
+                let profile = *req.objects[0].first().ok_or("no profile")?;
+                let view = *req.objects[1].first().ok_or("no profile view")?;
+                let kind = req.text("kind").unwrap_or(crate::modules::civil::PROFILE_LABEL_GROUPS[2]);
+                use c3d::{CurveKind, StationLabelGroupKind};
+                let (curve, station) = match kind {
+                    "Sag curves" => (Some(CurveKind::Sag), None),
+                    "Crest curves" => (Some(CurveKind::Crest), None),
+                    "Minor stations" => (None, Some(StationLabelGroupKind::MinorStation)),
+                    "Horizontal geometry points" => (None, Some(StationLabelGroupKind::HAGeomPoint)),
+                    _ => (None, Some(StationLabelGroupKind::Station)),
+                };
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let style = match first_object_of(doc, "AECC_LABEL_COLLECTOR_STYLE") {
+                    Some(h) => h,
+                    None => c3d::add_point_label_style(doc, "Label Group", |_| {}).map_err(refused)?,
+                };
+                // The corpus's create form: the group's settings and class run, the
+                // application fills the labels when it regenerates the view.
+                let h = match (curve, station) {
+                    (Some(kind), _) => c3d::add_valignment_curve_label_group(doc, profile, style, view, layer, &c3d::CurveLabelGroup::new(kind)),
+                    (_, Some(kind)) => c3d::add_valignment_station_label_group(doc, profile, style, view, layer, &c3d::StationLabelGroup::new(kind)),
+                    _ => unreachable!("one kind is set"),
+                }
+                .map_err(refused)?;
+                changes.extend([(profile, ChangeKind::Modified), (view, ChangeKind::Modified), (h, ChangeKind::Added)]);
+                crate::t!("Profile label group added.").into_owned()
+            }
+            "ADDSECTIONBAND" => {
+                let view = *req.objects[0].first().ok_or("no section view")?;
+                let doc = &self.tabs[i].scene.session.document;
+                let frame = arch(doc, view).and_then(|a| a.section_view_frame());
+                // The corpus's band: the start edge, the offset-0 label, the offsets (the
+                // view's own when its frame reads), the end edge.
+                let edge = |mark: u32| c3d::SectionDataBandLabel {
+                    keys: vec![(mark, c3d::BandKeyValue::Byte(1)), (0x0101_5013, c3d::BandKeyValue::Long(1))],
+                    run: 0xA001,
+                    ids: vec![0x0101_5013, 0x0202_C012, 0x0302_C108, 0x0302_C109],
+                };
+                let offset = |o: f64| c3d::SectionDataBandLabel {
+                    keys: vec![(0x0202_C012, c3d::BandKeyValue::Double(o)), (0x0101_5013, c3d::BandKeyValue::Long(1))],
+                    run: 0xA001,
+                    ids: vec![0x0101_5013, 0x0202_C012, 0x0302_C108, 0x0302_C109],
+                };
+                let mut labels = vec![
+                    edge(0x0302_C108),
+                    c3d::SectionDataBandLabel { keys: vec![(0x0101_5013, c3d::BandKeyValue::Long(1))], run: 0xA003, ids: vec![0x0101_5013] },
+                ];
+                if let Some(f) = frame {
+                    for o in [f.offset_min, f.offset_max] {
+                        if labels.iter().all(|l| l.keys.first().map(|(k, _)| *k) != Some(0x0202_C012) || l.keys.iter().any(|(k, v)| matches!((k, v), (0x0202_C012, c3d::BandKeyValue::Double(x)) if *x == o))) {
+                            labels.push(offset(o));
+                        }
+                    }
+                }
+                labels.push(edge(0x0302_C109));
+                let group = c3d::SectionDataBandGroup { labels, words: (69, 1), doubles: [0.0, 0.0, 0.0, 1.0 / 6.0], stagger: 0, range: (7, 0.0, 0.0), band: 1, guid: [0; 16] };
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let h = c3d::add_section_data_band_label_group(doc, view, layer, &group).map_err(refused)?;
+                changes.push((view, ChangeKind::Modified));
+                changes.push((h, ChangeKind::Added));
+                crate::t!("Section data band added.").into_owned()
+            }
+            "ADDSEGMENTLABEL" => {
+                let target = *req.objects[0].first().ok_or("no feature line")?;
+                let doc = &self.tabs[i].scene.session.document;
+                // The record's form rides the drawing's own general segment label: its
+                // scaffold runs and anchor doubles carried verbatim.
+                let (scaffold, anchors) = doc
+                    .entities()
+                    .find_map(|e| match e {
+                        EntityType::Extended(x) => match &x.data {
+                            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_GENERAL_SEGMENT_LABEL" => {
+                                match a.general_segment_body()? {
+                                    c3d::GeneralSegmentBody::Attached(body) => Some((body.scaffold, body.anchors)),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .ok_or_else(|| crate::t!("The drawing has no general segment label to carry the label's form.").into_owned())?;
+                let station = req.value("station", 0.0);
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (style, alt) = collector_styles(doc).map_err(refused)?;
+                let h = c3d::add_general_segment_label(doc, target, c3d::GeneralSegmentPosition::Station(station), anchors, style, alt, layer, &scaffold).map_err(refused)?;
+                changes.push((target, ChangeKind::Modified));
+                changes.push((h, ChangeKind::Added));
+                crate::t!("Segment label added.").into_owned()
+            }
+            "ADDPARCELSEGMENTLABEL" => {
+                let labeled = *req.objects[0].first().ok_or("no lot line")?;
+                let at = *req.points.first().ok_or("no point")?;
+                let segment = req.value("segment", 0.0);
+                if segment < 0.0 || segment.fract() != 0.0 {
+                    return Err(crate::t!("The segment must be a whole number from 0.").into_owned());
+                }
+                let fraction = req.value("fraction", 0.5);
+                if !(0.0..1.0).contains(&fraction) {
+                    return Err(crate::t!("The fraction along the segment must be from 0 and below 1.").into_owned());
+                }
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (style, alt) = collector_styles(doc).map_err(refused)?;
+                let h = c3d::add_parcel_segment_label(doc, labeled, style, alt, segment as usize, fraction, (at.x, at.y), layer).map_err(refused)?;
+                changes.push((labeled, ChangeKind::Modified));
+                changes.push((h, ChangeKind::Added));
+                crate::t!("Parcel segment label added.").into_owned()
+            }
+            "CREATEGRADINGGROUP" => {
+                let doc = &self.tabs[i].scene.session.document;
+                let members = req.objects[0].clone();
+                let group = next_name(doc, "AECC_GRADING_GROUP", "Grading Group");
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                // With gradings the group lists them (all grading from one site); without,
+                // the application's own fresh empty group.
+                let h = if members.is_empty() {
+                    c3d::create::add_grading_group_named(doc, &group)
+                } else {
+                    c3d::create::add_grading_group_with_members(doc, &group, &members)
+                }
+                .map_err(refused)?;
+                changes.push((h, ChangeKind::Added));
+                crate::tf!("Grading group {} created with {} member(s).", group, members.len()).into_owned()
+            }
             _ => return Err(crate::t!("Unknown civil command.").into_owned()),
         };
         self.tabs[i].dirty = true;
@@ -1158,6 +1552,30 @@ impl OpenCADStudio {
             Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
             Err(e) => self.command_line.push_error(&e.to_string()),
         }
+    }
+
+    /// The Name row of a selected network part (a structure or a pipe): the typed name.
+    pub(super) fn commit_network_part_name(&mut self) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        let field = crate::entities::civil::NETWORK_PART_NAME;
+        self.tabs[i].properties.active_field = None;
+        let Some(typed) = self.tabs[i].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field)) else {
+            return iced::Task::none();
+        };
+        let name = typed.trim().to_string();
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            match c3d::set_network_part_name(&mut self.tabs[i].scene.session.document, h, &name) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
     }
 
     /// The Name row of a selected COGO point: the typed name, none when cleared.

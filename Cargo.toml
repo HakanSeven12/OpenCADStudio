@@ -129,7 +129,6 @@ allsorts = { package = "allsorts-azul", version = "0.17.4", default-features = f
 # raster images (`gif`, `image-webp`, `zune-jpeg`, and PNG via `tiny-skia`).
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "text"] }
 i18n-embed = { version = "0.16", features = ["fluent-system"] }
-i18n-embed-fl = "0.10"
 rust-embed = "8"
 inventory = "0.3"
 rustc-hash = "2"

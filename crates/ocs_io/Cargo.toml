@@ -51,7 +51,6 @@ rustc-hash = "2"
 sha2 = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
-i18n-embed-fl = "0.10"
 
 [dev-dependencies]
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }

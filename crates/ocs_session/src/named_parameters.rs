@@ -743,4 +743,12 @@ mod quoted_reference_tests {
             assert!(parse(bad).is_err());
         }
     }
+
+    #[test]
+    fn batch_rename_exchanges_names_in_one_pass() {
+        assert_eq!(
+            rename_references("a + 2 * `b`", &[("a", "b"), ("b", "a")]).unwrap(),
+            "b + 2 * `a`"
+        );
+    }
 }

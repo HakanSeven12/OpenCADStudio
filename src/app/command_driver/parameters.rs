@@ -26,11 +26,18 @@ impl OpenCADStudio {
             return Ok(updates);
         }
         let values = table.resolve_all();
+        let current = scene.named_parameters();
         for (handle, link) in property_link::drawing_links(doc) {
             let name = renamed
                 .iter()
                 .find(|(old, _)| *old == link.name)
                 .map_or(link.name, |(_, new)| *new);
+            // A source deleted in another editor, or a paste from a drawing
+            // with the same fingerprint, must not block unrelated edits. A
+            // parameter created under that name takes the link back.
+            if !current.contains(link.name) && !table.contains(name) {
+                continue;
+            }
             let field = link.target.field();
             let value = values.get(name).and_then(|result| result.as_ref().ok()).copied()
                     .filter(|v| link.target.accepts(*v))
@@ -51,6 +58,15 @@ impl OpenCADStudio {
             });
         }
         Ok(updates)
+    }
+
+    /// Covers properties linked through a parameter derived from `name`.
+    fn check_delete_against_links(&self, i: usize, name: &str) -> Result<(), String> {
+        let mut table = self.tabs[i].scene.named_parameters().clone();
+        table.remove(name);
+        self.property_updates(i, &table, &[]).map(drop).map_err(|_| {
+            format!("Parameter {name} is used by a linked property. Replace the link with a number first.")
+        })
     }
 
     fn apply_property_updates(&mut self, i: usize, updates: Vec<PropertyUpdate>) {
@@ -197,9 +213,17 @@ impl OpenCADStudio {
             self.command_line.push_error(&error.to_string());
             return;
         }
-        let pending = self.begin_undo(i, "New parameter", 0, true);
+        let updates = match self.property_updates(i, &table, &[]) {
+            Ok(updates) => updates,
+            Err(error) => {
+                self.command_line.push_error(&error);
+                return;
+            }
+        };
+        let pending = self.begin_undo(i, "New parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
+        self.apply_property_updates(i, updates);
         self.tabs[i].scene.sync_native_parametric_graph();
         self.tabs[i].dirty = true;
         if let Some(pd) = pending {
@@ -329,9 +353,7 @@ impl OpenCADStudio {
                 .push_error(&format!("Parameter {name} is used by a constraint."));
             return;
         }
-        let mut table = self.tabs[i].scene.named_parameters().clone();
-        table.remove(name);
-        if let Err(error) = self.property_updates(i, &table, &[]) {
+        if let Err(error) = self.check_delete_against_links(i, name) {
             self.command_line.push_error(&error);
             return;
         }
@@ -878,9 +900,7 @@ impl OpenCADStudio {
         else {
             return Task::none();
         };
-        let mut table = self.tabs[i].scene.named_parameters().clone();
-        table.remove(&name);
-        if let Err(error) = self.property_updates(i, &table, &[]) {
+        if let Err(error) = self.check_delete_against_links(i, &name) {
             self.command_line.push_error(&error);
             return Task::none();
         }

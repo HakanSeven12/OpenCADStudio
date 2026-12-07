@@ -1950,7 +1950,14 @@ impl OpenCADStudio {
                             || self.tabs[i].properties.source_handles.len() > 1
                             || !evaluates_expression
                             || (target == Target::MTextHeight
-                                && scene.annotative_text_height_factor(handles[0]).is_some())
+                                && scene.session.document.get_entity(handles[0]).is_some_and(
+                                    |entity| {
+                                        crate::entities::annotative::is_annotative(
+                                            &scene.session.document,
+                                            entity,
+                                        )
+                                    },
+                                ))
                         {
                             self.command_line.push_error("Select one object with an editable, supported property to link a parameter.");
                             return Task::none();

@@ -3726,7 +3726,8 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                             }
                         }
                     }
-                    for link in links(doc, entity) {
+                    let parameters = self.tabs[i].scene.named_parameters();
+                    for link in links(doc, entity).filter(|link| parameters.contains(link.name)) {
                         panel
                             .property_links
                             .insert(link.target.field(), Some(link.name.to_owned()));

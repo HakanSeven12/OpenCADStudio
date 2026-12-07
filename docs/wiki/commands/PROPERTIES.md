@@ -18,4 +18,4 @@ Run `PROPERTIES` to open the Properties palette. Run it again to close it.
 
 Enter a number to keep that size independently. Clear a linked dimension override to inherit its dimension style again. Escape cancels an edit. Arithmetic entered directly in Properties gives a one-time value. Put a formula in PARAMETERS to keep it live.
 
-Save in a modern DWG or DXF format to keep the drawing parameters and links. Other editors can read the ordinary drawing sizes. A paste into a drawing with a different fingerprint keeps those sizes independently.
+Save in a modern DWG or DXF format to keep the drawing parameters and links. Other editors can read the ordinary drawing sizes. A paste into a drawing with a different fingerprint keeps those sizes independently. If the drawing no longer has the linked parameter, for example after another editor deleted it, the size stays as it is. A new parameter with that name links it again.

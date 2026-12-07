@@ -1078,6 +1078,84 @@ mod parametric_constraint_undo_tests {
         );
     }
 
+    #[test]
+    fn a_missing_link_source_blocks_nothing_and_a_typed_number_replaces_the_link() {
+        use crate::entities::{dim_override, property_link::drawing_links};
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let dim = DimensionLinear::horizontal(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
+        let dimension = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
+        app.create_parameter(i, "other", "1");
+        app.create_parameter(i, "detail", "2");
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(dimension, true);
+        app.tabs[i].selected_handle = Some(dimension);
+        app.refresh_properties();
+        let commit = |app: &mut OpenCADStudio, value: &str| {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field: "dim_arrow_size",
+                value: value.into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit("dim_arrow_size")));
+        };
+        let arrow = |app: &OpenCADStudio| {
+            let entity = app.tabs[i].scene.session.document.get_entity(dimension).unwrap();
+            dim_override::real(
+                &entity.common().extended_data,
+                dim_override::property_real_code("dim_arrow_size").unwrap(),
+            )
+        };
+        let links = |app: &OpenCADStudio| drawing_links(&app.tabs[i].scene.session.document).count();
+        let panel_source = |app: &OpenCADStudio| {
+            app.tabs[i]
+                .properties
+                .property_links
+                .get("dim_arrow_size")
+                .cloned()
+                .flatten()
+        };
+        commit(&mut app, "detail");
+        assert_eq!(arrow(&app), Some(2.0));
+        assert_eq!(panel_source(&app).as_deref(), Some("detail"));
+
+        // As if another editor deleted the parameter and kept the sizes.
+        app.tabs[i].scene.named_parameters_mut().remove("detail");
+        app.refresh_properties();
+        assert_eq!(panel_source(&app), None);
+        app.command_line.last_error = None;
+        app.apply_parameter_input(i, "other", "5");
+        assert_eq!(app.command_line.last_error, None);
+        assert_eq!(app.tabs[i].scene.named_parameters().resolve("other"), Ok(5.0));
+        assert_eq!(arrow(&app), Some(2.0));
+
+        app.create_parameter(i, "detail", "3");
+        assert_eq!(arrow(&app), Some(3.0));
+        app.delete_parameter(i, "detail");
+        assert!(app
+            .command_line
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("used by a linked property")));
+        assert!(app.tabs[i].scene.named_parameters().contains("detail"));
+
+        app.refresh_properties();
+        commit(&mut app, "7");
+        assert_eq!(links(&app), 0);
+        app.apply_parameter_input(i, "detail", "9");
+        assert_eq!(arrow(&app), Some(7.0));
+        app.command_line.last_error = None;
+        app.delete_parameter(i, "detail");
+        assert_eq!(app.command_line.last_error, None);
+        assert!(!app.tabs[i].scene.named_parameters().contains("detail"));
+    }
+
     /// A row that fails to validate (here, a formula that doesn't parse)
     /// must not silently vanish or corrupt the table: it's reported as an
     /// error and simply isn't added, while a valid row alongside it still

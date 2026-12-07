@@ -794,7 +794,6 @@ impl Scene {
             .then_some((width, height))
     }
 
-    /// Fit the camera to a world-space bounding box (corners p1, p2).
     /// `min..max` grown so that, fitted to the whole model view, it shows
     /// in the largest part of the view `fit_cover` leaves free (a plan view
     /// only; otherwise as given).
@@ -838,6 +837,7 @@ impl Scene {
         (centre - half, centre + half)
     }
 
+    /// Fit the camera to a world-space bounding box (corners p1, p2).
     pub fn zoom_to_window(&mut self, p1: glam::Vec3, p2: glam::Vec3) {
         let min = p1.min(p2);
         let max = p1.max(p2);

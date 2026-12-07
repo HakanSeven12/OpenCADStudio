@@ -4194,6 +4194,12 @@ bg={bg_ms:.1}ms n={view_count}"
                                 .geo_data()
                                 .map(crate::entities::object_data::geo_system_label),
                             plugin_busy: self.plugin_busy(),
+                            jobs_busy: crate::app::background_jobs::global()
+                                .view_at(iced::time::Instant::now())
+                                .map(|jobs| crate::ui::statusbar::JobsBusy {
+                                    labels: jobs.labels,
+                                    percent: jobs.percent,
+                                }),
                             plugin_status: self.plugins.plugin_status.values().map(String::as_str).collect(),
                         },
                         crate::ui::statusbar::StatusBarModes {
@@ -4680,6 +4686,14 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        // Background jobs show a status-bar pill once they have run a while;
+        // nothing else redraws a quiet window, so wake it until they end.
+        let jobs_pulse = if crate::app::background_jobs::global().any_running() {
+            every(crate::app::background_jobs::PULSE_EVERY)
+                .map(|_| Message::Background(BackgroundMsg::JobsPulse))
+        } else {
+            Subscription::none()
+        };
         // A deferred Properties rebuild (huge selection commit) runs on the
         // next frame instead of blocking the click that committed it.
         let properties_refresh = if self.pointer_pulses.properties_refresh_pending.is_some() {
@@ -4963,6 +4977,7 @@ impl OpenCADStudio {
             move_coalesce,
             box_preview,
             plugin_frame,
+            jobs_pulse,
             properties_refresh,
             qselect_input,
             nav_settle,

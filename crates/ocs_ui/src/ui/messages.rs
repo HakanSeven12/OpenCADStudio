@@ -2311,6 +2311,9 @@ pub enum FileImportMsg {
 /// The end of work done off the UI thread: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum BackgroundMsg {
+    /// A wake-up while background jobs run, so the status bar redraws and
+    /// shows (or updates) their pill with nothing else going on.
+    JobsPulse,
     /// The end of a read of a file that a node graph node reads.
     GraphFileRead(Box<FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it

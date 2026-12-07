@@ -45,11 +45,20 @@ fn entity_records_allowed(
     plugin_id: &str,
     entity: &crate::host::EntityType,
 ) -> bool {
-    entity
-        .common()
-        .extended_data
-        .records()
+    let records = entity.common().extended_data.records();
+    if records.is_empty() {
+        return true;
+    }
+    // A record the stored entity already carries unchanged is not a write:
+    // a plugin replacing an entity round-trips other plugins' records.
+    let stored: Vec<crate::host::ExtendedDataRecord> = host
+        .document()
+        .get_entity(entity.common().handle)
+        .map(|e| e.common().extended_data.records().to_vec())
+        .unwrap_or_default();
+    records
         .iter()
+        .filter(|record| !stored.contains(record))
         .all(|record| record_write_allowed(host, plugin_id, record))
 }
 

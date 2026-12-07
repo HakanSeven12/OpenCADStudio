@@ -4145,6 +4145,16 @@ bg={bg_ms:.1}ms n={view_count}"
                             &tab.scene.session.document.header,
                         ),
                     );
+                    // The style the visual style pill shows: the one the view
+                    // is drawn with, an entered layout viewport's own or the tab's.
+                    let status_render_mode = if tab.scene.session.current_layout != "Model" {
+                        tab.scene
+                            .session
+                            .active_viewport_render_mode()
+                            .unwrap_or(tab.render_mode)
+                    } else {
+                        tab.render_mode
+                    };
                     let status_menu_data = crate::ui::statusbar::StatusMenuData {
                         layout_names: Arc::clone(&layout_names),
                         polar_custom_input: &self.status_ui.polar_custom_input,
@@ -4204,6 +4214,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            render_mode: status_render_mode,
+                            render_style_name: named_visual_style(&tab.scene, status_render_mode),
                         },
                         crate::ui::statusbar::StatusBarReadout {
                             cursor_world: cursor_coord,

@@ -3769,6 +3769,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         // Not WYSIWYG (MTEXTFIXED 2): a text too small to read
                         // is shown at a readable size, and level.
                         if !crate::app::mtext_prefs::prefs().wysiwyg {
+                            (x, y) = overlay::level_on_screen(x, y);
                             let shown = x.x.hypot(x.y) * ed.height_value() as f32;
                             if shown < overlay::MTEXT_READABLE_BELOW_PX {
                                 let k = overlay::MTEXT_READABLE_PX / shown.max(1e-9);

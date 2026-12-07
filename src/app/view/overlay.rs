@@ -963,6 +963,21 @@ pub(super) fn table_cell_editor_overlay(
     )
 }
 
+/// The screen axes of one drawing unit along X and Y (`x`, `y`, pixels, y
+/// down) made level on the screen, at the same size and handedness: the
+/// frame the in-place editor lays a text out in when it is not WYSIWYG
+/// (MTEXTFIXED 2). In a view turned about Z (DVIEW twist, a turned UCS
+/// view) the drawing's X is not across the screen, and a level text was
+/// shown turned with it.
+pub(super) fn level_on_screen(x: Vector, y: Vector) -> (Vector, Vector) {
+    let size = x.x.hypot(x.y);
+    let mirrored = x.x * y.y - x.y * y.x > 0.0;
+    (
+        Vector::new(size, 0.0),
+        Vector::new(0.0, if mirrored { size } else { -size }),
+    )
+}
+
 /// The angle the in-place editor shows the text at: its own, or level when
 /// the editor is not WYSIWYG (MTEXTFIXED 2).
 pub(super) fn editor_angle(ed: &super::super::mtext_editor::MTextEditorState) -> f32 {

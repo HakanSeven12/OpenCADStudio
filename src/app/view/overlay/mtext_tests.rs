@@ -683,3 +683,19 @@ fn truetype_letters_are_filled_and_dark_on_a_light_sheet() {
         "the fill is dark on the white sheet"
     );
 }
+
+/// A view turned -90° about Z shows the drawing's X up the screen; the
+/// in-place editor (not WYSIWYG) still lays a level text across it, at the
+/// same size, and a mirrored view stays mirrored.
+#[test]
+fn a_level_editor_frame_follows_the_screen_not_the_drawing() {
+    // Turned: X up the screen (y down in pixels), Y to the left.
+    let (x, y) = level_on_screen(Vector::new(0.0, -3.0), Vector::new(-3.0, 0.0));
+    assert_eq!((x, y), (Vector::new(3.0, 0.0), Vector::new(0.0, -3.0)));
+    // Not turned: unchanged.
+    let (x, y) = level_on_screen(Vector::new(2.0, 0.0), Vector::new(0.0, -2.0));
+    assert_eq!((x, y), (Vector::new(2.0, 0.0), Vector::new(0.0, -2.0)));
+    // Mirrored: Y down the screen.
+    let (_, y) = level_on_screen(Vector::new(2.0, 0.0), Vector::new(0.0, 2.0));
+    assert_eq!(y, Vector::new(0.0, 2.0));
+}

@@ -66,11 +66,14 @@ fn clip_triangles_px(img: &document::entities::RasterImage) -> Vec<[f64; 2]> {
     let Some(poly) = crate::entities::raster_image::image_clip_polygon(img) else {
         return quad();
     };
-    // Inside mode shows the image with the boundary cut out.
+    // Inside mode shows the image with the boundary cut out. Even-odd rings
+    // fill a boundary that crosses itself (a traced clip doubling back on a
+    // spike) the way the commercial application does; the simple-polygon
+    // triangulation gives up on it, and the whole picture showed instead.
     let (points, triangles) = if img.clip_boundary.clip_mode == ClipMode::Inside {
-        ocs_geom::geom2d::triangulate(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], &[poly])
+        ocs_geom::geom2d::triangulate_rings(&[vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], poly])
     } else {
-        ocs_geom::geom2d::triangulate(&poly, &[])
+        ocs_geom::geom2d::triangulate_rings(&[poly])
     };
     let tris: Vec<[f64; 2]> = triangles
         .into_iter()
@@ -802,10 +805,12 @@ fn underlay_visible_uv(u: &document::entities::Underlay, rect: [f64; 4]) -> Vec<
         .iter()
         .map(|p| [(p[0] - rect[0]) / page_w, (p[1] - rect[1]) / page_h])
         .collect();
+    // Even-odd rings, as for an image clip: a self-crossing boundary still
+    // clips.
     let (points, triangles) = if u.clip_inverted {
-        ocs_geom::geom2d::triangulate(&page, &[ring])
+        ocs_geom::geom2d::triangulate_rings(&[page, ring])
     } else {
-        ocs_geom::geom2d::triangulate(&ring, &[])
+        ocs_geom::geom2d::triangulate_rings(&[ring])
     };
     triangles
         .into_iter()
@@ -988,6 +993,54 @@ pub use crate::media::image_source::*;
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// A polygonal clip whose outline crosses itself in a small loop (as
+    /// clips traced along a corridor of orthophotos come out) still clips to
+    /// the polygon, as the commercial application draws it. Falling back to
+    /// the whole picture showed the image's no-data margin over its
+    /// neighbours.
+    #[test]
+    fn a_self_crossing_clip_polygon_still_clips_the_image() {
+        use document::entities::{ClipType, ImageDisplayFlags, RasterImage};
+        use document::types::Vector2;
+
+        let mut img = RasterImage::default();
+        img.size = Vector2::new(100.0, 100.0);
+        img.clipping_enabled = true;
+        img.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+        img.clip_boundary.clip_type = ClipType::Polygonal;
+        // A 60 x 60 square whose bottom edge runs out to a spike and comes
+        // back across itself, with a repeated vertex, the way such clips are
+        // traced.
+        img.clip_boundary.vertices = [
+            (20.0, 20.0),
+            (60.0, 25.0),
+            (60.0, 25.0),
+            (65.0, 5.0),
+            (55.0, 30.0),
+            (80.0, 40.0),
+            (80.0, 80.0),
+            (20.0, 80.0),
+        ]
+        .into_iter()
+        .map(|(x, y)| Vector2::new(x, y))
+        .collect();
+
+        let tris = clip_triangles_px(&img);
+        let area: f64 = tris
+            .chunks(3)
+            .map(|t| {
+                ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1])
+                    - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]))
+                    .abs()
+                    / 2.0
+            })
+            .sum();
+        assert!(
+            (3100.0..3250.0).contains(&area),
+            "the clip covers {area:.0} px², the polygon about 3184 (the whole picture is 10000)"
+        );
+    }
 
     /// The decode peak per layout: into_rgba8 is a MOVE for Rgba8 only —
     /// every other layout pays native + RGBA coexisting. GIF additionally

@@ -5979,6 +5979,7 @@ impl Scene {
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
+            || self.session.visibility.refedit_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
     }
 
@@ -6023,9 +6024,23 @@ impl Scene {
             return;
         }
         let old = std::mem::replace(&mut self.session.visibility.mtext_editor_hidden, handle);
+        self.refresh_single_hidden(old, handle);
+    }
+
+    /// Hide the reference REFEDIT checked out (`None` shows it again).
+    pub fn set_refedit_hidden(&mut self, handle: Option<Handle>) {
+        if self.session.visibility.refedit_hidden == handle {
+            return;
+        }
+        let old = std::mem::replace(&mut self.session.visibility.refedit_hidden, handle);
+        self.refresh_single_hidden(old, handle);
+    }
+
+    /// Redraw the entities a single-handle hide switched from `old` to `new`.
+    fn refresh_single_hidden(&mut self, old: Option<Handle>, new: Option<Handle>) {
         let changes: Vec<_> = old
             .into_iter()
-            .chain(handle)
+            .chain(new)
             .map(|h| (h, ChangeKind::Modified))
             .collect();
         if !changes.is_empty() {
@@ -6484,6 +6499,7 @@ impl Scene {
         self.previews.preview_hidden.clear();
         self.previews.command_preview_hidden.clear();
         self.session.visibility.mtext_editor_hidden = None;
+        self.session.visibility.refedit_hidden = None;
     }
 
     /// First content viewport handle in the current layout, used as fallback target
@@ -13308,7 +13324,8 @@ impl Scene {
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty()
-            || self.session.visibility.mtext_editor_hidden.is_some();
+            || self.session.visibility.mtext_editor_hidden.is_some()
+            || self.session.visibility.refedit_hidden.is_some();
         let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
         let walk_hides = |layer: LayerRef<'doc>| {
             layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))

@@ -96,6 +96,9 @@ pub struct RefEditSession {
     pub xref_path: Option<String>,
     /// Objects outside the working set can't be selected while it is open.
     pub lock: bool,
+    /// The reference not drawn while its definition is checked out: the
+    /// picked one when it is edited itself (not a nested reference).
+    pub hidden_insert: Option<Handle>,
     /// The external reference's named objects the working set uses under
     /// host names, and the host records made for the session.
     pub names: RefEditNames,

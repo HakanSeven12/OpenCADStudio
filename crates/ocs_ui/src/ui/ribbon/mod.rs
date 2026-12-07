@@ -2641,7 +2641,7 @@ impl Ribbon {
             .padding([6, 10])
         };
         let state_manager = column![
-            footer_row(format!("{}…", t!("Layer Manager")), Message::MenuCommand("LAYER".into())),
+            footer_row(format!("{}…", t!("Layer Manager")), Message::MenuCommand("LAYERS".into())),
             footer_row(
                 t!("Layer State Manager…").into_owned(),
                 Message::LayerState(LayerStateMsg::ManagerOpen),

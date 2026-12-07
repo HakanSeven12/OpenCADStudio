@@ -89,6 +89,8 @@ mod drawing_properties;
 pub(crate) mod filter_dialog;
 mod find_replace;
 pub(crate) use crate::text_match;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) mod background_jobs;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;

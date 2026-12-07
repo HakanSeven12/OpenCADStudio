@@ -54,3 +54,72 @@ fn worker_panic_is_reported_on_the_command_line() {
     assert!(error.contains("STL export"), "error = {error}");
     assert!(error.contains("worker exploded"), "error = {error}");
 }
+
+/// What the status bar would list at `ahead` from now: the labels of the
+/// registry's view, so a test only looks at its own, uniquely named job.
+fn listed(label: &str, ahead: std::time::Duration) -> bool {
+    crate::app::background_jobs::global()
+        .view_at(iced::time::Instant::now() + ahead)
+        .is_some_and(|view| view.labels.iter().any(|l| l == label))
+}
+
+#[test]
+fn a_running_job_is_listed_until_its_result_is_processed() {
+    let label = "HEADLESS_JOB_LISTED";
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    let task = background_task(
+        label,
+        move || {
+            let _ = hold.recv();
+            7
+        },
+        |value: i32| {
+            Message::Background(BackgroundMsg::BackgroundTaskFailed {
+                context: "done".into(),
+                detail: value.to_string(),
+            })
+        },
+    );
+    // Still running: registered, hidden while it is young, shown once it has
+    // run past the threshold.
+    assert!(!listed(label, std::time::Duration::ZERO));
+    assert!(listed(label, crate::app::background_jobs::SHOW_AFTER));
+    assert!(crate::app::background_jobs::global().any_running());
+
+    release.send(()).unwrap();
+    let mut app = OpenCADStudio::new_for_test();
+    app.drive_headless_task(task)
+        .expect("task drives headlessly");
+    assert!(
+        !listed(label, std::time::Duration::from_secs(60)),
+        "the job is gone once its result is processed"
+    );
+}
+
+#[test]
+fn a_panicking_job_is_not_left_listed() {
+    let label = "HEADLESS_JOB_PANIC";
+    let task = background_task(label, || panic!("worker exploded"), |()| Message::Noop);
+    assert!(listed(label, crate::app::background_jobs::SHOW_AFTER));
+    let mut app = OpenCADStudio::new_for_test();
+    app.drive_headless_task(task)
+        .expect("task drives headlessly");
+    assert!(!listed(label, std::time::Duration::from_secs(60)));
+}
+
+#[test]
+fn a_dropped_task_does_not_leave_its_job_listed() {
+    let label = "HEADLESS_JOB_DROPPED";
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    let task = background_task(
+        label,
+        move || {
+            let _ = hold.recv();
+        },
+        |()| Message::Noop,
+    );
+    assert!(listed(label, crate::app::background_jobs::SHOW_AFTER));
+    drop(task);
+    assert!(!listed(label, std::time::Duration::from_secs(60)));
+    let _ = release.send(());
+}

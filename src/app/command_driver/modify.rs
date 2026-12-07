@@ -916,6 +916,13 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         use crate::modules::draw::modify::pedit::{apply_pedit, convert_to_polyline, PeditOp};
 
+        // PEDIT Spline samples by the drawing's SPLINETYPE and SPLINESEGS.
+        {
+            let header = &self.tabs[tab].scene.session.document.header;
+            crate::entities::polyline::set_spline_type(header.spline_type);
+            crate::entities::polyline::set_spline_segments(header.spline_segments);
+        }
+
         if !matches!(
             &op,
             PeditOp::Multiple(_, _) | PeditOp::JoinSelection(_, _, _)

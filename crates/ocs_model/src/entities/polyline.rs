@@ -190,11 +190,17 @@ thread_local! {
     /// The drawing's SPLINESEGS, seeded with the Properties panel so its
     /// Fit/Smooth row samples a spline-fit 2D polyline as the drawing asks.
     static SPLINE_SEGMENTS: std::cell::Cell<i16> = const { std::cell::Cell::new(8) };
+    /// The drawing's SPLINETYPE (5 quadratic, 6 cubic), for PEDIT Spline.
+    static SPLINE_TYPE: std::cell::Cell<i16> = const { std::cell::Cell::new(6) };
 }
 
 // ponytail: a negative SPLINESEGS (arc-fit samples) is taken by its magnitude.
 pub fn set_spline_segments(segments: i16) {
     SPLINE_SEGMENTS.with(|c| c.set(segments));
+}
+
+pub fn set_spline_type(spline_type: i16) {
+    SPLINE_TYPE.with(|c| c.set(spline_type));
 }
 
 /// A Fit/Smooth list, shown in the panel's language; `selected` and
@@ -1643,9 +1649,11 @@ pub fn wide_fills(pl: &document::entities::Polyline2D) -> ([f64; 2], Vec<Vec<[f3
     (origin, out)
 }
 
-pub fn fit_entity(entity: &EntityType, overrides: &[(usize, f64)]) -> Option<EntityType> {
-    use document::entities::{Polyline2D, PolylineFlags, Vertex2D, VertexFlags};
-    let mut polyline = match entity {
+/// A 2D polyline as a heavy one: a lightweight polyline carries its vertices,
+/// widths and flags over.
+fn as_polyline2d(entity: &EntityType) -> Option<document::entities::Polyline2D> {
+    use document::entities::{Polyline2D, PolylineFlags, Vertex2D};
+    Some(match entity {
         EntityType::Polyline2D(p) => p.clone(),
         EntityType::LwPolyline(p) => {
             let mut result = Polyline2D::new();
@@ -1678,7 +1686,12 @@ pub fn fit_entity(entity: &EntityType, overrides: &[(usize, f64)]) -> Option<Ent
             result
         }
         _ => return None,
-    };
+    })
+}
+
+pub fn fit_entity(entity: &EntityType, overrides: &[(usize, f64)]) -> Option<EntityType> {
+    use document::entities::{PolylineFlags, VertexFlags};
+    let mut polyline = as_polyline2d(entity)?;
     // Refit the defining vertices, never the previously inserted fit knees.
     let mut originals = defining_vertices(&polyline);
     for vertex in &mut originals {
@@ -1807,6 +1820,21 @@ pub fn spline_fit_polyline2d(
         SmoothSurfaceType::CubicBSpline
     };
     true
+}
+
+/// PEDIT Spline: the polyline becomes a spline-fit 2D polyline whose frame is
+/// its defining vertices, of the drawing's SPLINETYPE and SPLINESEGS, so
+/// grips stay on the frame and Decurve gives the frame back.
+pub fn spline_entity(entity: &EntityType) -> Option<EntityType> {
+    let mut polyline = as_polyline2d(entity)?;
+    if let EntityType::LwPolyline(p) = entity {
+        polyline.start_width = p.constant_width;
+        polyline.end_width = p.constant_width;
+    }
+    let degree = if SPLINE_TYPE.with(|c| c.get()) == 5 { 2 } else { 3 };
+    let segments = SPLINE_SEGMENTS.with(|c| c.get()).unsigned_abs().max(1);
+    spline_fit_polyline2d(&mut polyline, degree, segments as usize)
+        .then_some(EntityType::Polyline2D(polyline))
 }
 
 /// The vertices the user placed: curve-fit knees (flag 1) and spline samples

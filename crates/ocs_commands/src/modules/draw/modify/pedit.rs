@@ -4,8 +4,6 @@ use document::entities::LwVertex;
 use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use glam::DVec3;
-use ocs_geom::geom2d::nurbs::clamped_uniform_knots;
-use ocs_geom::geom2d::NurbsCurve;
 use rustc_hash::FxHashMap as HashMap;
 
 use crate::command::{CadCommand, CmdResult};
@@ -14,7 +12,7 @@ use crate::t;
 
 const TAU: f64 = std::f64::consts::TAU;
 pub use ocs_geom::space::endpoint_join::JoinType;
-pub use crate::entities::polyline::{defining_vertices, fit_entity};
+pub use crate::entities::polyline::{defining_vertices, fit_entity, spline_entity};
 pub use crate::command::requests::PeditOp;
 use crate::command::result::DocumentEdit;
 ocs_base::per_thread! {
@@ -1421,10 +1419,13 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
             *entity = fitted;
             true
         }
-        PeditOp::Spline => match entity {
-            EntityType::LwPolyline(p) => spline_smooth(p),
-            _ => false,
-        },
+        PeditOp::Spline => {
+            let Some(splined) = spline_entity(entity) else {
+                return false;
+            };
+            *entity = splined;
+            true
+        }
         PeditOp::Decurve => {
             let Some(straight) = decurve_entity(entity) else {
                 return false;
@@ -1662,68 +1663,6 @@ fn decurve_entity(entity: &EntityType) -> Option<EntityType> {
         }
     }
     Some(EntityType::LwPolyline(result))
-}
-
-/// PEDIT Spline: replace the shape with a sampled uniform cubic B-spline of
-/// the vertex frame (8 samples per span; a closed frame wraps around).
-/// Replace the polyline's vertices with a sampling of the cubic B-spline its
-/// vertices control.
-///
-/// Evaluated by the kernel rather than from a hand-written basis. The four
-/// blending polynomials that were here are the uniform cubic ones spelled
-/// out, with the open case clamped by repeating end points and then the two
-/// ends pinned back afterwards to undo the drift that leaves — all of which
-/// a clamped knot vector expresses directly and exactly.
-fn spline_smooth(p: &mut document::LwPolyline) -> bool {
-    const DEGREE: usize = 3;
-    const PER_SPAN: usize = 8;
-
-    let control: Vec<[f64; 2]> = p
-        .vertices
-        .iter()
-        .map(|v| [v.location.x, v.location.y])
-        .collect();
-    if control.len() < 3 {
-        return false;
-    }
-    let curve = if p.is_closed {
-        // A periodic curve is written by wrapping the first `degree` control
-        // points onto the end, over a uniform knot vector — which is what
-        // makes the seam as smooth as everywhere else.
-        let mut wrapped = control.clone();
-        wrapped.extend(control.iter().take(DEGREE).copied());
-        let count = wrapped.len();
-        let knots: Vec<f64> = (0..count + DEGREE + 1).map(|i| i as f64).collect();
-        NurbsCurve::new(DEGREE, wrapped, knots, None)
-    } else {
-        // Clamped: the curve starts and finishes on its outer control points
-        // without them needing to be repeated.
-        let knots = clamped_uniform_knots(DEGREE, control.len());
-        NurbsCurve::new(DEGREE, control.clone(), knots, None)
-    };
-    let Some(curve) = curve else {
-        return false;
-    };
-
-    let steps = PER_SPAN * control.len();
-    let sampled: Vec<[f64; 2]> = (0..=steps)
-        .map(|step| curve.point_at(step as f64 / steps as f64))
-        .collect();
-    if sampled.len() < 2 {
-        return false;
-    }
-
-    let width = p.constant_width;
-    p.vertices = sampled
-        .into_iter()
-        .map(|q| {
-            let mut v = LwVertex::new(Vector2::new(q[0], q[1]));
-            v.start_width = width;
-            v.end_width = width;
-            v
-        })
-        .collect();
-    true
 }
 
 #[cfg(test)]

@@ -1207,24 +1207,29 @@ fn point_styles(point: &CogoPoint, document: &document::Document) -> (u64, u64) 
 }
 
 /// The point groups, indexed: each group's numbers, its style references
-/// and its overrides, memoized against the group records' bytes (was: a
-/// group-node and point-group decode per point entity).
+/// and its overrides, memoized against the group node's and the groups'
+/// own records' bytes (was: a group-node and point-group decode per point
+/// entity). The groups' records count: a point added to a group rewrites
+/// the group (its numbers) and leaves the node as it was, and a new
+/// drawing's node can match another drawing's byte for byte.
 fn point_group_index(document: &document::Document) -> std::sync::Arc<Vec<PointGroup>> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<std::collections::HashMap<u64, std::sync::Arc<Vec<PointGroup>>>>> = OnceLock::new();
-    let mut nodes: Vec<&ArchObject> = document
-        .objects
-        .values()
-        .filter_map(|o| match o {
-            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_GROUP_NODE" => Some(a),
-            _ => None,
-        })
-        .collect();
+    let mut nodes: Vec<&ArchObject> = Vec::new();
+    let mut groups: Vec<&ArchObject> = Vec::new();
+    for o in document.objects.values() {
+        match o {
+            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_GROUP_NODE" => nodes.push(a),
+            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_PG" => groups.push(a),
+            _ => {}
+        }
+    }
     nodes.sort_by_key(|n| n.handle.value());
+    groups.sort_by_key(|g| g.handle.value());
     let mut hasher = DefaultHasher::new();
-    for n in &nodes {
+    for n in nodes.iter().chain(&groups) {
         n.handle.value().hash(&mut hasher);
         n.raw_dwg_data.hash(&mut hasher);
     }

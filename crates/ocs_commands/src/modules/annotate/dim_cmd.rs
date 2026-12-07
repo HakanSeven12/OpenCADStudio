@@ -14,7 +14,7 @@ use crate::modules::annotate::aligned_dim::AlignedDimensionCommand;
 use crate::modules::annotate::angular_dim::AngularDimensionCommand;
 use crate::modules::annotate::arc_length_dim::ArcLengthDimensionCommand;
 use crate::modules::annotate::diameter_dim::DiameterDimensionCommand;
-use crate::modules::annotate::linear_dim::LinearDimensionCommand;
+use crate::modules::annotate::linear_dim::{dimension_source_points, LinearDimensionCommand};
 use crate::modules::annotate::ordinate_dim::OrdinateDimCommand;
 use crate::modules::annotate::radius_dim::RadiusDimensionCommand;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -238,7 +238,10 @@ enum Source {
 
 fn source_of(entity: &EntityType) -> Source {
     match entity {
-        EntityType::Line(_) | EntityType::LwPolyline(_) | EntityType::Polyline(_) => Source::Line,
+        EntityType::Line(_)
+        | EntityType::LwPolyline(_)
+        | EntityType::Polyline(_)
+        | EntityType::Polyline2D(_) => Source::Line,
         EntityType::Circle(_) => Source::Circle,
         EntityType::Arc(_) => Source::Arc,
         _ => Source::Other,
@@ -401,19 +404,13 @@ impl CadCommand for DimCommand {
         };
         match source_of(&entity) {
             Source::Line => {
-                // A slanted line is measured along itself.
-                let kind = match &entity {
-                    EntityType::Line(line) => {
-                        let dx = line.end.x - line.start.x;
-                        let dy = line.end.y - line.start.y;
-                        if dx.abs() > 1e-9 && dy.abs() > 1e-9 {
-                            Kind::Aligned
-                        } else {
-                            Kind::Linear
-                        }
-                    }
-                    _ => Kind::Linear,
-                };
+                // A slanted line, or the slanted polyline segment under the
+                // pick, is measured along itself.
+                let slanted = dimension_source_points(&entity, pt).is_some_and(|(first, second)| {
+                    let d = self.plane.to_local(second) - self.plane.to_local(first);
+                    d.x.abs() > 1e-9 && d.y.abs() > 1e-9
+                });
+                let kind = if slanted { Kind::Aligned } else { Kind::Linear };
                 self.start_picked(kind, entity, handle, pt)
             }
             Source::Circle | Source::Arc => {

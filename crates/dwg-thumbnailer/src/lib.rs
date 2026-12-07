@@ -80,33 +80,36 @@ impl PreviewData {
         use std::io::BufRead;
         reader.seek(SeekFrom::Start(0)).ok()?;
         let mut lines = std::io::BufReader::new(reader);
-        let mut code = String::new();
-        let mut value = String::new();
-        let mut next = |code: &mut String, value: &mut String| -> Option<()> {
+        let mut code = Vec::new();
+        let mut value = Vec::new();
+        // Lines are bytes: the strings before the preview are in the drawing's
+        // code page (Big5, ANSI_1252...), not UTF-8.
+        let mut next = |code: &mut Vec<u8>, value: &mut Vec<u8>| -> Option<()> {
             code.clear();
             value.clear();
-            (lines.read_line(code).ok()? > 0 && lines.read_line(value).ok()? > 0).then_some(())
+            (lines.read_until(b'\n', code).ok()? > 0 && lines.read_until(b'\n', value).ok()? > 0)
+                .then_some(())
         };
         // A binary DXF has no line structure: its first line is not a group code.
         let mut in_section = false;
         let mut found = false;
         while !found {
             next(&mut code, &mut value)?;
-            let c = code.trim().parse::<i32>().ok()?;
-            found = in_section && c == 2 && value.trim() == "THUMBNAILIMAGE";
-            in_section = c == 0 && value.trim() == "SECTION";
+            let c = std::str::from_utf8(code.trim_ascii()).ok()?.parse::<i32>().ok()?;
+            found = in_section && c == 2 && value.trim_ascii() == b"THUMBNAILIMAGE";
+            in_section = c == 0 && value.trim_ascii() == b"SECTION";
         }
         let mut hex = Vec::new();
         loop {
             next(&mut code, &mut value)?;
-            match code.trim() {
-                "310" => {
-                    hex.extend_from_slice(value.trim().as_bytes());
+            match code.trim_ascii() {
+                b"310" => {
+                    hex.extend_from_slice(value.trim_ascii());
                     if hex.len() > 2 * MAX_PREVIEW_CONTAINER_BYTES {
                         return None;
                     }
                 }
-                "0" => break,
+                b"0" => break,
                 _ => {}
             }
         }
@@ -458,6 +461,18 @@ mod tests {
         let mut cur = std::io::Cursor::new(Vec::new());
         img.write_to(&mut cur, ImageFormat::Png).unwrap();
         cur.into_inner()
+    }
+
+    #[test]
+    fn dxf_preview_after_non_utf8_text() {
+        let hex: String = png_bytes(4, 4).iter().map(|b| format!("{b:02X}")).collect();
+        let mut dxf = b"0\nSECTION\n2\nENTITIES\n0\nTEXT\n1\n".to_vec();
+        dxf.extend_from_slice(&[0xA4, 0xA4, 0xA4, 0xE5, b'\n']); // Big5, not UTF-8
+        dxf.extend_from_slice(b"0\nENDSEC\n0\nSECTION\n2\nTHUMBNAILIMAGE\n90\n0\n310\n");
+        dxf.extend_from_slice(hex.as_bytes());
+        dxf.extend_from_slice(b"\n0\nENDSEC\n0\nEOF\n");
+        let img = extract_bytes(&dxf, 64).expect("preview");
+        assert_eq!(img.dimensions(), (4, 4));
     }
 
     #[test]

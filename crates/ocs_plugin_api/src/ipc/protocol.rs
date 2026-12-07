@@ -164,6 +164,11 @@ pub enum HostRequest {
     /// module's `CadModule::title`. The runner answers with
     /// [`HostResponse::Text`]; sent only to plugins declaring v34.
     GetRibbonTitle,
+    /// V47 (additive): the plugin's declarations as JSON text (capabilities,
+    /// record schemas and, in later versions, commands and kinds), or `None`
+    /// for a plugin without declarations. The runner answers with
+    /// [`HostResponse::Declarations`]; sent only to plugins declaring v47.
+    GetDeclarations,
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.
@@ -195,6 +200,9 @@ pub enum HostResponse {
     InputKind(InteractiveInputKind),
     /// V31 (additive): answer to [`HostRequest::GetRibbonTabs`].
     RibbonTabs(Vec<crate::ribbon::owned::OwnedRibbonTab>),
+    /// V47 (additive): answer to [`HostRequest::GetDeclarations`]: the JSON
+    /// text of the plugin's declarations, or `None`.
+    Declarations(Option<String>),
 }
 
 /// Requests the plugin runner sends to the host.
@@ -970,6 +978,30 @@ mod tests {
             ))),
             52
         );
+    }
+
+    /// API v47 declarations append at the wire tails of the host-to-plugin
+    /// frames without shifting earlier discriminants: request 22 and
+    /// response 16.
+    #[test]
+    fn declarations_v47_wire_tails_are_pinned() {
+        assert_eq!(discriminant_of(&HostRequest::GetDeclarations), 22);
+        assert_eq!(
+            discriminant_of(&HostRequest::GetRibbonTitle),
+            21
+        );
+        assert_eq!(
+            discriminant_of(&HostResponse::Declarations(None)),
+            16
+        );
+        let frame = HostRequest::GetDeclarations;
+        let bytes = bincode::serialize(&frame).expect("request encodes");
+        let back: HostRequest = bincode::deserialize(&bytes).expect("request decodes");
+        assert!(matches!(back, HostRequest::GetDeclarations));
+        let answer = HostResponse::Declarations(Some("{\"record_schemas\":[]}".to_owned()));
+        let bytes = bincode::serialize(&answer).expect("answer encodes");
+        let back: HostResponse = bincode::deserialize(&bytes).expect("answer decodes");
+        assert!(matches!(back, HostResponse::Declarations(Some(text)) if text == "{\"record_schemas\":[]}"));
     }
 
     /// API v47 host-operation frames append at the wire tail without shifting

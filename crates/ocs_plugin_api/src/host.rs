@@ -1284,6 +1284,27 @@ pub trait BuiltinPlugin: Send + Sync {
     fn ribbon_tabs(&self) -> Vec<RibbonTab> {
         Vec::new()
     }
+
+    /// The plugin's declarations as JSON text (API v47, additive):
+    /// capabilities and record schemas; later versions add commands and
+    /// kinds. `None` for a plugin without declarations (the default).
+    ///
+    /// The text is data of the plugin binary, returned as text and not as a
+    /// struct so that a plugin compiled against an older API keeps loading
+    /// when the declarations grow. The runner calls this only for plugins
+    /// whose exported `ocs_plugin_api_version` reports API major 47 or
+    /// newer.
+    ///
+    /// Top-level keys the host reads today:
+    ///
+    /// - `record_schemas`: a list of `{ "app", "schema_version", "schema" }`,
+    ///   one per record app the plugin's manifest declares. `schema` is a
+    ///   JSON Schema of the record's JSON form; a schema for an app the
+    ///   manifest does not declare is ignored.
+    /// - `capabilities`: a list of names.
+    fn declarations(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// One operation a plugin offers to AI clients (API v25): see
@@ -2798,6 +2819,27 @@ pub trait HostApi {
         request: &crate::ops::OpRequest,
     ) -> Result<crate::ops::OpResponse, String> {
         crate::ops::invoke_builtin(request)
+    }
+
+    /// Checks a plugin's write of an application record before it is stored
+    /// (API v47, additive). `caller_plugin_id` is the authenticated id of the
+    /// plugin that asked for the write, `app_name` the record's application
+    /// name and `record_json` the record in its JSON form
+    /// ([`crate::records::xdata_record_json`]).
+    ///
+    /// `Err` holds the reason the write is refused, for the caller's error
+    /// log. The default accepts every write; a host overrides it with its
+    /// registry of declared record schemas.
+    fn check_plugin_record_write(
+        &mut self,
+        _caller_plugin_id: &str,
+        _app_name: &str,
+        _record_json: &serde_json::Value,
+    ) -> Result<(), String> {
+        let _ = _caller_plugin_id;
+        let _ = _app_name;
+        let _ = _record_json;
+        Ok(())
     }
 }
 

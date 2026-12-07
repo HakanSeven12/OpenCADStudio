@@ -616,6 +616,7 @@ fn handle_host_request(
         HostRequest::UndoStep { .. } => HostResponse::UndoStep(None),
         HostRequest::ListTools => HostResponse::Tools(Vec::new()),
         HostRequest::GetRibbonTabs => HostResponse::RibbonTabs(Vec::new()),
+        HostRequest::GetDeclarations => HostResponse::Declarations(None),
         HostRequest::GetRibbonTitle => HostResponse::Text(String::new()),
         HostRequest::CallTool { .. } => {
             HostResponse::Error("AI tools require the V4 protocol".to_string())
@@ -898,6 +899,22 @@ fn handle_host_request_v4(
                 })) {
                     Ok(tabs) => HostResponse::RibbonTabs(tabs.iter().map(Into::into).collect()),
                     Err(_) => HostResponse::Error("plugin ribbon_tabs() panicked".to_string()),
+                },
+            )
+        }
+        // API v47 gate: an older cdylib's vtable has no `declarations` slot.
+        HostRequest::GetDeclarations => {
+            if api_version < 47 {
+                return Some(HostResponse::Declarations(None));
+            }
+            Some(
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    plugin.declarations()
+                })) {
+                    Ok(text) => {
+                        HostResponse::Declarations(text.map(|text| text.to_owned()))
+                    }
+                    Err(_) => HostResponse::Error("plugin declarations() panicked".to_string()),
                 },
             )
         }

@@ -5210,7 +5210,6 @@ fn draw_ucs_icon(
 
     // The icon is interactive wherever it is drawn (including parked in the
     // corner), so hover/selection highlight applies there too.
-    let _ = at_origin;
     let highlight = hover || selected;
     let is_light_bg =
         0.299 * crosshair_bg[0] + 0.587 * crosshair_bg[1] + 0.114 * crosshair_bg[2] > 0.5;
@@ -5339,7 +5338,8 @@ fn draw_ucs_icon(
         }
     }
 
-    // Origin dot.
+    // Origin dot: filled at the real UCS origin, a ring when the icon is
+    // parked in the corner so it does not read as (0,0).
     let circle = canvas::Path::circle(icon_origin, 3.5);
     let dot_lum = 0.299 * crosshair_bg[0] + 0.587 * crosshair_bg[1] + 0.114 * crosshair_bg[2];
     let dot_color = if dot_lum > 0.5 {
@@ -5357,7 +5357,18 @@ fn draw_ucs_icon(
             a: 0.95,
         }
     };
-    frame.fill(&circle, dot_color);
+    if at_origin {
+        frame.fill(&circle, dot_color);
+    } else {
+        frame.stroke(
+            &circle,
+            canvas::Stroke {
+                width: 1.5,
+                style: canvas::Style::Solid(dot_color),
+                ..Default::default()
+            },
+        );
+    }
 
     // Draggable grips when selected: a square at the origin and at the X / Y
     // tips, and at the Z tip once it stands clear of the origin (a plan view

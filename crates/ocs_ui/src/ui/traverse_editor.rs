@@ -774,7 +774,8 @@ pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, 
         scrollable(rows.width(Length::Fixed(wide)))
             .direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::new(), horizontal: scrollable::Scrollbar::new() })
             .on_scroll(|v| msg(TraverseMsg::GridScrolled(v.absolute_offset().x)))
-            .height(Length::Fixed(room))
+            // The sideways bar floats over the scroller's foot, below the rows.
+            .height(Length::Fixed(room + bar))
     });
     let headings = scrollable(container(header(state.arcs)).width(Length::Fixed(wide)))
         .id(iced::widget::Id::new(HEADER_SCROLL))

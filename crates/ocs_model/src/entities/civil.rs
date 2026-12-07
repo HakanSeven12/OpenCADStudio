@@ -1321,6 +1321,9 @@ const POINT_DESCRIPTION_FIELD: u32 = 67_129_348;
 /// The Properties field of a COGO point's name, which the codec's point database keeps.
 pub const COGO_POINT_NAME: &str = "ext_civil_point_name";
 
+/// The Properties field of a pipe network part's name, which the part's record pins to a slot.
+pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
+
 /// Number, name, description and position of a selected COGO point.
 pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;

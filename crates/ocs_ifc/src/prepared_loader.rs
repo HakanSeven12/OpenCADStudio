@@ -91,6 +91,16 @@ pub(super) fn load(bytes: &[u8], label: &str) -> Result<PlanModel, String> {
                 )
             })
             .collect(),
+        comparison_preparation: if report.diagnostics.iter().any(|d| {
+            !matches!(
+                d.code,
+                "ifc.geometry_diagnostics" | "ifc.ambiguous_identity"
+            )
+        }) {
+            bim_drawing::compare::PreparationQualification::UnlocalizedFailure
+        } else {
+            bim_drawing::compare::PreparationQualification::Qualified
+        },
         preparation_warnings: report
             .diagnostics
             .iter()

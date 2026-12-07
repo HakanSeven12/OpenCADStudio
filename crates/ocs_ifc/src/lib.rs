@@ -1,3 +1,6 @@
+pub mod comparison;
+#[cfg(test)]
+mod comparison_tests;
 mod prepared_loader;
 mod shared_projection;
 pub mod source;
@@ -26,6 +29,7 @@ pub struct Storey {
 #[derive(Debug)]
 pub struct PlanModel {
     prepared: bim_drawing_ifc::PreparedIfc,
+    comparison_preparation: bim_drawing::compare::PreparationQualification,
     pub preparation_warnings: Vec<String>,
     anchor: [f64; 3],
     pub storeys: Vec<Storey>,
@@ -119,6 +123,17 @@ pub fn cad_plan_with_profile(
     depth: f64,
     profile: bim_drawing::input::ProjectionProfile,
 ) -> Result<CadPlan, String> {
+    materialize_plan(model, file, cut_elevation, depth, profile, false).map(|p| p.0)
+}
+
+fn materialize_plan(
+    model: &PlanModel,
+    file: &str,
+    cut_elevation: f64,
+    depth: f64,
+    profile: bim_drawing::input::ProjectionProfile,
+    retain_comparison: bool,
+) -> Result<(CadPlan, Option<shared_projection::MaterializationEvidence>), String> {
     use document::entities::Line;
     use document::types::Vector3;
     use document::xdata::{ExtendedDataRecord, XDataValue};
@@ -128,8 +143,11 @@ pub fn cad_plan_with_profile(
     if !high.is_finite() || !low.is_finite() || low >= high {
         return Err("The cut height and viewing depth fall outside the supported range.".into());
     }
-    let geometry =
-        shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?;
+    let geometry = if retain_comparison {
+        shared_projection::drawing_lines_for_comparison(model, cut_elevation, depth, profile)?
+    } else {
+        shared_projection::drawing_lines_with_profile(model, cut_elevation, depth, profile)?
+    };
     let point = |p: [f64; 3]| Vector3::new(p[0], p[1], p[2]);
     let file = &file[..file.floor_char_boundary(250)];
     let entities = geometry
@@ -181,10 +199,13 @@ pub fn cad_plan_with_profile(
             Ok(document::EntityType::Line(line))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(CadPlan {
-        entities,
-        warnings: geometry.warnings,
-    })
+    Ok((
+        CadPlan {
+            entities,
+            warnings: geometry.warnings,
+        },
+        geometry.evidence,
+    ))
 }
 
 #[cfg(test)]

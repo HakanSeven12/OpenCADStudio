@@ -1,0 +1,143 @@
+use super::*;
+use bim_drawing::{compare::*, input::ProjectionProfile};
+
+fn slice(model: &PlanModel, scope: &str, file: &str) -> comparison::ProjectedCadSlice {
+    comparison::project_cad_slice(model, file, 1.2, 3., ProjectionProfile::SharedV2, scope).unwrap()
+}
+
+#[test]
+fn comparison_capture_matches_actual_cad_and_keeps_source_scope_over_file_relocation() {
+    let a = load_model_for_source(TWO_WALLS_FIXTURE, "C:/a/house.ifc").unwrap();
+    let b = load_model_for_source(TWO_WALLS_FIXTURE, "C:/relocated/house.ifc").unwrap();
+    let old = slice(&a, "xref-A", "house.ifc");
+    let new = slice(&b, "xref-A", "renamed.ifc");
+    let previous = comparison::capture_view(&old).unwrap();
+    let current = comparison::capture_view(&new).unwrap();
+    let matches = compare_views(
+        &previous,
+        &current,
+        &ComparisonPolicy::unchanged_visible_v1(),
+    )
+    .unwrap();
+    assert!(!matches.matches.is_empty());
+    assert_eq!(matches.matches.len(), previous.lines.len());
+    assert_eq!(previous.lines.len(), old.cad.entities.len());
+    assert_ne!(previous.result_id, current.result_id);
+    for (stroke, entity) in previous.lines.iter().zip(&old.cad.entities) {
+        let document::EntityType::Line(line) = entity else {
+            panic!("expected line")
+        };
+        assert_eq!(
+            stroke.ends_metres,
+            [
+                [line.start.x / 1000., line.start.y / 1000.],
+                [line.end.x / 1000., line.end.y / 1000.]
+            ]
+        );
+        assert_eq!(
+            stroke.presentation.style.as_deref(),
+            Some(line.common.layer.as_str())
+        );
+        assert!(stroke
+            .contributors
+            .iter()
+            .all(|c| c.object.source.value == "xref-A"));
+    }
+    let other = slice(&a, "xref-B", "house.ifc");
+    assert_eq!(
+        compare_views(
+            &previous,
+            &comparison::capture_view(&other).unwrap(),
+            &ComparisonPolicy::unchanged_visible_v1()
+        )
+        .unwrap_err()
+        .code,
+        ComparisonErrorCode::IncompatibleContext
+    );
+    assert!(comparison::project_cad_slice(
+        &a,
+        "house.ifc",
+        1.2,
+        3.,
+        ProjectionProfile::SharedV2,
+        ""
+    )
+    .is_err());
+}
+
+#[test]
+fn comparison_capture_preserves_full_contributors_and_frozen_cad_materialization() {
+    let text = std::str::from_utf8(TWO_WALLS_FIXTURE).unwrap().replace(
+        "IFCCARTESIANPOINT((6.,0.,0.))",
+        "IFCCARTESIANPOINT((0.,0.,0.))",
+    );
+    let model = load_model(text.as_bytes()).unwrap();
+    let slice = slice(&model, "coincident", "house.ifc");
+    let baseline =
+        cad_plan_with_profile(&model, "house.ifc", 1.2, 3., ProjectionProfile::SharedV2).unwrap();
+    assert_eq!(slice.cad.entities.len(), baseline.entities.len());
+    let view = comparison::capture_view(&slice).unwrap();
+    for ((entity, baseline), line) in slice
+        .cad
+        .entities
+        .iter()
+        .zip(&baseline.entities)
+        .zip(&view.lines)
+    {
+        let (document::EntityType::Line(a), document::EntityType::Line(b)) = (entity, baseline)
+        else {
+            panic!("line")
+        };
+        assert_eq!(
+            (a.start, a.end, &a.common.layer),
+            (b.start, b.end, &b.common.layer)
+        );
+        let metadata = source::read(&a.common).unwrap();
+        assert_eq!(
+            line.contributors
+                .iter()
+                .map(|c| &c.object.identity)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            metadata.elements.len()
+        );
+    }
+    assert!(view
+        .lines
+        .iter()
+        .any(|l| l.role == bim_drawing::output::ProjectionRole::Cut && l.contributors.len() >= 2));
+}
+
+#[test]
+fn comparison_capture_refuses_tampered_cad_and_does_not_promote_ambiguous_objects() {
+    let model = load_model(TWO_WALLS_FIXTURE).unwrap();
+    let mut s = slice(&model, "scope", "house.ifc");
+    let document::EntityType::Line(line) = &mut s.cad.entities[0] else {
+        panic!("line")
+    };
+    line.start.x += 1.;
+    assert!(comparison::capture_view(&s).is_err());
+    let mut s = slice(&model, "scope", "house.ifc");
+    let document::EntityType::Line(line) = &mut s.cad.entities[0] else {
+        panic!("line")
+    };
+    let mut tag = line
+        .common
+        .extended_data
+        .get_record(source::APPLICATION)
+        .unwrap()
+        .clone();
+    tag.add_value(document::xdata::XDataValue::String(
+        "ifc=999|IFCWALL|tampered".into(),
+    ));
+    line.common.extended_data.upsert_record(tag);
+    assert!(comparison::capture_view(&s).is_err());
+    let text = std::str::from_utf8(TWO_WALLS_FIXTURE)
+        .unwrap()
+        .replace("'0000000000000000000007'", "'0000000000000000000006'");
+    let model = load_model(text.as_bytes()).unwrap();
+    let a = slice(&model, "scope", "house.ifc");
+    let v = comparison::capture_view(&a).unwrap();
+    let report = compare_views(&v, &v, &ComparisonPolicy::unchanged_visible_v1()).unwrap();
+    assert!(report.matches.is_empty());
+}

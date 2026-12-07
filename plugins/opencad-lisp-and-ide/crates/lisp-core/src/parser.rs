@@ -2,9 +2,12 @@ use crate::ast::{ExprSpan, Symbol, Value};
 use crate::error::LispError;
 use crate::lexer::{tokenize_spanned, Span, SpannedToken, Token};
 
+const MAX_PARSE_DEPTH: usize = 512;
+
 pub struct Parser {
     tokens: Vec<SpannedToken>,
     cursor: usize,
+    depth: usize,
 }
 
 impl Parser {
@@ -19,11 +22,12 @@ impl Parser {
         Self {
             tokens: spanned,
             cursor: 0,
+            depth: 0,
         }
     }
 
     pub fn from_spanned(tokens: Vec<SpannedToken>) -> Self {
-        Self { tokens, cursor: 0 }
+        Self { tokens, cursor: 0, depth: 0 }
     }
 
     pub fn parse_all(&mut self) -> Result<Vec<Value>, LispError> {
@@ -35,6 +39,19 @@ impl Parser {
     }
 
     pub fn parse_expr(&mut self) -> Result<Value, LispError> {
+        self.depth += 1;
+        if self.depth > MAX_PARSE_DEPTH {
+            self.depth -= 1;
+            return Err(LispError::Syntax(
+                "Maximum nesting depth exceeded while parsing OpenCAD LISP".to_string(),
+            ));
+        }
+        let res = self.parse_expr_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<Value, LispError> {
         let SpannedToken { token, span } = self.next_spanned_token()?;
 
         match token {
@@ -205,5 +222,16 @@ mod tests {
         let err2 = parse("(setq a 10)\n  )").unwrap_err();
         let msg2 = err2.to_string();
         assert!(msg2.contains("Unexpected ')' at line 2, column 3"), "Got: {msg2}");
+    }
+
+    #[test]
+    fn test_parse_excessive_nesting_returns_syntax_error() {
+        let deep_parens = "(".repeat(20_000);
+        let err = parse(&deep_parens).unwrap_err();
+        assert!(matches!(err, LispError::Syntax(_)), "Got: {err}");
+
+        let deep_quotes = "'".repeat(20_000);
+        let err2 = parse(&deep_quotes).unwrap_err();
+        assert!(matches!(err2, LispError::Syntax(_)), "Got: {err2}");
     }
 }

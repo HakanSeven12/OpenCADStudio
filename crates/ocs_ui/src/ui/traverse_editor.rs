@@ -128,10 +128,14 @@ pub enum TraverseMsg {
     BalancePath(Option<std::path::PathBuf>),
     /// The rows scrolled sideways to this offset: the headings follow.
     GridScrolled(f32),
+    /// Scroll the rows sideways to this offset, as dragging their bar does.
+    ScrollGrid(f32),
 }
 
 /// The column headings' scroller, kept at the rows' sideways offset.
 pub const HEADER_SCROLL: &str = "traverse-grid-headings";
+/// The rows' scroller.
+pub const ROWS_SCROLL: &str = "traverse-grid-rows";
 
 /// The editor's settings (Traverse Editor Settings).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -772,6 +776,7 @@ pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, 
         let pitch = ROW_H + 2.0;
         let room = ((size.height - bar) / pitch).floor().max(1.0) * pitch;
         scrollable(rows.width(Length::Fixed(wide)))
+            .id(iced::widget::Id::new(ROWS_SCROLL))
             .direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::new(), horizontal: scrollable::Scrollbar::new() })
             .on_scroll(|v| msg(TraverseMsg::GridScrolled(v.absolute_offset().x)))
             // The sideways bar floats over the scroller's foot, below the rows.

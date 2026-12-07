@@ -388,10 +388,9 @@ impl CadCommand for SectionPlaneCommand {
                         self.step = Step::Type;
                         CmdResult::NeedPoint
                     }
-                    _ => {
-                        self.notice = Some("SECTIONPLANE  Unknown option. Choose Draw section, Orthographic, or Type:");
-                        CmdResult::NeedPoint
-                    }
+                    // Not an option: a typed point or a handle, read by the
+                    // caller's point and pick parsing.
+                    _ => return None,
                 }
             }
             Step::Orthographic => {
@@ -424,7 +423,7 @@ impl CadCommand for SectionPlaneCommand {
                     CmdResult::NeedPoint
                 }
             },
-            _ => CmdResult::NeedPoint,
+            _ => return None,
         })
     }
 

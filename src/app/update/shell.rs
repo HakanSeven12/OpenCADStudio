@@ -52,6 +52,24 @@ impl OpenCADStudio {
             WindowMsg::Opened(id, w, h) => {
                 if Some(id) == self.windows.main_window {
                     let resized = self.update(Message::Window(WindowMsg::Resized(w, h)));
+                    // No size the drawing surface cannot take (a resize by a
+                    // program the system scales for its DPI came out 65535
+                    // pixels high, and configuring that surface panicked).
+                    #[cfg(target_os = "windows")]
+                    let resized = {
+                        use iced::window::raw_window_handle::RawWindowHandle;
+                        let guard = iced::window::run(id, |window| {
+                            if let Ok(handle) = window.window_handle() {
+                                if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+                                    if !crate::ui::title_bar::windows::guard_size(handle.hwnd.get()) {
+                                        log::warn!("window: limiting the main window's size failed");
+                                    }
+                                }
+                            }
+                        })
+                        .discard();
+                        Task::batch([resized, guard])
+                    };
                     // The drawn maximize button answers as the system's own,
                     // for the Snap Layouts flyout.
                     #[cfg(target_os = "windows")]

@@ -148,6 +148,11 @@ pub struct InsertBlockCommand {
     /// added to the drawing; the preview and the base point's offset use the
     /// converted size, so the block lands where it is drawn (#3474).
     unit_factor: f64,
+    /// For an annotative block, the model size per paper unit of the scale it
+    /// is placed at. Like `unit_factor` it is applied when the reference is
+    /// added to the drawing, and used here only for the preview and the base
+    /// point's offset.
+    annotation_factor: f64,
     plane: WorkingPlane,
     /// The referenced block's insertion base point. Attributes are placed
     /// through the same base-point convention the render path uses, so the
@@ -187,6 +192,7 @@ impl InsertBlockCommand {
             rotation: 0.0,
             pending_insert: None,
             unit_factor: 1.0,
+            annotation_factor: 1.0,
             plane: WorkingPlane::default(),
             block_base: Vector3::ZERO,
             preview_origin: DVec3::ZERO,
@@ -373,10 +379,22 @@ impl InsertBlockCommand {
         CmdResult::Request(HostRequest::AttreqNeeded { block_name })
     }
 
+    /// How much larger than the typed scale the reference is once added to
+    /// the drawing: its unit conversion and, for an annotative block, the
+    /// annotation scale. An exploded insert is not made annotative, so it
+    /// keeps the typed size.
+    fn size_factor(&self) -> f64 {
+        if self.explode {
+            self.unit_factor
+        } else {
+            self.unit_factor * self.annotation_factor
+        }
+    }
+
     /// The scaled, rotated block-space offset of `p`, at the size the
     /// reference has once its units are converted.
     fn local_offset(&self, p: DVec3) -> DVec3 {
-        let k = self.unit_factor;
+        let k = self.size_factor();
         let s = DVec3::new(
             p.x * self.scale[0] * k,
             p.y * self.scale[1] * k,
@@ -924,7 +942,7 @@ impl CadCommand for InsertBlockCommand {
             _ => return Vec::new(),
         };
         let (pt, rotation) = self.aligned_pose(pt, scale, rotation);
-        let scale = scale.map(|v| v * self.unit_factor);
+        let scale = scale.map(|v| v * self.size_factor());
         let (sin, cos) = rotation.sin_cos();
         let base = self.preview_origin + self.base;
         let origin = self.plane.to_local(pt);
@@ -1034,6 +1052,12 @@ impl crate::command::InsertPlacement for InsertBlockCommand {
                 units,
             )
             .unwrap_or(1.0);
+            self.annotation_factor =
+                if crate::scene::annotative::block_is_annotative(document, &self.name) {
+                    scene.creation_annotation_multiplier()
+                } else {
+                    1.0
+                };
         }
         self.alignment = alignment::InsertionAlignment::from_scene(scene, &self.name, self.plane);
     }
@@ -1360,6 +1384,109 @@ pub fn insert_unit_scale(host_units: i16, src_units: i16) -> Option<f64> {
         return None;
     }
     Some(ratio)
+}
+
+#[cfg(test)]
+mod annotative_preview_tests {
+    use super::*;
+    use crate::scene::Scene;
+    use document::entities::Line;
+    use document::objects::Scale;
+
+    /// A block 10 units long whose base point is 5 units along it, inserted
+    /// at scale 1 with 1:50 current; `annotative` marks its definition.
+    fn command(annotative: bool, explode: bool) -> (Scene, InsertBlockCommand) {
+        let mut scene = Scene::new();
+        scene.define_block_raw(
+            "MARK",
+            Vector3::new(5., 0., 0.),
+            vec![EntityType::Line(Line::from_coords(0., 0., 0., 10., 0., 0.))],
+        );
+        let definition = scene.session.document.block_records.get("MARK").unwrap().handle;
+        crate::scene::block_metadata::set_annotation_flags(
+            &mut scene.session.document,
+            definition,
+            annotative,
+            false,
+        );
+        crate::scene::annotative::ensure_scale_object(
+            &mut scene.session.document,
+            &Scale::new("1:50", 1., 50.),
+        );
+        scene.session.current_layout = "Model".into();
+        assert!(scene.set_annotation_scale_named("1:50").is_some());
+        let wire = WireModel::solid_f64(
+            "annotative_preview".into(),
+            vec![[0., 0., 0.], [10., 0., 0.]],
+            WireModel::CYAN,
+            false,
+        );
+        let options = BlockInsertOptions {
+            explode,
+            ..Default::default()
+        };
+        let mut cmd = InsertBlockCommand::palette("MARK".into(), vec![wire], &options);
+        cmd.set_insertion_points(Vector3::new(5., 0., 0.), vec![]);
+        if let Some(placement) = cmd.insert_placement_mut() {
+            placement.refresh_point_pick_scene(&scene);
+        }
+        (scene, cmd)
+    }
+
+    fn preview_ends(cmd: &mut InsertBlockCommand, at: DVec3) -> (DVec3, DVec3) {
+        let preview = cmd.on_preview_wires(at);
+        let p = |i: usize| DVec3::from_array(preview[0].points[i].map(f64::from));
+        (p(0), p(1))
+    }
+
+    /// The reference is multiplied by the annotation scale, about its
+    /// insertion point, when it is added to the drawing, so the preview shows
+    /// it at that size with the base point on the cursor; the placed reference
+    /// keeps the typed scale, with its insertion point (the base point) there.
+    #[test]
+    fn an_annotative_block_previews_at_the_annotation_scale() {
+        let at = DVec3::new(1000., 200., 0.);
+        let (scene, mut cmd) = command(true, false);
+        let (start, end) = preview_ends(&mut cmd, at);
+        assert!((end.x - start.x - 500.).abs() < 1e-3, "{start:?} {end:?}");
+        assert!((start.x - (at.x - 250.)).abs() < 1e-3, "{start:?}");
+
+        assert!(matches!(
+            cmd.on_point(at),
+            CmdResult::Request(HostRequest::AttreqNeeded { .. })
+        ));
+        let EntityType::Insert(insert) = cmd
+            .attribute_request_mut()
+            .and_then(|c| c.attreq_set_attdefs(vec![]))
+            .unwrap()
+        else {
+            panic!("expected the reference")
+        };
+        assert!((insert.x_scale() - 1.).abs() < 1e-12);
+        assert!((insert.insert_point.x - at.x).abs() < 1e-6, "{:?}", insert.insert_point);
+
+        // What the commit does to it (properties.rs, `apply_insert_unit_scale`
+        // at 1:50): the base point stays where it was picked.
+        let mut insert = insert;
+        let origin = insert.get_transform().apply(Vector3::ZERO);
+        insert.apply_transform(&document::types::Transform::from_translation(-origin));
+        insert.apply_transform(&document::types::Transform::from_scale(50.));
+        insert.apply_transform(&document::types::Transform::from_translation(origin));
+        let transform = crate::scene::render_graph::insert_transform(&scene.session.document, &insert);
+        let base = transform.apply(Vector3::new(5., 0., 0.));
+        let end = transform.apply(Vector3::new(10., 0., 0.));
+        assert!((base.x - at.x).abs() < 1e-6 && (base.y - at.y).abs() < 1e-6, "{base:?}");
+        assert!((end.x - (at.x + 250.)).abs() < 1e-6, "{end:?}");
+    }
+
+    #[test]
+    fn a_plain_or_exploded_block_previews_at_the_typed_scale() {
+        for (annotative, explode) in [(false, false), (true, true)] {
+            let (_, mut cmd) = command(annotative, explode);
+            let (start, end) = preview_ends(&mut cmd, DVec3::new(1000., 200., 0.));
+            assert!((end.x - start.x - 10.).abs() < 1e-4, "{annotative} {explode}: {start:?} {end:?}");
+        }
+    }
 }
 
 #[cfg(test)]

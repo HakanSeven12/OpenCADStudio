@@ -4966,6 +4966,32 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                     &self.tabs[i].scene.session.document,
                     &entity,
                 );
+        // A newly placed annotative block reference keeps the scale typed for
+        // it on paper; the drawing stores its model size at the scale it is
+        // placed at (as the reference application does: 0.1 for scale 1 at a
+        // 1000/100 metre scale), and that scale's record copies it.
+        if needs_annotation_context {
+            if let document::EntityType::Insert(insert) = &mut entity {
+                if insert.common.xdictionary_handle.is_none() {
+                    let model_per_paper = self.tabs[i]
+                        .scene
+                        .creation_annotation_scale_handle()
+                        .and_then(|scale| {
+                            match self.tabs[i].scene.session.document.objects.get(&scale) {
+                                Some(document::objects::ObjectType::Scale(scale)) => {
+                                    Some(scale.inverse_factor())
+                                }
+                                _ => None,
+                            }
+                        })
+                        .filter(|factor| factor.is_finite() && *factor > 1.0e-12);
+                    // About the insertion point, so its attributes follow.
+                    if let Some(factor) = model_per_paper {
+                        apply_insert_unit_scale(insert, factor);
+                    }
+                }
+            }
+        }
 
         let new_handle = if matches!(&entity, document::EntityType::Viewport(_))
             && self.tabs[i].scene.session.current_layout != "Model"

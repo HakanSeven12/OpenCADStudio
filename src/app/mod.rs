@@ -163,6 +163,7 @@ mod quick_calc;
 mod recent;
 mod record_api;
 mod rename_dialog;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod rest_host;
 mod design_center;
 mod saved_filters;

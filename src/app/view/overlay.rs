@@ -112,6 +112,9 @@ const MTEXT_EDITOR_MIN_SIZE: Size = Size::new(900.0, 370.0);
 struct MTextPreview {
     /// Disconnected polylines as (x, y) world points + colour (NaN-split done).
     segments: Vec<(Vec<(f32, f32)>, Color, f32)>,
+    /// Filled glyph triangles of TrueType text (three points each) and their
+    /// colour; the outline strokes alone left the letters hollow.
+    fills: Vec<(Vec<(f32, f32)>, Color)>,
     /// Per-visible-character boxes (world frame) for click-to-select.
     boxes: Vec<crate::entities::text_support::GlyphBox>,
     /// Current selection as a visible-char range.
@@ -527,13 +530,27 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                             .with_color(theme.palette().primary.base.color)
                             .with_width(1.0),
                     );
+                    // Over the drawing (a white sheet, a dark model) the theme's
+                    // text colour can vanish; the ruler's own colour reads on
+                    // both.
+                    let see_through = self.drawing_shows_through();
+                    let label_color = if see_through {
+                        theme.palette().primary.base.color
+                    } else {
+                        theme.palette().background.base.text
+                    };
+                    let handle_color = if see_through {
+                        theme.palette().primary.base.color
+                    } else {
+                        Color::WHITE
+                    };
                     let labels = (length / 70.0).floor().clamp(1.0, 12.0) as usize;
                     for i in 0..=labels {
                         let fraction = i as f32 / labels as f32;
                         frame.fill_text(iced::widget::canvas::Text {
                             content: format!("{:.1}", (ruler.right - ruler.left) * fraction),
                             position: a + edge * fraction + normal * 24.0,
-                            color: theme.palette().background.base.text,
+                            color: label_color,
                             size: iced::Pixels(9.0),
                             ..Default::default()
                         });
@@ -542,7 +559,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     frame.fill_rectangle(
                         handle - iced::Vector::new(4.0, 4.0),
                         iced::Size::new(8.0, 8.0),
-                        Color::WHITE,
+                        handle_color,
                     );
                     let a = cell.corners[2];
                     let b = cell.corners[3];
@@ -550,7 +567,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     frame.fill_rectangle(
                         bottom - iced::Vector::new(4.0, 4.0),
                         iced::Size::new(8.0, 8.0),
-                        Color::WHITE,
+                        handle_color,
                     );
                 }
             }
@@ -620,6 +637,23 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                 );
             }
         }
+        let shows_through = self.drawing_shows_through();
+        for (tris, col) in &self.fills {
+            let col = if shows_through {
+                *col
+            } else {
+                readable_on(*col, theme.palette().background.base)
+            };
+            let path = Path::new(|p| {
+                for t in tris.chunks_exact(3) {
+                    p.move_to(map(t[0].0, t[0].1));
+                    p.line_to(map(t[1].0, t[1].1));
+                    p.line_to(map(t[2].0, t[2].1));
+                    p.close();
+                }
+            });
+            frame.fill(&path, col);
+        }
         for (seg, col, width) in &self.segments {
             if seg.len() < 2 {
                 continue;
@@ -630,7 +664,15 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     p.line_to(map(x, y));
                 }
             });
-            let col = readable_on(*col, theme.palette().background.base);
+            // Where the drawing shows through the editor the strokes already
+            // carry colours for its background (the sheet in a layout); only
+            // an editor with a surface of its own needs them made readable on
+            // the theme.
+            let col = if shows_through {
+                *col
+            } else {
+                readable_on(*col, theme.palette().background.base)
+            };
             frame.stroke(&path, Stroke::default().with_color(col).with_width(*width));
         }
         if let Some(ruler) = self.ruler.filter(|_| !self.inplace) {
@@ -806,6 +848,16 @@ fn ed_highlight() -> Option<Color> {
         .map(|[r, g, b]| Color::from_rgb8(r, g, b))
 }
 
+impl MTextPreview {
+    /// The editor box is not filled opaquely, so the drawing is seen behind
+    /// the text (matches the fill chosen in `draw`).
+    fn drawing_shows_through(&self) -> bool {
+        self.cell.is_some()
+            && !(self.inplace && self.background)
+            && (self.translucent || !self.inplace)
+    }
+}
+
 fn readable_on(col: Color, background: iced::theme::palette::Pair) -> Color {
     let luminance = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     if (luminance(col) - luminance(background.color)).abs() >= 0.35 {
@@ -849,6 +901,32 @@ fn mtext_preview_segments(
     out
 }
 
+/// The fill triangles of the preview (TrueType glyphs), in the preview's
+/// world frame like [`mtext_preview_segments`]. SHX text has none.
+fn mtext_preview_fills(
+    ed: &super::super::mtext_editor::MTextEditorState,
+) -> Vec<(Vec<(f32, f32)>, Color)> {
+    ed.preview_wires
+        .iter()
+        .filter(|w| w.fill_tris.len() >= 3)
+        .map(|w| {
+            let col = Color {
+                r: w.color[0],
+                g: w.color[1],
+                b: w.color[2],
+                a: 1.0,
+            };
+            let tris = w
+                .fill_tris
+                .chunks_exact(3)
+                .filter(|t| t.iter().all(|p| p[0].is_finite() && p[1].is_finite()))
+                .flat_map(|t| t.iter().map(|p| (p[0], p[1])))
+                .collect();
+            (tris, col)
+        })
+        .collect()
+}
+
 /// The existing text surface projected into a table cell at drawing scale.
 pub(super) fn table_cell_editor_overlay(
     ed: &super::super::mtext_editor::MTextEditorState,
@@ -859,6 +937,7 @@ pub(super) fn table_cell_editor_overlay(
     let angle = ed.rotation_input_value().unwrap_or(0.0) as f32;
     let prog = MTextPreview {
         segments: mtext_preview_segments(ed),
+        fills: mtext_preview_fills(ed),
         boxes: ed.glyph_boxes.clone(),
         sel: ed.sel,
         caret: ed.caret,
@@ -941,6 +1020,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
     let angle = editor_angle(ed);
     let prog = MTextPreview {
         segments: mtext_preview_segments(ed),
+        fills: mtext_preview_fills(ed),
         boxes: ed.glyph_boxes.clone(),
         sel: ed.sel,
         caret: ed.caret,
@@ -1518,6 +1598,7 @@ fn mtext_editor_content<'a>(
         };
         let prog = MTextPreview {
             segments,
+            fills: mtext_preview_fills(ed),
             boxes: ed.glyph_boxes.clone(),
             sel: ed.sel,
             caret: ed.caret,
@@ -3414,6 +3495,7 @@ mod cell_editor_wheel_tests {
         };
         let editor = MTextPreview {
             segments: Vec::new(),
+            fills: Vec::new(),
             boxes: Vec::new(),
             sel: None,
             caret: 0,

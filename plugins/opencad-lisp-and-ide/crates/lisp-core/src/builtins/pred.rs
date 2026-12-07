@@ -251,48 +251,83 @@ fn to_num(val: &Value) -> Result<f64, LispError> {
 }
 
 fn equal_with_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => (*x - *y).abs() <= fuzz as i64,
-        (Value::Real(x), Value::Real(y)) => (x - y).abs() <= fuzz,
-        (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= fuzz,
-        (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= fuzz,
-        (Value::Cons(x), Value::Cons(y)) => {
-            equal_with_fuzz(&x.car, &y.car, fuzz) && equal_with_fuzz(&x.cdr, &y.cdr, fuzz)
+    let mut stack = vec![(a, b)];
+    while let Some((lhs, rhs)) = stack.pop() {
+        match (lhs, rhs) {
+            (Value::Int(x), Value::Int(y)) => {
+                if !((x.abs_diff(*y) as f64) <= fuzz) {
+                    return false;
+                }
+            }
+            (Value::Real(x), Value::Real(y)) => {
+                if !((x - y).abs() <= fuzz) {
+                    return false;
+                }
+            }
+            (Value::Int(x), Value::Real(y)) => {
+                if !(((*x as f64) - y).abs() <= fuzz) {
+                    return false;
+                }
+            }
+            (Value::Real(x), Value::Int(y)) => {
+                if !((x - (*y as f64)).abs() <= fuzz) {
+                    return false;
+                }
+            }
+            (Value::Cons(x), Value::Cons(y)) => {
+                if !std::rc::Rc::ptr_eq(x, y) {
+                    stack.push((&x.cdr, &y.cdr));
+                    stack.push((&x.car, &y.car));
+                }
+            }
+            (other_a, other_b) => {
+                if other_a != other_b {
+                    return false;
+                }
+            }
         }
-        (other_a, other_b) => other_a == other_b,
     }
+    true
 }
 
 /// Value equality for standard CAD LISP `=` and `/=`: compares numbers with
 /// `Int`/`Real` coercion and compares all other types structurally/by identity,
 /// returning `false` (never raising a type error) when types differ.
 fn values_eq_op(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Nil, Value::Nil) => true,
-        (Value::T, Value::T) => true,
-        (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Real(x), Value::Real(y)) => (x - y).abs() <= 1e-12,
-        (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= 1e-12,
-        (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= 1e-12,
-        (Value::Str(x), Value::Str(y)) => x == y,
-        (Value::Sym(x), Value::Sym(y)) => x == y,
-        (Value::Ename(x), Value::Ename(y)) => x == y,
-        (Value::PickSet(x), Value::PickSet(y)) => x == y,
-        (Value::SafeArray(x), Value::SafeArray(y)) => std::rc::Rc::ptr_eq(x, y),
-        (Value::Variant(x), Value::Variant(y)) => std::rc::Rc::ptr_eq(x, y),
-        (Value::VlaObject(x), Value::VlaObject(y)) => x == y,
-        (Value::File(x), Value::File(y)) => x == y,
-        (Value::CatchError(x), Value::CatchError(y)) => x == y,
-        (Value::Subr(x), Value::Subr(y)) => x.name == y.name,
-        (Value::USubr(x), Value::USubr(y)) => std::sync::Arc::ptr_eq(x, y),
-        (Value::Cons(x), Value::Cons(y)) => {
-            if std::rc::Rc::ptr_eq(x, y) {
-                return true;
+    let mut stack = vec![(a, b)];
+    while let Some((lhs, rhs)) = stack.pop() {
+        let eq = match (lhs, rhs) {
+            (Value::Nil, Value::Nil) => true,
+            (Value::T, Value::T) => true,
+            (Value::Int(x), Value::Int(y)) => x == y,
+            (Value::Real(x), Value::Real(y)) => (x - y).abs() <= 1e-12,
+            (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= 1e-12,
+            (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= 1e-12,
+            (Value::Str(x), Value::Str(y)) => x == y,
+            (Value::Sym(x), Value::Sym(y)) => x == y,
+            (Value::Ename(x), Value::Ename(y)) => x == y,
+            (Value::PickSet(x), Value::PickSet(y)) => x == y,
+            (Value::SafeArray(x), Value::SafeArray(y)) => std::rc::Rc::ptr_eq(x, y),
+            (Value::Variant(x), Value::Variant(y)) => std::rc::Rc::ptr_eq(x, y),
+            (Value::VlaObject(x), Value::VlaObject(y)) => x == y,
+            (Value::File(x), Value::File(y)) => x == y,
+            (Value::CatchError(x), Value::CatchError(y)) => x == y,
+            (Value::Subr(x), Value::Subr(y)) => x.name == y.name,
+            (Value::USubr(x), Value::USubr(y)) => std::sync::Arc::ptr_eq(x, y),
+            (Value::Cons(x), Value::Cons(y)) => {
+                if !std::rc::Rc::ptr_eq(x, y) {
+                    stack.push((&x.cdr, &y.cdr));
+                    stack.push((&x.car, &y.car));
+                }
+                continue;
             }
-            values_eq_op(&x.car, &y.car) && values_eq_op(&x.cdr, &y.cdr)
+            _ => false,
+        };
+        if !eq {
+            return false;
         }
-        _ => false,
     }
+    true
 }
 
 #[cfg(test)]
@@ -390,8 +425,8 @@ mod tests {
             e.set_local(Symbol::new("SS2"), Value::PickSet(4));
             e.set_local(Symbol::new("O1"), Value::VlaObject(7));
             e.set_local(Symbol::new("O2"), Value::VlaObject(9));
-            e.set_local(Symbol::new("F1"), Value::File(1));
-            e.set_local(Symbol::new("F2"), Value::File(2));
+            e.set_local(Symbol::new("F1"), Value::File(std::rc::Rc::new(crate::ast::FileHandle::synthetic(1))));
+            e.set_local(Symbol::new("F2"), Value::File(std::rc::Rc::new(crate::ast::FileHandle::synthetic(2))));
         }
         assert_eq_t("(eq e1 e1b)", &mut env);
         assert_eq_nil("(eq e1 e2)", &mut env);
@@ -432,5 +467,15 @@ mod tests {
         assert_eq_t("(eq (princ) (prin1))", &mut env);
         assert!(eq_of("(prin1)", &mut env).is_quiet_symbol());
         assert!(eq_of("(print)", &mut env).is_quiet_symbol());
+    }
+
+    #[test]
+    fn equal_with_fuzz_handles_extreme_ints_and_nan_fuzz() {
+        use super::equal_with_fuzz;
+        assert!(!equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(1), 0.0));
+        assert!(!equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(i64::MAX), 0.0));
+        assert!(equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(i64::MIN), 0.0));
+        assert!(!equal_with_fuzz(&Value::Int(1), &Value::Int(1), f64::NAN));
+        assert!(!equal_with_fuzz(&Value::Real(1.0), &Value::Real(1.0), -0.1));
     }
 }

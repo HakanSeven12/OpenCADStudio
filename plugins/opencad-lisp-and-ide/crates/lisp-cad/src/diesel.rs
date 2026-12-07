@@ -167,7 +167,7 @@ fn value_of(
         ("eq", 2) => Some(truth(args[0] == args[1])),
         ("eval", 1) => Some(evaluate(&args[0], host)),
         ("fix", 1) => number(&args[0]).map(|n| number_string(n.trunc())),
-        ("getenv", 1) => Some(std::env::var(args[0].trim()).unwrap_or_default()),
+        ("getenv", 1) => Some(lisp_core::builtins::io::get_env_var(args[0].trim()).unwrap_or_default()),
         ("getvar", 1) => host.variable(args[0].trim()),
         ("index", 2) => whole(0).map(|i| args[1].split(',').nth(i).unwrap_or_default().to_string()),
         ("nth", 2..) => whole(0).and_then(|i| args.get(i.checked_add(1)?).cloned()),

@@ -8,6 +8,7 @@ use crate::display::wire_model::SnapHint;
 use crate::entities::raster_image::*;
 use crate::entities::underlay::*;
 use crate::entities::text_support::{resolve_text_style, text_local_bounds};
+use crate::entities::traits::EntityTypeOps;
 use crate::text::lff;
 
 fn underlay_to_render(u: &Underlay, document: &document::Document) -> Option<RenderEntity> {
@@ -249,6 +250,6 @@ pub fn convert(
     match entity {
         document::EntityType::Underlay(u) => underlay_to_render(u, document),
         document::EntityType::RasterImage(image) => raster_image_to_render(image, document),
-        _ => crate::display::render_entity::convert(entity, document),
+        _ => entity.to_render_entity(document),
     }
 }

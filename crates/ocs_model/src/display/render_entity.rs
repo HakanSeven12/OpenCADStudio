@@ -6,9 +6,6 @@
 // defined once — so a circle drawn here and a circle extruded by the Model
 // tab come from the same definition and cannot disagree.
 
-use document::{Document, EntityType};
-
-use crate::entities::traits::EntityTypeOps;
 use crate::display::wire_model::{SnapHint, TangentGeom};
 
 /// One group of glyph strokes with its world-space origin stored in f64.
@@ -141,10 +138,6 @@ pub struct RenderEntity {
     /// apart from `fill_tris` because only that one reaches the GPU; see
     /// [`WireModel::pick_tris`](crate::display::wire_model::WireModel::pick_tris).
     pub pick_tris: Vec<[f64; 3]>,
-}
-
-pub fn convert(entity: &EntityType, document: &Document) -> Option<RenderEntity> {
-    entity.to_render_entity(document)
 }
 
 /// Triangulate the wall swept by extruding `base` along `extrusion` — the

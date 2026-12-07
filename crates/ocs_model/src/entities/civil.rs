@@ -15,7 +15,7 @@ use document::types::Handle;
 use std::sync::Arc;
 
 use crate::display::render_entity::{RenderEntity, RenderObject};
-use crate::display::proxy_graphics::{
+use crate::entities::proxy_graphics::{
     Decoded, LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyPolyline, ProxyStyle, ProxyText,
 };
 use document::types::Vector2;

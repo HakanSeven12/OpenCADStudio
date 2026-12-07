@@ -9,7 +9,7 @@ pub mod mesh_tess;
 pub mod leader_tess;
 pub mod multileader_tess;
 pub mod dgn_linestyle;
-pub use crate::display::proxy_graphics;
+pub use crate::entities::proxy_graphics;
 pub mod solid3d_tess;
 pub mod tess;
 pub use crate::display::tess_util;

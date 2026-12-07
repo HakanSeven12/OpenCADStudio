@@ -179,7 +179,7 @@ fn explode_entity_in_context(
 /// layer, colour, linetype and lineweight its preview names; ByBlock traits
 /// take the object's own.
 fn explode_proxy(entity: &EntityType, document: &Document) -> Vec<EntityType> {
-    use crate::display::proxy_graphics::{LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyStyle};
+    use crate::entities::proxy_graphics::{LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyStyle};
     let Some(dec) = crate::scene::convert::tess::proxy_preview(document, entity) else {
         return vec![];
     };

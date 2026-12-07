@@ -25,6 +25,8 @@ pub mod drawing_vars;
 pub mod doc_edit;
 pub mod ellipse;
 pub mod entry;
+#[cfg(test)]
+mod entry_tests;
 pub mod expr_eval;
 pub mod extended;
 pub mod filer_fields;

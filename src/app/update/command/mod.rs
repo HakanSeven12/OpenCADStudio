@@ -911,6 +911,8 @@ std::thread_local! {
 #[cfg(test)]
 mod content_search_tests;
 #[cfg(test)]
+mod early_evaluation_tests;
+#[cfg(test)]
 mod grip_ctrl_cycle_tests;
 #[cfg(test)]
 mod grip_extend_vertex_tests;

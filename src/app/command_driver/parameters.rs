@@ -1,28 +1,104 @@
 use super::*;
 
-/// `old` as a whole identifier in `source` becomes `new`.
-fn replace_identifier(source: &str, old: &str, new: &str) -> String {
-    let mut out = String::with_capacity(source.len());
-    let mut token = String::new();
-    let flush = |token: &mut String, out: &mut String| {
-        if !token.is_empty() {
-            out.push_str(if token == old { new } else { token.as_str() });
-            token.clear();
-        }
-    };
-    for c in source.chars() {
-        if c.is_alphanumeric() || c == '_' {
-            token.push(c);
-        } else {
-            flush(&mut token, &mut out);
-            out.push(c);
-        }
-    }
-    flush(&mut token, &mut out);
-    out
+use crate::entities::property_link::{self, Target};
+use crate::scene::named_parameters::ParameterTable;
+
+struct PropertyUpdate {
+    handle: Handle,
+    target: Target,
+    source: String,
+    value: f64,
 }
 
 impl OpenCADStudio {
+    /// Validate every reader before changing the table or opening an undo
+    /// step. This includes readers of parameters derived from the edited one.
+    fn property_updates(
+        &self,
+        i: usize,
+        table: &ParameterTable,
+        renamed: &[(&str, &str)],
+    ) -> Result<Vec<PropertyUpdate>, String> {
+        let scene = &self.tabs[i].scene;
+        let doc = &scene.session.document;
+        let mut updates = Vec::new();
+        if !doc.app_ids.contains(property_link::APP) {
+            return Ok(updates);
+        }
+        let values = table.resolve_all();
+        let current = scene.named_parameters();
+        for (handle, link) in property_link::drawing_links(doc) {
+            let name = renamed
+                .iter()
+                .find(|(old, _)| *old == link.name)
+                .map_or(link.name, |(_, new)| *new);
+            // A source deleted in another editor, or a paste from a drawing
+            // with the same fingerprint, must not block unrelated edits. A
+            // parameter created under that name takes the link back.
+            if !current.contains(link.name) && !table.contains(name) {
+                continue;
+            }
+            let label = link.target.label();
+            let value = values.get(name).and_then(|result| result.as_ref().ok()).copied()
+                    .filter(|v| link.target.accepts(*v))
+                    .ok_or_else(|| format!("Parameter {name} sets a linked {label}. Supply a valid size or replace the link first."))?;
+            if property_link::same_value(value, link.value) && name == link.name {
+                continue;
+            }
+            if scene.is_layer_locked(handle) || scene.native_edit_disabled(handle) {
+                return Err(format!(
+                    "Parameter {name} drives a protected object. Unlock it before editing."
+                ));
+            }
+            updates.push(PropertyUpdate {
+                handle,
+                target: link.target,
+                source: name.into(),
+                value,
+            });
+        }
+        Ok(updates)
+    }
+
+    /// Covers properties linked through a parameter derived from `name`. A
+    /// link that already fails without the deletion reports its own error.
+    fn check_delete_against_links(&self, i: usize, name: &str) -> Result<(), String> {
+        let current = self.tabs[i].scene.named_parameters();
+        let mut table = current.clone();
+        table.remove(name);
+        match self.property_updates(i, &table, &[]) {
+            Ok(_) => Ok(()),
+            Err(error) if self.property_updates(i, current, &[]).is_err() => Err(error),
+            Err(_) => Err(format!(
+                "Parameter {name} is used by a linked property. Replace the link with a number first."
+            )),
+        }
+    }
+
+    fn apply_property_updates(&mut self, i: usize, updates: Vec<PropertyUpdate>) {
+        let mut handles = Vec::new();
+        let scene = &mut self.tabs[i].scene;
+        for update in updates {
+            let handle = update.handle;
+            let before = scene.session.document.get_entity_arc(handle);
+            scene.record_undo_before(handle, before);
+            let doc = &mut scene.session.document;
+            update.target.write(doc, handle, update.value);
+            property_link::set(
+                doc,
+                handle,
+                update.target,
+                Some((&update.source, update.value)),
+            );
+            handles.push(handle);
+        }
+        handles.sort_unstable();
+        handles.dedup();
+        if !handles.is_empty() {
+            self.invalidate_property_targets_or_blocks(i, &handles);
+        }
+    }
+
     /// Drops what removed dimensional constraints leave behind: their dynamic
     /// dimensions, and their parameters when no other constraint reads them.
     pub(crate) fn purge_dimensional_extras(
@@ -97,29 +173,39 @@ impl OpenCADStudio {
             return;
         }
         if target != name {
-            if let Err(error) = self.rename_parameter(i, name, &target) {
+            if let Err(error) =
+                self.rename_parameter_with_value(i, name, &target, Some(&expression))
+            {
                 self.command_line.push_error(&error);
-                return;
             }
+            return;
         }
+        if let Err(error) = self.redefine_parameter(i, &target, &expression, true) {
+            self.command_line.push_error(&error);
+        }
+    }
+
+    fn redefine_parameter(
+        &mut self, i: usize, name: &str, expression: &str, require_resolved: bool,
+    ) -> Result<(), String> {
         let mut table = self.tabs[i].scene.named_parameters().clone();
-        if let Err(error) = table.set(&target, &expression) {
-            self.command_line.push_error(&error.to_string());
-            return;
+        table.set(name, expression).map_err(|error| error.to_string())?;
+        if require_resolved && !table.resolve(name).is_ok_and(f64::is_finite) {
+            return Err("Invalid expression.".into());
         }
-        if !table.resolve(&target).is_ok_and(|value| value.is_finite()) {
-            self.command_line.push_error("Invalid expression.");
-            return;
-        }
-        let pending = self.begin_undo(i, "Edit parameter", 0, true);
+        let updates = self.property_updates(i, &table, &[])?;
+        let pending = self.begin_undo(i, "Edit parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
-        self.resolve_named_parameter_edit(i, &target);
+        self.apply_property_updates(i, updates);
+        self.resolve_named_parameter_edit(i, name);
         self.tabs[i].scene.refresh_dynamic_dimension_texts();
         self.tabs[i].dirty = true;
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
+        Ok(())
     }
 
     /// -PARAMETERS New.
@@ -134,14 +220,23 @@ impl OpenCADStudio {
             self.command_line.push_error(&error.to_string());
             return;
         }
-        let pending = self.begin_undo(i, "New parameter", 0, true);
+        let updates = match self.property_updates(i, &table, &[]) {
+            Ok(updates) => updates,
+            Err(error) => {
+                self.command_line.push_error(&error);
+                return;
+            }
+        };
+        let pending = self.begin_undo(i, "New parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
+        self.apply_property_updates(i, updates);
         self.tabs[i].scene.sync_native_parametric_graph();
         self.tabs[i].dirty = true;
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
     }
 
     /// Renames a parameter everywhere: the table, the expressions that use
@@ -152,7 +247,17 @@ impl OpenCADStudio {
         old: &str,
         new: &str,
     ) -> Result<(), String> {
-        use crate::scene::named_parameters::{is_reserved_name, is_valid_name, DrivingValue};
+        self.rename_parameter_with_value(i, old, new, None)
+    }
+
+    fn rename_parameter_with_value(
+        &mut self,
+        i: usize,
+        old: &str,
+        new: &str,
+        expression: Option<&str>,
+    ) -> Result<(), String> {
+        use crate::scene::named_parameters::{is_reserved_name, is_valid_name, rename_reference};
         let table = self.tabs[i].scene.named_parameters().clone();
         let Some(source) = table.get(old).map(|parameter| parameter.source.clone()) else {
             return Err(format!("Parameter {old} not found."));
@@ -162,13 +267,15 @@ impl OpenCADStudio {
         }
         let mut renamed = table.clone();
         renamed
-            .set(new, &source)
+            .set(new, expression.unwrap_or(&source))
             .map_err(|error| error.to_string())?;
+        renamed.set_description(new, table.description(old));
         for parameter in table.iter() {
             if parameter.name == old {
                 continue;
             }
-            let rewritten = replace_identifier(&parameter.source, old, new);
+            let rewritten =
+                rename_reference(&parameter.source, old, new).map_err(|e| e.to_string())?;
             if rewritten != parameter.source {
                 renamed
                     .set(&parameter.name, &rewritten)
@@ -176,9 +283,30 @@ impl OpenCADStudio {
             }
         }
         renamed.remove(old);
-        let pending = self.begin_undo(i, "Rename parameter", 0, true);
+        if expression.is_some() && !renamed.resolve(new).is_ok_and(f64::is_finite) {
+            return Err("Invalid expression.".into());
+        }
+        let updates = self.property_updates(i, &renamed, &[(old, new)])?;
+        let pending = self.begin_undo(i, "Rename parameter", updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = renamed;
+        self.rename_constraint_readers(i, &[(old, new)]);
+        self.apply_property_updates(i, updates);
+        self.resolve_named_parameter_edit(i, new);
+        self.tabs[i].scene.refresh_dynamic_dimension_texts();
+        self.tabs[i].dirty = true;
+        if let Some(pd) = pending {
+            self.commit_undo_delta(i, pd);
+        }
+        self.refresh_properties();
+        Ok(())
+    }
+
+    fn rename_constraint_readers(&mut self, i: usize, renames: &[(&str, &str)]) {
+        use crate::scene::named_parameters::DrivingValue;
+        if renames.is_empty() {
+            return;
+        }
         let scopes: Vec<_> = self.tabs[i]
             .scene
             .session.parametric_constraints
@@ -191,7 +319,7 @@ impl OpenCADStudio {
                 .parametric_constraint_set(scope)
                 .filter(|set| {
                     set.constraints.iter().any(|constraint| {
-                        matches!(&constraint.driving_param, Some(DrivingValue::Named(name)) if name == old)
+                        matches!(&constraint.driving_param, Some(DrivingValue::Named(name)) if renames.iter().any(|(old, _)| *old == name.as_str()))
                     })
                 })
                 .cloned();
@@ -203,19 +331,14 @@ impl OpenCADStudio {
                 .record_undo_parametric_constraints_before(scope, before);
             let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
             for constraint in &mut set.constraints {
-                if matches!(&constraint.driving_param, Some(DrivingValue::Named(name)) if name == old)
-                {
-                    constraint.driving_param = Some(DrivingValue::Named(new.to_string()));
+                if let Some(DrivingValue::Named(name)) = &mut constraint.driving_param {
+                    if let Some((_, new)) = renames.iter().find(|(old, _)| *old == name.as_str()) {
+                        *name = (*new).to_owned();
+                    }
                 }
             }
         }
-        self.tabs[i].scene.refresh_dynamic_dimension_texts();
-        self.tabs[i].scene.sync_native_parametric_graph();
-        self.tabs[i].dirty = true;
-        if let Some(pd) = pending {
-            self.commit_undo_delta(i, pd);
-        }
-        Ok(())
+        self.tabs[i].scene.bump_constraints_epoch();
     }
 
     /// -PARAMETERS Delete: a parameter no constraint drives with.
@@ -239,6 +362,10 @@ impl OpenCADStudio {
                 .push_error(&format!("Parameter {name} is used by a constraint."));
             return;
         }
+        if let Err(error) = self.check_delete_against_links(i, name) {
+            self.command_line.push_error(&error);
+            return;
+        }
         let pending = self.begin_undo(i, "Delete parameter", 0, true);
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.named_parameters_mut().remove(name);
@@ -247,6 +374,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
     }
 
     fn remove_parametric_constraint(
@@ -328,19 +456,23 @@ impl OpenCADStudio {
         // one arbitrarily (`ParameterTable::set` would just let the last
         // one silently win) -- refuse every row sharing that name up front,
         // same as `named_parameters::preview`'s live check.
-        let duplicates = crate::ui::window::named_parameters::duplicate_name_rows(
+        use crate::ui::window::named_parameters::{
+            buffered_parameters, BufferedParameters,
+        };
+        let BufferedParameters {
+            table,
+            duplicates,
+            errors,
+            renames: owned_renames,
+        } = buffered_parameters(
             &self.named_parameter_editor_rows,
+            self.tabs[i].scene.named_parameters(),
         );
-        let mut table = crate::scene::named_parameters::ParameterTable::new();
         let mut failed = 0usize;
-        for (idx, row) in self.named_parameter_editor_rows.iter().enumerate() {
-            let name = row.name.trim();
-            if name.is_empty() || duplicates.contains(&idx) {
-                continue;
-            }
-            if let Err(e) = table.set(name, row.formula.trim()) {
+        for (row, error) in self.named_parameter_editor_rows.iter().zip(errors) {
+            if let Some(error) = error {
                 self.command_line
-                    .push_error(crate::tf!("Parameter '{}': {}", name, e).as_ref());
+                    .push_error(&format!("Parameter '{}': {error}", row.name));
                 failed += 1;
             }
         }
@@ -354,6 +486,18 @@ impl OpenCADStudio {
             );
             failed += duplicates.len();
         }
+        let renames: Vec<_> = owned_renames
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let updates = match self.property_updates(i, &table, &renames) {
+            Ok(updates) => updates,
+            Err(error) => {
+                self.command_line.push_error(&error);
+                self.named_parameter_editor_error = Some(error);
+                return;
+            }
+        };
         let param_count = table.len();
 
         // The whole table just changed, not one isolated value, so there is
@@ -397,9 +541,22 @@ impl OpenCADStudio {
                 )
             })
             .collect();
-        let pending = self.begin_undo(i, "Apply named parameters", touched.len(), true);
+        let pending = self.begin_undo(i, "Apply named parameters", touched.len() + updates.len(), updates.is_empty());
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
+        self.rename_constraint_readers(i, &renames);
+        self.apply_property_updates(i, updates);
+        let mut readers = std::collections::HashMap::<String, usize>::new();
+        for (_, link) in property_link::drawing_links(&self.tabs[i].scene.session.document) {
+            *readers.entry(link.name.to_owned()).or_default() += 1;
+        }
+        for row in &mut self.named_parameter_editor_rows {
+            if let Some(p) = self.tabs[i].scene.named_parameters().get(row.name.trim()) {
+                row.original_name = Some(p.name.clone());
+                row.formula.clone_from(&p.source);
+                row.property_readers = readers.get(&p.name).copied().unwrap_or(0);
+            }
+        }
         self.tabs[i].scene.refresh_expression_sweeps();
         self.tabs[i].dirty = true;
         if !touched.is_empty() {
@@ -419,6 +576,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
         if failed == 0 {
             self.command_line
                 .push_info(crate::tf!("{} parameter(s) applied.", param_count).as_ref());
@@ -483,17 +641,8 @@ impl OpenCADStudio {
             .bump_entities_with_parametric_policy(&changes, &anchors, retain_sizes);
     }
 
-    /// Commits one field of one Parameters-section row (Properties panel) —
-    /// the per-row, commit-on-submit counterpart to
-    /// `apply_named_parameter_editor_rows`'s whole-table Apply. A Formula
-    /// edit is a plain redefine (`ParameterTable::set` on the existing
-    /// name); a Name edit is a remove-then-set (there's no rename primitive
-    /// — `ParameterTable` upserts by name), restoring the old name if the
-    /// new one fails to validate so nothing is silently lost. Either way
-    /// this only re-solves what actually depends on this one parameter —
-    /// no "duplicate name" scan across the whole table is needed the way
-    /// the buffered modal Apply needs one, since every row here is always
-    /// already a real, distinct table entry.
+    /// Inline and modal editors validate every linked reader before committing.
+    /// A name edit uses the same rename operation as the command line.
     pub(in crate::app) fn on_prop_param_commit(
         &mut self,
         index: usize,
@@ -537,100 +686,12 @@ impl OpenCADStudio {
             _ => {}
         }
 
-        let pending = self.begin_undo(i, "Edit named parameter", 0, true);
-        self.tabs[i].scene.session.record_undo_named_parameters_before();
-
-        let (result, resolve_name) = match field {
-            ParamField::Formula => (
-                self.tabs[i]
-                    .scene
-                    .named_parameters_mut()
-                    .set(&current.name, &typed),
-                current.name.clone(),
-            ),
-            ParamField::Name => {
-                let description = self.tabs[i]
-                    .scene
-                    .named_parameters()
-                    .description(&current.name)
-                    .to_string();
-                self.tabs[i]
-                    .scene
-                    .named_parameters_mut()
-                    .remove(&current.name);
-                let outcome = self.tabs[i]
-                    .scene
-                    .named_parameters_mut()
-                    .set(&typed, &current.source);
-                let kept = if outcome.is_err() {
-                    let _ = self.tabs[i]
-                        .scene
-                        .named_parameters_mut()
-                        .set(&current.name, &current.source);
-                    current.name.as_str()
-                } else {
-                    typed.as_str()
-                };
-                self.tabs[i]
-                    .scene
-                    .named_parameters_mut()
-                    .set_description(kept, &description);
-                (outcome, typed.clone())
-            }
+        let edit = match field {
+            ParamField::Name => self.rename_parameter(i, &current.name, &typed),
+            ParamField::Formula => self.redefine_parameter(i, &current.name, &typed, false),
         };
-
-        if let Err(e) = result {
-            self.tabs[i].scene.session.take_undo_recording();
-            self.command_line
-                .push_error(crate::tf!("Parameter '{}': {}", current.name, e).as_ref());
-            self.refresh_properties();
-            return Task::none();
-        }
-
-        if field == ParamField::Name {
-            let affected: Vec<usize> = self.tabs[i]
-                .scene
-                .session.parametric_constraints
-                .iter()
-                .enumerate()
-                .filter_map(|(index, set)| {
-                    set.constraints
-                        .iter()
-                        .any(|constraint| {
-                            matches!(&constraint.driving_param, Some(crate::scene::named_parameters::DrivingValue::Named(name)) if name == &current.name)
-                        })
-                        .then_some(index)
-                })
-                .collect();
-            for set_index in affected {
-                let scope = self.tabs[i].scene.session.parametric_constraints[set_index].scope;
-                let before = self.tabs[i].scene.session.parametric_constraints[set_index].clone();
-                self.tabs[i]
-                    .scene
-                    .record_undo_parametric_constraints_before(scope, before);
-                // A parameter rename rewrites the `Named` driving references
-                // pointing at it — the glyph labels change with them.
-                let mut renamed = false;
-                for constraint in
-                    &mut self.tabs[i].scene.session.parametric_constraints[set_index].constraints
-                {
-                    if let Some(crate::scene::named_parameters::DrivingValue::Named(name)) =
-                        &mut constraint.driving_param
-                    {
-                        if name == &current.name {
-                            *name = typed.clone();
-                            renamed = true;
-                        }
-                    }
-                }
-                if renamed {
-                    self.tabs[i].scene.bump_constraints_epoch();
-                }
-            }
-        }
-        self.resolve_named_parameter_edit(i, &resolve_name);
-        if let Some(pd) = pending {
-            self.commit_undo_delta(i, pd);
+        if let Err(error) = edit {
+            self.command_line.push_error(&error);
         }
         self.refresh_properties();
         Task::none()
@@ -849,6 +910,10 @@ impl OpenCADStudio {
         else {
             return Task::none();
         };
+        if let Err(error) = self.check_delete_against_links(i, &name) {
+            self.command_line.push_error(&error);
+            return Task::none();
+        }
         let pending = self.begin_undo(i, "Delete named parameter", 0, true);
         self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.named_parameters_mut().remove(&name);

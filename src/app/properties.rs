@@ -3719,6 +3719,39 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             } else {
                 &property_handles
             };
+            if !self.tabs[i].scene.named_parameters().is_empty() {
+                let doc = &self.tabs[i].scene.session.document;
+                let entities: Vec<_> = property_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
+                if let Some((first, rest)) = entities.split_first() {
+                    use crate::entities::property_link::{links, Target};
+                    let parameters = self.tabs[i].scene.named_parameters();
+                    for row in panel.sections.iter().flat_map(|section| &section.props) {
+                        let Some(target) = Target::for_field(first, row.field) else {
+                            continue;
+                        };
+                        let linkable = entities.iter().all(|entity| {
+                            Target::for_field(entity, row.field) == Some(target)
+                                && (target != Target::MTextHeight
+                                    || !crate::entities::annotative::is_annotative(doc, entity))
+                        });
+                        if matches!(row.value, PropValue::EditText(_)) && linkable {
+                            panel.property_links.insert(row.field, None);
+                        }
+                    }
+                    // A multiple selection shows a source only when every object shares it.
+                    for link in links(doc, first).filter(|link| parameters.contains(link.name)) {
+                        let shared = rest.iter().all(|entity| {
+                            links(doc, entity)
+                                .any(|other| other.target == link.target && other.name == link.name)
+                        });
+                        if shared {
+                            panel
+                                .property_links
+                                .insert(link.target.field(), Some(link.name.to_owned()));
+                        }
+                    }
+                }
+            }
             let locked_only = !property_handles.is_empty()
                 && property_handles
                     .iter()

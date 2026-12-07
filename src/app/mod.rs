@@ -774,6 +774,7 @@ pub(super) struct OpenCADStudio {
     /// it on Apply (`apply_named_parameter_editor_rows`,
     /// `src/app/named_parameters.rs`).
     named_parameter_editor_rows: Vec<crate::ui::window::named_parameters::ParamEditorRow>,
+    named_parameter_editor_error: Option<String>,
 
 
     /// SDI 1: opening a drawing closes the current one first.
@@ -3596,6 +3597,7 @@ impl OpenCADStudio {
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             named_parameter_editor_rows: Vec::new(),
+            named_parameter_editor_error: None,
             viewport_switch_keeps_command: false,
         };
         crate::sys::startup_times::mark("App::new: struct built");

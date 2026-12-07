@@ -1932,11 +1932,55 @@ impl OpenCADStudio {
                 .edit_buf
                 .remove(&crate::ui::properties::FieldKey::Geom(field))
             {
-                let val = if evaluates_expression {
+                use crate::entities::property_link::{self, Target};
+                let doc = &self.tabs[i].scene.session.document;
+                let target = handles
+                    .iter()
+                    .find_map(|h| Target::for_field(doc.get_entity(*h)?, field));
+                let mut val = if evaluates_expression {
                     self.property_expression_value(&raw_val)
                 } else {
-                    raw_val
+                    raw_val.clone()
                 };
+                let name = raw_val.trim();
+                let mut binding = None;
+                if let Some(target) = target {
+                    let scene = &self.tabs[i].scene;
+                    // A drawing parameter's name wins over a QuickCalc name such as `pi`.
+                    if scene.named_parameters().contains(name) {
+                        let doc = &scene.session.document;
+                        let linkable = handles.iter().all(|handle| {
+                            doc.get_entity(*handle).is_some_and(|entity| {
+                                Target::for_field(entity, field) == Some(target)
+                                    && (target != Target::MTextHeight
+                                        || !crate::entities::annotative::is_annotative(
+                                            doc, entity,
+                                        ))
+                            })
+                        });
+                        if !evaluates_expression || !linkable {
+                            self.command_line.push_error("Select only objects with an editable, supported property to link a parameter.");
+                            return Task::none();
+                        }
+                        match scene.named_parameters().resolve(name) {
+                            Ok(value) if target.accepts(value) => {
+                                val = value.to_string();
+                                binding = Some((name, value));
+                            }
+                            _ => {
+                                self.command_line.push_error(&format!(
+                                    "Parameter {name} has no valid size for this property."
+                                ));
+                                return Task::none();
+                            }
+                        }
+                    } else if evaluates_expression && !target.accepts_literal(&val) {
+                        self.command_line.push_error(
+                            "Enter a valid size or an existing drawing parameter name.",
+                        );
+                        return Task::none();
+                    }
+                }
                 // Underlay rows: reject what the reference rejects, and
                 // write a Width / Height as the scale that produces it.
                 if field.starts_with("ext_pcx_") {
@@ -2412,6 +2456,21 @@ impl OpenCADStudio {
                                         self.tabs[i].scene.reseed_derived_caches(handle);
                                     }
                                 }
+                            }
+                        }
+                        let doc = &mut self.tabs[i].scene.session.document;
+                        if let Some(target) = doc
+                            .get_entity(handle)
+                            .and_then(|e| Target::for_field(e, field))
+                        {
+                            if target.accepts_literal(&val) {
+                                if binding.is_some() && doc.header.fingerprint_guid.is_empty() {
+                                    doc.header.fingerprint_guid = format!(
+                                        "{{{}}}",
+                                        crate::app::control::new_guid_v4().to_uppercase()
+                                    );
+                                }
+                                property_link::set(doc, handle, target, binding);
                             }
                         }
                         if let Some(before) = insert_before {

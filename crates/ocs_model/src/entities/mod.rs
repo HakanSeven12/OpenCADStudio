@@ -54,6 +54,7 @@ pub mod point_cloud;
 pub mod polyline;
 pub mod profile;
 pub mod properties;
+pub mod property_link;
 pub mod prompt_values;
 pub mod proxy_graphics;
 pub mod raster_image;

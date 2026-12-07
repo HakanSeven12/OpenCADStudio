@@ -294,6 +294,7 @@ impl OpenCADStudio {
                 sized_flow(ex, 820, 520, |flow| {
                     crate::ui::window::named_parameters::view_window(
                         &self.named_parameter_editor_rows,
+                        self.named_parameter_editor_error.as_deref(),
                         scene,
                         flow,
                     )

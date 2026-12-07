@@ -861,6 +861,9 @@ impl Scene {
             targets
                 .render_handles
                 .extend(tables_of.get(record_handle).into_iter().flatten().copied());
+            // The references draw from the cached definition: name the host
+            // as a source so its definition (and those nesting it) rebuild.
+            targets.source_handles.insert(handle);
             targets.touches_block_definition = true;
         }
         self.invalidate_dependency_targets(targets);

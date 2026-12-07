@@ -982,7 +982,9 @@ fn arc_pi(s: &Solved) -> Option<[f64; 2]> {
         return None;
     }
     let c = dist(s.start, s.end);
-    let d = dir(s.start, s.end) + half;
+    // A positive bulge turns left, so the start tangent is right of the
+    // chord by half the sweep.
+    let d = dir(s.start, s.end) - half;
     Some(at(s.start, d, c / 2.0 / half.cos()))
 }
 
@@ -1519,6 +1521,26 @@ mod tests {
         assert_eq!(precision_text(a.angular.as_ref().unwrap().summary.precision), "1 : 28,814");
         assert_eq!(precision_text(a.methods[0].summary.precision), "1 : 353,283");
         assert_eq!(precision_text(a.methods[1].summary.precision), "1 : 1,219,139");
+    }
+
+    /// Measured: a line straight into a radial arc's first tangent and one
+    /// straight on from its second join them at the PI.
+    #[test]
+    fn tangents_extend_to_the_pi() {
+        let text = r#"TrvFileHeader,Version=2,UnitIsMetric=True,DirectionIsDecimalDms=True
+Point,,,1000	1000\1000	1000,,,,,,101,,
+Line,E\0,90\90,,,,,,,102,,
+Arc,,,,,N\1.5707963267948966,10\10,-90\-1.5707963267948966,15.708\15.707963267948966,103,,
+Line,N\1.5707963267948966,90.02\90.02,,,,,,,104,,
+"#;
+        let f = read_trv2(text).unwrap();
+        let solved = solve(&f.rows, f.format, &|_| None);
+        let t = traverse(&f.rows, &solved, CurveMode::AtPi, true);
+        let names: Vec<String> = t.legs.iter().map(|l| leg_name(l.kind, l.part)).collect();
+        assert_eq!(names, ["Line-Arc1", "Arc2-Line"]);
+        assert!(dist(t.legs[0].end, [1100.0, 1000.0]) < 1e-9);
+        assert!(dist(t.legs[1].end, [1100.0, 1100.02]) < 1e-9);
+        assert_eq!(traverse(&f.rows, &solved, CurveMode::AtPi, false).legs.len(), 4);
     }
 
     #[test]

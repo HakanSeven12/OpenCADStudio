@@ -39,6 +39,7 @@ mod floating;
 mod keytips;
 pub use keytips::text_width;
 mod docked;
+pub use docked::VIEWPORT_BOUNDS_ID;
 mod layout;
 mod locate;
 mod minimize;

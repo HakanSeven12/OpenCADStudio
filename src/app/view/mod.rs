@@ -364,7 +364,8 @@ use crate::ui::messages::ChromeMsg;
 // the `view::` path as before the split.
 pub(in crate::app) use overlay::{MTEXT_TEXT_ID, TEXT_INLINE_ID};
 
-pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str = "viewport-capture-bounds";
+pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str =
+    crate::ui::ribbon::VIEWPORT_BOUNDS_ID;
 
 const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 
@@ -3892,6 +3893,11 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             viewport
         };
+        // Toolbars docked at the top run above the drawing and its tabs.
+        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Top) {
+            Some(top) => column![top, center].width(Fill).height(Fill).into(),
+            None => center,
+        };
         // Under a pallet docked along the bottom the command bar has a band
         // of its own below the drawing (`command_line_band`); one prompt
         // line floats over the drawing's bottom.
@@ -3946,6 +3952,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 .width(Fill)
                 .height(Fill)
                 .into()
+        };
+        // Toolbars docked at the bottom run under the drawing and the
+        // command line floating over it.
+        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Bottom) {
+            Some(bottom) => column![center, bottom].width(Fill).height(Fill).into(),
+            None => center,
         };
         parts.push(center);
         if let Some(e) = docked_toolbar(crate::ui::ribbon::ToolbarEdge::Right) {

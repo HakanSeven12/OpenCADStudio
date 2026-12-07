@@ -4146,7 +4146,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
 /// TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
-/// [Show|Hide|Left|Right|Float] shows one over the drawing, docks
+/// [Show|Hide|Left|Right|Top|Bottom|Float] shows one over the drawing, docks
 /// it at a window side or puts it back (a bare name toggles it).
 /// They stay while the ribbon is closed.
 fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -4178,7 +4178,7 @@ fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
                 && matches!(
                     last.as_str(),
                     "SHOW" | "S" | "HIDE" | "H" | "LEFT" | "L" | "RIGHT" | "R"
-                        | "FLOAT" | "F"
+                        | "TOP" | "T" | "BOTTOM" | "B" | "FLOAT" | "F"
                 ) =>
         {
             (words[..words.len() - 1].join(" "), Some(last))
@@ -4203,6 +4203,8 @@ fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
                 Some('R') => {
                     app.ribbon.dock_toolbar(module, title, ToolbarEdge::Right)
                 }
+                Some('T') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Top),
+                Some('B') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Bottom),
                 // Show keeps a docked toolbar where it is.
                 Some('S') if shown => false,
                 Some('S' | 'F') => {

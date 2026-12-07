@@ -584,7 +584,12 @@ impl OpenCADStudio {
                 let latest = self.lifecycle.update_notice_version.as_deref().unwrap_or("?");
                 let body = self.lifecycle.update_notice_body.as_deref().unwrap_or("");
                 sized_flow(ex, 560, 460, |flow| {
-                    crate::ui::window::update_notice::view_window(latest, body, flow)
+                    crate::ui::window::update_notice::view_window(
+                        latest,
+                        body,
+                        self.lifecycle.update_notice_asset.is_some(),
+                        flow,
+                    )
                 })
             }
             super::super::ModalKind::LayerTranslator => {

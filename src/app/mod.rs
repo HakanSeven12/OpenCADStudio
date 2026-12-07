@@ -793,6 +793,8 @@ pub(crate) struct Lifecycle {
     /// markdown, as returned by the API). May be empty when the release
     /// shipped without notes.
     update_notice_body: Option<String>,
+    /// The release file this install can update itself from, when it can.
+    update_notice_asset: Option<String>,
     /// Panics that `update_guarded` caught in this session
     /// (`update/panic_guard.rs`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -2731,6 +2733,7 @@ impl OpenCADStudio {
                 read_only: false,
                 update_notice_version: None,
                 update_notice_body: None,
+                update_notice_asset: None,
                 exit_requested: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 terminating: false,

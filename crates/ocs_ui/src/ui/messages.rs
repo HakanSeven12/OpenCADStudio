@@ -1753,6 +1753,12 @@ pub enum UpdateMsg {
     /// User clicked the "Open release page" button — opens the GitHub
     /// release URL in the OS default browser and closes the notice.
     NoticeOpenRelease,
+    /// User clicked "Install Update": download the release file and put
+    /// it in place.
+    NoticeInstall,
+    /// The download finished: `Ok(true)` the installer runs, `Ok(false)`
+    /// the new program starts next time.
+    Installed(Result<bool, String>),
 }
 
 /// The recent drawings list on the Start page: the messages it sends the application.

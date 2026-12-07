@@ -472,6 +472,7 @@ impl OpenCADStudio {
                 };
                 self.lifecycle.update_notice_version = Some(info.version);
                 self.lifecycle.update_notice_body = Some(info.body);
+                self.lifecycle.update_notice_asset = info.asset_url;
                 self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
@@ -487,6 +488,7 @@ impl OpenCADStudio {
                 };
                 self.lifecycle.update_notice_version = Some(info.version);
                 self.lifecycle.update_notice_body = Some(info.body);
+                self.lifecycle.update_notice_asset = info.asset_url;
                 self.active_modal = Some(super::super::ModalKind::UpdateNotice);
                 self.reset_modal_geometry();
                 Task::none()
@@ -500,6 +502,37 @@ impl OpenCADStudio {
                     crate::sys::open_url(crate::io::update_check::DOWNLOAD_PAGE, self.windows.main_window);
                 self.close_active_modal();
                 open
+            }
+            UpdateMsg::NoticeInstall => {
+                self.close_active_modal();
+                let Some(url) = self.lifecycle.update_notice_asset.clone() else {
+                    return Task::none();
+                };
+                let version = self.lifecycle.update_notice_version.clone().unwrap_or_default();
+                self.command_line
+                    .push_info(&crate::tr!("view", "downloading-update", version = version));
+                Task::perform(crate::io::update_check::install_update(url), |r| {
+                    Message::Update(UpdateMsg::Installed(r))
+                })
+            }
+            UpdateMsg::Installed(result) => {
+                let version = self.lifecycle.update_notice_version.clone().unwrap_or_default();
+                match result {
+                    Ok(true) => self.command_line.push_output(&crate::tr!(
+                        "view",
+                        "update-installer-started",
+                        version = version
+                    )),
+                    Ok(false) => self.command_line.push_output(&crate::tr!(
+                        "view",
+                        "update-installed",
+                        version = version
+                    )),
+                    Err(error) => self
+                        .command_line
+                        .push_warning(&crate::tr!("view", "update-failed", error = error)),
+                }
+                Task::none()
             }
         }
     }

@@ -19,6 +19,118 @@ pub struct UpdateInfo {
     /// Release notes / markdown body from the GitHub release. May be empty
     /// when the release was published without notes.
     pub body: String,
+    /// The release file this install can put in place of itself, when it
+    /// can (an AppImage, the Windows portable program or the installer).
+    pub asset_url: Option<String>,
+}
+
+/// How this install takes a newer release in.
+#[cfg(not(target_arch = "wasm32"))]
+enum SelfUpdate {
+    /// Put the downloaded program over this file (AppImage, portable exe).
+    Replace(std::path::PathBuf),
+    /// Run the downloaded Windows installer.
+    Installer,
+}
+
+/// The release file name's ending this install updates from, and how.
+/// Packages the system or a store manages (snap, Flatpak, macOS disk
+/// images, distribution packages) are left to them.
+#[cfg(not(target_arch = "wasm32"))]
+fn self_update_target() -> Option<(SelfUpdate, &'static str)> {
+    let arm = cfg!(target_arch = "aarch64");
+    if cfg!(target_os = "linux") {
+        let appimage = std::env::var_os("APPIMAGE")?;
+        let suffix = if arm { "-linux-aarch64.AppImage" } else { "-linux-x86_64.AppImage" };
+        return Some((SelfUpdate::Replace(appimage.into()), suffix));
+    }
+    if !cfg!(target_os = "windows") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    // The installer puts the program under Program Files.
+    let installed = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .any(|dir| exe.starts_with(dir));
+    if installed {
+        let suffix = if arm { "-windows-arm64-installer.msi" } else { "-windows-x86_64-installer.msi" };
+        Some((SelfUpdate::Installer, suffix))
+    } else {
+        let suffix = if arm { "-windows-arm64-portable.exe" } else { "-windows-x86_64-portable.exe" };
+        Some((SelfUpdate::Replace(exe), suffix))
+    }
+}
+
+/// Download `url` and put it in place: over this program, or as the
+/// installer it starts. `Ok(true)` when the installer was started,
+/// `Ok(false)` when the new program waits for the next start.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn install_update(url: String) -> Result<bool, String> {
+    std::thread::spawn(move || install_update_blocking(&url))
+        .join()
+        .unwrap_or_else(|_| Err("the download stopped".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
+pub async fn install_update(_url: String) -> Result<bool, String> {
+    Err("the web app always runs the latest release".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn install_update_blocking(url: &str) -> Result<bool, String> {
+    let (how, _) = self_update_target().ok_or("this install is updated by its package")?;
+    let download = match &how {
+        // Next to the program, so the final rename stays on one disk.
+        SelfUpdate::Replace(target) => target.with_extension("download"),
+        SelfUpdate::Installer => std::env::temp_dir().join("OpenCADStudio-update.msi"),
+    };
+    let agent = crate::network::agent(std::time::Duration::from_secs(30 * 60));
+    let mut response = agent
+        .get(url)
+        .header("User-Agent", crate::network::USER_AGENT)
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::create(&download).map_err(|e| e.to_string())?;
+    let copied = std::io::copy(&mut response.body_mut().as_reader(), &mut file);
+    drop(file);
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&download);
+        return Err(e.to_string());
+    }
+    match how {
+        SelfUpdate::Installer => {
+            std::process::Command::new("msiexec")
+                .arg("/i")
+                .arg(&download)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        SelfUpdate::Replace(target) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&download, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| e.to_string())?;
+            }
+            // Windows keeps the running program's file open but lets it be
+            // renamed; the old copy goes at the next update.
+            if cfg!(windows) {
+                let old = target.with_extension("old");
+                let _ = std::fs::remove_file(&old);
+                std::fs::rename(&target, &old).map_err(|e| e.to_string())?;
+            }
+            if let Err(e) = std::fs::rename(&download, &target) {
+                if cfg!(windows) {
+                    let _ = std::fs::rename(target.with_extension("old"), &target);
+                }
+                return Err(e.to_string());
+            }
+            Ok(false)
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -102,9 +214,17 @@ fn fetch_latest_if_outdated() -> Option<UpdateInfo> {
         .and_then(|value| value.as_str())
         .unwrap_or_default()
         .to_string();
+    let asset_url = self_update_target().and_then(|(_, own)| {
+        metadata.get("assets")?.as_array()?.iter().find_map(|asset| {
+            asset.get("name")?.as_str()?.ends_with(own).then(|| {
+                asset.get("browser_download_url")?.as_str().map(str::to_string)
+            })?
+        })
+    });
     Some(UpdateInfo {
         version: latest,
         body: notes,
+        asset_url,
     })
 }
 

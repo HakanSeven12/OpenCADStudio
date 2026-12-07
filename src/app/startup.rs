@@ -301,6 +301,7 @@ mod tests {
             crate::io::update_check::UpdateInfo {
                 version: "next-release".to_string(),
                 body: String::new(),
+                asset_url: None,
             },
         ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));

@@ -129,6 +129,7 @@ fn strip_inline_md(s: &str) -> String {
 pub fn view_window<'a>(
     latest: &'a str,
     body: &'a str,
+    can_install: bool,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let header = container(
@@ -184,10 +185,19 @@ pub fn view_window<'a>(
 
     let open_btn = button(text(t!("Open Release Page")).size(11))
         .on_press(Message::Update(UpdateMsg::NoticeOpenRelease))
-        .style(button::primary)
+        .style(if can_install { button::secondary } else { button::primary })
         .padding([6, 16]);
 
-    let footer = row![Space::new().width(sizing.width), later_btn, open_btn]
+    let mut footer = row![Space::new().width(sizing.width), later_btn, open_btn];
+    if can_install {
+        footer = footer.push(
+            button(text(crate::tr!("view", "install-update")).size(11))
+                .on_press(Message::Update(UpdateMsg::NoticeInstall))
+                .style(button::primary)
+                .padding([6, 16]),
+        );
+    }
+    let footer = footer
         .spacing(8)
         .align_y(iced::Center)
         .padding(iced::Padding {

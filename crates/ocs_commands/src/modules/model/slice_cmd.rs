@@ -307,7 +307,9 @@ impl CadCommand for SliceCommand {
                     self.step = Step::ThreeFirst;
                     CmdResult::NeedPoint
                 }
-                _ => CmdResult::NeedPoint,
+                _ => CmdResult::ReportError(
+                    crate::t!("Point or option keyword required.").into_owned(),
+                ),
             },
             Step::Side(_) if matches!(keyword.as_str(), "" | "B" | "BOTH") => self.finish(None),
             Step::SurfaceSide if matches!(keyword.as_str(), "" | "B" | "BOTH") => {

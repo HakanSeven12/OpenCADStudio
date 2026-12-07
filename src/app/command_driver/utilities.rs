@@ -1777,6 +1777,11 @@ impl OpenCADStudio {
             // COUNT C counts the preselection; probing the verb alone would
             // install the area-asking command and swallow the answer.
             || tokens[0].eq_ignore_ascii_case("COUNT")
+            // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
+            // one line; probing the verb alone would start the interactive
+            // SLICE and take X as an unknown option.
+            || ((tokens[0].eq_ignore_ascii_case("SLICE") || tokens[0].eq_ignore_ascii_case("SL"))
+                && slice_line_form(&tokens[1..]))
         {
             return self.dispatch_command(cmd);
         }
@@ -2909,6 +2914,19 @@ impl OpenCADStudio {
 
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
+    }
+}
+
+/// Whether the words after SLICE are its world-plane form: an optional
+/// X / Y / Z and a plain number (`Z 10`, `X -3.5 TOP`, `10`). A point such
+/// as `10,0,0` is not a number, so the interactive options keep it.
+fn slice_line_form(args: &[&str]) -> bool {
+    let number = |word: Option<&&str>| word.is_some_and(|word| word.parse::<f64>().is_ok());
+    match args.first() {
+        Some(axis) if ["X", "Y", "Z"].iter().any(|a| axis.eq_ignore_ascii_case(a)) => {
+            number(args.get(1))
+        }
+        first => number(first),
     }
 }
 

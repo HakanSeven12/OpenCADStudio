@@ -172,13 +172,22 @@ impl Scene {
             };
             // Bodies are cut with the kernel: their drawn wires may already
             // show the live cut, so they say nothing about the source.
+            // A body the kernel cannot cut falls through: a mesh is clipped
+            // by its faces, anything else still goes when wholly outside.
             if let Some(body) = self.section_source_body(handle) {
                 match Self::section_body(&body, data, slice_depth, None) {
-                    Ok(None) => cull.outside.push(handle),
-                    Ok(Some(kept)) if !same_extent(&body, &kept) => cull.cut.push((handle, kept)),
-                    _ => {}
+                    Ok(None) => {
+                        cull.outside.push(handle);
+                        continue;
+                    }
+                    Ok(Some(kept)) => {
+                        if !same_extent(&body, &kept) {
+                            cull.cut.push((handle, kept));
+                        }
+                        continue;
+                    }
+                    Err(_) => {}
                 }
-                continue;
             }
             if let Some((vertices, _)) = crate::entities::mesh::mesh_polygons(entity) {
                 match place(&planes, &vertices) {

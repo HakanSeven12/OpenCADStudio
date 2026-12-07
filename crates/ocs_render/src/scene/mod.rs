@@ -3969,6 +3969,9 @@ pub struct Previews {
     command_preview_hidden: HashSet<Handle>,
     /// Objects a selection filter would find, shown before it is applied.
     filter_preview_highlights: HashSet<Handle>,
+    /// Objects the running command points out, e.g. the members of the
+    /// group GROUPEDIT is editing.
+    command_highlights: HashSet<Handle>,
     /// In-progress preview wires while a command is active (rubber-band + object ghosts).
     pub preview_wires: Vec<WireModel>,
     /// Candidate wireframes produced by editable solid-history grips. The
@@ -3999,6 +4002,7 @@ impl Previews {
             preview_hidden: HashSet::default(),
             command_preview_hidden: HashSet::default(),
             filter_preview_highlights: HashSet::default(),
+            command_highlights: HashSet::default(),
             preview_wires: vec![],
             solid_history_preview_wires: HashMap::default(),
             preview_hatches: Arc::new(Vec::new()),
@@ -6066,6 +6070,7 @@ impl Scene {
         handles.extend(self.highlights.constraint_hover_highlights.iter().copied());
         handles.extend(self.highlights.box_hover_highlights.iter().copied());
         handles.extend(self.previews.filter_preview_highlights.iter().copied());
+        handles.extend(self.previews.command_highlights.iter().copied());
         handles
     }
 
@@ -6193,6 +6198,17 @@ impl Scene {
             self.previews.filter_preview_highlights = handles;
             self.bump_hover();
         }
+    }
+
+    /// Highlight what the running command points out; an empty slice clears it.
+    pub fn set_command_highlights(&mut self, handles: &[Handle]) {
+        if handles.len() == self.previews.command_highlights.len()
+            && handles.iter().all(|handle| self.previews.command_highlights.contains(handle))
+        {
+            return;
+        }
+        self.previews.command_highlights = handles.iter().copied().collect();
+        self.bump_hover();
     }
 
     pub fn set_constraint_hover_highlights(

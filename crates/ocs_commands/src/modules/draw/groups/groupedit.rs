@@ -224,6 +224,14 @@ impl CadCommand for GroupEditCommand {
         Some(self)
     }
 
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
     fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
         Some(self)
     }
@@ -245,6 +253,25 @@ impl crate::command::SelectionGathering for GroupEditCommand {
             return CmdResult::Cancel;
         }
         CmdResult::Dispatch(format!("GROUP ADD {group} {}", handle_list(&handles)))
+    }
+}
+
+// The group being edited stays highlighted; a member picked for removal
+// drops out of the highlight at once.
+impl crate::command::PreviewExtras for GroupEditCommand {
+    fn highlighted_entities(&self) -> Vec<Handle> {
+        match &self.step {
+            Step::Pick | Step::Name => Vec::new(),
+            Step::Remove { group, picked } => self
+                .members(group)
+                .iter()
+                .filter(|handle| !picked.contains(handle))
+                .copied()
+                .collect(),
+            Step::Option { group } | Step::Add { group } | Step::Rename { group } => {
+                self.members(group).to_vec()
+            }
+        }
     }
 }
 

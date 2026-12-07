@@ -865,6 +865,15 @@ impl OpenCADStudio {
         }
         self.restore_dynamic_ucs_after_command();
         self.sync_block_visibility_display();
+        for tab in &mut self.tabs {
+            let handles = tab
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.preview_extras())
+                .map(|extras| extras.highlighted_entities())
+                .unwrap_or_default();
+            tab.scene.set_command_highlights(&handles);
+        }
         if self.tabs.get(self.active_tab).map(|tab| tab.id) != before {
             self.sync_underlay_tab();
         }

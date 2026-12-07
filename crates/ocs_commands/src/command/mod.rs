@@ -3129,6 +3129,11 @@ pub trait PreviewExtras {
     fn preview_hidden_handles(&self) -> &[Handle] {
         &[]
     }
+    /// Objects the host highlights while this step runs, such as the
+    /// members of the group being edited.
+    fn highlighted_entities(&self) -> Vec<Handle> {
+        Vec::new()
+    }
 }
 
 /// An axis or plane a command holds the cursor to.

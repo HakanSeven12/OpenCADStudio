@@ -2097,6 +2097,41 @@ fn evaluate_impl(
         }
         prepared.insert(*action_handle, (q, base, end, transform));
     }
+    // Polar Stretch actions on the two grips of one parameter that carry
+    // shared objects, in the order they run (#3570).
+    let polar_key = |action: Handle| match baseline.objects.get(&action) {
+        Some(ObjectType::DynamicBlock(object)) => match &object.data {
+            DynamicBlockData::PolarStretchAction(polar) => stretch::polar_key_point(polar).ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut polar_partners = std::collections::BTreeMap::new();
+    for (position, &index) in order.iter().enumerate() {
+        let (action, binding, kind, id) = all[index];
+        if kind != Kind::PolarStretch {
+            continue;
+        }
+        let key = polar_key(action);
+        let partner = |&i: &usize| {
+            let (other, other_binding, kind, other_id) = all[i];
+            kind == Kind::PolarStretch
+                && other_id == id
+                && polar_key(other) != key
+                && other_binding
+                    .dependencies
+                    .iter()
+                    .any(|h| binding.dependencies.contains(h))
+        };
+        let partner = if order[..position].iter().any(partner) {
+            stretch::PolarPartner::Moved
+        } else if order[position + 1..].iter().any(partner) {
+            stretch::PolarPartner::Stays
+        } else {
+            stretch::PolarPartner::Follows
+        };
+        polar_partners.insert(action, partner);
+    }
     if let Some((handle, baseline_point)) = super::block_basepoint::parameter(baseline, definition)
     {
         let node = baseline_point.parameter.parameter.element.eval.node_id;
@@ -2117,7 +2152,16 @@ fn evaluate_impl(
                 let DynamicBlockData::PolarStretchAction(polar) = &object.data else {
                     unreachable!()
                 };
-                point = stretch::polar_point(polar, node, point, q.base, q.end, *base, *end)?;
+                point = stretch::polar_point(
+                    polar,
+                    node,
+                    point,
+                    q.base,
+                    q.end,
+                    *base,
+                    *end,
+                    polar_partners[&action],
+                )?;
                 continue;
             }
             match transform {
@@ -2173,7 +2217,15 @@ fn evaluate_impl(
                 if action.connections.iter().any(|c| c.code != q.id) {
                     return Err("This Polar Stretch action uses a different parameter binding.");
                 }
-                stretch::apply_polar_frame(entity, action, q.base, q.end, base, end)?;
+                stretch::apply_polar_frame(
+                    entity,
+                    action,
+                    q.base,
+                    q.end,
+                    base,
+                    end,
+                    polar_partners[&action_handle],
+                )?;
             }
             _ => crate::entities::dispatch::apply_transform(entity, transform),
         }

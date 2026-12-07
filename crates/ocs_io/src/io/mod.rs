@@ -2645,17 +2645,39 @@ fn replace_save_file_inner(
     use std::os::windows::ffi::OsStrExt;
     let replaced: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let replacement: Vec<u16> = temp_path.as_os_str().encode_wide().chain(Some(0)).collect();
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, ReplaceFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS,
+    };
+    // ReplaceFileW copies the drawing's security descriptor onto the new
+    // file; a network share that does not let the user write ACLs refuses
+    // that with "Access is denied" (#3636), so ACL and merge errors are
+    // ignored, and a share that still refuses gets a plain replacing move.
     let ok = unsafe {
-        windows_sys::Win32::Storage::FileSystem::ReplaceFileW(
+        ReplaceFileW(
             replaced.as_ptr(),
             replacement.as_ptr(),
             std::ptr::null(),
-            0,
+            REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
             std::ptr::null(),
             std::ptr::null(),
         )
     };
-    if ok == 0 {
+    if ok != 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(5) {
+        return Err(error);
+    }
+    let moved = unsafe {
+        MoveFileExW(
+            replacement.as_ptr(),
+            replaced.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if moved == 0 {
         Err(std::io::Error::last_os_error())
     } else {
         Ok(())

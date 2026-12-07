@@ -231,7 +231,91 @@ impl Cons {
 
 impl PartialEq for Cons {
     fn eq(&self, other: &Self) -> bool {
-        self.car == other.car && self.cdr == other.cdr
+        let mut stack: Vec<(&Value, &Value)> = Vec::new();
+        let mut lhs_car = &self.car;
+        let mut lhs_cdr = &self.cdr;
+        let mut rhs_car = &other.car;
+        let mut rhs_cdr = &other.cdr;
+
+        loop {
+            match (lhs_car, rhs_car) {
+                (Value::Cons(lc), Value::Cons(rc)) => {
+                    if !Rc::ptr_eq(lc, rc) {
+                        stack.push((lhs_cdr, rhs_cdr));
+                        lhs_car = &lc.car;
+                        lhs_cdr = &lc.cdr;
+                        rhs_car = &rc.car;
+                        rhs_cdr = &rc.cdr;
+                        continue;
+                    }
+                }
+                (a, b) if a != b => return false,
+                _ => {}
+            }
+
+            let mut cur_l = lhs_cdr;
+            let mut cur_r = rhs_cdr;
+            loop {
+                match (cur_l, cur_r) {
+                    (Value::Cons(lc), Value::Cons(rc)) => {
+                        if Rc::ptr_eq(lc, rc) {
+                            match stack.pop() {
+                                Some((nl, nr)) => {
+                                    cur_l = nl;
+                                    cur_r = nr;
+                                    continue;
+                                }
+                                None => return true,
+                            }
+                        }
+                        lhs_car = &lc.car;
+                        lhs_cdr = &lc.cdr;
+                        rhs_car = &rc.car;
+                        rhs_cdr = &rc.cdr;
+                        break;
+                    }
+                    (a, b) => {
+                        if a != b {
+                            return false;
+                        }
+                        match stack.pop() {
+                            Some((nl, nr)) => {
+                                cur_l = nl;
+                                cur_r = nr;
+                            }
+                            None => return true,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Cons {
+    fn drop(&mut self) {
+        let mut stack = Vec::new();
+        if matches!(self.car, Value::Cons(_)) {
+            stack.push(std::mem::replace(&mut self.car, Value::Nil));
+        }
+        let mut curr = std::mem::replace(&mut self.cdr, Value::Nil);
+        loop {
+            while let Value::Cons(rc) = curr {
+                match Rc::try_unwrap(rc) {
+                    Ok(mut inner) => {
+                        if matches!(inner.car, Value::Cons(_)) {
+                            stack.push(std::mem::replace(&mut inner.car, Value::Nil));
+                        }
+                        curr = std::mem::replace(&mut inner.cdr, Value::Nil);
+                    }
+                    Err(_) => break,
+                }
+            }
+            match stack.pop() {
+                Some(next) => curr = next,
+                None => break,
+            }
+        }
     }
 }
 
@@ -382,6 +466,46 @@ pub fn variant_number_text(x: f64) -> String {
     }
 }
 
+/// An open LISP file descriptor; drops close any unclosed OS stream via `on_drop`.
+pub struct FileHandle {
+    id: usize,
+    on_drop: Option<fn(usize)>,
+}
+
+impl FileHandle {
+    pub fn new(id: usize, on_drop: Option<fn(usize)>) -> Self {
+        Self { id, on_drop }
+    }
+
+    pub fn synthetic(id: usize) -> Self {
+        Self { id, on_drop: None }
+    }
+
+    pub fn id(&self) -> usize {
+        self.id
+    }
+}
+
+impl PartialEq for FileHandle {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl fmt::Debug for FileHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<File: {}>", self.id)
+    }
+}
+
+impl Drop for FileHandle {
+    fn drop(&mut self) {
+        if let Some(close) = self.on_drop {
+            close(self.id);
+        }
+    }
+}
+
 /// All dynamically typed values in OpenCAD LISP.
 #[derive(Clone)]
 pub enum Value {
@@ -401,7 +525,7 @@ pub enum Value {
     /// A typed value for ActiveX calls (`vlax-make-variant`).
     Variant(Rc<Variant>),
     VlaObject(u64),
-    File(usize),
+    File(Rc<FileHandle>),
     CatchError(String),
 }
 
@@ -556,7 +680,7 @@ impl PartialEq for Value {
             (Value::USubr(a), Value::USubr(b)) => a == b,
             (Value::Ename(a), Value::Ename(b)) => a == b,
             (Value::PickSet(a), Value::PickSet(b)) => a == b,
-            (Value::SafeArray(a), Value::SafeArray(b)) => a == b,
+            (Value::SafeArray(a), Value::SafeArray(b)) => Rc::ptr_eq(a, b) || a == b,
             (Value::Variant(a), Value::Variant(b)) => a == b,
             (Value::VlaObject(a), Value::VlaObject(b)) => a == b,
             (Value::File(a), Value::File(b)) => a == b,
@@ -689,7 +813,7 @@ impl fmt::Display for Value {
                 write!(f, ">")
             }
             Value::VlaObject(h) => write!(f, "#<VLA-OBJECT {:08X}>", h),
-            Value::File(h) => write!(f, "<File: {}>", h),
+            Value::File(h) => write!(f, "<File: {}>", h.id()),
             Value::CatchError(msg) => write!(f, "#<VL-CATCH-ALL-APPLY-ERROR: {}>", msg),
         }
     }

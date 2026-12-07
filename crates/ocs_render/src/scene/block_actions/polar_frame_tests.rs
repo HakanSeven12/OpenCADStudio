@@ -394,7 +394,16 @@ fn block_polar_stretch_end_connection_parameter_dependency_and_reversed_line_rou
     let points_before = stretch::control_points(&entity).unwrap();
     assert!(points_before[0].distance(end) < 1e-8);
     assert!(points_before[1].distance(base) < 1e-8);
-    stretch::apply_polar_frame(&mut entity, &expected, base, end, base, end + DVec3::Y).unwrap();
+    stretch::apply_polar_frame(
+        &mut entity,
+        &expected,
+        base,
+        end,
+        base,
+        end + DVec3::Y,
+        stretch::PolarPartner::Follows,
+    )
+    .unwrap();
     let points_after = stretch::control_points(&entity).unwrap();
     assert!(points_after[0].distance(end + DVec3::Y) < 1e-8);
     assert!(points_after[1].distance(base) < 1e-8);

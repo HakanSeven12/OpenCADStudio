@@ -19,6 +19,46 @@ use crate::error::{
 /// Maximum user function call recursion depth before raising `LispError::StackOverflow`.
 pub const MAX_CALL_DEPTH: usize = 2500;
 
+/// Maximum structural evaluation nesting before raising `LispError::StackOverflow`.
+const MAX_EVAL_NESTING: usize = 10_000;
+
+/// Maximum quasiquote AST nesting depth before raising `LispError::StackOverflow`.
+const MAX_QUASIQUOTE_DEPTH: usize = 512;
+
+thread_local! {
+    static CURRENT_CALL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CURRENT_EVAL_NESTING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+struct CellDepthGuard {
+    cell: &'static std::thread::LocalKey<std::cell::Cell<usize>>,
+    prev: usize,
+}
+
+impl CellDepthGuard {
+    fn push(
+        cell: &'static std::thread::LocalKey<std::cell::Cell<usize>>,
+        next: usize,
+        limit: usize,
+    ) -> Result<Self, LispError> {
+        if next > limit {
+            return Err(LispError::StackOverflow);
+        }
+        let prev = cell.with(|c| {
+            let p = c.get();
+            c.set(next);
+            p
+        });
+        Ok(Self { cell, prev })
+    }
+}
+
+impl Drop for CellDepthGuard {
+    fn drop(&mut self) {
+        self.cell.with(|c| c.set(self.prev));
+    }
+}
+
 /// Maximum depth tracked in live `ACTIVE_CALL_STACK` for `(vl-bt)`.
 const MAX_ACTIVE_BT_DEPTH: usize = 64;
 
@@ -200,7 +240,8 @@ pub fn resolve_callable(func: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Valu
 
 /// Evaluates a Lisp expression in the given environment.
 pub fn eval(expr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
-    eval_with_depth(expr, env, 0)
+    let depth = CURRENT_CALL_DEPTH.with(|c| c.get());
+    eval_with_depth(expr, env, depth)
 }
 
 /// Evaluates a Lisp expression tracking user function call depth to prevent OS thread stack overflow.
@@ -209,7 +250,8 @@ pub fn eval_with_depth(
     env: &mut Rc<RefCell<Env>>,
     call_depth: usize,
 ) -> Result<Value, LispError> {
-    if call_depth > MAX_CALL_DEPTH {
+    let effective_depth = call_depth.max(CURRENT_CALL_DEPTH.with(|c| c.get()));
+    if effective_depth > MAX_CALL_DEPTH {
         return Err(LispError::StackOverflow);
     }
 
@@ -229,6 +271,11 @@ pub fn eval_with_depth(
         Value::Sym(sym) => return Ok(env.borrow().get(sym).unwrap_or(Value::Nil)),
         Value::Cons(cons_rc) => cons_rc,
     };
+
+    let next_nesting = CURRENT_EVAL_NESTING.with(|c| c.get()) + 1;
+    let _nesting_guard = CellDepthGuard::push(&CURRENT_EVAL_NESTING, next_nesting, MAX_EVAL_NESTING)?;
+    let _call_guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, effective_depth, MAX_CALL_DEPTH)?;
+    let call_depth = effective_depth;
 
     let is_debug = is_debug_hook_enabled();
     let mut dbg_guard = DebugConsGuard {
@@ -433,7 +480,7 @@ fn eval_quasiquote_form(
         }
         return Err(LispError::Syntax("Invalid quasiquote syntax".into()));
     }
-    eval_quasiquote(&c.car, env, 0, call_depth)
+    eval_quasiquote(&c.car, env, 0, call_depth, 0)
 }
 
 #[inline(never)]
@@ -561,7 +608,9 @@ fn eval_eval_form(
         return Err(LispError::Syntax("Invalid eval syntax".into()));
     }
     let evaluated_arg = eval_with_depth(&c.car, env, call_depth)?;
-    eval_with_depth(&evaluated_arg, env, call_depth)
+    let next_depth = call_depth + 1;
+    let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+    eval_with_depth(&evaluated_arg, env, next_depth)
 }
 
 #[inline(never)]
@@ -796,7 +845,8 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
 
     if name_sym.as_str().starts_with("C:") {
         let cmd_name = &name_sym.as_str()[2..];
-        if let Some(hook) = env.borrow().root_command_hook() {
+        let hook = env.borrow().root_command_hook();
+        if let Some(hook) = hook {
             hook(cmd_name);
         }
     }
@@ -1282,8 +1332,9 @@ fn eval_quasiquote(
     env: &mut Rc<RefCell<Env>>,
     quote_level: usize,
     call_depth: usize,
+    qq_depth: usize,
 ) -> Result<Value, LispError> {
-    if call_depth > MAX_CALL_DEPTH {
+    if call_depth > MAX_CALL_DEPTH || qq_depth > MAX_QUASIQUOTE_DEPTH {
         return Err(LispError::StackOverflow);
     }
     match expr {
@@ -1304,7 +1355,7 @@ fn eval_quasiquote(
                             });
                         }
                         let expanded =
-                            eval_quasiquote(&args[0], env, quote_level + 1, call_depth)?;
+                            eval_quasiquote(&args[0], env, quote_level + 1, call_depth, qq_depth + 1)?;
                         return Ok(Value::from_slice(&[
                             Value::Sym(SYM_QUASIQUOTE),
                             expanded,
@@ -1333,7 +1384,7 @@ fn eval_quasiquote(
                             });
                         }
                         let expanded =
-                            eval_quasiquote(&args[0], env, quote_level - 1, call_depth)?;
+                            eval_quasiquote(&args[0], env, quote_level - 1, call_depth, qq_depth + 1)?;
                         return Ok(Value::from_slice(&[
                             Value::Sym(SYM_UNQUOTE),
                             expanded,
@@ -1355,7 +1406,7 @@ fn eval_quasiquote(
                             });
                         }
                         let expanded =
-                            eval_quasiquote(&args[0], env, quote_level - 1, call_depth)?;
+                            eval_quasiquote(&args[0], env, quote_level - 1, call_depth, qq_depth + 1)?;
                         return Ok(Value::from_slice(&[
                             Value::Sym(SYM_UNQUOTE_SPLICING),
                             expanded,
@@ -1365,49 +1416,73 @@ fn eval_quasiquote(
                 }
             }
 
-            // Normal list traversal: check if car is (UNQUOTE-SPLICING ...) at quote_level == 0
-            if quote_level == 0 {
-                if let Value::Cons(car_c) = car {
-                    if matches!(car_c.car, Value::Sym(SYM_UNQUOTE_SPLICING)) {
-                        let args = car_c.cdr.to_vec().ok_or_else(|| {
-                            LispError::Syntax("Invalid unquote-splicing".into())
-                        })?;
-                        if args.is_empty() {
-                            return Err(LispError::WrongArgCount {
-                                expected: "1",
-                                actual: 0,
-                            });
-                        }
-                        let spliced_val = eval_with_depth(&args[0], env, call_depth)?;
-                        let rest = eval_quasiquote(cdr, env, 0, call_depth)?;
+            // Iterative traversal over the spine (`cdr`) so long quasiquoted lists do not
+            // overflow the Rust stack, while nesting depth (`car`) is bounded by `qq_depth`.
+            let mut items = Vec::new();
+            let mut curr = expr;
+            let mut first = true;
+            let tail = loop {
+                let Value::Cons(cell) = curr else {
+                    break eval_quasiquote(curr, env, quote_level, call_depth, qq_depth + 1)?;
+                };
+                if !first
+                    && matches!(
+                        cell.car,
+                        Value::Sym(SYM_QUASIQUOTE | SYM_UNQUOTE | SYM_UNQUOTE_SPLICING)
+                    )
+                {
+                    break eval_quasiquote(curr, env, quote_level, call_depth, qq_depth + 1)?;
+                }
+                first = false;
 
-                        let spliced_items = match spliced_val {
-                            Value::Nil => Vec::new(),
-                            Value::Cons(_) => spliced_val.to_vec().ok_or_else(|| {
-                                LispError::TypeError {
-                                    expected: "proper list for unquote-splicing",
-                                    actual: spliced_val.to_string(),
-                                }
-                            })?,
-                            other => {
-                                return Err(LispError::TypeError {
-                                    expected: "list for unquote-splicing",
-                                    actual: other.to_string(),
-                                })
+                if quote_level == 0 {
+                    if let Value::Cons(car_c) = &cell.car {
+                        if matches!(car_c.car, Value::Sym(SYM_UNQUOTE_SPLICING)) {
+                            let args = car_c.cdr.to_vec().ok_or_else(|| {
+                                LispError::Syntax("Invalid unquote-splicing".into())
+                            })?;
+                            if args.is_empty() {
+                                return Err(LispError::WrongArgCount {
+                                    expected: "1",
+                                    actual: 0,
+                                });
                             }
-                        };
-                        let mut result = rest;
-                        for item in spliced_items.into_iter().rev() {
-                            result = Value::cons(item, result);
+                            let spliced_val = eval_with_depth(&args[0], env, call_depth)?;
+                            match spliced_val {
+                                Value::Nil => {}
+                                Value::Cons(_) => {
+                                    let spliced_items = spliced_val.to_vec().ok_or_else(|| {
+                                        LispError::TypeError {
+                                            expected: "proper list for unquote-splicing",
+                                            actual: spliced_val.to_string(),
+                                        }
+                                    })?;
+                                    items.extend(spliced_items);
+                                }
+                                other => {
+                                    return Err(LispError::TypeError {
+                                        expected: "list for unquote-splicing",
+                                        actual: other.to_string(),
+                                    })
+                                }
+                            }
+                            curr = &cell.cdr;
+                            continue;
                         }
-                        return Ok(result);
                     }
                 }
-            }
 
-            let expanded_car = eval_quasiquote(car, env, quote_level, call_depth)?;
-            let expanded_cdr = eval_quasiquote(cdr, env, quote_level, call_depth)?;
-            Ok(Value::cons(expanded_car, expanded_cdr))
+                let expanded_car =
+                    eval_quasiquote(&cell.car, env, quote_level, call_depth, qq_depth + 1)?;
+                items.push(expanded_car);
+                curr = &cell.cdr;
+            };
+
+            let mut result = tail;
+            for item in items.into_iter().rev() {
+                result = Value::cons(item, result);
+            }
+            Ok(result)
         }
         _ => Ok(expr.clone()),
     }
@@ -1422,7 +1497,9 @@ const APPLICABLE_SPECIAL_FORMS: [Symbol; 11] = [
 
 /// Applies a function to evaluated arguments.
 pub fn apply(func: &Value, args: &[Value], env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
-    apply_with_depth(func, args, env, 0)
+    let next_depth = CURRENT_CALL_DEPTH.with(|c| c.get()) + 1;
+    let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+    apply_with_depth(func, args, env, next_depth)
 }
 
 /// Applies a function to evaluated arguments, tracking user function call depth.
@@ -1432,9 +1509,12 @@ pub fn apply_with_depth(
     env: &mut Rc<RefCell<Env>>,
     call_depth: usize,
 ) -> Result<Value, LispError> {
-    if call_depth > MAX_CALL_DEPTH {
+    let effective_depth = call_depth.max(CURRENT_CALL_DEPTH.with(|c| c.get()));
+    if effective_depth > MAX_CALL_DEPTH {
         return Err(LispError::StackOverflow);
     }
+    let _depth_guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, effective_depth, MAX_CALL_DEPTH)?;
+    let call_depth = effective_depth;
 
     match func {
         Value::Subr(subr) => {
@@ -1537,11 +1617,15 @@ pub fn apply_with_depth(
         Value::Cons(c) => {
             if matches!(c.car, Value::Sym(SYM_LAMBDA)) {
                 let lambda_fn = eval_lambda(&c.cdr)?;
-                return apply_with_depth(&lambda_fn, args, env, call_depth);
+                let next_depth = call_depth + 1;
+                let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+                return apply_with_depth(&lambda_fn, args, env, next_depth);
             }
             if is_list_function(func) {
                 let list_fn = eval_lambda(func)?;
-                return apply_with_depth(&list_fn, args, env, call_depth);
+                let next_depth = call_depth + 1;
+                let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+                return apply_with_depth(&list_fn, args, env, next_depth);
             }
             Err(LispError::Eval(format!(
                 "bad function: {}",
@@ -1552,7 +1636,9 @@ pub fn apply_with_depth(
         Value::Sym(sym) => {
             let maybe_resolved = env.borrow().get(sym);
             if let Some(resolved) = maybe_resolved {
-                return apply_with_depth(&resolved, args, env, call_depth);
+                let next_depth = call_depth + 1;
+                let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+                return apply_with_depth(&resolved, args, env, next_depth);
             }
             if let Some(vla_res) = try_apply_dynamic_vla(sym.as_str(), args, env, call_depth)? {
                 return Ok(vla_res);
@@ -1565,7 +1651,9 @@ pub fn apply_with_depth(
                         Value::cons(Value::Sym(SYM_QUOTE), Value::cons(arg.clone(), Value::Nil));
                     Value::cons(quoted, tail)
                 });
-                return eval_with_depth(&Value::cons(Value::Sym(*sym), quoted_args), env, call_depth);
+                let next_depth = call_depth + 1;
+                let _guard = CellDepthGuard::push(&CURRENT_CALL_DEPTH, next_depth, MAX_CALL_DEPTH)?;
+                return eval_with_depth(&Value::cons(Value::Sym(*sym), quoted_args), env, next_depth);
             }
             Err(LispError::UnboundSymbol(sym.to_string()))
         }

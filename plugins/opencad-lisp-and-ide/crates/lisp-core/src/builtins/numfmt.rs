@@ -150,16 +150,23 @@ fn feet_inches(feet: u64, inches: String, inches_zero: bool, zeros: Zeros) -> St
 /// rtos for modes 1-5 (1 scientific, 2 decimal, 3 engineering, 4 architectural,
 /// 5 fractional).
 pub fn rtos(v: f64, mode: i64, prec: usize, zeros: Zeros) -> Result<String, String> {
+    if !v.is_finite() {
+        return Err(format!("bad argument value: non-finite number: {v}"));
+    }
+    let prec = prec.min(16);
     let negative = v < 0.0;
     let a = v.abs();
     Ok(match mode {
         1 => scientific(v, prec),
         2 => decimal(v, prec, zeros),
         3 => {
+            if a >= 1e15 {
+                return Ok(scientific(v, prec));
+            }
             let mut feet = (a / 12.0).floor() as u64;
             let (mut int, mut frac) = decimal_digits(a - feet as f64 * 12.0, prec);
             if int.parse::<u64>().unwrap_or(0) >= 12 {
-                feet += 1;
+                feet = feet.saturating_add(1);
                 int = "0".into();
                 frac = "0".repeat(frac.len());
             }
@@ -167,11 +174,14 @@ pub fn rtos(v: f64, mode: i64, prec: usize, zeros: Zeros) -> Result<String, Stri
             signed(negative, feet_inches(feet, join_decimal(&int, &frac, zeros), zero, zeros))
         }
         4 => {
+            if a >= 1e15 {
+                return Ok(scientific(v, prec));
+            }
             let denominator = 1u64 << prec.min(8);
             let mut feet = (a / 12.0).floor() as u64;
             let mut units = ((a - feet as f64 * 12.0) * denominator as f64 + 0.5).floor() as u64;
             if units >= 12 * denominator {
-                feet += 1;
+                feet = feet.saturating_add(1);
                 units -= 12 * denominator;
             }
             let feet_shown = feet > 0 || matches!(zeros.feet_inch, 1 | 2);
@@ -183,6 +193,9 @@ pub fn rtos(v: f64, mode: i64, prec: usize, zeros: Zeros) -> Result<String, Stri
             signed(negative, feet_inches(feet, inches, units == 0, zeros))
         }
         5 => {
+            if a >= 1e15 {
+                return Ok(scientific(v, prec));
+            }
             let denominator = 1u64 << prec.min(8);
             let units = (a * denominator as f64 + 0.5).floor() as u64;
             signed(negative, fraction_text(units, denominator))
@@ -225,6 +238,10 @@ pub fn relative_angle(rad: f64, angbase: f64, clockwise: bool) -> f64 {
 /// angtos for modes 0-4 (0 degrees, 1 deg/min/sec, 2 grads, 3 radians,
 /// 4 surveyor). `rad` is already relative to ANGBASE for modes 0-3.
 pub fn angtos(rad: f64, mode: i64, prec: usize, zeros: Zeros) -> Result<String, String> {
+    if !rad.is_finite() {
+        return Err(format!("bad argument value: non-finite angle: {rad}"));
+    }
+    let prec = prec.min(16);
     let a = rad.rem_euclid(2.0 * PI);
     let plain = Zeros { feet_inch: 0, ..zeros };
     Ok(match mode {
@@ -365,25 +382,39 @@ fn angle_value(s: &str, mode: i64) -> Option<f64> {
 /// A surveyor bearing (`N45d30'E`, `S 45d W`, or one of `N E S W`) as an
 /// absolute angle in radians.
 fn bearing(s: &str) -> Option<f64> {
-    let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
-    match compact.as_str() {
-        "E" => return Some(0.0),
-        "N" => return Some(PI / 2.0),
-        "W" => return Some(PI),
-        "S" => return Some(1.5 * PI),
-        _ => {}
-    }
-    let first = compact.chars().next()?;
-    let last = compact.chars().last()?;
-    if !matches!(first, 'N' | 'S') || !matches!(last, 'E' | 'W') {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
         return None;
     }
-    let inner = &s.trim()[1..s.trim().len() - 1];
+    if trimmed.eq_ignore_ascii_case("E") {
+        return Some(0.0);
+    }
+    if trimmed.eq_ignore_ascii_case("N") {
+        return Some(PI / 2.0);
+    }
+    if trimmed.eq_ignore_ascii_case("W") {
+        return Some(PI);
+    }
+    if trimmed.eq_ignore_ascii_case("S") {
+        return Some(1.5 * PI);
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 2 {
+        return None;
+    }
+    let first = bytes[0].to_ascii_uppercase();
+    let last = bytes[bytes.len() - 1].to_ascii_uppercase();
+    if !matches!(first, b'N' | b'S') || !matches!(last, b'E' | b'W') {
+        return None;
+    }
+    // `first` and `last` are single-byte ASCII letters, so indices `1` and `len - 1`
+    // are guaranteed valid UTF-8 char boundaries.
+    let inner = &trimmed[1..trimmed.len() - 1];
     let b = angle_value(inner, 0)?.to_degrees();
     let deg = match (first, last) {
-        ('N', 'E') => 90.0 - b,
-        ('N', _) => 90.0 + b,
-        ('S', 'W') => 270.0 - b,
+        (b'N', b'E') => 90.0 - b,
+        (b'N', _) => 90.0 + b,
+        (b'S', b'W') => 270.0 - b,
         _ => 270.0 + b,
     };
     Some(deg.to_radians())
@@ -651,5 +682,22 @@ mod tests {
         assert_eq!(atoi("3e2"), 3);
         assert_eq!(atoi("99999999999"), 2147483647);
         assert_eq!(atoi(""), 0);
+    }
+
+    #[test]
+    fn non_finite_huge_precision_and_non_ascii_bearing_do_not_panic() {
+        assert!(rtos(f64::INFINITY, 1, 2, Z0).is_err());
+        assert!(rtos(f64::NAN, 1, 2, Z0).is_err());
+        assert!(rtos(f64::INFINITY, 2, 2, Z0).is_err());
+        assert!(angtos(f64::INFINITY, 0, 2, Z0).is_err());
+        assert!(angtos(f64::NAN, 0, 2, Z0).is_err());
+
+        assert!(rtos(1e25, 4, 0, Z0).is_ok());
+        assert!(rtos(1e25, 3, 2, Z0).is_ok());
+        assert!(rtos(1e25, 5, 2, Z0).is_ok());
+        assert_eq!(rtos(1.0, 1, usize::MAX / 2, Z0).unwrap(), "1.0000000000000000E+00");
+
+        assert_eq!(angtof("\u{017F}45E", 4), None);
+        assert_eq!(angtof("N45\u{00B0}", 4), None);
     }
 }

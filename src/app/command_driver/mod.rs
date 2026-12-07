@@ -935,6 +935,9 @@ impl OpenCADStudio {
                     .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
                 {
                     self.point_input.last_point = Some(base);
+                    // The dynamic input boxes measure from the base too: the
+                    // point path anchored them on the copy just placed.
+                    self.sync_dyn_fields();
                 }
                 if let Some(task) = self.handle_copy_selected(handles, transform) {
                     return task;

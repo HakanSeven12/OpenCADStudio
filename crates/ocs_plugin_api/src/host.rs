@@ -2795,9 +2795,9 @@ pub trait HostApi {
     /// step, named in the response.
     fn op_invoke(
         &mut self,
-        _request: &crate::ops::OpRequest,
+        request: &crate::ops::OpRequest,
     ) -> Result<crate::ops::OpResponse, String> {
-        crate::ops::invoke_builtin(_request)
+        crate::ops::invoke_builtin(request)
     }
 }
 

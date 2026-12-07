@@ -1630,12 +1630,6 @@ impl OpenCADStudio {
         }
     }
 
-    /// Bounded reads of the plugin panel surfaces (api v29, S08): the
-    /// automation facade's `plugin_panels`. Without panel_id: one summary
-    /// line per surface (owner + per-tier revision and counts). With
-    /// panel_id: one tier's detail — scene counts only, widget/table rows
-    /// as keyed pages (`after` cursor + `next` continuation) that never
-    /// materialize more than the page.
     /// API v47: the host's operation registry, the same catalog a plugin
     /// reads with the op `ops.catalog@1`. A read; nothing is recorded.
     pub(super) fn plugin_ops_read(&self) -> Value {
@@ -1658,7 +1652,12 @@ impl OpenCADStudio {
         })
     }
 
-
+    /// Bounded reads of the plugin panel surfaces (api v29, S08): the
+    /// automation facade's `plugin_panels`. Without panel_id: one summary
+    /// line per surface (owner + per-tier revision and counts). With
+    /// panel_id: one tier's detail — scene counts only, widget/table rows
+    /// as keyed pages (`after` cursor + `next` continuation) that never
+    /// materialize more than the page.
     pub(super) fn plugin_panels_read(&self, req: &Value) -> Value {
         let Some(panel_id) = req["panel_id"].as_str() else {
             let panels: Vec<Value> = self

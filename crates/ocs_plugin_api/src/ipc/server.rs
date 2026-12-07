@@ -50,13 +50,6 @@ fn addressable_document_snapshot(host: &dyn HostApi) -> document::Document {
     snapshot
 }
 
-/// Apply one plugin request to the host's `HostApi` implementation.
-///
-/// `plugin_id` is the identity of the process the request came from — fixed
-/// by the transport (the serving process's own manifest id), never carried on
-/// the wire: the grip declaration stores the calling plugin's true id, so a
-/// plugin cannot declare grips in another plugin's name.
-///
 /// Builds the answer to an `OpInvoke`.
 ///
 /// The request's encoded size is checked here first: the transport accepts
@@ -111,6 +104,13 @@ pub(crate) fn answer_op_invoke(
     PluginResponse::OpResult(Box::new(response))
 }
 
+/// Apply one plugin request to the host's `HostApi` implementation.
+///
+/// `plugin_id` is the identity of the process the request came from — fixed
+/// by the transport (the serving process's own manifest id), never carried on
+/// the wire: the grip declaration stores the calling plugin's true id, so a
+/// plugin cannot declare grips in another plugin's name.
+///
 /// `on_start_interactive` is called when the plugin starts an interactive
 /// command; the host should install an adapter that sends
 /// `HostRequest::InteractiveEvent` back to the plugin process.
@@ -666,7 +666,6 @@ mod tests {
             }
         };
     }
-
 
     /// API v47: the op frames cross the real codec inside their plugin
     /// request and response, and the host's answer names every item.

@@ -3049,6 +3049,14 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "vla-GetCellAlignment",
+        signature: "(vla-GetCellAlignment table row column) -> integer",
+        description: "The alignment of one table cell: 1-9 from top left to bottom right, 5 is middle centre.",
+        snippet: "(vla-GetCellAlignment tbl 0 0)\n",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vla-MergeCells",
         signature: "(vla-MergeCells table min-row max-row min-column max-column) -> nil",
         description: "Merges a block of table cells. vla-UnmergeCells takes the same arguments and splits them again.",

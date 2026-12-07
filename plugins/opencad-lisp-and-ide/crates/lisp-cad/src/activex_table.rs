@@ -14,7 +14,7 @@ pub(crate) const DXF_NAME: &str = "ACAD_TABLE";
 /// Methods that need the table's geometry, which its `entget` list does not hold.
 const UNSUPPORTED: [&str; 6] = ["COPY", "ROTATE", "SCALEENTITY", "MIRROR", "TRANSFORMBY", "GETBOUNDINGBOX"];
 
-const METHODS: [&str; 17] = [
+const METHODS: [&str; 18] = [
     "HITTEST",
     "SETTEXT",
     "GETTEXT",
@@ -25,6 +25,7 @@ const METHODS: [&str; 17] = [
     "SETCELLTEXTHEIGHT",
     "SETCELLTEXTSTYLE",
     "SETCELLALIGNMENT",
+    "GETCELLALIGNMENT",
     "MERGECELLS",
     "UNMERGECELLS",
     "SETTEXTSTYLE",
@@ -168,6 +169,11 @@ fn table_method(br: &mut dyn CadBridge, handle: u64, method: &str, args: &[Value
         "GETTEXT" => {
             count(args, 2, "2 (row column)")?;
             let query = TableQuery::Text { row: index(&args[0])?, col: index(&args[1])? };
+            return get(br, handle, query);
+        }
+        "GETCELLALIGNMENT" => {
+            count(args, 2, "2 (row column)")?;
+            let query = TableQuery::CellAlignment { row: index(&args[0])?, col: index(&args[1])? };
             return get(br, handle, query);
         }
         "GETROWHEIGHT" => {

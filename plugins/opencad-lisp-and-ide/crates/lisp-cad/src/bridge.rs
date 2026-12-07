@@ -88,6 +88,8 @@ pub enum TableQuery {
     Style,
     InsertionPoint,
     Text { row: usize, col: usize },
+    /// 1-9, top left to bottom right.
+    CellAlignment { row: usize, col: usize },
     RowHeight(usize),
     ColumnWidth(usize),
     KindTextStyle(i64),

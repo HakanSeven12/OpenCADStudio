@@ -1383,7 +1383,7 @@ mod tests {
         assert!(ok, "Expected vla-StartUndoMark/EndUndoMark eval to succeed; errors: {:?}", host.errors);
         assert_eq!(
             host.undo_events,
-            vec!["begin:OpenCAD LISP", "add_entity", "add_entity", "end"]
+            vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "add_entity", "add_entity", "end"]
         );
 
         // 2. vlax-invoke StartUndoMark / EndUndoMark
@@ -1399,7 +1399,7 @@ mod tests {
         assert!(ok, "Expected vlax-invoke StartUndoMark/EndUndoMark eval to succeed; errors: {:?}", host.errors);
         assert_eq!(
             host.undo_events,
-            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+            vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "add_entity", "end"]
         );
 
         // 3. Nested StartUndoMark / EndUndoMark keeps one outer group open until outermost EndUndoMark
@@ -1420,8 +1420,21 @@ mod tests {
         assert!(ok, "Expected nested undo mark eval to succeed; errors: {:?}", host.errors);
         assert_eq!(
             host.undo_events,
-            vec!["begin:OpenCAD LISP", "add_entity", "add_entity", "add_entity", "end"]
+            vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "add_entity", "add_entity", "add_entity", "end"]
         );
+    }
+
+    /// A run with no undo marks of its own is still one undo step (#4349).
+    #[test]
+    fn test_a_lisp_run_is_one_undo_step() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(entmake '((0 . \"LINE\") (10 -500.0 -500.0 0.0) (11 -400.0 -400.0 0.0)))",
+            &mut host,
+        );
+        assert!(ok, "errors: {:?}", host.errors);
+        assert_eq!(host.undo_events, vec!["push:OpenCAD LISP", "add_entity"]);
     }
 
     #[test]
@@ -1440,7 +1453,7 @@ mod tests {
         assert!(!ok, "Expected division by zero to fail");
         assert_eq!(
             host.undo_events,
-            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+            vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "add_entity", "end"]
         );
 
         // 2. Early (exit) inside an open undo mark must also close the host undo group
@@ -1455,7 +1468,7 @@ mod tests {
         );
         assert_eq!(
             host.undo_events,
-            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+            vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "add_entity", "end"]
         );
 
         // 3. Subsequent normal undo mark still works cleanly after cleanup
@@ -1468,7 +1481,7 @@ mod tests {
             &mut host,
         );
         assert!(ok);
-        assert_eq!(host.undo_events, vec!["begin:OpenCAD LISP", "end"]);
+        assert_eq!(host.undo_events, vec!["push:OpenCAD LISP", "begin:OpenCAD LISP", "end"]);
     }
 
     #[test]

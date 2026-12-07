@@ -19,7 +19,17 @@ pub mod external;
 pub mod grip_points;
 pub mod host;
 pub mod marketplace;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ops;
+#[cfg(target_arch = "wasm32")]
+pub mod ops {
+    //! The web build has no plugin surface and builds the contract crate
+    //! without its `host` feature, so it has no operation registry. The
+    //! bridge read answers an empty catalog.
+    pub fn catalog_entries() -> Vec<serde_json::Value> {
+        Vec::new()
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_classes;
 #[cfg(not(target_arch = "wasm32"))]

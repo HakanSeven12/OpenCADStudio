@@ -795,6 +795,49 @@ impl Scene {
     }
 
     /// Fit the camera to a world-space bounding box (corners p1, p2).
+    /// `min..max` grown so that, fitted to the whole model view, it shows
+    /// in the largest part of the view `fit_cover` leaves free (a plan view
+    /// only; otherwise as given).
+    fn uncovered(&self, min: glam::DVec3, max: glam::DVec3) -> (glam::DVec3, glam::DVec3) {
+        let Some([cx, cy, cw, ch]) = self.view_state.fit_cover.get() else { return (min, max) };
+        if self.session.active_viewport.is_some() || self.session.current_layout != "Model" {
+            return (min, max);
+        }
+        {
+            let cam = self.view_state.camera.borrow();
+            if !matches!(cam.projection, super::view::camera::Projection::Orthographic)
+                || (cam.rotation * glam::Vec3::NEG_Z).z > -0.9999
+                || (cam.rotation * glam::Vec3::X).x < 0.9999
+            {
+                return (min, max);
+            }
+        }
+        let (vw, vh) = self.selection.borrow().view.vp_size;
+        let (vw, vh) = (f64::from(vw), f64::from(vh));
+        let (x0, y0) = (f64::from(cx).clamp(0.0, vw), f64::from(cy).clamp(0.0, vh));
+        let (x1, y1) = (f64::from(cx + cw).clamp(0.0, vw), f64::from(cy + ch).clamp(0.0, vh));
+        if x1 - x0 < 1.0 || y1 - y0 < 1.0 || vw < 2.0 || vh < 2.0 {
+            return (min, max);
+        }
+        let (bw, bh) = ((max.x - min.x).max(1e-9), (max.y - min.y).max(1e-9));
+        // Left, right, above and below the pallet: the one showing the box
+        // largest.
+        let best = [[0.0, 0.0, x0, vh], [x1, 0.0, vw, vh], [0.0, 0.0, vw, y0], [0.0, y1, vw, vh]]
+            .into_iter()
+            .filter(|r| r[2] - r[0] >= 1.0 && r[3] - r[1] >= 1.0)
+            .map(|r| ((bw / (r[2] - r[0])).max(bh / (r[3] - r[1])), r))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((s, [fx0, fy0, fx1, fy1])) = best else { return (min, max) };
+        let c = (min + max) / 2.0;
+        let centre = glam::DVec3::new(
+            c.x + s * (vw / 2.0 - (fx0 + fx1) / 2.0),
+            c.y - s * (vh / 2.0 - (fy0 + fy1) / 2.0),
+            c.z,
+        );
+        let half = glam::DVec3::new(bw * vw / (fx1 - fx0) / 2.0, bh * vh / (fy1 - fy0) / 2.0, (max.z - min.z) / 2.0);
+        (centre - half, centre + half)
+    }
+
     pub fn zoom_to_window(&mut self, p1: glam::Vec3, p2: glam::Vec3) {
         let min = p1.min(p2);
         let max = p1.max(p2);
@@ -805,6 +848,8 @@ impl Scene {
             self.fit_active_viewport_to_window(min, max);
             return;
         }
+        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
+        let (min, max) = (min.as_vec3(), max.as_vec3());
         let aspect = self.active_camera_aspect();
         let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
@@ -859,6 +904,8 @@ impl Scene {
         if self.session.active_viewport.is_some() {
             return self.fit_active_viewport_to_bounds(min, max);
         }
+        let (min, max) = self.uncovered(min.as_dvec3(), max.as_dvec3());
+        let (min, max) = (min.as_vec3(), max.as_vec3());
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
         let mut camera = self.view_state.camera.borrow_mut();
@@ -2353,6 +2400,7 @@ impl Scene {
         if min == max {
             max += glam::DVec3::splat(1.0);
         }
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         // f64 all the way into the camera: a UTM-scale drawing loses whole
         // metres to an f32 round-trip, which shows up as a fit that sits
@@ -2378,6 +2426,7 @@ impl Scene {
         if min == max {
             max += glam::DVec3::splat(1.0);
         }
+        let (min, max) = self.uncovered(min, max);
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
         self.view_state.camera.borrow_mut().fit_to_bounds_bordered(min, max, aspect, pixels);

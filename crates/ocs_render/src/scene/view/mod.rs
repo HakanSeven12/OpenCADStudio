@@ -7,4 +7,4 @@ pub mod projection;
 pub mod render;
 pub use crate::entities::transform;
 pub mod viewport_pane;
-pub use render::device_scale;
+pub use render::{canvas_origin_px, device_scale};

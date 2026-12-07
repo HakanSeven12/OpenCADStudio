@@ -880,7 +880,8 @@ pub struct Leg {
     /// Arc legs: bulge from start to end.
     pub bulge: f64,
     /// An arc adjusted at its PI: 1 its first tangent, 2 its second, 3 its
-    /// second extended along the line after it (0 otherwise).
+    /// second extended along the line after it, 4 its first joined to the
+    /// line before it (0 otherwise).
     pub part: u8,
 }
 
@@ -902,9 +903,10 @@ pub struct Traverse {
     pub legs: Vec<Leg>,
 }
 
-/// `extend` (adjusting at the PI): a line straight on from an arc's second
-/// tangent joins it as one leg (measured: "Arc2-Line", the arc's end not a
-/// leg end; the adjusted points are the same either way).
+/// `extend` (adjusting at the PI): a line straight on into an arc's first
+/// tangent, or from its second, joins it as one leg (measured: "Line-Arc1",
+/// "Arc2-Line"; the arc's ends are then not leg ends, so the sides between
+/// them adjust as the joined legs).
 pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, extend: bool) -> Traverse {
     let mut points = Vec::new();
     let mut descriptions = Vec::new();
@@ -920,15 +922,27 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, e
             kind => {
                 if curves == CurveMode::AtPi && kind.is_arc() {
                     if let Some(pi) = arc_pi(s) {
-                        legs.push(Leg { side: k + 1, kind: Side::Line, start: s.start, end: pi, name: String::new(), description: String::new(), bulge: 0.0, part: 1 });
+                        let joined = extend
+                            && legs.last_mut().is_some_and(|last: &mut Leg| {
+                                let on = last.part == 0 && last.kind == Side::Line && dist(last.end, s.start) < 1e-9 && straight(last.direction(), dir(s.start, pi));
+                                if on {
+                                    last.end = pi;
+                                    last.name.clear();
+                                    last.description.clear();
+                                    last.part = 4;
+                                }
+                                on
+                            });
+                        if !joined {
+                            legs.push(Leg { side: k + 1, kind: Side::Line, start: s.start, end: pi, name: String::new(), description: String::new(), bulge: 0.0, part: 1 });
+                        }
                         legs.push(Leg { side: k + 1, kind: Side::Line, start: pi, end: s.end, name, description: row.description.clone(), bulge: 0.0, part: 2 });
                         continue;
                     }
                 }
                 if extend && kind == Side::Line {
                     if let Some(last) = legs.last_mut().filter(|l| l.part == 2 && dist(l.end, s.start) < 1e-9) {
-                        let turn = (dir(s.start, s.end) - last.direction() + PI).rem_euclid(2.0 * PI) - PI;
-                        if turn.abs() < 1e-9 {
+                        if straight(last.direction(), dir(s.start, s.end)) {
                             last.end = s.end;
                             last.name = name;
                             last.description = row.description.clone();
@@ -944,6 +958,11 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, e
     Traverse { points, descriptions, legs }
 }
 
+/// Two directions (radians) the same way on.
+fn straight(a: f64, b: f64) -> bool {
+    ((b - a + PI).rem_euclid(2.0 * PI) - PI).abs() < 1e-9
+}
+
 /// A table row's side name (measured: "Arc1", "Arc2", "Arc2-Line" for an
 /// arc adjusted at its PI).
 pub fn leg_name(kind: Side, part: u8) -> String {
@@ -951,6 +970,7 @@ pub fn leg_name(kind: Side, part: u8) -> String {
         1 => "Arc1".into(),
         2 => "Arc2".into(),
         3 => "Arc2-Line".into(),
+        4 => "Line-Arc1".into(),
         _ => tr(kind.name()),
     }
 }
@@ -962,7 +982,9 @@ fn arc_pi(s: &Solved) -> Option<[f64; 2]> {
         return None;
     }
     let c = dist(s.start, s.end);
-    let d = dir(s.start, s.end) + half;
+    // A positive bulge turns left, so the start tangent is right of the
+    // chord by half the sweep.
+    let d = dir(s.start, s.end) - half;
     Some(at(s.start, d, c / 2.0 / half.cos()))
 }
 
@@ -1499,6 +1521,26 @@ mod tests {
         assert_eq!(precision_text(a.angular.as_ref().unwrap().summary.precision), "1 : 28,814");
         assert_eq!(precision_text(a.methods[0].summary.precision), "1 : 353,283");
         assert_eq!(precision_text(a.methods[1].summary.precision), "1 : 1,219,139");
+    }
+
+    /// Measured: a line straight into a radial arc's first tangent and one
+    /// straight on from its second join them at the PI.
+    #[test]
+    fn tangents_extend_to_the_pi() {
+        let text = r#"TrvFileHeader,Version=2,UnitIsMetric=True,DirectionIsDecimalDms=True
+Point,,,1000	1000\1000	1000,,,,,,101,,
+Line,E\0,90\90,,,,,,,102,,
+Arc,,,,,N\1.5707963267948966,10\10,-90\-1.5707963267948966,15.708\15.707963267948966,103,,
+Line,N\1.5707963267948966,90.02\90.02,,,,,,,104,,
+"#;
+        let f = read_trv2(text).unwrap();
+        let solved = solve(&f.rows, f.format, &|_| None);
+        let t = traverse(&f.rows, &solved, CurveMode::AtPi, true);
+        let names: Vec<String> = t.legs.iter().map(|l| leg_name(l.kind, l.part)).collect();
+        assert_eq!(names, ["Line-Arc1", "Arc2-Line"]);
+        assert!(dist(t.legs[0].end, [1100.0, 1000.0]) < 1e-9);
+        assert!(dist(t.legs[1].end, [1100.0, 1100.02]) < 1e-9);
+        assert_eq!(traverse(&f.rows, &solved, CurveMode::AtPi, false).legs.len(), 4);
     }
 
     #[test]

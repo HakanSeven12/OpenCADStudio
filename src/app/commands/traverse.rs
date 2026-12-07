@@ -217,6 +217,22 @@ impl OpenCADStudio {
         task
     }
 
+    /// Zooms frame what they frame beside the floated editor, not under it.
+    pub(crate) fn traverse_sync_cover(&mut self) {
+        let id = PanelId::TraverseEditor;
+        let floated = self.palettes.traverse.open && self.dock_panel_visible(id) && self.dock_bottom_inset() <= 0.0;
+        let cover = floated.then(|| self.dock_ui.dock.float_rect(id)).flatten().map(|f| {
+            let (ww, wh) = self.dock_workspace_size();
+            let tab = &self.tabs[self.active_tab];
+            let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+            let top = wh - vh - tab.dock_inset.map_or(0.0, |d| d.2);
+            [f.x - (ww - vw), f.y - top, f.w, f.h]
+        });
+        if let Some(tab) = self.tabs.get(self.active_tab) {
+            tab.scene.view_state.fit_cover.set(cover);
+        }
+    }
+
     /// The pallet's close button: asks about unsaved changes first.
     pub(crate) fn close_traverse_editor(&mut self) -> Task<Message> {
         if self.palettes.traverse.dirty {
@@ -316,13 +332,14 @@ impl OpenCADStudio {
                 } else if let Some(at) = self.palettes.traverse_float_at {
                     at
                 } else {
-                    // As wide as its grid where the window allows, so it does
-                    // not scroll; six rows tall, in the corner of the drawing
-                    // that covers least of the traverse.
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
-                    let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
+                    // As wide as its grid's columns but at most half the
+                    // drawing (it scrolls across beyond that); six rows tall,
+                    // in the corner of the drawing that covers least of the
+                    // traverse.
                     let tab = &self.tabs[self.active_tab];
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(0.5 * vw).min(ww - 16.0);
+                    let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;
                     let left = ww - vw;
@@ -915,6 +932,7 @@ impl OpenCADStudio {
     /// the initial back sight.
     fn traverse_labels(&mut self) {
         let i = self.active_tab;
+        self.palettes.traverse_labels_target = None;
         let t = &self.palettes.traverse;
         let mut legs: Vec<(trv::Solved, Side)> = Vec::new();
         let mut backsight: Option<([f64; 2], f64)> = None;
@@ -956,7 +974,9 @@ impl OpenCADStudio {
             if a.cos() < -1e-9 || (a.cos().abs() <= 1e-9 && a.sin() < 0.0) {
                 a += std::f64::consts::PI;
             }
-            let off = if above { 0.6 * h } else { -0.6 * h };
+            // Measured: a label's middle 0.855 of its height above the
+            // side, 0.83 below (about a third of a capital's gap).
+            let off = if above { 0.855 * h } else { -0.83 * h };
             let p = [at[0] - off * a.sin(), at[1] + off * a.cos()];
             let mut t = document::entities::Text::new();
             t.value = value;
@@ -1022,7 +1042,9 @@ impl OpenCADStudio {
             let paper = f64::from(self.tabs[i].scene.display_settings.annotation_scale);
             let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
             let mut back: Option<f64> = None;
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+            // World units per screen (physical) pixel: the sizes measured
+            // in pixels are the screen's own.
+            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
             for (k, (row, r)) in t.rows.iter().zip(&t.solved).enumerate() {
                 let Some(Ok(s)) = r else { continue };
                 let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
@@ -1068,8 +1090,10 @@ impl OpenCADStudio {
                             let mut p = document::entities::LwPolyline::new();
                             p.vertices = pts.iter().map(|q| document::entities::LwVertex::new(Vector2::new(q[0], q[1]))).collect();
                             // A world-wide band draws one pixel wider than its
-                            // width (half a pixel of edge each side).
-                            p.constant_width = (width - wpp).max(0.0);
+                            // width (half a pixel of edge each side); a line
+                            // is a band one pixel wide (a plain line draws a
+                            // logical pixel, wider than one on screen).
+                            p.constant_width = (width - wpp).max(1e-3 * wpp);
                             p.common.color = color;
                             EntityType::LwPolyline(p)
                         };
@@ -1166,19 +1190,30 @@ impl OpenCADStudio {
                                 paths.push(p);
                                 texts.push(([q[0] + hook + 0.2 * r, q[1]], true));
                             }
+                            // Measured: the arc's glow is brighter next to the
+                            // line (44, 96, 198) than the hook's (41, 78, 150).
+                            let hooked = !(both || text_in);
                             if wpp > 0.0 {
-                                for (px, c) in [(7.0, [35, 50, 73]), (5.0, [39, 69, 124]), (3.0, [41, 78, 150])] {
-                                    let c = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
-                                    for p in &paths {
-                                        ents.push(poly(p, c, px * wpp));
+                                for (n, p) in paths.iter().enumerate() {
+                                    let inner = if hooked && n + 1 == paths.len() { [41, 78, 150] } else { [44, 96, 198] };
+                                    for (px, c) in [(7.0, [35, 50, 73]), (5.0, [39, 69, 124]), (3.0, inner)] {
+                                        ents.push(poly(p, document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] }, px * wpp));
                                     }
                                 }
                             }
                             for p in &paths {
                                 ents.push(poly(p, core, 0.0));
                             }
-                            for (tip, base) in heads {
+                            // Measured: the line runs on through the second
+                            // arrowhead to its tip, with its bright glow.
+                            for (n, (tip, base)) in heads.into_iter().enumerate() {
                                 ents.push(arrow(tip, base, half, fill));
+                                if n == 1 {
+                                    if wpp > 0.0 {
+                                        ents.push(poly(&[base, tip], document::types::Color::Rgb { r: 44, g: 96, b: 198 }, 3.0 * wpp));
+                                    }
+                                    ents.push(poly(&[base, tip], core, 0.0));
+                                }
                             }
                             for (q, left) in texts {
                                 if wpp > 0.0 {
@@ -1217,7 +1252,7 @@ impl OpenCADStudio {
             };
             // The side: a white line in a blue glow (measured: about three
             // pixels each side, fading out).
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
             // Measured: the line marked is the one labelled: a Radial Arc's
             // radius (start to centre), a Chord Arc's chord, a side.
             // A Radial Arc marks both its radii (measured: start to centre
@@ -1227,8 +1262,34 @@ impl OpenCADStudio {
                 (Some(Side::RadialArc), Some(c)) => vec![s.start, c, s.end],
                 _ => vec![s.start, s.end],
             };
+            // Measured: a level or upright glow has its white core on one
+            // whole screen pixel; it is moved by less than half a pixel onto
+            // the nearest pixel centre (drawn again when the view pans).
+            let align = {
+                let scene = &self.tabs[i].scene;
+                let view = scene.selection.borrow().view.clone();
+                let target = scene.view_state.camera.borrow().target;
+                let k = f64::from(crate::scene::view::device_scale());
+                let (ox, oy) = crate::scene::view::canvas_origin_px();
+                move |path: &[[f64; 2]]| -> [f64; 2] {
+                    let ([a, b], true) = ([path[0], path[path.len() - 1]], path.len() == 2 && wpp > 0.0) else { return [0.0; 2] };
+                    let x = f64::from(ox) + f64::from(view.vp_size.0) / 2.0 * k + (a[0] - target.x) / wpp;
+                    let y = f64::from(oy) + f64::from(view.vp_size.1) / 2.0 * k - (a[1] - target.y) / wpp;
+                    let to_centre = |v: f64| v.floor() + 0.5 - v;
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    if dy.abs() <= 1e-6 * dx.abs() {
+                        [0.0, -to_centre(y) * wpp]
+                    } else if dx.abs() <= 1e-6 * dy.abs() {
+                        [to_centre(x) * wpp, 0.0]
+                    } else {
+                        [0.0; 2]
+                    }
+                }
+            };
+            self.palettes.traverse_labels_target = Some([self.tabs[i].scene.view_state.camera.borrow().target.x, self.tabs[i].scene.view_state.camera.borrow().target.y]);
             // A white line in the glow, along `path` (vertices as given).
             let mut glow = |path: &[[f64; 2]], bulge: f64| {
+                let shift = if bulge == 0.0 { align(path) } else { [0.0; 2] };
                 let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
                     &[(7.0, [35, 50, 74]), (5.0, [39, 69, 124]), (3.0, [61, 95, 160]), (1.0, [255, 255, 255])]
                 } else {
@@ -1239,13 +1300,14 @@ impl OpenCADStudio {
                     p.vertices = path
                         .iter()
                         .map(|q| {
-                            let mut v = document::entities::LwVertex::new(Vector2::new(q[0], q[1]));
+                            let mut v = document::entities::LwVertex::new(Vector2::new(q[0] + shift[0], q[1] + shift[1]));
                             v.bulge = bulge;
                             v
                         })
                         .collect();
-                    // A world-wide band draws one pixel wider than its width.
-                    p.constant_width = ((width_px - 1.0) * wpp).max(0.0);
+                    // A world-wide band draws one pixel wider than its width
+                    // (the core is a band one pixel wide).
+                    p.constant_width = ((width_px - 1.0) * wpp).max(1e-3 * wpp);
                     p.common.color = rgb(*c);
                     ents.push(EntityType::LwPolyline(p));
                 }
@@ -1279,16 +1341,16 @@ impl OpenCADStudio {
             ents.push(line([x + 0.29 * h, y], [x, y + h]));
             ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
         }
-        // Measured: a label or angle text under about 3.25 pixels high
+        // Measured: a label or angle text under 3.05 pixels high
         // shows as a filled bar as long and as tall as its text (2 and 3
-        // pixels: solid rows; 3.5 and up: strokes with gaps); it is drawn
+        // pixels: solid rows; 3.1 and up: strokes with gaps); it is drawn
         // again at each zoom.
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
         self.palettes.traverse_labels_wpp = wpp;
         if wpp > 0.0 {
             for e in ents.iter_mut() {
                 let EntityType::Text(tx) = e else { continue };
-                if tx.height / wpp >= 3.25 {
+                if tx.height / wpp >= 3.05 {
                     continue;
                 }
                 let f = if tx.style == angle_style { &angle_font } else { &font };
@@ -1322,9 +1384,11 @@ impl OpenCADStudio {
         if t.tab != Some(self.tabs[i].id) || i != self.active_tab {
             return;
         }
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
         let was = self.palettes.traverse_labels_wpp;
-        if wpp > 0.0 && (was <= 0.0 || (wpp / was - 1.0).abs() > 0.02) {
+        let target = self.tabs[i].scene.view_state.camera.borrow().target;
+        let panned = self.palettes.traverse_labels_target.is_some_and(|t| t != [target.x, target.y]);
+        if wpp > 0.0 && (was <= 0.0 || (wpp / was - 1.0).abs() > 0.02 || panned) {
             self.traverse_labels();
         }
     }

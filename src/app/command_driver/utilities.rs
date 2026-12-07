@@ -1655,13 +1655,13 @@ impl OpenCADStudio {
                 return task;
             }
             if let Some(task) = self.begin_plugin_run(i, cmd, frame_drawn) {
-                self.tabs[i].last_cmd = Some(cmd.to_string());
+                self.tabs[i].remember_command(cmd);
                 self.command_line.record_recent(cmd);
                 return task;
             }
         }
         if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
-            self.tabs[i].last_cmd = Some(cmd.to_string());
+            self.tabs[i].remember_command(cmd);
             self.command_line.record_recent(cmd);
             // The plugin read the whole line, so its words were that command's
             // arguments. A prompt the command opened is waiting for the user:

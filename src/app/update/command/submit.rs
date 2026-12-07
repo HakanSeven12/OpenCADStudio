@@ -434,7 +434,19 @@ impl OpenCADStudio {
         }
         let i_tab = self.active_tab;
         if self.tabs[i_tab].active_cmd.is_none() {
-            if let Some(command) = self.command_line.selected_suggestion() {
+            // A name typed in full runs as typed when a command answers to
+            // it — a loaded LISP `c:XD` before the first suggestion
+            // (`XDATA`); the suggestion is the fallback (#4320). A row the
+            // user picked with the arrows runs as picked.
+            let typed = self.command_line.input.trim().to_string();
+            let typed_word = self.command_line.autocomplete_cursor.is_none()
+                && !typed.is_empty()
+                && !typed.contains(char::is_whitespace);
+            if let Some(command) = self
+                .command_line
+                .selected_suggestion()
+                .filter(|command| !typed_word || command.eq_ignore_ascii_case(&typed))
+            {
                 self.command_line.input.clear();
                 self.command_line.autocomplete_cursor = None;
                 self.command_line.push_command(&command);

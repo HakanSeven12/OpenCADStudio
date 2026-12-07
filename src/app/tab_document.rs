@@ -431,6 +431,16 @@ pub(super) struct DocumentTab {
 }
 
 impl DocumentTab {
+    /// Remember `cmd` as the command Enter repeats. The commands a plugin
+    /// sends on its own behalf (LISP's `LSPFLUSH`, Python's `PY_RESUME`) are
+    /// not the user's, so the command that sent them stays the one (#4320).
+    pub(super) fn remember_command(&mut self, cmd: &str) {
+        let verb = cmd.split_whitespace().next().unwrap_or(cmd);
+        if !verb.eq_ignore_ascii_case("LSPFLUSH") && !verb.eq_ignore_ascii_case("PY_RESUME") {
+            self.last_cmd = Some(cmd.to_string());
+        }
+    }
+
     pub(super) fn rename_layer(&mut self, old_name: &str, new_name: &str) -> bool {
         let active = normalize_name(&self.active_layer) == normalize_name(old_name);
         if !self.scene.rename_layer(old_name, new_name) {

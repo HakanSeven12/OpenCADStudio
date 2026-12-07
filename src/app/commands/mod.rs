@@ -822,7 +822,7 @@ impl OpenCADStudio {
                 return Some(task);
             }
             if let Some(task) = self.begin_plugin_run(i, cmd, frame_drawn) {
-                self.tabs[i].last_cmd = Some(cmd.to_string());
+                self.tabs[i].remember_command(cmd);
                 self.command_line.record_recent(cmd);
                 return Some(task);
             }
@@ -833,7 +833,7 @@ impl OpenCADStudio {
             // tool was a one-shot and we must turn the ribbon highlight off here —
             // normally apply_cmd_result does that, but plugin dispatch can return
             // without producing a CmdResult.
-            self.tabs[i].last_cmd = Some(cmd.to_string());
+            self.tabs[i].remember_command(cmd);
             self.command_line.record_recent(cmd);
             if self.tabs[i].active_cmd.is_none() {
                 self.ribbon.deactivate_tool();
@@ -877,7 +877,7 @@ impl OpenCADStudio {
                 if toggled {
                     self.command_line
                         .push_info(&format!("{title} palette toggled."));
-                    self.tabs[i].last_cmd = Some(cmd.to_string());
+                    self.tabs[i].remember_command(cmd);
                     self.command_line.record_recent(cmd);
                     return Some(self.finish_dispatch(cmd));
                 }
@@ -992,7 +992,7 @@ impl OpenCADStudio {
         crate::ui::ribbon::keytip_note_command_finished();
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_some() {
-            self.tabs[i].last_cmd = Some(cmd.to_string());
+            self.tabs[i].remember_command(cmd);
             self.sync_dyn_fields();
             self.focus_cmd_input()
         } else {

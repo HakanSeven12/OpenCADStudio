@@ -126,7 +126,12 @@ pub enum TraverseMsg {
     /// Load Balance Tool's save dialog closed: the file saved to, or none
     /// (the traverse's own file is used).
     BalancePath(Option<std::path::PathBuf>),
+    /// The rows scrolled sideways to this offset: the headings follow.
+    GridScrolled(f32),
 }
+
+/// The column headings' scroller, kept at the rows' sideways offset.
+pub const HEADER_SCROLL: &str = "traverse-grid-headings";
 
 /// The editor's settings (Traverse Editor Settings).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -753,8 +758,11 @@ pub fn content_width(arcs: bool) -> f32 {
 /// The pallet.
 pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::TraverseEditor, t!("Traverse Editor").into_owned(), chrome_);
-    // Whole rows only, above the sideways scroll bar when the grid is wider
-    // than the pallet: the last row shown is never cut in half.
+    // The rows scroll both ways with their bars on the pallet's visible
+    // edges; the headings follow them sideways. Whole rows only, above the
+    // sideways bar when the grid is wider than the pallet: the last row
+    // shown is never cut in half.
+    let wide = grid_width(state.arcs);
     let bar = if width < content_width(state.arcs) { 10.0 } else { 0.0 };
     let rows = iced::widget::responsive(move |size| {
         let mut rows = column![];
@@ -763,10 +771,15 @@ pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, 
         }
         let pitch = ROW_H + 2.0;
         let room = ((size.height - bar) / pitch).floor().max(1.0) * pitch;
-        scrollable(rows).height(Length::Fixed(room))
+        scrollable(rows.width(Length::Fixed(wide)))
+            .direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::new(), horizontal: scrollable::Scrollbar::new() })
+            .on_scroll(|v| msg(TraverseMsg::GridScrolled(v.absolute_offset().x)))
+            .height(Length::Fixed(room))
     });
-    let grid = column![header(state.arcs), rows].width(Length::Fixed(grid_width(state.arcs)));
-    let grid = scrollable(grid).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())).height(Length::Fill);
+    let headings = scrollable(container(header(state.arcs)).width(Length::Fixed(wide)))
+        .id(iced::widget::Id::new(HEADER_SCROLL))
+        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(0).scroller_width(0)));
+    let grid = column![headings, rows].height(Length::Fill);
     let status: Element<'_, Message> = match &state.status {
         Some((s, error)) => {
             let error = *error;

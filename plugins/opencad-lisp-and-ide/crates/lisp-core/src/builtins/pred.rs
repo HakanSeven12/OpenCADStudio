@@ -255,22 +255,22 @@ fn equal_with_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {
     while let Some((lhs, rhs)) = stack.pop() {
         match (lhs, rhs) {
             (Value::Int(x), Value::Int(y)) => {
-                if (*x - *y).abs() > fuzz as i64 {
+                if !((x.abs_diff(*y) as f64) <= fuzz) {
                     return false;
                 }
             }
             (Value::Real(x), Value::Real(y)) => {
-                if (x - y).abs() > fuzz {
+                if !((x - y).abs() <= fuzz) {
                     return false;
                 }
             }
             (Value::Int(x), Value::Real(y)) => {
-                if ((*x as f64) - y).abs() > fuzz {
+                if !(((*x as f64) - y).abs() <= fuzz) {
                     return false;
                 }
             }
             (Value::Real(x), Value::Int(y)) => {
-                if (x - (*y as f64)).abs() > fuzz {
+                if !((x - (*y as f64)).abs() <= fuzz) {
                     return false;
                 }
             }
@@ -467,5 +467,15 @@ mod tests {
         assert_eq_t("(eq (princ) (prin1))", &mut env);
         assert!(eq_of("(prin1)", &mut env).is_quiet_symbol());
         assert!(eq_of("(print)", &mut env).is_quiet_symbol());
+    }
+
+    #[test]
+    fn equal_with_fuzz_handles_extreme_ints_and_nan_fuzz() {
+        use super::equal_with_fuzz;
+        assert!(!equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(1), 0.0));
+        assert!(!equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(i64::MAX), 0.0));
+        assert!(equal_with_fuzz(&Value::Int(i64::MIN), &Value::Int(i64::MIN), 0.0));
+        assert!(!equal_with_fuzz(&Value::Int(1), &Value::Int(1), f64::NAN));
+        assert!(!equal_with_fuzz(&Value::Real(1.0), &Value::Real(1.0), -0.1));
     }
 }

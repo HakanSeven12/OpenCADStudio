@@ -1511,6 +1511,11 @@ pub fn customize_rows(rows: Vec<MenuRow>, custom: &MenuCustomization) -> Vec<Men
     tidy
 }
 
+/// Width of the menu's editor.
+pub fn editor_width(_rows: &[MenuRow], _custom: &MenuCustomization) -> f32 {
+    300.0
+}
+
 #[cfg(test)]
 mod customization_tests {
     use super::*;
@@ -1566,6 +1571,50 @@ mod customization_tests {
         assert!(!rows
             .windows(2)
             .any(|pair| matches!(pair, [MenuRow::Separator, MenuRow::Separator])));
+    }
+
+    /// #2619: the editor is as wide as its widest row, each listed row (a
+    /// submenu's entries too, not indented) with its check mark at the end;
+    /// hiding rows does not narrow it, since they stay listed.
+    #[test]
+    fn the_editor_fits_its_widest_row() {
+        use crate::ui::style::text::UI;
+        use crate::ui::style::text_metrics::width;
+        let rows = build_context_menu(&idle(), None).rows;
+        let plain = MenuCustomization::default();
+        let w = editor_width(&rows, &plain);
+        let room = |label: &str| {
+            ROW_PAD_LEFT + GUTTER_W + GUTTER_GAP + width(label, UI, false) + CHECK_W + ROW_PAD_RIGHT
+        };
+        for row in &rows {
+            match row {
+                MenuRow::Item(item) if !item.default => assert!(w >= room(&item.label)),
+                MenuRow::Submenu {
+                    id, label, items, ..
+                } => {
+                    assert!(w >= room(label));
+                    if *id != SubmenuId::RecentInput {
+                        for item in items {
+                            assert!(w >= room(&item.label), "{}", item.label);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let hidden = MenuCustomization {
+            hidden: keys(&rows),
+            custom: Vec::new(),
+        };
+        assert_eq!(editor_width(&rows, &hidden), w);
+        let long = MenuCustomization {
+            hidden: Vec::new(),
+            custom: vec![(
+                "A command with a very long name indeed".into(),
+                "ACOMMANDWITHAVERYLONGNAME".into(),
+            )],
+        };
+        assert!(editor_width(&rows, &long) > w);
     }
 
     /// #2619: a "--" entry draws a separator between the user's commands.

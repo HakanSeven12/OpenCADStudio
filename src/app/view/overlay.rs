@@ -2001,8 +2001,6 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
 /// Horizontal inset so the pointer rests inside the default row, not on the
 /// panel's border, when the menu opens.
 const MENU_CURSOR_INSET_X: f32 = 24.0;
-/// Width of the right-click menu's editor.
-const MENU_EDITOR_W: f32 = 300.0;
 /// Width of the icon gutter every row reserves so labels line up whether or
 /// not the row carries a glyph (object snaps, command icons).
 const MENU_GUTTER_W: f32 = 18.0;
@@ -2264,18 +2262,19 @@ pub(super) fn context_menu_editor_overlay(
         ]
         .into(),
     );
+    let width = crate::ui::popup::context_menu::editor_width(rows, custom);
     let body = scrollable(
         column(items)
             .spacing(km::TOOL_GAP)
             .padding([km::TOOL_GAP, km::GRID_INSET_L])
-            .width(Length::Fixed(MENU_EDITOR_W)),
+            .width(Length::Fixed(width)),
     )
     .style(crate::ui::kit::scroll_style)
     .height(Length::Shrink);
     let panel = container(body)
         .style(crate::ui::kit::menu::frame_style)
         .padding(crate::ui::kit::menu::inset(MENU_PAD_TOP))
-        .width(Length::Fixed(MENU_EDITOR_W));
+        .width(Length::Fixed(width));
     position_canvas_overlay_clamped(
         pos,
         bottom_inset,

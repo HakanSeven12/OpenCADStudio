@@ -546,6 +546,8 @@ impl Primitive {
     ) {
         if !headless && scale.is_finite() && scale >= 1.0 {
             DEVICE_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            CANVAS_ORIGIN[0].store((bounds.x * scale).to_bits(), std::sync::atomic::Ordering::Relaxed);
+            CANVAS_ORIGIN[1].store((bounds.y * scale).to_bits(), std::sync::atomic::Ordering::Relaxed);
             if let Some(ds) = &self.display_scale {
                 ds.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
             }
@@ -5764,11 +5766,7 @@ impl Scene {
         let hover_region = show_interaction
             .then(|| self.view_state.viewcube_hover.get())
             .flatten();
-        {
-            let mut sel = self.selection.borrow_mut();
-            sel.view.vp_size = (bounds.width, bounds.height);
-            sel.view.vp_origin = (bounds.x, bounds.y);
-        }
+        self.selection.borrow_mut().view.vp_size = (bounds.width, bounds.height);
         if bounds.height > 0.0 {
             self.set_render_aspect(bounds.width / bounds.height);
             self.set_render_pixel_scale(bounds.width, bounds.height);
@@ -7488,6 +7486,15 @@ static DEVICE_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 /// Device pixels per logical pixel of the drawing viewport.
 pub fn device_scale() -> f32 {
     f32::from_bits(DEVICE_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+static CANVAS_ORIGIN: [std::sync::atomic::AtomicU32; 2] = [std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicU32::new(0)];
+
+/// Where the drawing canvas last drawn starts in its window, in device
+/// pixels (the program's own bounds start at its corner).
+pub fn canvas_origin_px() -> (f32, f32) {
+    let load = |i: usize| f32::from_bits(CANVAS_ORIGIN[i].load(std::sync::atomic::Ordering::Relaxed));
+    (load(0), load(1))
 }
 
 /// The edges of a solid in its own coordinates: the two ends of each pair,

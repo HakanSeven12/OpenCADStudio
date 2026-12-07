@@ -1204,13 +1204,13 @@ impl OpenCADStudio {
                             for p in &paths {
                                 ents.push(poly(p, core, 0.0));
                             }
-                            // Measured: the second arrowhead is half as wide,
+                            // Measured: the second arrowhead is 0.6 as wide,
                             // the line running on through it to its tip.
                             for (n, (tip, base)) in heads.into_iter().enumerate() {
                                 if n == 0 {
                                     ents.push(arrow(tip, base, half, fill));
                                 } else {
-                                    ents.push(arrow(tip, base, 0.5 * half, fill));
+                                    ents.push(arrow(tip, base, 0.6 * half, fill));
                                     ents.push(poly(&[base, tip], core, 0.0));
                                 }
                             }
@@ -1268,11 +1268,12 @@ impl OpenCADStudio {
                 let scene = &self.tabs[i].scene;
                 let view = scene.selection.borrow().view.clone();
                 let target = scene.view_state.camera.borrow().target;
-                let k = f64::from(crate::ui::icons::pixel_scale());
+                let k = f64::from(crate::scene::view::device_scale());
+                let (ox, oy) = crate::scene::view::canvas_origin_px();
                 move |path: &[[f64; 2]]| -> [f64; 2] {
                     let ([a, b], true) = ([path[0], path[path.len() - 1]], path.len() == 2 && wpp > 0.0) else { return [0.0; 2] };
-                    let x = (f64::from(view.vp_origin.0) + f64::from(view.vp_size.0) / 2.0) * k + (a[0] - target.x) / wpp;
-                    let y = (f64::from(view.vp_origin.1) + f64::from(view.vp_size.1) / 2.0) * k - (a[1] - target.y) / wpp;
+                    let x = f64::from(ox) + f64::from(view.vp_size.0) / 2.0 * k + (a[0] - target.x) / wpp;
+                    let y = f64::from(oy) + f64::from(view.vp_size.1) / 2.0 * k - (a[1] - target.y) / wpp;
                     let to_centre = |v: f64| v.floor() + 0.5 - v;
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                     if dy.abs() <= 1e-6 * dx.abs() {

@@ -1932,8 +1932,8 @@ impl OpenCADStudio {
                 use crate::entities::property_link::{self, Target};
                 let doc = &self.tabs[i].scene.session.document;
                 let target = handles
-                    .first()
-                    .and_then(|h| Target::for_field(doc.get_entity(*h)?, field));
+                    .iter()
+                    .find_map(|h| Target::for_field(doc.get_entity(*h)?, field));
                 let mut val = if evaluates_expression {
                     self.property_expression_value(&raw_val)
                 } else {
@@ -1943,9 +1943,8 @@ impl OpenCADStudio {
                 let mut binding = None;
                 if let Some(target) = target {
                     let scene = &self.tabs[i].scene;
-                    // Existing numeric and QuickCalc inputs keep their original meaning.
-                    if val.trim().parse::<f64>().is_err() && scene.named_parameters().contains(name)
-                    {
+                    // A drawing parameter's name wins over a QuickCalc name such as `pi`.
+                    if scene.named_parameters().contains(name) {
                         let doc = &scene.session.document;
                         let linkable = handles.iter().all(|handle| {
                             doc.get_entity(*handle).is_some_and(|entity| {

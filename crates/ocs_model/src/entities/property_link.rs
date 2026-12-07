@@ -24,6 +24,15 @@ impl Target {
         }
     }
 
+    /// The property's name in messages.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ArrowSize => "arrow size",
+            Self::DimensionTextHeight => "dimension text height",
+            Self::MTextHeight => "text height",
+        }
+    }
+
     pub fn field(self) -> &'static str {
         match self {
             Self::ArrowSize => "dim_arrow_size",
@@ -74,10 +83,49 @@ pub struct Link<'a> {
     pub value: f64,
 }
 
+/// Text DXF writers may round the last decimal place of a stored size.
+pub fn same_value(value: f64, stored: f64) -> bool {
+    (value - stored).abs() <= 1e-13 * stored.abs()
+}
+
+/// A text style with a fixed height sizes the text, and Properties shows the
+/// row read-only, so a link there could be neither seen nor replaced.
+fn height_fixed_by_style(doc: &Document, entity: &EntityType, target: Target) -> bool {
+    let fixed = |name: &str| {
+        let name = if name.trim().is_empty() { "Standard" } else { name.trim() };
+        doc.text_styles
+            .iter()
+            .any(|record| record.name.eq_ignore_ascii_case(name) && record.has_fixed_height())
+    };
+    match (target, entity) {
+        (Target::MTextHeight, EntityType::MText(text)) => fixed(&text.style),
+        (Target::DimensionTextHeight, EntityType::Dimension(dimension)) => {
+            let data = &dimension.base().common.extended_data;
+            if let Some(handle) = dim_override::handle(data, dim_override::DIMTXSTY) {
+                return doc
+                    .text_styles
+                    .iter()
+                    .any(|record| record.handle == handle && record.has_fixed_height());
+            }
+            let style = dimension.base().style_name.trim();
+            let style = if style.is_empty() { "Standard" } else { style };
+            doc.dim_styles
+                .iter()
+                .find(|record| record.name.eq_ignore_ascii_case(style))
+                .is_some_and(|record| fixed(&record.dimtxsty))
+        }
+        _ => false,
+    }
+}
+
 /// A foreign clipboard copy keeps its size. An independent edit to the
 /// native property takes precedence, including one made in another editor.
-pub fn links<'a>(doc: &Document, entity: &'a EntityType) -> impl Iterator<Item = Link<'a>> {
-    let record = entity.common().extended_data.get_record(APP);
+pub fn links<'a>(doc: &'a Document, entity: &'a EntityType) -> impl Iterator<Item = Link<'a>> {
+    let record = entity
+        .common()
+        .extended_data
+        .get_record(APP)
+        .filter(|_| doc.app_ids.contains(APP));
     let data = record
         .and_then(|r| r.values.split_first())
         .and_then(|(owner, rows)| {
@@ -98,8 +146,7 @@ pub fn links<'a>(doc: &Document, entity: &'a EntityType) -> impl Iterator<Item =
             };
             let target = Target::for_field(entity, field)?;
             let stored = target.stored(entity)?;
-            // Text DXF writers may round the last decimal place.
-            ((stored - value).abs() <= 1e-13 * value.abs()).then_some(Link {
+            (same_value(stored, *value) && !height_fixed_by_style(doc, entity, target)).then_some(Link {
                 target,
                 name,
                 value: *value,
@@ -191,5 +238,21 @@ mod tests {
         assert!(links(&doc, doc.get_entity(handle).unwrap())
             .next()
             .is_none());
+    }
+
+    #[test]
+    fn a_height_fixed_by_its_text_style_has_no_active_link() {
+        let mut doc = Document::new();
+        doc.header.fingerprint_guid = "drawing-a".into();
+        let mut text = MText::new();
+        text.height = 4.0;
+        text.style = "Fixed".into();
+        let handle = doc.add_entity(EntityType::MText(Box::new(text))).unwrap();
+        set(&mut doc, handle, Target::MTextHeight, Some(("size", 4.0)));
+        assert_eq!(links(&doc, doc.get_entity(handle).unwrap()).count(), 1);
+        let mut fixed = document::tables::TextStyle::new("Fixed");
+        fixed.height = 2.5;
+        let _ = doc.text_styles.add(fixed);
+        assert_eq!(links(&doc, doc.get_entity(handle).unwrap()).count(), 0);
     }
 }

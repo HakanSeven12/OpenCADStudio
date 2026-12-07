@@ -38,11 +38,11 @@ impl OpenCADStudio {
             if !current.contains(link.name) && !table.contains(name) {
                 continue;
             }
-            let field = link.target.field();
+            let label = link.target.label();
             let value = values.get(name).and_then(|result| result.as_ref().ok()).copied()
                     .filter(|v| link.target.accepts(*v))
-                    .ok_or_else(|| format!("Parameter {name} is needed by {field}. Supply a valid size or replace the link first."))?;
-            if value == link.value && name == link.name {
+                    .ok_or_else(|| format!("Parameter {name} sets a linked {label}. Supply a valid size or replace the link first."))?;
+            if property_link::same_value(value, link.value) && name == link.name {
                 continue;
             }
             if scene.is_layer_locked(handle) || scene.native_edit_disabled(handle) {
@@ -60,13 +60,19 @@ impl OpenCADStudio {
         Ok(updates)
     }
 
-    /// Covers properties linked through a parameter derived from `name`.
+    /// Covers properties linked through a parameter derived from `name`. A
+    /// link that already fails without the deletion reports its own error.
     fn check_delete_against_links(&self, i: usize, name: &str) -> Result<(), String> {
-        let mut table = self.tabs[i].scene.named_parameters().clone();
+        let current = self.tabs[i].scene.named_parameters();
+        let mut table = current.clone();
         table.remove(name);
-        self.property_updates(i, &table, &[]).map(drop).map_err(|_| {
-            format!("Parameter {name} is used by a linked property. Replace the link with a number first.")
-        })
+        match self.property_updates(i, &table, &[]) {
+            Ok(_) => Ok(()),
+            Err(error) if self.property_updates(i, current, &[]).is_err() => Err(error),
+            Err(_) => Err(format!(
+                "Parameter {name} is used by a linked property. Replace the link with a number first."
+            )),
+        }
     }
 
     fn apply_property_updates(&mut self, i: usize, updates: Vec<PropertyUpdate>) {
@@ -198,6 +204,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
         Ok(())
     }
 
@@ -229,6 +236,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
     }
 
     /// Renames a parameter everywhere: the table, the expressions that use
@@ -290,6 +298,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
         Ok(())
     }
 
@@ -365,6 +374,7 @@ impl OpenCADStudio {
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
+        self.refresh_properties();
     }
 
     fn remove_parametric_constraint(
@@ -447,12 +457,13 @@ impl OpenCADStudio {
         // one silently win) -- refuse every row sharing that name up front,
         // same as `named_parameters::preview`'s live check.
         use crate::ui::window::named_parameters::{
-            buffered_parameters, BufferedParameters, ParamEditorRow,
+            buffered_parameters, BufferedParameters,
         };
         let BufferedParameters {
             table,
             duplicates,
             errors,
+            renames: owned_renames,
         } = buffered_parameters(
             &self.named_parameter_editor_rows,
             self.tabs[i].scene.named_parameters(),
@@ -475,12 +486,6 @@ impl OpenCADStudio {
             );
             failed += duplicates.len();
         }
-        let owned_renames: Vec<_> = self
-            .named_parameter_editor_rows
-            .iter()
-            .filter_map(ParamEditorRow::rename)
-            .map(|(a, b)| (a.to_owned(), b.to_owned()))
-            .collect();
         let renames: Vec<_> = owned_renames
             .iter()
             .map(|(a, b)| (a.as_str(), b.as_str()))
@@ -541,10 +546,15 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.named_parameters = table;
         self.rename_constraint_readers(i, &renames);
         self.apply_property_updates(i, updates);
+        let mut readers = std::collections::HashMap::<String, usize>::new();
+        for (_, link) in property_link::drawing_links(&self.tabs[i].scene.session.document) {
+            *readers.entry(link.name.to_owned()).or_default() += 1;
+        }
         for row in &mut self.named_parameter_editor_rows {
             if let Some(p) = self.tabs[i].scene.named_parameters().get(row.name.trim()) {
                 row.original_name = Some(p.name.clone());
                 row.formula.clone_from(&p.source);
+                row.property_readers = readers.get(&p.name).copied().unwrap_or(0);
             }
         }
         self.tabs[i].scene.refresh_expression_sweeps();

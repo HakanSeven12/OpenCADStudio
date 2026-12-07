@@ -16,6 +16,6 @@ Run `PROPERTIES` to open the Properties palette. Run it again to close it.
 2. Select one or more dimensions. In **Arrow size** or **Text height**, type `detail_size` and press Enter. You can use the same name for **Text height** on ordinary, non-annotative multiline text. The row must be editable.
 3. Changing `detail_size` updates each linked property. The palette shows the resulting number and an **fx** marker. With more than one object selected, the marker shows only when all of them use the same parameter. Focus the row to see or edit its parameter name.
 
-Enter a number to keep that size independently. Clear a linked dimension override to inherit its dimension style again. Escape cancels an edit. Arithmetic entered directly in Properties gives a one-time value. Put a formula in PARAMETERS to keep it live.
+A parameter name links even when it is also a calculator name such as `pi`. Enter a number to keep that size independently. Clear a linked dimension override to inherit its dimension style again. Escape cancels an edit. Arithmetic entered directly in Properties gives a one-time value. Put a formula in PARAMETERS to keep it live.
 
 Save in a modern DWG or DXF format to keep the drawing parameters and links. Other editors can read the ordinary drawing sizes. A paste into a drawing with a different fingerprint keeps those sizes independently. If the drawing no longer has the linked parameter, for example after another editor deleted it, the size stays as it is. A new parameter with that name links it again.

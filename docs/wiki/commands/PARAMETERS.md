@@ -23,4 +23,4 @@ ribbon: Parametric tab › Manage panel; Block Editor tab › Action Parameters 
 - Closing the dialog discards edits that were not applied. Formula errors, circular references and duplicate names are flagged.
 - In the Block Editor, PARAMETERS opens or closes the docked Parameters Manager for the block's parameters instead of the dialog.
 
-A drawing parameter can drive the arrow size or text height of selected dimensions and the height of non-annotative multiline text. Enter the parameter name in the corresponding PROPERTIES row. To delete an in-use parameter, replace its linked properties with numbers first.
+A drawing parameter can drive the arrow size or text height of selected dimensions and the height of non-annotative multiline text. Enter the parameter name in the corresponding PROPERTIES row. To delete an in-use parameter, first replace its linked properties with numbers, or clear the linked dimension overrides.

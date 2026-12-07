@@ -2166,6 +2166,10 @@ fn start_dimupdate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         for handle in &handles {
             if !keep {
                 dov::replace(&mut app.tabs[i].scene.session.document, *handle, Vec::new());
+                crate::entities::property_link::prune(
+                    &mut app.tabs[i].scene.session.document,
+                    *handle,
+                );
             }
             let already = matches!(
                 app.tabs[i].scene.session.document.get_entity(*handle),

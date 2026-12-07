@@ -155,11 +155,14 @@ pub fn duplicate_name_rows(rows: &[ParamEditorRow]) -> std::collections::HashSet
         .collect()
 }
 
-/// The same proposed table and row errors drive the dialog preview and Apply.
+/// The same proposed table, row errors and renames drive the dialog preview
+/// and Apply.
 pub struct BufferedParameters {
     pub table: ParameterTable,
     pub duplicates: std::collections::HashSet<usize>,
     pub errors: Vec<Option<String>>,
+    /// Renames of rows that were accepted; a rejected row renames nothing.
+    pub renames: Vec<(String, String)>,
 }
 
 pub fn buffered_parameters(
@@ -167,9 +170,50 @@ pub fn buffered_parameters(
     previous: &ParameterTable,
 ) -> BufferedParameters {
     let duplicates = duplicate_name_rows(rows);
+    let mut accepted: Vec<bool> = (0..rows.len()).map(|idx| !duplicates.contains(&idx)).collect();
+    // Whether a renamed row is accepted depends on the renames applied to the
+    // others; the accepted set only shrinks, so this ends.
+    loop {
+        let renames: Vec<_> = rows
+            .iter()
+            .zip(&accepted)
+            .filter(|(_, accepted)| **accepted)
+            .filter_map(|(row, _)| row.rename())
+            .collect();
+        let (table, errors) = build_table(rows, previous, &duplicates, &renames);
+        let still: Vec<bool> = accepted
+            .iter()
+            .zip(&errors)
+            .map(|(accepted, error)| *accepted && error.is_none())
+            .collect();
+        let settled = rows
+            .iter()
+            .enumerate()
+            .all(|(idx, row)| row.rename().is_none() || still[idx] == accepted[idx]);
+        if settled {
+            let renames = renames
+                .into_iter()
+                .map(|(old, new)| (old.to_owned(), new.to_owned()))
+                .collect();
+            return BufferedParameters {
+                table,
+                duplicates,
+                errors,
+                renames,
+            };
+        }
+        accepted = still;
+    }
+}
+
+fn build_table(
+    rows: &[ParamEditorRow],
+    previous: &ParameterTable,
+    duplicates: &std::collections::HashSet<usize>,
+    renames: &[(&str, &str)],
+) -> (ParameterTable, Vec<Option<String>>) {
     let mut table = ParameterTable::new();
     let mut errors = vec![None; rows.len()];
-    let renames: Vec<_> = rows.iter().filter_map(ParamEditorRow::rename).collect();
     for (idx, row) in rows.iter().enumerate() {
         let name = row.name.trim();
         if name.is_empty() || duplicates.contains(&idx) {
@@ -181,7 +225,7 @@ pub fn buffered_parameters(
             .as_deref()
             .and_then(|name| previous.get(name));
         let result = if !renames.is_empty() && original.is_some_and(|p| p.source == formula) {
-            crate::scene::named_parameters::rename_references(formula, &renames)
+            crate::scene::named_parameters::rename_references(formula, renames)
                 .and_then(|source| table.set(name, &source))
         } else {
             table.set(name, formula)
@@ -192,11 +236,7 @@ pub fn buffered_parameters(
             table.set_description(name, previous.description(&p.name));
         }
     }
-    BufferedParameters {
-        table,
-        duplicates,
-        errors,
-    }
+    (table, errors)
 }
 
 impl ParamEditorRow {
@@ -212,6 +252,7 @@ fn preview(rows: &[ParamEditorRow], previous: &ParameterTable) -> Vec<Option<Res
         table,
         duplicates,
         errors: set_errors,
+        ..
     } = buffered_parameters(rows, previous);
     rows.iter()
         .enumerate()

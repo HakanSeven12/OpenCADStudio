@@ -3710,9 +3710,18 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             panel.active_field = if same_target { active_field } else { None };
             panel.expanded_groups = expanded_groups;
             panel.collapsed_sections = collapsed_sections;
+            panel.source_handles = new_handles;
+            panel.prop_vertex = prop_vertex;
+            panel.prop_vertex_indicator_active = prop_vertex_indicator_active;
+            let property_handles = panel.selected_handles();
+            let property_handles = if property_handles.is_empty() {
+                &panel.source_handles
+            } else {
+                &property_handles
+            };
             if !self.tabs[i].scene.named_parameters().is_empty() {
                 let doc = &self.tabs[i].scene.session.document;
-                let entities: Vec<_> = new_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
+                let entities: Vec<_> = property_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
                 if let Some((first, rest)) = entities.split_first() {
                     use crate::entities::property_link::{links, Target};
                     let parameters = self.tabs[i].scene.named_parameters();
@@ -3743,15 +3752,6 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                     }
                 }
             }
-            panel.source_handles = new_handles;
-            panel.prop_vertex = prop_vertex;
-            panel.prop_vertex_indicator_active = prop_vertex_indicator_active;
-            let property_handles = panel.selected_handles();
-            let property_handles = if property_handles.is_empty() {
-                &panel.source_handles
-            } else {
-                &property_handles
-            };
             let locked_only = !property_handles.is_empty()
                 && property_handles
                     .iter()

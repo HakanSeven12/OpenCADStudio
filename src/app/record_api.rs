@@ -94,7 +94,7 @@ fn collection_record_name(collection: &str) -> Option<&'static str> {
     })
 }
 
-fn identity_paths(collection: &str) -> &'static [&'static str] {
+pub(crate) fn identity_paths(collection: &str) -> &'static [&'static str] {
     match collection {
         "entities" => &["/common/handle", "/common/owner_handle"],
         "objects" => &[
@@ -1143,7 +1143,14 @@ fn append_schema_fields(
     }
 }
 
-fn append_field_descriptions(
+/// The field walk the record schema serves: every field of `type_name` at
+/// `prefix`, with unit, constraints and the writable marking of `collection`
+/// (a mutable collection marks a field writable unless its path changes an
+/// identity path; with no collection, every field is reported as not
+/// writable). `pub(crate)` for the kind registry (`plugin::kinds`), which
+/// builds a kind's generic record catalog from the same walk; the behaviour
+/// is the record schema's own.
+pub(crate) fn append_field_descriptions(
     type_name: &str,
     prefix: &str,
     collection: Option<&str>,

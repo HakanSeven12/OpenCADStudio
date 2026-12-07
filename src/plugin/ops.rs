@@ -7,10 +7,12 @@
 //! for an op, and a new op adds a registry entry, not a wire variant (the
 //! frames are `ocs_plugin_api::ops`).
 //!
-//! Today the registry holds the one operation that needs no host state, the
-//! catalog read `ops.catalog@1`. It reads no document data, so no arguments
-//! are parsed yet and no plugin identity is needed. Operations on resident
-//! data are added here per stage (S03 onward); each brings its argument
+//! Today the registry holds the operations that need no host state — the
+//! catalog read `ops.catalog@1` — and the kind-catalog read
+//! `entity.describe@1`, which the host serves from its kind registry
+//! (`plugin::kinds`, S03a). Reads need no plugin identity yet and read no
+//! document rows. Operations on resident data are added here per stage
+//! (S03 onward); each brings its argument
 //! schema, its caps, its tests and its check of the calling plugin's
 //! rights.
 
@@ -19,6 +21,13 @@ use ocs_plugin_api::ops::{self, OpDescriptor, OpRequest, OpResponse};
 /// Every operation this host serves, in catalog order.
 pub fn catalog() -> Vec<OpDescriptor> {
     ops::builtin_ops().to_vec()
+}
+
+/// The short fingerprint of the whole kind catalog (S03a): a plugin caches
+/// a kind's `entity.describe@1` catalog against it; the bridge read
+/// `plugin_ops` lists the same value.
+pub fn catalog_fingerprint() -> String {
+    crate::plugin::kinds::catalog_fingerprint()
 }
 
 /// The catalog as the bridge reports it: one entry per op.
@@ -42,8 +51,12 @@ pub fn catalog_entries() -> Vec<serde_json::Value> {
 
 /// Runs a request against the registry. `Err` refuses the request as a whole
 /// (a frame rule, or an op this host does not serve); an `Ok` response holds
-/// the verdict on every item.
+/// the verdict on every item. `entity.describe@1` is served by the kind
+/// registry, which applies the same registry rules first.
 pub fn invoke(request: &OpRequest) -> Result<OpResponse, String> {
+    if request.op_id == ops::OP_DESCRIBE {
+        return crate::plugin::kinds::describe(request);
+    }
     ops::invoke_builtin(request)
 }
 
@@ -82,6 +95,30 @@ mod tests {
     fn an_unknown_op_is_refused_before_any_item_runs() {
         let refusal = invoke(&request("civil.update@1")).unwrap_err();
         assert!(refusal.contains("does not serve"));
+    }
+
+    /// The kind-catalog read rides the same registry: a listed op with its
+    /// own caps, answered from the kind registry.
+    #[test]
+    fn describe_is_served_from_the_kind_registry() {
+        let mut describe = request(ocs_plugin_api::ops::OP_DESCRIBE);
+        describe.items[0].args_json = r#"{"kind":"tin_surface"}"#.to_owned();
+        let response = invoke(&describe).unwrap();
+        let ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } =
+            &response.results[0].outcome
+        else {
+            panic!("a known kind is applied");
+        };
+        assert!(summary_json.contains("AECC_TIN_SURFACE"));
+        assert!(summary_json.contains("\"catalog_fingerprint\""));
+        assert_eq!(catalog_fingerprint(), crate::plugin::kinds::catalog_fingerprint());
+        let mut unknown_kind = request(ocs_plugin_api::ops::OP_DESCRIBE);
+        unknown_kind.items[0].args_json = r#"{"kind":"nope"}"#.to_owned();
+        let response = invoke(&unknown_kind).unwrap();
+        assert!(matches!(
+            &response.results[0].outcome,
+            ocs_plugin_api::ops::OpItemOutcome::Rejected { code, .. } if code == "UnknownKind"
+        ));
     }
 
     #[test]

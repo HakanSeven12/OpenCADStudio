@@ -29,7 +29,9 @@
 //! the host reads the JSON schemas of plugin tools (API v25).
 //!
 //! What exists today: the catalog read `ops.catalog@1`, which needs no host
-//! state and reads no document data. The undo fields are part of the frame
+//! state and reads no document data, and the kind-catalog read
+//! `entity.describe@1`, which the host answers from its kind registry (stage
+//! S03a). The undo fields are part of the frame
 //! and a read refuses them; the rule that a mutating request opens exactly
 //! one undo step is implemented by the first mutating op (stage S05).
 
@@ -56,6 +58,14 @@ pub const MAX_OP_TEXT_LEN: usize = 200;
 
 /// The read op that lists the host's op catalog.
 pub const OP_CATALOG: &str = "ops.catalog@1";
+
+/// The read op that answers one kind's field catalog (stage S03a). Each item
+/// names one kind; the host answers with that kind's catalog as the item's
+/// summary JSON text, at most [`MAX_OP_JSON_BYTES`] bytes — the 64 KiB the
+/// boundary caps a kind's catalog at. The host serves it from its kind
+/// registry through [`check_registry_rules`]; the stateless builtin invoker
+/// lists the op but does not answer it.
+pub const OP_DESCRIBE: &str = "entity.describe@1";
 
 /// What a host operation does to the document. The registry decides this for
 /// every op; a request never carries it, so a plugin cannot call a write a
@@ -495,18 +505,34 @@ impl OpDescriptor {
     }
 }
 
-/// The ops every host serves: the catalog read.
+/// The ops every host serves: the catalog read and the kind-catalog read.
+/// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; `OP_DESCRIBE`
+/// is served by the host's kind registry, which applies the same registry
+/// rules through [`check_registry_rules`]. It reads no document rows (the
+/// catalog is host metadata), so it declares no scan cap.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
-    &[OpDescriptor {
-        op_id: OP_CATALOG,
-        effect: OpEffect::Read,
-        best_effort: false,
-        max_items: MAX_OP_ITEMS as u32,
-        max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
-        max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
-        max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
-        max_rows_examined: None,
-    }]
+    &[
+        OpDescriptor {
+            op_id: OP_CATALOG,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_DESCRIBE,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+    ]
 }
 
 /// Finds an op of the catalog by id.
@@ -526,9 +552,28 @@ pub fn catalog_json() -> String {
 /// request was not run (an op this host does not serve, or an id the frame
 /// cannot carry); an `Ok` response holds the verdict on every item.
 ///
-/// No op of this list reads document data yet, so no arguments are parsed
-/// here: the first op over document data brings its schema and its parsing.
+/// The registry rules live in [`check_registry_rules`], so a host that
+/// serves a listed op itself (the kind-catalog read `entity.describe@1`)
+/// applies the same rules before it runs the op.
 pub fn invoke_builtin(request: &OpRequest) -> Result<OpResponse, String> {
+    if let Some(refusal) = check_registry_rules(request)? {
+        return Ok(refusal);
+    }
+    match find_op(&request.op_id) {
+        Some(descriptor) if descriptor.op_id == OP_CATALOG => Ok(catalog_response(request)),
+        _ => Err("this operation is not implemented by this host".to_owned()),
+    }
+}
+
+/// The registry rules of a request, checked the way [`invoke_builtin`]
+/// checks them: the op must be listed, the request must fit the op's caps, a
+/// read takes no undo settings and an all-or-nothing op takes no best-effort
+/// request. `Err` refuses the request as a whole (an op this host does not
+/// list, or an id the frame cannot carry); `Ok(Some(_))` is the per-item
+/// refusal the host sends on; `Ok(None)` lets the op run. A host that serves
+/// a listed op itself calls this first, so its answer follows the same rules
+/// the catalog read follows.
+pub fn check_registry_rules(request: &OpRequest) -> Result<Option<OpResponse>, String> {
     let Some(descriptor) = find_op(&request.op_id) else {
         return Err(format!(
             "this host does not serve the operation {}",
@@ -538,26 +583,21 @@ pub fn invoke_builtin(request: &OpRequest) -> Result<OpResponse, String> {
     match descriptor.check_request(request) {
         Ok(()) => {}
         Err(OpFrameError::InvalidOpId) => return Err("op id is empty or too long".to_owned()),
-        Err(error) => return Ok(request.error_response("InvalidRequest", &error.to_string())),
+        Err(error) => return Ok(Some(request.error_response("InvalidRequest", &error.to_string()))),
     }
     if request.undo.is_some() && !descriptor.effect.accepts_undo() {
-        return Ok(request.error_response(
+        return Ok(Some(request.error_response(
             "UndoNotAllowed",
             "this op opens no undo step, so it takes no undo settings",
-        ));
+        )));
     }
     if request.apply != OpApply::AllOrNothing && !descriptor.best_effort {
-        return Ok(request.error_response(
+        return Ok(Some(request.error_response(
             "BestEffortNotAllowed",
             "this op applies all of its items or none",
-        ));
+        )));
     }
-    match descriptor.effect {
-        OpEffect::Read => Ok(catalog_response(request)),
-        OpEffect::Mutate | OpEffect::Stage | OpEffect::Control => {
-            Err("this operation is not implemented by this host".to_owned())
-        }
-    }
+    Ok(None)
 }
 
 /// Answers a well-formed `ops.catalog@1` request: one applied item per
@@ -847,7 +887,51 @@ mod tests {
     #[test]
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
-        assert_eq!(ids, vec![OP_CATALOG]);
+        assert_eq!(ids, vec![OP_CATALOG, OP_DESCRIBE]);
+    }
+
+    #[test]
+    fn describe_op_is_listed_with_its_caps() {
+        let listed = catalog_json();
+        assert!(listed.contains("\"op_id\":\"entity.describe@1\""));
+        let op = find_op(OP_DESCRIBE).expect("describe is registered");
+        assert_eq!(op.effect, OpEffect::Read);
+        assert!(!op.best_effort);
+        assert_eq!(op.max_items, MAX_OP_ITEMS as u32);
+        assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32);
+        // The catalog is host metadata, not document rows: no scan cap.
+        assert_eq!(op.max_rows_examined, None);
+    }
+
+    /// The stateless builtin invoker answers only the catalog read; the kind
+    /// catalog is served by the host's registry, which applies the same
+    /// registry rules through `check_registry_rules`.
+    #[test]
+    fn invoke_builtin_answers_only_the_catalog_read() {
+        let describe = OpRequest::new(5, OP_DESCRIBE, 1, r#"{"kind":"alignment"}"#.to_owned());
+        assert_eq!(check_registry_rules(&describe).unwrap().is_none(), true);
+        let refusal = invoke_builtin(&describe).unwrap_err();
+        assert!(refusal.contains("not implemented"), "{refusal}");
+    }
+
+    #[test]
+    fn check_registry_rules_refuse_undo_and_unknown_ops_like_the_invoker() {
+        let mut request = OpRequest::new(6, OP_DESCRIBE, 1, "{}".to_owned());
+        request.undo = Some(OpUndo {
+            label: "describe".to_owned(),
+            mode: OpUndoMode::Auto,
+        });
+        let refusal = check_registry_rules(&request)
+            .unwrap()
+            .expect("a per-item refusal");
+        assert!(matches!(
+            &refusal.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+        ));
+        let unknown = OpRequest::new(7, "civil.update@1", 1, "{}".to_owned());
+        assert!(check_registry_rules(&unknown)
+            .unwrap_err()
+            .contains("does not serve"));
     }
 
     #[test]

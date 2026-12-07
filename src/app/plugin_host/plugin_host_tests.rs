@@ -5772,6 +5772,92 @@ fn plugin_saves_the_drawing_under_a_new_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// API v47, S03a: `entity.describe@1` rides the same host dispatch — each
+/// item names one kind and is answered with that kind's catalog (the record
+/// schema's field walk plus the decoded civil parameters) under the catalog
+/// fingerprint; a kind the host does not know is refused per item.
+#[test]
+fn op_invoke_describe_answers_the_kind_catalog_and_refuses_an_unknown_kind() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_DESCRIBE};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let request = |items: Vec<OpItem>| OpRequest {
+        request_id: 22,
+        op_id: OP_DESCRIBE.to_owned(),
+        undo: None,
+        apply: OpApply::AllOrNothing,
+        items,
+    };
+    let answer = |host: &mut HostSession<'_>, request: &OpRequest| {
+        ocs_plugin_api::ipc::server::handle_plugin_request(
+            host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request.clone()),
+            },
+            &mut |_| {},
+            true,
+        )
+    };
+    let items = |args: &[&str]| {
+        args.iter()
+            .enumerate()
+            .map(|(item_id, args_json)| OpItem {
+                item_id: item_id as u32,
+                args_json: (*args_json).to_owned(),
+            })
+            .collect()
+    };
+    let PluginResponse::OpResult(response) = answer(
+        &mut host,
+        &request(items(&[
+            r#"{"kind":"alignment"}"#,
+            r#"{"kind":"point_group"}"#,
+            r#"{"kind":"steerline"}"#,
+        ])),
+    ) else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    assert_eq!(response.results.len(), 3);
+    assert_eq!(response.undo_step, None);
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("a registered kind is applied");
+    };
+    assert!(summary_json.contains("\"kind\":\"alignment\""));
+    assert!(summary_json.contains("AECC_ALIGNMENT"));
+    assert!(summary_json.contains("\"catalog_fingerprint\""));
+    assert!(summary_json.contains("/civil/station_equations"));
+    // The generic record part is the record schema's field walk, with the
+    // identity paths read-only.
+    assert!(summary_json.contains("\"path\":\"/common/handle\""));
+    let OpItemOutcome::Applied { summary_json: group_summary } = &response.results[1].outcome
+    else {
+        panic!("the point group kind is applied");
+    };
+    assert!(group_summary.contains("AECC_POINT_PG"));
+    assert!(group_summary.contains("/civil/point_numbers"));
+    assert!(matches!(
+        &response.results[2].outcome,
+        OpItemOutcome::Rejected { code, .. } if code == "UnknownKind"
+    ));
+    let PluginResponse::OpResult(response) = answer(
+        &mut host,
+        &request(items(&[r#"{"kind":"alignment"}"#])),
+    ) else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    // The fingerprint is stable across requests.
+    let OpItemOutcome::Applied { summary_json: again } = &response.results[0].outcome else {
+        panic!("a registered kind is applied");
+    };
+    assert_eq!(
+        again[again.find("\"catalog_fingerprint\"").unwrap()..],
+        summary_json[summary_json.find("\"catalog_fingerprint\"").unwrap()..]
+    );
+}
+
 /// API v47: a plugin reaches the host's operation registry through
 /// `OpInvoke`, and the answer names the verdict on every item.
 #[test]

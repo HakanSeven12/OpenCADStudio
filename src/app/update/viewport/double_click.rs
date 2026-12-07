@@ -143,15 +143,18 @@ impl OpenCADStudio {
         // default double-click action for a hatch is Quick
         // Properties, but Properties already follows a single
         // click here, so the double-click edits.)
-        if matches!(
-            self.tabs[i].scene.session.document.get_entity(handle),
-            Some(AcadEntityType::Hatch(_))
-        ) {
+        // A polyline starts PEDIT the same way (#4322).
+        let edit_command = match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(AcadEntityType::Hatch(_)) => Some("HATCHEDIT"),
+            Some(AcadEntityType::LwPolyline(_) | AcadEntityType::Polyline2D(_)) => Some("PEDIT"),
+            _ => None,
+        };
+        if let Some(command) = edit_command {
             self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.select_entity(handle, true);
             self.tabs[i].selected_handle = Some(handle);
             self.refresh_properties();
-            return Some(self.dispatch_command("HATCHEDIT"));
+            return Some(self.dispatch_command(command));
         }
         // Double-clicking a block with attributes opens the
         // attribute editor (edit its values). For blocks without

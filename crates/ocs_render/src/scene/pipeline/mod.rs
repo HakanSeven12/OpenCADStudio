@@ -4553,13 +4553,13 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 Some(&targets.mask),
             );
             let passes = [
-                (&targets.down, &self.halo_down_pipeline, &targets.mask_input),
-                (&targets.rows, &self.halo_rows_pipeline, &targets.down_input),
-                (&targets.halo, &self.halo_bake_pipeline, &targets.rows_input),
+                ("halo_down.render_pass", &targets.down, &self.halo_down_pipeline, &targets.mask_input),
+                ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.down_input),
+                ("halo_bake.render_pass", &targets.halo, &self.halo_bake_pipeline, &targets.rows_input),
             ];
-            for (view, pipeline, input) in passes {
+            for (label, view, pipeline, input) in passes {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("halo.render_pass"),
+                    label: Some(label),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view,
                         depth_slice: None,
@@ -4942,8 +4942,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             let half = Size::new(self.alloc_size.width.div_ceil(2), self.alloc_size.height.div_ceil(2));
             let mask = view(self.alloc_size, self.surface_format);
             let down = view(half, self.surface_format);
-            let rows = view(half, HALO_ROWS_FORMAT);
-            let halo = view(half, HALO_ROWS_FORMAT);
+            let rows = view(half, HALO_FORMAT);
+            let halo = view(half, HALO_FORMAT);
             self.wire_highlight_target = Some(HaloTargets {
                 mask_input: self.resolve_blit_bind_group(device, &mask),
                 down_input: self.resolve_blit_bind_group(device, &down),
@@ -5322,7 +5322,10 @@ impl Pipeline {
             + counter.texture(self.msaa_view.texture())
             + counter.texture(self.resolve_view.texture())
             + self.wire_highlight_target.as_ref().map_or(0, |targets| {
-                counter.texture(targets.mask.texture()) + counter.texture(targets.rows.texture())
+                [&targets.mask, &targets.down, &targets.rows, &targets.halo]
+                    .into_iter()
+                    .map(|view| counter.texture(view.texture()))
+                    .sum::<u64>()
             });
         bytes.text_atlas = self
             .text_atlas_gpu
@@ -5678,7 +5681,7 @@ fn create_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture
 }
 
 /// The half-size row-distance buffer and finished halo.
-const HALO_ROWS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const HALO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The highlight overlay (`mask`, the highlighted objects in their
 /// highlight colour) and the half-size textures the halo is found in: the

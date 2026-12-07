@@ -75,9 +75,10 @@ fn glow_radius() -> i32 {
     return clamp(i32(u_blit.glow.y), 1, 14);
 }
 
-// The search radius in half-resolution pixels.
+// The search radius in half-resolution pixels. A tap one further out lies
+// at least `glow_radius() + 1` full pixels away, where the fade is zero.
 fn half_radius() -> i32 {
-    return (glow_radius() + 1) / 2;
+    return glow_radius() / 2;
 }
 
 // Highlight colours peak at about 1 in their brightest channel; gaps of
@@ -101,8 +102,8 @@ fn is_masked(c: vec4<f32>) -> bool {
     return c.a > 0.02 && peak(unpremultiplied(c)) > 0.05;
 }
 
-// Half-size mask: each pixel keeps the strongest of its four, so a
-// one-pixel line is not lost.
+// Half-size mask: each pixel keeps the strongest of its four (object over
+// masked, then the most opaque), so a one-pixel line is not lost.
 @fragment
 fn fs_halo_down(in: VertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(t_resolved));
@@ -113,7 +114,7 @@ fn fs_halo_down(in: VertexOutput) -> @location(0) vec4<f32> {
         let p = min(base + vec2<i32>(i & 1, i >> 1u), size - 1);
         let tap = textureLoad(t_resolved, p, 0);
         let rank = select(select(0, 1, is_masked(tap)), 2, is_object(tap));
-        if rank > best_rank {
+        if rank > best_rank || (rank > 0 && rank == best_rank && tap.a > best.a) {
             best_rank = rank;
             best = tap;
         }

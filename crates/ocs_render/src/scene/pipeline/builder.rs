@@ -2125,9 +2125,9 @@ impl Pipeline {
         };
         let halo_down_pipeline = halo_pass("halo_down.pipeline", "fs_halo_down", format);
         let halo_rows_pipeline =
-            halo_pass("halo_rows.pipeline", "fs_halo_rows", super::HALO_ROWS_FORMAT);
+            halo_pass("halo_rows.pipeline", "fs_halo_rows", super::HALO_FORMAT);
         let halo_bake_pipeline =
-            halo_pass("halo_bake.pipeline", "fs_halo_bake", super::HALO_ROWS_FORMAT);
+            halo_pass("halo_bake.pipeline", "fs_halo_bake", super::HALO_FORMAT);
 
         // The hover / selection halo, composited from the highlight overlay.
         let glow_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {

@@ -336,13 +336,12 @@ impl OpenCADStudio {
                 } else if let Some(at) = self.palettes.traverse_float_at {
                     at
                 } else {
-                    // As wide as its grid's columns but at most half the
-                    // drawing (it scrolls across beyond that); six rows tall,
-                    // in the corner of the drawing that covers least of the
-                    // traverse.
+                    // As wide as all its grid's columns (narrower only where
+                    // the window is), six rows tall, in the corner of the
+                    // drawing that covers least of the traverse.
                     let tab = &self.tabs[self.active_tab];
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(0.5 * vw).min(ww - 16.0);
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
                     let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;

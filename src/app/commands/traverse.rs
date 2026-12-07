@@ -44,7 +44,8 @@ fn ensure_layer(doc: &mut document::Document, name: &str, color: i16) -> Option<
 /// The point label style the editor's points take: the one a new drawing
 /// has (measured in a metric and a feet drawing),
 /// "Point#-Elevation-Description" on layer V-NODE-TEXT (colour 11), its
-/// texts by layer in the stroke font simplex, the number over and the
+/// texts (number, elevation, description) by layer in the stroke font
+/// simplex, the number over and the
 /// description under the elevation, which is to the right of the marker
 /// with two decimals; metric texts 2.5 mm high.
 fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
@@ -71,13 +72,13 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
                 c.border.gap = 0.0020833333333333333;
             }
             c.x_offset = 0.0;
+            // Measured: number, elevation and description all ByLayer (the
+            // elevation drew red, the colour of the point's own layer).
+            c.text_color = Some(document::types::Color::ByLayer);
             if c.contents.starts_with("<[16797697(") {
                 c.contents = "<[16797697(2593)]>".into();
-                c.text_color = Some(document::types::Color::ByLayer);
             } else if c.contents.starts_with("<[33574914(") {
                 c.contents = if metric { "<[33574914(2098|2387|2433|2657|2593|2609)]>" } else { "<[33574914(2097|2387|2433|2657|2593|2609)]>" }.into();
-            } else if c.contents.starts_with("<[67129348(") {
-                c.text_color = Some(document::types::Color::ByLayer);
             }
         }
     })

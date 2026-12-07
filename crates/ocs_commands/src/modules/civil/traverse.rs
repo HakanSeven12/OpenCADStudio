@@ -1144,11 +1144,13 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
         name: "Input".into(),
         method: None,
         legs: t.legs.clone(),
-        summary: summary("Input", &t.legs[range.clone()], start_point, closure, false),
+        // Measured: the input is measured as written too (a chord of
+        // 14.1421 laid off as 14.142: 1 : 12,442, N 71°47'4" W).
+        summary: summary("Input", &t.legs[range.clone()], start_point, closure),
     };
     let angular = req.angular.then(|| {
         let legs = angular_balance(&t.legs, range.clone(), start_point, closure);
-        let summary = summary("Angular", &legs[range.clone()], start_point, closure, true);
+        let summary = summary("Angular", &legs[range.clone()], start_point, closure);
         Adjusted { name: "Angular".into(), method: None, legs, summary }
     });
     let base = angular.as_ref().map_or(&t.legs, |a| &a.legs);
@@ -1156,7 +1158,7 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
         .iter()
         .map(|m| {
             let legs = apply(*m, base, range.clone(), start_point, closure);
-            let summary = summary(m.name(), &legs[range.clone()], start_point, closure, true);
+            let summary = summary(m.name(), &legs[range.clone()], start_point, closure);
             Adjusted { name: m.name().into(), method: Some(*m), legs, summary }
         })
         .collect();
@@ -1300,22 +1302,17 @@ fn misclosure(legs: &[Leg], idx: &[usize], closure: [f64; 2]) -> f64 {
     a - b
 }
 
-/// The closure summary of a run of legs. An adjusted run is measured as the
-/// window shows it: its sides' bearings to whole seconds and lengths to
-/// three places, laid off from the start again (measured: this is where an
-/// adjusted traverse's small remaining error comes from).
-fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2], rounded: bool) -> Summary {
+/// The closure summary of a run of legs, measured as the window shows the
+/// sides: bearings to whole seconds and lengths to three places, laid off
+/// from the start again (measured: this is where an adjusted traverse's
+/// small remaining error comes from, and an input chord's).
+fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2]) -> Summary {
     let sides: Vec<&Leg> = legs.iter().filter(|l| l.kind != Side::SideShot).collect();
     let mut p = start;
     let mut perimeter = 0.0;
     for l in &sides {
-        let (d, len) = if rounded {
-            let az = (azimuth(l.direction()) * 3600.0).round() / 3600.0;
-            (norm((90.0 - az).to_radians()), (l.length() * 1000.0).round() / 1000.0)
-        } else {
-            (l.direction(), l.length())
-        };
-        p = if rounded { at(p, d, len) } else { l.end };
+        let az = (azimuth(l.direction()) * 3600.0).round() / 3600.0;
+        p = at(p, norm((90.0 - az).to_radians()), (l.length() * 1000.0).round() / 1000.0);
         // Measured: the perimeter is the sides' own lengths (an adjusted
         // run's lengths to millimetres summed 400.061 where it shows 400.060).
         perimeter += l.length();

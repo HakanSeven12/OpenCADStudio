@@ -2787,13 +2787,23 @@ bg={bg_ms:.1}ms n={view_count}"
         } else if self.prefs.dyn_input
             && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
             && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some() || !self.command_line.input.is_empty())
+            && (tab.active_cmd.is_some()
+                || self.pending.pending_setvar.is_some()
+                || !self.command_line.input.is_empty())
         {
             // Dynamic prompts (DYNPROMPT), or the command line hidden
             // (Ctrl+9): a step without value boxes (a keyword, a selection, a
             // name) shows its prompt at the cursor, and what is typed, a
             // command name included, shows there too with its first matches.
-            let prompt = tab.active_cmd.as_ref().map(|c| c.prompt()).unwrap_or_default();
+            // A system variable waiting for its value (MENUBAR) asks with the
+            // line it printed last.
+            let prompt = match &tab.active_cmd {
+                Some(command) => command.prompt(),
+                None if self.pending.pending_setvar.is_some() => {
+                    self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
+                }
+                None => String::new(),
+            };
             let prompt = prompt
                 .lines()
                 .rev()

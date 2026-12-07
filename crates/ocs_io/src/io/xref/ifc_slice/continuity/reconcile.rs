@@ -1,0 +1,166 @@
+//! Pure staging of source handles. Does not mutate a host, session, or CAD line.
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::wire::{self, SavedIfcXrefSnapshotV1};
+use bim_drawing::{compare::*, output::*};
+use document::Handle;
+use std::collections::BTreeSet;
+
+// Legacy kinds 1 and 2 start at 2^52 and 2*2^52. Tracked IDs use the
+// disjoint upper half of kind 0, staying exactly representable in JS numbers.
+const FIRST_TRACKED: u64 = 1 << 51;
+const END_TRACKED: u64 = 1 << 52;
+
+#[derive(Clone, Debug)]
+pub struct StagedLines {
+    pub packet: SavedIfcXrefSnapshotV1,
+    /// Indices in the ORIGINAL current output whose CAD endpoints must swap.
+    pub reverse_current: BTreeSet<usize>,
+    pub report: CorrespondenceReport,
+}
+
+fn policy() -> ComparisonPolicy {
+    let mut policy = ComparisonPolicy::unchanged_visible_v1();
+    let sem = |revision: &str| RevisionedId {
+        identity: PersistentId {
+            scheme: "bim-drawing".into(),
+            value: "downward-plan".into(),
+        },
+        revision: revision.into(),
+    };
+    // These are the explicitly qualified OCS consumer pairs; no wildcard.
+    for (a, b) in [("2", "3"), ("3", "3")] {
+        policy.allowed_generation_pairs.push(GenerationPair {
+            previous: sem(a),
+            current: sem(b),
+        });
+    }
+    policy
+}
+
+/// `occupied` names non-stroke objects in the generated SOURCE document, not
+/// host-copy handles. Callers must also bind/validate the actual materialization.
+pub fn stage_lines(
+    previous: &SavedIfcXrefSnapshotV1,
+    mut current: ComparisonView,
+    digest: &str,
+    occupied: &BTreeSet<u64>,
+) -> Result<StagedLines, String> {
+    // A corrupt saved packet is never treated as an empty/new baseline.
+    wire::encode_packet(previous)?;
+    let policy = policy();
+    let report = compare_views(&previous.view, &current, &policy).map_err(|e| e.to_string())?;
+    let mut handles = vec![None; current.lines.len()];
+    let mut reverse_current = BTreeSet::new();
+    for matched in &report.matches {
+        let handle = previous.source_handles[matched.previous.0];
+        if occupied.contains(&handle.value()) {
+            return Err("Reused IFC handle collides with a source object".into());
+        }
+        handles[matched.current.0] = Some(handle);
+        if matched.orientation == EndpointOrientation::Reversed {
+            current.lines[matched.current.0].ends_metres.swap(0, 1);
+            reverse_current.insert(matched.current.0);
+        }
+    }
+    let mut issued = previous.issued_handles.clone();
+    // Monotonic within the reserved range, including tombstones. An exhausted
+    // range fails atomically instead of recycling a retired source handle.
+    let mut next = issued
+        .range(FIRST_TRACKED..END_TRACKED)
+        .next_back()
+        .map_or(FIRST_TRACKED, |h| h + 1);
+    let mut assigned = Vec::with_capacity(handles.len());
+    for existing in handles {
+        let handle = if let Some(h) = existing {
+            h
+        } else {
+            while next < END_TRACKED && (occupied.contains(&next) || issued.contains(&next)) {
+                next += 1;
+            }
+            if next >= END_TRACKED {
+                return Err("IFC tracked source-handle namespace exhausted".into());
+            }
+            let h = Handle::new(next);
+            issued.insert(next);
+            next += 1;
+            h
+        };
+        assigned.push(handle);
+    }
+    let packet = SavedIfcXrefSnapshotV1 {
+        schema: 1,
+        token: previous.token.clone(),
+        view: current,
+        source_handles: assigned,
+        issued_handles: issued,
+        source_digest: digest.into(),
+        policy: policy.identity,
+    };
+    wire::encode_packet(&packet)?;
+    Ok(StagedLines {
+        packet,
+        reverse_current,
+        report,
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct StagedReload {
+    pub packet: SavedIfcXrefSnapshotV1,
+    pub cad: ocs_ifc::CadPlan,
+    pub report: CorrespondenceReport,
+}
+
+/// Bind handle/orientation decisions to the validated FINAL CAD strokes, not
+/// to raw projection segments or a caller-supplied approximate geometry list.
+pub fn stage_reload(
+    previous: &SavedIfcXrefSnapshotV1,
+    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    digest: &str,
+    occupied: &BTreeSet<u64>,
+) -> Result<StagedReload, String> {
+    let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
+    let staged = stage_lines(previous, view, digest, occupied)?;
+    let mut cad = slice.cad.clone();
+    for (i, entity) in cad.entities.iter_mut().enumerate() {
+        let document::EntityType::Line(line) = entity else {
+            return Err("IFC comparison materialization is not a line".into());
+        };
+        if staged.reverse_current.contains(&i) {
+            std::mem::swap(&mut line.start, &mut line.end);
+        }
+        let key = staged.packet.source_handles[i];
+        line.common.handle = key;
+        let mut data = line
+            .common
+            .extended_data
+            .get_record(ocs_ifc::source::APPLICATION)
+            .ok_or("IFC materialization source is missing")?
+            .clone();
+        if data.values.iter().any(
+            |v| matches!(v,document::xdata::XDataValue::String(s) if s.starts_with("xref-key=")),
+        ) {
+            return Err("IFC materialization already has a source-key override".into());
+        }
+        data.add_value(document::xdata::XDataValue::String(format!(
+            "xref-key={:X}",
+            key.value()
+        )));
+        line.common.extended_data.upsert_record(data);
+        let points = [
+            [line.start.x / 1000., line.start.y / 1000.],
+            [line.end.x / 1000., line.end.y / 1000.],
+        ];
+        if points != staged.packet.view.lines[i].ends_metres
+            || line.start.z != 0.
+            || line.end.z != 0.
+        {
+            return Err("Staged IFC snapshot does not match the final CAD stroke".into());
+        }
+    }
+    Ok(StagedReload {
+        packet: staged.packet,
+        cad,
+        report: staged.report,
+    })
+}

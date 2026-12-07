@@ -1439,6 +1439,8 @@ mod tests {
 
     #[test]
     fn test_vla_undo_mark_closes_on_error_and_exit() {
+        // It raises a LISP error on purpose: the message must not land in a test that reads errors.
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();
 
         // 1. Runtime error inside an open undo mark must still close the host undo group

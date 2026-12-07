@@ -3173,6 +3173,18 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         );
     }
 
+    /// Write the halo strength and reach that follow the selection
+    /// highlight opacity (0.1..1) and extra width (0..6 px) settings.
+    pub fn upload_halo(&self, queue: &wgpu::Queue, opacity: f32, widen: f32) {
+        let strength = 0.85 * opacity.clamp(0.1, 1.0);
+        let reach = 4.0 + widen.clamp(0.0, 6.0);
+        queue.write_buffer(
+            &self.blit_uniform_buffer,
+            16,
+            bytemuck::cast_slice(&[strength, reach, 0.0f32, 0.0]),
+        );
+    }
+
     /// The faces of the selected and hovered solids into the halo mask: the
     /// halo rings their outline on screen and leaves their edges and faces
     /// as the frame drew them.

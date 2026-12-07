@@ -668,6 +668,17 @@ pub fn apply(
     Ok(())
 }
 
+/// Where a Polar Stretch finds the parameter's other grip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolarPartner {
+    /// No action on the other grip: the selection follows it.
+    Follows,
+    /// An action on the other grip runs later: this one keeps it where it was.
+    Stays,
+    /// An action on the other grip ran first and has already moved it.
+    Moved,
+}
+
 /// The bound key point is driven; the opposite endpoint anchors the action.
 pub fn apply_polar_frame(
     entity: &mut EntityType,
@@ -676,6 +687,7 @@ pub fn apply_polar_frame(
     old_end: DVec3,
     new_base: DVec3,
     new_end: DVec3,
+    partner: PolarPartner,
 ) -> Result<(), &'static str> {
     let (pivot, old_tip, new_pivot, new_tip) = match polar_key_point(action)? {
         XyKeyPoint::End => (old_base, old_end, new_base, new_end),
@@ -688,23 +700,28 @@ pub fn apply_polar_frame(
     if old_tip == new_tip {
         return Ok(());
     }
-    apply_polar(
-        entity,
-        action,
-        pivot,
-        old_tip,
-        pivot + (new_tip - new_pivot),
-    )?;
-    crate::entities::dispatch::apply_transform(
-        entity,
-        &crate::entities::transform::EntityTransform::Translate(new_pivot - pivot),
-    );
+    match partner {
+        PolarPartner::Follows => {
+            apply_polar(entity, action, pivot, old_tip, pivot + (new_tip - new_pivot))?;
+            crate::entities::dispatch::apply_transform(
+                entity,
+                &crate::entities::transform::EntityTransform::Translate(new_pivot - pivot),
+            );
+        }
+        // With both grips moved, the two actions share the frame change as
+        // two drags would: the first turns about the other grip's old place,
+        // the second about its new one (was: each turned the whole change,
+        // and the second turned the selection a second time).
+        PolarPartner::Stays => apply_polar(entity, action, pivot, old_tip, new_tip)?,
+        PolarPartner::Moved => apply_polar(entity, action, new_pivot, old_tip, new_tip)?,
+    }
     Ok(())
 }
 
 /// Where a Polar Stretch carries the block's base point parameter: turned
 /// with the selection, and stretched too when the action binds its node
 /// (the base point lies inside the stretch frame).
+#[allow(clippy::too_many_arguments)]
 pub fn polar_point(
     action: &BlockPolarStretchAction,
     node: i32,
@@ -713,6 +730,7 @@ pub fn polar_point(
     old_end: DVec3,
     new_base: DVec3,
     new_end: DVec3,
+    partner: PolarPartner,
 ) -> Result<DVec3, &'static str> {
     // A stand-in POINT, so the base point goes through the same frame logic
     // as the geometry the action carries.
@@ -731,7 +749,7 @@ pub fn polar_point(
         })
         .into_iter()
         .collect();
-    apply_polar_frame(&mut entity, &action, old_base, old_end, new_base, new_end)?;
+    apply_polar_frame(&mut entity, &action, old_base, old_end, new_base, new_end, partner)?;
     Ok(control_points(&entity)?[0])
 }
 

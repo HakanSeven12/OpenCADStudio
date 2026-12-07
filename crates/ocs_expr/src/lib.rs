@@ -8,6 +8,7 @@
 //! - Table cell formulas (`ocs_model::entities::table`)
 
 pub mod ast;
+pub mod dim;
 pub mod eval;
 pub mod lexer;
 pub mod math;
@@ -15,11 +16,13 @@ pub mod parser;
 pub mod units;
 
 pub use ast::{Expr, ExprKind, Statement};
+pub use dim::{eval_dimensioned, Dim, DimEnv, DimError, DimErrorKind, Dimensioned};
 pub use eval::{eval_scalar, ScalarEnv};
 pub use lexer::{tokenize, LexError, LexErrorKind, LexOptions, TokKind, Token};
 pub use math::{eval_math, MathError};
+pub use parser::EntryNotation;
 pub use parser::{parse_expr, parse_statement, parse_tokens_statement, ParseError, ParseErrorKind, ParseOptions};
-pub use units::{apply_unit, lookup_unit, AngleMode, Unit};
+pub use units::{apply_unit, lookup_entry_unit, lookup_unit, AngleMode, Unit, UnitTable};
 
 #[cfg(test)]
 mod tests {

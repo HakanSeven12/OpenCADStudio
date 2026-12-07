@@ -22,6 +22,12 @@ pub struct LexOptions {
     pub feet_inches: bool,
     /// Recognize scientific notation (`1e-3`, `2.5E10`) on number literals.
     pub scientific_notation: bool,
+    /// Recognize `°` (degrees) (typed entry).
+    pub degree_sign: bool,
+    /// End an identifier that directly follows a number at its first digit,
+    /// so `45d30'` lexes as `45`, `d`, `30`, `'` (typed entry; unit names
+    /// hold no digits).
+    pub unit_suffix_stops_at_digit: bool,
 }
 
 impl LexOptions {
@@ -34,6 +40,8 @@ impl LexOptions {
         equals: false,
         feet_inches: false,
         scientific_notation: true,
+        degree_sign: false,
+        unit_suffix_stops_at_digit: false,
     };
 
     pub const CALC: Self = Self {
@@ -45,6 +53,8 @@ impl LexOptions {
         equals: true,
         feet_inches: true,
         scientific_notation: true,
+        degree_sign: false,
+        unit_suffix_stops_at_digit: false,
     };
 
     pub const PARAMETERS: Self = Self {
@@ -95,6 +105,8 @@ pub enum TokKind {
     Feet,
     /// `"` — inches.
     Inches,
+    /// `°` — degrees.
+    Degree,
 }
 
 impl TokKind {
@@ -119,6 +131,7 @@ impl TokKind {
             TokKind::Eq => "=".into(),
             TokKind::Feet => "'".into(),
             TokKind::Inches => "\"".into(),
+            TokKind::Degree => "°".into(),
         }
     }
 }
@@ -240,12 +253,14 @@ pub fn tokenize(input: &str, opts: LexOptions) -> Result<Vec<Token>, LexError> {
             '=' if opts.equals => Some(TokKind::Eq),
             '\'' if opts.feet_inches => Some(TokKind::Feet),
             '"' if opts.feet_inches => Some(TokKind::Inches),
+            '°' if opts.degree_sign => Some(TokKind::Degree),
             _ => None,
         };
         if let Some(kind) = single {
             tokens.push(Token {
                 kind,
-                span: start..start + 1,
+                // `°` takes two bytes in UTF-8.
+                span: start..start + c.len_utf8(),
             });
             continue;
         }
@@ -287,7 +302,15 @@ pub fn tokenize(input: &str, opts: LexOptions) -> Result<Vec<Token>, LexError> {
 
         if c.is_alphabetic() || c == '_' {
             let mut end = start + c.len_utf8();
+            let after_number = matches!(
+                tokens.last(),
+                Some(Token { kind: TokKind::Number(_), span }) if span.end == start
+            );
+            let stop_at_digit = opts.unit_suffix_stops_at_digit && after_number;
             while let Some(&(i, d)) = chars.peek() {
+                if stop_at_digit && d.is_ascii_digit() {
+                    break;
+                }
                 if d.is_alphanumeric() || d == '_' {
                     end = i + d.len_utf8();
                     chars.next();

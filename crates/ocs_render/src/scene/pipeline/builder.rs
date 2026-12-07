@@ -2027,7 +2027,7 @@ impl Pipeline {
             device,
             queue,
             "blit.uniform_buffer",
-            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 4.0, 0.0, 0.0],
+            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
 

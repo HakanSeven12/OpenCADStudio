@@ -67,7 +67,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 // Reach follows the selection highlight extra width, strength the
 // selection highlight opacity (both set in Options > Selection).
 fn glow_radius() -> i32 {
-    return clamp(i32(u_blit.glow.y), 1, 12);
+    return clamp(i32(u_blit.glow.y), 1, 14);
 }
 
 // Row pass output: rgb = tint of the nearest masked pixel in the row,

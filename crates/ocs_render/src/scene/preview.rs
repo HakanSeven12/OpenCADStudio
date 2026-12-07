@@ -88,7 +88,9 @@ impl Scene {
     /// the fills themselves keep their colour, and a selection change never
     /// regenerates or uploads the resident hatch list of a large drawing.
     pub(super) fn selected_hatch_overlay_models(&self) -> std::sync::Arc<Vec<HatchModel>> {
-        if !self.session.document.header.fill_mode {
+        // With the selection effect off a selected fill (a donut, a wide
+        // polyline) shows no halo either, as its outline doesn't.
+        if !self.session.document.header.fill_mode || !self.display_settings.selection_effect {
             return std::sync::Arc::new(Vec::new());
         }
         let selection_sig = self.selected_hatch_sig();

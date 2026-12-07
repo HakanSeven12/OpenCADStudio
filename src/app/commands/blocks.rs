@@ -1608,7 +1608,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// (an open one stays open); EXTERNALREFERENCESCLOSE closes it.
 /// (XREFMAN was a provisional name and is not kept, not even as an
 /// alias.) The XREF command below is untouched.
-fn start_externalreferences(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+pub(super) fn start_externalreferences(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
     app.panels_shown.show_external_references = true;
     // Always open expanded so the panel is immediately usable;

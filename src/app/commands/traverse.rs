@@ -305,8 +305,7 @@ impl OpenCADStudio {
             TraverseMsg::Dock(bottom) => {
                 let (ww, wh) = self.dock_workspace_size();
                 let h = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map_or(280.0, |f| f.h).min(wh * 0.5);
-                // Floated again where it last floated, else along the bottom
-                // of the drawing, clear of its middle.
+                // Floated again where it last floated, else in a corner.
                 let now = self.dock_ui.dock.float_rect(PanelId::TraverseEditor);
                 let docked = self.dock_bottom_inset() > 0.0;
                 let rect = if bottom {
@@ -314,10 +313,45 @@ impl OpenCADStudio {
                         self.palettes.traverse_float_at = Some((f.x, f.y, f.w, f.h));
                     }
                     (0.0, (wh - h).max(0.0), ww, h)
+                } else if let Some(at) = self.palettes.traverse_float_at {
+                    at
                 } else {
-                    // As wide as its grid where the window allows, so it does not scroll.
+                    // As wide as its grid where the window allows, so it does
+                    // not scroll; six rows tall, in the corner of the drawing
+                    // that covers least of the traverse.
                     let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0);
-                    self.palettes.traverse_float_at.unwrap_or(((ww - w - 8.0).max(0.0), (wh - h - self.command_line_band() - 8.0).max(0.0), w, h))
+                    let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
+                    let tab = &self.tabs[self.active_tab];
+                    let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+                    let inset = tab.dock_inset.map_or(0.0, |d| d.2);
+                    let top = wh - vh - inset;
+                    let left = ww - vw;
+                    let xs = [8.0, (ww - w - 8.0).max(0.0)];
+                    let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
+                    // Where the traverse will be once floated: the drawing
+                    // then takes the docked editor's room (the command bar
+                    // stays), keeping its centre and showing as much height,
+                    // so everything grows about the centre by the new height
+                    // over the old.
+                    let grown = vh + (inset - self.command_line_band()).max(0.0);
+                    let k = if vh > 1.0 { grown / vh } else { 1.0 };
+                    let traverse = self.traverse_screen_box().map(|(x0, y0, x1, y1)| {
+                        let x = |v: f32| left + vw / 2.0 + (v - vw / 2.0) * k;
+                        let y = |v: f32| top + grown / 2.0 + (v - vh / 2.0) * k;
+                        (x(x0), y(y0), x(x1), y(y1))
+                    });
+                    let cover = |x: f32, y: f32| {
+                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
+                    };
+                    let mut best = (xs[1], ys[1]);
+                    for y in ys.into_iter().rev() {
+                        for x in xs.into_iter().rev() {
+                            if cover(x, y) < cover(best.0, best.1) {
+                                best = (x, y);
+                            }
+                        }
+                    }
+                    (best.0, best.1, w, h)
                 };
                 self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
                 self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
@@ -607,7 +641,7 @@ impl OpenCADStudio {
         drawn.resize(t.rows.len(), Drawn::default());
         let mut names: Vec<(usize, String)> = Vec::new();
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
-        // Lines and polylines this redraw adds, put under the points.
+        // Polylines this redraw adds, put under the points.
         let mut new_lines: Vec<Handle> = Vec::new();
         let layer = {
             let doc = &self.tabs[i].scene.session.document;
@@ -681,7 +715,6 @@ impl OpenCADStudio {
                         line.common.layer = self.tabs[i].active_layer.clone();
                         let h = self.tabs[i].scene.add_entity(EntityType::Line(line));
                         drawn[k].line = Some(h.value());
-                        new_lines.push(h);
                     }
                 }
             }
@@ -735,7 +768,8 @@ impl OpenCADStudio {
             }
         }
         // Measured: the points' markers and labels draw over the
-        // traverse's lines (red over white at a station).
+        // traverse's polylines (red over white at a station); a side shot
+        // line draws over its points' markers (pink where they cross).
         let points: Vec<Handle> = drawn.iter().filter_map(|d| d.point.map(Handle::new)).collect();
         if !new_lines.is_empty() && !points.is_empty() {
             self.apply_draw_order(i, &new_lines, None, Some((false, &points)));
@@ -988,7 +1022,8 @@ impl OpenCADStudio {
             let paper = f64::from(self.tabs[i].scene.display_settings.annotation_scale);
             let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
             let mut back: Option<f64> = None;
-            for (row, r) in t.rows.iter().zip(&t.solved) {
+            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
+            for (k, (row, r)) in t.rows.iter().zip(&t.solved).enumerate() {
                 let Some(Ok(s)) = r else { continue };
                 let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
                 if row.side == Side::Point {
@@ -1012,59 +1047,153 @@ impl OpenCADStudio {
                         _ => chord,
                     };
                     // Measured: a side shot's arc is a fifth of that (0.5 m
-                    // at 1:5000, 1.0 for a 20 side at 1:100000) and blue.
+                    // at 1:5000, 1.0 for a 20 side at 1:100000).
                     let shot = row.side == Side::SideShot;
                     let r = if shot { (0.1 * paper).min(0.05 * onto) } else { (0.5 * paper).min(0.25 * onto) };
-                    let grey = if shot { document::types::Color::Rgb { r: 150, g: 181, b: 249 } } else { grey };
                     if turned > 1e-9 && r > 1e-9 {
                         let th = r / 8.0;
                         let total = (turned.to_degrees() * 3600.0).round() as i64;
                         let label = format!("{}°{}'{}\"", total / 3600, total / 60 % 60, total % 60);
                         let at = |a: f64| [s.start[0] + r * a.cos(), s.start[1] + r * a.sin()];
                         let mid = b - turned / 2.0;
+                        let e = b - turned;
                         let wide = crate::entities::text_support::text_local_bounds(&angle_font, &label, 1.0, 1.0, 0.0)
                             .map_or(0.6 * label.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
                             * th;
-                        let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
-                        let mut piece = |from: f64, to: f64| {
+                        let arc = |from: f64, to: f64| -> Vec<[f64; 2]> {
                             let n = (((to - from).abs() / 0.05).ceil() as usize).max(2);
-                            let mut p = document::entities::LwPolyline::new();
-                            p.vertices = (0..=n)
-                                .map(|k| {
-                                    let q = at(from + (to - from) * k as f64 / n as f64);
-                                    document::entities::LwVertex::new(Vector2::new(q[0], q[1]))
-                                })
-                                .collect();
-                            p.common.color = grey;
-                            ents.push(EntityType::LwPolyline(p));
+                            (0..=n).map(|k| at(from + (to - from) * k as f64 / n as f64)).collect()
                         };
-                        piece(b, mid + gap);
-                        piece(mid - gap, b - turned);
-                        // Arrowheads at both ends, pointing onto the lines.
-                        // Measured: 0.175 and 0.065 of the radius.
-                        let (len, half) = (1.4 * th, 0.26 * th);
-                        for (a, sign) in [(b, 1.0), (b - turned, -1.0)] {
-                            let tip = at(a);
-                            let base = at(a - sign * len / r);
+                        let poly = |pts: &[[f64; 2]], color: document::types::Color, width: f64| {
+                            let mut p = document::entities::LwPolyline::new();
+                            p.vertices = pts.iter().map(|q| document::entities::LwVertex::new(Vector2::new(q[0], q[1]))).collect();
+                            // A world-wide band draws one pixel wider than its
+                            // width (half a pixel of edge each side).
+                            p.constant_width = (width - wpp).max(0.0);
+                            p.common.color = color;
+                            EntityType::LwPolyline(p)
+                        };
+                        // A filled arrowhead from its base to its tip.
+                        let arrow = |tip: [f64; 2], base: [f64; 2], half: f64, color: document::types::Color| {
                             let mut p = document::entities::LwPolyline::new();
                             let mut v = document::entities::LwVertex::new(Vector2::new(base[0], base[1]));
                             v.start_width = 2.0 * half;
                             v.end_width = 0.0;
                             p.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(tip[0], tip[1]))];
-                            p.common.color = grey;
-                            ents.push(EntityType::LwPolyline(p));
+                            p.common.color = color;
+                            EntityType::LwPolyline(p)
+                        };
+                        let text_at = |value: String, q: [f64; 2], left: bool, color: document::types::Color| {
+                            let mut tx = document::entities::Text::new();
+                            tx.value = value;
+                            tx.style = angle_style.clone();
+                            tx.common.color = color;
+                            tx.height = th;
+                            tx.horizontal_alignment = if left {
+                                document::entities::TextHorizontalAlignment::Left
+                            } else {
+                                document::entities::TextHorizontalAlignment::Center
+                            };
+                            tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
+                            tx.insertion_point = Vector3::new(q[0], q[1], 0.0);
+                            tx.alignment_point = Some(Vector3::new(q[0], q[1], 0.0));
+                            EntityType::Text(tx)
+                        };
+                        if !shot {
+                            let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
+                            // Measured: the arrowheads (0.175 and 0.065 of the
+                            // radius) end the arc; a tiny one still shows as a
+                            // small block of about 3 x 2 pixels.
+                            let len = (1.4 * th).max(3.0 * wpp);
+                            let half = (0.26 * th).max(wpp);
+                            ents.push(poly(&arc(b - len / r, mid + gap), grey, 0.0));
+                            ents.push(poly(&arc(mid - gap, e + len / r), grey, 0.0));
+                            for (a, sign) in [(b, 1.0), (e, -1.0)] {
+                                ents.push(arrow(at(a), at(a - sign * len / r), half, grey));
+                            }
+                            ents.push(text_at(label, at(mid), false, grey));
+                        } else {
+                            // A side shot's angle (measured, a 0.5 m radius at
+                            // 1:5000): a grey core in a blue glow three pixels
+                            // wide, dark blue arrowheads 0.40 x 0.14 of the
+                            // radius. Arrows go outside an arc shorter than two
+                            // of them; the text goes outside, on a level hook
+                            // 0.47 r long beyond an arc extension 0.47 r long,
+                            // unless it fits with its arrows and that extension
+                            // (then inside on the arc, the arrows outside when
+                            // they do not fit as well, with no arc between).
+                            // Thresholds fitted to 10..270 degrees at one size.
+                            let core = if k == t.selected {
+                                document::types::Color::Rgb { r: 127, g: 255, b: 127 }
+                            } else {
+                                grey
+                            };
+                            let fill = document::types::Color::Rgb { r: 40, g: 74, b: 140 };
+                            let (a, half, ext, hook) = (0.40 * r, 0.05 * r, 0.47 * r, 0.47 * r);
+                            let l = turned * r;
+                            let both = l >= wide + 2.0 * a + 2.0 * ext;
+                            let text_in = l >= wide + 2.0 * a + ext;
+                            let arrows_in = both || (!text_in && l >= 2.0 * a);
+                            let mut paths: Vec<Vec<[f64; 2]>> = Vec::new();
+                            let mut heads = Vec::new();
+                            if arrows_in {
+                                if both {
+                                    let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
+                                    paths.push(arc(b - a / r, mid + gap));
+                                    paths.push(arc(mid - gap, e + a / r));
+                                } else {
+                                    paths.push(arc(b - a / r, e + a / r));
+                                }
+                                heads.push((at(b), at(b - a / r)));
+                                heads.push((at(e), at(e + a / r)));
+                            } else {
+                                paths.push(arc(b + (a + ext) / r, b + a / r));
+                                heads.push((at(b), at(b + a / r)));
+                                heads.push((at(e), at(e - a / r)));
+                            }
+                            let mut texts = Vec::new();
+                            if both || text_in {
+                                if !arrows_in {
+                                    paths.push(arc(e - a / r, e - (a + ext) / r));
+                                }
+                                texts.push((at(mid), false));
+                            } else {
+                                let from = if arrows_in { e } else { e - a / r };
+                                let to = from - ext / r;
+                                let mut p = arc(from, to);
+                                let q = at(to);
+                                p.push([q[0] + hook, q[1]]);
+                                paths.push(p);
+                                texts.push(([q[0] + hook + 0.2 * r, q[1]], true));
+                            }
+                            if wpp > 0.0 {
+                                for (px, c) in [(7.0, [35, 50, 73]), (5.0, [39, 69, 124]), (3.0, [41, 78, 150])] {
+                                    let c = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
+                                    for p in &paths {
+                                        ents.push(poly(p, c, px * wpp));
+                                    }
+                                }
+                            }
+                            for p in &paths {
+                                ents.push(poly(p, core, 0.0));
+                            }
+                            for (tip, base) in heads {
+                                ents.push(arrow(tip, base, half, fill));
+                            }
+                            for (q, left) in texts {
+                                if wpp > 0.0 {
+                                    for (px, c) in [(2.0, [38, 64, 112]), (1.0, [46, 106, 223])] {
+                                        let c = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
+                                        for d in 0..8 {
+                                            let an = f64::from(d) * std::f64::consts::FRAC_PI_4;
+                                            let o = [q[0] + px * wpp * an.cos(), q[1] + px * wpp * an.sin()];
+                                            ents.push(text_at(label.clone(), o, left, c));
+                                        }
+                                    }
+                                }
+                                ents.push(text_at(label.clone(), q, left, core));
+                            }
                         }
-                        let c = at(mid);
-                        let mut tx = document::entities::Text::new();
-                        tx.value = label;
-                        tx.style = angle_style.clone();
-                        tx.common.color = grey;
-                        tx.height = th;
-                        tx.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
-                        tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
-                        tx.insertion_point = Vector3::new(c[0], c[1], 0.0);
-                        tx.alignment_point = Some(Vector3::new(c[0], c[1], 0.0));
-                        ents.push(EntityType::Text(tx));
                     }
                 }
                 if row.side == Side::SideShot {
@@ -1101,7 +1230,7 @@ impl OpenCADStudio {
             // A white line in the glow, along `path` (vertices as given).
             let mut glow = |path: &[[f64; 2]], bulge: f64| {
                 let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
-                    &[(6.0, [36, 54, 84]), (4.0, [40, 70, 126]), (2.0, [62, 96, 161]), (1.5, [255, 255, 255])]
+                    &[(7.0, [35, 50, 74]), (5.0, [39, 69, 124]), (3.0, [61, 95, 160]), (1.0, [255, 255, 255])]
                 } else {
                     &[(0.0, [255, 255, 255])]
                 };
@@ -1115,7 +1244,8 @@ impl OpenCADStudio {
                             v
                         })
                         .collect();
-                    p.constant_width = width_px * wpp;
+                    // A world-wide band draws one pixel wider than its width.
+                    p.constant_width = ((width_px - 1.0) * wpp).max(0.0);
                     p.common.color = rgb(*c);
                     ents.push(EntityType::LwPolyline(p));
                 }
@@ -1149,15 +1279,16 @@ impl OpenCADStudio {
             ents.push(line([x + 0.29 * h, y], [x, y + h]));
             ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
         }
-        // Measured: a label or angle text under about three pixels high
-        // shows as a filled bar as long as its text (a small block, not a
-        // dotted line); it is drawn again at each zoom.
+        // Measured: a label or angle text under about 3.25 pixels high
+        // shows as a filled bar as long and as tall as its text (2 and 3
+        // pixels: solid rows; 3.5 and up: strokes with gaps); it is drawn
+        // again at each zoom.
         let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0);
         self.palettes.traverse_labels_wpp = wpp;
         if wpp > 0.0 {
             for e in ents.iter_mut() {
                 let EntityType::Text(tx) = e else { continue };
-                if tx.height / wpp >= 3.0 {
+                if tx.height / wpp >= 3.25 {
                     continue;
                 }
                 let f = if tx.style == angle_style { &angle_font } else { &font };
@@ -1171,7 +1302,10 @@ impl OpenCADStudio {
                     document::entities::LwVertex::new(Vector2::new(c.x - dx, c.y - dy)),
                     document::entities::LwVertex::new(Vector2::new(c.x + dx, c.y + dy)),
                 ];
-                p.constant_width = tx.height + 2.0 * wpp;
+                // At least two pixels (measured: a text 1.5 or 2 pixels high
+                // fills two rows); the band draws one pixel wider than its
+                // width.
+                p.constant_width = tx.height.max(2.0 * wpp) - wpp;
                 p.common.color = tx.common.color;
                 *e = EntityType::LwPolyline(p);
             }
@@ -1193,6 +1327,23 @@ impl OpenCADStudio {
         if wpp > 0.0 && (was <= 0.0 || (wpp / was - 1.0).abs() > 0.02) {
             self.traverse_labels();
         }
+    }
+
+    /// The traverse's solved points on the drawing, in viewport pixels.
+    fn traverse_screen_box(&self) -> Option<(f32, f32, f32, f32)> {
+        let i = self.active_tab;
+        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: canvas.0, height: canvas.1 };
+        let edit_cam = self.tabs[i].scene.viewport_edit_frame(canvas).map(|(cam, _)| cam);
+        let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
+        let mut b: Option<(f32, f32, f32, f32)> = None;
+        for s in self.palettes.traverse.solved.iter().flatten().flatten() {
+            for p in [s.start, s.end] {
+                let q = crate::scene::pick::hit_test::world_to_screen(glam::DVec3::new(p[0], p[1], 0.0), view_rot, eye, bounds);
+                b = Some(b.map_or((q.x, q.y, q.x, q.y), |(a, c, d, e)| (a.min(q.x), c.min(q.y), d.max(q.x), e.max(q.y))));
+            }
+        }
+        b
     }
 
     /// Zoom Extents frames the traverse, Zoom Current Row the selected row's
@@ -1506,7 +1657,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let points = c3d::cogo_points(&self.tabs[i].scene.session.document);
         let solved = trv::solve(&file.rows, file.format, &|s| drawing_point(&points, s));
-        Some((trv::traverse(&file.rows, &solved, w.settings.curves), file.rows))
+        Some((trv::traverse(&file.rows, &solved, w.settings.curves, w.settings.extend_tangents), file.rows))
     }
 
     fn traverse_adjust_load(&mut self, source: &str) {
@@ -1849,6 +2000,7 @@ impl OpenCADStudio {
             return;
         }
         let input = a.input.legs.clone();
+        let c = w.settings.color(Some(w.apply));
         let i = self.active_tab;
         let layer = self.tabs[i].active_layer.clone();
         let mut ents = Vec::new();
@@ -1870,6 +2022,7 @@ impl OpenCADStudio {
         for l in &adjusted.legs {
             let mut line = document::entities::Line::from_points(Vector3::new(l.start[0], l.start[1], 0.0), Vector3::new(l.end[0], l.end[1], 0.0));
             line.common.layer = layer.clone();
+            line.common.color = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
             ents.push(EntityType::Line(line));
         }
         self.push_undo_snapshot(i, "TRAVERSEADJUSTMENT");

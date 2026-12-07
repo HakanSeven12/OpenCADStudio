@@ -879,6 +879,9 @@ pub struct Leg {
     pub description: String,
     /// Arc legs: bulge from start to end.
     pub bulge: f64,
+    /// An arc adjusted at its PI: 1 its first tangent, 2 its second, 3 its
+    /// second extended along the line after it (0 otherwise).
+    pub part: u8,
 }
 
 impl Leg {
@@ -899,7 +902,10 @@ pub struct Traverse {
     pub legs: Vec<Leg>,
 }
 
-pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode) -> Traverse {
+/// `extend` (adjusting at the PI): a line straight on from an arc's second
+/// tangent joins it as one leg (measured: "Arc2-Line", the arc's end not a
+/// leg end; the adjusted points are the same either way).
+pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, extend: bool) -> Traverse {
     let mut points = Vec::new();
     let mut descriptions = Vec::new();
     let mut legs = Vec::new();
@@ -914,16 +920,39 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode) -
             kind => {
                 if curves == CurveMode::AtPi && kind.is_arc() {
                     if let Some(pi) = arc_pi(s) {
-                        legs.push(Leg { side: k + 1, kind: Side::Line, start: s.start, end: pi, name: String::new(), description: String::new(), bulge: 0.0 });
-                        legs.push(Leg { side: k + 1, kind: Side::Line, start: pi, end: s.end, name, description: row.description.clone(), bulge: 0.0 });
+                        legs.push(Leg { side: k + 1, kind: Side::Line, start: s.start, end: pi, name: String::new(), description: String::new(), bulge: 0.0, part: 1 });
+                        legs.push(Leg { side: k + 1, kind: Side::Line, start: pi, end: s.end, name, description: row.description.clone(), bulge: 0.0, part: 2 });
                         continue;
                     }
                 }
-                legs.push(Leg { side: k + 1, kind, start: s.start, end: s.end, name, description: row.description.clone(), bulge: s.bulge });
+                if extend && kind == Side::Line {
+                    if let Some(last) = legs.last_mut().filter(|l| l.part == 2 && dist(l.end, s.start) < 1e-9) {
+                        let turn = (dir(s.start, s.end) - last.direction() + PI).rem_euclid(2.0 * PI) - PI;
+                        if turn.abs() < 1e-9 {
+                            last.end = s.end;
+                            last.name = name;
+                            last.description = row.description.clone();
+                            last.part = 3;
+                            continue;
+                        }
+                    }
+                }
+                legs.push(Leg { side: k + 1, kind, start: s.start, end: s.end, name, description: row.description.clone(), bulge: s.bulge, part: 0 });
             }
         }
     }
     Traverse { points, descriptions, legs }
+}
+
+/// A table row's side name (measured: "Arc1", "Arc2", "Arc2-Line" for an
+/// arc adjusted at its PI).
+pub fn leg_name(kind: Side, part: u8) -> String {
+    match part {
+        1 => "Arc1".into(),
+        2 => "Arc2".into(),
+        3 => "Arc2-Line".into(),
+        _ => tr(kind.name()),
+    }
 }
 
 /// Where an arc's tangents at its ends meet.
@@ -968,8 +997,11 @@ pub struct Summary {
 /// One row of the adjustment table: a leg as input or as a method left it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
-    /// `Some((side, kind))` on a leg's input row.
+    /// `Some((number, kind))` on an input row, numbered in table order
+    /// (measured: an arc adjusted at its PI counts as two sides).
     pub side: Option<(usize, Side)>,
+    /// The leg's `part` (an arc's tangents at its PI).
+    pub part: u8,
     pub method: String,
     pub occupied: Option<[f64; 2]>,
     pub end: [f64; 2],
@@ -1293,16 +1325,20 @@ impl Adjustment {
         let mut items: Vec<(usize, Option<usize>)> = points.iter().map(|p| (p.0, None)).collect();
         items.extend(self.input.legs.iter().enumerate().map(|(i, l)| (l.side, Some(i))));
         items.sort_by_key(|(side, leg)| (*side, leg.is_some()));
+        let mut seq = 0;
         for (side, leg) in items {
             let Some(i) = leg else {
                 if let Some(p) = points.iter().find(|p| p.0 == side) {
-                    rows.push(TableRow { side: Some((p.0, Side::Point)), method: "Input".into(), occupied: None, end: p.2, bearing: None, distance: None, deltas: None });
+                    seq += 1;
+                    rows.push(TableRow { side: Some((seq, Side::Point)), part: 0, method: "Input".into(), occupied: None, end: p.2, bearing: None, distance: None, deltas: None });
                 }
                 continue;
             };
             let l = &self.input.legs[i];
+            seq += 1;
             rows.push(TableRow {
-                side: Some((l.side, l.kind)),
+                side: Some((seq, l.kind)),
+                part: l.part,
                 method: "Input".into(),
                 occupied: Some(l.start),
                 end: l.end,
@@ -1327,6 +1363,7 @@ impl Adjustment {
                 };
                 rows.push(TableRow {
                     side: None,
+                    part: 0,
                     method: a.name.clone(),
                     occupied: Some(m.start),
                     end: m.end,
@@ -1445,7 +1482,7 @@ mod tests {
     fn closure_matches_the_reference() {
         let rows = closed();
         let solved = solve(&rows, AngleFormat::DecimalDms, &|_| None);
-        let t = traverse(&rows, &solved, CurveMode::AcrossChord);
+        let t = traverse(&rows, &solved, CurveMode::AcrossChord, true);
         let req = Request { start: "1".into(), end: "5".into(), closure: "1".into(), angular: false, curves: CurveMode::AcrossChord, directions: None };
         let a = adjust(&t, &req, &Method::ALL).unwrap();
         assert_eq!(precision_text(a.input.summary.precision), "1 : 31,884");
@@ -1550,7 +1587,7 @@ fn report_side_rows(a: &Adjustment, points: &[(usize, String, [f64; 2])], names:
     let mut label = String::new();
     for row in a.table(points) {
         if let Some((n, k)) = row.side {
-            label = format!("{n} {}", tr(k.name()));
+            label = format!("{n} {}", leg_name(k, row.part));
         }
         if !names.contains(&row.method.as_str()) {
             continue;

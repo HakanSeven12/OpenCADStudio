@@ -1221,14 +1221,49 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_stlout,
 });
 
-/// FBXEXPORT — export 3D meshes to FBX for visualisation tools
-fn start_fbxexport(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)))
+/// FBXEXPORT — export 3D meshes to FBX for visualisation tools. The file
+/// comes from the save dialog, or with FILEDIA 0 from the command line.
+fn start_fbxexport(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if crate::sys::file_dia() {
+        return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
+    }
+    let command = crate::command::FreeTextValuePromptCommand::new("FBXEXPORT", "Enter FBX file name:");
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["FBXEXPORT", "EXPORTFBX"],
     start: start_fbxexport,
+});
+
+/// FBXEXPORT with the file named after it (a script, the automation
+/// server, or the FILEDIA 0 prompt): exports there without a dialog.
+fn start_fbxexport_file(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest.trim().trim_matches('"'));
+    if rest.is_empty() {
+        return Some(Task::none());
+    }
+    if app.tabs[i].scene.models.meshes.is_empty() {
+        app.command_line.push_error(crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref());
+        return Some(Task::none());
+    }
+    let mut path = std::path::PathBuf::from(rest);
+    if path.extension().is_none() {
+        path.set_extension("fbx");
+    }
+    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExportPath(Some(path)))))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FBXEXPORT ",
+    start: start_fbxexport_file,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORTFBX ",
+    start: start_fbxexport_file,
 });
 
 /// ── Plot Style Editor GUI ─────────────────────────────────────

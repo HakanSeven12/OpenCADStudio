@@ -4466,6 +4466,7 @@ insert =
     .pdfui-page-size-size = Velikost stránky: __ocs_fmt_0__
     .pdfui-total-count = Celkem: __ocs_fmt_0__
     .pdfui-pages = Stránky
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = Umístění
     .pdfui-place-automatically-geopdf = Umístit automaticky (GeoPDF)
     .pdfui-on-screen = Na obrazovce

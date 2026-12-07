@@ -5589,6 +5589,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Page:" => Some(("insert", "pdfui-page")),
         "Total: {count}" => Some(("insert", "pdfui-total-count")),
         "Pages" => Some(("insert", "pdfui-pages")),
+        "Rendering preview..." => Some(("insert", "pdfui-rendering-preview")),
         "Placement" => Some(("insert", "pdfui-placement")),
         "On screen" => Some(("insert", "pdfui-on-screen")),
         "File details" => Some(("insert", "pdfui-file-details")),

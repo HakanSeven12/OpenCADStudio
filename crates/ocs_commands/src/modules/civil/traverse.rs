@@ -901,6 +901,9 @@ pub struct Traverse {
     /// The Point rows' descriptions, as `points`.
     pub descriptions: Vec<String>,
     pub legs: Vec<Leg>,
+    /// The legs as drawn, arcs as arcs (each from its row, side shots too):
+    /// the summary's arc figures.
+    pub drawn: Vec<Leg>,
 }
 
 /// `extend` (adjusting at the PI): a line straight on into an arc's first
@@ -911,6 +914,7 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, e
     let mut points = Vec::new();
     let mut descriptions = Vec::new();
     let mut legs = Vec::new();
+    let mut drawn = Vec::new();
     for (k, (row, r)) in rows.iter().zip(solved).enumerate() {
         let Some(Ok(s)) = r else { continue };
         let name = row.name.trim().to_string();
@@ -920,6 +924,7 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, e
                 descriptions.push(row.description.clone());
             }
             kind => {
+                drawn.push(Leg { side: k + 1, kind, start: s.start, end: s.end, name: name.clone(), description: String::new(), bulge: s.bulge, part: 0 });
                 if curves == CurveMode::AtPi && kind.is_arc() {
                     if let Some(pi) = arc_pi(s) {
                         let joined = extend
@@ -955,7 +960,7 @@ pub fn traverse(rows: &[Row], solved: &[Option<RowResult>], curves: CurveMode, e
             }
         }
     }
-    Traverse { points, descriptions, legs }
+    Traverse { points, descriptions, legs, drawn }
 }
 
 /// Two directions (radians) the same way on.
@@ -1014,6 +1019,9 @@ pub struct Summary {
     pub misclosure: f64,
     pub area: f64,
     pub perimeter: f64,
+    /// The input with arcs (measured): its precision, area and perimeter
+    /// along the arcs themselves, shown after the tangent or chord ones.
+    pub arcs: Option<[f64; 3]>,
 }
 
 /// One row of the adjustment table: a leg as input or as a method left it.
@@ -1153,9 +1161,13 @@ pub fn adjust(t: &Traverse, req: &Request, methods: &[Method]) -> Result<Adjustm
         })
         .collect();
     let mut a = Adjustment { input, angular, methods, range };
+    a.input.summary.arcs = arc_figures(t, &a.input.legs[a.range.clone()], start_point, a.input.summary.error);
     // Closing on a coordinate (measured): every row's angular misclosure is
     // the closure direction less the observed one, and there is no area.
-    if let (Some(_), Some((observed, closing))) = (parse_xy(&req.closure), req.directions) {
+    // A coordinate at the start closes the loop as a point would (measured:
+    // area and the closing side's misclosure, the directions shut).
+    let elsewhere = parse_xy(&req.closure).filter(|c| dist(*c, start_point) > 1e-9);
+    if let (Some(_), Some((observed, closing))) = (elsewhere, req.directions) {
         for r in std::iter::once(&mut a.input).chain(a.angular.iter_mut()).chain(a.methods.iter_mut()) {
             r.summary.misclosure = (closing - observed).to_degrees();
             r.summary.area = f64::NAN;
@@ -1304,7 +1316,9 @@ fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2], rounded
             (l.direction(), l.length())
         };
         p = if rounded { at(p, d, len) } else { l.end };
-        perimeter += len;
+        // Measured: the perimeter is the sides' own lengths (an adjusted
+        // run's lengths to millimetres summed 400.061 where it shows 400.060).
+        perimeter += l.length();
     }
     let e = sub(p, closure);
     let error = e[0].hypot(e[1]);
@@ -1330,7 +1344,37 @@ fn summary(name: &str, legs: &[Leg], start: [f64; 2], closure: [f64; 2], rounded
         misclosure,
         area: (a / 2.0).abs(),
         perimeter,
+        arcs: None,
     }
+}
+
+/// The precision, area and perimeter of the sides `legs` follow, along
+/// their rows' arcs (measured: the precision is that perimeter over the
+/// error to millimetres); `None` without an arc among them.
+fn arc_figures(t: &Traverse, legs: &[Leg], start: [f64; 2], error: f64) -> Option<[f64; 3]> {
+    let lo = legs.iter().map(|l| l.side).min()?;
+    let hi = legs.iter().map(|l| l.side).max()?;
+    let run: Vec<&Leg> = t.drawn.iter().filter(|l| (lo..=hi).contains(&l.side) && l.kind != Side::SideShot).collect();
+    if !run.iter().any(|l| l.kind.is_arc() && l.bulge != 0.0) {
+        return None;
+    }
+    let (mut area, mut perimeter, mut p) = (0.0, 0.0, start);
+    for l in &run {
+        let (c, sweep) = (l.length(), 4.0 * l.bulge.atan());
+        area += p[0] * l.end[1] - l.end[0] * p[1];
+        if l.bulge == 0.0 {
+            perimeter += c;
+        } else {
+            let r = c / (2.0 * (sweep / 2.0).sin().abs());
+            perimeter += r * sweep.abs();
+            // The segment between chord and arc, on the side it bulges.
+            area += sweep.signum() * r * r * (sweep.abs() - sweep.abs().sin());
+        }
+        p = l.end;
+    }
+    area += p[0] * start[1] - start[0] * p[1];
+    let rounded = (error * 1000.0).round() / 1000.0;
+    Some([perimeter / rounded, (area / 2.0).abs(), perimeter])
 }
 
 impl Adjustment {
@@ -1543,6 +1587,35 @@ Line,N\1.5707963267948966,90.02\90.02,,,,,,,104,,
         assert_eq!(traverse(&f.rows, &solved, CurveMode::AtPi, false).legs.len(), 4);
     }
 
+    /// Measured: a loop closing on its start's coordinates has an area and
+    /// a misclosure; with an arc the input also shows its arc figures.
+    #[test]
+    fn closing_on_the_start_coordinates() {
+        let text = r#"TrvFileHeader,Version=2,UnitIsMetric=True,DirectionIsDecimalDms=True
+Point,,,1000	1000\1000	1000,,,,,,101,,
+Line,E\0,90\90,,,,,,,102,,
+Arc,,,,,N\1.5707963267948966,10\10,-90\-1.5707963267948966,15.708\15.707963267948966,103,,
+Line,N\1.5707963267948966,90.02\90.02,,,,,,,104,,
+Line,W\3.141592653589793,100.03\100.03,,,,,,,105,,
+Line,S\-1.5707963267948966,100.01\100.01,,,,,,,106,,
+"#;
+        let f = read_trv2(text).unwrap();
+        let solved = solve(&f.rows, f.format, &|_| None);
+        let t = traverse(&f.rows, &solved, CurveMode::AtPi, true);
+        let req = Request { start: "101".into(), end: "106".into(), closure: "1000,1000".into(), angular: false, curves: CurveMode::AtPi, directions: Some((0.0, 0.0)) };
+        let a = adjust(&t, &req, &Method::ALL).unwrap();
+        let [p, _, _, m, area, per] = summary_texts(&a.input.summary, true);
+        assert_eq!(p, "1 : 12,651 | 12367.7489");
+        assert_eq!(m, "0.0172 (d)");
+        assert_eq!(area, "10005.00sq.m | 9983.54sq.m");
+        assert_eq!(per, "400.060m | 395.768m");
+        assert_eq!(precision_text(a.methods[0].summary.precision), "1 : 837,169");
+        let t = traverse(&f.rows, &solved, CurveMode::AtPi, false);
+        let a = adjust(&t, &req, &Method::ALL).unwrap();
+        assert_eq!(precision_text(a.methods[0].summary.precision), "1 : 705,359");
+        assert_eq!(format!("{:.3}", a.methods[1].summary.perimeter), "400.060");
+    }
+
     #[test]
     fn angles_and_bearings_read() {
         assert!((parse_angle("89.595", AngleFormat::DecimalDms).unwrap() - (89.0 + 59.0 / 60.0 + 50.0 / 3600.0)).abs() < 1e-12);
@@ -1570,16 +1643,26 @@ pub struct ReportInfo {
     pub all: bool,
 }
 
-fn summary_texts(s: &Summary, metric: bool) -> [String; 6] {
+pub fn summary_texts(s: &Summary, metric: bool) -> [String; 6] {
     let (u, ar) = units(metric);
-    [
+    let mut texts = [
         precision_text(s.precision),
         format!("{:.3}{u}", s.error),
         if s.error > 0.0 { bearing_text(s.error_direction) } else { "S".into() },
         format!("{:.4} (d)", s.misclosure),
         area_text(s.area, ar),
         format!("{:.3}{u}", s.perimeter),
-    ]
+    ];
+    // Measured: "1 : 12,651 | 12367.7489", "10005.00sq.m | 9983.54sq.m"
+    // (no area: "N/A" alone), "400.060m | 395.768m".
+    if let Some([p, a, per]) = s.arcs {
+        texts[0] = format!("{} | {p:.4}", texts[0]);
+        if !s.area.is_nan() {
+            texts[4] = format!("{} | {}", texts[4], area_text(a, ar));
+        }
+        texts[5] = format!("{} | {per:.3}{u}", texts[5]);
+    }
+    texts
 }
 
 /// An area, "N/A" when there is none (closing on a coordinate).

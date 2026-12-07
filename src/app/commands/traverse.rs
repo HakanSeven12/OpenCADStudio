@@ -221,12 +221,15 @@ impl OpenCADStudio {
     pub(crate) fn traverse_sync_cover(&mut self) {
         let id = PanelId::TraverseEditor;
         let floated = self.palettes.traverse.open && self.dock_panel_visible(id) && self.dock_bottom_inset() <= 0.0;
+        let left = self.dock_edge_insets().0;
         let cover = floated.then(|| self.dock_ui.dock.float_rect(id)).flatten().map(|f| {
-            let (ww, wh) = self.dock_workspace_size();
+            let (_, wh) = self.dock_workspace_size();
             let tab = &self.tabs[self.active_tab];
-            let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+            let (_, vh) = tab.scene.selection.borrow().view.vp_size;
             let top = wh - vh - tab.dock_inset.map_or(0.0, |d| d.2);
-            [f.x - (ww - vw), f.y - top, f.w, f.h]
+            // The drawing starts after the left dock (one on the right
+            // takes no room on this side).
+            [f.x - left, f.y - top, f.w, f.h]
         });
         if let Some(tab) = self.tabs.get(self.active_tab) {
             tab.scene.view_state.fit_cover.set(cover);
@@ -342,8 +345,9 @@ impl OpenCADStudio {
                     let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;
-                    let left = ww - vw;
-                    let xs = [8.0, (ww - w - 8.0).max(0.0)];
+                    // The drawing's corners, between the docks on either side.
+                    let left = self.dock_edge_insets().0;
+                    let xs = [left + 8.0, (left + vw - w - 8.0).max(0.0)];
                     let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
                     // Where the traverse will be once floated: the drawing
                     // then takes the docked editor's room (the command bar

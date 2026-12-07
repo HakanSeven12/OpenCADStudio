@@ -7189,6 +7189,9 @@ impl Scene {
         let mut paper =
             crate::scene::model::instance_model::expand_stubs(&self.paper_sheet_wires_arc())
                 .into_owned();
+        // The sheet itself always displays and plots as a 2-D wireframe:
+        // its 3-D faces are outlines, as on screen.
+        apply_mode(&mut paper, document::entities::ViewportRenderMode::Wireframe2D);
         view::render::resolve_rules_for_bg(&mut paper, self.current_bg());
         (paper, model_wires)
     }

@@ -428,6 +428,14 @@ pub fn is_annotative(doc: &Document, entity: &EntityType) -> bool {
         EntityType::AttributeEntity(attribute) => attribute.flags.annotative,
         EntityType::AttributeDefinition(attribute) => attribute.flags.annotative,
         EntityType::MultiLeader(ml) => mleader_is_annotative(doc, ml),
+        // A reference not yet in the drawing (one being placed) cannot be
+        // found by its handle, which is how `explicit_annotation_flag` reaches
+        // its block: read the block's flag from the reference itself.
+        EntityType::Insert(insert) if doc.get_entity(insert.common.handle).is_none() => {
+            annotation_flag(&insert.common.extended_data)
+                .or_else(|| insert_annotation_flag(doc, insert))
+                .unwrap_or(false)
+        }
         _ => false,
     }
 }

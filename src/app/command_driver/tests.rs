@@ -198,6 +198,9 @@ mod bedit_characterization_tests;
 mod block_base_point_tests;
 
 #[cfg(test)]
+mod annotative_insert_tests;
+
+#[cfg(test)]
 mod sweep_path_end_tests;
 
 #[cfg(test)]

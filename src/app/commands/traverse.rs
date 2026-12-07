@@ -1204,13 +1204,14 @@ impl OpenCADStudio {
                             for p in &paths {
                                 ents.push(poly(p, core, 0.0));
                             }
-                            // Measured: the second arrowhead is 0.6 as wide,
-                            // the line running on through it to its tip.
+                            // Measured: the line runs on through the second
+                            // arrowhead to its tip, with its bright glow.
                             for (n, (tip, base)) in heads.into_iter().enumerate() {
-                                if n == 0 {
-                                    ents.push(arrow(tip, base, half, fill));
-                                } else {
-                                    ents.push(arrow(tip, base, 0.6 * half, fill));
+                                ents.push(arrow(tip, base, half, fill));
+                                if n == 1 {
+                                    if wpp > 0.0 {
+                                        ents.push(poly(&[base, tip], document::types::Color::Rgb { r: 44, g: 96, b: 198 }, 3.0 * wpp));
+                                    }
                                     ents.push(poly(&[base, tip], core, 0.0));
                                 }
                             }

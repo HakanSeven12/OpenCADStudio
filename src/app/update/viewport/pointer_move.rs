@@ -724,10 +724,13 @@ impl OpenCADStudio {
                     && self.grip_edit.grip_preview_handles.iter().all(|handle| {
                         grip.targets.iter().any(|target| target.handle == *handle)
                     });
-                // Members that are only curves, text and fill-less block
+                // Members that are only curves, text, fills, pictures and block
                 // references are wholly hidden from the base for the drag and
                 // drawn by that sliding snapshot, so the document can wait for
                 // the placement: the base frame stays cached on every move.
+                // Fills (hatches, solids, fills inside block references) are
+                // built once here and their copies slid with the wires.
+                self.grip_edit.grip_rigid_hatches = std::sync::Arc::new(Vec::new());
                 self.grip_edit.grip_rigid_deferred = self.grip_edit.grip_rigid_translate
                     && self.grip_edit.grip_preview_handles.iter().all(|handle| {
                         !self.tabs[i].scene.models.meshes.contains_key(handle)
@@ -754,14 +757,22 @@ impl OpenCADStudio {
                                 | document::EntityType::MultiLeader(_)
                                 | document::EntityType::Ray(_)
                                 | document::EntityType::XLine(_)
+                                | document::EntityType::Hatch(_)
+                                | document::EntityType::Solid(_)
+                                // Pictures are hidden for the drag either
+                                // way (their frame wires slide); placing
+                                // them once on release keeps the base cached.
+                                | document::EntityType::Ole2Frame(_)
+                                | document::EntityType::RasterImage(_)
                         )
-                    })
-                    && {
-                        self.tabs[i]
-                            .scene
-                            .set_preview_hatches(&self.grip_edit.grip_preview_handles);
-                        self.tabs[i].scene.previews.preview_hatches.is_empty()
-                    };
+                    });
+                if self.grip_edit.grip_rigid_deferred {
+                    self.tabs[i]
+                        .scene
+                        .set_preview_hatches(&self.grip_edit.grip_preview_handles);
+                    self.grip_edit.grip_rigid_hatches =
+                        std::sync::Arc::clone(&self.tabs[i].scene.previews.preview_hatches);
+                }
                 self.grip_edit.grip_rigid_doc_world = grip.last_world;
             }
             let setup_ms = grip_started.elapsed().as_secs_f64() * 1000.0;
@@ -1328,6 +1339,16 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .scene
                     .set_preview_hatches(&self.grip_edit.grip_preview_handles);
+            } else if !self.grip_edit.grip_rigid_hatches.is_empty() {
+                // Slide the drag-start fills by the same offset as the wires.
+                let d = snapped - grip.origin_world;
+                let slid = self
+                    .grip_edit
+                    .grip_rigid_hatches
+                    .iter()
+                    .map(|model| translated_hatch_model(model, d))
+                    .collect();
+                self.tabs[i].scene.set_command_preview_hatches(slid);
             }
             let hatch_preview_ms = crate::perf::elapsed_ms(hatch_preview_started);
             if hatch_preview_ms >= 1.0 {
@@ -3076,4 +3097,34 @@ impl OpenCADStudio {
         Task::none()
     }
 
+}
+
+/// A copy of a fill moved rigidly by `d`. The pattern and gradient are laid
+/// out relative to `world_origin`, so they ride along with the boundary.
+fn translated_hatch_model(
+    model: &crate::scene::model::hatch_model::HatchModel,
+    d: glam::DVec3,
+) -> crate::scene::model::hatch_model::HatchModel {
+    let mut moved = model.clone();
+    moved.world_origin = [model.world_origin[0] + d.x, model.world_origin[1] + d.y];
+    if let Some(origin) = moved.pattern_origin.as_mut() {
+        origin[0] += d.x;
+        origin[1] += d.y;
+    }
+    if let Some(plane) = moved.fill_plane.as_mut() {
+        plane.origin[0] += d.x;
+        plane.origin[1] += d.y;
+        plane.origin[2] += d.z;
+    }
+    if let Some(instance) = moved.render_instance.as_mut() {
+        instance.translation[0] += d.x;
+        instance.translation[1] += d.y;
+        instance.translation[2] += d.z;
+    }
+    if let Some(boundary) = model.boundary_wcs.as_ref() {
+        moved.boundary_wcs = Some(std::sync::Arc::new(
+            boundary.iter().map(|p| [p[0] + d.x, p[1] + d.y]).collect(),
+        ));
+    }
+    moved
 }

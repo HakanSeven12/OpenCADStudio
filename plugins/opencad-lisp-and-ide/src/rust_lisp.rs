@@ -9818,6 +9818,16 @@ pub(crate) fn read_lsp_text(path: &Path) -> std::io::Result<String> {
 }
 
 fn resolve_lisp_script_path(filename: &str) -> Option<PathBuf> {
+    // A leading `~` is the home folder (Startup Scripts, APPLOAD and `(load "~/x.lsp")`).
+    let expanded;
+    let filename = if filename.starts_with('~') {
+        expanded = crate::paths::expand_home(filename)
+            .to_string_lossy()
+            .into_owned();
+        expanded.as_str()
+    } else {
+        filename
+    };
     let direct = Path::new(filename);
     if direct.is_file() {
         return Some(direct.to_path_buf());
@@ -9850,6 +9860,11 @@ fn resolve_lisp_script_path(filename: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_lisp_script_path_for_test(filename: &str) -> Option<PathBuf> {
+    resolve_lisp_script_path(filename)
 }
 
 /// Load an OpenCAD LISP `.lsp` file into the pure Rust environment

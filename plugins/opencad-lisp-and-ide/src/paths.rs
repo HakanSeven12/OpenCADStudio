@@ -51,6 +51,40 @@ pub fn ocs_config_dir() -> PathBuf {
     }
 }
 
+/// The user's home folder: `USERPROFILE` first on Windows, `HOME` first elsewhere.
+pub fn home_dir() -> Option<PathBuf> {
+    let (first, second) = if cfg!(windows) {
+        ("USERPROFILE", "HOME")
+    } else {
+        ("HOME", "USERPROFILE")
+    };
+    [first, second]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// `expand_home` against a given home folder: a leading `~` or `~/` (`~\\` too) becomes `home`.
+/// Anything else, including `~name`, is returned unchanged.
+pub fn expand_home_with(path: &str, home: Option<&Path>) -> PathBuf {
+    let Some(home) = home else {
+        return PathBuf::from(path);
+    };
+    if path == "~" {
+        return home.to_path_buf();
+    }
+    match path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+/// Expands a leading `~` or `~/` to the user's home folder, as a shell does.
+pub fn expand_home(path: &str) -> PathBuf {
+    expand_home_with(path, home_dir().as_deref())
+}
+
 /// Returns the plugin's own data directory (`<config_dir>/OpenCADStudio/plugins/opencad.lisp_and_ide`).
 /// Can be overridden via `OCS_LISP_PLUGIN_DIR` for isolated testing.
 pub fn plugin_data_dir() -> PathBuf {

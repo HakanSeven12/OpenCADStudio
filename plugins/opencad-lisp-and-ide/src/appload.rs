@@ -78,6 +78,12 @@ pub fn load_startup_scripts_list() -> Vec<PathBuf> {
     load_startup_scripts_from(&path)
 }
 
+/// The path to load for a Startup Scripts entry: a leading `~` is the home folder. The list keeps
+/// what the user typed; the expansion happens only when the file is loaded.
+pub fn resolve_startup_path(path: &Path) -> PathBuf {
+    crate::paths::expand_home(&path.to_string_lossy())
+}
+
 /// Save the Startup Scripts list to a specific JSON file path.
 pub fn save_startup_scripts_to(path: &Path, files: &[PathBuf]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -102,7 +108,7 @@ pub fn save_startup_scripts_list(files: &[PathBuf]) -> std::io::Result<()> {
 pub fn auto_load_startup_scripts(host: &mut dyn HostApi) -> usize {
     let files = load_startup_scripts_list();
     let mut loaded = 0;
-    for path in files {
+    for path in files.iter().map(|p| resolve_startup_path(p)) {
         if path.is_file() {
             if crate::rust_lisp::load_lisp_file(&path.to_string_lossy(), host) {
                 loaded += 1;
@@ -120,40 +126,48 @@ pub fn auto_load_startup_scripts(host: &mut dyn HostApi) -> usize {
 
 /// Automatically load all remembered Startup Scripts into the active drawing without a direct `HostApi` ref.
 pub fn auto_load_startup_scripts_headless() -> usize {
-    let files = load_startup_scripts_list();
+    load_startup_scripts_headless(&load_startup_scripts_list(), &mut report_error)
+}
+
+/// Loads `files` (a leading `~` expanded) and gives every failure to `report`.
+fn load_startup_scripts_headless(files: &[PathBuf], report: &mut dyn FnMut(String)) -> usize {
     let mut loaded = 0;
-    for path in files {
+    for path in files.iter().map(|p| resolve_startup_path(p)) {
         if path.is_file() {
             match crate::rust_lisp::load_lisp_file_headless(&path) {
                 Ok(()) => {
                     loaded += 1;
                 }
                 Err(err) => {
-                    if let Some(sender) = crate::context::get_global_sender() {
-                        let path_str = path.display().to_string();
-                        let _ = sender.request(ocs_plugin_api::ipc::protocol::PluginRequest::PushError(
-                            crate::i18n::tr_args(
-                                "appload-err-load-failed",
-                                &[
-                                    ("path", path_str.as_str().into()),
-                                    ("error", err.as_str().into()),
-                                ],
-                            ),
-                        ));
-                    }
+                    let path_str = path.display().to_string();
+                    report(crate::i18n::tr_args(
+                        "appload-err-load-failed",
+                        &[
+                            ("path", path_str.as_str().into()),
+                            ("error", err.as_str().into()),
+                        ],
+                    ));
                 }
             }
-        } else if let Some(sender) = crate::context::get_global_sender() {
+        } else {
             let path_str = path.display().to_string();
-            let _ = sender.request(ocs_plugin_api::ipc::protocol::PluginRequest::PushError(
-                crate::i18n::tr_args(
-                    "appload-err-not-found",
-                    &[("path", path_str.as_str().into())],
-                ),
+            report(crate::i18n::tr_args(
+                "appload-err-not-found",
+                &[("path", path_str.as_str().into())],
             ));
         }
     }
     loaded
+}
+
+/// Shows an error in the host: through the plugin sender when there is one, else through the
+/// active host session, so a missing startup file is never skipped without a word.
+fn report_error(msg: String) {
+    if let Some(sender) = crate::context::get_global_sender() {
+        let _ = sender.request(ocs_plugin_api::ipc::protocol::PluginRequest::PushError(msg));
+    } else {
+        let _ = crate::context::with_host(|h| h.push_error(&msg));
+    }
 }
 
 /// Recursively flatten any nested `DialogValue::Fields` maps so control IDs inside
@@ -320,15 +334,16 @@ impl ApploadCommand {
                             Path::new(lf) == path.as_path()
                         }
                     });
-                    if !is_already_in_prev && !matches_load_file && path.is_file() {
-                        let _ = crate::rust_lisp::load_lisp_file_headless(path);
+                    let to_load = resolve_startup_path(path);
+                    if !is_already_in_prev && !matches_load_file && to_load.is_file() {
+                        let _ = crate::rust_lisp::load_lisp_file_headless(&to_load);
                     }
                 }
 
                 if let Some(lf) = load_file {
-                    let lf_path = Path::new(&lf);
+                    let lf_path = crate::paths::expand_home(&lf);
                     if lf_path.is_file() {
-                        let _ = crate::rust_lisp::load_lisp_file_headless(lf_path);
+                        let _ = crate::rust_lisp::load_lisp_file_headless(&lf_path);
                     }
                     CommandStep::Dispatch(format!("APPLOAD \"{lf}\""))
                 } else {
@@ -653,5 +668,102 @@ mod tests {
         assert!(matches!(step, CommandStep::NeedPoint));
         let appload_dlg = cmd.modal_dialog().expect("APPLOAD modal should open next");
         assert_eq!(appload_dlg.title, "Load/Unload Applications (APPLOAD)");
+    }
+
+    /// Runs `f` with HOME (and USERPROFILE) set to `home`, then restores them. The lock keeps
+    /// other tests that change the environment out.
+    fn with_home<R>(home: &Path, f: impl FnOnce() -> R) -> R {
+        let _guard = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old: Vec<_> = ["HOME", "USERPROFILE"].iter().map(|k| (*k, std::env::var_os(k))).collect();
+        std::env::set_var("HOME", home);
+        std::env::set_var("USERPROFILE", home);
+        let out = f();
+        for (k, v) in old {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn startup_list_expands_a_leading_tilde_on_load() {
+        let home = std::env::temp_dir().join(format!("ocs_appload_home_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        with_home(&home, || {
+            assert_eq!(resolve_startup_path(Path::new("~/x.lsp")), home.join("x.lsp"));
+            assert_eq!(resolve_startup_path(Path::new("~")), home);
+            assert_eq!(resolve_startup_path(Path::new("~x/y.lsp")), PathBuf::from("~x/y.lsp"));
+            assert_eq!(resolve_startup_path(Path::new("/abs/y.lsp")), PathBuf::from("/abs/y.lsp"));
+            assert_eq!(resolve_startup_path(Path::new("rel/~/y.lsp")), PathBuf::from("rel/~/y.lsp"));
+        });
+        assert_eq!(
+            crate::paths::expand_home_with("~/x.lsp", Some(Path::new("/h"))),
+            Path::new("/h").join("x.lsp")
+        );
+        assert_eq!(crate::paths::expand_home_with("~/x.lsp", None), PathBuf::from("~/x.lsp"));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn startup_list_keeps_the_tilde_as_typed_and_loads_the_expanded_file() {
+        let dir = std::env::temp_dir().join(format!("ocs_appload_tilde_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("tilde_startup_probe.lsp"), "(setq tilde_startup_probe 42)").unwrap();
+        let list = dir.join("startup.json");
+        let typed = vec![PathBuf::from("~/tilde_startup_probe.lsp"), PathBuf::from("~/tilde_missing_probe.lsp")];
+        save_startup_scripts_to(&list, &typed).unwrap();
+        // What the user typed stays in the file.
+        assert_eq!(load_startup_scripts_from(&list), typed);
+
+        let _guard = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old: Vec<_> = ["HOME", "USERPROFILE", "OCS_STARTUP_SCRIPTS_FILE"]
+            .iter()
+            .map(|k| (*k, std::env::var_os(k)))
+            .collect();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("OCS_STARTUP_SCRIPTS_FILE", &list);
+        let mut host = crate::context::DebugHost::new(None);
+        let loaded = auto_load_startup_scripts(&mut host);
+        let value = crate::rust_lisp::eval_lisp_str_headless("tilde_startup_probe");
+        // The headless version reports the missing file too.
+        let mut errors: Vec<String> = Vec::new();
+        let loaded_headless = load_startup_scripts_headless(&load_startup_scripts_list(), &mut |m| errors.push(m));
+        let out = errors.join("|");
+        for (k, v) in old {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        assert_eq!(loaded, 1);
+        assert_eq!(loaded_headless, 1, "{out}");
+        assert_eq!(value, Ok(Some("42".to_string())));
+        // The missing file is reported with its expanded path.
+        let missing = home.join("tilde_missing_probe.lsp").display().to_string();
+        assert!(out.contains(&missing), "no report for the missing file: {out}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn load_resolves_a_leading_tilde() {
+        let home = std::env::temp_dir().join(format!("ocs_load_home_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("tilde_load_probe.lsp"), "(setq tilde_load_probe 7)").unwrap();
+        let (resolved, again) = with_home(&home, || {
+            (
+                crate::rust_lisp::resolve_lisp_script_path_for_test("~/tilde_load_probe.lsp"),
+                crate::rust_lisp::resolve_lisp_script_path_for_test("~/tilde_nothing.lsp"),
+            )
+        });
+        assert_eq!(resolved, Some(home.join("tilde_load_probe.lsp")));
+        assert_eq!(again, None);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

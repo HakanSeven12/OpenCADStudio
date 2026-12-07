@@ -1172,3 +1172,61 @@ fn justify_aligns_lines_inside_the_attachment_block() {
     let (a1, a2) = two_line_extents(&tess(&ml));
     assert!((a2[1] - a1[1]).abs() < tol, r"inline \pqr lost: {a1:?} / {a2:?}");
 }
+
+/// A vertically attached label (the leader meets the text block's bottom or
+/// top edge) sits where its stored text location puts it, read through the
+/// stored attachment point, as the commercial application draws it. Its
+/// top/bottom attachment ("centre of text") says where along that edge the
+/// leader meets it, not how high the block sits, and the left/right landing
+/// snap of a horizontal label does not apply. Survey exporters write such
+/// labels over each structure of a plan and profile.
+#[test]
+fn vertical_attachment_keeps_the_stored_text_location() {
+    use document::entities::multileader::{
+        LeaderLine, LeaderRoot, TextAttachmentDirectionType, TextAttachmentPointType,
+    };
+    use document::types::Vector3;
+
+    const TH: f64 = 8.0;
+    let location = Vector3::new(-39.3, 119.3, 0.0);
+    let mut ml = MultiLeader::default();
+    ml.content_type = LeaderContentType::MText;
+    ml.path_type = MultiLeaderPathType::StraightLineSegments;
+    ml.text_attachment_direction = TextAttachmentDirectionType::Vertical;
+    ml.text_top_attachment = TextAttachmentType::CenterOfText;
+    ml.text_bottom_attachment = TextAttachmentType::CenterOfText;
+    ml.enable_landing = true;
+    ml.enable_dogleg = true;
+    ml.context.text_string = r"21/1\PRS-LT-PR-3-1\Psta=21+185.41".to_string();
+    ml.context.text_height = TH;
+    ml.context.landing_gap = 4.0;
+    ml.context.text_attachment_point = TextAttachmentPointType::TopLeft;
+    ml.context.text_location = location;
+    let mut line = LeaderLine::default();
+    line.points = vec![Vector3::new(40.1, -294.1, 0.0)];
+    let mut root = LeaderRoot::default();
+    root.connection_point = Vector3::new(0.0, 0.0, 0.0);
+    // Exporters leave the horizontal default here on vertical labels.
+    root.direction = Vector3::new(1.0, 0.0, 0.0);
+    root.landing_distance = 0.36;
+    root.lines = vec![line];
+    ml.context.leader_roots = vec![root];
+
+    let glyphs: Vec<[f32; 3]> = tess(&ml)
+        .iter()
+        .flat_map(|w| w.text_verts.iter().map(|v| v.pos))
+        .collect();
+    assert!(!glyphs.is_empty(), "no glyphs drawn");
+    let left = glyphs.iter().map(|p| p[0]).fold(f32::MAX, f32::min) as f64;
+    let top = glyphs.iter().map(|p| p[1]).fold(f32::MIN, f32::max) as f64;
+    assert!(
+        (left - location.x).abs() < 0.5 * TH,
+        "the block's left edge is at {left:.2}, its stored location at {:.2}",
+        location.x
+    );
+    assert!(
+        top <= location.y + 0.5 * TH && top >= location.y - TH,
+        "the block's top is at {top:.2}, its stored location at {:.2}",
+        location.y
+    );
+}

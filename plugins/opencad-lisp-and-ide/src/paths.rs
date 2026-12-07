@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 
 pub const PLUGIN_ID: &str = "opencad.lisp_and_ide";
 
+/// Serialises the tests that touch process-wide state: environment variables such as `HOME`
+/// and the plugin's global sender.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Returns the OpenCAD Studio configuration directory (matching `plugin::external::plugins_dir`):
 /// - Windows: `%APPDATA%\OpenCADStudio`
 /// - macOS: `~/Library/Application Support/OpenCADStudio`

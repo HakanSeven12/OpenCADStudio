@@ -383,6 +383,52 @@ pub fn send_host_keepalive() {
     }
 }
 
+/// How often a long evaluation tells the host it is still alive. The host's blocking call waits 30 s
+/// and renews that deadline on every plugin request, so a few seconds is plenty.
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Lets a keepalive through at most once per interval. One per waiting loop or scan: the clock
+/// starts when it is made, so a quick evaluation never sends anything.
+struct KeepaliveThrottle {
+    last: std::time::Instant,
+}
+
+impl KeepaliveThrottle {
+    fn new() -> Self {
+        Self { last: std::time::Instant::now() }
+    }
+
+    /// True when `interval` has passed since the throttle was made or last returned true.
+    fn due(&mut self, interval: Duration) -> bool {
+        let now = std::time::Instant::now();
+        if now.duration_since(self.last) < interval {
+            return false;
+        }
+        self.last = now;
+        true
+    }
+
+    /// For the loops that wait for a LISP evaluation: one `send_host_keepalive` per interval.
+    /// A no-op in unit tests, where the global sender belongs to the test that sets it.
+    fn tick(&mut self) {
+        if self.due(KEEPALIVE_INTERVAL) {
+            #[cfg(not(test))]
+            send_host_keepalive();
+        }
+    }
+
+    /// Like `tick`, for code that already runs inside `with_host` (a long scan): it only uses
+    /// the sender that is already set and never asks the host for one.
+    fn tick_in_host(&mut self) {
+        if self.due(KEEPALIVE_INTERVAL) {
+            #[cfg(not(test))]
+            if let Some(sender) = crate::context::get_global_sender() {
+                let _ = sender.request(ocs_plugin_api::ipc::protocol::PluginRequest::GetTabId);
+            }
+        }
+    }
+}
+
 /// Push non-empty output lines to the active host IPC sender when available.
 fn try_push_interactive_output(msg: &str) -> bool {
     let Some(sender) = crate::context::get_global_sender() else {
@@ -5966,12 +6012,18 @@ impl CadBridge for OpenCadRustBridge {
             // surely rejects never gets its DXF list built, which is the slow part on a large
             // drawing. A filter that cannot reject early keeps every entity for the exact test.
             let early_filter = filter.filter(|f| !f.is_empty());
+            let mut keepalive = KeepaliveThrottle::new();
+            let mut scanned = 0usize;
             let mut skipped_any = false;
             let mut seen: std::collections::HashSet<u64> = candidates.iter().map(|(h, _)| *h).collect();
             let _ = with_host(|host| {
                 let mut early_cache: std::collections::HashMap<(&str, &str, u64), bool> =
                     std::collections::HashMap::new();
                 for ent in canvas_entities(host.document()) {
+                    scanned += 1;
+                    if scanned % 256 == 0 {
+                        keepalive.tick_in_host();
+                    }
                     if let Some(f) = early_filter {
                         // The answer depends only on the type, the layer and the layout (its
                         // owner block), and a drawing has few of those: work it out once each.
@@ -9098,9 +9150,11 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
     };
     let _ = get_task_tx().send(task);
 
+    let mut keepalive = KeepaliveThrottle::new();
     loop {
         // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
         // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        keepalive.tick();
         match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
@@ -9168,9 +9222,11 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
 
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
+    let mut keepalive = KeepaliveThrottle::new();
     loop {
         // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
         // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        keepalive.tick();
         match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
@@ -9709,9 +9765,11 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
 
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
+    let mut keepalive = KeepaliveThrottle::new();
     loop {
         // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
         // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        keepalive.tick();
         match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
@@ -9846,9 +9904,11 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     };
     let _ = get_task_tx().send(task);
 
+    let mut keepalive = KeepaliveThrottle::new();
     loop {
         // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
         // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        keepalive.tick();
         match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
@@ -11852,6 +11912,8 @@ mod tests {
 
     #[test]
     fn test_send_host_keepalive_dispatches_get_tab_id() {
+        // The global sender is shared: the tests that set it take turns.
+        let _guard = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::atomic::{AtomicUsize, Ordering};
         use ocs_plugin_api::host::{PluginRequestSender, PluginRequestError};
         use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
@@ -11881,6 +11943,62 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
 
         crate::context::set_global_sender(None);
+    }
+
+    #[test]
+    fn keepalive_throttle_sends_at_most_one_request_per_interval() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use ocs_plugin_api::host::{PluginRequestSender, PluginRequestError};
+        use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+
+        struct MockSender {
+            calls: Arc<AtomicUsize>,
+        }
+        impl PluginRequestSender for MockSender {
+            fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
+                if matches!(req, PluginRequest::GetTabId) {
+                    self.calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(PluginResponse::TabId(42))
+                } else {
+                    Err(PluginRequestError("unexpected request".into()))
+                }
+            }
+        }
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let sender = MockSender { calls: calls.clone() };
+        // What a waiting loop does on every pass: ask the throttle, send when it says so.
+        let pass = |throttle: &mut KeepaliveThrottle, interval: Duration| {
+            if throttle.due(interval) {
+                let _ = sender.request(PluginRequest::GetTabId);
+            }
+        };
+
+        // A long interval: a million passes right after the start send nothing.
+        let mut slow = KeepaliveThrottle::new();
+        for _ in 0..1_000_000 {
+            pass(&mut slow, Duration::from_secs(3600));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the clock starts when the throttle is made");
+
+        // A short interval: one request per interval however many passes there are.
+        let interval = Duration::from_millis(60);
+        let mut fast = KeepaliveThrottle::new();
+        for _ in 0..1000 {
+            pass(&mut fast, interval);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        std::thread::sleep(interval + Duration::from_millis(20));
+        for _ in 0..1000 {
+            pass(&mut fast, interval);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        std::thread::sleep(interval + Duration::from_millis(20));
+        for _ in 0..1000 {
+            pass(&mut fast, interval);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(KEEPALIVE_INTERVAL, Duration::from_secs(2));
     }
 
     #[test]

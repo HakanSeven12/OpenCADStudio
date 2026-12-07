@@ -183,10 +183,10 @@ fn check_family(
     )) * 0.5;
     let width_px = select(1.0, display_lineweight(fam.line_width), u.lwdisplay_enable > 0.5);
     let half_line = half_px * width_px;
-    // Edge coverage as a line's (wire.wgsl): full within the stroke, a
-    // one-pixel ramp past its edge; LINESMOOTHING off lights whole pixels.
+    // Soft edges: the share of a pixel the stroke covers, a one-pixel ramp
+    // centred on its edge; LINESMOOTHING off lights whole pixels.
     let edge = select(
-        clamp(0.5 + (half_line + half_px - d) / (2.0 * half_px), 0.0, 1.0),
+        clamp(0.5 + (half_line - d) / (2.0 * half_px), 0.0, 1.0),
         select(0.0, 1.0, d <= half_line),
         u.view_tone.w > 0.5,
     );

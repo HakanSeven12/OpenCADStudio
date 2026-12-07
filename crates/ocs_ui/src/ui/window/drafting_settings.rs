@@ -30,6 +30,8 @@ pub struct DynInputPrefs {
     pub cartesian: bool,
     pub absolute: bool,
     pub on_type: bool,
+    /// Command prompts and typed input at the crosshairs (DYNPROMPT).
+    pub prompt: bool,
 }
 
 /// Working buffer of drafting settings edited in the dialog.
@@ -638,17 +640,14 @@ pub fn view_window<'a>(
 
         let prompt_group = group(
             crate::t!("Dynamic Prompts"),
-            column![
-                row![
-                    checkbox(true).size(14),
-                    text(crate::t!(
-                        "Show command prompting and command input near crosshairs"
-                    ))
-                    .size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-            ]
+            column![choice(
+                prefs.prompt,
+                "Show command prompting and command input near crosshairs",
+                DynInputPrefs {
+                    prompt: !prefs.prompt,
+                    ..prefs
+                },
+            )]
             .spacing(6),
         );
 

@@ -266,6 +266,8 @@ pub struct UserSettings {
     pub dyn_pointer_cartesian: bool,
     pub dyn_pointer_absolute: bool,
     pub dyn_pointer_on_type: bool,
+    /// DYNPROMPT: command prompts and typed input at the crosshairs.
+    pub dyn_prompt: bool,
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
@@ -937,6 +939,7 @@ impl Default for UserSettings {
             dyn_pointer_cartesian: false,
             dyn_pointer_absolute: false,
             dyn_pointer_on_type: false,
+            dyn_prompt: true,
             polar: false,
             polar_increment_deg: 45.0,
             zoom_wheel_reversed: false,

@@ -5453,6 +5453,33 @@ pub fn dynamic_input_overlay<'a>(
         boxes,
         prompt,
         tracking_hint,
+        suggestions: Vec::new(),
+        highlighted: 0,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// A prompt at the cursor with what is typed, and under it the first
+/// command matches, `highlighted` the one Enter takes (DYNPROMPT).
+pub fn dynamic_prompt_overlay<'a>(
+    cursor_screen: Point,
+    prompt: String,
+    suggestions: Vec<String>,
+    highlighted: usize,
+) -> Element<'a, Message> {
+    canvas(DynInputCanvas {
+        cursor_screen,
+        base_screen: None,
+        ref_screen: None,
+        label_screen: None,
+        guide: DynGuide::None,
+        boxes: Vec::new(),
+        prompt,
+        tracking_hint: None,
+        suggestions,
+        highlighted,
     })
     .width(Length::Fill)
     .height(Length::Fill)
@@ -5474,6 +5501,9 @@ struct DynInputCanvas {
     prompt: String,
     /// Active tracking-reference label.
     tracking_hint: Option<String>,
+    /// Command matches listed under the prompt, and the highlighted one.
+    suggestions: Vec<String>,
+    highlighted: usize,
 }
 
 impl DynInputCanvas {
@@ -5643,6 +5673,64 @@ impl DynInputCanvas {
             shaping: DYN_SHAPING,
             ..Default::default()
         });
+    }
+
+    /// The command matches, one row each, from `pos` down.
+    fn draw_suggestions(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
+        if self.suggestions.is_empty() {
+            return;
+        }
+        let palette = theme.palette();
+        let font = iced::Font::default();
+        let width = self
+            .suggestions
+            .iter()
+            .map(|s| crate::ui::ribbon::text_width(s, DYN_FONT, font))
+            .fold(self.prompt_width() - DYN_PAD * 2.0, f32::max)
+            + DYN_PAD * 2.0;
+        let list = canvas::Path::rectangle(
+            pos,
+            Size {
+                width,
+                height: DYN_BOX_H * self.suggestions.len() as f32,
+            },
+        );
+        frame.fill(&list, palette.background.base.color);
+        frame.stroke(
+            &list,
+            canvas::Stroke::default()
+                .with_color(palette.background.strong.color)
+                .with_width(1.0),
+        );
+        for (row, name) in self.suggestions.iter().enumerate() {
+            let y = pos.y + DYN_BOX_H * row as f32;
+            let lit = row == self.highlighted;
+            if lit {
+                frame.fill_rectangle(
+                    Point { x: pos.x, y },
+                    Size {
+                        width,
+                        height: DYN_BOX_H,
+                    },
+                    palette.primary.weak.color,
+                );
+            }
+            frame.fill_text(canvas::Text {
+                content: name.clone(),
+                position: snap_point(Point {
+                    x: pos.x + DYN_PAD,
+                    y: y + DYN_PAD,
+                }),
+                color: if lit {
+                    palette.primary.weak.text
+                } else {
+                    palette.background.base.text
+                },
+                size: iced::Pixels(DYN_FONT),
+                shaping: DYN_SHAPING,
+                ..Default::default()
+            });
+        }
     }
 
     fn draw_tracking_hint(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
@@ -6058,6 +6146,7 @@ impl canvas::Program<Message> for DynInputCanvas {
 
                     self.draw_tracking_hint(&mut frame, Point { x: px, y: hint_y }, theme);
                 }
+                self.draw_suggestions(&mut frame, Point { x: px, y: py + DYN_BOX_H }, theme);
             }
             return vec![frame.into_geometry()];
         }

@@ -24,7 +24,7 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_dynmode,
     },
     AppVar {
-        names: &["DYNPIFORMAT", "DYNPICOORDS", "DYNPIVIS"],
+        names: &["DYNPIFORMAT", "DYNPICOORDS", "DYNPIVIS", "DYNPROMPT"],
         run: setvar_dynpiformat,
     },
     AppVar {
@@ -332,9 +332,11 @@ fn setvar_dynpiformat(
         let flag = match name.as_str() {
             "DYNPIFORMAT" => &mut app.prefs.dyn_pointer_cartesian,
             "DYNPICOORDS" => &mut app.prefs.dyn_pointer_absolute,
+            "DYNPROMPT" => &mut app.prefs.dyn_prompt,
             _ => &mut app.prefs.dyn_pointer_on_type,
         };
-        // DYNPIVIS is 1 by default, so its flag reads inverted.
+        // DYNPIVIS is 1 by default, so its flag reads inverted; DYNPROMPT
+        // is 1 by default too, but its flag reads as it is.
         let inverted = name == "DYNPIVIS";
         match &value {
             Some(v) => match v.trim() {

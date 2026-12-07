@@ -2749,8 +2749,14 @@ bg={bg_ms:.1}ms n={view_count}"
             // informational lines that also belong in command-line history.
             prompt = prompt.lines().rev().find(|line| !line.trim().is_empty())
                 .unwrap_or("").trim().to_owned();
-            // The command line is hidden: what is typed shows here.
-            if self.prefs.command_line_hidden && !self.command_line.input.is_empty() {
+            // DYNPROMPT 0 keeps prompts on the command line, unless it is
+            // hidden and the crosshairs are the only place left for them.
+            let prompt_here = self.prefs.dyn_prompt || self.prefs.command_line_hidden;
+            if !prompt_here {
+                prompt.clear();
+            }
+            // What is typed shows here.
+            if prompt_here && !self.command_line.input.is_empty() {
                 prompt = format!("{prompt} {}", self.command_line.input);
             }
 
@@ -2777,14 +2783,14 @@ bg={bg_ms:.1}ms n={view_count}"
                 tracking_hint,
             ))
         } else if self.prefs.dyn_input
-            && self.prefs.command_line_hidden
+            && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
             && tab.scene.drawing_feedback_shown()
             && (tab.active_cmd.is_some() || !self.command_line.input.is_empty())
         {
-            // The command line is hidden (Ctrl+9): Dynamic Input stands in for
-            // it. A step without value boxes (a keyword, a selection, a name)
-            // shows its prompt at the cursor, and what is typed, a command
-            // name included, shows there too.
+            // Dynamic prompts (DYNPROMPT), or the command line hidden
+            // (Ctrl+9): a step without value boxes (a keyword, a selection, a
+            // name) shows its prompt at the cursor, and what is typed, a
+            // command name included, shows there too with its first matches.
             let prompt = tab.active_cmd.as_ref().map(|c| c.prompt()).unwrap_or_default();
             let prompt = prompt
                 .lines()
@@ -2793,16 +2799,22 @@ bg={bg_ms:.1}ms n={view_count}"
                 .unwrap_or("")
                 .trim();
             let prompt = format!("{prompt} {}", self.command_line.input).trim().to_owned();
+            // The first matches for what is typed, as the command line lists them.
+            // Five rows, scrolled so the highlighted match stays in them.
+            let cursor = self.command_line.autocomplete_cursor.unwrap_or(0);
+            let first = cursor.saturating_sub(4);
+            let suggestions: Vec<String> = if self.command_line.input.trim().is_empty() {
+                Vec::new()
+            } else {
+                self.command_line.autocomplete_matches().into_iter().skip(first).take(5).collect()
+            };
+            let highlighted = cursor - first;
             (!prompt.is_empty()).then(|| {
-                crate::ui::overlay::dynamic_input_overlay(
+                crate::ui::overlay::dynamic_prompt_overlay(
                     tab.last_cursor_screen,
-                    None,
-                    None,
-                    None,
-                    tab.dyn_guide,
-                    Vec::new(),
                     prompt,
-                    None,
+                    suggestions,
+                    highlighted,
                 )
             })
         } else {

@@ -45,6 +45,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
             cartesian: app.prefs.dyn_pointer_cartesian,
             absolute: app.prefs.dyn_pointer_absolute,
             on_type: app.prefs.dyn_pointer_on_type,
+            prompt: app.prefs.dyn_prompt,
         },
         quick_props_on: app.prefs.quick_properties,
         quick_props_float: app.prefs.quick_properties_float,
@@ -174,6 +175,7 @@ impl OpenCADStudio {
         self.prefs.dyn_pointer_cartesian = prefs.cartesian;
         self.prefs.dyn_pointer_absolute = prefs.absolute;
         self.prefs.dyn_pointer_on_type = prefs.on_type;
+        self.prefs.dyn_prompt = prefs.prompt;
         // Both inputs off is DYNMODE 0: Dynamic Input is off.
         self.set_dyn_input(state.dyn_input_on && mode != 0);
         // A quick-properties list belongs to that panel; switching the panel
@@ -235,6 +237,7 @@ mod tests {
                 cartesian: false,
                 absolute: false,
                 on_type: false,
+                prompt: true,
             },
             quick_props_on: false,
             quick_props_float: false,
@@ -286,6 +289,7 @@ mod tests {
                 cartesian: false,
                 absolute: false,
                 on_type: false,
+                prompt: true,
             },
             quick_props_on: false,
             quick_props_float: false,

@@ -204,6 +204,7 @@ impl OpenCADStudio {
                                         | "DYNPIFORMAT"
                                         | "DYNPICOORDS"
                                         | "DYNPIVIS"
+                                        | "DYNPROMPT"
                                 ) {
                                     self.persist_settings_if_changed();
                                 } else {

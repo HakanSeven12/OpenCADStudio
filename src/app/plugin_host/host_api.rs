@@ -734,4 +734,12 @@ impl HostApi for HostSession<'_> {
     fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
         self.remove_entities(handles)
     }
+    fn check_plugin_record_write(
+        &mut self,
+        caller_plugin_id: &str,
+        app_name: &str,
+        record_json: &serde_json::Value,
+    ) -> Result<(), String> {
+        crate::plugin::record_schemas::check_plugin_record_write(self.app, caller_plugin_id, app_name, record_json)
+    }
 }

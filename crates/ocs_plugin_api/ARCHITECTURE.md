@@ -82,6 +82,66 @@ adds no tool of its own and cannot run an op yet.
 Note for later entries: `wire_schema()` (the wire fingerprint) hashes the
 document codec types only, so adding a frame does not change it.
 
+## API 47 — plugin declarations and the record write gate
+
+At spawn, the host asks every plugin that declares API 47 or newer for its
+declarations: `HostRequest::GetDeclarations` (wire tag 22) and
+`HostResponse::Declarations` (wire tag 16), appended at the enum tails
+(`ipc/protocol.rs` pins both tags). Older runners are never sent the request
+— they could not decode it. The text is stored
+(`PluginProcess::declarations()`) and parsed once at spawn
+(`PluginProcess::declarations_json()`); it is never re-parsed per call.
+
+The keys the host reads today: `record_schemas`, a list of
+`{ "app", "schema_version", "schema" }` entries. The `capabilities` key is
+carried by the frame and read by no code yet.
+
+A schema describes an application record in its JSON form
+(`records.rs`, `xdata_record_json`): an array with one entry per value, in
+record order — a string as a string, a number as a number, a point as three
+numbers, a handle as its hexadecimal digits, binary data as an array of
+numbers. Only schemas whose `app` is named in the same plugin's manifest
+(`xdata_apps`) count.
+
+The gate is `HostApi::check_plugin_record_write` (appended at the trait
+tail; the default accepts every write). The host's implementation,
+`src/plugin/record_schemas.rs`, checks the calling plugin's identity, the
+record bounds and the schema, and the IPC dispatch runs it on every path
+that writes application records on entities: the record write
+(`WriteRecord`), a single entity add (`AddEntity`, `AddEntities`), a single
+entity replace (`UpdateEntity`) and the batched replace (`UpdateEntities`).
+A refusal pushes the reason to the host's error log and nothing is written:
+the write answers `false`, a refused add answers a null handle, and a
+refused entity of a batch answers `false` or a null handle while the rest of
+the batch proceeds.
+
+The ownership rule: only the plugin that declared a schema may write the app
+under it; another plugin's write is refused. Validation is not limited to
+the declaring plugin's own write path — every plugin write of that app goes
+through the gate, because the dispatch passes the transport's authenticated
+plugin id.
+
+The gate refuses (fail-closed) when:
+
+- the declarations of a manifest-naming plugin cannot be read: text that is
+  not valid JSON, or a malformed `record_schemas` entry (no text `app`, a
+  non-number or over-range `schema_version`, a `schema` that is neither
+  object nor array);
+- the schema is outside the bounded limits: more than 10,000 nodes, deeper
+  than 32 levels, any `$ref`, `$dynamicRef` or `$recursiveRef` keyword, or a
+  `pattern` longer than 256 characters;
+- the schema does not compile;
+- the record carries more than 4,096 JSON values.
+
+A matching record reports at most 64 field errors, each with its path inside
+the record form. Compiled validators are cached per (process identity, app
+name, schema version); a process identity is unique per spawn and never
+reused, so a reloaded plugin is never served its predecessor's validator.
+
+XRecords under dictionary paths (`CreateXRecord`, `UpdateXRecord`, and the
+batched `UpdateXRecords`) have no application name, so no schema applies to
+them and they are not gated.
+
 ## API 19 — styled text and SVG images in dialogs and panels
 
 API v19 appends two presentation controls to `DialogControl`:

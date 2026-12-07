@@ -47,7 +47,10 @@ use std::sync::Arc;
 
 mod manager;
 mod v4;
-pub use manager::{AttachOutcome, DispatchResult, NotificationHandler, PluginManager};
+pub use manager::{
+    AttachOutcome, DispatchResult, NotificationHandler, PluginManager, RecordSchemaLookup,
+    RecordSchemaRef,
+};
 
 /// An owned Windows kernel HANDLE that stays usable from any thread. The host
 /// hands runner spawn handles (the kill-on-close Job Object) between threads
@@ -505,7 +508,11 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         return base.max(Duration::from_secs(secs));
     }
     let floor = match kind {
-        "GetManifest" | "GetRibbon" | "GetRibbonTabs" | "GetRibbonTitle" => Duration::from_secs(5),
+        "GetManifest"
+        | "GetRibbon"
+        | "GetRibbonTabs"
+        | "GetRibbonTitle"
+        | "GetDeclarations" => Duration::from_secs(5),
         "Dispatch" | "CustomGripSettle" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
@@ -557,6 +564,7 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::GetManifest => "GetManifest",
         HostRequest::GetRibbon => "GetRibbon",
         HostRequest::GetRibbonTabs => "GetRibbonTabs",
+        HostRequest::GetDeclarations => "GetDeclarations",
         HostRequest::GetRibbonTitle => "GetRibbonTitle",
         HostRequest::Dispatch { .. } => "Dispatch",
         HostRequest::InteractiveEvent { .. } => "InteractiveEvent",
@@ -622,6 +630,17 @@ pub struct PluginProcess {
     ribbon: Vec<OwnedRibbonGroupAlias>,
     /// Extra ribbon tabs (API v31); empty for older plugins.
     ribbon_tabs: Vec<crate::ribbon::owned::OwnedRibbonTab>,
+    /// The plugin's declarations as JSON text (API v47); `None` for a plugin
+    /// without declarations or compiled before v47.
+    declarations: Option<String>,
+    /// The plugin's declarations parsed once at spawn (API v47); `None` when
+    /// there is no text or the text is not valid JSON. The record-write gate
+    /// reads this value and refuses what it cannot read.
+    declarations_json: Option<serde_json::Value>,
+    /// Unique identity of this spawned process (API v47): the record-write
+    /// gate's compiled-validator cache keys on it. Never reused, so a
+    /// reloaded plugin is never served its predecessor's validator.
+    serial: u64,
     /// The main tab's title from the ribbon module (API v34); `None` for
     /// older plugins, whose tab carries the manifest's name.
     ribbon_title: Option<String>,
@@ -635,6 +654,13 @@ pub struct PluginProcess {
 }
 
 static SHADOW_COPY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Source of the per-spawn process identity ([`PluginProcess::serial`]).
+static PROCESS_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_process_serial() -> u64 {
+    PROCESS_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Copy `cdylib_path` into a process-unique temp file so the runner loads the
 /// shadow copy and leaves the original binary unlocked for live rebuilds.
@@ -846,6 +872,8 @@ impl PluginProcess {
         let manifest;
         let ribbon;
         let mut ribbon_tabs = Vec::new();
+        let mut declarations = None;
+        let mut declarations_json = None;
         let mut ribbon_title = None;
         let v4: Option<V4Connection>;
         if is_v4 {
@@ -900,6 +928,20 @@ impl PluginProcess {
                     other => return Err(PluginError::UnexpectedResponse(Box::new(other))),
                 };
             }
+            // A runner older than v47 cannot decode the request.
+            declarations = if manifest.api_version >= 47 {
+                match v4_conn.call(host, HostRequest::GetDeclarations, no_op)? {
+                    HostResponse::Declarations(text) => text,
+                    other => return Err(PluginError::UnexpectedResponse(Box::new(other))),
+                }
+            } else {
+                None
+            };
+            // The declarations are parsed once, here at spawn; the record
+            // gate reads the parsed value. Text that does not parse stays
+            // unread (`None`), which the gate refuses.
+            declarations_json =
+                declarations.as_deref().and_then(|text| serde_json::from_str(text).ok());
             // A runner older than v34 cannot decode the request.
             if manifest.api_version >= 34 {
                 ribbon_title = match v4_conn.call(host, HostRequest::GetRibbonTitle, no_op)? {
@@ -960,6 +1002,9 @@ impl PluginProcess {
             manifest,
             ribbon,
             ribbon_tabs,
+            declarations,
+            declarations_json,
+            serial: next_process_serial(),
             ribbon_title,
             io_lines: Mutex::new(Some(io_rx)),
             held_messages: Mutex::new(Vec::new()),
@@ -982,6 +1027,19 @@ impl PluginProcess {
     /// The plugin's extra ribbon tabs (API v31).
     pub fn ribbon_tabs(&self) -> &[crate::ribbon::owned::OwnedRibbonTab] {
         &self.ribbon_tabs
+    }
+
+    /// The plugin's declarations as JSON text (API v47): `None` for a
+    /// plugin without declarations or compiled before v47.
+    pub fn declarations(&self) -> Option<&str> {
+        self.declarations.as_deref()
+    }
+
+    /// The plugin's declarations parsed once at spawn (API v47): `None` when
+    /// there is no text or the text is not valid JSON. The record-write gate
+    /// reads this value; what it cannot read, it refuses.
+    pub fn declarations_json(&self) -> Option<&serde_json::Value> {
+        self.declarations_json.as_ref()
     }
 
     /// The title of the plugin's main ribbon tab: its ribbon module's title
@@ -2291,6 +2349,9 @@ impl PluginProcess {
             manifest,
             ribbon: vec![],
             ribbon_tabs: vec![],
+            declarations: None,
+            declarations_json: None,
+            serial: next_process_serial(),
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
@@ -2551,6 +2612,9 @@ mod timeout_tests {
             manifest: fake_manifest(),
             ribbon: vec![],
             ribbon_tabs: vec![],
+            declarations: None,
+            declarations_json: None,
+            serial: next_process_serial(),
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),

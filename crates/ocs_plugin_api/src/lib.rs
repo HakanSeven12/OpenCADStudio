@@ -71,6 +71,11 @@ pub mod shm;
 #[cfg(feature = "host")]
 pub mod ops;
 
+/// The JSON form of application records, for schema validation — only built
+/// with the `host` feature (the record types it converts live in `document`).
+#[cfg(feature = "host")]
+pub mod records;
+
 /// Plugin runner implementation used by the host when it spawns itself in
 /// runner mode — only built with the `host` feature.
 #[cfg(feature = "host")]
@@ -128,6 +133,9 @@ pub use ops::{
     MAX_OP_ITEMS, MAX_OP_JSON_BYTES, MAX_OP_REQUEST_BYTES, MAX_OP_RESPONSE_BYTES, MAX_OP_TEXT_LEN,
     OP_CATALOG,
 };
+
+#[cfg(feature = "host")]
+pub use records::xdata_record_json;
 
 #[cfg(test)]
 pub(crate) mod test_lock {

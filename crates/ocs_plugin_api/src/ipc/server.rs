@@ -1,6 +1,6 @@
 //! Host-side IPC request handler.
 
-use crate::host::HostApi;
+use crate::host::{Handle, HostApi};
 use crate::ipc::protocol::{PluginRequest, PluginResponse};
 
 /// Per-variant batch budgets. Each width is far above legitimate use but
@@ -16,6 +16,41 @@ fn batch_budget_error(name: &str, len: usize, cap: usize) -> PluginResponse {
     PluginResponse::Error(format!(
         "{name} batch of {len} exceeds the host budget ({cap})"
     ))
+}
+
+/// API v47: runs a plugin's write of one application record through the
+/// record-write gate before it is stored. The gate's default accepts every
+/// write, so only records whose app has a declared schema are actually
+/// checked. A refusal is pushed to the host's error log and the write does
+/// not happen.
+fn record_write_allowed(
+    host: &mut dyn HostApi,
+    plugin_id: &str,
+    record: &crate::host::ExtendedDataRecord,
+) -> bool {
+    let json = crate::records::xdata_record_json(record);
+    match host.check_plugin_record_write(plugin_id, &record.application_name, &json) {
+        Ok(()) => true,
+        Err(reason) => {
+            host.push_error(&reason);
+            false
+        }
+    }
+}
+
+/// API v47: checks every application record `entity` carries the same way;
+/// `false` once a record's refusal was pushed.
+fn entity_records_allowed(
+    host: &mut dyn HostApi,
+    plugin_id: &str,
+    entity: &crate::host::EntityType,
+) -> bool {
+    entity
+        .common()
+        .extended_data
+        .records()
+        .iter()
+        .all(|record| record_write_allowed(host, plugin_id, record))
 }
 
 fn addressable_document_snapshot(host: &dyn HostApi) -> document::Document {
@@ -142,15 +177,53 @@ pub fn handle_plugin_request(
             host.push_error(&msg);
             PluginResponse::Ok
         }
-        AddEntity(entity) => PluginResponse::Handle(host.add_entity(entity)),
+        AddEntity(entity) => {
+            if entity_records_allowed(host, plugin_id, &entity) {
+                PluginResponse::Handle(host.add_entity(entity))
+            } else {
+                // The gate refused: nothing is added; the null handle is the
+                // caller's failure signal.
+                PluginResponse::Handle(Handle::default())
+            }
+        }
         AddEntities(entities) => {
             if entities.len() > MAX_BATCH_ENTITIES {
                 batch_budget_error("add_entities", entities.len(), MAX_BATCH_ENTITIES)
             } else {
-                PluginResponse::Handles(host.add_entities(entities))
+                // API v47: every entity's application records pass the
+                // record-write gate first; a refused entity is not added and
+                // its handle is null.
+                let mut results: Vec<Option<Handle>> = Vec::with_capacity(entities.len());
+                let mut addable = Vec::new();
+                for entity in entities {
+                    if entity_records_allowed(host, plugin_id, &entity) {
+                        results.push(None);
+                        addable.push(entity);
+                    } else {
+                        results.push(Some(Handle::default()));
+                    }
+                }
+                let mut added = host.add_entities(addable).into_iter();
+                for slot in &mut results {
+                    if slot.is_none() {
+                        *slot = added.next();
+                    }
+                }
+                PluginResponse::Handles(
+                    results
+                        .into_iter()
+                        .map(|added| added.unwrap_or_default())
+                        .collect(),
+                )
             }
         }
-        UpdateEntity(entity) => PluginResponse::Bool(host.update_entity(entity)),
+        UpdateEntity(entity) => {
+            if entity_records_allowed(host, plugin_id, &entity) {
+                PluginResponse::Bool(host.update_entity(entity))
+            } else {
+                PluginResponse::Bool(false)
+            }
+        }
         RemoveEntity { handle } => PluginResponse::Bool(host.remove_entity(handle)),
         BumpGeometry => {
             host.bump_geometry();
@@ -159,7 +232,13 @@ pub fn handle_plugin_request(
         ReadRecord { handle, app_name } => {
             PluginResponse::Record(host.read_record(handle, &app_name).cloned())
         }
-        WriteRecord { handle, record } => PluginResponse::Bool(host.write_record(handle, record)),
+        WriteRecord { handle, record } => {
+            if record_write_allowed(host, plugin_id, &record) {
+                PluginResponse::Bool(host.write_record(handle, record))
+            } else {
+                PluginResponse::Bool(false)
+            }
+        }
         RemoveRecord { handle, app_name } => {
             PluginResponse::Bool(host.remove_record(handle, &app_name))
         }
@@ -236,9 +315,25 @@ pub fn handle_plugin_request(
                     MAX_BATCH_ENTITIES,
                 )
             } else {
-                PluginResponse::EntityTransactionResult(
-                    host.update_entities_transaction(&label, entities),
-                )
+                // API v47: a transaction replaces whole entities including
+                // their application records, so every entity passes the
+                // record-write gate before anything is written. The gate's
+                // reasons are pushed as they refuse; the transaction is
+                // all-or-nothing, so one refusal writes nothing.
+                let all_allowed = entities
+                    .iter()
+                    .all(|entity| entity_records_allowed(host, plugin_id, entity));
+                if all_allowed {
+                    PluginResponse::EntityTransactionResult(
+                        host.update_entities_transaction(&label, entities),
+                    )
+                } else {
+                    PluginResponse::EntityTransactionResult(Err(
+                        "the transaction was refused by the record-write gate; nothing was \
+                         written"
+                            .to_owned(),
+                    ))
+                }
             }
         }
         GetSelection => PluginResponse::Selection(host.selection()),
@@ -494,7 +589,31 @@ pub fn handle_plugin_request(
             if entities.len() > MAX_BATCH_ENTITIES {
                 batch_budget_error("update_entities", entities.len(), MAX_BATCH_ENTITIES)
             } else {
-                PluginResponse::Bools(host.update_entities(entities))
+                // API v47: every entity's application records pass the
+                // record-write gate first; a refused entity is not written and
+                // its per-entity result is `false`.
+                let mut results: Vec<Option<bool>> = Vec::with_capacity(entities.len());
+                let mut writable = Vec::new();
+                for entity in entities {
+                    if entity_records_allowed(host, plugin_id, &entity) {
+                        results.push(None);
+                        writable.push(entity);
+                    } else {
+                        results.push(Some(false));
+                    }
+                }
+                let mut written = host.update_entities(writable).into_iter();
+                for slot in &mut results {
+                    if slot.is_none() {
+                        *slot = written.next();
+                    }
+                }
+                PluginResponse::Bools(
+                    results
+                        .into_iter()
+                        .map(|written| written.unwrap_or(false))
+                        .collect(),
+                )
             }
         }
         RemoveEntities { handles } => {
@@ -1160,5 +1279,374 @@ mod tests {
         );
         assert_eq!(state.document_reads, 0);
         assert_eq!(state.document_writes, 0);
+    }
+
+    /// API v47 state of the record-write gate host.
+    #[derive(Default)]
+    struct GateState {
+        /// One entry per gate call: the authenticated plugin id, the record's
+        /// app name and the record's JSON form.
+        checks: Vec<(String, String, serde_json::Value)>,
+        errors: Vec<String>,
+        /// App names of the records actually written.
+        stored_records: Vec<String>,
+        /// Entities actually written or added.
+        stored_entities: usize,
+        added_entities: usize,
+        /// Transactions actually applied.
+        transactions: usize,
+    }
+
+    /// A host with a one-entry schema registry: the `REFUSED` app refuses
+    /// every record, everything else is accepted. Written records and
+    /// entities, gate calls and pushed errors are recorded.
+    struct GateHost {
+        document: Document,
+        state: Mutex<GateState>,
+    }
+
+    impl HostApi for GateHost {
+        fn tab_index(&self) -> usize {
+            0
+        }
+
+        fn document(&self) -> &Document {
+            &self.document
+        }
+
+        fn document_mut(&mut self) -> &mut Document {
+            &mut self.document
+        }
+
+        fn add_entity(&mut self, _entity: EntityType) -> Handle {
+            let mut state = self.state.lock().unwrap();
+            state.added_entities += 1;
+            // Non-null, so a refused add's null handle is distinguishable.
+            Handle::from(0xA0 + state.added_entities as u64)
+        }
+
+        fn bump_geometry(&mut self) {}
+
+        fn read_record(&self, _handle: Handle, _app_name: &str) -> Option<&ExtendedDataRecord> {
+            None
+        }
+
+        fn write_record(&mut self, _handle: Handle, record: ExtendedDataRecord) -> bool {
+            let mut state = self.state.lock().unwrap();
+            state.stored_records.push(record.application_name.clone());
+            true
+        }
+
+        fn remove_record(&mut self, _handle: Handle, _app_name: &str) -> bool {
+            false
+        }
+
+        fn push_undo(&mut self, _label: &str) {}
+        fn set_dirty(&mut self) {}
+        fn push_info(&mut self, _msg: &str) {}
+        fn push_output(&mut self, _msg: &str) {}
+
+        fn push_error(&mut self, msg: &str) {
+            self.state.lock().unwrap().errors.push(msg.to_owned());
+        }
+
+        fn start_interactive(&mut self, _command: Box<dyn InteractiveCommand>) {}
+
+        fn plugin_state_any(&self, _plugin_id: &str) -> Option<&(dyn Any + Send + Sync)> {
+            None
+        }
+
+        fn plugin_state_any_mut(
+            &mut self,
+            _plugin_id: &str,
+        ) -> Option<&mut (dyn Any + Send + Sync)> {
+            None
+        }
+
+        fn ensure_plugin_state_any(
+            &mut self,
+            _plugin_id: &'static str,
+            _init: &mut dyn FnMut() -> Box<dyn Any + Send + Sync>,
+        ) -> Option<&mut (dyn Any + Send + Sync)> {
+            None
+        }
+
+        fn document_reader(&self) -> Box<dyn DocumentReader + '_> {
+            Box::new(CadDocumentReader(&self.document))
+        }
+
+        fn update_entity(&mut self, _entity: EntityType) -> bool {
+            self.state.lock().unwrap().stored_entities += 1;
+            true
+        }
+
+        fn update_entities_transaction(
+            &mut self,
+            _label: &str,
+            entities: Vec<EntityType>,
+        ) -> Result<(), String> {
+            let mut state = self.state.lock().unwrap();
+            state.transactions += 1;
+            state.stored_entities += entities.len();
+            Ok(())
+        }
+
+        fn check_plugin_record_write(
+            &mut self,
+            caller_plugin_id: &str,
+            app_name: &str,
+            record_json: &serde_json::Value,
+        ) -> Result<(), String> {
+            let mut state = self.state.lock().unwrap();
+            state.checks.push((
+                caller_plugin_id.to_owned(),
+                app_name.to_owned(),
+                record_json.clone(),
+            ));
+            if app_name == "REFUSED" {
+                Err("the REFUSED schema does not accept this record".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_record_write_is_not_stored_and_names_the_caller() {
+        let mut host = GateHost {
+            document: Document::new(),
+            state: Mutex::new(GateState::default()),
+        };
+        let response = request(
+            &mut host,
+            CALLER,
+            PluginRequest::WriteRecord {
+                handle: Handle::from(1),
+                record: ExtendedDataRecord::new("REFUSED"),
+            },
+        );
+        assert!(matches!(response, PluginResponse::Bool(false)));
+        let state = host.state.lock().unwrap();
+        assert!(
+            state.stored_records.is_empty(),
+            "the refused record is not stored"
+        );
+        assert_eq!(
+            state.checks,
+            vec![(
+                CALLER.to_owned(),
+                "REFUSED".to_owned(),
+                serde_json::json!([])
+            )],
+            "the gate sees the authenticated plugin id and the JSON form"
+        );
+        assert_eq!(
+            state.errors,
+            vec!["the REFUSED schema does not accept this record".to_owned()],
+            "the refusal is pushed to the host's error log"
+        );
+    }
+
+    #[test]
+    fn an_accepted_record_write_is_stored_as_before() {
+        let mut host = GateHost {
+            document: Document::new(),
+            state: Mutex::new(GateState::default()),
+        };
+        let mut record = ExtendedDataRecord::new("DEMO");
+        record.values = vec![
+            crate::host::XDataValue::String("a road".to_owned()),
+            crate::host::XDataValue::Integer32(-7),
+        ];
+        let response = request(
+            &mut host,
+            CALLER,
+            PluginRequest::WriteRecord {
+                handle: Handle::from(2),
+                record,
+            },
+        );
+        assert!(matches!(response, PluginResponse::Bool(true)));
+        let state = host.state.lock().unwrap();
+        assert_eq!(state.stored_records, vec!["DEMO".to_owned()]);
+        assert_eq!(
+            state.checks,
+            vec![(
+                CALLER.to_owned(),
+                "DEMO".to_owned(),
+                serde_json::json!(["a road", -7])
+            )],
+        );
+        assert!(state.errors.is_empty());
+    }
+
+    #[test]
+    fn an_entity_with_a_refused_record_is_not_written() {
+        use crate::host::document::entities::Line;
+        use crate::host::document::types::Vector3;
+        let entity_with_record = |app: &str| {
+            let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+            line.common
+                .extended_data
+                .upsert_record(ExtendedDataRecord::new(app));
+            EntityType::Line(line)
+        };
+
+        let mut host = GateHost {
+            document: Document::new(),
+            state: Mutex::new(GateState::default()),
+        };
+        assert!(matches!(
+            request(
+                &mut host,
+                CALLER,
+                PluginRequest::UpdateEntity(entity_with_record("REFUSED"))
+            ),
+            PluginResponse::Bool(false)
+        ));
+        assert_eq!(host.state.lock().unwrap().stored_entities, 0);
+
+        // The batch keeps one result per input entity; the refused one is
+        // `false` and alone is not written.
+        let entities = vec![
+            entity_with_record("DEMO"),
+            entity_with_record("REFUSED"),
+            entity_with_record("DEMO"),
+        ];
+        assert!(matches!(
+            request(&mut host, CALLER, PluginRequest::UpdateEntities(entities)),
+            PluginResponse::Bools(ref results)
+                if results == &vec![true, false, true]
+        ));
+        let state = host.state.lock().unwrap();
+        assert_eq!(
+            state.stored_entities, 2,
+            "only the batch's two accepted entities are written"
+        );
+        assert_eq!(
+            state
+                .checks
+                .iter()
+                .map(|(plugin_id, app, _)| (plugin_id.as_str(), app.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (CALLER, "REFUSED"),
+                (CALLER, "DEMO"),
+                (CALLER, "REFUSED"),
+                (CALLER, "DEMO"),
+            ],
+            "every record is checked under the authenticated plugin id"
+        );
+        assert_eq!(state.errors.len(), 2);
+    }
+
+    #[test]
+    fn an_entity_with_a_refused_record_is_not_added() {
+        use crate::host::document::entities::Line;
+        use crate::host::document::types::Vector3;
+        let entity_with_record = |app: &str| {
+            let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+            line.common
+                .extended_data
+                .upsert_record(ExtendedDataRecord::new(app));
+            EntityType::Line(line)
+        };
+
+        let mut host = GateHost {
+            document: Document::new(),
+            state: Mutex::new(GateState::default()),
+        };
+        // A refused single add answers the null handle and adds nothing.
+        assert!(matches!(
+            request(
+                &mut host,
+                CALLER,
+                PluginRequest::AddEntity(entity_with_record("REFUSED"))
+            ),
+            PluginResponse::Handle(handle) if handle == Handle::default()
+        ));
+        assert_eq!(host.state.lock().unwrap().added_entities, 0);
+
+        // The batch keeps one handle per input entity; a refused entity's
+        // handle is null and it alone is not added.
+        let entities = vec![
+            entity_with_record("DEMO"),
+            entity_with_record("REFUSED"),
+            entity_with_record("DEMO"),
+        ];
+        match request(&mut host, CALLER, PluginRequest::AddEntities(entities)) {
+            PluginResponse::Handles(handles) => {
+                assert_eq!(handles.len(), 3);
+                assert!(!handles[0].is_null() && !handles[2].is_null(), "{handles:?}");
+                assert!(handles[1].is_null(), "{handles:?}");
+            }
+            other => panic!("unexpected add_entities response: {other:?}"),
+        }
+        let state = host.state.lock().unwrap();
+        assert_eq!(state.added_entities, 2, "only the accepted two are added");
+        assert_eq!(state.errors.len(), 2, "one refusal per refused entity");
+        assert_eq!(
+            state.checks.len(),
+            4,
+            "the single refusal plus the batch's three records"
+        );
+    }
+
+    #[test]
+    fn a_transaction_with_a_refused_record_writes_nothing() {
+        use crate::host::document::entities::Line;
+        use crate::host::document::types::Vector3;
+        let entity_with_record = |app: &str| {
+            let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+            line.common
+                .extended_data
+                .upsert_record(ExtendedDataRecord::new(app));
+            EntityType::Line(line)
+        };
+
+        let mut host = GateHost {
+            document: Document::new(),
+            state: Mutex::new(GateState::default()),
+        };
+        // One refused entity refuses the whole transaction, and the reason is
+        // on the host's error log.
+        let entities = vec![
+            entity_with_record("DEMO"),
+            entity_with_record("REFUSED"),
+        ];
+        match request(
+            &mut host,
+            CALLER,
+            PluginRequest::UpdateEntitiesTransaction {
+                label: "gate".to_owned(),
+                entities,
+            },
+        ) {
+            PluginResponse::EntityTransactionResult(Err(reason)) => {
+                assert!(reason.contains("nothing was written"), "{reason}");
+            }
+            other => panic!("unexpected transaction response: {other:?}"),
+        }
+        assert_eq!(host.state.lock().unwrap().transactions, 0);
+
+        // A transaction whose every record passes runs as before.
+        let entities = vec![
+            entity_with_record("DEMO"),
+            entity_with_record("DEMO"),
+        ];
+        assert!(matches!(
+            request(
+                &mut host,
+                CALLER,
+                PluginRequest::UpdateEntitiesTransaction {
+                    label: "gate".to_owned(),
+                    entities,
+                },
+            ),
+            PluginResponse::EntityTransactionResult(Ok(()))
+        ));
+        let state = host.state.lock().unwrap();
+        assert_eq!(state.transactions, 1);
+        assert_eq!(state.errors.len(), 1, "the refused transaction's reason");
     }
 }

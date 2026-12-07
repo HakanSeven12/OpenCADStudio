@@ -311,15 +311,15 @@ pub fn pick_box_aperture_px(value: i32) -> f32 {
 }
 
 /// The screen angles (degrees, counter-clockwise from the right) of the UCS
-/// X and Y axes in a view that is not looking down the UCS Z axis, so the
-/// crosshair arms follow the UCS in 3D views. `None` in a plan view of the
-/// UCS, or when X or Y is seen end-on: the crosshair then keeps its plan
-/// angles.
+/// X and Y axes, so the crosshair arms follow the UCS, and whether the view
+/// looks down the UCS Z axis (a plan view, where SNAPANG still turns them).
+/// `None` when the UCS is square to the screen in plan, or when X or Y is
+/// seen end-on: the crosshair then keeps its plan angles.
 pub fn ucs_crosshair_angles(
     vp: Mat4,
     bounds: iced::Rectangle,
     axes: (Vec3, Vec3, Vec3),
-) -> Option<[f64; 2]> {
+) -> Option<([f64; 2], bool)> {
     let screen = |axis: Vec3| {
         let clip = vp * axis.extend(0.0);
         let d = (clip.x * 0.5 * bounds.width, clip.y * 0.5 * bounds.height);
@@ -328,11 +328,19 @@ pub fn ucs_crosshair_angles(
     let (x, y, z) = (screen(axes.0)?, screen(axes.1)?, screen(axes.2)?);
     let len = |d: (f32, f32)| d.0.hypot(d.1);
     let longest = len(x).max(len(y)).max(len(z));
-    if longest <= 0.0 || len(z) < 1e-3 * longest || len(x).min(len(y)) < 0.05 * longest {
+    if longest <= 0.0 || len(x).min(len(y)) < 0.05 * longest {
         return None;
     }
     let angle = |d: (f32, f32)| (d.1 as f64).atan2(d.0 as f64).to_degrees();
-    Some([angle(x), angle(y)])
+    let angles = [angle(x), angle(y)];
+    let plan = len(z) < 1e-3 * longest;
+    // A UCS turned in the plan view (UCS Object on a sloping line) turns
+    // the crosshair with it; one square to the screen keeps the plan arms.
+    let square = |a: f64, b: f64| (a - b + 180.0).rem_euclid(360.0) - 180.0;
+    if plan && square(angles[0], 0.0).abs() < 1e-3 && square(angles[1], 90.0).abs() < 1e-3 {
+        return None;
+    }
+    Some((angles, plan))
 }
 
 /// What a crosshair paints around the pointer, in canvas pixels.
@@ -440,9 +448,9 @@ pub struct CrosshairOptions {
     pub isometric: bool,
     pub iso_plane: IsoPlane,
     pub snap_angle_deg: f32,
-    /// The UCS X and Y axes' screen angles in a 3D view
-    /// (`ucs_crosshair_angles`); `None` in a plan view.
-    pub ucs_angles: Option<[f64; 2]>,
+    /// The UCS X and Y axes' screen angles and whether the view is a plan of
+    /// the UCS (`ucs_crosshair_angles`); `None` for the plain plan arms.
+    pub ucs_angles: Option<([f64; 2], bool)>,
     pub point_mode: bool,
     /// A client pick (`user_select` / `getpoint`) is waiting for the person:
     /// the crosshair arms disappear and a blue pickbox remains — the
@@ -3380,12 +3388,12 @@ impl canvas::Program<Message> for SelectionCanvas {
                     if self.crosshair.short_arms {
                         arm = arm.min(CROSSHAIR_ARM);
                     }
-                    // In a 3D view the arms run along the UCS axes; SNAPANG
-                    // turns the crosshair in plan only.
+                    // The arms run along the UCS axes; SNAPANG turns the
+                    // crosshair in plan only.
                     let (base_angles, snap_deg): ([f64; 2], f32) = if self.crosshair.isometric {
                         (self.crosshair.iso_plane.angles(), self.crosshair.snap_angle_deg)
-                    } else if let Some(angles) = self.crosshair.ucs_angles {
-                        (angles, 0.0)
+                    } else if let Some((angles, plan)) = self.crosshair.ucs_angles {
+                        (angles, if plan { self.crosshair.snap_angle_deg } else { 0.0 })
                     } else {
                         ([0.0, 90.0], self.crosshair.snap_angle_deg)
                     };

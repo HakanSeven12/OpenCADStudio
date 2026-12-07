@@ -87,8 +87,12 @@ impl CadCommand for UcsCommand {
     fn prompt(&self) -> String {
         match self.option.as_deref() {
             None => {
-                t!("UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:")
-                    .into_owned()
+                format!(
+                    "{} <{}>:",
+                    t!("UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:")
+                        .trim_end_matches(':'),
+                    t!("World")
+                )
             }
             Some("Z") => t!("UCS  rotation angle about Z (degrees):").into_owned(),
             Some("X") => t!("UCS  rotation angle about X (degrees):").into_owned(),
@@ -156,8 +160,8 @@ impl CadCommand for UcsCommand {
             // First token: the option keyword (or a named UCS to restore).
             None => {
                 if t.is_empty() {
-                    // Bare Enter → list (delegate to inline `UCS`).
-                    return Some(CmdResult::Dispatch("UCS LIST".into()));
+                    // Bare Enter (or a right-click) → back to the World UCS.
+                    return Some(CmdResult::Dispatch("UCS WORLD".into()));
                 }
                 let up = localized_option(t)
                     .map(str::to_owned)
@@ -215,8 +219,8 @@ impl CadCommand for UcsCommand {
     fn on_enter(&mut self) -> CmdResult {
         let points = std::mem::take(&mut self.points);
         match self.option.take() {
-            // No option chosen yet → behave like bare `UCS` (list).
-            None => CmdResult::Dispatch("UCS LIST".into()),
+            // No option chosen yet → the default, the World UCS.
+            None => CmdResult::Dispatch("UCS WORLD".into()),
             // Enter accepts the axes placed so far: the origin alone moves the
             // UCS, an X point turns it about its current Z.
             Some(opt) if matches!(opt.as_str(), "3POINT" | "3P") && !points.is_empty() => {

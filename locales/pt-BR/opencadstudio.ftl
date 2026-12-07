@@ -4464,6 +4464,7 @@ insert =
     .pdfui-page-size-size = Page size: __ocs_fmt_0__
     .pdfui-total-count = Total: __ocs_fmt_0__
     .pdfui-pages = Pages
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = Placement
     .pdfui-place-automatically-geopdf = Posicionar automaticamente (GeoPDF)
     .pdfui-on-screen = On screen

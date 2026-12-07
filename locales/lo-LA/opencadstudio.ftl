@@ -4466,6 +4466,7 @@ insert =
     .pdfui-page-size-size = ຂະໜາດໜ້າ: __ocs_fmt_0__
     .pdfui-total-count = ທັງໝົດ: __ocs_fmt_0__
     .pdfui-pages = ໜ້າ
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = ການວາງຕໍາແໜ່ງ
     .pdfui-place-automatically-geopdf = ວາງໂດຍອັດຕະໂນມັດ (GeoPDF)
     .pdfui-on-screen = ເທິງໜ້າຈໍ

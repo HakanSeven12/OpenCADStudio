@@ -4465,6 +4465,7 @@ insert =
     .pdfui-page-size-size = Sahifa ölçami: __ocs_fmt_0__
     .pdfui-total-count = Jami: __ocs_fmt_0__
     .pdfui-pages = Sahifalar
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = Joylaştiriş
     .pdfui-place-automatically-geopdf = Avtomatik joylaştiriş (GeoPDF)
     .pdfui-on-screen = Ekranda

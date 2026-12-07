@@ -4471,6 +4471,7 @@ insert =
     .pdfui-page-size-size = Kích thước trang: __ocs_fmt_0__
     .pdfui-total-count = Tổng cộng: __ocs_fmt_0__
     .pdfui-pages = Trang
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = Vị trí
     .pdfui-place-automatically-geopdf = Đặt tự động (GeoPDF)
     .pdfui-on-screen = Trên màn hình

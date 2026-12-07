@@ -4456,6 +4456,7 @@ insert =
     .pdfui-page-size-size = Oldalméret: __ocs_fmt_0__
     .pdfui-total-count = Összesen: __ocs_fmt_0__
     .pdfui-pages = Oldalak
+    .pdfui-rendering-preview = Rendering preview...
     .pdfui-placement = Elhelyezés
     .pdfui-place-automatically-geopdf = Automatikus elhelyezés (GeoPDF)
     .pdfui-on-screen = Képernyőn

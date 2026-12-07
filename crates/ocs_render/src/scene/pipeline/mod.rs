@@ -364,9 +364,13 @@ pub struct Pipeline {
     /// The highlight is a halo (SELECTIONEFFECT 1), not the objects drawn
     /// in its colour; set by `upload_halo`.
     halo_glow: std::sync::atomic::AtomicBool,
+    halo_down_pipeline: wgpu::RenderPipeline,
     halo_rows_pipeline: wgpu::RenderPipeline,
+    halo_bake_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
+    glow_bind_group_layout: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
+    halo_sampler: wgpu::Sampler,
     blit_bind_group: wgpu::BindGroup,
     /// UV transform (offset + scale) consumed by the blit shader so a
     /// partially off-canvas viewport still composites the right portion of
@@ -4548,27 +4552,32 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 hidden_line || !mesh_wireframe,
                 Some(&targets.mask),
             );
-            // Per row, the nearest highlighted pixel: the composite finds
-            // the true distance from these in one more short pass.
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("halo_rows.render_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.rows,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.halo_rows_pipeline);
-            pass.set_bind_group(0, &targets.mask_input, &[]);
-            pass.draw(0..6, 0..1);
+            let passes = [
+                (&targets.down, &self.halo_down_pipeline, &targets.mask_input),
+                (&targets.rows, &self.halo_rows_pipeline, &targets.down_input),
+                (&targets.halo, &self.halo_bake_pipeline, &targets.rows_input),
+            ];
+            for (view, pipeline, input) in passes {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("halo.render_pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, input, &[]);
+                pass.draw(0..6, 0..1);
+            }
         }
 
         // ── Blit resolve texture → surface target at surface_dest position ──
@@ -4612,7 +4621,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             pass.draw(0..6, 0..1);
             if let Some(targets) = wire_highlight {
                 pass.set_pipeline(&self.glow_pipeline);
-                pass.set_bind_group(0, &targets.rows_input, &[]);
+                pass.set_bind_group(0, &targets.glow_input, &[]);
                 pass.draw(0..6, 0..1);
             }
         }
@@ -4926,18 +4935,57 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         if !separate {
             self.wire_highlight_target = None;
         } else if self.wire_highlight_target.is_none() && self.has_wire_highlights() {
-            let mask = create_resolve_texture(device, self.alloc_size, self.surface_format)
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            let rows = create_resolve_texture(device, self.alloc_size, HALO_ROWS_FORMAT)
-                .create_view(&wgpu::TextureViewDescriptor::default());
+            let view = |size, format| {
+                create_resolve_texture(device, size, format)
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let half = Size::new(self.alloc_size.width.div_ceil(2), self.alloc_size.height.div_ceil(2));
+            let mask = view(self.alloc_size, self.surface_format);
+            let down = view(half, self.surface_format);
+            let rows = view(half, HALO_ROWS_FORMAT);
+            let halo = view(half, HALO_ROWS_FORMAT);
             self.wire_highlight_target = Some(HaloTargets {
                 mask_input: self.resolve_blit_bind_group(device, &mask),
+                down_input: self.resolve_blit_bind_group(device, &down),
                 rows_input: self.resolve_blit_bind_group(device, &rows),
+                glow_input: self.glow_bind_group(device, &halo, &mask),
                 mask,
+                down,
                 rows,
+                halo,
             });
             self.wire_highlight_dirty = true;
         }
+    }
+
+    fn glow_bind_group(
+        &self,
+        device: &wgpu::Device,
+        halo: &wgpu::TextureView,
+        mask: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glow.bind_group"),
+            layout: &self.glow_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(halo),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.halo_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.blit_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(mask),
+                },
+            ],
+        })
     }
 
     fn resolve_blit_bind_group(
@@ -5629,17 +5677,23 @@ fn create_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture
     })
 }
 
-/// Row-distance buffer of the hover / selection halo.
+/// The half-size row-distance buffer and finished halo.
 const HALO_ROWS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The highlight overlay (`mask`, the highlighted objects in their
-/// highlight colour) and the per-row nearest-highlight buffer the halo
-/// composite reads (`rows`), each with the bind group that samples it.
+/// highlight colour) and the half-size textures the halo is found in: the
+/// mask halved (`down`), the nearest highlight per row (`rows`) and the
+/// halo itself (`halo`). Each `_input` bind group lets the next pass read
+/// its texture; `glow_input` gives the composite the halo and the mask.
 struct HaloTargets {
     mask: wgpu::TextureView,
+    down: wgpu::TextureView,
     rows: wgpu::TextureView,
+    halo: wgpu::TextureView,
     mask_input: wgpu::BindGroup,
+    down_input: wgpu::BindGroup,
     rows_input: wgpu::BindGroup,
+    glow_input: wgpu::BindGroup,
 }
 
 fn create_resolve_texture(

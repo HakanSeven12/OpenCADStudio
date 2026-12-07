@@ -3983,6 +3983,7 @@ layers =
     .layer-s-frozen = Calque(s) gelée(s).
     .layer-s-locked = Calque(s) verrouillé(s).
     .layer-s-turned-off = Calque(s) éteint(s).
+    .current-layer-turned-off = Le calque "__ocs_fmt_0__" est le calque COURANT et il est maintenant éteint.
     .layoff-select-object-on-layer-undo = LAYOFF  Sélectionnez un objet sur le calque à désactiver ou [Undo] :
     .layer-s-unlocked = Calque(s) déverrouillé(s).
     .layers = Calque : __ocs_fmt_0__

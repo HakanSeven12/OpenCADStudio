@@ -3973,6 +3973,7 @@ layers =
     .layer-s-frozen = レイヤーをフリーズしました。
     .layer-s-locked = レイヤーをロックしました。
     .layer-s-turned-off = レイヤーをオフにしました。
+    .current-layer-turned-off = 画層 "__ocs_fmt_0__" は現在の画層で、オフになりました。
     .layoff-select-object-on-layer-undo = LAYOFF  オフにする画層上のオブジェクトを選択 または [Undo]:
     .layer-s-unlocked = レイヤーのロックを解除しました。
     .layers = レイヤー: __ocs_fmt_0__

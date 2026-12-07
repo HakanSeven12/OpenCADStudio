@@ -279,6 +279,7 @@ impl OpenCADStudio {
             return;
         }
         self.grip_edit.grip_rigid_deferred = false;
+        self.grip_edit.grip_rigid_hatches = std::sync::Arc::new(Vec::new());
         let i = self.active_tab;
         let Some(grip) = self.tabs[i].active_grip.clone() else {
             return;
@@ -426,6 +427,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_text_slide = false;
         self.grip_edit.grip_rigid_translate = false;
         self.grip_edit.grip_rigid_deferred = false;
+        self.grip_edit.grip_rigid_hatches = std::sync::Arc::new(Vec::new());
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_selected_grips();

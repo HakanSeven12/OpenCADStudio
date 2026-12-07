@@ -3983,6 +3983,7 @@ layers =
     .layer-s-frozen = Fóliák fagyasztva.
     .layer-s-locked = Fóliák zárolva.
     .layer-s-turned-off = Fóliák kikapcsolva.
+    .current-layer-turned-off = A(z) "__ocs_fmt_0__" fólia az AKTUÁLIS fólia, és most ki van kapcsolva.
     .layoff-select-object-on-layer-undo = LAYOFF  Jelöljön ki egy objektumot a kikapcsolandó fólián vagy [Undo]:
     .layer-s-unlocked = Fóliák zárolása feloldva.
     .layers = Fóliák: __ocs_fmt_0__

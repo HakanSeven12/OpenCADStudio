@@ -151,8 +151,10 @@ impl OpenCADStudio {
             return Task::none();
         };
         // Other grips (and entities whose Add Vertex is not a placement) keep
-        // their single behaviour.
-        if polyline_add_vertex_target(&original, cycle.grip_id).is_none() {
+        // their single behaviour. A group's centre grip only moves the group.
+        if cycle.grip_id == crate::scene::GROUP_GRIP_ID
+            || polyline_add_vertex_target(&original, cycle.grip_id).is_none()
+        {
             return Task::none();
         }
         let items = original.grip_menu(cycle.grip_id);

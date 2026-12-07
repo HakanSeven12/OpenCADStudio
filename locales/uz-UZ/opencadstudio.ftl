@@ -3988,6 +3988,7 @@ layers =
     .layer-s-frozen = Qatlam(lar) muzlatildi.
     .layer-s-locked = Qatlam(lar) qulflandi.
     .layer-s-turned-off = Qatlam(lar) öçirildi.
+    .current-layer-turned-off = "__ocs_fmt_0__" qatlami JORIY qatlam va endi o‘chirildi.
     .layoff-select-object-on-layer-undo = LAYOFF  Öçiriladigan qatlamdagi obyektni tanlang yoki [Bekor qiliş]:
     .layer-s-unlocked = Qatlam(lar) qulfdan oçildi.
     .layers = Qatlamlar: __ocs_fmt_0__

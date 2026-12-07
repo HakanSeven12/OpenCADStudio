@@ -3990,6 +3990,7 @@ layers =
     .layer-s-frozen = (Các) lớp bị đóng băng.
     .layer-s-locked = (Các) lớp đã bị khóa.
     .layer-s-turned-off = (Các) lớp đã tắt.
+    .current-layer-turned-off = Lớp "__ocs_fmt_0__" là lớp HIỆN HÀNH và hiện đã tắt.
     .layoff-select-object-on-layer-undo = LAYOFF  Chọn một đối tượng trên lớp cần tắt hoặc [Undo]:
     .layer-s-unlocked = (Các) lớp đã được mở khóa.
     .layers = Lớp: __ocs_fmt_0__

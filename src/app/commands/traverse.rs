@@ -278,10 +278,16 @@ impl OpenCADStudio {
 
     pub(crate) fn on_traverse(&mut self, m: TraverseMsg) -> Task<Message> {
         let t = &mut self.palettes.traverse;
-        if !matches!(m, TraverseMsg::Edit(..) | TraverseMsg::ToggleMenu(_)) {
+        if !matches!(m, TraverseMsg::Edit(..) | TraverseMsg::ToggleMenu(_) | TraverseMsg::GridScrolled(_)) {
             t.menu = None;
         }
         match m {
+            TraverseMsg::GridScrolled(x) => {
+                return iced::widget::operation::scroll_to(
+                    iced::widget::Id::new(crate::ui::traverse_editor::HEADER_SCROLL),
+                    iced::widget::scrollable::AbsoluteOffset { x, y: 0.0 },
+                );
+            }
             TraverseMsg::New => return self.traverse_guarded(Pending::New),
             TraverseMsg::Open => return self.traverse_guarded(Pending::Open),
             TraverseMsg::LoadFromEntity => return self.traverse_guarded(Pending::LoadFromEntity),
@@ -338,20 +344,22 @@ impl OpenCADStudio {
                 } else if let Some(at) = self.palettes.traverse_float_at {
                     at
                 } else {
-                    // As wide as all its grid's columns (narrower only where
-                    // the drawing is), six rows tall, in the corner of the
+                    // As wide as all its grid's columns (over a dock beside the
+                    // drawing if need be, narrower only where the window is),
+                    // six rows tall, in the corner of the
                     // drawing that covers least of the traverse.
                     let tab = &self.tabs[self.active_tab];
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
                     // The frame adds its title bar and contour to the pallet.
                     let chrome = crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(vw - 16.0 - chrome);
+                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0 - chrome);
                     let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
                     let inset = tab.dock_inset.map_or(0.0, |d| d.2);
                     let top = wh - vh - inset;
                     // The drawing's corners, between the docks on either side.
                     let left = self.dock_edge_insets().0;
-                    let xs = [left + 8.0, (left + vw - w - chrome - 8.0).max(left + 8.0)];
+                    let inside = |x: f32| x.min(ww - w - chrome - 8.0).max(8.0);
+                    let xs = [inside(left + 8.0), inside(left + vw - w - chrome - 8.0)];
                     let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
                     // Where the traverse will be once floated: the drawing
                     // then takes the docked editor's room (the command bar

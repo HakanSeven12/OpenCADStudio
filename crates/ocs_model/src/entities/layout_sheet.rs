@@ -216,7 +216,13 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
     // sheet sits around it rather than at the origin.
     let (ox, oy) = if window_plot {
         if l.plot_flags.plot_centered {
-            ((wx0 + wx1 - pw) / 2.0, (wy0 + wy1 - ph) / 2.0)
+            // Centred on the printable area, which unequal margins move
+            // off the sheet's centre.
+            let (left, bottom, right, top) = layout_margins(l);
+            (
+                (wx0 + wx1 - pw) / 2.0 + (right - left) / 2.0 * f,
+                (wy0 + wy1 - ph) / 2.0 + (top - bottom) / 2.0 * f,
+            )
         } else {
             (wx0 - l.plot_origin_x * f, wy0 - l.plot_origin_y * f)
         }
@@ -226,15 +232,7 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         // 0); the sheet starts the stored margins (turned
         // with the plot) before it. LIMMIN is not used; it
         // goes stale when the device or medium changes.
-        let (left, bottom, ..) = rotated_margins(
-            (
-                l.plot_margin_left,
-                l.plot_margin_bottom,
-                l.plot_margin_right,
-                l.plot_margin_top,
-            ),
-            l.plot_rotation,
-        );
+        let (left, bottom, ..) = layout_margins(l);
         (
             -l.paper_image_origin_x - left * f,
             -l.paper_image_origin_y - bottom * f,
@@ -243,11 +241,27 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
     Some(((ox, oy), (ox + pw, oy + ph)))
 }
 
+/// The layout's stored unprintable margins as they lie on the page,
+/// `(left, bottom, right, top)` in millimetres.
+fn layout_margins(l: &document::objects::Layout) -> (f64, f64, f64, f64) {
+    rotated_margins(
+        (
+            l.plot_margin_left,
+            l.plot_margin_bottom,
+            l.plot_margin_right,
+            l.plot_margin_top,
+        ),
+        l.plot_rotation,
+    )
+}
+
 // ── Plot geometry helpers ─────────────────────────────────────────────────
 
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub enum PlotScale {
-    /// Scale so the window fills the sheet minus a 5% margin.
+    /// Scale so the window fills the area it is fitted to: the sheet minus a
+    /// 5% margin in [`window_to_sheet`], the printable area exactly in
+    /// [`window_to_printable`].
     Fit,
     /// Exact scale factor (mm per drawing unit).
     Ratio(f64),
@@ -279,6 +293,33 @@ pub fn window_to_sheet(
     (scale, offset_x, offset_y)
 }
 
+/// Map a window onto the printable area of a sheet the way a page setup
+/// plots it: `Fit` fills that area exactly, with no margin of its own (a
+/// full-bleed sheet fitted to its own outline plots 1:1), and the window is
+/// centred on the printable area. `margins` are the unprintable margins as
+/// they lie on the page, `(left, bottom, right, top)` in millimetres.
+/// Returns (scale, offset_x, offset_y) like [`window_to_sheet`].
+pub fn window_to_printable(
+    window_wh: (f64, f64),
+    sheet_mm: (f64, f64),
+    margins: (f64, f64, f64, f64),
+    scale: PlotScale,
+) -> (f64, f64, f64) {
+    let (left, bottom, right, top) = margins;
+    let (ww, wh) = (window_wh.0.max(1e-9), window_wh.1.max(1e-9));
+    let printable_w = (sheet_mm.0 - left - right).max(1e-9);
+    let printable_h = (sheet_mm.1 - bottom - top).max(1e-9);
+    let scale = match scale {
+        PlotScale::Ratio(r) => r.max(1e-9),
+        PlotScale::Fit => (printable_w / ww).min(printable_h / wh),
+    };
+    (
+        scale,
+        left + (printable_w - ww * scale) / 2.0,
+        bottom + (printable_h - wh * scale) / 2.0,
+    )
+}
+
 /// Millimetre → paper-space-unit factor for a specific layout (see
 /// [`Scene::paper_space_unit_factor`]).
 pub fn layout_unit_factor(l: &document::objects::Layout) -> f64 {
@@ -298,17 +339,18 @@ pub fn layout_unit_factor(l: &document::objects::Layout) -> f64 {
         l.plot_window_max_y,
     );
     if fitted && l.plot_type == 4 && wx1 > wx0 && wy1 > wy0 {
-        // The plot scales the window onto the sheet, so the sheet spans
-        // the window at that scale.
+        // The plot scales the window onto the sheet's printable area, so
+        // the sheet spans the window at that scale.
         let (pw, ph) = if l.plot_rotation == 1 || l.plot_rotation == 3 {
             (l.paper_height, l.paper_width)
         } else {
             (l.paper_width, l.paper_height)
         };
         if pw > 1e-6 && ph > 1e-6 {
-            let (mm_per_unit, ..) = window_to_sheet(
+            let (mm_per_unit, ..) = window_to_printable(
                 (wx1 - wx0, wy1 - wy0),
                 (pw, ph),
+                layout_margins(l),
                 PlotScale::Fit,
             );
             return 1.0 / mm_per_unit.max(1e-9);
@@ -393,5 +435,53 @@ mod tests {
         // scaled window = 50x40; centered box origin = ((210-50)/2,(297-40)/2).
         assert!((ox - (210.0 - 50.0) / 2.0).abs() < 1e-9, "ox {ox}");
         assert!((oy - (297.0 - 40.0) / 2.0).abs() < 1e-9, "oy {oy}");
+    }
+
+    /// A page setup fits to the printable area exactly: a full-bleed sheet
+    /// fitted to its own outline plots 1:1, and unequal margins centre the
+    /// window on the printable area, not on the sheet.
+    #[test]
+    fn a_page_setup_fit_fills_the_printable_area_exactly() {
+        let no_margins = (0.0, 0.0, 0.0, 0.0);
+        let (s, ox, oy) =
+            window_to_printable((841.0, 594.0), (841.0, 594.0), no_margins, PlotScale::Fit);
+        assert!((s - 1.0).abs() < 1e-12, "scale {s}");
+        assert!(ox.abs() < 1e-9 && oy.abs() < 1e-9, "origin ({ox}, {oy})");
+
+        // 830 x 559 printable: height limits, 559 / 594.
+        let margins = (5.0, 17.0, 6.0, 18.0);
+        let (s, ox, oy) =
+            window_to_printable((841.0, 594.0), (841.0, 594.0), margins, PlotScale::Fit);
+        assert!((s - 559.0 / 594.0).abs() < 1e-12, "scale {s}");
+        assert!(
+            (ox - (5.0 + (830.0 - 841.0 * s) / 2.0)).abs() < 1e-9,
+            "ox {ox}"
+        );
+        assert!((oy - 17.0).abs() < 1e-9, "oy {oy}");
+    }
+
+    /// A layout plotted as a window fitted to the sheet lays paper space out
+    /// in the millimetres the plot gives it: 1 mm per unit for a window that
+    /// spans a full-bleed sheet, as the commercial application plots it.
+    #[test]
+    fn a_window_fitted_to_a_full_bleed_sheet_keeps_millimetre_units() {
+        let mut l = document::objects::Layout::new("07");
+        l.paper_width = 841.0;
+        l.paper_height = 594.0;
+        l.plot_paper_units = 1;
+        l.plot_type = 4;
+        l.plot_flags.use_standard_scale = true;
+        l.plot_flags.plot_centered = true;
+        l.plot_scale_type = 0;
+        l.plot_window_max_x = 841.0;
+        l.plot_window_max_y = 594.0;
+        let f = layout_unit_factor(&l);
+        assert!((f - 1.0).abs() < 1e-12, "units per mm {f}");
+        let ((x0, y0), (x1, y1)) = layout_sheet(&l).expect("a sheet");
+        assert!(x0.abs() < 1e-9 && y0.abs() < 1e-9, "({x0}, {y0})");
+        assert!(
+            (x1 - 841.0).abs() < 1e-9 && (y1 - 594.0).abs() < 1e-9,
+            "({x1}, {y1})"
+        );
     }
 }

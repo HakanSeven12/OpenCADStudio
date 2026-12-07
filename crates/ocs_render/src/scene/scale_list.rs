@@ -378,23 +378,19 @@ impl Scene {
 
     pub fn scale_list(&self) -> Vec<(String, f32, f64)> {
         let mut list: Vec<(String, f32, f64)> = self
-            .session.document
-            .objects
-            .values()
-            .filter_map(|o| match o {
+            .scale_objects()
+            .filter_map(|(_, s)| {
                 // Skip xref-derived scales. Scales pulled in from an external
                 // reference get an "_XREF" suffix ("1:50_XREF"); unbound
                 // dependent symbols carry a "xref|name" prefix. Neither
                 // belongs to this drawing's own scale list.
-                ObjectType::Scale(s)
-                    if !s.is_temporary
-                        && !s.name.contains('|')
-                        && !s.name.to_ascii_uppercase().ends_with("_XREF") =>
-                {
+                (!s.is_temporary
+                    && !s.name.contains('|')
+                    && !s.name.to_ascii_uppercase().ends_with("_XREF"))
+                .then(|| {
                     let factor = self.effective_scale_factor(s);
-                    Some((s.name.clone(), (1.0 / factor) as f32, factor))
-                }
-                _ => None,
+                    (s.name.clone(), (1.0 / factor) as f32, factor)
+                })
             })
             .collect();
         list.sort_by(|a, b| a.2.total_cmp(&b.2));
@@ -491,10 +487,9 @@ impl Scene {
         {
             return Some(h);
         }
-        let owner = self.session.document.objects.values().find_map(|o| match o {
-            ObjectType::Scale(s) if !s.is_temporary => Some(s.owner_handle),
-            _ => None,
-        })?;
+        let owner = self
+            .scale_objects()
+            .find_map(|(_, s)| (!s.is_temporary).then_some(s.owner_handle))?;
         matches!(
             self.session.document.objects.get(&owner),
             Some(ObjectType::Dictionary(_))
@@ -655,7 +650,7 @@ impl Scene {
         // nothing to read otherwise, and is off.
         let layout = self.session.current_layout_object_handle();
         let set_here = layout
-            .and_then(|layout| self.session.document.xrecord(layout, "OPEN_CAD_ANNOTATION_STATE"))
+            .and_then(|layout| self.xrecord_cached(layout, "OPEN_CAD_ANNOTATION_STATE"))
             .and_then(|record| {
                 record.entries.iter().find_map(|entry| match entry.value {
                     XRecordValue::Bool(value) if entry.code == 290 => Some(value),

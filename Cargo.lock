@@ -4966,12 +4966,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_ifc"
+version = "0.1.0"
+dependencies = [
+ "bim-drawing",
+ "bim-drawing-ifc",
+ "getrandom 0.4.3",
+ "log",
+ "opencaddocument",
+ "serde_json",
+ "sha2 0.11.1",
+]
+
+[[package]]
 name = "ocs_io"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bim-drawing",
- "bim-drawing-ifc",
  "bincode",
  "dwg-thumbnailer",
  "encoding_rs",
@@ -4993,6 +5005,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "ocs_base",
  "ocs_geom",
+ "ocs_ifc",
  "ocs_model",
  "ocs_plugin_api",
  "ocs_save",

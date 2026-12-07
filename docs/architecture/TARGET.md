@@ -11,6 +11,7 @@ This page is the plan. [`RULES.md`](RULES.md) is the rule that holds today; CI e
 | `ocs_base` | 0 | `par`, `perf`, `i18n`, `config`, `network`, `wildcard`, `xml_depth`, `schema_validation`, `sys`, `sysinfo`, `paths`, `icon_assets`, `text_match` |
 | `ocs_geom`, `ocs_solid`, `ocs_constraints` | 0 | as today |
 | `ocs_model` | 1 | `entities`, `display`, `text`, `parametric`, `filter`, `calc`, `catalog`, `media`: the drawing model and its behaviour, what it draws as and the libraries and files it reads, with no GUI or GPU types |
+| `ocs_ifc` | 2 | `ifc_plan`: the IFC plan adapter, on open-bim-drawing and the document alone; headless, so `cargo test -p ocs_ifc` needs no windowing, GPU or solid modelling |
 | `ocs_io` | 2 | file formats; depends on the model, not on rendering |
 | `ocs_session` | 2 | one open drawing being edited: the document, selection, undo, visibility and isolation, and the document operations (copy and paste, block definitions) that `Scene` and `app` hold today |
 | `ocs_render` | 2 | tessellation, the render caches and the GPU pipeline; reads a session, never edits it |
@@ -19,7 +20,7 @@ This page is the plan. [`RULES.md`](RULES.md) is the rule that holds today; CI e
 | `opencadstudio` | 6 | the application shell, the plugin host and the front doors (`rest`, `cli`) |
 | `ocs_mcp` | 6 | the MCP front door (`mcp`, `mcp_intent`, `mcp_ops`) |
 
-`CRATES` in `scripts/arch_check.py` holds this table as data. A crate's tests may also use the same-layer crates in `TEST_MAY_USE`, as dev-dependencies that make no cycle: the renderer's tests save and reopen drawings through `ocs_io`, which never uses the renderer. A module the table does not name is in the crate of its layer. Layer 2 has three crates: `io` and `ifc_plan` are in `ocs_io`, `scene`, `gpu_backend` and `snap` in `ocs_render`, and `catalog` is in none yet. `python3 scripts/arch_check.py readiness` lists what keeps each crate from building alone, and the [Code Health](https://github.com/HakanSeven12/OpenCADStudio/wiki/Code-Health) page shows it for each release.
+`CRATES` in `scripts/arch_check.py` holds this table as data. A crate's tests may also use the same-layer crates in `TEST_MAY_USE`, as dev-dependencies that make no cycle: the renderer's tests save and reopen drawings through `ocs_io`, which never uses the renderer. A module the table does not name is in the crate of its layer. Layer 2 has four crates: `io` is in `ocs_io`, `ifc_plan` in `ocs_ifc` (which `ocs_io` re-exports), `scene`, `gpu_backend` and `snap` in `ocs_render`, and `catalog` is in none yet. `python3 scripts/arch_check.py readiness` lists what keeps each crate from building alone, and the [Code Health](https://github.com/HakanSeven12/OpenCADStudio/wiki/Code-Health) page shows it for each release.
 
 ## The order
 

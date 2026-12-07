@@ -95,7 +95,8 @@ CRATES = [
                      "schema_validation", "sys", "sysinfo", "paths", "icon_assets", "text_match"]),
     ("ocs_model", 1, ["entities", "parametric", "filter", "calc", "display", "text", "catalog",
                       "media"]),
-    ("ocs_io", 2, ["io", "ifc_plan"]),
+    ("ocs_ifc", 2, ["ifc_plan"]),  # headless IFC adapter; ocs_io re-exports it
+    ("ocs_io", 2, ["io"]),
     ("ocs_session", 2, []),  # made by splitting `Scene` (TARGET.md, step 6)
     ("ocs_render", 2, ["scene", "gpu_backend", "snap"]),
     ("ocs_commands", 3, ["command", "plugin_catalog", "modules", "entity_creation", "loader", "output"]),
@@ -120,6 +121,7 @@ OTHER_CRATES = {
 MAY_USE = {
     ("ocs_render", "ocs_session"),
     ("ocs_io", "ocs_session"),
+    ("ocs_io", "ocs_ifc"),
     ("ocs_base", "ocs_plugin_api"),
     ("ocs_base", "rfd_android"),
     ("ocs_solid", "ocs_geom"),

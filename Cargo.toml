@@ -21,6 +21,7 @@ members = [
     "crates/ocs_base",
     "crates/ocs_model",
     "crates/ocs_io",
+    "crates/ocs_ifc",
     "crates/ocs_render",
     "crates/ocs_session",
     "crates/ocs_commands",

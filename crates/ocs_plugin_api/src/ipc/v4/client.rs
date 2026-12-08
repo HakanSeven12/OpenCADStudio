@@ -47,12 +47,16 @@ const DROP_LOG_INTERVAL: Duration = Duration::from_secs(1);
 /// those messages; see the enqueue site in `reader_thread`.
 type NotificationQueue = VecDeque<(Option<u64>, HostNotification)>;
 
+/// Maximum number of unanswered pipelined `post` requests before falling back
+/// to a synchronous `request` round-trip for natural backpressure.
+const MAX_PIPELINED_POSTS: usize = 128;
+
 /// Shared state between the plugin main thread, the reader thread, and any
 /// cloned `V4PluginHostApi` proxies.
 struct Shared {
     writer: Mutex<Stream>,
     next_id: AtomicU64,
-    in_flight: Mutex<HashMap<u64, mpsc::Sender<PluginResponse>>>,
+    in_flight: Mutex<HashMap<u64, Option<mpsc::Sender<PluginResponse>>>>,
 }
 
 /// A frame the V4 reader thread delivers to the plugin runner loop.
@@ -219,15 +223,19 @@ fn reader_thread(
         loop {
             match recv::<HostToPluginV4>(&mut reader) {
                 Ok(HostToPluginV4::Response { id, payload }) => {
-                    let tx = shared
+                    let slot = shared
                         .in_flight
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&id);
-                    if let Some(tx) = tx {
-                        let _ = tx.send(payload);
-                    } else {
-                        eprintln!("[plugin] V4 reader: unexpected response id={id}");
+                    match slot {
+                        Some(Some(tx)) => {
+                            let _ = tx.send(payload);
+                        }
+                        Some(None) => {}
+                        None => {
+                            eprintln!("[plugin] V4 reader: unexpected response id={id}");
+                        }
                     }
                 }
                 Ok(HostToPluginV4::Notification(envelope)) => {
@@ -396,7 +404,7 @@ fn send_plugin_request(
         .in_flight
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, tx);
+        .insert(id, Some(tx));
     let send_result = {
         let mut writer = shared.writer.lock().unwrap_or_else(|e| e.into_inner());
         send(
@@ -425,6 +433,49 @@ fn send_plugin_request(
             ),
         )),
     }
+}
+
+/// Pipeline a fire-and-forget request onto the V4 stream without blocking for
+/// its response while keeping strict socket write order, falling back to a
+/// synchronous round-trip once `MAX_PIPELINED_POSTS` are already in flight.
+fn send_plugin_request_pipelined(
+    shared: &Arc<Shared>,
+    tab_id: Option<u64>,
+    req: PluginRequest,
+) -> Result<(), crate::ipc::transport::TransportError> {
+    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    let can_pipeline = {
+        let mut guard = shared.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= MAX_PIPELINED_POSTS {
+            false
+        } else {
+            guard.insert(id, None);
+            true
+        }
+    };
+    if !can_pipeline {
+        return send_plugin_request(shared, tab_id, req).map(|_| ());
+    }
+    let send_result = {
+        let mut writer = shared.writer.lock().unwrap_or_else(|e| e.into_inner());
+        send(
+            &mut writer,
+            &PluginToHostV4::Request {
+                id,
+                tab_id,
+                payload: req,
+            },
+        )
+    };
+    if let Err(error) = send_result {
+        shared
+            .in_flight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Thread-safe wrapper around the V4 connection so worker threads can issue
@@ -456,6 +507,15 @@ impl PluginRequestSender for V4PluginRequestSender {
             }
         }
         Ok(response)
+    }
+
+    fn post(&self, req: PluginRequest) -> Result<(), PluginRequestError> {
+        send_plugin_request_pipelined(
+            &self.shared,
+            Some(self.tab_id.load(Ordering::Relaxed)),
+            req,
+        )
+        .map_err(|e| PluginRequestError(e.to_string()))
     }
 }
 
@@ -2230,5 +2290,54 @@ mod tests {
             runner.join().unwrap(),
             ["DocumentSnapshot", "AddEntity", "AddEntity", "GetEntitiesBatch"]
         );
+    }
+
+    #[test]
+    fn v4_request_sender_post_pipelines_in_fifo_order() {
+        let (client_stream, mut host_stream) = connect_pair();
+        let client = V4Client::from_stream_for_test(client_stream);
+        let sender = V4PluginRequestSender {
+            shared: Arc::clone(&client.shared),
+            tab_id: AtomicU64::new(7),
+        };
+
+        // Host reader drains incoming requests without sending any replies until
+        // all 50 requests have arrived, proving `post` pipelines without waiting
+        // for per-line responses while preserving strict FIFO order.
+        let host = thread::spawn(move || {
+            let mut received = Vec::new();
+            for _ in 0..50 {
+                let PluginToHostV4::Request { id, payload, .. } =
+                    recv::<PluginToHostV4>(&mut host_stream).expect("request frame")
+                else {
+                    panic!("expected request");
+                };
+                let PluginRequest::PushOutput(line) = payload else {
+                    panic!("expected PushOutput");
+                };
+                received.push((id, line));
+            }
+            for (id, _) in &received {
+                send(
+                    &mut host_stream,
+                    &HostToPluginV4::Response {
+                        id: *id,
+                        payload: PluginResponse::Ok,
+                    },
+                )
+                .expect("reply");
+            }
+            received.into_iter().map(|(_, line)| line).collect::<Vec<_>>()
+        });
+
+        for i in 0..50 {
+            sender
+                .post(PluginRequest::PushOutput(format!("line-{i}")))
+                .expect("post succeeds");
+        }
+
+        let seen = host.join().expect("host thread");
+        let expected: Vec<String> = (0..50).map(|i| format!("line-{i}")).collect();
+        assert_eq!(seen, expected);
     }
 }

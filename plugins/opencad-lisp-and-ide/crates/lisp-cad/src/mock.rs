@@ -227,6 +227,11 @@ impl CadBridge for MockCadBridge {
         Ok(())
     }
 
+    fn unregister_command(&mut self, name: &str) -> Result<(), String> {
+        self.registered_commands.remove(&name.to_ascii_uppercase());
+        Ok(())
+    }
+
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
         let added = self.registered_apps.insert(name.to_ascii_uppercase());
         if added && self.tbl_search("APPID", name).is_none() {

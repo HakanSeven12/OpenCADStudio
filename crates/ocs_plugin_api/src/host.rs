@@ -40,6 +40,14 @@ use crate::scene::{PanelScene, SceneRevision, SurfaceReject, SurfaceRejectCode};
 /// Out-of-process V4 plugins implement this; in-process hosts may return `None`.
 pub trait PluginRequestSender: Send + Sync {
     fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError>;
+
+    /// Send a request without waiting immediately for its response.
+    /// Ordering on the wire is still preserved when called from a single thread;
+    /// implementations may fall back to [`Self::request`] when pipelining is unavailable
+    /// or its in-flight window is full.
+    fn post(&self, req: PluginRequest) -> Result<(), PluginRequestError> {
+        self.request(req).map(|_| ())
+    }
 }
 
 /// One page of [`HostApi::query_entities`] (API v14).

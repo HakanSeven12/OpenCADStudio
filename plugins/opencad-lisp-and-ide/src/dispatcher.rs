@@ -3,11 +3,16 @@ use ocs_plugin_api::host::HostApi;
 pub static LAST_DISPATCHED_COMMAND: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn get_last_dispatched_command() -> Option<String> {
-    LAST_DISPATCHED_COMMAND.lock().unwrap().clone()
+    LAST_DISPATCHED_COMMAND
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 pub fn set_last_dispatched_command(cmd: Option<String>) {
-    *LAST_DISPATCHED_COMMAND.lock().unwrap() = cmd;
+    *LAST_DISPATCHED_COMMAND
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = cmd;
 }
 
 pub fn parse_script_path_arg(rest: &str) -> &str {
@@ -33,8 +38,10 @@ pub fn parse_script_path_arg(rest: &str) -> &str {
 
 pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
     crate::rust_lisp::apply_deferred_edits(host);
-    crate::rust_lisp::ensure_tab_initialized(host);
-    crate::rust_lisp::sync_pending_ide_scripts_for_tab(host);
+    if !crate::context::is_in_host_call() {
+        crate::rust_lisp::ensure_tab_initialized(host);
+        crate::rust_lisp::sync_pending_ide_scripts_for_tab(host);
+    }
     let mut trimmed = cmd.trim();
     if trimmed.is_empty() {
         return false;
@@ -56,6 +63,12 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
 
     // Direct S-expression in CAD command line: e.g. (+ 1 2) or (command "_.CIRCLE" ...)
     if trimmed.starts_with('(') {
+        if crate::context::is_in_host_call() {
+            host.push_error(
+                "Cannot re-entrantly invoke LISP command from within an active LISP (command ...) call; call the LISP function directly instead.",
+            );
+            return true;
+        }
         set_last_dispatched_command(Some(trimmed.to_string()));
         let _ = crate::rust_lisp::eval_lisp_expr(trimmed, host);
         return true;
@@ -85,6 +98,12 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
 
     match primary.as_str() {
         "LSPRUN" | "LISPRUN" => {
+            if crate::context::is_in_host_call() {
+                host.push_error(
+                    "Cannot re-entrantly invoke LISP command from within an active LISP (command ...) call; call the LISP function directly instead.",
+                );
+                return true;
+            }
             if rest.is_empty() {
                 host.push_error(&crate::i18n::tr("cmd-usage-lsprun"));
                 return true;
@@ -107,6 +126,12 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
                     return true;
                 }
                 host.push_info(&crate::i18n::tr("cmd-usage-lsp"));
+                return true;
+            }
+            if crate::context::is_in_host_call() {
+                host.push_error(
+                    "Cannot re-entrantly invoke LISP command from within an active LISP (command ...) call; call the LISP function directly instead.",
+                );
                 return true;
             }
             if primary == "APPLOAD" && crate::experimental_notice::claim_daily_notice() {
@@ -165,6 +190,12 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
             true
         }
         "LSPRELOAD" | "PYRELOAD" => {
+            if crate::context::is_in_host_call() {
+                host.push_error(
+                    "Cannot re-entrantly invoke LISP command from within an active LISP (command ...) call; call the LISP function directly instead.",
+                );
+                return true;
+            }
             match crate::rust_lisp::ensure_scripts_dir() {
                 Ok(dir) => {
                     let scripts = crate::rust_lisp::list_lisp_scripts();
@@ -217,6 +248,12 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
         _ => {
             // Check if matches a registered OpenCAD LISP command in the active drawing tab (from defun c:NAME)
             if crate::rust_lisp::has_lisp_command_for_tab(host.tab_id(), &primary) {
+                if crate::context::is_in_host_call() {
+                    host.push_error(
+                        "Cannot re-entrantly invoke LISP command from within an active LISP (command ...) call; call the LISP function directly instead.",
+                    );
+                    return true;
+                }
                 let args: Vec<String> = if rest.is_empty() {
                     Vec::new()
                 } else {

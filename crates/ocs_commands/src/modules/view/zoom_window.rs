@@ -124,15 +124,17 @@ impl CadCommand for ZoomWindowCommand {
                 self.scale_prompt = true;
                 return Some(CmdResult::NeedPoint);
             }
-            // A scale factor straight at the first prompt: n, nX or nXP.
+            // A scale factor straight at the first prompt: n, nX or nXP. No
+            // decimal comma: `5,5` is the first corner, left to the point step.
             upper
                 if upper.ends_with('X')
                     || upper.ends_with("XP")
-                    || crate::entities::entry::parse_entry(
-                        upper,
-                        crate::entities::entry::EntryKind::Scalar,
-                    )
-                    .is_ok() =>
+                    || (!upper.contains(',')
+                        && crate::entities::entry::parse_entry(
+                            upper,
+                            crate::entities::entry::EntryKind::Scalar,
+                        )
+                        .is_ok()) =>
             {
                 return Some(CmdResult::Dispatch(format!("ZOOM SCALE {text}")));
             }
@@ -273,6 +275,10 @@ mod typed_unit_tests {
         assert!(
             command.on_text_input("2M").is_none(),
             "a length is no scale"
+        );
+        assert!(
+            command.on_text_input("5,5").is_none(),
+            "a typed corner is left to on_point"
         );
     }
 }

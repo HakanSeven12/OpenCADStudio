@@ -541,7 +541,7 @@ impl CadCommand for OrientationParameterCommand {
             // goes to the point step; other text it cannot read is refused.
             let value = if text.is_empty() {
                 0.0
-            } else if let Some(value) = crate::entities::common::parse_typed_direction(text) {
+            } else if let Some(value) = crate::entities::common::parse_direction(text) {
                 value
             } else if crate::entities::coord_parse::parse_coord(text).is_some() {
                 return None;
@@ -581,10 +581,11 @@ impl CadCommand for OrientationParameterCommand {
             return Some(CmdResult::NeedPoint);
         }
         // After the radius point an angle (a direction); before it a radius.
+        // No decimal comma: `5,5` is a typed point, left to the point step.
         let value = if self.second.is_some() {
-            crate::entities::common::parse_typed_direction(text)?
+            crate::entities::common::parse_direction(text)?
         } else {
-            crate::entities::common::parse_typed_length(text)?
+            crate::entities::common::parse_length(text)?
         };
         Some(if self.second.is_some() {
             self.rotation_at(value.rem_euclid(std::f64::consts::TAU))
@@ -1145,6 +1146,10 @@ mod typed_unit_tests {
 
             let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
             command.base = Some(DVec3::ZERO);
+            assert!(
+                command.on_text_input("5,5").is_none(),
+                "a typed point is left to on_point"
+            );
             let _ = command.on_text_input("1cm");
             assert_eq!(command.second, Some(DVec3::new(10.0, 0.0, 0.0)));
         });

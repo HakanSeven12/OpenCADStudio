@@ -23,7 +23,8 @@
 //!   caps: paths 1..=64, handles 1..=256, page limit 1..=200 (default 50),
 //!   and 64 KiB of JSON per item answer — an over-cap answer is refused
 //!   naming the cap, never truncated. The 100,000-row scan cap bounds a
-//!   page read only: a single-value read (`get`) decodes the object's
+//!   page read and a kind listing only: a single-value read (`get`) decodes
+//!   the object's
 //!   parameters once per item — for a surface its whole triangulation, for
 //!   a point group its whole point list — and that work has no row limit.
 //! - **The revision is the drawing's.** One counter exists per document tab
@@ -46,6 +47,19 @@
 //! keys the op does not take are refused per item, the drawing's revision
 //! is reported and an expected one is a `Conflict`, and answers hold
 //! primitives only under the 64 KiB cap.
+//!
+//! Stage S03d adds the kind listing. `entity.list@1` answers the objects
+//! of one kind — each with its handle and kind — in the document's natural
+//! order, one bounded page at a time, with the true total of the kind and
+//! a flag that says whether rows remain past the page. There is no offset
+//! argument: the next page comes from the answer's cursor alone, in the
+//! form `entity.page@1` serves, bound to the kind and the drawing
+//! revision. The point-group kind's list carries the drawing's automatic
+//! `_All Points` group with the named groups: a list serves every object
+//! the kind registry recognizes, the same recognition `entity.resolve@1`
+//! and `entity.get@1` answer by. The scan that collects a kind's objects
+//! counts every entity or object it visits against the scan cap, and a
+//! drawing too full to scan whole refuses the item with no partial list.
 //!
 //! The cursor's checksum is not a secret: a plugin can construct a cursor
 //! this host accepts, and with it can at most start the same page at
@@ -104,6 +118,15 @@ pub(crate) fn entity_dependents(
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
     serve(document, revision, request, dependents_item)
+}
+
+/// Serves a well-formed `entity.list@1` request.
+pub(crate) fn entity_list(
+    document: &document::Document,
+    revision: u64,
+    request: &OpRequest,
+) -> Result<OpResponse, String> {
+    serve(document, revision, request, list_item)
 }
 
 /// The registry rules first (caps, undo, apply — the rules every listed op
@@ -1324,6 +1347,218 @@ fn bounded_list(found: Vec<crate::plugin::dependents::Dependent>) -> (Vec<Value>
     (entries, total, truncated)
 }
 
+// ----------------------------------------------------------------- list
+
+/// The verdict on one `list` item: the objects of the named kind, in the
+/// document's natural order — at most the range's limit of them, each with
+/// its handle and kind — with the true total of the kind, a flag that says
+/// whether rows remain past the page, and the drawing's revision. There is
+/// no offset argument: the next page comes from the answer's cursor alone,
+/// in the form `entity.page@1` serves, bound to the kind and the revision.
+fn list_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+    let Ok(map) = parsed_args(args_json) else {
+        return list_shape_refusal("the item's arguments are not a JSON object");
+    };
+    let unknown = unknown_key_errors(&map, &["kind", "range", "expected_rev"]);
+    if !unknown.is_empty() {
+        return refused(
+            "InvalidRequest",
+            "list takes no argument keys but \"kind\", \"range\" and \"expected_rev\"",
+            unknown,
+        );
+    }
+    let Some(kind_id) = map.get("kind").and_then(Value::as_str) else {
+        return list_shape_refusal("list takes \"kind\" as the id of a registered kind");
+    };
+    let Some(kind) = crate::plugin::kinds::find_kind(kind_id) else {
+        return refused(
+            "UnknownKind",
+            &format!("no registered kind carries the id {kind_id:?}"),
+            Vec::new(),
+        );
+    };
+    if let Some(outcome) = expected_revision(&map, revision) {
+        return outcome;
+    }
+    let range = match map.get("range") {
+        None | Some(Value::Null) => None,
+        Some(range) => {
+            let Some(range) = range.as_object() else {
+                return list_shape_refusal(
+                    "list takes \"range\" as an object with a cursor and a limit",
+                );
+            };
+            if range.len() > 2 || range.keys().any(|key| key != "cursor" && key != "limit") {
+                return list_shape_refusal("a range takes no keys but \"cursor\" and \"limit\"");
+            }
+            Some(range)
+        }
+    };
+    let limit = match range.and_then(|range| range.get("limit")) {
+        None | Some(Value::Null) => u64::from(PAGE_DEFAULT_LIMIT),
+        Some(limit) => {
+            let Some(limit) = limit.as_u64() else {
+                return list_shape_refusal("a range's \"limit\" is an unsigned row count");
+            };
+            if limit == 0 || limit > u64::from(PAGE_MAX_LIMIT) {
+                return refused(
+                    "InvalidRequest",
+                    &format!("a page serves 1 to {PAGE_MAX_LIMIT} rows, not {limit}"),
+                    vec![field_error(
+                        "/range/limit",
+                        "LimitOutOfRange",
+                        &format!("the limit is 1 to {PAGE_MAX_LIMIT}"),
+                    )],
+                );
+            }
+            limit
+        }
+    };
+    let start: usize = match range.and_then(|range| range.get("cursor")) {
+        None | Some(Value::Null) => 0usize,
+        Some(cursor) => {
+            let Some(cursor) = cursor.as_str() else {
+                return list_shape_refusal("a range's \"cursor\" is the text the last page served");
+            };
+            let Ok(cursor) = decode_cursor(cursor) else {
+                return refused(
+                    "Conflict",
+                    "the cursor's checksum does not match; the text is altered or no cursor",
+                    Vec::new(),
+                );
+            };
+            match list_resume_from(&cursor, kind.id, revision) {
+                Ok(start) => start,
+                Err(outcome) => return outcome,
+            }
+        }
+    };
+    let found = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
+        Ok(found) => found,
+        Err(examined) => return list_cap_refusal(examined),
+    };
+    let total = found.len();
+    let start = start.min(total);
+    let end = (start + limit as usize).min(total);
+    let objects: Vec<Value> = found[start..end]
+        .iter()
+        .map(|handle| {
+            serde_json::json!({
+                "ref": format!("{handle:X}"),
+                "kind": kind.id,
+            })
+        })
+        .collect();
+    let truncated = end < total;
+    let cursor = truncated.then(|| {
+        encode_cursor(&serde_json::json!({
+            "k": kind.id,
+            "r": revision,
+            "o": end,
+        }))
+    });
+    applied(serde_json::json!({
+        "rev": revision,
+        "objects": objects,
+        "total": total,
+        "truncated": truncated,
+        "cursor": cursor,
+    }))
+}
+
+fn list_shape_refusal(message: &str) -> OpItemOutcome {
+    refused("InvalidRequest", message, Vec::new())
+}
+
+/// The offset a resumed list page starts at, after the cursor has matched
+/// the request: the same kind and a snapshot at the drawing's current
+/// revision. Any mismatch is a `Conflict` — a cursor never silently
+/// continues on another snapshot or another kind's list.
+fn list_resume_from(cursor: &Value, kind_id: &str, revision: u64) -> Result<usize, OpItemOutcome> {
+    if cursor["r"].as_u64() != Some(revision) {
+        return Err(refused(
+            "Conflict",
+            &format!(
+                "the cursor is bound to revision {}; the drawing is at revision {revision}",
+                cursor["r"].as_u64().unwrap_or(0)
+            ),
+            Vec::new(),
+        ));
+    }
+    if cursor["k"].as_str() != Some(kind_id) {
+        return Err(refused(
+            "Conflict",
+            "the cursor was made for another kind's list",
+            Vec::new(),
+        ));
+    }
+    Ok(cursor["o"].as_u64().unwrap_or(0) as usize)
+}
+
+/// Every handle of one kind, in the document's natural order — the
+/// entities in their order, the objects in their map's order, the order
+/// the host's own scans answer. The walk counts every entity or object it
+/// visits against `cap` and stops with `Err(rows)` and no partial list
+/// past it (P18). Pure read.
+fn scan_kind(
+    document: &document::Document,
+    kind: &crate::plugin::kinds::CivilKind,
+    cap: u64,
+) -> Result<Vec<Handle>, usize> {
+    let mut found: Vec<Handle> = Vec::new();
+    let mut examined = 0usize;
+    match kind.collection {
+        "entities" => {
+            for entity in document.entities() {
+                examined += 1;
+                if u64::try_from(examined).unwrap_or(u64::MAX) > cap {
+                    return Err(examined);
+                }
+                let document::EntityType::Extended(extended) = entity else {
+                    continue;
+                };
+                let document::entities::ExtendedEntityData::Arch(data) = &extended.data else {
+                    continue;
+                };
+                if data.dxf_name == kind.dxf_name {
+                    found.push(extended.common.handle);
+                }
+            }
+        }
+        "objects" => {
+            for object in document.objects.values() {
+                examined += 1;
+                if u64::try_from(examined).unwrap_or(u64::MAX) > cap {
+                    return Err(examined);
+                }
+                let document::objects::ObjectType::Arch(record) = object else {
+                    continue;
+                };
+                if record.dxf_name == kind.dxf_name {
+                    found.push(record.handle);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(found)
+}
+
+/// The refusal for a kind scan that passed the row cap: the scan visits
+/// every entity or object of the drawing for the true total, so there is
+/// no partial list (P18).
+fn list_cap_refusal(examined: usize) -> OpItemOutcome {
+    refused(
+        "ScanCapExceeded",
+        &format!(
+            "listing this kind would examine more than the {} rows one read may examine \
+             (about {examined} rows were in reach); the drawing holds too many objects",
+            ops::MAX_ROWS_EXAMINED
+        ),
+        Vec::new(),
+    )
+}
+
 /// Test helpers shared by the reads' and the dependents lookup's tests
 /// (this crate's tests only — never part of the production build): a
 /// drawing the civil writers accept, and the alignment and profile
@@ -1386,7 +1621,8 @@ mod tests {
     use super::*;
     use super::test_support::{alignment, drawing, profile};
     use ocs_plugin_api::ops::{
-        OpApply, OpItem, MAX_ROWS_EXAMINED, OP_AGGREGATE, OP_DEPENDENTS, OP_GET, OP_RESOLVE,
+        OpApply, OpItem, MAX_ROWS_EXAMINED, OP_AGGREGATE, OP_DEPENDENTS, OP_GET, OP_LIST,
+        OP_RESOLVE,
     };
 
     /// The empty drawing: the shape refusals run before any document data
@@ -2145,5 +2381,194 @@ mod tests {
         // The response stays within the frame caps.
         assert_eq!(response.check_shape(), Ok(()));
         assert_eq!(response.undo_step, None);
+    }
+
+    /// A list item without a kind, with an unknown kind or an unknown key,
+    /// with an out-of-range limit or a stale expected revision, is refused
+    /// per item. An unknown key may carry multi-byte text safely.
+    #[test]
+    fn list_refuses_items_outside_its_shape() {
+        let document = empty_document();
+        for (args, code) in [
+            ("{}", "InvalidRequest"),
+            (r#"{"kind":42}"#, "InvalidRequest"),
+            (r#"{"kind":"nope"}"#, "UnknownKind"),
+            (r#"{"kind":"alignment","handle":"2A"}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":5}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":{"offset":5}}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":{"limit":"50"}}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":{"limit":0}}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":{"limit":201}}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","range":{"cursor":5}}"#, "InvalidRequest"),
+            (r#"{"kind":"alignment","cursor":"x"}"#, "InvalidRequest"),
+            // The empty drawing is at revision 0.
+            (r#"{"kind":"alignment","expected_rev":3}"#, "Conflict"),
+        ] {
+            let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+            let (rejected, message, errors) = rejection_of(&response.results[0].outcome);
+            assert_eq!(rejected, code, "{args}: {message}");
+            if args.contains("limit\":0") || args.contains("limit\":201") {
+                assert!(
+                    errors.iter().any(|error| {
+                        error.path == "/range/limit" && error.code == "LimitOutOfRange"
+                    }),
+                    "{args}: {errors:?}"
+                );
+            }
+        }
+        // An unknown key is refused with a field error naming it, and
+        // multi-byte text in the key reaches the error whole.
+        let (code, _, errors) = rejection_of(
+            &entity_list(
+                &document,
+                0,
+                &request(OP_LIST, "{\"kind\":\"alignment\",\"róuota\":1}"),
+            )
+            .unwrap()
+            .results[0]
+            .outcome,
+        );
+        assert_eq!(code, "InvalidRequest");
+        assert!(errors.iter().any(|error| error.path == "/róuota"), "{errors:?}");
+        // An altered request stays a refusal, never a panic.
+        let response =
+            entity_list(&document, 0, &request(OP_LIST, "{\"kind\":\"aliégn\"}")).unwrap();
+        assert_eq!(rejection_of(&response.results[0].outcome).0, "UnknownKind");
+        assert_eq!(response.check_shape(), Ok(()));
+    }
+
+    /// The list over real civil data: the objects of the kind in the
+    /// document's natural order — the alignments, not the profile — one
+    /// bounded page at a time, every object exactly once, under the true
+    /// total, the truncation flag and the revision. The point group scans
+    /// the drawing's objects; a kind with no objects answers an empty list.
+    #[test]
+    fn list_answers_the_objects_of_a_kind_in_bounded_pages() {
+        let mut document = drawing();
+        let first = alignment(&mut document, "AL-LIST-1");
+        let second = alignment(&mut document, "AL-LIST-2");
+        profile(&mut document, first, "PROF-LIST");
+        let third = alignment(&mut document, "AL-LIST-3");
+        let list = |extra: &str| {
+            let args = format!(r#"{{"kind":"alignment"{extra}}}"#);
+            let response = entity_list(&document, 0, &request(OP_LIST, &args)).unwrap();
+            summary_of(&response.results[0].outcome)
+        };
+        // The whole list, in the document's entity order.
+        let all = list("");
+        assert_eq!(all["rev"], 0);
+        assert_eq!(all["total"], 3);
+        assert_eq!(all["truncated"], false);
+        assert!(all["cursor"].is_null());
+        assert_eq!(
+            all["objects"].as_array().unwrap(),
+            &[
+                serde_json::json!({ "ref": format!("{first:X}"), "kind": "alignment" }),
+                serde_json::json!({ "ref": format!("{second:X}"), "kind": "alignment" }),
+                serde_json::json!({ "ref": format!("{third:X}"), "kind": "alignment" }),
+            ]
+        );
+        // The range's limits: 1 and 200 are accepted, and the default is
+        // the page read's 50.
+        let paged = list(r#","range":{"limit":1}"#);
+        assert_eq!(paged["objects"].as_array().unwrap().len(), 1);
+        assert_eq!(paged["truncated"], true);
+        assert_eq!(list(r#","range":{"limit":200}"#)["total"], 3);
+        assert_eq!(list(r#","range":{}"#)["objects"].as_array().unwrap().len(), 3);
+        // Paging two at a time: the cursor alone continues, to the end,
+        // every object exactly once.
+        let page = |extra: &str| list(&format!(r#","range":{{{extra}}}"#));
+        let first_page = page(r#""limit":2"#);
+        let cursor = first_page["cursor"].as_str().expect("a cursor").to_owned();
+        let last_page = page(&format!(r#""cursor":"{cursor}""#));
+        let objects = last_page["objects"].as_array().unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0]["ref"], format!("{third:X}"));
+        assert_eq!(last_page["total"], 3);
+        assert_eq!(last_page["truncated"], false);
+        assert!(last_page["cursor"].is_null(), "the last page names no cursor");
+        // The cursor binds the kind and the revision: another kind's item,
+        // another revision, and altered text are all refused.
+        let resume = |rev: u64, kind: &str, cursor: &str| {
+            let args = format!(r#"{{"kind":"{kind}","range":{{"cursor":"{cursor}"}}}}"#);
+            let response = entity_list(&document, rev, &request(OP_LIST, &args)).unwrap();
+            rejection_of(&response.results[0].outcome)
+        };
+        let (code, message, _) = resume(0, "profile", &cursor);
+        assert_eq!(code, "Conflict", "{message}");
+        let (code, message, _) = resume(1, "alignment", &cursor);
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains('1'), "{message}");
+        let mut altered = cursor.clone();
+        let at = altered.rfind('-').unwrap() + 1;
+        altered.replace_range(
+            at..at + 1,
+            if altered[at..].starts_with('0') { "1" } else { "0" },
+        );
+        assert_eq!(resume(0, "alignment", &altered).0, "Conflict");
+        // The checksum is not a secret: a cursor this host accepts can
+        // name a position past the list's end, and the page answers the
+        // empty rest.
+        let past = encode_cursor(&serde_json::json!({ "k": "alignment", "r": 0, "o": 50 }));
+        let past_page = page(&format!(r#""cursor":"{past}""#));
+        assert!(past_page["objects"].as_array().unwrap().is_empty());
+        assert_eq!(past_page["total"], 3);
+        assert!(past_page["cursor"].is_null());
+        // The point-group kind scans the drawing's objects: the named group
+        // the host created is listed with its handle and kind.
+        let group = document::classes::civil::add_point_group(
+            &mut document,
+            "GRP-LIST",
+            None,
+            &[999_999],
+        )
+        .expect("the test group is created");
+        let args = r#"{"kind":"point_group"}"#;
+        let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+        let summary = summary_of(&response.results[0].outcome);
+        let objects = summary["objects"].as_array().unwrap().clone();
+        assert_eq!(summary["total"], objects.len() as u64, "the true total");
+        assert!(
+            objects.contains(&serde_json::json!({
+                "ref": format!("{group:X}"), "kind": "point_group"
+            })),
+            "the named group is listed: {objects:?}"
+        );
+        // A kind with no object in the drawing answers an empty list with
+        // a total of zero and no cursor.
+        let args = r#"{"kind":"tin_surface"}"#;
+        let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+        let summary = summary_of(&response.results[0].outcome);
+        assert_eq!(summary["total"], 0);
+        assert!(summary["objects"].as_array().unwrap().is_empty());
+        assert_eq!(summary["truncated"], false);
+        assert!(summary["cursor"].is_null());
+        // The responses stay within the frame caps.
+        assert_eq!(response.check_shape(), Ok(()));
+        assert_eq!(response.undo_step, None);
+    }
+
+    /// The kind scan counts every entity it visits against the scan cap
+    /// and stops with no partial list past it (P18); a cap that fits
+    /// answers whole.
+    #[test]
+    fn a_kind_scan_past_the_scan_cap_is_refused_whole() {
+        let mut document = drawing();
+        let target = alignment(&mut document, "AL-CAP");
+        profile(&mut document, target, "PROF-CAP");
+        let entities = document.entities().count();
+        assert!(entities >= 2, "the alignment and its profile are there");
+        let kind = crate::plugin::kinds::find_kind("alignment").unwrap();
+        let examined = scan_kind(&document, kind, entities as u64 - 1)
+            .expect_err("the cap stops the scan");
+        assert_eq!(examined, entities, "the row that passed the cap");
+        let found = scan_kind(&document, kind, entities as u64).expect("a cap that fits");
+        assert_eq!(found, vec![target]);
+        // An empty drawing scans to an empty list.
+        let empty = document::Document::default();
+        let kind = crate::plugin::kinds::find_kind("alignment").unwrap();
+        assert!(scan_kind(&empty, kind, u64::from(MAX_ROWS_EXAMINED))
+            .expect("under the cap")
+            .is_empty());
     }
 }

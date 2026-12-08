@@ -2949,6 +2949,8 @@ mod tests {
                 ocs_plugin_api::ops::OP_RESOLVE,
                 ocs_plugin_api::ops::OP_AGGREGATE,
                 ocs_plugin_api::ops::OP_DEPENDENTS,
+                // S03d: the kind listing joins the reads.
+                ocs_plugin_api::ops::OP_LIST,
                 // S05a: the create op joins the registry as its first
                 // mutating entry.
                 ocs_plugin_api::ops::OP_CREATE,

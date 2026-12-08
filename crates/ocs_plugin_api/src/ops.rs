@@ -33,7 +33,9 @@
 //! `entity.describe@1`, which the host answers from its kind registry
 //! (stage S03a); the bounded value reads `entity.get@1`, `entity.page@1`
 //! and `entity.resolve@1` (stage S03b), which the host answers from resident
-//! document data under each op's caps; the mutating op
+//! document data under each op's caps; the kind listing `entity.list@1`
+//! (stage S03d), which answers the objects of one kind in bounded pages;
+//! the mutating op
 //! `entity.create@1` (stage S05a), which the host serves through its own
 //! creation functions; and the mutating ops `entity.update@1` and
 //! `entity.delete@1` (stage S05b), which change and remove the served kinds
@@ -265,6 +267,26 @@ pub const OP_UPDATE: &str = "entity.update@1";
 ///   reports none — and the caller's declarations must list
 ///   `entity.write.<kind>@1`.
 pub const OP_DELETE: &str = "entity.delete@1";
+
+/// The read op that answers the objects of one kind (stage S03d). Each item
+/// names one registered kind id and optionally a range with a cursor and a
+/// limit (1..=[`PAGE_MAX_LIMIT`] rows, [`PAGE_DEFAULT_LIMIT`] when the
+/// range names none) and the expected drawing revision. The answer carries
+/// at most one page of the kind's objects, each with its handle and kind,
+/// in the document's natural order, plus the true total of objects of the
+/// kind, a flag that says whether rows remain past the page, and the
+/// drawing's revision. There is no offset argument: the next page comes
+/// from the answer's cursor alone, in the form `entity.page@1` serves,
+/// bound to the kind and the drawing revision — a cursor of another
+/// revision or kind is refused with `Conflict`. The point-group kind's
+/// list includes the drawing's automatic group `_All Points` with the
+/// named groups. The order of the list is the order in which the host
+/// keeps the objects in memory, which may change between two runs of the
+/// host, so a plugin should not rely on it across restarts or across a
+/// cursor from an earlier session. One item scans the drawing
+/// for the kind's objects, so the scan counts against the op's scan cap
+/// ([`MAX_ROWS_EXAMINED`]).
+pub const OP_LIST: &str = "entity.list@1";
 
 /// Most entries one summary list carries. A longer result reports the true
 /// total with `truncated: true` — never silently shortened (the boundary's
@@ -737,8 +759,8 @@ impl OpDescriptor {
 }
 
 /// The ops every host serves: the catalog read, the kind-catalog read, the
-/// three bounded reads, the aggregate and dependents reads, and the create,
-/// update and delete ops.
+/// three bounded reads, the aggregate and dependents reads, the kind
+/// listing read, and the create, update and delete ops.
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
@@ -812,6 +834,16 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         },
         OpDescriptor {
             op_id: OP_DEPENDENTS,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_LIST,
             effect: OpEffect::Read,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
@@ -1206,7 +1238,8 @@ mod tests {
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
         // The pinned catalog order; the S03c reads joined it before the
-        // S05a create op, and the S05b update and delete ops follow it.
+        // S03d kind listing, and the S05a create op and the S05b update and
+        // delete ops follow them.
         assert_eq!(
             ids,
             vec![
@@ -1217,6 +1250,7 @@ mod tests {
                 OP_RESOLVE,
                 OP_AGGREGATE,
                 OP_DEPENDENTS,
+                OP_LIST,
                 OP_CREATE,
                 OP_UPDATE,
                 OP_DELETE

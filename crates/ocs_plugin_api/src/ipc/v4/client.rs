@@ -791,6 +791,18 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn register_command_name(&mut self, name: &str) {
+        if let Err(e) = self.request(PluginRequest::RegisterCommandName(name.to_string())) {
+            eprintln!("[plugin] register_command_name failed: {e}");
+        }
+    }
+
+    fn unregister_command_name(&mut self, name: &str) {
+        if let Err(e) = self.request(PluginRequest::UnregisterCommandName(name.to_string())) {
+            eprintln!("[plugin] unregister_command_name failed: {e}");
+        }
+    }
+
     fn start_interactive(&mut self, command: Box<dyn InteractiveCommand>) {
         let id = self.next_command_id.get();
         self.next_command_id.set(id + 1);

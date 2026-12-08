@@ -416,6 +416,11 @@ impl HostApi for HostSession<'_> {
         }
     }
 
+    fn unregister_command_name(&mut self, name: &str) {
+        let name = name.to_uppercase();
+        self.app.command_line.dynamic_commands.retain(|cmd| *cmd != name);
+    }
+
     fn update_panel(
         &mut self,
         panel_id: &str,

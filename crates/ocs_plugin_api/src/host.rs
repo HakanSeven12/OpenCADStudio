@@ -2453,6 +2453,10 @@ pub trait HostApi {
     /// default does nothing, so a plugin on an older host keeps working.
     fn register_command_name(&mut self, _name: &str) {}
 
+    /// Forget a name registered with [`HostApi::register_command_name`]
+    /// (API v48, additive): the command was undefined or its tab closed.
+    fn unregister_command_name(&mut self, _name: &str) {}
+
     /// Update control values in a persistent dockable side panel or an active
     /// modal dialog (API v7, additive).
     fn update_panel(

@@ -635,6 +635,14 @@ pub fn handle_plugin_request(
         OpInvoke { request } => {
             answer_op_invoke(&request, host.op_invoke_for_plugin(plugin_id, &request))
         }
+        RegisterCommandName(name) => {
+            host.register_command_name(&name);
+            PluginResponse::Ok
+        }
+        UnregisterCommandName(name) => {
+            host.unregister_command_name(&name);
+            PluginResponse::Ok
+        }
     }
 }
 

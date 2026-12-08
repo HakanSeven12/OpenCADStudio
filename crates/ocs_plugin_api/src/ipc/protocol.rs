@@ -504,6 +504,11 @@ pub enum PluginRequest {
     OpInvoke {
         request: Box<crate::ops::OpRequest>,
     },
+    /// V48 (additive): a command name the plugin made available at runtime,
+    /// for the command line's autocomplete.
+    RegisterCommandName(String),
+    /// V48 (additive): the command name is gone (undefined, tab closed).
+    UnregisterCommandName(String),
 }
 
 /// Responses the host sends back for `PluginRequest`.

@@ -4984,6 +4984,8 @@ impl CadBridge for OpenCadRustBridge {
         if let Some(tab_cmds) = cmds.get_mut(&tab_id) {
             tab_cmds.remove(&name.to_uppercase());
         }
+        // The command line must stop offering it.
+        let _ = with_host(|h| h.unregister_command_name(name));
         Ok(())
     }
 

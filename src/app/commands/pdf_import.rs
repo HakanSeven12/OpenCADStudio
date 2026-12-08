@@ -49,7 +49,7 @@ fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> Pdf
         let mut skipped = false;
         for image in import.images.drain(..) {
             match embedded_raster(&image) {
-                Ok(frame) => import.entities.push(document::EntityType::Ole2Frame(Box::new(frame))),
+                Ok(solids) => import.entities.extend(solids),
                 Err(error) => {
                     log::warn!("PDFIMPORT: {error}");
                     skipped = true;
@@ -681,83 +681,68 @@ fn import_prefix() -> String {
     }
 }
 
-/// OLE pictures have an axis-aligned frame. For a turned, mirrored or skewed
-/// PDF image, put the transform in its pixels and keep the unused area clear.
+/// Group adjacent pixels of one color into SOLIDs. Carry matching horizontal
+/// spans across rows so flat areas in logos need only a few drawing objects.
 fn embedded_raster(
     image: &pdf_import::ImageImport,
-) -> Result<document::entities::Ole2Frame, String> {
-    use crate::io::ole_embed::{build_embedded_ole, EmbeddedImage};
-    use document::types::Vector3;
-    use image::ImageEncoder;
+) -> Result<Vec<document::EntityType>, &'static str> {
+    use document::entities::Solid;
+    use document::types::{Color, Transparency};
+    use std::collections::BTreeMap;
 
-    let (w, h) = (f64::from(image.width), f64::from(image.height));
-    let u = glam::DVec2::new(image.u.x, image.u.y);
-    let v = glam::DVec2::new(image.v.x, image.v.y);
-    let right = w * u;
-    let up = h * v;
-    let min = right.min(glam::DVec2::ZERO) + up.min(glam::DVec2::ZERO);
-    let max = right.max(glam::DVec2::ZERO) + up.max(glam::DVec2::ZERO);
-    let extent = max - min;
-    if !extent.is_finite() || extent.min_element() <= 0.0 || u.perp_dot(v) == 0.0 {
-        return Err("Invalid PDF image placement".into());
+    // A photograph could otherwise produce millions of individual entities.
+    const MAX_REGIONS: usize = 32_768;
+    let width = image.width as usize;
+    let height = image.height as usize;
+    if width == 0
+        || height == 0
+        || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(image.rgba.len())
+    {
+        return Err("Invalid PDF raster size");
     }
-    let (png, width, height) = if u.y == 0.0 && v.x == 0.0 && u.x > 0.0 && v.y > 0.0 {
-        let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut png)
-            .write_image(
-                &image.rgba,
-                image.width,
-                image.height,
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(|e| e.to_string())?;
-        (png, image.width, image.height)
-    } else {
-        // Scale in pixel space first. This also handles unequal PDF pixel sizes.
-        let size = w * u.normalize().abs() + h * v.normalize().abs();
-        // A thin diagonal strip can have an enormous bounding rectangle.
-        let scale = (2.0 * w * h / (size.x * size.y)).sqrt().min(1.0);
-        let width = (size.x * scale).round().max(1.0) as u32;
-        let height = (size.y * scale).round().max(1.0) as u32;
-        let alloc_error = || "Invalid PDF raster size".to_string();
-        let mut src = tiny_skia::Pixmap::new(image.width, image.height).ok_or_else(alloc_error)?;
-        for (pixel, rgba) in src.pixels_mut().iter_mut().zip(image.rgba.chunks_exact(4)) {
-            *pixel =
-                tiny_skia::ColorU8::from_rgba(rgba[0], rgba[1], rgba[2], rgba[3]).premultiply();
+    let corner =
+        |x: usize, y: usize| image.insertion + image.u * x as f64 + image.v * (height - y) as f64;
+    let mut solids = Vec::new();
+    let mut active = BTreeMap::new();
+    // The empty final row closes every span reaching the bottom edge.
+    for (y, row) in image
+        .rgba
+        .chunks_exact(width * 4)
+        .chain(std::iter::once(&[][..]))
+        .enumerate()
+    {
+        let mut next = BTreeMap::new();
+        let mut pixels = row.chunks_exact(4).enumerate().peekable();
+        while let Some((left, pixel)) = pixels.next() {
+            let mut right = left + 1;
+            while pixels.next_if(|(_, p)| *p == pixel).is_some() {
+                right += 1;
+            }
+            if pixel[3] != 0 {
+                let rgba: [u8; 4] = pixel.try_into().unwrap();
+                let key = (left, right, rgba);
+                let top = active.remove(&key).unwrap_or(y);
+                next.insert(key, top);
+                if solids.len() + active.len() + next.len() > MAX_REGIONS {
+                    return Err("PDF image exceeds the native geometry limit");
+                }
+            }
         }
-        let mut dst = tiny_skia::Pixmap::new(width, height).ok_or_else(alloc_error)?;
-        let sx = f64::from(width) / extent.x;
-        let sy = f64::from(height) / extent.y;
-        // PNG rows start at the top, whereas the PDF insertion is bottom-left.
-        let transform = tiny_skia::Transform::from_row(
-            (u.x * sx) as f32,
-            (-u.y * sy) as f32,
-            (-v.x * sx) as f32,
-            (v.y * sy) as f32,
-            ((up.x - min.x) * sx) as f32,
-            ((max.y - up.y) * sy) as f32,
-        );
-        let paint = tiny_skia::PixmapPaint {
-            quality: tiny_skia::FilterQuality::Bilinear,
-            ..Default::default()
-        };
-        dst.draw_pixmap(0, 0, src.as_ref(), &paint, transform, None);
-        (dst.encode_png().map_err(|e| e.to_string())?, width, height)
-    };
-    let o = image.insertion;
-    let mut frame = build_embedded_ole(
-        &EmbeddedImage {
-            bytes: png,
-            pixel_width: width,
-            pixel_height: height,
-            name: String::new(),
-            source: None,
-        },
-        Vector3::new(o.x + min.x, o.y + max.y, o.z),
-        Vector3::new(o.x + max.x, o.y + min.y, o.z),
-    );
-    frame.common.layer = image.layer.clone();
-    Ok(frame)
+        for ((left, right, [r, g, b, alpha]), top) in active {
+            let mut solid = Solid::new(
+                corner(left, y),
+                corner(right, y),
+                corner(left, top),
+                corner(right, top),
+            );
+            solid.common.layer = image.layer.clone();
+            solid.common.color = Color::Rgb { r, g, b };
+            solid.common.transparency = Transparency::Explicit(255 - alpha);
+            solids.push(document::EntityType::Solid(solid));
+        }
+        active = next;
+    }
+    Ok(solids)
 }
 
 /// A file name suffix for an imported image, different per import.
@@ -1800,9 +1785,35 @@ mod pdfimport_tests {
     }
 
     #[test]
-    fn pdf_import_embedded_raster_survives_a_standalone_dwg() {
-        use crate::scene::model::image_model::ImageModel;
+    fn pdf_import_embedded_raster_merges_rows_and_skips_transparent_pixels() {
+        use document::types::Vector3;
+        let mut image = pdf_import::ImageImport {
+            rgba: [[200, 80, 0, 255], [200, 80, 0, 255], [0, 0, 0, 0]]
+                .concat()
+                .repeat(4),
+            width: 3,
+            height: 4,
+            insertion: Vector3::ZERO,
+            u: Vector3::new(1.0, 0.0, 0.0),
+            v: Vector3::new(0.0, 1.0, 0.0),
+            layer: "Logo".into(),
+        };
+        let regions = embedded_raster(&image).unwrap();
+        let [EntityType::Solid(solid)] = &regions[..] else {
+            panic!("expected one rectangle")
+        };
+        assert_eq!(solid.first_corner, Vector3::ZERO);
+        assert_eq!(solid.fourth_corner, Vector3::new(2.0, 4.0, 0.0));
+        image.width = 32769;
+        image.height = 1;
+        image.rgba = (0..image.width)
+            .flat_map(|i| [i as u8, 0, 0, 255])
+            .collect();
+        assert!(embedded_raster(&image).is_err());
+    }
 
+    #[test]
+    fn pdf_import_embedded_raster_survives_a_standalone_dwg() {
         for rotated in [false, true] {
             let mut app = new_app();
             let folder = tempfile::tempdir().unwrap();
@@ -1812,13 +1823,18 @@ mod pdfimport_tests {
             pdf_import::set_import_settings(pdf_import::PdfImportSettings {
                 raster: true,
                 embed_images: true,
+                layers: pdf_import::ImportLayers::Object,
                 ..Default::default()
             });
             let source = PdfImportSource::File(PdfFileImport {
                 path,
                 page: "1".into(),
                 scale: 1.0,
-                rotation: if rotated { std::f64::consts::FRAC_PI_2 } else { 0.0 },
+                rotation: if rotated {
+                    std::f64::consts::FRAC_PI_2
+                } else {
+                    0.0
+                },
                 insertion: DVec3::ZERO,
             });
             assert_eq!(import(&mut app, source), 1);
@@ -1829,28 +1845,48 @@ mod pdfimport_tests {
                 &app.tabs[app.active_tab].scene.session.document,
                 &dwg,
                 document::DxfVersion::AC1032,
-            ).unwrap();
+            )
+            .unwrap();
             let doc = crate::io::load_file(&dwg).unwrap();
-            let pictures: Vec<_> = doc.model_space_entities().filter_map(|e| match e {
-                EntityType::Ole2Frame(frame) => Some(frame),
-                EntityType::RasterImage(_) => panic!("unexpected external IMAGE"),
-                _ => None,
-            }).collect();
-            assert_eq!(pictures.len(), 1);
-            let frame = pictures[0];
-            let model = ImageModel::from_ole2frame(frame).unwrap();
-            assert_eq!((model.width, model.height), (2, 2));
-            let red = [255, 0, 0, 255];
-            let green = [0, 255, 0, 255];
-            let blue = [0, 0, 255, 255];
-            let white = [255, 255, 255, 128];
-            let (pixels, lower_left) = if rotated {
-                ([green, white, red, blue], [-2.0, 6.0, 0.0])
-            } else {
-                ([red, green, blue, white], [6.0, 1.0, 0.0])
-            };
-            assert_eq!(&model.pixels[..], pixels.concat());
-            assert_eq!(model.corners[0], lower_left);
+            let mut colors = Vec::new();
+            for entity in doc.model_space_entities() {
+                match entity {
+                    EntityType::Ole2Frame(_) | EntityType::RasterImage(_) => {
+                        panic!("unexpected picture reference")
+                    }
+                    EntityType::Solid(solid) if solid.common.layer.ends_with("_Images") => {
+                        colors.push(solid.common.color.clone());
+                        if solid.common.color
+                            == (document::types::Color::Rgb {
+                                r: 255,
+                                g: 255,
+                                b: 255,
+                            })
+                        {
+                            assert_eq!(
+                                solid.common.transparency,
+                                document::types::Transparency::Explicit(127)
+                            );
+                        }
+                        if solid.common.color
+                            == (document::types::Color::Rgb { r: 255, g: 0, b: 0 })
+                        {
+                            let corner = solid.first_corner;
+                            let (x, y) = if rotated { (-1.5, 6.0) } else { (6.0, 1.5) };
+                            assert!(
+                                (corner.x - x).abs() < 1e-8 && (corner.y - y).abs() < 1e-8,
+                                "{corner:?}"
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            use document::types::Color::Rgb;
+            assert_eq!(colors.len(), 4);
+            for [r, g, b] in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]] {
+                assert!(colors.contains(&Rgb { r, g, b }));
+            }
         }
     }
 

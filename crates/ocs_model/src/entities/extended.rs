@@ -1731,7 +1731,7 @@ fn civil_properties(data: &document::classes::arch::ArchEntityData, kind: docume
         // template) and is read in `crate::entities::civil::properties`.
         CivilKind::Parcel => {
             let mut props = Vec::new();
-            if let Some((number, _)) = data.parcel_face() {
+            if let Some(number) = data.parcel_entries().map(|e| e.0).or_else(|| data.parcel_face().map(|f| f.0)) {
                 props.push(ro_prop(t!("Number").as_ref(), "ext_civil_number", number.to_string()));
             }
             if let Some(at) = data.parcel_label() {

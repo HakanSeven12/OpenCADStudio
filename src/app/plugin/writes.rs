@@ -895,6 +895,16 @@ fn judge_item(
             Vec::new(),
         ));
     }
+    // The drawing's point support is read before the params are: the
+    // host's point and group setters refuse (or, for a half-written root,
+    // rebuild and drop) a drawing whose support does not hold, so a
+    // request that would fail or lose data while it is applied is refused
+    // here instead, per item. A surface needs no point support.
+    if matches!(kind.id, "cogo_point" | "point_group") {
+        if let Some((code, reason)) = point_support_refusal(document) {
+            return Err(refused(code, &reason, Vec::new()));
+        }
+    }
     let Some(params) = map.get("params").and_then(Value::as_object) else {
         return Err(refused(
             "InvalidRequest",
@@ -978,6 +988,106 @@ pub(crate) fn is_host_assigned_path(path: &str) -> bool {
         || path == "/owner"
         || path.ends_with("/handle")
         || path.ends_with("/owner_handle")
+}
+
+/// The point support the host's point and point-group setters read before
+/// they write, as far as the document tells without writing: the settings
+/// tree they take the default styles from, and the two point roots — the
+/// point database node and the point-group node with the automatic group.
+/// `Some` carries the code and reason an item is refused with: the setters
+/// refuse a drawing whose support does not hold ("point group node has no
+/// _All Points group", "drawing has a civil tree without point styles"),
+/// and one rebuilds the missing half of a half-written pair, dropping the
+/// points it stored — a request that would fail or lose data while it is
+/// applied is refused here instead, per item. Shared with the change and
+/// delete ops.
+pub(crate) fn point_support_refusal(
+    document: &document::Document,
+) -> Option<(&'static str, String)> {
+    use document::objects::ObjectType;
+    let arch = |dxf: &'static str| {
+        document
+            .objects
+            .values()
+            .filter_map(move |object| match object {
+                ObjectType::Arch(record) if record.dxf_name == dxf => Some(record),
+                _ => None,
+            })
+    };
+    // The settings tree. A drawing whose civil settings or classes are
+    // written is refused by the setters when the point settings are not
+    // readable in it; a drawing with neither written has its whole tree
+    // built, and is not refused here.
+    let settings = |name: &str| {
+        arch("AECC_SETTINGS_NODE")
+            .find(|record| record.decode().strings.first().map(String::as_str) == Some(name))
+    };
+    let civil_tree = arch("AECC_ROOT_SETTINGS_NODE").next().is_some()
+        || arch("AECC_CLASS_NODE").next().is_some();
+    let styled = settings("AeccPoints").is_some_and(|record| {
+        let handles = record.decode().handles;
+        handles.len() >= 2 && handles.last().copied().unwrap_or(0) != 0
+    });
+    if civil_tree
+        && !(styled
+            && settings("AeccCreatePoints").is_some()
+            && arch("AECC_CLASS_NODE").any(|record| {
+                record.decode().strings.first().map(String::as_str) == Some("AeccDbCogoPoint")
+            }))
+    {
+        return Some((
+            "PointSupportMissing",
+            "the drawing's civil tree carries no readable point settings \
+             (points settings with a point style, create-points settings, \
+             COGO point class); the host's point and point-group setters \
+             refuse it"
+                .to_owned(),
+        ));
+    }
+    // The two point roots stand together. One without the other is a
+    // drawing the setters refuse (the group node gone beside the database:
+    // no automatic group for them to read) or repair by rebuilding — a
+    // fresh, empty point database that drops the points it stored.
+    let database = arch("AECC_POINT_NODE").next().is_some();
+    let node = arch("AECC_POINT_GROUP_NODE").next();
+    if database != node.is_some() {
+        let reason = if database {
+            "the drawing's point-group node is missing beside the point \
+             database; the host's point and point-group setters refuse the \
+             drawing (\"point group node has no _All Points group\")"
+        } else {
+            "the drawing's point database node is missing beside the \
+             point-group node; the host's setters would rebuild it empty and \
+             drop the stored points, so nothing is written in this drawing"
+        };
+        return Some(("PointSupportMissing", reason.to_owned()));
+    }
+    // The node the setters rewrite the groups through must hold the
+    // automatic group's record, the way their own support looks it up.
+    if let Some(node) = node {
+        let listed = node.decode().handles.iter().any(|handle| {
+            match document.objects.get(&Handle::new(*handle)) {
+                Some(ObjectType::Arch(record)) if record.dxf_name == "AECC_POINT_PG" => {
+                    record
+                        .decode()
+                        .strings
+                        .iter()
+                        .any(|text| text == "AeccImpAllPointsPG")
+                }
+                _ => false,
+            }
+        });
+        if !listed {
+            return Some((
+                "PointSupportMissing",
+                "the drawing's point-group node holds no readable automatic group \
+                 (_All Points); the host's point and point-group setters refuse \
+                 such a drawing"
+                    .to_owned(),
+            ));
+        }
+    }
+    None
 }
 
 /// The params against the kind's catalog: every key must be a field the

@@ -34,7 +34,12 @@
 //!   the host's own writers use (a point or group name in any case), and a
 //!   number another item holds or claims refused alike — so a validated
 //!   item cannot fail while it is applied on its own input, and what
-//!   was validated is what the apply writes. A renumber is judged the same
+//!   was validated is what the apply writes. The drawing's point
+//!   support is a precondition read before the writes are: a drawing the
+//!   host's point and point-group setters would refuse while applying (no
+//!   readable point settings, one point root without the other, no
+//!   automatic group in the point-group node) refuses every point and
+//!   group item at validation. A renumber is judged the same
 //!   way: the host's point writes re-resolve the groups' member lists, so
 //!   a renumber that would leave a group without members is refused. A
 //!   request whose items are all refused (all-or-nothing), or none of
@@ -93,7 +98,7 @@ use super::kinds::CivilKind;
 use super::ops::OpContext;
 use super::writes::{
     arguments_not_an_object, arguments_refusal, is_host_assigned_path, next_step_id,
-    position_value, record_fields, undo_plan, UndoPlan, write_allowed,
+    point_support_refusal, position_value, record_fields, undo_plan, UndoPlan, write_allowed,
 };
 
 // ------------------------------------------------------------- the ops
@@ -313,7 +318,18 @@ impl Task {
             }) => {
                 // The setter sets name, description and member list
                 // together; a field the item does not write keeps the value
-                // validated above.
+                // validated above. An item whose writes all resolved to
+                // what the group already carries runs no write at all, like
+                // the point's change above: nothing is applied for it, and
+                // it lands no step.
+                if set.name.is_none() && set.description.is_none() && set.numbers.is_none() {
+                    return Ok(Applied {
+                        handle,
+                        kind_id: "point_group",
+                        number: None,
+                        groups: Vec::new(),
+                    });
+                }
                 let name = set.name.unwrap_or(current.name);
                 let description = match set.description {
                     Some(None) => String::new(),
@@ -601,6 +617,14 @@ fn judge_update(
         ));
     }
     expected_revision(map, revision)?;
+    // The drawing's point support is read before the writes are: the
+    // host's point and group setters refuse (or, for a half-written root,
+    // rebuild and drop) a drawing whose support does not hold, so a
+    // request that would fail or lose data while it is applied is refused
+    // here instead, per item.
+    if let Some((code, reason)) = point_support_refusal(document) {
+        return Err(refused(code, &reason, Vec::new()));
+    }
     let writes = writes_of(map)?;
     // The kind's catalog decides which paths the item may name.
     let record = record_fields(kind);
@@ -659,6 +683,12 @@ fn judge_delete(
     let handle = ref_of(map)?;
     let kind = kind_of(plugin_id, document, handle, "delete")?;
     expected_revision(map, revision)?;
+    // The drawing's point support, as the change op reads it: the removal
+    // and its cascade run the host's point and point-group setters, which
+    // refuse (or rebuild and drop) a drawing whose support does not hold.
+    if let Some((code, reason)) = point_support_refusal(document) {
+        return Err(refused(code, &reason, Vec::new()));
+    }
     if kind.id != "cogo_point" {
         return Err(refused(
             "NotServedByDelete",
@@ -1329,7 +1359,10 @@ fn point_group_update(
                 errors.push(field_error(
                     "/ref",
                     "GroupOverrides",
-                    "the group carries overrides and the host's setter refuses it",
+                    "the group carries overrides (a lock, a style, an elevation, \
+                     a raw description or a classification); the host's setter \
+                     would drop them, so the group cannot be changed through \
+                     this API in this version",
                 ));
                 return (empty_group(), GroupSet::default());
             }
@@ -1424,7 +1457,23 @@ fn point_group_update(
                         }
                     }
                     if !numbers.is_empty() {
-                        set.numbers = Some(numbers);
+                        // The stored member list is a set: the setter
+                        // resolves it against the drawing's points and
+                        // keeps no order or repeat an item could change. A
+                        // list equal to what the group carries — reordered,
+                        // repeated — is a no-op write like the point's own
+                        // number: the item claims no change it does not
+                        // make, and a request whose writes all come out
+                        // this way lands no undo step.
+                        let mut requested = numbers.clone();
+                        requested.sort_unstable();
+                        requested.dedup();
+                        let mut carried = now.numbers.clone();
+                        carried.sort_unstable();
+                        carried.dedup();
+                        if requested != carried {
+                            set.numbers = Some(numbers);
+                        }
                     }
                 }
                 None => errors.push(field_error(
@@ -2050,6 +2099,28 @@ mod tests {
     fn run_delete(host: &mut HostSession<'_>, request: &OpRequest) -> OpResponse {
         let mut context = context(host);
         entity_delete(&mut context, request).expect("the op serves the request")
+    }
+
+    /// Runs one create item through the create op.
+    fn create_response(host: &mut HostSession<'_>, args: &str) -> OpResponse {
+        let mut context = context(host);
+        crate::plugin::writes::entity_create(
+            &mut context,
+            &OpRequest {
+                request_id: 93,
+                op_id: ops::OP_CREATE.to_owned(),
+                undo: Some(OpUndo {
+                    label: "test create".to_owned(),
+                    mode: OpUndoMode::Auto,
+                }),
+                apply: OpApply::AllOrNothing,
+                items: vec![OpItem {
+                    item_id: 1,
+                    args_json: args.to_owned(),
+                }],
+            },
+        )
+        .expect("the create serves the request")
     }
 
     fn summary_of(response: &OpResponse, index: usize) -> Value {
@@ -3581,6 +3652,168 @@ mod tests {
         });
     }
 
+    /// A member list that only reorders (or repeats) the set the group
+    /// already carries is a no-op write, like the point's own number: the
+    /// item applies and reports no step of its own, best-effort or joined —
+    /// and a joined request gives the open group no step it would not land
+    /// otherwise.
+    #[test]
+    fn a_reordered_member_list_changes_nothing_and_lands_no_step() {
+        with_capable_caller(|host| {
+            let _first = create_point(host, Some(1));
+            let _second = create_point(host, Some(2));
+            let group = create_group(host, "Set", &[1, 2]);
+            // An own request: applied, no step reported, none landed.
+            let steps = host.undo_stack_len();
+            let response = run_update(
+                host,
+                &update_request(&[&update_item(
+                    host,
+                    group,
+                    &[set("/civil/point_numbers", "[2,1]")],
+                )]),
+            );
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(
+                response.undo_step, None,
+                "the reorder lands no step of its own"
+            );
+            assert_eq!(host.undo_stack_len(), steps, "and none landed");
+            assert_eq!(group_numbers(host, group), vec![1, 2]);
+            // Best-effort: the same.
+            let response = run_update(
+                host,
+                &best_effort_update(&[&update_item(
+                    host,
+                    group,
+                    &[set("/civil/point_numbers", "[2,1]")],
+                )]),
+            );
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(response.undo_step, None, "no step best-effort either");
+            assert_eq!(host.undo_stack_len(), steps);
+            // Joined: the open group is given no step it would not land.
+            host.begin_undo_group("Reorder gesture");
+            let steps_open = host.undo_stack_len();
+            let mut request = joined_update(&[&update_item(
+                host,
+                group,
+                &[set("/civil/point_numbers", "[2,1]")],
+            )]);
+            request.apply = OpApply::BestEffort;
+            let response = run_update(host, &request);
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(response.undo_step, None, "the joined reorder names no step");
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open,
+                "the group landed no step for it"
+            );
+        });
+    }
+
+    /// A drawing whose point-group node object is gone — the roots name
+    /// it, the object is not there — refuses every point and group item at
+    /// validation (create, change and delete alike), with the missing
+    /// support named, nothing applied, no step, and nothing of a joined
+    /// request in the open group. A surface item needs no point support
+    /// and still applies.
+    #[test]
+    fn a_drawing_without_the_point_group_node_is_refused_at_validation() {
+        with_capable_caller(|host| {
+            let point = create_point(host, Some(1));
+            let group = create_group(host, "Kept", &[1]);
+            let node = host
+                .document()
+                .objects
+                .values()
+                .find_map(|object| match object {
+                    document::objects::ObjectType::Arch(record)
+                        if record.dxf_name == "AECC_POINT_GROUP_NODE" =>
+                    {
+                        Some(record.handle)
+                    }
+                    _ => None,
+                })
+                .expect("the drawing's point-group node");
+            host.document_mut().objects.remove(&node);
+            let revision = host.revision();
+            // The change.
+            let response = run_update(
+                host,
+                &update_request(&[&update_item(
+                    host,
+                    point,
+                    &[set("/civil/description", r#""x""#)],
+                )]),
+            );
+            let (code, message, _) = rejection_of(&response, 0);
+            assert_eq!(code, "PointSupportMissing", "{message}");
+            assert!(message.contains("_All Points"), "{message}");
+            assert_eq!(response.undo_step, None, "no step for the refused request");
+            // The removal.
+            let response = run_delete(host, &delete_request(&[&delete_item(host, point, false)]));
+            assert_eq!(rejection_of(&response, 0).0, "PointSupportMissing");
+            // The creation.
+            let response = create_response(
+                host,
+                r#"{"kind":"cogo_point","params":{"/civil/position":[1,2,null]}}"#,
+            );
+            assert_eq!(rejection_of(&response, 0).0, "PointSupportMissing");
+            // The group item the same way.
+            let response = run_update(
+                host,
+                &update_request(&[&update_item(
+                    host,
+                    group,
+                    &[set("/civil/description", r#""y""#)],
+                )]),
+            );
+            assert_eq!(rejection_of(&response, 0).0, "PointSupportMissing");
+            assert_eq!(host.revision(), revision, "nothing was applied");
+            // A surface item does not need the point support.
+            let response = create_response(
+                host,
+                r#"{"kind":"tin_surface","params":{"/civil/name":"Unsupported"}}"#,
+            );
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            // A joined request leaves nothing of itself in the open group.
+            host.begin_undo_group("Broken gesture");
+            let steps_open = host.undo_stack_len();
+            let mut request = joined_update(&[&update_item(
+                host,
+                point,
+                &[set("/civil/description", r#""x""#)],
+            )]);
+            request.apply = OpApply::BestEffort;
+            let response = run_update(host, &request);
+            assert_eq!(rejection_of(&response, 0).0, "PointSupportMissing");
+            assert_eq!(response.undo_step, None, "the group is given no step");
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open,
+                "no step lands for the joined request"
+            );
+            // The drawing still carries the point and the group.
+            assert_eq!(point_number_of(host.document(), point), Some(1));
+            assert_eq!(group_numbers(host, group), vec![1]);
+        });
+    }
+
     /// A point group the host's setter refuses is refused per item at
     /// validation: one that carries overrides, and one whose record the
     /// drawing's point-group node does not list.
@@ -3635,6 +3868,20 @@ mod tests {
             let (code, message, errors) = rejection_of(&response, 0);
             assert_eq!(code, "InvalidParams", "{message}");
             assert_eq!(errors[0].code, "GroupOverrides", "{message}");
+            // The reason says what would happen: the host's setter would
+            // drop the overrides, so the group cannot be changed through
+            // this API in this version.
+            assert!(errors[0].message.contains("drop"), "{}", errors[0].message);
+            assert!(
+                errors[0].message.contains("cannot be changed"),
+                "{}",
+                errors[0].message
+            );
+            assert!(
+                errors[0].message.contains("in this version"),
+                "{}",
+                errors[0].message
+            );
             assert_eq!(response.undo_step, None);
         });
     }

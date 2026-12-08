@@ -935,6 +935,8 @@ pub(crate) struct Palettes {
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     /// The civil Traverse Editor pallet.
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
+    /// The Parcel Layout Tools pallet.
+    pub(crate) parcel_layout: crate::ui::window::parcel_dialogs::ParcelLayoutTools,
     /// The other drawings' editors, by tab id, and the drawing `traverse`
     /// belongs to (measured: each drawing has its own editor).
     pub(crate) traverse_docs: std::collections::HashMap<u64, crate::ui::traverse_editor::TraverseEditor>,
@@ -1104,6 +1106,7 @@ pub(crate) struct DialogStates {
     /// The Inspection Dimension window.
     dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
     surface_dialogs: commands::surfaces::SurfaceDialogs,
+    pub(crate) parcel_dialogs: commands::parcels::ParcelDialogs,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
@@ -2809,6 +2812,7 @@ impl OpenCADStudio {
             palettes: Box::new(Palettes {
                 points_menu: Default::default(),
                 traverse: Default::default(),
+                parcel_layout: Default::default(),
                 traverse_docs: Default::default(),
                 traverse_owner: None,
                 traverse_settings: None,
@@ -2882,6 +2886,7 @@ impl OpenCADStudio {
                 refedit_dialog: None,
                 dim_inspect_dialog: None,
                 surface_dialogs: Default::default(),
+                parcel_dialogs: Default::default(),
                 underlay_layers: None,
                 import_dialogs: Default::default(),
                 wblock: None,

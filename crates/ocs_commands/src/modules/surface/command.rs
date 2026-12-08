@@ -49,6 +49,10 @@ pub enum Filter {
     ParcelSegments,
     /// Lines, 2D and 3D polylines.
     Paths,
+    /// Lines, arcs, 2D and 3D polylines (what becomes a lot line).
+    LotLineSources,
+    /// Parcel records (sites share their class).
+    Parcels,
     /// Lines, 2D and 3D polylines; a step of them may be passed with none selected.
     OptionalPaths,
     /// Subdivision meshes.
@@ -95,6 +99,10 @@ impl Filter {
             Filter::SectionViews => |e| civil_class(e) == Some("AECC_GRAPH_SECTION_VIEW"),
             Filter::Gradings => |e| civil_class(e) == Some("AECC_GRADING"),
             Filter::ParcelSegments => |e| civil_class(e) == Some("AECC_PARCEL_SEGMENT"),
+            Filter::Parcels => |e| civil_class(e) == Some("AECC_PARCEL"),
+            Filter::LotLineSources => |e| {
+                matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
+            },
             Filter::Meshes => |e| matches!(e, EntityType::Mesh(_)),
             Filter::AnyMeshes => |e| matches!(e, EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)),
             Filter::MeshSources => crate::modules::mesh::mesh_source,

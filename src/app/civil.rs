@@ -294,9 +294,20 @@ fn add_on_site(
 
 /// The vertices (x, y, elevation) of a line or polyline with the bulge of the segment that
 /// starts at each, the first again at the end of a closed one.
-fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)>, String> {
+pub(in crate::app) fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)>, String> {
     let (mut points, closed): (Vec<(Vector3, f64)>, bool) = match entity {
         EntityType::Line(l) => (vec![(l.start, 0.0), (l.end, 0.0)], false),
+        EntityType::Arc(a) => {
+            // Counterclockwise from the start angle to the end angle.
+            let mut sweep = a.end_angle - a.start_angle;
+            while sweep <= 0.0 {
+                sweep += std::f64::consts::TAU;
+            }
+            let at = |t: f64| Vector3::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin(), a.center.z);
+            let bulge = if a.normal.z < 0.0 { -(sweep / 4.0).tan() } else { (sweep / 4.0).tan() };
+            let (s, e) = if a.normal.z < 0.0 { (Vector3::new(-at(a.start_angle).x, at(a.start_angle).y, 0.0), Vector3::new(-at(a.end_angle).x, at(a.end_angle).y, 0.0)) } else { (at(a.start_angle), at(a.end_angle)) };
+            (vec![(s, bulge), (e, 0.0)], false)
+        }
         EntityType::LwPolyline(p) => {
             if p.normal.z < 0.0 {
                 return Err(crate::t!("The polyline is not in the XY plane.").into_owned());
@@ -998,6 +1009,14 @@ impl OpenCADStudio {
                 c3d::set_feature_line_vertices(&mut self.tabs[i].scene.session.document, line, &vertices).map_err(refused)?;
                 // The site's container is written again: redraw everything.
                 crate::t!("Feature line edited.").into_owned()
+            }
+            "CREATEPARCELFROMOBJECTS" => {
+                self.start_parcel_from_objects(&req.objects[0])?;
+                return Ok(String::new());
+            }
+            "CREATEPARCELROW" => {
+                self.start_parcel_row(&req.objects[0]);
+                return Ok(String::new());
             }
             "CREATEPARCEL" => {
                 let doc = &self.tabs[i].scene.session.document;

@@ -204,13 +204,15 @@ pub enum PanelId {
     CreatePoints,
     /// The civil Traverse Editor (TRAVERSEEDITOR).
     TraverseEditor,
+    /// The Parcel Layout Tools of Parcel Creation Tools.
+    ParcelLayoutTools,
     /// Dynamic plugin dockable side panel / palette (identified by unique numeric ID).
     Plugin(u32),
 }
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 23] = [
+    pub const ALL: [PanelId; 24] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -234,6 +236,7 @@ impl PanelId {
         PanelId::Assistant,
         PanelId::CreatePoints,
         PanelId::TraverseEditor,
+        PanelId::ParcelLayoutTools,
     ];
 
     /// Localized-friendly display name used by the collapsed/edge chrome.
@@ -262,6 +265,7 @@ impl PanelId {
             PanelId::Assistant => "Assistant",
             PanelId::CreatePoints => "Create Points",
             PanelId::TraverseEditor => "Traverse Editor",
+            PanelId::ParcelLayoutTools => "Parcel Layout Tools",
             PanelId::Plugin(_) => "Plugin",
         }
     }
@@ -296,6 +300,7 @@ impl PanelId {
             PanelId::Assistant => crate::ui::window::assistant::ICON,
             PanelId::CreatePoints => include_bytes!("../../../../assets/icons/civil/points.svg"),
             PanelId::TraverseEditor => include_bytes!("../../../../assets/icons/civil/traverse/editor.svg"),
+            PanelId::ParcelLayoutTools => include_bytes!("../../../../assets/icons/civil/parcel.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,
         }
     }
@@ -326,6 +331,7 @@ impl PanelId {
             PanelId::Assistant => 380.0,
             PanelId::CreatePoints => 280.0,
             PanelId::TraverseEditor => 1240.0,
+            PanelId::ParcelLayoutTools => 640.0,
             PanelId::Plugin(_) => 280.0,
         }
     }
@@ -335,7 +341,7 @@ impl PanelId {
     fn max_width(self) -> f32 {
         match self {
             PanelId::ExternalReferences | PanelId::Layers => DOCK_MAX_W * 2.0,
-            PanelId::TraverseEditor => DOCK_MAX_W * 4.0,
+            PanelId::TraverseEditor | PanelId::ParcelLayoutTools => DOCK_MAX_W * 4.0,
             _ => DOCK_MAX_W,
         }
     }

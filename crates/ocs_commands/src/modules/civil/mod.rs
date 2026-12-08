@@ -20,6 +20,7 @@ pub mod surface_pick;
 pub mod cloud_pick;
 pub mod traverse;
 pub mod traverse_pick;
+pub mod parcel_layout;
 
 pub struct CivilModule;
 
@@ -51,6 +52,10 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 inventory::submit!(crate::command::CommandRegistration {
+    names: &["CREATEPARCELBYLAYOUT"]
+});
+
+inventory::submit!(crate::command::CommandRegistration {
     names: &["CREATESURFACE", "CREATESURFACEFROMPOINTCLOUD", "SURFACEFROMPOINTCLOUD", "CREATESURFACEGRIDFROMDEM", "-CREATESURFACE", "CREATEDETACHEDGRADINGSURF", "CORRIDOREXTRACTSURFACES", "CREATECROPSURFACE"]
 });
 
@@ -73,6 +78,8 @@ pub const COMMANDS: &[&str] = &[
     "CREATEFEATURELINE",
     "EDITFEATURELINE",
     "CREATEPARCEL",
+    "CREATEPARCELFROMOBJECTS",
+    "CREATEPARCELROW",
     "CREATECORRIDOR",
     "CREATESAMPLELINES",
     "CREATESECTIONVIEWS",
@@ -382,6 +389,8 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Accept { prompt: "Press Enter to create the curb return or [Radius/Offset/Overlap]:", options: CURB_RETURN_OPTIONS },
         ],
         "CREATEPARCEL" => vec![Step::Objects { prompt: "Select lines or polylines to make lot lines of:", filter: Paths, slot: 0 }],
+        "CREATEPARCELFROMOBJECTS" => vec![Step::Objects { prompt: "Select lines, arcs, or polylines to convert into parcels or [Xref]:", filter: LotLineSources, slot: 0 }],
+        "CREATEPARCELROW" => vec![Step::Objects { prompt: "Select parcels:", filter: Parcels, slot: 0 }],
         "CREATEASSEMBLY" => vec![
             Step::Point { prompt: "Specify assembly baseline location:" },
             Step::Accept {
@@ -493,6 +502,18 @@ impl CadModule for CivilModule {
                 RibbonGroup {
                     title: "Design",
                     tools: vec![
+                        RibbonItem::LabeledDropdown {
+                            id: "PARCEL_DROPDOWN",
+                            label: "Parcel",
+                            icon: icon!("parcel"),
+                            items: vec![
+                                ("CREATEPARCELBYLAYOUT", "Parcel Creation Tools", icon!("parcel")),
+                                ("CREATEPARCELFROMOBJECTS", "Create Parcel from Objects", icon!("parcel/objects")),
+                                ("CREATEPARCELROW", "Create Right of Way", icon!("parcel/row")),
+                            ],
+                            // The face opens the list and keeps its own icon.
+                            default: "",
+                        },
                         tool("CREATEALIGNMENT", "Create Alignment", icon!("alignment")),
                         tool("CREATEOFFSETALIGNMENT", "Create Offset Alignment", icon!("offsetalignment")),
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
@@ -504,7 +525,6 @@ impl CadModule for CivilModule {
                         tool("CREATEPROFILEVIEW", "Create Profile View", icon!("profileview")),
                         tool("CREATEFEATURELINE", "Create Feature Line", icon!("featureline")),
                         tool("EDITFEATURELINE", "Edit Feature Line", icon!("editfeatureline")),
-                        tool("CREATEPARCEL", "Create Parcel", icon!("parcel")),
                         tool("CREATEASSEMBLY", "Create Assembly", icon!("assembly")),
                         tool("CREATECORRIDOR", "Create Corridor", icon!("corridor")),
                         tool("CREATESAMPLELINES", "Create Sample Lines", icon!("samplelines")),

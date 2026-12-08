@@ -56,6 +56,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "surface_list_dialog",
     "surface_dialog",
     "surface_detail_dialog",
+    "parcel_dialog",
     "mtext_dialog",
     "text_style_dialog",
     "scale_list_dialog",

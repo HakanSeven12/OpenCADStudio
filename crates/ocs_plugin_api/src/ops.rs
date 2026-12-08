@@ -95,6 +95,41 @@ pub const OP_PAGE: &str = "entity.page@1";
 /// drawing's revision.
 pub const OP_RESOLVE: &str = "entity.resolve@1";
 
+/// The read op that answers count, minimum, maximum and sum over one
+/// child-row collection (stage S03c). Each item names a handle, a
+/// collection path the kind's catalog lists as a sequence, a numeric field
+/// of the rows or the text `count`, and optionally the bound filters and
+/// the expected drawing revision `entity.page@1` takes. The whole
+/// collection is examined within the op's scan cap; a collection over the
+/// cap is refused per item with a reason and no partial numbers. The sum
+/// is a plain double-by-double addition in row order; a value that is not
+/// finite makes the result `null`.
+pub const OP_AGGREGATE: &str = "entity.aggregate@1";
+
+/// The read op that answers the objects that depend on one object (stage
+/// S03c). Each item names a handle of a registered kind and optionally the
+/// expected drawing revision; the answer lists at most
+/// [`MAX_SUMMARY_ENTRIES`] dependents, each with its kind and handle,
+/// with the true total and a truncation flag. The first version knows the
+/// dependencies of the alignment kind only: the profiles that name the
+/// alignment and the offset alignments whose parent it is. For the other
+/// kinds, and for the surface profiles that name a surface, no dependency
+/// is known today, so the list is empty and the total is 0 — both when
+/// nothing depends on the object and when the kind is not covered. The
+/// cost: one item scans every entity of the drawing once, so one request
+/// with many items runs that scan once per item, until read limits per
+/// plugin arrive. The delete stage (S05) consumes the same list.
+pub const OP_DEPENDENTS: &str = "entity.dependents@1";
+
+/// Most entries one summary list carries. A longer result reports the true
+/// total with `truncated: true` — never silently shortened (the boundary's
+/// summary-list cap; `entity.resolve@1` is the named exception that
+/// rejects instead). Today only `entity.dependents@1` truncates, and its
+/// list is empty with a total of 0 both when nothing depends on the object
+/// and when the host knows no dependency of the object's kind (every kind
+/// but the alignment, and a surface's profiles).
+pub const MAX_SUMMARY_ENTRIES: usize = 64;
+
 /// Most rows one read may examine (the scan cap). Declared per read op in
 /// [`OpDescriptor::max_rows_examined`]; the host refuses a read whose page
 /// would have to examine more rows, with a reason and no partial page.
@@ -551,13 +586,13 @@ impl OpDescriptor {
     }
 }
 
-/// The ops every host serves: the catalog read, the kind-catalog read and
-/// the three bounded reads. `OP_CATALOG` is answered statelessly by
-/// [`invoke_builtin`]; the four document-data ops are served by the host's
-/// kind registry and reads, which apply the same registry rules through
-/// [`check_registry_rules`]. The reads declare the shared scan cap
-/// ([`MAX_ROWS_EXAMINED`]); the catalog reads are host metadata and read no
-/// document rows, so they declare none.
+/// The ops every host serves: the catalog read, the kind-catalog read, the
+/// three bounded reads and the aggregate and dependents reads.
+/// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
+/// data ops are served by the host's kind registry and reads, which apply
+/// the same registry rules through [`check_registry_rules`]. The reads
+/// declare the shared scan cap ([`MAX_ROWS_EXAMINED`]); the catalog reads
+/// are host metadata and read no document rows, so they declare none.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
     &[
         OpDescriptor {
@@ -602,6 +637,26 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         },
         OpDescriptor {
             op_id: OP_RESOLVE,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_AGGREGATE,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_DEPENDENTS,
             effect: OpEffect::Read,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
@@ -965,7 +1020,19 @@ mod tests {
     #[test]
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
-        assert_eq!(ids, vec![OP_CATALOG, OP_DESCRIBE, OP_GET, OP_PAGE, OP_RESOLVE]);
+        // The pinned catalog order; the two S03c reads joined it at the end.
+        assert_eq!(
+            ids,
+            vec![
+                OP_CATALOG,
+                OP_DESCRIBE,
+                OP_GET,
+                OP_PAGE,
+                OP_RESOLVE,
+                OP_AGGREGATE,
+                OP_DEPENDENTS
+            ]
+        );
     }
 
     #[test]
@@ -1043,6 +1110,44 @@ mod tests {
                 OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
             ));
         }
+    }
+
+    /// The aggregate and dependents reads are registry entries of the same
+    /// frame: each is a read (no undo, no best effort) that declares the
+    /// shared scan cap and rides the frame caps unchanged, and the summary
+    /// list the dependents read reports holds at most
+    /// [`MAX_SUMMARY_ENTRIES`] entries.
+    #[test]
+    fn aggregate_and_dependents_are_listed_with_their_caps() {
+        for op_id in [OP_AGGREGATE, OP_DEPENDENTS] {
+            let listed = catalog_json();
+            assert!(listed.contains(&format!("\"op_id\":\"{op_id}\"")));
+            let op = find_op(op_id).unwrap_or_else(|| panic!("{op_id} is registered"));
+            assert_eq!(op.effect, OpEffect::Read, "{op_id}");
+            assert!(!op.best_effort, "{op_id}");
+            assert_eq!(op.max_items, MAX_OP_ITEMS as u32, "{op_id}");
+            assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_response_bytes, MAX_OP_RESPONSE_BYTES as u32, "{op_id}");
+            assert_eq!(
+                op.max_rows_examined,
+                Some(MAX_ROWS_EXAMINED),
+                "{op_id} declares the shared scan cap"
+            );
+            let mut request = OpRequest::new(10, op_id, 1, "{}".to_owned());
+            request.undo = Some(OpUndo {
+                label: "read".to_owned(),
+                mode: OpUndoMode::Auto,
+            });
+            let refusal = check_registry_rules(&request)
+                .unwrap()
+                .expect("a per-item refusal");
+            assert!(matches!(
+                &refusal.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+            ));
+        }
+        assert_eq!(MAX_SUMMARY_ENTRIES, 64);
     }
 
     /// The stateless builtin invoker answers only the catalog read; the kind

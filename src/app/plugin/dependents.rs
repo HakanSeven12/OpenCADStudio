@@ -17,6 +17,11 @@
 //! surface profile carries its surface in its reference stream, and no
 //! decode function reads that reference back, so the host cannot tell
 //! which surface a profile samples. Nothing here writes.
+//!
+//! For the delete stage (S05b) the module also answers which **named point
+//! groups list a point** ([`groups_listing_point`]): the list
+//! `entity.delete@1` refuses a point on, and the list its `cascade` removes
+//! the point from.
 
 use document::entities::{EntityType, ExtendedEntityData};
 use document::Handle;
@@ -108,6 +113,70 @@ pub(crate) fn dependents_of(
     Ok(found)
 }
 
+// ------------------------------------------------- the groups of a point
+
+/// One named point group whose member list carries a point's number.
+#[derive(Debug)]
+pub(crate) struct PointGroupListing {
+    pub handle: Handle,
+    /// The group's name as its record carries it (the first text, the way
+    /// the reads serve it); empty when the record names none.
+    pub name: String,
+}
+
+/// The DXF name an arch object carries to be a point group.
+const POINT_GROUP_DXF: &str = "AECC_POINT_PG";
+
+/// The text the drawing's automatic group (`_All Points`) carries in its
+/// record; its members resolve from its query instead of being its own.
+const ALL_POINTS_MARKER: &str = "AeccImpAllPointsPG";
+
+/// The named point groups whose member list carries `number`, in scan
+/// order — the list the delete op checks before it removes a point, and
+/// the list its `cascade` removes the point from. The automatic group
+/// `_All Points` is left out: every point of the drawing is its member by
+/// the query it resolves, and the host's own point functions rewrite its
+/// record from the point database whenever a point changes, so a point
+/// leaves it through the change itself. The scan visits every object of
+/// the document once; when the visit would pass `cap` rows examined, it
+/// stops with `Err(rows)` and no partial list. Pure read.
+pub(crate) fn groups_listing_point(
+    document: &document::Document,
+    number: u32,
+    cap: u64,
+) -> Result<Vec<PointGroupListing>, usize> {
+    let mut found: Vec<PointGroupListing> = Vec::new();
+    let mut examined = 0usize;
+    for object in document.objects.values() {
+        examined += 1;
+        if u64::try_from(examined).unwrap_or(u64::MAX) > cap {
+            return Err(examined);
+        }
+        let document::objects::ObjectType::Arch(record) = object else {
+            continue;
+        };
+        if record.dxf_name != POINT_GROUP_DXF {
+            continue;
+        }
+        let decoded = record.decode();
+        if decoded.strings.iter().any(|s| s == ALL_POINTS_MARKER) {
+            continue;
+        }
+        if record.point_group_numbers().contains(&number) {
+            found.push(PointGroupListing {
+                handle: record.handle,
+                name: decoded
+                    .strings
+                    .first()
+                    .filter(|name| !name.is_empty())
+                    .cloned()
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +247,47 @@ mod tests {
         let found =
             dependents_of(&document, Handle::new(0x2A), u64::MAX).expect("nothing to scan past");
         assert!(found.is_empty());
+    }
+
+    /// The named point groups whose member list carries a point's number,
+    /// in scan order; the automatic group `_All Points` is left out, and
+    /// the scan cap stops it with the rows examined and no partial list.
+    #[test]
+    fn the_group_lookup_answers_the_named_groups_listing_a_number() {
+        let mut document = drawing();
+        let _point = c3d::add_cogo_point(
+            &mut document,
+            None,
+            document::types::Vector3::new(1.0, 2.0, 3.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+        let number = c3d::cogo_points(&document)[0].number;
+        let listed = c3d::add_point_group(&mut document, "Listed", None, &[number])
+            .expect("the listing group is created");
+        // A group whose member list stays empty: the codec takes numbers the
+        // drawing does not have and resolves none of them.
+        let other = c3d::add_point_group(&mut document, "Other", None, &[999_999])
+            .expect("an empty group is created");
+        let found = groups_listing_point(&document, number, u64::MAX).expect("under the cap");
+        assert_eq!(
+            found.iter().map(|g| g.handle).collect::<Vec<_>>(),
+            vec![listed],
+            "only the group whose list carries the number"
+        );
+        assert_eq!(found[0].name, "Listed");
+        // A number no named group carries, and the automatic group's own
+        // record (which lists every point): both answer empty.
+        assert!(groups_listing_point(&document, 999, u64::MAX)
+            .expect("under the cap")
+            .is_empty());
+        assert_ne!(other, listed);
+        // The cap stops the scan with the rows examined.
+        let objects = document.objects.len();
+        let examined = groups_listing_point(&document, number, objects as u64 - 1)
+            .expect_err("the cap stops the scan");
+        assert_eq!(examined, objects);
     }
 }

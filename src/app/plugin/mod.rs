@@ -36,6 +36,13 @@ pub mod kinds;
 /// it either.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod reads;
+/// The change and delete ops (S05b): `entity.update@1` and `entity.delete@1`,
+/// served from the kind registry through the host's own change and removal
+/// functions, behind the same write capability as the create op. Mutates
+/// the document and opens undo steps, so the web build — which has no
+/// plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod updates;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;

@@ -33,9 +33,12 @@
 //! `entity.describe@1`, which the host answers from its kind registry
 //! (stage S03a); the bounded value reads `entity.get@1`, `entity.page@1`
 //! and `entity.resolve@1` (stage S03b), which the host answers from resident
-//! document data under each op's caps; and the mutating op
+//! document data under each op's caps; the mutating op
 //! `entity.create@1` (stage S05a), which the host serves through its own
-//! creation functions. The undo fields are part of the frame: a read refuses
+//! creation functions; and the mutating ops `entity.update@1` and
+//! `entity.delete@1` (stage S05b), which change and remove the served kinds
+//! through the host's own change and removal functions. The undo fields are
+//! part of the frame: a read refuses
 //! them, and a mutating request that applied an item opens exactly one undo
 //! step, named in the response.
 
@@ -163,6 +166,105 @@ pub const OP_DEPENDENTS: &str = "entity.dependents@1";
 /// The host serves the op from its kind registry; the stateless builtin
 /// invoker lists it but does not serve it.
 pub const OP_CREATE: &str = "entity.create@1";
+
+/// Most `set` writes one `entity.update@1` request may carry in total,
+/// across all of its items (the boundary's nested-write cap).
+pub const MAX_UPDATE_WRITES: usize = 256;
+
+/// The mutating op that changes civil objects (stage S05b). Each item names
+/// one object (`ref`, hexadecimal handle text), the drawing revision it
+/// expects (`expected_rev`, required — a mismatch refuses the item with
+/// `Conflict` naming both revisions), and `writes`: a list of
+/// `{"op":"set","path","value"}`. Only `set` is served; a `remove` or
+/// unknown op refuses the item. Every path must be a `/civil` field of the
+/// kind's catalog that the catalog marks writable, and every value must come
+/// in the form `entity.get@1` returns it (a `null` clears an optional text).
+/// What this version changes, and how a request is applied:
+///
+/// - **Kinds and fields.** A COGO point (`cogo_point`): number (the host's
+///   change function renumbers a point; a number another point already has
+///   is refused), position with its elevation, description and name text —
+///   the host's change function refuses a name that is blank, so the op
+///   refuses text of only spaces, and keeps the text it is sent as it is.
+///   A point group (`point_group`): name (the host's setter refuses only
+///   the empty name — the op does the same — and compares names in any
+///   case), description and the member point numbers (which must exist in
+///   the drawing after the earlier items of the request; the setter
+///   rewrites the group's query as the explicit member list, and the
+///   automatic group `_All Points` is refused). A renumber removes the old
+///   number from the point groups that list it — the host's writer
+///   re-resolves their member lists — and is refused when it would leave a
+///   group without members. A change is served for
+///   these two kinds only: an alignment or a profile is refused with
+///   `NotWritable` — the kind is read-only in this version — and a TIN
+///   surface, a kind the host creates but changes through no function of
+///   this version, with `NotServedByUpdate`.
+/// - **Applied as a whole.** The request is applied entirely or not at all:
+///   every item is validated first, and when any item is refused nothing is
+///   changed (each refused item carries its own reason; each valid one a
+///   note that the request was refused because another item failed). The
+///   items are judged in request order against the drawing as their earlier
+///   siblings leave it, so no item of the request can damage another's
+///   checks: a member list may name no number an earlier item removes or
+///   renumbers away, and no member list or cascade may leave a group
+///   without members. Two items that touch the same object or claim the
+///   same name or number are refused at validation with a per-item reason,
+///   so a validated request cannot fail while it is applied, and what was
+///   validated is what the apply writes. When a write fails anyway, the
+///   undo group the request opened is undone and every item is answered
+///   with that reason. The writes of one item are applied together.
+/// - **One undo step.** A request must carry undo settings with
+///   `mode: Auto` and a label that is not empty. A request that changes
+///   anything opens exactly one step named by the label; a request whose
+///   items are all refused changes nothing and opens none, and a request
+///   whose items apply but change nothing — every write equal to the
+///   stored value — opens no step and reports none. `mode:
+///   JoinExisting` is refused while this version does not support it, and a
+///   request is refused while the plugin has an undo group open.
+/// - **Rights.** The same capability as the create op:
+///   `entity.write.<kind>@1` in the calling plugin's declarations, checked
+///   against its authenticated identity.
+/// - **Host-assigned fields.** A write path naming a handle or owner path is
+///   refused with `HostAssignedField`.
+pub const OP_UPDATE: &str = "entity.update@1";
+
+/// The mutating op that removes civil objects (stage S05b). Each item names
+/// one object (`ref`, hexadecimal handle text) and the drawing revision it
+/// expects (`expected_rev`, required — a mismatch refuses the item with
+/// `Conflict` naming both revisions). What this version removes, and how a
+/// request is applied:
+///
+/// - **Kinds.** Only a COGO point (`cogo_point`) is removed, through the
+///   host's own removal function. No delete is served for a point group, an
+///   alignment, a profile or a TIN surface in this version.
+/// - **Groups that list the point.** Before a point is removed, the host
+///   checks the named point groups whose member list carries its number, a
+///   scan under the shared cap of [`MAX_ROWS_EXAMINED`] rows (a scan past
+///   the cap refuses the item with `ScanCapExceeded`). When one lists it,
+///   the item is refused with `HasDependents`, naming the first groups and
+///   stating the true count — unless the item asks `cascade: true`, in
+///   which case the point is removed from those groups with the host's own
+///   point-group setter in the same undo step. When that setter cannot
+///   rewrite a group's member list (a group that would be left empty, for
+///   one), the cascade is refused with a reason; the automatic group
+///   `_All Points` never blocks a delete, because the removal function
+///   rewrites its record itself. The answer reports the removed point's
+///   number and the groups it was removed from.
+/// - **Checked live, not deferred.** The plan's token that would keep the
+///   group check safe against changes between the check and the removal is
+///   a later decision; this version checks live inside the request — the
+///   item names the drawing revision it expects, and the check and the
+///   removal run in the same operation on the same tab, so nothing but the
+///   request itself can change the drawing between them.
+/// - **Applied as a whole, one undo step, rights.** As for
+///   [`OP_CREATE`] and [`OP_UPDATE`]: every item is validated first, two
+///   items naming the same `ref` are refused at validation, the request
+///   applies entirely or not at all inside exactly one labeled undo step
+///   (`mode: Auto`, a label that is not empty, no open undo group) — a
+///   request whose items apply but change nothing opens no step and
+///   reports none — and the caller's declarations must list
+///   `entity.write.<kind>@1`.
+pub const OP_DELETE: &str = "entity.delete@1";
 
 /// Most entries one summary list carries. A longer result reports the true
 /// total with `truncated: true` — never silently shortened (the boundary's
@@ -635,15 +737,17 @@ impl OpDescriptor {
 }
 
 /// The ops every host serves: the catalog read, the kind-catalog read, the
-/// three bounded reads, the aggregate and dependents reads, and the create
-/// op.
+/// three bounded reads, the aggregate and dependents reads, and the create,
+/// update and delete ops.
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
 /// declare the shared scan cap ([`MAX_ROWS_EXAMINED`]); the catalog reads
-/// are host metadata and read no document rows, so they declare none, and
-/// the create op writes records without reading rows, so it declares none
-/// either.
+/// are host metadata and read no document rows, so they declare none; the
+/// delete op declares the same cap for the scan of the point groups that
+/// list a point, which it runs before a removal, and the update op
+/// declares none — its checks scan the point database and the point-group
+/// records they compare names and member numbers against.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
     &[
         OpDescriptor {
@@ -725,6 +829,26 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_UPDATE,
+            effect: OpEffect::Mutate,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_DELETE,
+            effect: OpEffect::Mutate,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
         },
     ]
 }
@@ -1082,7 +1206,7 @@ mod tests {
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
         // The pinned catalog order; the S03c reads joined it before the
-        // S05a create op.
+        // S05a create op, and the S05b update and delete ops follow it.
         assert_eq!(
             ids,
             vec![
@@ -1093,9 +1217,51 @@ mod tests {
                 OP_RESOLVE,
                 OP_AGGREGATE,
                 OP_DEPENDENTS,
-                OP_CREATE
+                OP_CREATE,
+                OP_UPDATE,
+                OP_DELETE
             ]
         );
+    }
+
+    /// The update and delete ops are mutating registry entries of the same
+    /// frame: undo settings are theirs to judge, best effort is refused for
+    /// them, the delete op declares the shared scan cap for its group scan
+    /// and the update op declares none. The nested-write cap of the update
+    /// op stays at the boundary's 256.
+    #[test]
+    fn update_and_delete_are_listed_as_mutating_entries() {
+        for op_id in [OP_UPDATE, OP_DELETE] {
+            let op = find_op(op_id).unwrap_or_else(|| panic!("{op_id} is registered"));
+            assert_eq!(op.effect, OpEffect::Mutate, "{op_id}");
+            assert!(op.effect.accepts_undo(), "{op_id}");
+            assert!(!op.best_effort, "{op_id}");
+            assert_eq!(op.max_items, MAX_OP_ITEMS as u32, "{op_id}");
+            assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_response_bytes, MAX_OP_RESPONSE_BYTES as u32, "{op_id}");
+            let expected_rows = if op_id == OP_DELETE {
+                Some(MAX_ROWS_EXAMINED)
+            } else {
+                None
+            };
+            assert_eq!(op.max_rows_examined, expected_rows, "{op_id}");
+            let mut request = OpRequest::new(13, op_id, 1, "{}".to_owned());
+            request.undo = Some(OpUndo {
+                label: "Plugin write".to_owned(),
+                mode: OpUndoMode::Auto,
+            });
+            assert_eq!(check_registry_rules(&request), Ok(None), "{op_id}");
+            request.apply = OpApply::BestEffort;
+            let refusal = check_registry_rules(&request)
+                .unwrap()
+                .expect("a per-item refusal");
+            assert!(matches!(
+                &refusal.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+            ));
+        }
+        assert_eq!(MAX_UPDATE_WRITES, 256);
     }
 
     #[test]

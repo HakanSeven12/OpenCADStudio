@@ -572,6 +572,30 @@ mod upgrade_tests {
         let (mut app, dir, h) = setup();
         let i = app.active_tab;
         let before = app.tabs[i].scene.session.document.clone();
+        // Optional synthetic fixture for the actual WASM keep/accept flow.
+        // Export the same frozen-v2 host and unsupported nearest association
+        // exercised below, through the real save boundary. No user model.
+        if let Some(directory) = std::env::var_os("OCS_IFC_BROWSER_FIXTURE_DIR") {
+            let directory = std::path::PathBuf::from(directory);
+            assert!(directory.is_absolute());
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join("building.ifc"), ifc_plan::TWO_WALLS_FIXTURE)
+                .unwrap();
+            let mut saved = before.clone();
+            saved.block_records.get_mut("IFC").unwrap().xref_path = "building.ifc".into();
+            xref::strip_resolved_xref_content(&mut saved);
+            for (extension, format) in [
+                ("dwg", &document::Dwg as &dyn document::Format),
+                ("dxf", &document::Dxf as &dyn document::Format),
+            ] {
+                let (bytes, loss) = format.write(&saved).unwrap();
+                assert!(loss.is_empty(), "{loss:?}");
+                let (fresh, loss) = format.read(&bytes).unwrap();
+                assert!(loss.is_empty(), "{loss:?}");
+                assert_eq!(tag(&fresh)[0], document::xdata::XDataValue::String("v2".into()));
+                std::fs::write(directory.join(format!("legacy-v2.{extension}")), bytes).unwrap();
+            }
+        }
         let oldtag = tag(&before);
         let oldkeys = ifc_slice::source_keys(&before, h).unwrap();
         let undo = app.tabs[i].history.undo_stack.len();

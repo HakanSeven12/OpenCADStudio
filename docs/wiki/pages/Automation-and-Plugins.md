@@ -59,6 +59,25 @@ Plugins add commands, ribbon tabs, palettes, grips, object types and file format
 
 The marketplace list is curated in [`plugins/registry.json`](https://github.com/HakanSeven12/OpenCADStudio/blob/main/plugins/registry.json). Listing a plugin there is not a security review: a plugin runs its own native code, so install only plugins you trust.
 
+### LISP
+
+The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab.
+
+| Command | What it does |
+|---|---|
+| `APPLOAD` | Opens **Load/Unload Applications**: pick a `.lsp` file to load into the current drawing, and keep a list of startup scripts that load into every drawing. `APPLOAD <path>` loads that file at once. |
+| `LSP <name or path>` | Loads a script from the scripts folder by name, or any `.lsp` file by its path. |
+| `LSPRUN <expression>` | Evaluates one LISP expression. An expression typed at the command line, such as `(+ 1 2)`, is evaluated too. |
+| `OCIDE` | Opens the OpenCAD LISP IDE: tabbed editor, console, and a debugger with breakpoints (F9), stepping (F10, F11) and watches. |
+| `LSPLIST` | Lists the commands the loaded routines define and the scripts in the scripts folder. |
+| `LSPRELOAD` | Loads the scripts folder again. |
+| `LSPDIR` | Shows where the scripts folder is. |
+| `LSPERR` | Shows the last LISP error. |
+
+A routine defined with `(defun c:NAME () ...)` becomes the command `NAME`: type it at the command line like any other command.
+
+When the program starts, it loads every `.lsp` file in the scripts folder that defines a function, except files whose name starts with `_`, then the files in its `autoload` folder. The scripts folder is `scripts` in the program's settings folder; `LSPDIR` prints its path.
+
 ### Python
 
 The bundled Python plugin runs Python code against the open drawing through an `ocs` module: read and change objects, layers and blocks, all through the same checked interface as other plugins. `PY_EVAL` runs a line of Python and `PY_RUN` a script file.

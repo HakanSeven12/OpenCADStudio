@@ -1950,3 +1950,17 @@ impl CadCommand for CellPointsCommand {
         CmdResult::Cancel
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// TABLE reads its columns and rows as counts.
+    #[test]
+    fn table_reads_its_counts() {
+        assert!(matches!(parse_count("=2*3"), Count::Value(6)));
+        assert!(matches!(parse_count("0"), Count::NotPositive));
+        assert!(matches!(parse_count("-2"), Count::NotPositive));
+        assert!(matches!(parse_count("2.5"), Count::Invalid));
+    }
+}

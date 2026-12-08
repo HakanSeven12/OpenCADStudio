@@ -258,3 +258,20 @@ impl crate::command::SelectionOptions for DimDistributeCommand {
         true
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// DIMDISTRIBUTE reads its offset as a length.
+    #[test]
+    fn dimdistribute_reads_its_offset_with_units() {
+        in_units(4, || {
+            let mut command = DimDistributeCommand::new(5.0);
+            command.offset_pending = true;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.offset, 10.0);
+        });
+    }
+}

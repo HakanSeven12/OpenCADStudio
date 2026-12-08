@@ -669,3 +669,28 @@ impl crate::command::DynamicInput for MTextCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["MTEXT"] });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// MTEXT reads a line spacing factor as a factor and its columns as a
+    /// count.
+    #[test]
+    fn mtext_reads_a_factor_and_a_count() {
+        let mut command = MTextCommand::with_defaults(2.5, "Standard".into());
+        command.step = Step::LineSpacing;
+        let _ = command.on_text_input("=3/2x");
+        assert_eq!(command.line_spacing, 1.5);
+        // 2mm would be 2 in a drawing in millimetres, inside the range: a
+        // length is still no factor.
+        command.step = Step::LineSpacing;
+        crate::modules::draw::draw::typed_units_tests::in_units(4, || {
+            let _ = command.on_text_input("2mmx");
+        });
+        assert_eq!(command.line_spacing, 1.5, "a length is no factor");
+        command.step = Step::ColumnCount;
+        let _ = command.on_text_input("=1+1");
+        assert_eq!(command.column_count, 2);
+    }
+}

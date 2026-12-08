@@ -192,3 +192,36 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DIMEDIT"],
     start: || Box::new(DimEditCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// DIMEDIT reads the obliquing angle as an angle and the text rotation as
+    /// a direction, both handed on in degrees.
+    #[test]
+    fn dimedit_reads_its_angles() {
+        let mut command = DimEditCommand::new();
+        command.step = Step::Oblique(vec![Handle::new(1)]);
+        assert!(matches!(
+            command.on_text_input("50g"),
+            Some(CmdResult::Edit(DocumentEdit::EditDimensions {
+                operation: DimensionEditOperation::Oblique(d),
+                ..
+            })) if (d - 45.0).abs() < 1e-9
+        ));
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = DimEditCommand::new();
+        command.step = Step::Rotate;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!(matches!(
+            command.step,
+            Step::Select(DimensionEditOperation::Rotate(d)) if (d - 90.0).abs() < 1e-9
+        ));
+    }
+}

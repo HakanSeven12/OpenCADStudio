@@ -1045,3 +1045,22 @@ fn push_local(points: &mut Vec<[f64; 3]>, plane: Plane, point: Vec2) {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMBASELINE"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// DIMBASELINE reads its offset as a length.
+    #[test]
+    fn dimbaseline_reads_its_offset_with_units() {
+        in_units(4, || {
+            let mut command = DimBaselineCommand::new(None, 3.75, false);
+            command.offset_pending = true;
+            assert!(matches!(
+                command.on_text_input("1cm"),
+                Some(CmdResult::Dispatch(line)) if line == "_DIM_SET_DIMDLI 10"
+            ));
+        });
+    }
+}

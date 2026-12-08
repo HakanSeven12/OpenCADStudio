@@ -1499,3 +1499,22 @@ fn arrowhead_wings(tip: Vec3, next: Vec3, size: f32) -> [Vec3; 2] {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MLEADER"]
 }); // MLeaderCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// MLEADER reads its maximum points as a count and a constraint angle in
+    /// any angle unit, snapped to the offered choice.
+    #[test]
+    fn mleader_reads_points_and_angles() {
+        let mut command = MLeaderCommand::new();
+        command.step = Step::MaxPoints;
+        let _ = command.on_text_input("=2*2");
+        assert_eq!(command.max_points, 4);
+        command.step = Step::FirstAngle;
+        let _ = command.on_text_input("50g");
+        let first = command.first_angle.expect("45 degrees is offered");
+        assert!((first - 45f64.to_radians()).abs() < 1e-12);
+    }
+}

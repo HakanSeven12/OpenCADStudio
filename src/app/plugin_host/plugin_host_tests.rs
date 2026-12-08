@@ -6129,6 +6129,192 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
     assert!(message.contains("revision"), "{message}");
 }
 
+/// API v47, S03c: the aggregate and dependents reads ride the host
+/// dispatch over real civil data. `entity.aggregate@1` answers count and
+/// the minimum, maximum and sum of a numeric field over a child-row
+/// collection, behind the page's bound filters, and refuses a stale
+/// revision; `entity.dependents@1` answers the objects that depend on the
+/// alignment the host's creation functions built — its profile and its
+/// offset alignment — each with its kind and handle, under the true
+/// total, the truncation flag and the drawing's revision.
+#[test]
+fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{
+        OpApply, OpItem, OpItemOutcome, OpRequest, OP_AGGREGATE, OP_DEPENDENTS,
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    // The alignment the reads serve, a profile of it and an offset
+    // alignment of it, created the way the host's civil commands create
+    // them.
+    let (alignment, profile, offset) = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        let alignment = c3d::add_alignment(
+            doc,
+            "AL-OPS",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(300.0, 0.0),
+                Vector2::new(300.0, 100.0),
+                Vector2::new(0.0, 100.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the test alignment is created");
+        let profile = c3d::add_profile_with_curves(
+            doc,
+            alignment,
+            "PROF-OPS",
+            &[
+                Vector2::new(0.0, 100.0),
+                Vector2::new(150.0, 110.0),
+                Vector2::new(300.0, 100.0),
+            ],
+            &[c3d::VerticalCurve::ParabolaK(0.5)],
+            None,
+        )
+        .expect("the test profile is created");
+        let offset = c3d::add_offset_alignment(doc, alignment, "OFF-OPS", 10.0, None, None)
+            .expect("the test offset alignment is created");
+        (alignment, profile, offset)
+    };
+    let handle = format!("{:X}", alignment.value());
+    let revision = app.tabs[tab].edit_revision;
+    let answer = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let mut host = HostSession::new(app, tab);
+        let request = OpRequest {
+            request_id: 24,
+            op_id: op_id.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args.to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    let applied = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let response = answer(app, op_id, args);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!(
+                "{op_id} {args} is applied, got {:?}",
+                response.results[0].outcome
+            );
+        };
+        serde_json::from_str::<serde_json::Value>(summary_json).expect("summary JSON")
+    };
+    let rejected = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let response = answer(app, op_id, args);
+        match &response.results[0].outcome {
+            OpItemOutcome::Rejected { code, message, .. } => (code.clone(), message.clone()),
+            OpItemOutcome::Applied { .. } => panic!("{op_id} {args} is refused"),
+        }
+    };
+
+    // aggregate: count and the numbers of the element ids over the whole
+    // collection, then `count` alone, then the page's bound filters.
+    let aggregate = |extra: &str| {
+        format!(r#"{{"handle":"{handle}","collection":"/civil/elements","field":"/id"{extra}}}"#)
+    };
+    let stats = applied(&mut app, OP_AGGREGATE, &aggregate(""));
+    assert_eq!(stats["rev"], revision);
+    let count = stats["count"].as_u64().expect("the row count");
+    assert!(count > 0, "the alignment carries elements");
+    let (min, max, sum) = (
+        stats["min"].as_f64().expect("a minimum"),
+        stats["max"].as_f64().expect("a maximum"),
+        stats["sum"].as_f64().expect("a sum"),
+    );
+    assert!(min <= max, "{min} <= {max}");
+    assert!(sum >= max, "the sum of positive ids covers the maximum");
+    let counted = applied(
+        &mut app,
+        OP_AGGREGATE,
+        &format!(r#"{{"handle":"{handle}","collection":"/civil/elements","field":"count"}}"#),
+    );
+    assert_eq!(counted["count"], count);
+    assert!(counted.get("min").is_none(), "a count carries no numbers");
+    let filtered = applied(
+        &mut app,
+        OP_AGGREGATE,
+        &aggregate(r#","where":{"field":"/previous","eq":0}"#),
+    );
+    assert_eq!(filtered["count"], 1, "only the first element has no previous");
+    assert_eq!(filtered["min"], min, "the first element carries the lowest id");
+    // A stale expected revision is a Conflict; so is an unlisted collection.
+    let count_field = r#""collection":"/civil/elements","field":"count""#;
+    let stale = format!(
+        r#"{{"handle":"{handle}",{count_field},"expected_rev":{}}}"#,
+        revision.wrapping_add(5)
+    );
+    let (code, message) = rejected(&mut app, OP_AGGREGATE, &stale);
+    assert_eq!(code, "Conflict", "{message}");
+    let (code, ..) = rejected(
+        &mut app,
+        OP_AGGREGATE,
+        &format!(r#"{{"handle":"{handle}","collection":"/civil/nope","field":"count"}}"#),
+    );
+    assert_eq!(code, "UnknownPath");
+
+    // dependents: the alignment's two profiles and its offset alignment,
+    // each with its kind and handle, under the true total and the revision.
+    let dependents = applied(
+        &mut app,
+        OP_DEPENDENTS,
+        &format!(r#"{{"handle":"{handle}"}}"#),
+    );
+    assert_eq!(dependents["document_rev"], revision);
+    assert_eq!(dependents["total_dependents"], 2);
+    assert_eq!(dependents["truncated"], false);
+    let entries = dependents["dependents"].as_array().expect("the list");
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries.contains(&serde_json::json!({
+            "ref": format!("{:X}", profile.value()), "kind": "profile"
+        })),
+        "the profile is a dependent: {entries:?}"
+    );
+    assert!(
+        entries.contains(&serde_json::json!({
+            "ref": format!("{:X}", offset.value()), "kind": "alignment"
+        })),
+        "the offset alignment is a dependent: {entries:?}"
+    );
+    // The profile kind's dependents are not known in this version: an
+    // empty list with a true total of zero.
+    let profile_dependents = applied(
+        &mut app,
+        OP_DEPENDENTS,
+        &format!(r#"{{"handle":"{:X}"}}"#, profile.value()),
+    );
+    assert_eq!(profile_dependents["total_dependents"], 0);
+    // A stale expected revision is a Conflict here too.
+    let (code, ..) = rejected(
+        &mut app,
+        OP_DEPENDENTS,
+        &format!(r#"{{"handle":"{handle}","expected_rev":{}}}"#, revision + 1),
+    );
+    assert_eq!(code, "Conflict");
+}
+
 /// API v47, S03b: the plan's page-size property on the real kind, at the
 /// largest size a record can carry. An alignment's element chain stops at
 /// 255 — the record stores element ids in one byte, and the codec reads at

@@ -34,6 +34,19 @@
 //! - **Natural order.** A page's rows come in the object's own order; this
 //!   version takes no ordering parameter.
 //!
+//! Stage S03c joins two reads. `entity.aggregate@1` answers count — plus
+//! minimum, maximum and sum when the item names a numeric field — over one
+//! child-row collection the kind's catalog lists; the whole collection is
+//! examined within the scan cap, and a collection over the cap is refused
+//! with a reason and no partial numbers. `entity.dependents@1` answers the
+//! objects that depend on one object, at most 64 entries with the true
+//! total and a truncation flag; the lookup itself lives in
+//! `plugin::dependents`, structured for the delete stage (S05) to reuse.
+//! Both follow the rules above: the registry rules run first, argument
+//! keys the op does not take are refused per item, the drawing's revision
+//! is reported and an expected one is a `Conflict`, and answers hold
+//! primitives only under the 64 KiB cap.
+//!
 //! The cursor's checksum is not a secret: a plugin can construct a cursor
 //! this host accepts, and with it can at most start the same page at
 //! another position, within the same limits.
@@ -43,8 +56,8 @@
 use document::Handle;
 use ocs_plugin_api::ops::{
     self, OpFieldError, OpItemOutcome, OpItemResult, OpRequest, OpResponse, MAX_GET_PATHS,
-    MAX_OP_FIELD_ERRORS, MAX_OP_JSON_BYTES, MAX_RESOLVE_HANDLES, PAGE_DEFAULT_LIMIT,
-    PAGE_MAX_LIMIT,
+    MAX_OP_FIELD_ERRORS, MAX_OP_JSON_BYTES, MAX_RESOLVE_HANDLES, MAX_SUMMARY_ENTRIES,
+    PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT,
 };
 use serde_json::Value;
 
@@ -73,6 +86,24 @@ pub(crate) fn entity_page(
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
     serve(document, revision, request, page_item)
+}
+
+/// Serves a well-formed `entity.aggregate@1` request.
+pub(crate) fn entity_aggregate(
+    document: &document::Document,
+    revision: u64,
+    request: &OpRequest,
+) -> Result<OpResponse, String> {
+    serve(document, revision, request, aggregate_item)
+}
+
+/// Serves a well-formed `entity.dependents@1` request.
+pub(crate) fn entity_dependents(
+    document: &document::Document,
+    revision: u64,
+    request: &OpRequest,
+) -> Result<OpResponse, String> {
+    serve(document, revision, request, dependents_item)
 }
 
 /// The registry rules first (caps, undo, apply — the rules every listed op
@@ -959,10 +990,403 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
+// ------------------------------------------------------------- aggregate
+
+/// The verdict on one `aggregate` item: count — plus minimum, maximum and
+/// sum when the item names a numeric field of the rows — over one
+/// child-row collection the kind's catalog lists, with the drawing's
+/// revision. The whole collection is examined within the scan cap; a
+/// collection over the cap refuses the item with a reason and no partial
+/// numbers (P18). A row the filter keeps but that carries no number at the
+/// field is counted and contributes nothing to the numbers.
+fn aggregate_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+    let Ok(map) = parsed_args(args_json) else {
+        return refused(
+            "InvalidRequest",
+            "the item's arguments are not a JSON object",
+            Vec::new(),
+        );
+    };
+    let unknown = unknown_key_errors(
+        &map,
+        &["handle", "collection", "field", "where", "expected_rev"],
+    );
+    if !unknown.is_empty() {
+        return refused(
+            "InvalidRequest",
+            "aggregate takes no argument keys but \"handle\", \"collection\", \"field\", \
+             \"where\" and \"expected_rev\"",
+            unknown,
+        );
+    }
+    let Some(handle_text) = map.get("handle").and_then(Value::as_str) else {
+        return aggregate_shape_refusal("aggregate takes \"handle\" as hexadecimal handle text");
+    };
+    let Some(handle) = parse_handle(handle_text) else {
+        return refused(
+            "InvalidRequest",
+            "aggregate takes \"handle\" as hexadecimal handle text",
+            vec![field_error(
+                "/handle",
+                "InvalidHandle",
+                "the handle is not hexadecimal text",
+            )],
+        );
+    };
+    let Some(kind) = kind_of_handle(document, handle) else {
+        return refused(
+            "UnknownHandle",
+            "the handle names no entity or object of a registered kind",
+            Vec::new(),
+        );
+    };
+    if let Some(outcome) = expected_revision(&map, revision) {
+        return outcome;
+    }
+    let collection = match listed_collection(kind, map.get("collection")) {
+        Ok(collection) => collection,
+        Err(outcome) => return outcome,
+    };
+    let Some(field) = map.get("field").and_then(Value::as_str) else {
+        return aggregate_shape_refusal(
+            "aggregate takes \"field\" as a JSON pointer to a numeric field of the rows, \
+             or \"count\"",
+        );
+    };
+    if field != "count" && (!field.starts_with('/') || field.ends_with('/')) {
+        return refused(
+            "InvalidRequest",
+            "\"field\" is a JSON pointer to a numeric field of the rows, or \"count\"",
+            vec![field_error(
+                "/field",
+                "InvalidField",
+                "name a numeric field of the rows as a JSON pointer, or \"count\"",
+            )],
+        );
+    }
+    let filter = match PageFilter::parse(map.get("where")) {
+        Ok(filter) => filter,
+        Err(outcome) => return outcome,
+    };
+    let civil_row;
+    let record_row;
+    let rows: &[Value] = if collection.starts_with("/civil/") {
+        let one_collection = vec![collection];
+        civil_row = crate::app::civil_values(document, handle, kind.id, &one_collection)
+            .into_iter()
+            .next()
+            .unwrap_or(Value::Null);
+        civil_row.as_array().map(Vec::as_slice).unwrap_or(&[])
+    } else {
+        record_row = record_properties(document, kind, handle).unwrap_or(Value::Null);
+        record_row
+            .pointer(&collection)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    };
+    let (count, numbers) = match aggregate_rows(rows, field, filter.as_ref()) {
+        Ok(aggregate) => aggregate,
+        Err(rows) => return aggregate_cap_refusal(rows),
+    };
+    let mut summary = serde_json::json!({ "rev": revision, "count": count });
+    if field != "count" {
+        let (min, max, sum) = numbers
+            .map(|(min, max, sum)| (json_number(min), json_number(max), json_number(sum)))
+            .unwrap_or((Value::Null, Value::Null, Value::Null));
+        summary["min"] = min;
+        summary["max"] = max;
+        summary["sum"] = sum;
+    }
+    applied(summary)
+}
+
+fn aggregate_shape_refusal(message: &str) -> OpItemOutcome {
+    refused("InvalidRequest", message, Vec::new())
+}
+
+/// The refusal for an aggregate whose collection holds more rows than the
+/// scan cap: the whole collection must be examined for true numbers, so
+/// no partial numbers are answered (P18).
+fn aggregate_cap_refusal(rows: usize) -> OpItemOutcome {
+    refused(
+        "ScanCapExceeded",
+        &format!(
+            "aggregating this collection would examine more than the {} rows one read may \
+             examine (it holds about {rows} rows); no partial numbers are answered",
+            ops::MAX_ROWS_EXAMINED
+        ),
+        Vec::new(),
+    )
+}
+
+/// The refusal for a dependents scan that passed the row cap: the lookup
+/// scans every entity for a true total, so there is no partial list (P18).
+fn dependents_cap_refusal(examined: usize) -> OpItemOutcome {
+    refused(
+        "ScanCapExceeded",
+        &format!(
+            "finding the dependents would examine more than the {} rows one read may examine \
+             (about {examined} rows were in reach); the drawing holds too many entities",
+            ops::MAX_ROWS_EXAMINED
+        ),
+        Vec::new(),
+    )
+}
+
+/// A finite number as the answers carry it (a JSON number; a sum that
+/// overflowed carries as `null`, the same answer as "no value").
+fn json_number(value: f64) -> Value {
+    serde_json::Value::from(value)
+}
+
+/// The numbers one aggregate item answers for a numeric field: minimum,
+/// maximum and sum.
+type Numbers = (f64, f64, f64);
+
+/// The numbers one aggregate item answers over `rows`: the count of rows
+/// the filter keeps, and — when `field` names a numeric field — the
+/// minimum, maximum and sum of the numbers at that field (`None` when no
+/// kept row carries one). The sum is a plain double-by-double addition in
+/// row order; a value that is not finite makes the result `null` — the
+/// same answer as "no value", since a JSON answer carries no non-finite
+/// number. `Err(rows)` refuses the item when the whole
+/// collection is more rows than the scan cap examines: an aggregate always
+/// examines every row, so there are no partial numbers (P18). Pure.
+fn aggregate_rows(
+    rows: &[Value],
+    field: &str,
+    filter: Option<&PageFilter>,
+) -> Result<(u64, Option<Numbers>), usize> {
+    let cap = u64::from(ops::MAX_ROWS_EXAMINED);
+    let total = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    if total > cap {
+        return Err(rows.len());
+    }
+    let mut count: u64 = 0;
+    let mut numbers: Option<Numbers> = None;
+    for row in rows {
+        if !filter.is_none_or(|filter| filter.keeps(row)) {
+            continue;
+        }
+        count += 1;
+        if field == "count" {
+            continue;
+        }
+        let Some(value) = row.pointer(field).and_then(Value::as_f64) else {
+            continue;
+        };
+        numbers = Some(match numbers {
+            None => (value, value, value),
+            Some((min, max, sum)) => (min.min(value), max.max(value), sum + value),
+        });
+    }
+    Ok((count, numbers))
+}
+
+/// The child-row collection path an aggregate item names, checked against
+/// the kind's catalog the way `page` checks it: a collection the catalog
+/// lists as a sequence, `Err` with the per-item refusal otherwise (no
+/// collection at all, a field named as a collection, an unlisted path).
+fn listed_collection(
+    kind: &crate::plugin::kinds::CivilKind,
+    value: Option<&Value>,
+) -> Result<String, OpItemOutcome> {
+    let Some(collection) = value.and_then(Value::as_str) else {
+        return Err(aggregate_shape_refusal(
+            "aggregate takes \"collection\" as the path of a child-row collection",
+        ));
+    };
+    let (concrete, collections) = catalog_paths(kind);
+    if collections.is_empty() {
+        return Err(refused(
+            "NoCollection",
+            &format!(
+                "kind {:?} lists no child-row collection in this version",
+                kind.id
+            ),
+            Vec::new(),
+        ));
+    }
+    if !collections.contains(collection) {
+        let message = if concrete.contains(collection) {
+            format!(
+                "{collection:?} names a field, not a child-row collection of kind {:?}",
+                kind.id
+            )
+        } else {
+            format!(
+                "the catalog of kind {:?} does not list {collection:?} as a child-row collection",
+                kind.id
+            )
+        };
+        return Err(refused(
+            if concrete.contains(collection) {
+                "NotACollection"
+            } else {
+                "UnknownPath"
+            },
+            &message,
+            vec![field_error("/collection", "UnknownCollection", &message)],
+        ));
+    }
+    Ok(collection.to_owned())
+}
+
+// ------------------------------------------------------------ dependents
+
+/// The verdict on one `dependents` item: the objects that depend on the
+/// named one — at most [`MAX_SUMMARY_ENTRIES`] of them, each with its kind
+/// and handle — with the true total, the truncation flag and the drawing's
+/// revision (the revision a later delete binds its confirmation to). The
+/// lookup itself lives in [`crate::plugin::dependents`], for the delete
+/// stage to reuse; in this version it knows the profiles and the offset
+/// alignments of an alignment, and no dependency of the other kinds.
+fn dependents_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+    let Ok(map) = parsed_args(args_json) else {
+        return refused(
+            "InvalidRequest",
+            "the item's arguments are not a JSON object",
+            Vec::new(),
+        );
+    };
+    let unknown = unknown_key_errors(&map, &["handle", "expected_rev"]);
+    if !unknown.is_empty() {
+        return refused(
+            "InvalidRequest",
+            "dependents takes no argument keys but \"handle\" and \"expected_rev\"",
+            unknown,
+        );
+    }
+    let Some(handle_text) = map.get("handle").and_then(Value::as_str) else {
+        return refused(
+            "InvalidRequest",
+            "dependents takes \"handle\" as hexadecimal handle text",
+            Vec::new(),
+        );
+    };
+    let Some(handle) = parse_handle(handle_text) else {
+        return refused(
+            "InvalidRequest",
+            "dependents takes \"handle\" as hexadecimal handle text",
+            vec![field_error(
+                "/handle",
+                "InvalidHandle",
+                "the handle is not hexadecimal text",
+            )],
+        );
+    };
+    if kind_of_handle(document, handle).is_none() {
+        return refused(
+            "UnknownHandle",
+            "the handle names no entity or object of a registered kind",
+            Vec::new(),
+        );
+    }
+    if let Some(outcome) = expected_revision(&map, revision) {
+        return outcome;
+    }
+    let found = match crate::plugin::dependents::dependents_of(
+        document,
+        handle,
+        u64::from(ops::MAX_ROWS_EXAMINED),
+    ) {
+        Ok(found) => found,
+        Err(examined) => return dependents_cap_refusal(examined),
+    };
+    let (entries, total, truncated) = bounded_list(found);
+    applied(serde_json::json!({
+        "document_rev": revision,
+        "dependents": entries,
+        "total_dependents": total,
+        "truncated": truncated,
+    }))
+}
+
+/// A summary list bounded to [`MAX_SUMMARY_ENTRIES`]: the entries as the
+/// answer carries them — each a `ref` (hexadecimal handle text) with its
+/// `kind` — with the true total and whether the list had to omit. A capped
+/// list always reports what it left out.
+fn bounded_list(found: Vec<crate::plugin::dependents::Dependent>) -> (Vec<Value>, usize, bool) {
+    let total = found.len();
+    let entries: Vec<Value> = found
+        .into_iter()
+        .take(MAX_SUMMARY_ENTRIES)
+        .map(|dependent| {
+            serde_json::json!({
+                "ref": format!("{:X}", dependent.handle.value()),
+                "kind": dependent.kind,
+            })
+        })
+        .collect();
+    let truncated = total > entries.len();
+    (entries, total, truncated)
+}
+
+/// Test helpers shared by the reads' and the dependents lookup's tests
+/// (this crate's tests only — never part of the production build): a
+/// drawing the civil writers accept, and the alignment and profile
+/// records the host's own tests create, the way the host's civil commands
+/// create them.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use document::Handle;
+
+    /// A drawing the civil writers accept: the standard linetypes a
+    /// profile's style tree needs, then the civil records.
+    pub(crate) fn drawing() -> document::Document {
+        let mut document = document::Document::default();
+        crate::io::linetypes::populate_document(&mut document);
+        document
+    }
+
+    /// An alignment with a closed five-point contour, the way the host's
+    /// tests create one.
+    pub(crate) fn alignment(document: &mut document::Document, name: &str) -> Handle {
+        document::classes::civil::add_alignment(
+            document,
+            name,
+            &[
+                document::types::Vector2::new(0.0, 0.0),
+                document::types::Vector2::new(100.0, 0.0),
+                document::types::Vector2::new(100.0, 100.0),
+                document::types::Vector2::new(0.0, 100.0),
+                document::types::Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the test alignment is created")
+    }
+
+    /// A layout profile of `alignment`: three PVIs with a parabola between.
+    pub(crate) fn profile(
+        document: &mut document::Document,
+        alignment: Handle,
+        name: &str,
+    ) -> Handle {
+        document::classes::civil::add_profile_with_curves(
+            document,
+            alignment,
+            name,
+            &[
+                document::types::Vector2::new(0.0, 10.0),
+                document::types::Vector2::new(50.0, 20.0),
+                document::types::Vector2::new(100.0, 15.0),
+            ],
+            &[document::classes::civil::VerticalCurve::ParabolaK(0.5)],
+            None,
+        )
+        .expect("the test profile is created")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocs_plugin_api::ops::{OpApply, OpItem, MAX_ROWS_EXAMINED, OP_GET, OP_RESOLVE};
+    use super::test_support::{alignment, drawing, profile};
+    use ocs_plugin_api::ops::{
+        OpApply, OpItem, MAX_ROWS_EXAMINED, OP_AGGREGATE, OP_DEPENDENTS, OP_GET, OP_RESOLVE,
+    };
 
     /// The empty drawing: the shape refusals run before any document data
     /// is touched, so they hold on it.
@@ -1391,5 +1815,334 @@ mod tests {
             rejection_of(&expected_revision(&map, 3).unwrap()).0,
             "InvalidRequest"
         );
+    }
+
+    /// An aggregate item without a handle, with a handle that is no hex
+    /// text or names no registered kind, without a collection or a field,
+    /// with an ill-formed field or filter, or with an unknown key, is
+    /// refused per item (B3: the collection is the selector).
+    #[test]
+    fn aggregate_refuses_items_outside_its_shape() {
+        let document = empty_document();
+        for (args, code) in [
+            ("{}", "InvalidRequest"),
+            (
+                r#"{"handle":"zz","collection":"/civil/elements","field":"count"}"#,
+                "InvalidRequest",
+            ),
+            (
+                r#"{"handle":"DEADBEEF","collection":"/civil/elements","field":"count"}"#,
+                "UnknownHandle",
+            ),
+        ] {
+            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, args)).unwrap();
+            let (rejected, message, _) = rejection_of(&response.results[0].outcome);
+            assert_eq!(rejected, code, "{args}: {message}");
+        }
+        // The selector and the field run against a real object.
+        let mut document = drawing();
+        let handle = format!("{:X}", alignment(&mut document, "AL-SHAPE").value());
+        // The item's arguments: the handle plus whatever comes after it.
+        let args = |rest: &str| format!(r#"{{"handle":"{handle}"{rest}}}"#);
+        let aggregate = |rest: &str| {
+            entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args(rest))).unwrap()
+        };
+        for (rest, code) in [
+            ("", "InvalidRequest"),
+            (
+                r#","collection":"/civil/elements""#,
+                "InvalidRequest",
+            ),
+            (
+                r#","collection":"/civil/elements","field":"/id","where":{}"#,
+                "InvalidRequest",
+            ),
+            (
+                r#","collection":"/civil/elements","field":"id""#,
+                "InvalidRequest",
+            ),
+            (
+                r#","collection":"/civil/elements","field":"/id/""#,
+                "InvalidRequest",
+            ),
+            (
+                r#","collection":"/civil/nope","field":"count""#,
+                "UnknownPath",
+            ),
+            (
+                r#","collection":"/civil/start_station","field":"count""#,
+                "NotACollection",
+            ),
+        ] {
+            let (rejected, message, _) = rejection_of(&aggregate(rest).results[0].outcome);
+            assert_eq!(rejected, code, "{rest}: {message}");
+        }
+        // An unknown key is refused with a field error naming it.
+        let (code, _, errors) = rejection_of(
+            &aggregate(r#","collection":"/civil/elements","field":"count","order":1"#)
+                .results[0]
+                .outcome,
+        );
+        assert_eq!(code, "InvalidRequest");
+        assert!(errors.iter().any(|error| error.path == "/order"));
+    }
+
+    /// The aggregate over a real alignment's element collection: count with
+    /// the numbers of the numeric field the item names, `count` alone when
+    /// it names that, `null` numbers where no row carries one, the bound
+    /// filters the page accepts, and a stale expected revision refused.
+    #[test]
+    fn aggregate_answers_the_numbers_of_a_real_collection() {
+        let mut document = drawing();
+        let alignment_handle = alignment(&mut document, "AL-AGG");
+        let handle = format!("{alignment_handle:X}");
+        let aggregate = |collection: &str, field: &str, extra: &str| {
+            let args = format!(
+                r#"{{"handle":"{handle}","collection":"{collection}","field":"{field}"{extra}}}"#
+            );
+            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+            summary_of(&response.results[0].outcome)
+        };
+        // The rows, as a get serves them, give the numbers to expect.
+        let values = {
+            let args = format!(r#"{{"handle":"{handle}","paths":["/civil/elements"]}}"#);
+            let response = entity_get(&document, 0, &request(OP_GET, &args)).unwrap();
+            summary_of(&response.results[0].outcome)["values"]["/civil/elements"]
+                .as_array()
+                .expect("the decoded elements")
+                .clone()
+        };
+        assert!(!values.is_empty());
+        let numbers: Vec<f64> = values
+            .iter()
+            .filter_map(|row| row["id"].as_f64())
+            .collect();
+        assert_eq!(numbers.len(), values.len(), "every element carries an id");
+        let want_sum: f64 = numbers.iter().sum();
+        let stats = aggregate("/civil/elements", "/id", "");
+        assert_eq!(stats["count"], values.len() as u64);
+        assert_eq!(stats["min"], numbers.iter().copied().fold(f64::NAN, f64::min));
+        assert_eq!(stats["max"], numbers.iter().copied().fold(f64::NAN, f64::max));
+        assert_eq!(stats["sum"], want_sum);
+        assert_eq!(stats["rev"], 0);
+        // `count` alone: no numbers in the answer.
+        let counted = aggregate("/civil/elements", "count", "");
+        assert_eq!(counted["count"], values.len() as u64);
+        assert!(counted.get("min").is_none());
+        // A field no row carries a number at: the rows count, the numbers
+        // are `null`.
+        let no_numbers = aggregate("/civil/elements", "/kind/nope", "");
+        assert_eq!(no_numbers["count"], values.len() as u64);
+        assert!(no_numbers["min"].is_null());
+        assert!(no_numbers["max"].is_null());
+        assert!(no_numbers["sum"].is_null());
+        // The page's bound filters: the first element is the one with no
+        // previous, so its id is the only one kept.
+        let filtered = aggregate(
+            "/civil/elements",
+            "/id",
+            r#","where":{"field":"/previous","eq":0}"#,
+        );
+        assert_eq!(filtered["count"], 1);
+        assert_eq!(filtered["min"], filtered["max"]);
+        assert_eq!(filtered["sum"], filtered["min"]);
+        // A stale expected revision is a Conflict naming both revisions.
+        let (code, message, _) = rejection_of(
+            &entity_aggregate(
+                &document,
+                0,
+                &request(
+                    OP_AGGREGATE,
+                    &format!(
+                        r#"{{"handle":"{handle}","collection":"/civil/elements",
+                           "field":"count","expected_rev":999}}"#
+                    ),
+                ),
+            )
+            .unwrap()
+            .results[0]
+            .outcome,
+        );
+        assert_eq!(code, "Conflict", "{message}");
+    }
+
+    /// An aggregate over a collection larger than the scan cap refuses the
+    /// item with a reason and no partial numbers (P18) — an aggregate
+    /// always examines the whole collection.
+    #[test]
+    fn an_aggregate_over_the_scan_cap_is_refused_whole() {
+        let rows: Vec<Value> = std::iter::repeat(serde_json::json!({ "n": 1 }))
+            .take(MAX_ROWS_EXAMINED as usize + 1)
+            .collect();
+        let outcome = aggregate_rows(&rows, "/n", None);
+        assert_eq!(outcome.expect_err("over the cap"), rows.len());
+        let at_cap = aggregate_rows(&rows[..MAX_ROWS_EXAMINED as usize], "/n", None)
+            .expect("at the cap answers whole");
+        assert_eq!(at_cap.0, MAX_ROWS_EXAMINED as u64);
+        assert_eq!(at_cap.1, Some((1.0, 1.0, MAX_ROWS_EXAMINED as f64)));
+    }
+
+    /// An aggregate over an empty collection: count 0, and — for a numeric
+    /// field — `null` for minimum, maximum and sum, with `count` alone when
+    /// the item names that.
+    #[test]
+    fn an_aggregate_over_an_empty_collection_answers_zeros_and_nulls() {
+        let mut document = drawing();
+        let handle = format!("{:X}", alignment(&mut document, "AL-EMPTY").value());
+        // The premise: the fresh alignment carries no station equations.
+        let args = format!(r#"{{"handle":"{handle}","paths":["/civil/station_equations"]}}"#);
+        let equations = {
+            let response = entity_get(&document, 0, &request(OP_GET, &args)).unwrap();
+            summary_of(&response.results[0].outcome)["values"]["/civil/station_equations"]
+                .as_array()
+                .expect("the decoded equations")
+                .clone()
+        };
+        assert!(equations.is_empty(), "the fresh alignment has none");
+        let stats = {
+            let args = format!(
+                r#"{{"handle":"{handle}","collection":"/civil/station_equations",
+                   "field":"/station"}}"#
+            );
+            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+            summary_of(&response.results[0].outcome)
+        };
+        assert_eq!(stats["count"], 0);
+        assert!(stats["min"].is_null());
+        assert!(stats["max"].is_null());
+        assert!(stats["sum"].is_null());
+        let args = format!(
+            r#"{{"handle":"{handle}","collection":"/civil/station_equations","field":"count"}}"#
+        );
+        let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+        assert_eq!(summary_of(&response.results[0].outcome)["count"], 0);
+    }
+
+    /// An aggregate whose field names a path a row carries a text (or an
+    /// object) at: the rows count, but no number enters the minimum,
+    /// maximum or sum, so all three are `null`.
+    #[test]
+    fn an_aggregate_over_text_values_counts_the_rows_and_answers_no_numbers() {
+        let rows = [
+            serde_json::json!({ "n": "text" }),
+            serde_json::json!({ "n": true }),
+            serde_json::json!({ "n": { "x": 1 } }),
+        ];
+        let (count, numbers) = aggregate_rows(&rows, "/n", None).expect("under the cap");
+        assert_eq!(count, 3, "every row counts");
+        assert_eq!(numbers, None, "only a number at the field aggregates");
+        // The same rows through a bound filter: only the kept row counts,
+        // and even then no number enters the numbers.
+        let filter = PageFilter {
+            field: "/n".to_owned(),
+            eq: Some(serde_json::json!(true)),
+            at_least: None,
+            at_most: None,
+            canonical: String::new(),
+        };
+        let (count, numbers) = aggregate_rows(&rows, "/n", Some(&filter)).expect("under the cap");
+        assert_eq!(count, 1);
+        assert_eq!(numbers, None);
+    }
+
+    /// A dependents item without a handle, with an unknown key, a handle
+    /// that names no registered kind, or a stale expected revision, is
+    /// refused per item.
+    #[test]
+    fn dependents_refuse_items_outside_their_shape() {
+        let document = empty_document();
+        for (args, code) in [
+            ("{}", "InvalidRequest"),
+            (r#"{"handle":"2A","kind":"alignment"}"#, "InvalidRequest"),
+            (r#"{"handle":"zz"}"#, "InvalidRequest"),
+            (r#"{"handle":"DEADBEEF"}"#, "UnknownHandle"),
+        ] {
+            let response =
+                entity_dependents(&document, 0, &request(OP_DEPENDENTS, args)).unwrap();
+            let (rejected, message, _) = rejection_of(&response.results[0].outcome);
+            assert_eq!(rejected, code, "{args}: {message}");
+        }
+        // The expected revision rides the item: a stale one is a Conflict
+        // before the scan runs.
+        let mut document = drawing();
+        let target = alignment(&mut document, "AL-REV");
+        let args = format!(r#"{{"handle":"{:X}","expected_rev":3}}"#, target.value());
+        let response = entity_dependents(&document, 4, &request(OP_DEPENDENTS, &args)).unwrap();
+        let (code, message, _) = rejection_of(&response.results[0].outcome);
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains('3') && message.contains('4'), "{message}");
+    }
+
+    /// The dependents answer over real civil data: the profiles and the
+    /// offset alignment of an alignment, each with its kind and handle,
+    /// under the true total and the revision — and the bounded list holds
+    /// 64 entries with the true total and `truncated` beyond that.
+    #[test]
+    fn dependents_answer_a_real_alignment_and_bound_their_list() {
+        let mut document = drawing();
+        let target = alignment(&mut document, "AL-DEP");
+        let first = profile(&mut document, target, "PROF-1");
+        let second = profile(&mut document, target, "PROF-2");
+        let offset = document::classes::civil::add_offset_alignment(
+            &mut document,
+            target,
+            "OFF",
+            10.0,
+            None,
+            None,
+        )
+        .expect("the test offset alignment is created");
+        let response = entity_dependents(
+            &document,
+            9,
+            &request(OP_DEPENDENTS, &format!(r#"{{"handle":"{:X}"}}"#, target.value())),
+        )
+        .unwrap();
+        let summary = summary_of(&response.results[0].outcome);
+        assert_eq!(summary["document_rev"], 9);
+        assert_eq!(summary["total_dependents"], 3);
+        assert_eq!(summary["truncated"], false);
+        let entries = summary["dependents"].as_array().unwrap();
+        assert_eq!(
+            entries,
+            &[
+                serde_json::json!({ "ref": format!("{first:X}"), "kind": "profile" }),
+                serde_json::json!({ "ref": format!("{second:X}"), "kind": "profile" }),
+                serde_json::json!({ "ref": format!("{offset:X}"), "kind": "alignment" }),
+            ]
+        );
+        // An object nothing depends on answers an empty list with a true
+        // total of zero.
+        let lone = profile(&mut document, target, "PROF-3");
+        let response = entity_dependents(
+            &document,
+            9,
+            &request(OP_DEPENDENTS, &format!(r#"{{"handle":"{:X}"}}"#, lone.value())),
+        )
+        .unwrap();
+        let summary = summary_of(&response.results[0].outcome);
+        assert_eq!(summary["total_dependents"], 0);
+        assert_eq!(
+            summary["dependents"].as_array().unwrap().len(),
+            0,
+            "the profile kind's dependents are not known in this version"
+        );
+        // The bounded list: 70 dependents answer as 64 entries with the
+        // true total and the truncation flag.
+        let many: Vec<_> = (0..70u64)
+            .map(|n| crate::plugin::dependents::Dependent {
+                kind: "profile",
+                handle: Handle::new(n + 1),
+            })
+            .collect();
+        let (entries, total, truncated) = bounded_list(many);
+        assert_eq!(entries.len(), 64);
+        assert_eq!(total, 70);
+        assert!(truncated);
+        assert_eq!(entries[0]["ref"], "1");
+        assert_eq!(entries[63]["ref"], "40");
+        // The response stays within the frame caps.
+        assert_eq!(response.check_shape(), Ok(()));
+        assert_eq!(response.undo_step, None);
     }
 }

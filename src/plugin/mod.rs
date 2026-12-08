@@ -13,6 +13,13 @@
 /// (`app::plugin_host`) builds commands with it.
 pub(crate) const QUAD_PLUGIN_PREFIX: &str = "quadplugin:";
 
+/// The dependents lookup (S03c): the objects that depend on one civil
+/// object, found by one scan over the document's entities. The bounded
+/// read `entity.dependents@1` ([`crate::plugin::reads`]) answers it; the
+/// delete stage (S05) reuses the same lookup for its dependency closure.
+/// Host data over the document, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dependents;
 pub mod entity_labels;
 pub mod external;
 #[cfg(not(target_arch = "wasm32"))]

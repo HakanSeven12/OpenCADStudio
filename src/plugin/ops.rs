@@ -12,7 +12,10 @@
 //! resident data: the kind-catalog read `entity.describe@1` (from the kind
 //! registry, `plugin::kinds`, S03a) and the bounded value reads
 //! `entity.get@1`, `entity.page@1` and `entity.resolve@1` (from the
-//! document under each op's caps, `plugin::reads`, S03b). Reads need no
+//! document under each op's caps, `plugin::reads`, S03b), joined by the
+//! aggregate and dependents reads `entity.aggregate@1` and
+//! `entity.dependents@1` (S03c, the dependents lookup in
+//! `plugin::dependents`). Reads need no
 //! plugin identity yet. Operations that write are added here per stage
 //! (S05 onward); each brings its argument
 //! schema, its caps, its tests and its check of the calling plugin's
@@ -67,6 +70,8 @@ pub fn invoke(
         ops::OP_GET => crate::plugin::reads::entity_get(document, revision, request),
         ops::OP_PAGE => crate::plugin::reads::entity_page(document, revision, request),
         ops::OP_RESOLVE => crate::plugin::reads::entity_resolve(document, revision, request),
+        ops::OP_AGGREGATE => crate::plugin::reads::entity_aggregate(document, revision, request),
+        ops::OP_DEPENDENTS => crate::plugin::reads::entity_dependents(document, revision, request),
         _ => ops::invoke_builtin(request),
     }
 }

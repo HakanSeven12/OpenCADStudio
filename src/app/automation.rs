@@ -2947,6 +2947,8 @@ mod tests {
                 ocs_plugin_api::ops::OP_GET,
                 ocs_plugin_api::ops::OP_PAGE,
                 ocs_plugin_api::ops::OP_RESOLVE,
+                ocs_plugin_api::ops::OP_AGGREGATE,
+                ocs_plugin_api::ops::OP_DEPENDENTS,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");

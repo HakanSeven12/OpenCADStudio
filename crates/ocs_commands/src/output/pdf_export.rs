@@ -172,6 +172,79 @@ fn clip_path(ops: &mut Vec<Op>, rings: Vec<Vec<[f32; 2]>>) {
     });
 }
 
+/// JPEG quality for photographs at a plot quality.
+fn photo_jpeg_quality(quality: PlotQuality) -> u8 {
+    match quality {
+        PlotQuality::Low => 75,
+        PlotQuality::Normal => 85,
+        PlotQuality::High => 92,
+    }
+}
+
+/// Whether 8-bit RGB pixels look like a photograph: many distinct colours
+/// in an even sample. Line art, scans of drawings and flat logos have few
+/// and stay lossless; so do small images, where JPEG gains little.
+fn looks_photographic(rgb: &[u8]) -> bool {
+    let count = rgb.len() / 3;
+    if count < 128 * 128 {
+        return false;
+    }
+    let samples = 16_384.min(count);
+    let step = count / samples;
+    let mut seen = std::collections::HashSet::with_capacity(samples);
+    for i in 0..samples {
+        let p = &rgb[i * step * 3..i * step * 3 + 3];
+        seen.insert(u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]));
+    }
+    seen.len() * 8 >= samples
+}
+
+/// Re-encode the photographic RGB images of `lo` as JPEG at `quality`, when
+/// that is smaller than their Flate stream. An image with a soft mask keeps
+/// it: the mask is its own stream and stays lossless.
+fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
+    for object in lo.objects.values_mut() {
+        let Ok(stream) = object.as_stream_mut() else {
+            continue;
+        };
+        let dict = &stream.dict;
+        let name_is = |key: &[u8], value: &[u8]| {
+            dict.get(key)
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == value)
+        };
+        let number = |key: &[u8]| dict.get(key).and_then(lopdf::Object::as_i64).ok();
+        if !name_is(b"Subtype", b"Image")
+            || !name_is(b"ColorSpace", b"DeviceRGB")
+            || !name_is(b"Filter", b"FlateDecode")
+            || number(b"BitsPerComponent") != Some(8)
+        {
+            continue;
+        }
+        let size = |key: &[u8]| number(key).and_then(|v| u32::try_from(v).ok());
+        let (Some(width), Some(height)) = (size(b"Width"), size(b"Height")) else {
+            continue;
+        };
+        let Ok(rgb) = stream.decompressed_content() else {
+            continue;
+        };
+        if rgb.len() != width as usize * height as usize * 3 || !looks_photographic(&rgb) {
+            continue;
+        }
+        let mut jpeg = Vec::new();
+        let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
+            .encode(&rgb, width, height, image::ExtendedColorType::Rgb8);
+        if encoded.is_err() || jpeg.len() >= stream.content.len() {
+            continue;
+        }
+        stream
+            .dict
+            .set("Filter", lopdf::Object::Name(b"DCTDecode".to_vec()));
+        stream.dict.remove(b"DecodeParms");
+        stream.set_content(jpeg);
+    }
+}
+
 /// Pixel dimensions that keep the image at most `target_dpi` when drawn at
 /// `effective_dpi`. Returns the input unchanged when already within target
 /// (or when a dimension would collapse), so native quality never resamples.
@@ -678,6 +751,15 @@ pub fn render_pdf_document(
         ..PdfSaveOptions::default()
     };
     let mut lo = printpdf::to_lopdf_doc(&doc, &save_options, &mut warnings);
+    // Photographs (orthophotos, site photos) are re-encoded as JPEG at the
+    // quality the plot asks for, keeping their pixels: unlike #3635 nothing
+    // is downsampled, and line art stays lossless.
+    let jpeg_quality = pages
+        .iter()
+        .map(|page| photo_jpeg_quality(page.options.quality))
+        .max()
+        .unwrap_or_else(|| photo_jpeg_quality(PlotQuality::default()));
+    photos_as_jpeg(&mut lo, jpeg_quality);
     // printpdf writes page boxes rounded to whole points (an A3 sheet came
     // out 1191 x 842 instead of 1190.55 x 841.89); write the exact size.
     for (page, id) in pages.iter().zip(lo.get_pages().into_values()) {
@@ -3833,6 +3915,81 @@ pub fn pdf_stream_text(bytes: &[u8]) -> String {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    /// A Flate RGB image stream of `rgb`, `width` × `height`.
+    fn rgb_image_stream(rgb: Vec<u8>, width: i64, height: i64) -> lopdf::Stream {
+        let mut dict = lopdf::Dictionary::new();
+        dict.set("Type", lopdf::Object::Name(b"XObject".to_vec()));
+        dict.set("Subtype", lopdf::Object::Name(b"Image".to_vec()));
+        dict.set("Width", lopdf::Object::Integer(width));
+        dict.set("Height", lopdf::Object::Integer(height));
+        dict.set("ColorSpace", lopdf::Object::Name(b"DeviceRGB".to_vec()));
+        dict.set("BitsPerComponent", lopdf::Object::Integer(8));
+        let mut stream = lopdf::Stream::new(dict, rgb);
+        stream.compress().unwrap();
+        stream
+    }
+
+    /// A photograph becomes JPEG with its size kept; line art and a small
+    /// image stay Flate.
+    #[test]
+    fn photographs_become_jpeg_and_line_art_stays_lossless() {
+        let (w, h) = (256_usize, 256_usize);
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let photo: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                // A smooth gradient with noise, like an aerial photograph.
+                let (x, y) = ((i % w) as u32, (i / w) as u32);
+                let n = (seed % 24) as u32;
+                [
+                    (x / 2 + n) as u8,
+                    (y / 2 + n) as u8,
+                    ((x + y) / 4 + n) as u8,
+                ]
+            })
+            .collect();
+        let line_art: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                if i % 97 == 0 {
+                    [0, 0, 0]
+                } else {
+                    [255, 255, 255]
+                }
+            })
+            .collect();
+        let small: Vec<u8> = photo[..64 * 64 * 3].to_vec();
+
+        let mut doc = lopdf::Document::with_version("1.7");
+        let photo_id = doc.add_object(rgb_image_stream(photo, w as i64, h as i64));
+        let art_id = doc.add_object(rgb_image_stream(line_art, w as i64, h as i64));
+        let small_id = doc.add_object(rgb_image_stream(small, 64, 64));
+        super::photos_as_jpeg(&mut doc, 85);
+
+        let filter = |id| {
+            let stream = doc.get_object(id).unwrap().as_stream().unwrap();
+            stream
+                .dict
+                .get(b"Filter")
+                .unwrap()
+                .as_name()
+                .unwrap()
+                .to_vec()
+        };
+        assert_eq!(filter(photo_id), b"DCTDecode");
+        assert_eq!(filter(art_id), b"FlateDecode");
+        assert_eq!(filter(small_id), b"FlateDecode");
+        let jpeg = &doc
+            .get_object(photo_id)
+            .unwrap()
+            .as_stream()
+            .unwrap()
+            .content;
+        let decoded = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (w as u32, h as u32));
+    }
+
     #[test]
     fn vector_step_is_one_dpi_step_on_paper_at_any_plot_scale() {
         let mut options = super::PdfPlotOptions::default();

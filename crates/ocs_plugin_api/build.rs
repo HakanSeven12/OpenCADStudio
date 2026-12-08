@@ -1315,8 +1315,22 @@ fn generate_version_info(out_dir: &Path) {
         "rustc_version": rustc_version,
         "api_version_min_supported": manifest::API_VERSION_MIN_SUPPORTED,
         "build_timestamp": build_timestamp,
+        "wire_schema": wire_schema(out_dir),
     });
     fs::write(out_dir.join("version_info.json"), info.to_string()).unwrap();
+}
+
+/// `version_info::wire_schema` of the registry `generate_type_registry` wrote,
+/// so a binary's version record names the codec shapes it reads and writes and
+/// a host and a plugin build can be compared without running either.
+fn wire_schema(out_dir: &Path) -> String {
+    let registry = fs::read(out_dir.join("type_registry.json")).expect("type registry written");
+    let hash = registry
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    format!("{hash:016x}")
 }
 
 fn workspace_cargo_lock_path() -> PathBuf {

@@ -1160,3 +1160,25 @@ pub(super) fn polygon_preview(
         true,
     )]
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// An action's override reads the multiplier as a factor and the offset
+    /// as an angle.
+    #[test]
+    fn an_action_override_reads_a_factor_and_an_angle() {
+        let document = Document::new();
+        let mut command = ActionCommand::new(0, Handle::new(1), None, &document);
+        command.override_input = Some(true);
+        let _ = command.on_text_input("=3/2");
+        assert_eq!(command.multiplier, 1.5);
+        command.override_input = Some(false);
+        let _ = command.on_text_input("50g");
+        assert!((command.angle_offset - std::f64::consts::FRAC_PI_4).abs() < 1e-12);
+        command.override_input = Some(true);
+        let _ = command.on_text_input("2m");
+        assert_eq!(command.multiplier, 1.5, "a length is no multiplier");
+    }
+}

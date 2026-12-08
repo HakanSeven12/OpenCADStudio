@@ -1122,3 +1122,44 @@ mod tests {
         assert_eq!(command.options.palette, None);
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A rotation parameter reads its radius as a length, its value set as
+    /// angles and its base angle as a direction.
+    #[test]
+    fn a_rotation_parameter_reads_its_values() {
+        in_units(4, || {
+            let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+            command.asking = Some(Asking::ValueSetList);
+            let _ = command.accept(Some("90, 100g"));
+            let Some(ValueSet::List(angles)) = command.options.value_set.clone() else {
+                panic!("expected an angle list");
+            };
+            assert!(angles
+                .iter()
+                .all(|a| (a - std::f64::consts::FRAC_PI_2).abs() < 1e-12));
+
+            let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+            command.base = Some(DVec3::ZERO);
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.second, Some(DVec3::new(10.0, 0.0, 0.0)));
+        });
+        // The base angle counts from ANGBASE.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+        command.base = Some(DVec3::ZERO);
+        command.second = Some(DVec3::new(10.0, 0.0, 0.0));
+        command.choosing_base_angle = true;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!((command.base_angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    }
+}

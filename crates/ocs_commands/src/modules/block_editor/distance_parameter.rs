@@ -1809,3 +1809,34 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A distance parameter's value set reads lengths, and its angle value
+    /// set angles, each part of a list on its own.
+    #[test]
+    fn value_sets_read_lengths_and_angles() {
+        in_units(4, || {
+            let mut command = DistanceParameterCommand::new(0, Handle::new(1), Kind::Linear);
+            command.asking = Some(Asking::ValueSetIncrement);
+            let _ = command.accept(Some("1cm"));
+            assert_eq!(command.increment, Some(10.0));
+            command.asking = Some(Asking::ValueSetList);
+            let _ = command.accept(Some("1cm, 2cm+5mm"));
+            assert_eq!(
+                command.options.value_set,
+                Some(ValueSet::List(vec![10.0, 25.0]))
+            );
+            command.asking = Some(Asking::AngleValueSetList);
+            let _ = command.accept(Some("30, 50g"));
+            let Some(ValueSet::List(angles)) = command.options.angle_value_set.clone() else {
+                panic!("expected an angle list");
+            };
+            assert!((angles[0] - 30f64.to_radians()).abs() < 1e-12);
+            assert!((angles[1] - 45f64.to_radians()).abs() < 1e-12);
+        });
+    }
+}

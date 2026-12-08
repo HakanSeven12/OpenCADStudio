@@ -2248,6 +2248,10 @@ mod typed_unit_tests {
         });
         let mut command = pedit();
         command.mode = Mode::PolyTangent(0);
+        assert!(
+            command.on_text_input("5,5").is_none(),
+            "a typed point is left to on_point"
+        );
         let _ = command.on_text_input("0");
         crate::entities::common::set_unit_context(saved);
         let tangent = command.vertex_tangents.get(&0).copied().unwrap_or(f64::NAN);

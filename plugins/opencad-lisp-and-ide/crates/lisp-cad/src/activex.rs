@@ -692,6 +692,10 @@ fn get_entity_property(
     }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -792,6 +796,8 @@ fn get_entity_property(
         "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
             Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
         }
+        "COLUMNSPACING" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 44).unwrap_or(0.0))),
+        "ROWSPACING" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 45).unwrap_or(0.0))),
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0)))
         }
@@ -1006,6 +1012,10 @@ pub fn vlax_put_property(
     }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -1171,6 +1181,12 @@ pub fn vlax_put_property(
         }
         "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "COLUMNSPACING" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 44, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ROWSPACING" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 45, DxfValue::Real(val_to_f64(val)?));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
@@ -1750,6 +1766,10 @@ fn invoke_entity_method(
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -2419,7 +2439,13 @@ pub fn vlax_property_available_p(
                 }
                 "INSERT" => matches!(
                     prop_upper,
-                    "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
+                    "INSERTIONPOINT"
+                        | "ROTATION"
+                        | "XSCALEFACTOR"
+                        | "YSCALEFACTOR"
+                        | "ZSCALEFACTOR"
+                        | "COLUMNSPACING"
+                        | "ROWSPACING"
                 ),
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, true),
                 activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, true),

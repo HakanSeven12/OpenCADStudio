@@ -1,4 +1,9 @@
 mod gpu_memory;
+
+/// The longest side, in pixels, the graphics device's textures and drawing
+/// surfaces take, as the device reports it; 8192 (wgpu's default limit)
+/// until the first drawn frame reads it.
+pub static MAX_SURFACE_SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(8192);
 // WGSL has no includes. Compose one shared draw-order function into each 2D
 // shader at compile time, including the sources used by shader validation tests.
 macro_rules! draw_order_shader {
@@ -4905,6 +4910,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // Record the requested render size every frame (the blit UV scale reads
         // it); only reallocate the textures when the *rounded* size changes.
         let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        MAX_SURFACE_SIDE.store(max_dim, std::sync::atomic::Ordering::Relaxed);
         let clamped = Size::new(size.width.clamp(1, max_dim), size.height.clamp(1, max_dim));
         self.depth_texture_size = clamped;
         let alloc = Size::new(

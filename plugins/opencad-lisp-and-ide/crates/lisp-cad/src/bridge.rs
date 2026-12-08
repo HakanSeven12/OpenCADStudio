@@ -617,7 +617,7 @@ pub trait CadBridge: Send + Sync {
     }
 
     fn named_obj_dict(&self) -> u64 {
-        0xFD00_0000_0000_0001
+        crate::activex::DICT_ROOT_HANDLE
     }
 
     fn dict_search(

@@ -19,14 +19,15 @@ use crate::activex_mleader;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
+use crate::handle_space;
 use crate::activex_items::{self, vlax_bool, VLA_LINETYPES};
 
-pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
-pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
-pub const DICT_ROOT_HANDLE: u64 = 0xFD00_0000_0000_0001;
-pub const TABLE_OBJ_PREFIX: u64 = 0xFC00_0000_0000_0000;
-pub const DICT_OBJ_PREFIX: u64 = 0xFB00_0000_0000_0000;
-const VLA_SYNTHETIC_MASK: u64 = 0xFE00_0000_0000_0000;
+// Handle ranges live in one table: `crate::handle_space`.
+pub const VLA_SYNTHETIC_PREFIX: u64 = handle_space::SINGLETON;
+pub const VLA_TABLE_ITEM_PREFIX: u64 = handle_space::TABLE_ITEM;
+pub const DICT_ROOT_HANDLE: u64 = handle_space::DICT_ROOT | 1;
+pub const TABLE_OBJ_PREFIX: u64 = handle_space::TABLE_OBJ;
+pub const DICT_OBJ_PREFIX: u64 = handle_space::DICT_OBJ;
 
 static RELEASED_VLA_HANDLES: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
 
@@ -163,7 +164,7 @@ pub(crate) fn rename_table_item(kind: &TableItemKind, from: &str, to: &str) {
 }
 
 pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
-    if (id & VLA_SYNTHETIC_PREFIX) == VLA_TABLE_ITEM_PREFIX {
+    if handle_space::is_kind(id, VLA_TABLE_ITEM_PREFIX) {
         let reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
         reg.by_id.get(&id).cloned()
     } else {
@@ -172,7 +173,7 @@ pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
 }
 
 pub fn is_synthetic_vla_handle(handle: u64) -> bool {
-    (handle & VLA_SYNTHETIC_MASK) != 0
+    handle_space::is_synthetic(handle)
 }
 
 pub fn dxf_type_to_object_name(dxf_type: &str) -> String {

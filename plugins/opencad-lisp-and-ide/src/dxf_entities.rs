@@ -512,10 +512,11 @@ pub(super) fn tolerance_apply(tol: &mut Tolerance, elist: &[(i16, DxfValue)]) {
 // ── POLYLINE (Polyline2D & Polyline3D) + VERTEX + SEQEND ───────────────────
 
 /// Dedicated handle ranges for synthetic VERTEX and SEQEND children of heavy
-/// polylines, disjoint from `ATTRIB_HANDLE_PREFIX` (0x01) and `is_synthetic_vla_handle` (0xFA..0xFF).
-pub(super) const POLY_VERTEX_HANDLE_PREFIX: u64 = 0x0200_0000_0000_0000;
-pub(super) const POLY_SEQEND_HANDLE_PREFIX: u64 = 0x0300_0000_0000_0000;
-const PREFIX_MASK: u64 = 0xFF00_0000_0000_0000;
+/// polylines, disjoint from `ATTRIB_HANDLE_PREFIX` (0x01) and `is_synthetic_vla_handle` (0xF0..=0xFF).
+/// All ranges are listed in `lisp_cad::handle_space`.
+pub(super) const POLY_VERTEX_HANDLE_PREFIX: u64 = lisp_cad::handle_space::POLY_VERTEX;
+pub(super) const POLY_SEQEND_HANDLE_PREFIX: u64 = lisp_cad::handle_space::POLY_SEQEND;
+const PREFIX_MASK: u64 = lisp_cad::handle_space::PREFIX_MASK;
 
 pub(super) fn poly_vertex_handle(poly: u64, index: usize) -> u64 {
     POLY_VERTEX_HANDLE_PREFIX | ((poly & 0x0000_00FF_FFFF_FFFF) << 16) | (index as u64 & 0xFFFF)

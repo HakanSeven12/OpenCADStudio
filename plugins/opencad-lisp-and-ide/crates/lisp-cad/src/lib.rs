@@ -1,4 +1,5 @@
 pub mod activex;
+pub mod handle_space;
 mod activex_dim;
 mod activex_hatch;
 mod activex_mtext;

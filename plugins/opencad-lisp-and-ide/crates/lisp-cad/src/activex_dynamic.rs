@@ -8,8 +8,7 @@ use crate::activex;
 use crate::activex_items::vlax_bool;
 use crate::bridge::{CadBridge, DxfValue, DynamicProperty};
 
-const PROPERTY_PREFIX: u64 = 0xFC00_0000_0000_0000;
-const PREFIX_MASK: u64 = 0xFF00_0000_0000_0000;
+const PROPERTY_PREFIX: u64 = crate::handle_space::DYN_PROPERTY;
 pub(crate) const LABEL: &str = "IAcadDynamicBlockReferenceProperty";
 
 /// One property of one insert. Its value is read from the drawing each time.
@@ -35,7 +34,7 @@ fn intern(item: PropertyRef) -> u64 {
 }
 
 pub(crate) fn is_property(handle: u64) -> bool {
-    handle & PREFIX_MASK == PROPERTY_PREFIX
+    crate::handle_space::is_kind(handle, PROPERTY_PREFIX)
 }
 
 /// The property and the insert it belongs to.
@@ -43,7 +42,7 @@ fn find(br: &dyn CadBridge, handle: u64) -> Result<(u64, DynamicProperty), LispE
     let item = registry()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get((handle & !PREFIX_MASK) as usize)
+        .get((handle & !crate::handle_space::PREFIX_MASK) as usize)
         .cloned();
     item.and_then(|item| {
         let p = read(br, item.insert)

@@ -10,7 +10,8 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::sync::OnceLock;
 
 #[path = "locale_catalog.rs"]
@@ -268,6 +269,8 @@ pub fn loader() -> &'static FluentLanguageLoader {
 }
 
 static ACTIVE_LANGUAGE: AtomicU8 = AtomicU8::new(0);
+static LANGUAGE_READY: AtomicBool = AtomicBool::new(false);
+static LANGUAGE_SWITCH_LOCK: Mutex<()> = Mutex::new(());
 
 fn language_to_index(language: Language) -> u8 {
     Language::ALL
@@ -284,10 +287,17 @@ pub fn active_language() -> Language {
 /// Apply a user preference process-wide. The loader swaps resources atomically,
 /// so the next Iced view pass immediately receives the new language.
 pub fn set_language(language: Language) -> Result<(), i18n_embed::I18nEmbedError> {
+    let _guard = LANGUAGE_SWITCH_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if LANGUAGE_READY.load(Ordering::Acquire) && language == active_language() {
+        return Ok(());
+    }
     let result = switch_language(loader(), language);
     // Even a failed switch may leave the loader partly on the new language;
     // the memo is keyed by it, so key it by what was asked for.
     ACTIVE_LANGUAGE.store(language_to_index(language), Ordering::Release);
+    LANGUAGE_READY.store(result.is_ok(), Ordering::Release);
     result
 }
 

@@ -3690,6 +3690,10 @@ impl OpenCADStudio {
         // where it expected the default, and the number of persisted settings
         // only grows.
         app.apply_config(crate::app::config::AppConfig::default());
+        // MText tests exercise editing behavior, not the platform spell-check
+        // COM server. Keep its thread-local interface out of short-lived test
+        // worker threads, whose teardown order differs from the app UI thread.
+        crate::app::mtext_editor::prefs::update_prefs(|prefs| prefs.spell_check = false);
         app.lifecycle.last_saved_config = Some(app.current_config());
         app
     }

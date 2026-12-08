@@ -323,6 +323,7 @@ pub(crate) mod windows_impl {
     #[link(name = "ole32")]
     extern "system" {
         fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> HRESULT;
+        fn CoUninitialize();
         fn CoCreateInstance(
             rclsid: *const GUID,
             p_unk_outer: *mut c_void,
@@ -363,6 +364,7 @@ pub(crate) mod windows_impl {
     pub struct WindowsSpeller {
         checker_obj: *mut c_void,
         language: String,
+        com_initialized: bool,
     }
 
     impl WindowsSpeller {
@@ -375,13 +377,15 @@ pub(crate) mod windows_impl {
             // follow Windows COM lifetime rules; every non-null interface pointer
             // is checked and released on all paths.
             unsafe {
-                // COINIT_MULTITHREADED (0): an STA would be torn down when this
-                // thread exits, unloading the DLL while other threads still
-                // hold checkers.
+                // COINIT_MULTITHREADED (0): the spell-checker can be used from
+                // worker threads. Each successful initialization is balanced
+                // after its COM interfaces are released; the shared MTA remains
+                // alive while another initialized thread still uses it.
                 let hr_init = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED);
                 if hr_init != S_OK && hr_init != S_FALSE && hr_init != RPC_E_CHANGED_MODE {
                     return None;
                 }
+                let com_initialized = hr_init == S_OK || hr_init == S_FALSE;
 
                 let mut factory_obj: *mut c_void = std::ptr::null_mut();
                 let hr = CoCreateInstance(
@@ -392,6 +396,13 @@ pub(crate) mod windows_impl {
                     &mut factory_obj,
                 );
                 if hr != 0 || factory_obj.is_null() {
+                    if !factory_obj.is_null() {
+                        let factory_vtbl = *(factory_obj as *const *const ISpellCheckerFactoryVtbl);
+                        ((*factory_vtbl).release)(factory_obj);
+                    }
+                    if com_initialized {
+                        CoUninitialize();
+                    }
                     return None;
                 }
 
@@ -431,10 +442,19 @@ pub(crate) mod windows_impl {
 
                 ((*factory_vtbl).release)(factory_obj);
 
-                chosen_checker.map(|obj| Self {
-                    checker_obj: obj,
-                    language: chosen_lang,
-                })
+                match chosen_checker {
+                    Some(checker_obj) => Some(Self {
+                        checker_obj,
+                        language: chosen_lang,
+                        com_initialized,
+                    }),
+                    None => {
+                        if com_initialized {
+                            CoUninitialize();
+                        }
+                        None
+                    }
+                }
             }
         }
 
@@ -543,6 +563,9 @@ pub(crate) mod windows_impl {
                     let vtbl = *(self.checker_obj as *const *const ISpellCheckerVtbl);
                     ((*vtbl).release)(self.checker_obj);
                 }
+            }
+            if self.com_initialized {
+                unsafe { CoUninitialize() };
             }
         }
     }
@@ -927,6 +950,10 @@ mod tests {
                     let speller = cell.as_ref().expect("speller just made");
                     let (ok, _) = speller.check_word("house", false);
                     assert!(ok, "'house' must be judged correct");
+                    // Release the interface while its COM apartment is still
+                    // initialized; TLS destructors run after Windows tears
+                    // down the thread's COM state.
+                    *cell = None;
                 });
                 completed.fetch_add(1, Ordering::Relaxed);
             });

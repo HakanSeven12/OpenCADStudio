@@ -455,6 +455,9 @@ const ROWS: &[Row] = &[
     row_then("toggle_snap", &[], "{}", Completed, |app| {
         app.snapper.snap_enabled != fresh().snapper.snap_enabled
     }),
+    row_then("drafting_settings", &[], "{}", WaitingInput, |app| {
+        app.active_modal == Some(crate::app::ModalKind::DraftingSettings)
+    }),
     row_then("toggle_ortho", &[], "{}", Completed, |app| {
         app.drafting_settings.ortho_mode != fresh().drafting_settings.ortho_mode
     }),

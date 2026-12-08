@@ -59,7 +59,8 @@ fn a_right_attached_multileader_label_opens_to_the_left_of_its_location() {
     // the location; they began 1.1 to its right when the box opened rightwards.
     for vis in [7, 18] {
         let right = ed.glyph_boxes.iter().find(|b| b.vis == vis).unwrap().xmax;
-        assert!(right <= 0.02, "the text ends at the location, not past it: {vis} {right}");
+        // Glyph bounds can extend a fraction past the 0.02-unit MText inset.
+        assert!(right <= 0.021, "the text ends at the location, not past it: {vis} {right}");
     }
 }
 

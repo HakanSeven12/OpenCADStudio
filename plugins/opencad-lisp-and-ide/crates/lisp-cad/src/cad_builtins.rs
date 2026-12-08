@@ -142,25 +142,59 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let _ = br.register_command(cmd_name, "OpenCAD LISP Registered Command");
     }));
 
+    fn try_invoke_lisp_c_command(
+        tokens: &[String],
+        env: &mut std::rc::Rc<std::cell::RefCell<lisp_core::env::Env>>,
+    ) -> Result<bool, LispError> {
+        if tokens.len() != 1 {
+            return Ok(false);
+        }
+        let norm = tokens[0]
+            .trim()
+            .trim_start_matches(|c| c == '_' || c == '.')
+            .to_ascii_uppercase();
+        if norm.is_empty() {
+            return Ok(false);
+        }
+        let c_sym = Symbol::new(&format!("C:{norm}"));
+        let maybe_fn = env.borrow().get(&c_sym);
+        if let Some(func) = maybe_fn {
+            if matches!(func, Value::USubr(_) | Value::Cons(_)) {
+                lisp_core::apply(&func, &[], env)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     let b = bridge.clone();
-    env.def_subr("COMMAND", move |args, _| {
+    env.def_subr("COMMAND", move |args, env| {
         let tokens = format_command_tokens(args, &b);
+        if try_invoke_lisp_c_command(&tokens, env)? {
+            return Ok(Value::Nil);
+        }
         let mut br = b.lock().unwrap();
         br.execute_command_args(&tokens).map_err(LispError::Cad)?;
         Ok(Value::Nil)
     });
 
     let b = bridge.clone();
-    env.def_subr("COMMAND-S", move |args, _| {
+    env.def_subr("COMMAND-S", move |args, env| {
         let tokens = format_command_tokens(args, &b);
+        if try_invoke_lisp_c_command(&tokens, env)? {
+            return Ok(Value::Nil);
+        }
         let mut br = b.lock().unwrap();
         br.execute_command_args(&tokens).map_err(LispError::Cad)?;
         Ok(Value::Nil)
     });
 
     let b = bridge.clone();
-    env.def_subr("VL-CMDF", move |args, _| {
+    env.def_subr("VL-CMDF", move |args, env| {
         let tokens = format_command_tokens(args, &b);
+        if try_invoke_lisp_c_command(&tokens, env)? {
+            return Ok(Value::T);
+        }
         let mut br = b.lock().unwrap();
         br.execute_command_args(&tokens).map_err(LispError::Cad)?;
         Ok(Value::T)

@@ -1862,6 +1862,86 @@ mod tests {
         assert_eq!(host.doc.entities().count(), 1, "entity on locked layer must not be deleted");
         assert_eq!(host.outputs.last().unwrap().trim(), "(\"LOCKED_L\" nil)");
     }
+
+    #[test]
+    fn test_command_calling_c_defun_and_reentrant_sexpr_do_not_deadlock() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (defun c:g2sub () (setq g2_sub_ran T)) (defun c:g2main () (command \"G2SUB\")))"
+        ));
+        assert!(plugin.dispatch(&mut host, "G2MAIN"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ g2_sub_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("T"));
+
+        // Simulating host execute_command re-entering dispatch_command during a HostCall
+        {
+            let _hc = context::HostCallGuard::enter();
+            assert!(plugin.dispatch(&mut host, "(+ 1 2)"));
+            assert!(plugin.dispatch(&mut host, "LSPRUN (+ 1 2)"));
+        }
+        assert!(host.errors.iter().any(|e| e.contains("Cannot re-entrantly invoke LISP command")));
+    }
+
+    #[test]
+    fn test_load_lisp_file_with_interactive_getpoint_finishes_cleanly() {
+        let tmp = std::env::temp_dir().join("ocs_g2_interactive_load.lsp");
+        std::fs::write(
+            &tmp,
+            "(setq g2_pt (getpoint \"\\nPick: \"))\n(entmake (list (cons 0 \"POINT\") (cons 10 g2_pt)))\n",
+        )
+        .unwrap();
+
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let path_str = tmp.to_string_lossy().into_owned();
+        assert!(plugin.dispatch(&mut host, &format!("LSP \"{path_str}\"")));
+        let mut cmd = host
+            .interactive_cmd
+            .take()
+            .expect("interactive LSP file load must yield interactive command");
+        let step = cmd.on_point([3.0, 4.0, 0.0]);
+        assert!(
+            matches!(step, CommandStep::CommitAndEnd(_) | CommandStep::Done),
+            "expected interactive load to end cleanly, got {step:?}"
+        );
+        drop(cmd);
+
+        // Wait briefly for worker teardown and confirm non-interactive writes still target host.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(plugin.dispatch(&mut host, "(entmake '((0 . \"POINT\") (10 1.0 2.0 0.0)))"));
+        assert_eq!(host.doc.entities().count(), 1);
+
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_xdata_1004_non_ascii_does_not_panic_worker() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn \
+               (regapp \"APP\") \
+               (setq _xde (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0 0 0) (11 1 0 0)))) \
+               (entmod (append (entget _xde) '((-3 (\"APP\" (1004 . \"a€\")))))))"
+        ));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(+ 40 2)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("42"));
+    }
+
+    #[test]
+    fn test_get_point_and_get_dist_without_worker_tx_fail_cleanly() {
+        let mut br = rust_lisp::OpenCadRustBridge::new();
+        assert!(lisp_cad::CadBridge::get_point(&mut br, None, "P: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_dist(&mut br, None, "D: ").is_err());
+        assert!(context::active_interactive().is_none());
+    }
 }
 
 

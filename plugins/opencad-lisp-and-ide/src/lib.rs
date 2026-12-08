@@ -1986,6 +1986,44 @@ mod tests {
             host.commands
         );
     }
+
+    #[test]
+    fn test_setq_c_command_nil_restores_native_dispatch() {
+        let mut host = MockHost::new();
+        let tab_id = host.tab_id();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (setq c_line_ran nil) (defun c:line () (setq c_line_ran T)))"
+        ));
+        assert!(
+            crate::rust_lisp::has_lisp_command_for_tab(tab_id, "LINE"),
+            "LINE must be registered while c:line is a function"
+        );
+        assert!(plugin.dispatch(&mut host, "LINE"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ c_line_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("T"));
+
+        assert!(plugin.dispatch(&mut host, "(setq c:line nil)"));
+        assert!(
+            !crate::rust_lisp::has_lisp_command_for_tab(tab_id, "LINE"),
+            "LINE must be unregistered after (setq c:line nil)"
+        );
+        assert!(
+            !plugin.dispatch(&mut host, "LINE"),
+            "LINE command dispatch must fall back to native CAD after (setq c:line nil)"
+        );
+
+        host.commands.clear();
+        assert!(plugin.dispatch(&mut host, "(command \"LINE\")"));
+        assert!(
+            host.commands.iter().any(|c| c.contains("LINE")),
+            "expected (command \"LINE\") to invoke native host LINE, got {:?}",
+            host.commands
+        );
+    }
 }
 
 

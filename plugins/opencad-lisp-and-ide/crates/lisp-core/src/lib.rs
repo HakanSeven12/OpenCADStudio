@@ -1127,4 +1127,38 @@ mod tests {
         // Break cycle so the test does not leak allocations.
         sa.items.borrow_mut()[0] = ast::Value::Nil;
     }
+
+    #[test]
+    fn test_c_command_hooks_track_defun_defun_q_and_setq_nil() {
+        use std::sync::{Arc, Mutex};
+
+        let mut env = create_default_env();
+        let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        {
+            let mut guard = env.borrow_mut();
+            let ev_reg = Arc::clone(&events);
+            guard.command_hook = Some(Arc::new(move |cmd| {
+                ev_reg.lock().unwrap().push(format!("+{cmd}"));
+            }));
+            let ev_unreg = Arc::clone(&events);
+            guard.unregister_command_hook = Some(Arc::new(move |cmd| {
+                ev_unreg.lock().unwrap().push(format!("-{cmd}"));
+            }));
+        }
+
+        eval_str_unspanned("(defun c:line () 1)", &mut env).unwrap();
+        eval_str_unspanned("(setq c:line nil)", &mut env).unwrap();
+        eval_str_unspanned("(defun-q c:line () 2)", &mut env).unwrap();
+        eval_str_unspanned("(set 'c:line 42)", &mut env).unwrap();
+        eval_str_unspanned("(setq c:line (lambda () 3))", &mut env).unwrap();
+        eval_str_unspanned("(defun inner (/ c:line) (setq c:line nil))", &mut env).unwrap();
+        eval_str_unspanned("(inner)", &mut env).unwrap();
+        eval_str_unspanned("(setq c:line '(1 2))", &mut env).unwrap();
+
+        let recorded = events.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec!["+LINE", "-LINE", "+LINE", "-LINE", "+LINE", "-LINE"]
+        );
+    }
 }

@@ -843,14 +843,6 @@ fn eval_defun(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispErro
         body,
     });
 
-    if name_sym.as_str().starts_with("C:") {
-        let cmd_name = &name_sym.as_str()[2..];
-        let hook = env.borrow().root_command_hook();
-        if let Some(hook) = hook {
-            hook(cmd_name);
-        }
-    }
-
     // As `setq`: the caller's local of that name, else the global one.
     Env::setq(env, name_sym, Value::USubr(user_fn));
     Ok(Value::Sym(name_sym))
@@ -886,6 +878,16 @@ pub fn is_list_function(func: &Value) -> bool {
         params @ Value::Cons(_) => params
             .to_vec()
             .is_some_and(|items| items.iter().all(|v| matches!(v, Value::Sym(_)))),
+        _ => false,
+    }
+}
+
+/// Whether `val` is a callable function object (built-in, user function, lambda form,
+/// or `defun-q` list function).
+pub fn is_callable_value(val: &Value) -> bool {
+    match val {
+        Value::Subr(_) | Value::USubr(_) => true,
+        Value::Cons(c) => matches!(c.car, Value::Sym(SYM_LAMBDA)) || is_list_function(val),
         _ => false,
     }
 }

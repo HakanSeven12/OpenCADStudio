@@ -135,11 +135,16 @@ fn xdata_app_size(groups: &[(i16, DxfValue)]) -> Option<usize> {
 }
 
 pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
-    // Set auto-command registration hook for (defun c:NAME ...)
+    // Set auto-command registration/unregistration hooks for global `c:NAME` bindings.
     let b_cmd = bridge.clone();
     env.command_hook = Some(Arc::new(move |cmd_name: &str| {
         let mut br = b_cmd.lock().unwrap_or_else(|e| e.into_inner());
         let _ = br.register_command(cmd_name, "OpenCAD LISP Registered Command");
+    }));
+    let b_uncmd = bridge.clone();
+    env.unregister_command_hook = Some(Arc::new(move |cmd_name: &str| {
+        let mut br = b_uncmd.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = br.unregister_command(cmd_name);
     }));
 
     fn try_invoke_lisp_c_command(
@@ -174,7 +179,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let c_sym = Symbol::new(&format!("C:{norm}"));
         let maybe_fn = env.borrow().get(&c_sym);
         if let Some(func) = maybe_fn {
-            if matches!(func, Value::USubr(_) | Value::Cons(_)) {
+            if lisp_core::eval::is_callable_value(&func) {
                 let prev_depth = COMMAND_C_DEPTH.with(|c| c.get());
                 if prev_depth >= MAX_COMMAND_C_DEPTH {
                     return Err(LispError::StackOverflow);

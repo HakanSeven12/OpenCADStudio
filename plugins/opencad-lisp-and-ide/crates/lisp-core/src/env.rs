@@ -161,6 +161,7 @@ pub struct Env {
     /// The globals, for a local frame.
     root: Option<Rc<RefCell<Env>>>,
     pub command_hook: Option<Arc<dyn Fn(&str)>>,
+    pub unregister_command_hook: Option<Arc<dyn Fn(&str)>>,
 }
 
 impl Drop for Env {
@@ -188,6 +189,7 @@ impl Env {
             parent: None,
             root: None,
             command_hook: None,
+            unregister_command_hook: None,
         }))
     }
 
@@ -208,6 +210,7 @@ impl Env {
             parent: Some(parent),
             root: Some(root),
             command_hook: None,
+            unregister_command_hook: None,
         }))
     }
 
@@ -275,8 +278,31 @@ impl Env {
     /// Walks up the environment chain. If symbol is bound in an ancestor, updates it there;
     /// otherwise in OpenCAD LISP semantics, undeclared symbols are global, so bind it at the root environment!
     pub fn setq(env_rc: &Rc<RefCell<Env>>, sym: Symbol, val: Value) {
+        let is_callable = crate::eval::is_callable_value(&val);
         let target = Self::resolve_setq_target(env_rc, &sym);
-        target.borrow_mut().bindings.insert(sym, val);
+        let is_global = {
+            let mut guard = target.borrow_mut();
+            let is_global = guard.parent.is_none();
+            guard.bindings.insert(sym, val);
+            is_global
+        };
+        if is_global {
+            if let Some(cmd_name) = sym.as_str().strip_prefix("C:") {
+                if !cmd_name.is_empty() {
+                    let hook = {
+                        let guard = target.borrow();
+                        if is_callable {
+                            guard.command_hook.clone()
+                        } else {
+                            guard.unregister_command_hook.clone()
+                        }
+                    };
+                    if let Some(hook) = hook {
+                        hook(cmd_name);
+                    }
+                }
+            }
+        }
     }
 
     pub fn def_subr<F>(&mut self, name: &'static str, func: F)

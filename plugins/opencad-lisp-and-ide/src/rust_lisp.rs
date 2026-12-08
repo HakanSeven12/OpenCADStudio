@@ -4974,6 +4974,15 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn unregister_command(&mut self, name: &str) -> Result<(), String> {
+        let tab_id = crate::context::get_active_tab_id();
+        let mut cmds = get_registered_commands().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tab_cmds) = cmds.get_mut(&tab_id) {
+            tab_cmds.remove(&name.to_uppercase());
+        }
+        Ok(())
+    }
+
     fn table_make(
         &mut self,
         point: [f64; 3],

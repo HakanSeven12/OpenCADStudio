@@ -934,7 +934,9 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
+    // Byte slicing below needs ASCII: a plugin's cursor text with a
+    // multi-byte character would otherwise split it and panic the host.
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())
@@ -1331,6 +1333,8 @@ mod tests {
         });
         let text = encode_cursor(&cursor);
         assert_eq!(decode_cursor(&text).unwrap(), cursor);
+        // Non-ASCII text is refused, not sliced mid-character.
+        assert!(decode_cursor("OCSR1-0000000000000000-a\u{e9}b").is_err());
         let mut altered = text.clone();
         let at = altered.rfind('-').unwrap() + 1;
         altered.replace_range(

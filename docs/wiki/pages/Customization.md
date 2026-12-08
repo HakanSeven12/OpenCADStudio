@@ -16,7 +16,7 @@
 | **Drafting** | Drafting rotation, polar tracking increment, snap marker size, and the Drafting Settings. |
 | **Modeling** | 3D display tools: the ViewCube and the UCS icon. |
 | **Selection** | Pickbox and aperture size, selection modes (Shift to add, the picker for overlapping objects), visual effects. |
-| **User Preferences** | Navigation style, mouse wheel and touchpad zoom, text and dimension behaviour, the 3D mouse. |
+| **User Preferences** | Navigation style, mouse wheel and touchpad zoom, how typed numbers are read, text and dimension behaviour, the 3D mouse. |
 | **Graphics** | The graphics backend and display quality. |
 
 Settings are stored in the settings folder; see [Installation](Installation#where-your-settings-live).

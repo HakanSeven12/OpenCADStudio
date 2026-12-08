@@ -46,6 +46,8 @@ A value whose units do not fit is refused with a message: `2m * 3m` is an area, 
 
 At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`).
 
+Values typed on one line after a command name read the same way: `TEXTMASK OFFSET 1cm`, `ZOOM SCALE =1/50X`, `TEXTFIT 2m`.
+
 The number boxes of dialogs take unit names in later releases.
 
 ### Typed number preferences

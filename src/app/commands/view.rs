@@ -430,8 +430,10 @@ fn parse_viewport_scale(value: &str, sheet_unit: f64) -> Option<f64> {
             }
         }
     }
-    let factor = text.parse::<f64>().ok()?;
-    if factor.is_finite() && factor > 0.0 {
+    let factor =
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+            .ok()?;
+    if factor > 0.0 {
         Some(factor)
     } else {
         None
@@ -4755,3 +4757,20 @@ inventory::submit!(crate::command::CommandStart {
     names: &["CUIIMPORT", "CUILOAD"],
     start: || Box::new(crate::command::FreeTextValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A viewport scale typed as a plain factor takes arithmetic.
+    #[test]
+    fn a_viewport_scale_factor_takes_arithmetic() {
+        let scale = parse_viewport_scale("=1/50", 1.0).expect("a factor");
+        assert!((scale - 0.02).abs() < 1e-12);
+        assert_eq!(
+            parse_viewport_scale("2m", 1.0),
+            None,
+            "a length is no scale"
+        );
+    }
+}

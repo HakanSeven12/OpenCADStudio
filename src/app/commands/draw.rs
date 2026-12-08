@@ -2957,7 +2957,10 @@ fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         Some("Z") => (2, 1),
         _ => (2, 0),
     };
-    match parts.get(val_idx).and_then(|s| s.parse::<f64>().ok()) {
+    match parts
+        .get(val_idx)
+        .and_then(|s| crate::entities::common::parse_length(s))
+    {
         Some(v) => return Some(app.solid_section(axis, v)),
         None => app.command_line.push_info(
             crate::t!(
@@ -3030,10 +3033,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// PYRAMID <radius> <height> [sides] keeps the direct numeric form.
 fn start_pyramid_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
+    // Tokens that are no length (a typed point) are skipped, as before.
     let nums: Vec<f64> = cmd
         .split_whitespace()
         .skip(1)
-        .filter_map(|s| s.parse::<f64>().ok())
+        .filter_map(crate::entities::common::parse_length)
         .collect();
     if nums.len() >= 2 && nums[0] > 0.0 && nums[1] > 0.0 {
         let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
@@ -3099,7 +3103,11 @@ fn start_3drotate_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         Some("Y") => 1,
         _ => 2,
     };
-    let angle: Option<f64> = parts.iter().find_map(|s| s.parse::<f64>().ok());
+    // In degrees, as the rotation takes it.
+    let angle: Option<f64> = parts
+        .iter()
+        .find_map(|s| crate::entities::common::parse_angle(s))
+        .map(f64::to_degrees);
     match angle {
         Some(a) => return Some(app.solid_rotate3d(axis, a)),
         None => app.command_line.push_info(
@@ -4675,7 +4683,7 @@ fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
     let n: Vec<f64> = cmd
         .split_whitespace()
         .skip(1)
-        .filter_map(|s| s.parse::<f64>().ok())
+        .filter_map(crate::entities::common::parse_length)
         .collect();
     if n.len() >= 18 {
         let src = [[n[0], n[1], n[2]], [n[3], n[4], n[5]], [n[6], n[7], n[8]]];

@@ -551,7 +551,9 @@ impl OpenCADStudio {
             let text = if free_text {
                 raw
             } else {
-                crate::app::expr_eval::eval_to_string(&raw)
+                // Plain arithmetic for the bare-number readers; unit text the
+                // entry readers read themselves passes through unchanged.
+                crate::entities::entry::early_evaluation(&raw)
             };
             self.command_line.input.clear();
             // Remember the token for the context menu's Recent Input

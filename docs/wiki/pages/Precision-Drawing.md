@@ -16,9 +16,33 @@ Whenever a command asks for a point, you can type it instead of clicking.
 | Spherical | `@50<30<45` | 50 units at 30° in the plane and 45° up. |
 | Forced absolute | `#100,50` | Absolute even while dynamic input expects relative values. |
 
-Lengths and angles can be typed the way the drawing shows them, for example `5'-6 1/2"` in architectural units or a surveyor's bearing such as `N45d20'6"E`.
+Lengths and angles can be typed the way the drawing shows them, for example `5'-6 1/2"` in architectural units or a surveyor's bearing such as `N45d20'6"E`. They can also carry unit names and arithmetic: see [Typing numbers](#typing-numbers).
 
 **Direct distance entry.** After the first point, point the cursor in a direction and type only a distance: `LINE`, click a point, move the cursor to the right, type `40` Enter, and you get a 40-unit line to the right. This works well together with Ortho or polar tracking.
+
+## Typing numbers
+
+At a command prompt and in a typed coordinate, a length or an angle can carry a unit name, mix units, and use arithmetic. The result is in the drawing's units.
+
+| You type | In a drawing in metres | Why |
+|---|---|---|
+| `55` | 55 | A number with no unit is in the drawing's unit. |
+| `55mm` | 0.055 | The unit name converts the number. |
+| `2m + 45cm` | 2.45 | Units can be mixed. |
+| `(3.60 - 0.15)/3` | 1.15 | Arithmetic follows the usual order: brackets, powers (`^`), `*` and `/`, then `+` and `-`. |
+| `@2m,30cm` | 2, 0.3 | Each part of a coordinate takes units. |
+
+**Length units:** `mm`, `cm`, `dm`, `m`, `km`, `in`, `ft`, `yd`, `mi`, and the marks `'` (feet) and `"` (inches). Case does not matter, and a space before the unit is allowed (`2 m`).
+
+**Angle units:** `deg` or `d` or `°`, `rad` or `r`, `grad` or `g`, and degrees, minutes and seconds (`45d30'15"`). A surveyor's bearing (`N45d30'E`) must be the whole entry. In an angle, `'` and `"` are minutes and seconds; in a length, they are feet and inches.
+
+**Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash joins feet and inches only right after the feet mark (`5'-9"`); anywhere else it subtracts, so `9-1/2` is 8.5.
+
+Feet and inch marks convert to the drawing's unit: `5'` is 1524 in a drawing in millimetres. A drawing that shows lengths in feet and inches (architectural or engineering format) reads the marks as one unit to the inch, so what it shows can be typed back. A drawing with no unit reads unit names by its measurement system (imperial: one unit is one inch; metric: one unit is one millimetre).
+
+A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle.
+
+Dynamic input fields and the number boxes of dialogs take unit names in later releases.
 
 ## Dynamic input
 

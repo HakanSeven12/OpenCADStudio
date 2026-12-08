@@ -8441,6 +8441,23 @@ calc =
     .getvar-not-number = getvar(__ocs_fmt_0__) は数値ではありません
     .unknown-sysvar = 不明なシステム変数 __ocs_fmt_0__
     .leave-out-assignment = $name = の部分を省いてください
+    .entry-empty = enter a value
+    .entry-syntax = cannot read this value
+    .entry-wrong-kind = expected __ocs_fmt_0__, found __ocs_fmt_1__
+    .entry-not-whole = expected a whole number
+    .entry-out-of-range = value is out of range
+    .entry-unitless = this drawing has no unit; unit names are off
+    .entry-needs-equals = start arithmetic with =
+    .entry-comma = a comma cannot be a decimal point here
+    .entry-unit-mismatch = units do not match
+    .entry-a-length = a length
+    .entry-an-area = an area
+    .entry-a-volume = a volume
+    .entry-length-units = a value with length units
+    .entry-an-angle = an angle
+    .entry-a-direction = a direction
+    .entry-a-number = a number
+    .entry-a-whole-number = a whole number
 
 quickcalc =
     .trigonometry = 三角関数

@@ -591,3 +591,25 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A distance constraint's typed value is a length in drawing units.
+    #[test]
+    fn a_driving_value_reads_units_and_arithmetic() {
+        in_units(4, || {
+            let known = vec!["hole_dia".to_string()];
+            assert_eq!(
+                parse_driving_value("1cm", &known),
+                Some(DrivingValue::Literal(10.0))
+            );
+            assert_eq!(
+                parse_driving_value("=2*3", &known),
+                Some(DrivingValue::Literal(6.0))
+            );
+        });
+    }
+}

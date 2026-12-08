@@ -296,3 +296,20 @@ mod tests {
         assert!(find_gaps(&ends, 0.05).is_empty());
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// GAPCHECK reads its largest gap as a length.
+    #[test]
+    fn gapcheck_reads_its_distance_with_units() {
+        in_units(4, || {
+            let mut command = GapCheckCommand::new(Vec::new());
+            command.asking_distance = true;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.max, 10.0);
+        });
+    }
+}

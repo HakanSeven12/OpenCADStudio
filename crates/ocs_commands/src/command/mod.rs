@@ -4275,3 +4275,14 @@ mod tests {
         assert!(names.contains(&"M2P"));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    /// A TCOUNT start or increment is a whole number, negative allowed.
+    #[test]
+    fn a_tcount_number_is_whole() {
+        assert_eq!(super::tcount_number("=10*5"), Some(50));
+        assert_eq!(super::tcount_number("-2"), Some(-2));
+        assert_eq!(super::tcount_number("2.5"), None);
+    }
+}

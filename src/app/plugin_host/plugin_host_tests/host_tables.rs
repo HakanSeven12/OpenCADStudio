@@ -9,7 +9,7 @@ use super::*;
 use crate::app::Message;
 use crate::plugin::v4_support::take_test_dispatch_log;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
-use ocs_plugin_api::dialog::{DialogControl, HostTableColumn, PanelDef};
+use ocs_plugin_api::dialog::{DialogControl, HostTableChild, HostTableColumn, PanelDef};
 
 /// The object list of the COGO points, with one direct cell binding: the
 /// description column is written by the host.
@@ -47,6 +47,7 @@ fn points_panel(control_id: &str, with_description: bool) -> PanelDef {
         columns,
         key_column: "ref".to_owned(),
         tree: false,
+        child: None,
     })
 }
 
@@ -205,6 +206,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             columns,
             key_column: key,
             tree: false,
+            child: None,
         })
     };
     let reasons = |panel: &PanelDef| {
@@ -257,6 +259,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             key_column: "ref".to_owned(),
             columns: page_columns,
             tree: false,
+            child: None,
         },)
     )
     .contains("no direct write is served for a child-row column"));
@@ -283,6 +286,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             key_column: "style".to_owned(),
             columns: vec![column("style", "", Some("/civil/point_style"))],
             tree: false,
+            child: None,
         }),
     );
     assert!(reason.contains("read-only"), "{reason}");
@@ -331,6 +335,7 @@ fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
             key_column: "ref".to_owned(),
             columns,
             tree: false,
+            child: None,
         })
     },));
     assert_eq!(
@@ -589,6 +594,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
             key_column: "ref".to_owned(),
             columns,
             tree: false,
+            child: None,
         })
     },));
     let undo_before = app.tabs[0].history.undo_stack.len();
@@ -834,5 +840,144 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
             .count(),
         1,
         "each activation is one action"
+    );
+}
+
+/// S08, part 2: tree rows — an object list of point groups with a child
+/// source over the group's member numbers serves the members as the
+/// expanded row's child rows and drops them again on collapse. The
+/// multi-byte text of the group's name shows whole.
+#[test]
+fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        for number in 1..=4u32 {
+            let _ = document::classes::civil::add_cogo_point(
+                doc,
+                Some(number),
+                document::types::Vector3::new(f64::from(number), 0.0, 0.0),
+                None,
+                None,
+                None,
+            );
+        }
+    }
+    let group = {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_point_group(doc, "Gruppe Süd — ä", None, &[1, 2, 3])
+            .expect("the test group is created")
+    };
+    let columns = vec![
+        HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        },
+        HostTableColumn {
+            id: "kind".to_owned(),
+            label: "Kind".to_owned(),
+            path: "kind".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        },
+        HostTableColumn {
+            id: "member".to_owned(),
+            label: "Member".to_owned(),
+            path: String::new(),
+            format: "number".to_owned(),
+            write: None,
+        },
+    ];
+    let panel = PanelDef::new("groups", "Groups").with_control(DialogControl::HostPagedTable {
+        id: "tree".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+        args_json: r#"{"kind":"point_group"}"#.to_owned(),
+        columns,
+        key_column: "ref".to_owned(),
+        tree: true,
+        child: Some(HostTableChild {
+            op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+            args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#.to_owned(),
+        }),
+    });
+    assert!(register(&mut app, "acme.groups", panel));
+    {
+        let state = app.host_table_state("groups", "tree").unwrap();
+        let group_row = state
+            .rows
+            .iter()
+            .find(|row| row.key == format!("{:X}", group.value()))
+            .expect("the group is a row");
+        assert!(group_row.expandable, "the group row can expand");
+    }
+    fn group_row(app: &OpenCADStudio, group: &document::Handle) -> usize {
+        app.host_table_state("groups", "tree")
+            .unwrap()
+            .rows
+            .iter()
+            .position(|row| row.key == format!("{:X}", group.value()))
+            .unwrap()
+    }
+    app.host_table_expand_toggled("groups", "tree", group_row(&app, &group));
+    // The group's members are served as child rows, one level deep.
+    let view = &app.plugin_panels["groups"].host_tables["tree"];
+    let children: Vec<&crate::ui::window::plugin_panel::HostTableRowView> =
+        view.rows.iter().filter(|row| row.depth == 1).collect();
+    assert_eq!(
+        children.len(),
+        3,
+        "the group holds three members (status: {:?})",
+        view.status
+    );
+    assert_eq!(children[0].cells[2], "1");
+    assert_eq!(children[2].cells[2], "3");
+    assert!(
+        view.expanded.contains(&format!("{:X}", group.value())),
+        "the expanded row is marked"
+    );
+    // Collapsing drops exactly the row's child rows.
+    app.host_table_expand_toggled("groups", "tree", group_row(&app, &group));
+    let view = &app.plugin_panels["groups"].host_tables["tree"];
+    assert!(
+        view.rows.iter().all(|row| row.depth == 0),
+        "collapsing drops the child rows"
+    );
+    // A tree table whose rows carry no handle keys expands nothing: a
+    // page-bound table's row keys are the served positions, not handles.
+    let page_panel =
+        PanelDef::new("pagebound", "Members").with_control(DialogControl::HostPagedTable {
+            id: "members".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+            args_json: format!(
+                r#"{{"handle":"{:X}","collection":"/civil/point_numbers"}}"#,
+                group.value()
+            ),
+            key_column: "member".to_owned(),
+            columns: vec![HostTableColumn {
+                id: "member".to_owned(),
+                label: "Member".to_owned(),
+                path: String::new(),
+                format: "number".to_owned(),
+                write: None,
+            }],
+            tree: true,
+            child: Some(HostTableChild {
+                op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+                args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#
+                    .to_owned(),
+            }),
+        });
+    assert!(register(&mut app, "acme.groups", page_panel));
+    app.host_table_expand_toggled("pagebound", "members", 0);
+    let view = &app.plugin_panels["pagebound"].host_tables["members"];
+    assert!(
+        view.rows.iter().all(|row| row.depth == 0),
+        "a row key that is no handle expands nothing"
     );
 }

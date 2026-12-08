@@ -32,7 +32,7 @@
 use super::HostSession;
 use crate::app::OpenCADStudio;
 use crate::plugin::ops::OpContext;
-use ocs_plugin_api::dialog::{DialogControl, DialogValue, HostTableColumn};
+use ocs_plugin_api::dialog::{DialogControl, DialogValue, HostTableChild, HostTableColumn};
 use ocs_plugin_api::ops::{
     self, OpApply, OpItem, OpItemOutcome, OpRequest, OpResponse, OpUndo, OpUndoMode, PAGE_MAX_LIMIT,
 };
@@ -109,6 +109,8 @@ pub(crate) struct HostTableBinding {
     pub columns: Vec<HostTableColumn>,
     pub key_column: String,
     pub tree: bool,
+    /// The page source of a row's child rows (tree rows).
+    pub child: Option<HostTableChild>,
 }
 
 impl HostTableBinding {
@@ -121,6 +123,7 @@ impl HostTableBinding {
                 columns,
                 key_column,
                 tree,
+                child,
                 ..
             } if id == control_id => Some(Self {
                 op: op.clone(),
@@ -128,6 +131,7 @@ impl HostTableBinding {
                 columns: columns.clone(),
                 key_column: key_column.clone(),
                 tree: *tree,
+                child: child.clone(),
             }),
             _ => None,
         })
@@ -152,12 +156,69 @@ pub(crate) fn validate_host_table_bindings(controls: &[DialogControl]) -> Result
             columns,
             key_column,
             tree,
+            child,
             ..
         } = control
         else {
             continue;
         };
         binding_reason(id, op, args_json, columns, key_column, *tree)?;
+        if let Some(child) = child {
+            child_reason(id, child)?;
+        }
+    }
+    Ok(())
+}
+
+/// The registration checks of one binding's child source (tree rows): the
+/// same read-op rules as the table's own binding, and the `handle`
+/// substitution the host applies.
+fn child_reason(id: &str, child: &HostTableChild) -> Result<(), String> {
+    let fail = |message: String| Err(format!("host-paged table {id:?} child rows: {message}"));
+    let Some((_, allowed_keys)) = PAGE_SOURCES.iter().find(|(served, _)| *served == child.op)
+    else {
+        return fail(format!(
+            "the host pages {} in this version, not {:?}",
+            PAGE_SOURCES
+                .iter()
+                .map(|(served, _)| *served)
+                .collect::<Vec<_>>()
+                .join(" and "),
+            child.op
+        ));
+    };
+    if child.args_json.len() > ocs_plugin_api::ops::MAX_OP_JSON_BYTES {
+        return fail("the argument template is beyond the JSON cap".to_owned());
+    }
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&child.args_json) else {
+        return fail("the argument template is not JSON text".to_owned());
+    };
+    let Some(map) = parsed.as_object() else {
+        return fail("the argument template is not a JSON object".to_owned());
+    };
+    for key in map.keys() {
+        if !allowed_keys.contains(&key.as_str()) {
+            return fail(format!("the bound op takes no argument {key:?}"));
+        }
+    }
+    if child.op == ocs_plugin_api::ops::OP_PAGE {
+        match map.get("handle").and_then(serde_json::Value::as_str) {
+            Some("$row_key") => {}
+            Some(text) if crate::plugin::reads::parse_handle(text).is_some() => {}
+            _ => {
+                return fail(
+                    "the template's \"handle\" is \"$row_key\" or hexadecimal handle text"
+                        .to_owned(),
+                )
+            }
+        }
+    } else if map
+        .get("kind")
+        .and_then(serde_json::Value::as_str)
+        .and_then(crate::plugin::kinds::find_kind)
+        .is_none()
+    {
+        return fail("the template names no registered kind as \"kind\"".to_owned());
     }
     Ok(())
 }
@@ -555,7 +616,7 @@ impl<'a> HostSession<'a> {
                 .unwrap_or_default();
             field_values = fields;
         }
-        let served: Vec<HostTableRow> = rows_value
+        let mut served: Vec<HostTableRow> = rows_value
             .iter()
             .enumerate()
             .map(|(index, row)| {
@@ -606,6 +667,16 @@ impl<'a> HostSession<'a> {
         let served_count = served.len();
         // A row can expand (tree rows) when the binding says tree and the
         // row's key is the handle of a registered kind.
+        // A row can expand (tree rows) when the binding carries a child
+        // source and the row's key is the handle of a registered kind.
+        if binding.tree && binding.child.is_some() {
+            let document = self.document();
+            for row in &mut served {
+                row.expandable = crate::plugin::reads::parse_handle(&row.key)
+                    .and_then(|handle| crate::plugin::reads::kind_of_handle(document, handle))
+                    .is_some();
+            }
+        }
         let Some(state) = self.app.host_table_state_mut(panel_id, control_id) else {
             return FetchOutcome {
                 served: 0,
@@ -946,12 +1017,14 @@ impl<'a> HostSession<'a> {
     }
 
     /// Toggles one row's child rows (tree rows): collapsing drops the child
-    /// rows the host served for the row. A binding whose rows carry no
-    /// child page source expands nothing; the child source arrives with
-    /// the tree-row part of this stage.
+    /// rows the host served for the row; expanding fetches one page of the
+    /// row's child source, with the row's key substituted into the
+    /// template's `handle` argument. A binding without a child source, a
+    /// row whose key is no handle, or a refused fetch leaves the row as it
+    /// is — the reason shows with the table.
     pub(crate) fn host_table_expand_toggled(
         &mut self,
-        _plugin_id: &str,
+        plugin_id: &str,
         panel_id: &str,
         control_id: &str,
         row_index: usize,
@@ -964,9 +1037,6 @@ impl<'a> HostSession<'a> {
         else {
             return;
         };
-        if !binding.tree {
-            return;
-        }
         let Some((key, expanded)) =
             self.app
                 .host_table_state(panel_id, control_id)
@@ -989,7 +1059,177 @@ impl<'a> HostSession<'a> {
                     .retain(|row| row.parent_key.as_deref() != Some(key.as_str()));
             }
             self.host_table_publish(panel_id, control_id);
+            return;
         }
+        if !binding.tree {
+            return;
+        }
+        let Some(child) = binding.child.as_ref() else {
+            return;
+        };
+        if crate::plugin::reads::parse_handle(&key).is_none() {
+            return;
+        }
+        let mut args: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str::<serde_json::Value>(&child.args_json)
+                .ok()
+                .and_then(|value| value.as_object().cloned())
+                .unwrap_or_default();
+        if args.get("handle").and_then(serde_json::Value::as_str) == Some("$row_key") {
+            args.insert("handle".to_owned(), serde_json::json!(key));
+        }
+        let limit = args
+            .get("range")
+            .and_then(|range| range.get("limit"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(u64::from(ops::PAGE_DEFAULT_LIMIT));
+        let mut range = serde_json::Map::new();
+        range.insert("limit".to_owned(), serde_json::json!(limit));
+        args.insert("range".to_owned(), serde_json::Value::Object(range));
+        let request = OpRequest {
+            request_id: next_request_id(),
+            op_id: child.op.clone(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: serde_json::Value::Object(args).to_string(),
+            }],
+        };
+        let mut context = OpContext {
+            plugin_id,
+            session: self,
+        };
+        let answer = crate::plugin::ops::invoke(&mut context, &request);
+        let response = match answer {
+            Ok(response) => response,
+            Err(message) => {
+                self.host_table_refuse(panel_id, control_id, &message);
+                return;
+            }
+        };
+        self.host_table_serve_children(panel_id, control_id, &binding, child, &response, &key);
+    }
+
+    /// Reads one applied child page into the state as the expanded row's
+    /// child rows and publishes the projection.
+    fn host_table_serve_children(
+        &mut self,
+        panel_id: &str,
+        control_id: &str,
+        binding: &HostTableBinding,
+        child: &HostTableChild,
+        response: &OpResponse,
+        parent_key: &str,
+    ) {
+        let Some(item) = response.results.first() else {
+            self.host_table_refuse(panel_id, control_id, "the child page answered no item");
+            return;
+        };
+        let OpItemOutcome::Applied { summary_json } = &item.outcome else {
+            let OpItemOutcome::Rejected { code, message, .. } = &item.outcome else {
+                self.host_table_refuse(panel_id, control_id, "the child page answered no verdict");
+                return;
+            };
+            self.host_table_refuse(
+                panel_id,
+                control_id,
+                &format!("child rows: {code}: {message}"),
+            );
+            return;
+        };
+        let Ok(summary) = serde_json::from_str::<serde_json::Value>(summary_json) else {
+            self.host_table_refuse(panel_id, control_id, "the child page answer is not JSON");
+            return;
+        };
+        let rows_value = if child.op == ops::OP_LIST {
+            summary
+                .get("objects")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+        } else {
+            summary
+                .get("rows")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+        };
+        let Some(revision) = summary.get("rev").and_then(serde_json::Value::as_u64) else {
+            self.host_table_refuse(panel_id, control_id, "the child page names no revision");
+            return;
+        };
+        let rows_value = rows_value.unwrap_or_default();
+        let insertion_units = self.document().header.insertion_units;
+        let child_args: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str::<serde_json::Value>(&child.args_json)
+                .ok()
+                .and_then(|value| value.as_object().cloned())
+                .unwrap_or_default();
+        let handle = child_args
+            .get("handle")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let collection = child_args
+            .get("collection")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let offset = self
+            .app
+            .host_table_state(panel_id, control_id)
+            .map_or(0, |state| state.child_offset);
+        let mut children: Vec<HostTableRow> = rows_value
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let key = if child.op == ops::OP_LIST {
+                    row.get("ref")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned()
+                } else {
+                    format!("{handle}|{collection}|{}", offset + index)
+                };
+                let cells = binding
+                    .columns
+                    .iter()
+                    .map(|column| host_table_cell_text(column, row, insertion_units))
+                    .collect();
+                HostTableRow {
+                    key,
+                    cells,
+                    parent_key: Some(parent_key.to_owned()),
+                    depth: 1,
+                    expandable: false,
+                }
+            })
+            .collect();
+        let served = children.len();
+        let Some(state) = self.app.host_table_state_mut(panel_id, control_id) else {
+            return;
+        };
+        state.child_offset = offset + served;
+        state.revision = revision;
+        state.expanded.push(parent_key.to_owned());
+        // The children land directly after the row they belong to, before
+        // the next top-level row.
+        let position = state
+            .rows
+            .iter()
+            .position(|row| row.key == parent_key)
+            .map(|position| {
+                position
+                    + 1
+                    + state.rows[position + 1..]
+                        .iter()
+                        .take_while(|row| row.parent_key.is_some())
+                        .count()
+            })
+            .unwrap_or(state.rows.len());
+        state.rows.splice(position..position, children.drain(..));
+        if state.rows.len() > MAX_HOST_TABLE_ROWS {
+            let excess = state.rows.len() - MAX_HOST_TABLE_ROWS;
+            state.rows.drain(0..excess);
+        }
+        self.host_table_publish(panel_id, control_id);
     }
 
     /// A press on a row's key cell. The second press on the same row within

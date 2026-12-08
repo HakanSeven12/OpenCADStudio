@@ -462,7 +462,24 @@ pub enum DialogControl {
         key_column: String,
         /// Whether rows can expand to child rows the host serves.
         tree: bool,
+        /// The page source of a row's child rows (tree rows). Its argument
+        /// template may name the text `"$row_key"` as its `handle`, which
+        /// the host replaces with the expanded row's key when that key is
+        /// a handle. Absent when the rows carry no children.
+        #[serde(default)]
+        child: Option<HostTableChild>,
     },
+}
+
+/// The page source of a [`DialogControl::HostPagedTable`]'s child rows
+/// (API v50, stage S08, tree rows): the same read-op rules as the table's
+/// own binding, served one page per expanded row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostTableChild {
+    /// The read op that serves the child page.
+    pub op: String,
+    /// The item arguments the child page fetch carries, as JSON text.
+    pub args_json: String,
 }
 
 /// Most columns one [`DialogControl::HostPagedTable`] may declare. A wider
@@ -1670,6 +1687,11 @@ mod tests {
             ],
             key_column: "ref".to_owned(),
             tree: true,
+            child: Some(crate::dialog::HostTableChild {
+                op: "entity.page@1".to_owned(),
+                args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#
+                    .to_owned(),
+            }),
         };
         assert_eq!(tag(&table), 23);
         let bytes = bincode::serialize(&table).expect("serialize");
@@ -1748,6 +1770,7 @@ mod tests {
                 .collect(),
             key_column: "c0".to_owned(),
             tree: false,
+            child: None,
         };
         let bytes = bincode::serialize(&wide).expect("serialize");
         assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());

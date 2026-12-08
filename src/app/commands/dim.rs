@@ -1634,8 +1634,11 @@ fn start_tcircle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
             "CO" | "CONSTANT" => constant = true,
             "V" | "VARIABLE" => constant = false,
-            other => match other.parse::<f64>() {
-                Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
+            other => match crate::entities::entry::parse_entry(
+                other,
+                crate::entities::entry::EntryKind::Scalar,
+            ) {
+                Ok(value) if value >= 0.0 => factor = value,
                 _ => {
                     app.command_line.push_info(
                         crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
@@ -1679,9 +1682,15 @@ fn start_tcount_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let cmd = command_text;
     let mut args = cmd.split_whitespace().skip(1);
 
-    let start: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+    // Whole numbers; the increment may be negative.
+    let count = |s: &str| {
+        crate::entities::entry::parse_entry(s, crate::entities::entry::EntryKind::Count)
+            .ok()
+            .map(|n| n as i64)
+    };
+    let start: i64 = args.next().and_then(count).unwrap_or(1);
 
-    let increment: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let increment: i64 = args.next().and_then(count).unwrap_or(1);
 
     let placement = args.next().unwrap_or("O").to_uppercase();
 
@@ -1788,7 +1797,12 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let words: Vec<&str> = cmd["ZOOM CENTER ".len()..].split_whitespace().collect();
-    let coord = |k: usize| words.get(k).and_then(|w| w.parse::<f32>().ok());
+    let coord = |k: usize| {
+        words
+            .get(k)
+            .and_then(|w| crate::entities::common::parse_length(w))
+            .map(|v| v as f32)
+    };
     let (Some(x), Some(y), Some(z), Some(value)) =
         (coord(0), coord(1), coord(2), words.get(3))
     else {
@@ -1797,9 +1811,13 @@ fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
     let current = 2.0 * app.tabs[i].scene.navigation_camera().ortho_size();
     let value = value.to_ascii_uppercase();
     let height = match value.strip_suffix('X') {
-        Some(n) => crate::app::expr_eval::eval_number(n.trim())
-            .map(|n| current / n as f32),
-        None => crate::app::expr_eval::eval_number(&value).map(|h| h as f32),
+        // `nX` magnifies by a factor; a bare value is a height in drawing units.
+        Some(n) => {
+            crate::entities::entry::parse_entry(n, crate::entities::entry::EntryKind::Scalar)
+                .ok()
+                .map(|n| current / n as f32)
+        }
+        None => crate::entities::common::parse_length(&value).map(|h| h as f32),
     }
     .filter(|h| h.is_finite() && *h > 0.0);
     if let Some(h) = height {
@@ -2067,8 +2085,11 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         return Some(Task::none());
     }
     if first.eq_ignore_ascii_case("OFFSET") {
-        match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
-            Some(value) if value >= 0.0 && value.is_finite() => {
+        match tokens
+            .next()
+            .and_then(crate::entities::common::parse_length)
+        {
+            Some(value) if value >= 0.0 => {
                 crate::io::set_drawing_variable(
                     &mut app.tabs[i].scene.session.document,
                     TEXTMASK_OFFSET_VAR,
@@ -2220,7 +2241,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_textfit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    let target: f64 = match cmd.split_whitespace().nth(1).and_then(|s| s.parse().ok()) {
+    let target: f64 = match cmd
+        .split_whitespace()
+        .nth(1)
+        .and_then(crate::entities::common::parse_length)
+    {
         Some(v) if v > 0.0 => v,
         _ => {
             app.command_line.push_info(
@@ -2994,8 +3019,10 @@ fn start_zoom_scale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
         Some(n) => (n, true),
         None => (rest.strip_suffix('X').unwrap_or(&rest), false),
     };
-    let factor = crate::app::expr_eval::eval_number(number.trim())
-        .filter(|f| f.is_finite() && *f > 0.0);
+    let factor =
+        crate::entities::entry::parse_entry(number, crate::entities::entry::EntryKind::Scalar)
+            .ok()
+            .filter(|f| *f > 0.0);
     match factor {
         Some(factor) if xp && app.tabs[i].scene.set_viewport_scale_factor(factor) => {
             app.tabs[i].dirty = true;

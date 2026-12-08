@@ -31,10 +31,16 @@ fn run(name: &str, args: &[&str]) -> Result<PromptStep, PromptStep> {
     )))
 }
 
+/// A typed factor, such as a percentage or a width factor: arithmetic works
+/// (`=100/4`), a unit name does not.
+fn factor(text: &str) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
+}
+
 /// A `.lin`-style list of lengths, such as `1.5,-0.25,0,-0.75`.
 fn parse_linetype_pattern(text: &str) -> Option<Vec<f64>> {
     text.split(',')
-        .map(|length| length.trim().parse::<f64>().ok())
+        .map(crate::entities::common::parse_length)
         .collect()
 }
 
@@ -263,16 +269,12 @@ fn layer_flow(current: String) -> PromptFlow {
                     crate::t!("-LAYER  Enter transparency value (0-100):").into_owned(),
                     None,
                 )?;
-                if value
-                    .trim()
-                    .parse::<f64>()
-                    .map(|percent| (0.0..=100.0).contains(&percent))
-                    != Ok(true)
-                {
+                // A percentage is a factor (`=100/4`): handed on as the number.
+                let Some(percent) = factor(&value).filter(|p| (0.0..=100.0).contains(p)) else {
                     return Err(PromptStep::Retry("Invalid input."));
-                }
+                };
                 let names = current_list(q)?;
-                run("-LAYER", &[option, &value, &names])
+                run("-LAYER", &[option, &percent.to_string(), &names])
             }
             "DESCRIPTION" => {
                 let description = q.text(
@@ -478,7 +480,7 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
                     && style_yes_no(q, trp!("text-style", "cmd-orientation"), false)?;
                 continue;
             }
-            match answer.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            match crate::entities::common::parse_typed_length(answer) {
                 None => {
                     return Err(PromptStep::Retry(
                         "Requires numeric distance, two points, or option keyword.",
@@ -494,7 +496,7 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
             trp!("text-style", "cmd-width", value = format!("{:.4}", base.width)),
             Some(base.width.to_string()),
         )?;
-        let width = match width.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
+        let width = match factor(&width) {
             None => return Err(PromptStep::Retry("Requires numeric value.")),
             Some(value) if value <= 0.0 => {
                 return Err(PromptStep::Retry("Value must be positive and nonzero."))
@@ -510,9 +512,11 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
                 "cmd-oblique",
                 value = format!("{:.*}", context.angle_places, base.oblique)
             ),
-            Some(base.oblique.to_string()),
+            // In degrees whatever the drawing's angle unit, as Enter takes it.
+            Some(format!("{}d", base.oblique)),
         )?;
-        let oblique = match oblique.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
+        let oblique = crate::entities::common::parse_typed_angle(&oblique).map(f64::to_degrees);
+        let oblique = match oblique {
             None => return Err(PromptStep::Retry("Requires valid numeric angle or two points.")),
             Some(value) if value.abs() > 85.0 => {
                 return Err(PromptStep::Retry("Obliquing angle too large."))
@@ -540,7 +544,8 @@ fn style_flow(context: StyleFlowContext) -> PromptFlow {
                 &font,
                 &height.to_string(),
                 &width.to_string(),
-                &oblique.to_string(),
+                // Degrees, marked so the drawing's angle unit cannot change it.
+                &format!("{oblique}d"),
                 flag(backwards),
                 flag(upside_down),
                 flag(vertical),
@@ -1740,7 +1745,7 @@ impl OpenCADStudio {
             }
             "TRANSPARENCY" => {
                 let value = arg(1);
-                let Ok(percent) = value.trim().parse::<f64>() else {
+                let Some(percent) = factor(&value) else {
                     self.command_line
                         .push_error(crate::t!("LAYER: transparency must be 0-100.").as_ref());
                     return Task::none();
@@ -1895,9 +1900,10 @@ impl OpenCADStudio {
             }
             *style = draft.resolved();
             style.is_shape_file = false;
-            style.height = height.parse().unwrap_or(0.0);
-            style.width_factor = width.parse().unwrap_or(1.0);
-            style.oblique_angle = oblique.parse::<f64>().unwrap_or(0.0).to_radians();
+            style.height = crate::entities::common::parse_typed_length(&height).unwrap_or(0.0);
+            style.width_factor = factor(&width).unwrap_or(1.0);
+            style.oblique_angle =
+                crate::entities::common::parse_typed_angle(&oblique).unwrap_or(0.0);
             style.flags.backward = backwards == "Y";
             style.flags.upside_down = upside_down == "Y";
             style.is_vertical = vertical == "Y";

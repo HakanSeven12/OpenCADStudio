@@ -430,8 +430,10 @@ fn parse_viewport_scale(value: &str, sheet_unit: f64) -> Option<f64> {
             }
         }
     }
-    let factor = text.parse::<f64>().ok()?;
-    if factor.is_finite() && factor > 0.0 {
+    let factor =
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+            .ok()?;
+    if factor > 0.0 {
         Some(factor)
     } else {
         None

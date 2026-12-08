@@ -128,7 +128,11 @@ impl CadCommand for ZoomWindowCommand {
             upper
                 if upper.ends_with('X')
                     || upper.ends_with("XP")
-                    || crate::entities::expr_eval::eval_number(upper).is_some() =>
+                    || crate::entities::entry::parse_entry(
+                        upper,
+                        crate::entities::entry::EntryKind::Scalar,
+                    )
+                    .is_ok() =>
             {
                 return Some(CmdResult::Dispatch(format!("ZOOM SCALE {text}")));
             }

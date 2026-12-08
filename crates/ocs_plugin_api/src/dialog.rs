@@ -528,9 +528,14 @@ fn budgeted_host_table_columns<'de, D: serde::Deserializer<'de>>(
 }
 
 /// Most characters of one text field of a host-paged table binding (ids,
-/// labels, the op id, paths, formats): the plugin-supplied text cap the op
-/// frames use, applied to the table binding's texts.
-pub const MAX_HOST_TABLE_TEXT_LEN: usize = crate::ops::MAX_OP_TEXT_LEN;
+/// labels, the op id, paths, formats): the same plugin-supplied text cap
+/// the op frames use, restated here because the op frames are host-side
+/// and this module also compiles for the web.
+pub const MAX_HOST_TABLE_TEXT_LEN: usize = 200;
+
+/// Most bytes of the JSON argument template of a host-paged table binding:
+/// the same cap one op item's arguments carry.
+pub const MAX_HOST_TABLE_ARGS_BYTES: usize = 64 * 1024;
 
 impl HostTableColumn {
     /// Whether the column's texts fit their caps; the reason names the
@@ -582,11 +587,11 @@ pub fn check_host_paged_table(
             return Err(message);
         }
     }
-    if args_json.len() > crate::ops::MAX_OP_JSON_BYTES {
+    if args_json.len() > MAX_HOST_TABLE_ARGS_BYTES {
         return Err(format!(
             "the argument template is {} bytes, more than {}",
             args_json.len(),
-            crate::ops::MAX_OP_JSON_BYTES
+            MAX_HOST_TABLE_ARGS_BYTES
         ));
     }
     if columns.is_empty() {
@@ -971,9 +976,10 @@ pub enum DialogValue {
 // ── Panel values with the direct-edit fields (API v50, stage S08) ───────────
 
 /// Most entries one of the two direct-edit lists of an
-/// [`UpdatePanelValues`] may carry: the summary-list cap the op frames
-/// use. A longer list is refused, not truncated.
-pub const MAX_PANEL_VALUE_ENTRIES: usize = crate::ops::MAX_SUMMARY_ENTRIES;
+/// [`UpdatePanelValues`] may carry: the same summary-list cap the op
+/// frames use, restated here because the op frames are host-side. A
+/// longer list is refused, not truncated.
+pub const MAX_PANEL_VALUE_ENTRIES: usize = 64;
 
 /// One failed direct cell commit, as the host or the plugin surfaces it in
 /// a panel (API v50, stage S08): the field path the commit targeted, the
@@ -1058,7 +1064,7 @@ impl UpdatePanelValues {
     /// counts of both direct-edit lists. The host refuses an over-cap
     /// payload with a reason instead of clipping it.
     pub fn check(&self) -> Result<(), String> {
-        let cap = crate::ops::MAX_OP_TEXT_LEN;
+        let cap = MAX_HOST_TABLE_TEXT_LEN;
         let over = |name: &str, text: &str| {
             (text.chars().count() > cap)
                 .then(|| format!("{name} is longer than {cap} characters"))
@@ -1880,7 +1886,7 @@ mod tests {
             bincode::deserialize::<PluginRequest>(&bytes).is_err(),
             "a payload past the entry cap is refused before it allocates"
         );
-        let long = "x".repeat(crate::ops::MAX_OP_TEXT_LEN + 1);
+        let long = "x".repeat(MAX_HOST_TABLE_TEXT_LEN + 1);
         assert!(crate::dialog::UpdatePanelValues {
             values: std::collections::HashMap::new(),
             cell_errors: vec![crate::dialog::PanelCellError {

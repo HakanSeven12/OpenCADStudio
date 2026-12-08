@@ -794,18 +794,25 @@ impl OpenCADStudio {
             Err(msg) => msg,
         };
         match msg {
+            // The host-paged tables (api v50) live in the desktop plugin
+            // host; the web runtime has no plugin host, so its routed
+            // messages simply die here (the paired stub convention).
+            #[cfg(not(target_arch = "wasm32"))]
             PluginPanelMsg::HostTableCellCommit(panel_id, table_id, row, column) => {
                 self.host_table_cell_committed(&panel_id, &table_id, row, column);
                 Task::none()
             }
+            #[cfg(not(target_arch = "wasm32"))]
             PluginPanelMsg::HostTableRowClick(panel_id, table_id, row) => {
                 self.host_table_row_clicked(&panel_id, &table_id, row);
                 Task::none()
             }
+            #[cfg(not(target_arch = "wasm32"))]
             PluginPanelMsg::HostTableExpand(panel_id, table_id, row) => {
                 self.host_table_expand_toggled(&panel_id, &table_id, row);
                 Task::none()
             }
+            #[cfg(not(target_arch = "wasm32"))]
             PluginPanelMsg::HostTableFetchNext(panel_id, table_id) => {
                 if let Some(owner) = self
                     .plugin_panels
@@ -1130,6 +1137,7 @@ impl OpenCADStudio {
         double
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Enter in a host-paged table cell (api v50): the host writes a
     /// directly bound column itself — one `entity.update@1` under the
     /// panel owner's rights, one undo step, no round trip to the plugin —
@@ -1160,6 +1168,7 @@ impl OpenCADStudio {
         host.host_table_commit_cell(panel_id, table_id, row, column, &text);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// A press on a host-paged table row's key cell: the second press on
     /// the same row within the double-click window activates the row (the
     /// owner plugin receives the `activate` action with the row object's
@@ -1181,6 +1190,7 @@ impl OpenCADStudio {
         host.host_table_row_clicked(&owner, panel_id, table_id, row);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// An expand affordance toggled on a host-paged table row (tree rows):
     /// collapsing drops the row's served child rows; expanding fetches the
     /// row's child page through the binding's child source.

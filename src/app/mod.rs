@@ -764,6 +764,7 @@ pub(super) struct OpenCADStudio {
     /// control id. The host serves the pages into it and commits direct
     /// cell edits from it; the panel state carries only the display
     /// projection.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) plugin_host_tables:
         std::collections::HashMap<(String, String), crate::app::plugin_host::host_tables::HostTableState>,
     /// Declarative scene surfaces published by plugins (api v29), keyed by
@@ -3613,6 +3614,7 @@ impl OpenCADStudio {
             thumbnail_capture_clean: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             plugin_host_tables: std::collections::HashMap::new(),
             panel_surfaces:
                 crate::app::panel_surfaces::PanelSurfaceStore::default(),

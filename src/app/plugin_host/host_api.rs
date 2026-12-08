@@ -386,9 +386,34 @@ impl HostApi for HostSession<'_> {
         // A panel registered again (new labels, a plugin started again in
         // another language) stays open if it was.
         let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
+        // Every host-paged table binding of the panel is checked before the
+        // panel is registered; a binding the host cannot serve refuses the
+        // registration with its reason.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+        {
+            eprintln!("[plugin] {id}: {reason}");
+            return false;
+        }
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
         state.visible = visible;
         self.app.plugin_panels.insert(id.clone(), state);
+        // Each binding gets its empty host-side state, so the first page
+        // fetch answers from the op and not from a missing entry.
+        let table_ids: Vec<String> = self.app.plugin_panels[&id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.app.host_table_state_entry(&id, &control_id);
+        }
         self.app.panel_surfaces.remove(&id);
         // The retained projection must forget the dead scene too: a
         // re-registered panel can restart its revisions, and a stale cache
@@ -527,10 +552,27 @@ impl HostApi for HostSession<'_> {
         }
         if let Some(state) = self.app.plugin_panels.get_mut(&panel_id) {
             state.owner_plugin_id = Some(plugin_id.to_owned());
-            true
         } else {
-            false
+            return false;
         }
+        // The first page of every host-paged table is fetched at
+        // registration, under the owner's identity: the plugin declares
+        // the binding and the host fills it.
+        let table_ids: Vec<String> = self.app.plugin_panels[&panel_id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.host_table_fetch_first(plugin_id, &panel_id, &control_id);
+        }
+        true
     }
 
     /// V29: publish the panel's scene for the authenticated owner. Attachment
@@ -685,6 +727,48 @@ impl HostApi for HostSession<'_> {
                 && (panel_id.is_empty() || state.def.title.eq_ignore_ascii_case(panel_id))
             {
                 state.update_values(values);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// API v50: the `UpdatePanel` request carries the two direct-edit
+    /// fields beside the values. An over-cap payload is refused; a dock
+    /// panel the caller owns applies the values through the v7 path and
+    /// stores the fields the view shows; a modal dialog the plugin opened
+    /// applies the values (it has no host-paged table to show the fields
+    /// with).
+    fn update_panel_values_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: ocs_plugin_api::dialog::UpdatePanelValues,
+    ) -> bool {
+        if let Err(reason) = values.check() {
+            eprintln!("[plugin] {plugin_id}: update_panel refused: {reason}");
+            return false;
+        }
+        let (values_only, cell_errors, kpis) = (
+            values.values,
+            values.cell_errors,
+            values.kpis,
+        );
+        if let Some(resolved) = self.owned_panel_id(plugin_id, panel_id) {
+            let applied = self.update_panel(&resolved, values_only);
+            if applied {
+                if let Some(panel) = self.app.plugin_panels.get_mut(&resolved) {
+                    panel.cell_errors = cell_errors;
+                    panel.kpis = kpis;
+                }
+            }
+            return applied;
+        }
+        if let Some(state) = &mut self.app.plugins.plugin_dialog_state {
+            if state.plugin_id.as_deref() == Some(plugin_id)
+                && (panel_id.is_empty() || state.def.title.eq_ignore_ascii_case(panel_id))
+            {
+                state.update_values(values_only);
                 return true;
             }
         }

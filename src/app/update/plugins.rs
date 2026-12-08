@@ -794,6 +794,29 @@ impl OpenCADStudio {
             Err(msg) => msg,
         };
         match msg {
+            PluginPanelMsg::HostTableCellCommit(panel_id, table_id, row, column) => {
+                self.host_table_cell_committed(&panel_id, &table_id, row, column);
+                Task::none()
+            }
+            PluginPanelMsg::HostTableRowClick(panel_id, table_id, row) => {
+                self.host_table_row_clicked(&panel_id, &table_id, row);
+                Task::none()
+            }
+            PluginPanelMsg::HostTableExpand(panel_id, table_id, row) => {
+                self.host_table_expand_toggled(&panel_id, &table_id, row);
+                Task::none()
+            }
+            PluginPanelMsg::HostTableFetchNext(panel_id, table_id) => {
+                if let Some(owner) = self
+                    .plugin_panels
+                    .get(&panel_id)
+                    .and_then(|panel| panel.owner_plugin_id.clone())
+                {
+                    let mut host = crate::app::plugin_host::HostSession::new(self, self.active_tab);
+                    host.host_table_fetch_next(&owner, &panel_id, &table_id);
+                }
+                Task::none()
+            }
             PluginPanelMsg::ButtonClick(panel_id, control_id, action) => {
                 let action_str = action.unwrap_or_default();
                 let lower = action_str.to_ascii_lowercase();
@@ -1098,12 +1121,83 @@ fn toggle_row(rows: &mut Vec<usize>, idx: usize) {
 impl OpenCADStudio {
     /// Records a plugin list-box row click; true when it is the second click
     /// on the same row of the same control within 400 ms (a double click).
-    fn list_double_click(&mut self, key: String, idx: usize) -> bool {
+    pub(crate) fn list_double_click(&mut self, key: String, idx: usize) -> bool {
         let now = std::time::Instant::now();
         let double = self.plugins.last_list_click.as_ref().is_some_and(|(k, i, t)| {
             *k == key && *i == idx && now.duration_since(*t) <= std::time::Duration::from_millis(400)
         });
         self.plugins.last_list_click = (!double).then_some((key, idx, now));
         double
+    }
+
+    /// Enter in a host-paged table cell (api v50): the host writes a
+    /// directly bound column itself — one `entity.update@1` under the
+    /// panel owner's rights, one undo step, no round trip to the plugin —
+    /// and a column without a binding reaches the owner plugin as a
+    /// `table_edit` action. The cell's draft is read and then cleared;
+    /// a commit always consumes its draft.
+    pub(crate) fn host_table_cell_committed(
+        &mut self,
+        panel_id: &str,
+        table_id: &str,
+        row: usize,
+        column: usize,
+    ) {
+        let draft = self
+            .plugin_panels
+            .get(panel_id)
+            .and_then(|panel| panel.host_tables.get(table_id))
+            .and_then(|table| table.drafts.get(&format!("{row}:{column}")).cloned());
+        if let Some(panel) = self.plugin_panels.get_mut(panel_id) {
+            if let Some(table) = panel.host_tables.get_mut(table_id) {
+                table.drafts.remove(&format!("{row}:{column}"));
+            }
+        }
+        let Some(text) = draft else {
+            return;
+        };
+        let mut host = crate::app::plugin_host::HostSession::new(self, self.active_tab);
+        host.host_table_commit_cell(panel_id, table_id, row, column, &text);
+    }
+
+    /// A press on a host-paged table row's key cell: the second press on
+    /// the same row within the double-click window activates the row (the
+    /// owner plugin receives the `activate` action with the row object's
+    /// reference and kind).
+    pub(crate) fn host_table_row_clicked(
+        &mut self,
+        panel_id: &str,
+        table_id: &str,
+        row: usize,
+    ) {
+        let Some(owner) = self
+            .plugin_panels
+            .get(panel_id)
+            .and_then(|panel| panel.owner_plugin_id.clone())
+        else {
+            return;
+        };
+        let mut host = crate::app::plugin_host::HostSession::new(self, self.active_tab);
+        host.host_table_row_clicked(&owner, panel_id, table_id, row);
+    }
+
+    /// An expand affordance toggled on a host-paged table row (tree rows):
+    /// collapsing drops the row's served child rows; expanding fetches the
+    /// row's child page through the binding's child source.
+    pub(crate) fn host_table_expand_toggled(
+        &mut self,
+        panel_id: &str,
+        table_id: &str,
+        row: usize,
+    ) {
+        let Some(owner) = self
+            .plugin_panels
+            .get(panel_id)
+            .and_then(|panel| panel.owner_plugin_id.clone())
+        else {
+            return;
+        };
+        let mut host = crate::app::plugin_host::HostSession::new(self, self.active_tab);
+        host.host_table_expand_toggled(&owner, panel_id, table_id, row);
     }
 }

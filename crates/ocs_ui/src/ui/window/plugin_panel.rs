@@ -57,6 +57,16 @@ pub struct PluginPanelState {
     pub color_values: HashMap<String, [u8; 3]>,
     pub file_values: HashMap<String, String>,
     pub table_values: HashMap<String, Vec<Vec<String>>>,
+    /// Host-paged tables (api v50, S08): the display projection the host
+    /// serves for each [`DialogControl::HostPagedTable`], keyed by control
+    /// id. The host writes it from the pages it serves; the view only
+    /// reads it — no row of the bound data reaches the panel any other way.
+    pub host_tables: HashMap<String, HostTableViewState>,
+    /// The direct-edit fields of api v50: the field-level reasons of the op
+    /// the last cell commit ran, and its summary's key figures. Shown with
+    /// the table they belong to; empty when there is nothing to show.
+    pub cell_errors: Vec<ocs_plugin_api::dialog::PanelCellError>,
+    pub kpis: Vec<ocs_plugin_api::dialog::PanelKpi>,
     pub collapsed_sections: HashSet<String>,
     pub disabled_controls: HashSet<String>,
     pub hidden_controls: HashSet<String>,
@@ -67,6 +77,41 @@ pub struct PluginPanelState {
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
     /// The date field whose calendar is open, and the month it shows.
     pub open_calendar: crate::ui::window::date_field::OpenCalendar,
+}
+
+/// One served row of a host-paged table, as the panel shows it (api v50).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostTableRowView {
+    /// The row's stable key: a provider-stable row identity (an object's
+    /// handle text for `entity.list@1`), never a visible row number.
+    pub key: String,
+    /// The cell text per column, formatted by the host.
+    pub cells: Vec<String>,
+    /// Indentation depth: 0 for a top-level row, 1 for an expanded child
+    /// row (tree rows).
+    pub depth: u8,
+    /// Whether the row can expand to child rows (tree rows).
+    pub expandable: bool,
+}
+
+/// The host-served display state of one host-paged table (api v50): the
+/// rows of the bounded window the host holds, the cell drafts, and the
+/// last page fetch's outcome. The host writes it; the view reads it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HostTableViewState {
+    pub rows: Vec<HostTableRowView>,
+    /// Draft text of a cell being edited, keyed `"<row>:<column>"` by
+    /// visible index. Only Enter commits a draft; leaving the cell — or
+    /// Esc — drops it and sends nothing.
+    pub drafts: HashMap<String, String>,
+    /// The last page fetch's refusal reason, shown under the table.
+    pub status: Option<String>,
+    /// The true total of rows the bound op reports, when it does.
+    pub total: Option<u64>,
+    /// Whether every row has been served (no further page exists).
+    pub complete: bool,
+    /// The keys of the rows whose children are shown (tree rows).
+    pub expanded: HashSet<String>,
 }
 
 impl PluginPanelState {
@@ -166,6 +211,9 @@ impl PluginPanelState {
                 }
                 DialogControl::InfoText { .. } | DialogControl::StyledText { .. } => {}
                 DialogControl::Svg { .. } | DialogControl::ImageButton { .. } => {}
+                // A host-paged table is display state the host serves; it
+                // holds no form value of the plugin's.
+                DialogControl::HostPagedTable { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
@@ -201,6 +249,9 @@ impl PluginPanelState {
             color_values,
             file_values,
             table_values,
+            host_tables: HashMap::new(),
+            cell_errors: Vec::new(),
+            kpis: Vec::new(),
             collapsed_sections,
             disabled_controls: HashSet::new(),
             hidden_controls: HashSet::new(),
@@ -327,6 +378,11 @@ impl PluginPanelState {
                         declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
                     }
                     DialogControl::Button { id, .. } | DialogControl::StyledButton { id, .. } => {
+                        declare_control(id, None, ids, expected, errors);
+                    }
+                    // A host-paged table is display state the host serves;
+                    // it is no form value of the plugin's.
+                    DialogControl::HostPagedTable { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. }
@@ -698,6 +754,7 @@ impl PluginPanelState {
                 dynamic_choice_options: &self.dynamic_choice_options,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
+                host_tables: Some(&self.host_tables),
             };
             let mut body_col = column![].spacing(FORM_SPACING).width(Fill);
             for control in &self.def.controls {
@@ -708,6 +765,9 @@ impl PluginPanelState {
                     continue;
                 }
                 body_col = body_col.push(form_view.view_control_inner(control, false));
+            }
+            if !self.cell_errors.is_empty() || !self.kpis.is_empty() {
+                body_col = body_col.push(host_edit_fields_view(&self.cell_errors, &self.kpis));
             }
             return kit::palette(
                 tbar,
@@ -725,6 +785,9 @@ impl PluginPanelState {
                 continue;
             }
             body_col = body_col.push(self.view_control_inner(control, false));
+        }
+        if !self.cell_errors.is_empty() || !self.kpis.is_empty() {
+            body_col = body_col.push(host_edit_fields_view(&self.cell_errors, &self.kpis));
         }
 
         kit::palette(
@@ -1488,6 +1551,22 @@ impl PluginPanelState {
 
                 table_col.into()
             }
+            DialogControl::HostPagedTable {
+                id,
+                label,
+                columns,
+                key_column,
+                tree,
+                ..
+            } => host_paged_table_body(
+                panel_id.as_str(),
+                id,
+                label.as_ref(),
+                columns,
+                key_column,
+                *tree,
+                self.host_tables.get(id),
+            ),
         }
     }
 }
@@ -1538,6 +1617,279 @@ fn body_cell<'a>(content: impl Into<Element<'a, Message>>, width: Length) -> Ele
             ..Default::default()
         })
         .into()
+}
+
+/// The empty projection a host-paged table renders from before its first
+/// page is served: one shared, never-mutated default.
+fn empty_host_table_view() -> &'static HostTableViewState {
+    static EMPTY: std::sync::OnceLock<HostTableViewState> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(HostTableViewState::default)
+}
+
+/// A host-paged table (api v50, S08): the header row, the host-served rows
+/// of the bounded window, and the fetch status. The host writes the
+/// projection; this view only reads it. The key column renders as the row's
+/// activation affordance (a double click activates the row); every other
+/// cell is a field whose Enter commits — a directly bound column is written
+/// by the host, another column reaches the panel's owner as a `table_edit`
+/// action. A draft never commits by itself: leaving the cell drops it.
+/// Shared by the palette-style panel view and the form-style renderer.
+pub(crate) fn host_paged_table_body<'a>(
+    panel_id: &str,
+    id: &str,
+    label: Option<&'a String>,
+    columns: &'a [ocs_plugin_api::dialog::HostTableColumn],
+    key_column: &str,
+    tree: bool,
+    state: Option<&'a HostTableViewState>,
+) -> Element<'a, Message> {
+    let state = state.unwrap_or_else(|| empty_host_table_view());
+    let mut table_col = column![].spacing(km::TOOL_GAP).width(Fill);
+
+    if let Some(lbl) = label {
+        table_col = table_col.push(
+            text(lbl)
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD),
+        );
+    }
+
+    // Header row, like the static table tier's.
+    let mut header_row = row![]
+        .spacing(km::line())
+        .align_y(iced::Alignment::Center)
+        .width(Fill);
+    if tree {
+        header_row = header_row.push(container(Space::new().width(km::BAR_BUTTON)).height(km::ROW_H));
+    }
+    for column in columns {
+        header_row = header_row.push(
+            container(
+                text(&column.label)
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .font(kit::SEMIBOLD)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .padding([0.0, km::CELL_PAD_X])
+            .height(Length::Fixed(km::ROW_H))
+            .align_y(iced::Alignment::Center)
+            .width(Fill)
+            .clip(true)
+            .style(|theme: &Theme| container::Style {
+                background: Some(iced::Background::Color(chrome::surface_raised(theme))),
+                ..Default::default()
+            }),
+        );
+    }
+
+    // The served rows: the key cell is the activation affordance, the
+    // other cells are fields that commit on Enter.
+    let mut rows_list = column![header_row].spacing(km::line()).width(Fill);
+    for (r_idx, served) in state.rows.iter().enumerate() {
+        let mut r_widget = row![]
+            .spacing(km::line())
+            .align_y(iced::Alignment::Center)
+            .width(Fill);
+        if tree {
+            let pid = panel_id.to_string();
+            let tid = id.to_string();
+            let expanded = state.expanded.contains(&served.key);
+            let affordance = if served.expandable || expanded {
+                button(
+                    container(text(if expanded { "▾" } else { "▸" }).size(ui_text::UI))
+                        .center(Fill),
+                )
+                .on_press_maybe(served.expandable.then(|| {
+                    Message::PluginPanel(PluginPanelMsg::HostTableExpand(
+                        pid, tid, r_idx,
+                    ))
+                }))
+                .width(Length::Fixed(km::BAR_BUTTON))
+                .height(Length::Fixed(km::ROW_H))
+                .padding(0)
+                .style(kit::flat_button_style(false))
+            } else {
+                button(container(Space::new().width(Fill)))
+                    .width(Length::Fixed(km::BAR_BUTTON))
+                    .height(Length::Fixed(km::ROW_H))
+                    .padding(0)
+                    .style(kit::flat_button_style(false))
+            };
+            r_widget = r_widget.push(body_cell(affordance, Length::Shrink));
+        }
+        let indent = Padding {
+            left: indent_value(served.depth),
+            ..Padding::ZERO
+        };
+        for (c_idx, column) in columns.iter().enumerate() {
+            let cell_text = served.cells.get(c_idx).map(String::as_str).unwrap_or("");
+            let pid = panel_id.to_string();
+            let tid = id.to_string();
+            let cell: Element<'a, Message> = if column.id == key_column {
+                button(
+                    container(
+                        text(cell_text)
+                            .size(ui_text::UI)
+                            .line_height(ui_text::line())
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    )
+                    .padding([0.0, km::CELL_PAD_X])
+                    .center_y(Length::Fixed(km::ROW_H))
+                    .width(Fill),
+                )
+                .on_press(Message::PluginPanel(PluginPanelMsg::HostTableRowClick(
+                    pid, tid, r_idx,
+                )))
+                .width(Fill)
+                .height(Length::Fixed(km::ROW_H))
+                .padding(0)
+                .style(kit::flat_button_style(false))
+                .into()
+            } else {
+                let draft_key = format!("{r_idx}:{c_idx}");
+                let draft = state.drafts.get(&draft_key).cloned().unwrap_or_default();
+                let (pid_input, tid_input) = (pid.clone(), tid.clone());
+                let (pid_submit, tid_submit) = (pid, tid);
+                let mut field = text_input("", draft.as_str())
+                    .style(cell_field_style)
+                    .padding(kit::FIELD_PAD)
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .width(Fill)
+                    .on_input(move |val| {
+                        Message::PluginPanel(PluginPanelMsg::HostTableCellDraft(
+                            pid_input.clone(),
+                            tid_input.clone(),
+                            r_idx,
+                            c_idx,
+                            val,
+                        ))
+                    });
+                field = field.on_submit(Message::PluginPanel(
+                    PluginPanelMsg::HostTableCellCommit(pid_submit, tid_submit, r_idx, c_idx),
+                ));
+                field.into()
+            };
+            r_widget = r_widget.push(container(cell).padding(indent).width(Fill));
+        }
+        rows_list = rows_list.push(r_widget);
+    }
+
+    let row_count = state.rows.len();
+    let grid_height = if row_count > TABLE_SHRINK_ROWS {
+        Length::Fixed(TABLE_MAX_HEIGHT_PX)
+    } else {
+        Length::Shrink
+    };
+    let grid_container = container(
+        scrollable(rows_list)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(km::SCROLLBAR_W)
+                    .scroller_width(km::SCROLL_THUMB_W),
+            ))
+            .style(kit::scroll_style)
+            .height(grid_height)
+            .width(Fill),
+    )
+    .padding(km::line())
+    .style(|theme: &Theme| container::Style {
+        background: Some(iced::Background::Color(chrome::surface_raised(theme))),
+        ..Default::default()
+    })
+    .width(Fill);
+
+    table_col = table_col.push(grid_container);
+
+    // The fetch status: what the last page fetch answered, the served
+    // window against the true total, and the next page when one exists.
+    if let Some(status) = &state.status {
+        table_col = table_col.push(
+            text(status)
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .style(move |theme: &Theme| iced::widget::text::Style {
+                    color: Some(chrome::muted(theme)),
+                })
+                .wrapping(iced::widget::text::Wrapping::Word),
+        );
+    }
+    let total_suffix = state.total.map_or_else(String::new, |total| {
+        format!(" of {total}")
+    });
+    if row_count > 0 || state.total.is_some() {
+        table_col = table_col.push(
+            text(format!("{row_count}{total_suffix} rows"))
+                .size(ui_text::UI)
+                .line_height(ui_text::line()),
+        );
+    }
+    if !state.complete {
+        let pid = panel_id.to_string();
+        let tid = id.to_string();
+        table_col = table_col.push(
+            row![
+                Space::new().width(Fill),
+                kit::text_button(
+                    crate::t!("Show more").into_owned(),
+                    Some(Message::PluginPanel(PluginPanelMsg::HostTableFetchNext(
+                        pid, tid
+                    ))),
+                    false,
+                )
+            ]
+            .width(Fill),
+        );
+    }
+
+    table_col.into()
+}
+
+fn indent_value(depth: u8) -> f32 {
+    km::CELL_PAD_X * f32::from(depth) * 1.5
+}
+
+/// The direct-edit fields of api v50, under the table they belong to: the
+/// field-level reasons of the op the last cell commit ran, then its
+/// summary's key figures. Empty lists render nothing.
+fn host_edit_fields_view<'a>(
+    cell_errors: &'a [ocs_plugin_api::dialog::PanelCellError],
+    kpis: &'a [ocs_plugin_api::dialog::PanelKpi],
+) -> Element<'a, Message> {
+    let mut col = column![].spacing(km::line()).width(Fill);
+    for error in cell_errors {
+        let where_text = if error.path.is_empty() {
+            String::new()
+        } else {
+            format!("{}: ", error.path)
+        };
+        col = col.push(
+            text(format!("{where_text}{} ({})", error.message, error.code))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .style(|theme: &Theme| iced::widget::text::Style {
+                    color: Some(chrome::danger(theme)),
+                })
+                .wrapping(iced::widget::text::Wrapping::Word),
+        );
+    }
+    if !kpis.is_empty() {
+        let figures = kpis
+            .iter()
+            .map(|kpi| format!("{}: {}", kpi.label, kpi.value))
+            .collect::<Vec<_>>()
+            .join("   ");
+        col = col.push(
+            text(figures)
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD)
+                .wrapping(iced::widget::text::Wrapping::Word),
+        );
+    }
+    col.into()
 }
 
 /// A table cell's field: plain text until hovered or typed in.
@@ -1635,6 +1987,23 @@ pub enum PluginPanelMsg {
         row: ocs_plugin_api::scene::StableId,
         column: ocs_plugin_api::scene::StableId,
     },
+
+    // ── Host-paged tables (api v50, S08) ─────────────────────────────────
+    /// A keystroke in a host-paged table cell: host-local draft state only.
+    /// Only Enter commits a draft; leaving the cell drops it.
+    HostTableCellDraft(String, String, usize, usize, String),
+    /// Enter in a host-paged table cell: the commit. A directly bound
+    /// column is written by the host itself; another column reaches the
+    /// panel's owner plugin as a `table_edit` action.
+    HostTableCellCommit(String, String, usize, usize),
+    /// A press on a host-paged table row's key cell; the second press on
+    /// the same row within the double-click window activates the row (the
+    /// owner plugin receives the `activate` action).
+    HostTableRowClick(String, String, usize),
+    /// An expand affordance toggled on a host-paged table row (tree rows).
+    HostTableExpand(String, String, usize),
+    /// The table asked for the next page of a host-paged table.
+    HostTableFetchNext(String, String),
 }
 
 #[cfg(test)]
@@ -2364,6 +2733,36 @@ pub fn edit_panels(
                 panel.file_values.insert(control_id.clone(), val.clone());
             }
             event(panel_id, control_id, "change", Some(DialogValue::FilePath(val)))
+        }
+        PluginPanelMsg::HostTableCellDraft(panel_id, table_id, row, column, val) => {
+            // Host-local draft state only: the draft never reaches the
+            // plugin, and only Enter commits it.
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                if let Some(table) = panel.host_tables.get_mut(&table_id) {
+                    table.drafts.insert(format!("{row}:{column}"), val);
+                }
+            }
+            Ok(None)
+        }
+        PluginPanelMsg::HostTableCellCommit(panel_id, table_id, row, column) => {
+            // The draft is kept: the application reads it when it runs the
+            // commit (the host's write or the owner's `table_edit`
+            // action) and clears it afterwards.
+            Err(PluginPanelMsg::HostTableCellCommit(
+                panel_id,
+                table_id,
+                row,
+                column,
+            ))
+        }
+        PluginPanelMsg::HostTableRowClick(panel_id, table_id, row) => {
+            Err(PluginPanelMsg::HostTableRowClick(panel_id, table_id, row))
+        }
+        PluginPanelMsg::HostTableExpand(panel_id, table_id, row) => {
+            Err(PluginPanelMsg::HostTableExpand(panel_id, table_id, row))
+        }
+        PluginPanelMsg::HostTableFetchNext(panel_id, table_id) => {
+            Err(PluginPanelMsg::HostTableFetchNext(panel_id, table_id))
         }
         other => Err(other),
     }

@@ -1585,7 +1585,7 @@ impl HostApi for V4PluginHostApi {
     ) -> bool {
         match self.request(PluginRequest::UpdatePanel {
             panel_id: panel_id.to_string(),
-            values,
+            values: crate::dialog::UpdatePanelValues::from_values(values),
         }) {
             Ok(PluginResponse::PanelUpdated(b)) => b,
             Ok(other) => {

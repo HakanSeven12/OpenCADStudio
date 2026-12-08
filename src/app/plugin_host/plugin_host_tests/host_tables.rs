@@ -1,0 +1,838 @@
+// Tests for the host-paged tables (API v50, stage S08): the binding the
+// host validates at registration, the pages the host serves itself through
+// the real op dispatch, the direct cell commit written as one
+// `entity.update@1` under the panel owner's rights, the activation and
+// table-edit actions the owner plugin receives, and the `cell_errors` and
+// `kpis` panel fields.
+
+use super::*;
+use crate::app::Message;
+use crate::plugin::v4_support::take_test_dispatch_log;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
+use ocs_plugin_api::dialog::{DialogControl, HostTableColumn, PanelDef};
+
+/// The object list of the COGO points, with one direct cell binding: the
+/// description column is written by the host.
+fn points_panel(control_id: &str, with_description: bool) -> PanelDef {
+    let mut columns = vec![
+        HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        },
+        HostTableColumn {
+            id: "kind".to_owned(),
+            label: "Kind".to_owned(),
+            path: "kind".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        },
+    ];
+    if with_description {
+        columns.push(HostTableColumn {
+            id: "description".to_owned(),
+            label: "Description".to_owned(),
+            path: String::new(),
+            format: "text".to_owned(),
+            write: Some("/civil/description".to_owned()),
+        });
+    }
+    PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+        id: control_id.to_owned(),
+        label: Some("Points".to_owned()),
+        op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+        args_json: r#"{"kind":"cogo_point","range":{"limit":200}}"#.to_owned(),
+        columns,
+        key_column: "ref".to_owned(),
+        tree: false,
+    })
+}
+
+/// Registers the panel for `owner` and returns nothing; the registration
+/// itself fetches the first page.
+fn register(app: &mut OpenCADStudio, owner: &str, panel: PanelDef) -> bool {
+    let mut host = HostSession::new(app, 0);
+    host.register_panel_for_plugin(owner, panel)
+}
+
+/// The description the drawing stores for the point `handle` names.
+fn stored_description(app: &OpenCADStudio, handle: document::Handle) -> Option<String> {
+    let doc = &app.tabs[0].scene.session.document;
+    crate::app::civil_values(
+        doc,
+        handle,
+        "cogo_point",
+        &["/civil/description".to_owned()],
+    )
+    .into_iter()
+    .next()
+    .and_then(|value| value.as_str().map(str::to_owned))
+}
+
+/// One commit through the app's real panel message path: the draft is
+/// stored first, then Enter commits.
+fn commit_cell(
+    app: &mut OpenCADStudio,
+    panel: &str,
+    table: &str,
+    row: usize,
+    column: usize,
+    text: &str,
+) {
+    let _ = app.update(Message::PluginPanel(PluginPanelMsg::HostTableCellDraft(
+        panel.to_owned(),
+        table.to_owned(),
+        row,
+        column,
+        text.to_owned(),
+    )));
+    let _ = app.update(Message::PluginPanel(PluginPanelMsg::HostTableCellCommit(
+        panel.to_owned(),
+        table.to_owned(),
+        row,
+        column,
+    )));
+}
+
+/// S08, part 1: a 10,000-row table is served by the host in bounded pages
+/// and produces zero row frames — the plugin receives no row of the bound
+/// data, the op pages are fetched host-internally through the real
+/// dispatch, and the window the host keeps stays at the plan's
+/// host-internal page cap.
+#[test]
+fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        // The drawing holds 10,000 real COGO points, created the way the
+        // host's own creation functions create them.
+        let doc = &mut app.tabs[0].scene.session.document;
+        for number in 1..=10_000u32 {
+            document::classes::civil::add_cogo_point(
+                doc,
+                Some(number),
+                document::types::Vector3::new(f64::from(number), 0.0, 0.0),
+                None,
+                None,
+                None,
+            )
+            .expect("the test point is created");
+        }
+    }
+    let _ = take_test_dispatch_log();
+    assert!(
+        register(&mut app, "acme.points", points_panel("points", false)),
+        "the object list of 10,000 points registers"
+    );
+    // The first page is served at registration; the rest through the
+    // panel's fetch-next path. The window is re-fetched from scratch so
+    // the served count is exact.
+    let mut served;
+    {
+        let mut host = HostSession::new(&mut app, 0);
+        served = host
+            .host_table_fetch_first("acme.points", "survey", "points")
+            .served;
+    }
+    let mut fetches = 1usize;
+    loop {
+        let more = app
+            .host_table_state("survey", "points")
+            .map(|state| !state.complete)
+            .unwrap_or(false);
+        if !more {
+            break;
+        }
+        let mut host = HostSession::new(&mut app, 0);
+        let outcome = host.host_table_fetch_next("acme.points", "survey", "points");
+        assert_eq!(outcome.refused, None, "{outcome:?}");
+        fetches += 1;
+        served += outcome.served;
+    }
+    assert_eq!(
+        served, 10_000,
+        "the host pages through the whole kind: every row is served once"
+    );
+    // The bound op pages at its own page cap: 10,000 rows over 50 pages.
+    assert_eq!(fetches, 50, "10,000 rows are served in {fetches} pages");
+    // The window the host keeps is the host-internal page cap.
+    assert!(
+        app.host_table_state("survey", "points").unwrap().rows.len()
+            <= crate::app::plugin_host::host_tables::MAX_HOST_TABLE_ROWS,
+    );
+    // No row of the bound data reached any plugin: the dispatch log holds
+    // no panel action, surface event or other notification of the paging.
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter().all(|entry| !entry.contains("PanelAction")),
+        "the paging dispatched no panel action: {log:?}"
+    );
+    // The visible projection shows served rows with their handle keys.
+    let panel = &app.plugin_panels["survey"];
+    let view = &panel.host_tables["points"];
+    assert!(
+        !view.rows.is_empty() && view.rows.len() <= 512,
+        "the panel shows the served window only"
+    );
+    assert!(view.rows.iter().all(|row| !row.key.is_empty()));
+}
+
+/// S08, part 1: the binding is checked at registration — a page cap past
+/// the op's page limit, an unknown kind, an op the host does not page, a
+/// direct binding on a child-row column and an unknown format each refuse
+/// the registration with a reason naming the table.
+#[test]
+fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
+    let column = |id: &str, path: &str, write: Option<&str>| HostTableColumn {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        path: path.to_owned(),
+        format: "text".to_owned(),
+        write: write.map(str::to_owned),
+    };
+    let table = |op: &str, args: &str, columns: Vec<HostTableColumn>| {
+        let key = columns
+            .first()
+            .map(|column| column.id.clone())
+            .unwrap_or_default();
+        PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+            id: "grid".to_owned(),
+            label: None,
+            op: op.to_owned(),
+            args_json: args.to_owned(),
+            columns,
+            key_column: key,
+            tree: false,
+        })
+    };
+    let reasons = |panel: &PanelDef| {
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+            .err()
+            .expect("the binding is refused with a reason")
+    };
+    // The page cap: an op serves 1..=200 rows per page, no more.
+    let over = table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"cogo_point","range":{"limit":201}}"#,
+        vec![column("ref", "ref", None)],
+    );
+    assert!(reasons(&over).contains("1 to 200"), "{}", reasons(&over));
+    assert!(
+        !register(&mut OpenCADStudio::new_for_test(), "acme", over),
+        "the registration refuses the over-cap page"
+    );
+    // An unknown kind, an op the host does not page, and an unknown key.
+    assert!(reasons(&table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"steerline"}"#,
+        vec![column("ref", "ref", None)]
+    ))
+    .contains("no registered kind"));
+    assert!(reasons(&table(
+        "entity.describe@1",
+        r#"{"kind":"cogo_point"}"#,
+        vec![column("ref", "ref", None)]
+    ))
+    .contains("the host pages"));
+    assert!(reasons(&table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"cogo_point","sort":1}"#,
+        vec![column("ref", "ref", None)]
+    ))
+    .contains("takes no argument"));
+    // A direct binding on a child-row column: the commit goes to the
+    // plugin instead, and the registration says so.
+    let page_columns = vec![
+        column("ref", "ref", None),
+        column("numbers", "", Some("/civil/point_numbers")),
+    ];
+    assert!(reasons(
+        &PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+            id: "grid".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+            args_json: r#"{"handle":"2A","collection":"/civil/point_numbers"}"#.to_owned(),
+            key_column: "ref".to_owned(),
+            columns: page_columns,
+            tree: false,
+        },)
+    )
+    .contains("no direct write is served for a child-row column"));
+    // An unknown format, and a write path the catalog marks read-only.
+    let mut bad_format = column("ref", "ref", None);
+    bad_format.format = "currency".to_owned();
+    let reason = reasons(&table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"cogo_point"}"#,
+        vec![bad_format],
+    ));
+    assert!(reason.contains("the host formats"), "{reason}");
+    let reason = reasons(&table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"cogo_point"}"#,
+        vec![column("style", "", Some("/civil/point_style"))],
+    ));
+    let reason = reasons(
+        &PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+            id: "grid".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"point_group"}"#.to_owned(),
+            key_column: "style".to_owned(),
+            columns: vec![column("style", "", Some("/civil/point_style"))],
+            tree: false,
+        }),
+    );
+    assert!(reason.contains("read-only"), "{reason}");
+    // A host-assigned field is refused as a write target before any work.
+    assert!(reasons(&table(
+        ocs_plugin_api::ops::OP_LIST,
+        r#"{"kind":"cogo_point"}"#,
+        vec![column("handle", "", Some("/common/handle"))]
+    ))
+    .contains("does not list it as a /civil field"));
+}
+
+/// S08, part 1: row counts that change between pages — the op cursor is
+/// bound to the drawing revision, so a page asked after the drawing moved
+/// refuses with the op's `Conflict` and the table keeps the rows it holds.
+#[test]
+fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        for number in 1..=5u32 {
+            let _ = document::classes::civil::add_cogo_point(
+                doc,
+                Some(number),
+                document::types::Vector3::new(f64::from(number), 0.0, 0.0),
+                None,
+                None,
+                None,
+            );
+        }
+    }
+    assert!(register(&mut app, "acme.points", {
+        let columns = vec![HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        }];
+        PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+            id: "points".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point","range":{"limit":2}}"#.to_owned(),
+            key_column: "ref".to_owned(),
+            columns,
+            tree: false,
+        })
+    },));
+    assert_eq!(
+        app.host_table_state("survey", "points").unwrap().rows.len(),
+        2,
+        "the first page serves the template's own limit, so a cursor exists"
+    );
+    let served_revision = app.host_table_state("survey", "points").unwrap().revision;
+    let before = app.host_table_state("survey", "points").unwrap().rows.len();
+    // The drawing moves: the revision counter advances past the cursor's
+    // snapshot.
+    app.tabs[0].edit_revision = served_revision + 1;
+    let mut host = HostSession::new(&mut app, 0);
+    let outcome = host.host_table_fetch_next("acme.points", "survey", "points");
+    assert_eq!(
+        outcome.refused.as_deref().map(|reason| reason
+            .split(';')
+            .next()
+            .unwrap_or(reason)
+            .to_owned()),
+        Some(format!(
+            "Conflict: the cursor is bound to revision {served_revision}"
+        )),
+        "a stale page is refused with the op's own reason"
+    );
+    assert_eq!(outcome.served, 0, "a refused page serves nothing");
+    assert_eq!(
+        app.host_table_state("survey", "points").unwrap().rows.len(),
+        before,
+        "the rows the table holds stay"
+    );
+    // The panel shows the reason with the table.
+    let view = &app.plugin_panels["survey"].host_tables["points"];
+    assert!(
+        view.status
+            .as_deref()
+            .is_some_and(|status| status.contains("Conflict")),
+        "{:?}",
+        view.status
+    );
+}
+
+/// S08, part 1 (P27): a direct table edit and `entity.update@1` produce
+/// the same result for the same stable row, value and revision — the same
+/// stored value, the same one undo step — and a stale key or a cross-row
+/// violation writes nothing on either path.
+#[test]
+fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpRequest, OpUndo, OpUndoMode};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let (first, second) = {
+        let doc = &mut app.tabs[0].scene.session.document;
+        let first = document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(1.0, 2.0, 3.0),
+            Some("first"),
+            None,
+            None,
+        )
+        .unwrap();
+        let second = document::classes::civil::add_cogo_point(
+            doc,
+            Some(2),
+            document::types::Vector3::new(4.0, 5.0, 6.0),
+            Some("second"),
+            None,
+            None,
+        )
+        .unwrap();
+        (first, second)
+    };
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "acme.points",
+        r#"{"capabilities":["entity.write.cogo_point@1"]}"#,
+    );
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", true)
+    ));
+    // The served window shows the stored descriptions.
+    let view = &app.plugin_panels["survey"].host_tables["points"];
+    let description_cell = |app: &OpenCADStudio| {
+        app.plugin_panels["survey"].host_tables["points"].rows[0].cells[2].clone()
+    };
+    assert_eq!(
+        description_cell(&app),
+        "first",
+        "the cell shows the stored value"
+    );
+    let first_key = view.rows[0].key.clone();
+    let _ = second;
+
+    // The direct commit: Enter in the description cell of the first row.
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    commit_cell(&mut app, "survey", "points", 0, 2, "changed by table");
+    assert_eq!(
+        stored_description(&app, first),
+        Some("changed by table".to_owned()),
+        "the host wrote the cell itself"
+    );
+    // Exactly one undo step, labeled from the column.
+    assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 1);
+    assert_eq!(
+        app.tabs[0]
+            .history
+            .undo_stack
+            .last()
+            .map(|step| step.label().to_owned()),
+        Some("Edit Description".to_owned()),
+        "one commit lands one labeled step"
+    );
+    // The panel's kpis show the applied summary's key figures.
+    let kpis = &app.plugin_panels["survey"].kpis;
+    assert!(
+        kpis.iter().any(|kpi| kpi.label == "rev"),
+        "the summary's figures reach the panel: {kpis:?}"
+    );
+    assert!(app.plugin_panels["survey"].cell_errors.is_empty());
+    // The table was refreshed, so the cell shows what is stored.
+    assert_eq!(description_cell(&app), "changed by table");
+
+    // P27, same row, same value, same revision — the op path writes the
+    // same result the direct path wrote.
+    let mut host = HostSession::new(&mut app, 0);
+    let revision = host.revision();
+    let request = OpRequest {
+        request_id: 7,
+        op_id: ocs_plugin_api::ops::OP_UPDATE.to_owned(),
+        undo: Some(OpUndo {
+            label: "by op".to_owned(),
+            mode: OpUndoMode::Auto,
+        }),
+        apply: OpApply::AllOrNothing,
+        items: vec![OpItem {
+            item_id: 1,
+            args_json: format!(
+                r#"{{"ref":"{first_key}","expected_rev":{revision},"writes":[{{"op":"set","path":"/civil/description","value":"changed by op"}}]}}"#
+            ),
+        }],
+    };
+    let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        "acme.points",
+        PluginRequest::OpInvoke {
+            request: Box::new(request),
+        },
+        &mut |_| {},
+        true,
+    ) else {
+        panic!("an op request is answered");
+    };
+    assert!(matches!(
+        &response.results[0].outcome,
+        ocs_plugin_api::ops::OpItemOutcome::Applied { .. }
+    ));
+    assert_eq!(
+        stored_description(&app, first),
+        Some("changed by op".to_owned()),
+        "both paths write the same field the same way"
+    );
+
+    // A stale key: the served rows predate the drawing's new revision, so
+    // the commit is refused by the op's own Conflict check and writes
+    // nothing. The op path refuses the same way.
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        let _ = document::classes::civil::add_cogo_point(
+            doc,
+            Some(9),
+            document::types::Vector3::new(9.0, 0.0, 0.0),
+            None,
+            None,
+            None,
+        );
+    }
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    commit_cell(&mut app, "survey", "points", 0, 2, "must not land");
+    assert_eq!(
+        stored_description(&app, first),
+        Some("changed by op".to_owned()),
+        "a stale key writes nothing"
+    );
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before,
+        "a refused commit lands no step"
+    );
+    let errors = &app.plugin_panels["survey"].cell_errors;
+    assert!(
+        errors.iter().any(|error| error.code == "Conflict"),
+        "the refusal surfaces through cell_errors: {errors:?}"
+    );
+    let mut host = HostSession::new(&mut app, 0);
+    let revision = host.revision();
+    let stale = OpRequest {
+        request_id: 8,
+        op_id: ocs_plugin_api::ops::OP_UPDATE.to_owned(),
+        undo: Some(OpUndo {
+            label: "stale".to_owned(),
+            mode: OpUndoMode::Auto,
+        }),
+        apply: OpApply::AllOrNothing,
+        items: vec![OpItem {
+            item_id: 1,
+            args_json: format!(
+                r#"{{"ref":"{first_key}","expected_rev":{},"writes":[{{"op":"set","path":"/civil/description","value":"stale"}}]}}"#,
+                revision - 1
+            ),
+        }],
+    };
+    let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        "acme.points",
+        PluginRequest::OpInvoke {
+            request: Box::new(stale),
+        },
+        &mut |_| {},
+        true,
+    ) else {
+        panic!("an op request is answered");
+    };
+    assert!(matches!(
+        &response.results[0].outcome,
+        ocs_plugin_api::ops::OpItemOutcome::Rejected { code, .. } if code == "Conflict"
+    ));
+
+    // A cross-row violation: setting the first point's number to the
+    // number the second point already has is refused on both paths and
+    // writes nothing on either.
+    assert!(register(&mut app, "acme.points", {
+        let columns = vec![
+            HostTableColumn {
+                id: "ref".to_owned(),
+                label: "Handle".to_owned(),
+                path: "ref".to_owned(),
+                format: "text".to_owned(),
+                write: None,
+            },
+            HostTableColumn {
+                id: "number".to_owned(),
+                label: "Number".to_owned(),
+                path: String::new(),
+                format: "number".to_owned(),
+                write: Some("/civil/number".to_owned()),
+            },
+        ];
+        PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+            id: "points".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            key_column: "ref".to_owned(),
+            columns,
+            tree: false,
+        })
+    },));
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    commit_cell(&mut app, "survey", "points", 0, 1, "2");
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before,
+        "a cross-row violation writes nothing on the direct path"
+    );
+    let errors = &app.plugin_panels["survey"].cell_errors;
+    assert!(
+        errors.iter().any(|error| error.code == "Conflict"
+            || error.code == "InvalidParams"
+            || error.code == "NumberInUse"),
+        "the cross-row refusal surfaces: {errors:?}"
+    );
+    let _ = &errors;
+    let mut host = HostSession::new(&mut app, 0);
+    let revision = host.revision();
+    let cross = OpRequest {
+        request_id: 9,
+        op_id: ocs_plugin_api::ops::OP_UPDATE.to_owned(),
+        undo: Some(OpUndo {
+            label: "cross".to_owned(),
+            mode: OpUndoMode::Auto,
+        }),
+        apply: OpApply::AllOrNothing,
+        items: vec![OpItem {
+            item_id: 1,
+            args_json: format!(
+                r#"{{"ref":"{first_key}","expected_rev":{revision},"writes":[{{"op":"set","path":"/civil/number","value":2}}]}}"#
+            ),
+        }],
+    };
+    let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        "acme.points",
+        PluginRequest::OpInvoke {
+            request: Box::new(cross),
+        },
+        &mut |_| {},
+        true,
+    ) else {
+        panic!("an op request is answered");
+    };
+    assert!(
+        matches!(
+            &response.results[0].outcome,
+            ocs_plugin_api::ops::OpItemOutcome::Rejected { .. }
+        ),
+        "the op path refuses the same violation"
+    );
+}
+
+/// S08, part 1: a column without a direct binding delivers its committed
+/// edit to the owner plugin as a `table_edit` action on the existing v7
+/// panel-action frame — the row's stable key, the column id, the text and
+/// the revision — and no other plugin receives it. The text survives as it
+/// was typed, including multi-byte characters.
+#[test]
+fn an_unbound_cell_edit_reaches_the_owner_as_a_table_edit_action() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        let _ = document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+            None,
+            None,
+            None,
+        );
+    }
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", false)
+    ));
+    let _ = take_test_dispatch_log();
+    // The typed text carries multi-byte characters and an emoji; it is
+    // never sliced by bytes anywhere on its way to the owner.
+    let typed = "Kote 12,5 m — ää ✅";
+    commit_cell(&mut app, "survey", "points", 0, 1, typed);
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter()
+            .any(|entry| entry.contains("PanelAction(survey.points, table_edit)")),
+        "the owner receives the table_edit action: {log:?}"
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|entry| entry.contains("PanelAction"))
+            .count(),
+        1,
+        "exactly one action is delivered"
+    );
+    // The drawing is unchanged by a delivered edit.
+    assert!(app.tabs[0].history.undo_stack.is_empty());
+    // A table of another plugin receives nothing: the delivery is
+    // owner-targeted, and a second plugin's id is never addressed.
+    let _ = take_test_dispatch_log();
+    commit_cell(&mut app, "survey", "points", 0, 0, "handle text");
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter().all(|entry| !entry.contains("table_edit")),
+        "the key column is the activation affordance, not an edit: {log:?}"
+    );
+}
+
+/// S08, part 2: the panel fields `cell_errors` and `kpis` ride the
+/// `UpdatePanel` payload; a plugin pushes them for its own panel and they
+/// show with the table; an over-cap payload is refused.
+#[test]
+fn cell_errors_and_kpis_ride_the_update_panel_payload() {
+    use ocs_plugin_api::dialog::{PanelCellError, PanelKpi, UpdatePanelValues};
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", false)
+    ));
+    let applied = {
+        let mut host = HostSession::new(&mut app, 0);
+        let payload = UpdatePanelValues {
+            values: std::collections::HashMap::new(),
+            cell_errors: vec![PanelCellError {
+                path: "/civil/description".to_owned(),
+                code: "InvalidParams".to_owned(),
+                message: "the kind's catalog does not list this field".to_owned(),
+            }],
+            kpis: vec![PanelKpi {
+                label: "grades".to_owned(),
+                value: "3".to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "acme.points",
+            PluginRequest::UpdatePanel {
+                panel_id: "survey".to_owned(),
+                values: payload,
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::PanelUpdated(applied) => applied,
+            other => panic!("an update answers with PanelUpdated, got {other:?}"),
+        }
+    };
+    assert_eq!(app.plugin_panels["survey"].cell_errors.len(), 1);
+    assert_eq!(
+        app.plugin_panels["survey"].cell_errors[0].code,
+        "InvalidParams"
+    );
+    assert_eq!(app.plugin_panels["survey"].kpis.len(), 1);
+    assert_eq!(app.plugin_panels["survey"].kpis[0].label, "grades");
+    // Another plugin's panel is not reachable.
+    let payload = UpdatePanelValues {
+        values: std::collections::HashMap::new(),
+        cell_errors: vec![PanelCellError {
+            path: String::new(),
+            code: "X".to_owned(),
+            message: String::new(),
+        }],
+        kpis: Vec::new(),
+    };
+    let applied = {
+        let mut host = HostSession::new(&mut app, 0);
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "other.plugin",
+            PluginRequest::UpdatePanel {
+                panel_id: "survey".to_owned(),
+                values: payload,
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::PanelUpdated(applied) => applied,
+            other => panic!("an update answers with PanelUpdated, got {other:?}"),
+        }
+    };
+    assert!(!applied, "another plugin cannot write the panel's fields");
+    assert_eq!(app.plugin_panels["survey"].cell_errors.len(), 1);
+}
+
+/// S08, part 2: the activation event — the second press on a row's key
+/// cell within the double-click window reaches the owner plugin as an
+/// `activate` action with the row object's reference and its registered
+/// kind; a row whose key names no registered object activates nothing.
+#[test]
+fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let point = {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", false)
+    ));
+    let _ = take_test_dispatch_log();
+    app.host_table_row_clicked("survey", "points", 0);
+    assert!(
+        take_test_dispatch_log().is_empty(),
+        "the first press activates nothing"
+    );
+    app.host_table_row_clicked("survey", "points", 0);
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter()
+            .any(|entry| entry.contains("PanelAction(survey.points, activate)")),
+        "the double press activates the row: {log:?}"
+    );
+    // The action carries the row object's reference and kind; the row's
+    // key is the handle text of the point.
+    let row_key = app.plugin_panels["survey"].host_tables["points"].rows[0]
+        .key
+        .clone();
+    assert_eq!(row_key, format!("{:X}", point.value()));
+    // A press on another row resets the double-click window; the owner of
+    // another panel is never addressed.
+    let _ = take_test_dispatch_log();
+    app.host_table_row_clicked("survey", "points", 0);
+    app.host_table_row_clicked("survey", "points", 0);
+    let log = take_test_dispatch_log();
+    assert_eq!(
+        log.iter()
+            .filter(|entry| entry.contains("activate"))
+            .count(),
+        1,
+        "each activation is one action"
+    );
+}

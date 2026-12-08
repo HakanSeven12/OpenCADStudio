@@ -501,11 +501,16 @@ pub fn handle_plugin_request(
         } else {
             host.register_panel_for_plugin(plugin_id, panel)
         }),
-        UpdatePanel { panel_id, values } => PluginResponse::PanelUpdated(if plugin_id.is_empty() {
-            host.update_panel(&panel_id, values)
-        } else {
-            host.update_panel_for_plugin(plugin_id, &panel_id, values)
-        }),
+        // API v50: the payload carries the two optional direct-edit fields
+        // beside the values; the transport with no identity keeps the
+        // unowned panel calls, as ShowDialog does.
+        UpdatePanel { panel_id, values } => PluginResponse::PanelUpdated(
+            if plugin_id.is_empty() {
+                host.update_panel_values(&panel_id, values)
+            } else {
+                host.update_panel_values_for_plugin(plugin_id, &panel_id, values)
+            },
+        ),
         TogglePanel { panel_id, show } => PluginResponse::PanelToggled(if plugin_id.is_empty() {
             host.toggle_panel(&panel_id, show)
         } else {
@@ -1152,7 +1157,7 @@ mod tests {
                 CALLER,
                 PluginRequest::UpdatePanel {
                     panel_id: PANEL_ID.to_owned(),
-                    values: values.clone(),
+                    values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
                 }
             ),
             PluginResponse::PanelUpdated(true)
@@ -1247,7 +1252,7 @@ mod tests {
                 CALLER,
                 PluginRequest::UpdatePanel {
                     panel_id: PANEL_ID.to_owned(),
-                    values: values.clone(),
+                    values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
                 }
             ),
             PluginResponse::PanelUpdated(true)

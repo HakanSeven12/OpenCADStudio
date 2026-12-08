@@ -698,6 +698,7 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
 }
 
 mod xrecord;
+mod host_tables;
 
 mod staged_entity_lifecycle;
 

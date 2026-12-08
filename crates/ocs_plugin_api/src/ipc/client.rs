@@ -1097,7 +1097,7 @@ impl HostApi for PluginHostApi {
     ) -> bool {
         match self.client.request(PluginRequest::UpdatePanel {
             panel_id: panel_id.to_string(),
-            values,
+            values: crate::dialog::UpdatePanelValues::from_values(values),
         }) {
             Ok(PluginResponse::PanelUpdated(b)) => b,
             Ok(other) => {

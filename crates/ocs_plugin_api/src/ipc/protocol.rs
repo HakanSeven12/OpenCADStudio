@@ -407,9 +407,12 @@ pub enum PluginRequest {
     /// V7 (additive): register a persistent dockable side panel.
     RegisterPanel(crate::dialog::PanelDef),
     /// V7 (additive): update control values in a persistent dockable side panel.
+    /// The payload is [`crate::dialog::UpdatePanelValues`]: the v7 value map
+    /// plus the two optional direct-edit fields of API v50 (`cell_errors`,
+    /// `kpis`), which decode as empty when a v7-era payload omits them.
     UpdatePanel {
         panel_id: String,
-        values: std::collections::HashMap<String, crate::dialog::DialogValue>,
+        values: crate::dialog::UpdatePanelValues,
     },
     /// V7 (additive): toggle visibility or show/hide a persistent dockable side panel.
     TogglePanel {

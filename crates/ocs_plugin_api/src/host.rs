@@ -2616,6 +2616,32 @@ pub trait HostApi {
         self.update_panel(panel_id, values)
     }
 
+    /// Update a panel with values plus the direct-edit fields
+    /// (`cell_errors`, `kpis`) of API v50. The default keeps the legacy
+    /// behavior for the values and drops the two extra fields: a host that
+    /// predates v50 has no place to show them. The IPC server routes the
+    /// `UpdatePanel` request here, so a host that serves the fields
+    /// overrides this one method.
+    fn update_panel_values(
+        &mut self,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel(panel_id, values.values)
+    }
+
+    /// [`Self::update_panel_values`] for the transport's authenticated
+    /// owner. The default keeps the legacy values behavior — through the
+    /// authenticated legacy path — and drops the two extra fields.
+    fn update_panel_values_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel_for_plugin(plugin_id, panel_id, values.values)
+    }
+
     /// Toggle only a panel owned by the authenticated caller.
     fn toggle_panel_for_plugin(
         &mut self,

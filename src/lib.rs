@@ -64,7 +64,7 @@ pub mod perf {
     #[cfg(all(test, feature = "performance-audit"))]
     pub(crate) mod audit;
 }
-pub mod plugin;
+pub use app::plugin;
 pub use ocs_commands::plugin_catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest;

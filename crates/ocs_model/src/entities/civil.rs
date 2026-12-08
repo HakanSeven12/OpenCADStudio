@@ -1036,7 +1036,12 @@ fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out
     // label style.
     if let (Some(label), Some(at)) = (label_style(document, &data.decode().handles), data.parcel_label()) {
         let name = document::classes::civil::parcel_name(document, Handle::new(handle)).unwrap_or_default();
-        let value = |property: u32, _: &[u32]| (property == PARCEL_NAME).then(|| name.clone());
+        let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|(n, _)| n));
+        let value = |property: u32, _: &[u32]| match property {
+            PARCEL_NAME => Some(name.clone()),
+            PARCEL_NUMBER => number.map(|n| n.to_string()),
+            _ => None,
+        };
         place(out, document, &label, at, 0.0, &value);
     }
     Some(())
@@ -1044,6 +1049,8 @@ fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out
 
 /// The parcel name field of a parcel area label.
 const PARCEL_NAME: u32 = 167_776_259;
+/// The parcel number field (labels in the "Style with parcel number" form).
+const PARCEL_NUMBER: u32 = 16_809_985;
 /// Fields of a parcel segment label: the segment's direction, length,
 /// radius and central angle.
 const SEGMENT_BEARING: u32 = 33_579_009;

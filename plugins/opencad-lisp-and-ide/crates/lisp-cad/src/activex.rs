@@ -1812,11 +1812,27 @@ fn invoke_entity_method(
             Ok(Value::Nil)
         }
         "COPY" => {
-            let cloned: Vec<(i16, DxfValue)> = records
-                .into_iter()
-                .filter(|(c, _)| *c != 5 && *c != -1)
-                .collect();
-            let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+            let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
+                recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
+            };
+            let attribs = if etype == "INSERT" { insert_attributes(br, handle) } else { Vec::new() };
+            let mut cloned = strip(records);
+            if attribs.is_empty() {
+                let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+                return Ok(Value::VlaObject(new_h));
+            }
+            // An INSERT with attributes is a sequence (INSERT, ATTRIBs, SEQEND): make all of it,
+            // so the sequence is closed and the copy is the finished INSERT.
+            set_dxf_code(&mut cloned, 66, DxfValue::Int(1));
+            br.ent_make(&cloned).map_err(LispError::Cad)?;
+            for a in attribs {
+                let Value::VlaObject(ah) = a else { continue };
+                let recs = br.ent_get(ah, None).map_err(LispError::Cad)?;
+                br.ent_make(&strip(recs)).map_err(LispError::Cad)?;
+            }
+            let new_h = br
+                .ent_make(&[(0, DxfValue::Str("SEQEND".to_string()))])
+                .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(new_h))
         }
         "MOVE" => {

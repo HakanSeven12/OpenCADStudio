@@ -13579,6 +13579,46 @@ NEGF=empty"))
         assert!(!out.contains("DynamicBlockReferenceProperty"), "stand-in read as a property: {out}");
     }
 
+    /// Vla-copy of an INSERT that carries attributes copies the attributes and
+    /// closes the sequence, so a later entmake is an ordinary one.
+    #[test]
+    fn test_vla_copy_of_attributed_insert_closes_sequence() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut a = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        a.height = 2.5;
+        a.text_style = "Standard".to_string();
+        ins.attributes.push(a);
+        host.add_entity(EntityType::Insert(ins));
+        let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
+          (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+          (entmake '((0 . "ENDBLK")))
+          (setq o (vlax-ename->vla-object (entnext)))
+          (setq c (vla-copy o))
+          (princ (strcat "COPY=" (if c "obj" "nil"))) (terpri)
+          (setq r (vl-catch-all-apply 'vla-move (list c (vlax-3d-point 0 0 0) (vlax-3d-point 1 0 0))))
+          (princ (strcat "MOVE=" (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) "ok"))) (terpri)
+          (setq l (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))))
+          (princ (strcat "LINE=" (if l "ename" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("COPY=obj"), "copy failed: {out}");
+        assert!(out.contains("MOVE=ok"), "the copy is not a real entity: {out}");
+        assert!(out.contains("LINE=ename"), "entmake after the copy failed: {out}");
+        let inserts: Vec<_> = host
+            .document()
+            .entities()
+            .filter_map(|e| match e { EntityType::Insert(i) => Some(i.clone()), _ => None })
+            .collect();
+        let with_attr = inserts.iter().filter(|i| i.attributes.len() == 1 && i.attributes[0].tag == "TAG1").count();
+        assert_eq!(with_attr, 2, "copy lacks its attribute, inserts={}: {out}", inserts.len());
+        let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
+        assert_eq!(lines, 1, "LINE not drawn: {out}");
+    }
+
     #[test]
     fn test_entmake_block_endblk_defines_block() {
         let mut host = crate::context::DebugHost::new(None);

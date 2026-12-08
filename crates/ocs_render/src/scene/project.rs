@@ -1739,4 +1739,9 @@ fn clip_polyline_to_rect(
 pub struct PlotImage {
     pub image: ImageModel,
     pub clips: Vec<Vec<[f64; 2]>>,
+    /// IMAGE fade toward the paper, independent of entity plot transparency.
+    pub raster_fade: u8,
+    /// Brightness and contrast of an image with a region decoder, which the
+    /// plot applies to the source pixels it reads again.
+    pub region_adjustments: Option<[u8; 2]>,
 }

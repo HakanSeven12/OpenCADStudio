@@ -5070,6 +5070,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "skrifa 0.50.0",
+ "tiff",
  "tiny-skia",
  "ttf-parser",
  "unicode-bidi",

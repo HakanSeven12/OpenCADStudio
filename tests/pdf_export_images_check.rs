@@ -152,7 +152,105 @@ fn image() -> PlotImage {
             use_alpha: true,
         },
         clips: Vec::new(),
+        raster_fade: 0,
+        region_adjustments: None,
     }
+}
+
+#[test]
+fn a_region_decoded_plot_reads_pixels_for_the_visible_crop_at_plot_resolution() {
+    OpenCADStudio::media::region_decoder::PatternDecoder::install();
+    let path = "plot-crop-1000x1000.pattern";
+    let mut plot = image();
+    plot.image.file_path = path.into();
+    plot.region_adjustments = Some([50, 50]);
+    plot.clips
+        .push(vec![[20.0, 25.0], [40.0, 25.0], [40.0, 35.0], [20.0, 35.0]]);
+    let mut input = page(vec![plot]);
+    input.options.raster_dpi = Some(254); // 10 px per mm.
+    let pdf = lopdf::Document::load_mem(&export(&[input])).unwrap();
+    let mut images = pdf.objects.values().filter_map(|object| {
+        let stream = object.as_stream().ok()?;
+        (stream.dict.get(b"Subtype").ok()?.as_name().ok()? == b"Image").then_some(&stream.dict)
+    });
+    let bitmap = images.next().expect("the crop read again");
+    assert!(images.next().is_none());
+    // One source pixel of margin at each clip edge allows interpolation.
+    assert!((200..=205).contains(&bitmap.get(b"Width").unwrap().as_i64().unwrap()));
+    assert!((100..=105).contains(&bitmap.get(b"Height").unwrap().as_i64().unwrap()));
+    assert!(matches!(
+        bitmap.get(b"Interpolate"),
+        Ok(lopdf::Object::Boolean(true))
+    ));
+}
+
+/// A plot finer than one tile reads the image in tiles, and leaves out the
+/// tiles the image's own clip does not reach.
+#[test]
+fn a_region_decoded_plot_is_read_in_tiles_inside_the_clip_only() {
+    OpenCADStudio::media::region_decoder::PatternDecoder::install();
+    let mut plot = image();
+    plot.image.file_path = "plot-tiles-10000x10000.pattern".into();
+    plot.region_adjustments = Some([50, 50]);
+    // Only the triangle below the diagonal from (10, 10) to (50, 50).
+    plot.image.verts.truncate(3);
+    let mut input = page(vec![plot]);
+    // 110 px per mm: the 40 mm image is 4400 px, three tiles of 2048 a side.
+    input.options.raster_dpi = Some(2794);
+    let pdf = lopdf::Document::load_mem(&export(&[input])).unwrap();
+    let images = pdf
+        .objects
+        .values()
+        .filter_map(|object| object.as_stream().ok())
+        .filter(|stream| {
+            stream
+                .dict
+                .get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == b"Image")
+        })
+        .count();
+    // The upper-left tile lies wholly above the diagonal.
+    assert_eq!(images, 8);
+}
+
+#[test]
+fn raster_corners_keep_submetre_precision_in_utm_millimetres() {
+    use document::entities::RasterImage;
+    OpenCADStudio::media::region_decoder::PatternDecoder::install();
+    let path = "utm-corners-12x8.pattern";
+    let origin = Vector3::new(796_286_750.25, 9_312_750_250.25, 0.0);
+    let mut raster = RasterImage::new(path, origin, 12.0, 8.0);
+    raster.u_vector = Vector3::new(250.0, 0.0, 0.0);
+    raster.v_vector = Vector3::new(0.0, 250.0, 0.0);
+    let model = ImageModel::from_raster_image(&raster).unwrap();
+    for (i, [x, y]) in [[0.0, 0.0], [3000.0, 0.0], [3000.0, 2000.0], [0.0, 2000.0]]
+        .into_iter()
+        .enumerate()
+    {
+        let coord =
+            |axis| f64::from(model.corners[i][axis]) + f64::from(model.corners_low[i][axis]);
+        assert_eq!(coord(0), origin.x + x);
+        assert_eq!(coord(1), origin.y + y);
+    }
+}
+
+#[test]
+fn raster_placements_sharing_pixels_keep_their_own_fade_in_the_pdf() {
+    let original = image();
+    let middle = PlotImage {
+        raster_fade: 35,
+        ..original.clone()
+    };
+    let high = PlotImage {
+        raster_fade: 60,
+        ..original.clone()
+    };
+    let bytes = export(&[page(vec![original]), page(vec![middle]), page(vec![high])]);
+
+    Raster::from_pdf(&bytes, 0).assert_color(40.0, 40.0, [0, 0, 255]);
+    Raster::from_pdf(&bytes, 1).assert_color(40.0, 40.0, [89, 89, 255]);
+    Raster::from_pdf(&bytes, 2).assert_color(40.0, 40.0, [153, 153, 255]);
 }
 
 #[test]

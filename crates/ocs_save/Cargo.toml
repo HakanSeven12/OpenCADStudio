@@ -14,7 +14,7 @@ publish = false
 workspace = true
 
 [dependencies]
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8c593304c608624cae8e0712069d9367cc9ea247", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "084ac598224d5c268a4cc342582d20af3e6f66b7", features = ["serde", "mline-pilot"] }
 bincode = "1.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

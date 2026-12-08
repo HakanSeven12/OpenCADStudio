@@ -1,19 +1,24 @@
 //! The host's kind registry and the field catalog of a kind (API v47,
-//! stages S03a and S05a).
+//! stages S03a, S05a and S05b).
 //!
 //! A **kind** is an id the host assigns to one object type; ops address
 //! objects by kind plus ref, never by DXF name. The registry lists the five
 //! civil kinds the first version serves, how the host recognizes an object
 //! of each (the DXF name of its arch record, or the object name for the
-//! point group), and whether the kind is writable in this version — since
-//! S05a the host creates the COGO point, the point group and the TIN
-//! surface (`entity.create@1`); the alignment and the profile stay
+//! point group), and whether the kind is writable in this version — the
+//! host creates the COGO point, the point group and the TIN surface
+//! (`entity.create@1`, S05a), changes the COGO point and the point group
+//! (`entity.update@1`, S05b) and deletes the COGO point
+//! (`entity.delete@1`, S05b); the alignment and the profile stay
 //! read-only. The catalog's
 //! two `writable` flags mean different things, and the catalog's `notes`
 //! say so: a field's flag says the field could be changed in the file
-//! format; the kind's flag says whether this version serves writes. For the
-//! three writable kinds the `/civil` fields marked writable are exactly the
-//! arguments `entity.create@1` takes.
+//! format; the kind's flag says whether this version serves writes. The
+//! `notes` name, per kind, what each write op serves: the create op takes
+//! the writable `/civil` fields its creation functions set (the COGO
+//! point's name is change-only), the update op takes the writable `/civil`
+//! fields its change functions set, and the delete op names whether the
+//! kind is removed at all.
 //!
 //! A plugin reads a kind's catalog with the op `entity.describe@1`
 //! ([`ocs_plugin_api::ops::OP_DESCRIBE`]): each request item names one kind,
@@ -52,10 +57,11 @@ pub(crate) struct CivilParam {
     pub kind: &'static str,
     /// Whether the value is a list of that type.
     pub sequence: bool,
-    /// Whether the field could be changed in the file format. For a
-    /// writable kind, these are exactly the arguments `entity.create@1`
-    /// takes; a read-only field (a derived value, a host-assigned handle)
-    /// is refused as a create argument.
+    /// Whether the field could be changed in the file format. The write ops
+    /// take only fields marked writable: `entity.create@1` takes those its
+    /// creation functions set, `entity.update@1` those its change functions
+    /// set (the COGO point's name is change-only). A read-only field (a
+    /// derived value, a host-assigned handle) is refused as a write target.
     pub writable: bool,
     /// A one-line meaning.
     pub meaning: &'static str,
@@ -76,11 +82,13 @@ pub(crate) struct CivilKind {
     /// The registry types that make up the kind's record, each walked by the
     /// record schema's field walk at its path prefix: `(prefix, type)`.
     pub record_roots: &'static [(&'static str, &'static str)],
-    /// Whether writes of this kind are served in this version. Since S05a
-    /// the host creates the COGO point, the point group and the TIN surface
-    /// (`entity.create@1`); the alignment and the profile stay read-only —
-    /// their creation functions need geometry arrays the catalog does not
-    /// list, and inventing a form for them is a later decision.
+    /// Whether writes of this kind are served in this version. The host
+    /// creates the COGO point, the point group and the TIN surface
+    /// (`entity.create@1`), changes the COGO point and the point group
+    /// (`entity.update@1`) and deletes the COGO point (`entity.delete@1`);
+    /// the alignment and the profile stay read-only — their write
+    /// functions need geometry arrays or forms the catalog does not list,
+    /// and inventing a form for them is a later decision.
     pub writable: bool,
     /// The decoded civil parameters of the first version, under `/civil`.
     pub civil: &'static [CivilParam],
@@ -246,8 +254,9 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 path: "/civil/name",
                 kind: "String",
                 sequence: false,
-                writable: false,
-                meaning: "The point's name, when it has one.",
+                writable: true,
+                meaning: "The point's name, when it has one; change-only: the \
+                          create op takes none.",
             },
             CivilParam {
                 path: "/civil/description",
@@ -328,6 +337,64 @@ fn catalog_core_json(kind: &CivilKind) -> String {
     serde_json::to_string(&catalog_core(kind)).unwrap_or_else(|_| "{}".to_owned())
 }
 
+/// What the write ops serve for `kind`, as the catalog's notes report it:
+/// one line per op, naming the fields and the rules this version serves.
+fn write_notes(kind: &CivilKind) -> serde_json::Value {
+    let (create, update, delete) = match kind.id {
+        "cogo_point" => (
+            "This kind is created with its number (the drawing's next free one when \
+             none is given), its position — carrying the elevation — and its \
+             description; the name is change-only.",
+            "entity.update@1 changes this kind's number, position, description and \
+             name; a number or name another point already has is refused, and the \
+             comparison ignores case like the host's own change function.",
+            "entity.delete@1 removes this kind; a named point group whose member \
+             list carries the point's number refuses the item unless cascade:true \
+             removes the point from those groups in the same undo step.",
+        ),
+        "point_group" => (
+            "This kind is created with its name, its description and its member \
+             point numbers, which must exist in the drawing.",
+            "entity.update@1 changes this kind's name, description and member \
+             numbers; the host's setter rewrites the group's query as the \
+             explicit member list, the automatic group _All Points is refused, \
+             and a name another group already carries (in any case) is refused.",
+            "No delete is served for this kind in this version.",
+        ),
+        "tin_surface" => (
+            "This kind is created with its name, which no other surface of the \
+             drawing may carry.",
+            "No change is served for this kind in this version.",
+            "No delete is served for this kind in this version.",
+        ),
+        _ => (
+            "This kind is not created in this version; its creation functions \
+             need geometry arrays the catalog does not list.",
+            "No change is served for this kind in this version.",
+            "No delete is served for this kind in this version.",
+        ),
+    };
+    serde_json::json!({
+        "field_writable": "A field's writable flag says the field could be \
+                           changed in the file format.",
+        "kind_writable": "The kind's writable flag says whether writes of \
+                          the kind are served in this version.",
+        "create": format!(
+            "entity.create@1 takes the /civil fields marked writable that the \
+             creation functions set, with the values in the forms entity.get \
+             returns, and needs the capability entity.write.<kind>@1 in the \
+             caller's declarations. {create}"
+        ),
+        "update": format!(
+            "entity.update@1 takes set writes whose paths are the /civil fields \
+             marked writable that the change functions set, with the values in \
+             the forms entity.get returns, under the same capability and the \
+             same undo rules as the create op. {update}"
+        ),
+        "delete": format!("entity.delete@1: {delete}"),
+    })
+}
+
 /// A kind's catalog value: the kind's identity, its generic record fields
 /// (the record schema's field walk, in its existing shape) and its decoded
 /// civil parameters.
@@ -347,16 +414,7 @@ fn catalog_core(kind: &CivilKind) -> serde_json::Value {
         "kind": kind.id,
         "dxf_name": kind.dxf_name,
         "writable": kind.writable,
-        "notes": {
-            "field_writable": "A field's writable flag says the field could be \
-                               changed in the file format.",
-            "kind_writable": "The kind's writable flag says whether writes of \
-                              the kind are served in this version.",
-            "create": "entity.create@1 takes exactly the /civil fields marked \
-                       writable of a writable kind, with the values in the \
-                       forms entity.get returns, and needs the capability \
-                       entity.write.<kind>@1 in the caller's declarations.",
-        },
+        "notes": write_notes(kind),
         "record": {
             "collection": kind.collection,
             "root_type": kind.root_type,
@@ -618,19 +676,24 @@ mod tests {
             );
             assert!(catalog["civil"].is_array());
             for entry in catalog["civil"].as_array().unwrap() {
-                assert!(entry.get("writable").is_some_and(|w| w.is_boolean()),
-                    "every /civil entry carries its writable flag ({})", kind.id);
+                assert!(
+                    entry.get("writable").is_some_and(|w| w.is_boolean()),
+                    "every /civil entry carries its writable flag ({})",
+                    kind.id
+                );
             }
         }
     }
 
-    /// S05a: for a writable kind, the `/civil` fields marked writable are
-    /// exactly the arguments `entity.create@1` takes; every other field of
-    /// the catalog (a derived value, a host-assigned handle, a style
+    /// Since S05b: for a writable kind, the `/civil` fields marked writable
+    /// are the arguments the write ops take — the fields the creation
+    /// functions set for `entity.create@1`, plus the change-only fields
+    /// `entity.update@1` serves (the COGO point's name); every other field
+    /// of the catalog (a derived value, a host-assigned handle, a style
     /// reference) is read-only. The alignment and profile list no writable
     /// field, and no kind marks an identity or handle field writable.
     #[test]
-    fn a_writable_kinds_writable_civil_fields_are_the_create_arguments() {
+    fn a_writable_kinds_writable_civil_fields_are_the_write_arguments() {
         let writable_of = |kind_id: &str| {
             let kind = find_kind(kind_id).unwrap_or_else(|| panic!("{kind_id} is registered"));
             kind.civil
@@ -641,7 +704,12 @@ mod tests {
         };
         assert_eq!(
             writable_of("cogo_point"),
-            vec!["/civil/number", "/civil/description", "/civil/position"]
+            vec![
+                "/civil/number",
+                "/civil/name",
+                "/civil/description",
+                "/civil/position"
+            ]
         );
         assert_eq!(
             writable_of("point_group"),
@@ -662,6 +730,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The catalog notes name, per kind, what each write op serves: a
+    /// create, an update and a delete line that say which fields the ops
+    /// take and which kinds are left out.
+    #[test]
+    fn the_notes_say_what_the_write_ops_serve_per_kind() {
+        for kind in KINDS {
+            let notes = catalog_core(kind)["notes"].clone();
+            for op in ["create", "update", "delete"] {
+                let note = notes[op]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("the {op} note of kind {} is text", kind.id));
+                assert!(
+                    note.contains(op),
+                    "the {op} note of {} names the op",
+                    kind.id
+                );
+            }
+            let expected_update = match kind.id {
+                "cogo_point" | "point_group" => "changes this kind",
+                _ => "No change is served",
+            };
+            assert!(
+                notes["update"].as_str().unwrap().contains(expected_update),
+                "the update note of {} says what is served",
+                kind.id
+            );
+            let expected_delete = match kind.id {
+                "cogo_point" => "removes this kind",
+                _ => "No delete is served",
+            };
+            assert!(
+                notes["delete"].as_str().unwrap().contains(expected_delete),
+                "the delete note of {} says what is served",
+                kind.id
+            );
+        }
+        // The change-only field is named as such in the catalog.
+        let name = find_kind("cogo_point")
+            .unwrap()
+            .civil
+            .iter()
+            .find(|param| param.path == "/civil/name")
+            .unwrap();
+        assert!(name.writable, "the point's name is changeable");
+        assert!(name.meaning.contains("change-only"));
     }
 
     #[test]

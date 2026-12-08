@@ -194,7 +194,8 @@ fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) ->
 
 /// A handle as the reads take it: hexadecimal text, an optional `0x` prefix
 /// allowed (the rule the record ops and the bridge serve handles by).
-fn parse_handle(text: &str) -> Option<Handle> {
+/// Shared with the write ops.
+pub(crate) fn parse_handle(text: &str) -> Option<Handle> {
     let text = text
         .strip_prefix("0x")
         .or_else(|| text.strip_prefix("0X"))
@@ -204,8 +205,8 @@ fn parse_handle(text: &str) -> Option<Handle> {
 
 /// The registered kind of the entity or object `handle` names, by the DXF
 /// name of its arch record (`None` for a handle that names no registered
-/// kind — another entity type, or nothing).
-fn kind_of_handle(
+/// kind — another entity type, or nothing). Shared with the write ops.
+pub(crate) fn kind_of_handle(
     document: &document::Document,
     handle: Handle,
 ) -> Option<&'static crate::plugin::kinds::CivilKind> {

@@ -69,6 +69,14 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// The tab's undo stack depth. The write ops read it around a request's
+    /// group: the history drops a group that closed without a change, so a
+    /// request whose items all applied but changed nothing answers
+    /// `undo_step: None` instead of naming a step that does not exist.
+    pub(crate) fn undo_stack_len(&self) -> usize {
+        self.app.tabs[self.tab].history.undo_stack.len()
+    }
+
     pub fn set_dirty(&mut self) {
         self.app.tabs[self.tab].dirty = true;
     }

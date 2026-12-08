@@ -108,13 +108,14 @@ fn capability_verdict(
     }
 }
 
-/// Whether `plugin_id` may have the host create a kind: its declarations
-/// must list the capability. The declarations come from the plugin manager's
+/// Whether `plugin_id` may have the host write a kind (create, change or
+/// remove): its declarations must list the capability. The declarations
+/// come from the plugin manager's
 /// entry for the authenticated id — the same source the record-write gate
 /// reads. A test can stand in for a process (a process is made only by a
 /// real load, which needs a cdylib these tests do not build); production
 /// never reads the stand-in.
-fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String> {
+pub(crate) fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String> {
     let capability = capability_of_kind(kind_id);
     let verdict = crate::plugin::external::with_manager(|manager| {
         manager.process(plugin_id).map(|process| {
@@ -351,25 +352,30 @@ pub(crate) fn entity_create(
 /// not stable across restarts.
 static STEP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn next_step_id() -> u64 {
+/// The next step identifier for the write ops' undo steps — shared by
+/// `entity.create@1`, `entity.update@1` and `entity.delete@1`, so the ids
+/// order every step the host's operations open.
+pub(crate) fn next_step_id() -> u64 {
     STEP_COUNTER.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// Why the request cannot apply anything, checked once for all items: undo
-/// settings with a label are required (a create that applies opens one
+/// settings with a label are required (a write that applies opens one
 /// labeled step), `JoinExisting` is refused while this version does not
 /// support it, a request is refused while an undo scope is open on the tab
 /// (a plugin group or a running command — closing or joining another
 /// scope's group here would change what its gesture undoes), and the op is
-/// served on the active tab, whose undo the rollback can drive.
-fn undo_blocker(
+/// served on the active tab, whose undo the rollback can drive. The write
+/// ops (`entity.create@1`, `entity.update@1`, `entity.delete@1`) share the
+/// rules.
+pub(crate) fn undo_blocker(
     context: &OpContext<'_, '_>,
     request: &OpRequest,
 ) -> Option<(&'static str, &'static str)> {
     let Some(undo) = &request.undo else {
         return Some((
             "UndoRequired",
-            "a create that applies opens one undo step; send undo { label, mode: \"Auto\" }",
+            "a write that applies opens one undo step; send undo { label, mode: \"Auto\" }",
         ));
     };
     if undo.label.trim().is_empty() {
@@ -397,8 +403,8 @@ fn undo_blocker(
     if !context.session.op_tab_is_active() {
         return Some((
             "InactiveTab",
-            "the create op is served on the drawing in front; this version's undo cannot \
-             roll a background tab back",
+            "this write op is served on the drawing in front; this version's undo \
+             cannot roll a background tab back",
         ));
     }
     None
@@ -607,8 +613,9 @@ fn judge_item(
 
 /// Why the item's arguments could not be read, with the parse category
 /// named: not valid JSON (unexpected end, a syntax error with its place, a
-/// number out of range), or valid JSON that is not an object.
-fn arguments_refusal(error: serde_json::Error) -> OpItemOutcome {
+/// number out of range), or valid JSON that is not an object. Shared with
+/// the change and delete ops.
+pub(crate) fn arguments_refusal(error: serde_json::Error) -> OpItemOutcome {
     use serde_json::error::Category;
     let reason = match error.classify() {
         Category::Eof => "the JSON text ends unexpectedly",
@@ -623,7 +630,9 @@ fn arguments_refusal(error: serde_json::Error) -> OpItemOutcome {
     )
 }
 
-fn arguments_not_an_object() -> OpItemOutcome {
+/// The refusal for arguments that are valid JSON but not an object. Shared
+/// with the change and delete ops.
+pub(crate) fn arguments_not_an_object() -> OpItemOutcome {
     refused(
         "InvalidRequest",
         "the item's arguments are valid JSON but not an object",
@@ -633,8 +642,9 @@ fn arguments_not_an_object() -> OpItemOutcome {
 
 /// The kind's record-part field paths with their writable markings — the
 /// same walk `entity.describe@1` serves for the generic record fields, so a
-/// params key is classified against exactly what the catalog lists.
-fn record_fields(kind: &CivilKind) -> std::collections::BTreeMap<String, bool> {
+/// params key is classified against exactly what the catalog lists. Shared
+/// with the change and delete ops.
+pub(crate) fn record_fields(kind: &CivilKind) -> std::collections::BTreeMap<String, bool> {
     let mut fields = std::collections::BTreeMap::new();
     for (prefix, type_name) in kind.record_roots {
         let mut walked = Vec::new();
@@ -663,8 +673,9 @@ fn record_fields(kind: &CivilKind) -> std::collections::BTreeMap<String, bool> {
 
 /// Whether the path names a field the host assigns: a handle or an owner
 /// handle. The boundary's rule names the refusal `HostAssignedField` for a
-/// request that supplies such a field.
-fn is_host_assigned_path(path: &str) -> bool {
+/// request that supplies such a field. Shared with the change and delete
+/// ops.
+pub(crate) fn is_host_assigned_path(path: &str) -> bool {
     path == "/handle"
         || path == "/owner"
         || path.ends_with("/handle")
@@ -775,6 +786,15 @@ fn cogo_point_args(
                 Ok(point) => position = Some(point),
                 Err(message) => errors.push(field_error(path, "InvalidValue", &message)),
             },
+            // The name is changeable but is no create argument: the
+            // creation function takes none, so a create item naming it is
+            // refused with the op that serves it named.
+            "/civil/name" => errors.push(field_error(
+                path,
+                "NotServedByCreate",
+                "create names no point; the change op sets a point's name after \
+                 it exists",
+            )),
             "/civil/description" => match value.as_str() {
                 Some(text) => description = Some(text.to_owned()),
                 None => errors.push(field_error(
@@ -819,8 +839,8 @@ fn cogo_point_args(
 
 /// The position as `entity.get` serves it: `[easting, northing, elevation]`
 /// with the elevation a number or `null` (a point without an elevation
-/// reports none). The numbers must be finite.
-fn position_value(value: &Value) -> Result<[f64; 3], String> {
+/// reports none). The numbers must be finite. Shared with the change op.
+pub(crate) fn position_value(value: &Value) -> Result<[f64; 3], String> {
     let Some(points) = value.as_array() else {
         return Err("position must be [easting, northing, elevation or null]".to_owned());
     };
@@ -1383,7 +1403,7 @@ mod tests {
                     ),
                     // A record-part field, writable in the catalog.
                     r#"{"kind":"cogo_point","params":{"/common/layer":"Walls"}}"#,
-                    // A civil field the catalog marks read-only.
+                    // The point's name: change-only, no create argument.
                     r#"{"kind":"cogo_point","params":{"/civil/name":"P1"}}"#,
                     // A host-assigned handle path.
                     r#"{"kind":"cogo_point","params":{"/common/handle":"1F"}}"#,
@@ -1409,7 +1429,7 @@ mod tests {
             assert_eq!(errors[0].code, "NotServedByCreate");
             assert_eq!(errors[0].path, "/common/layer");
             let (_, _, errors) = rejection_of(&response, 3);
-            assert_eq!(errors[0].code, "ReadOnlyField");
+            assert_eq!(errors[0].code, "NotServedByCreate");
             assert_eq!(errors[0].path, "/civil/name");
             // The host-assigned handle carries the boundary's own code.
             let (_, _, errors) = rejection_of(&response, 4);

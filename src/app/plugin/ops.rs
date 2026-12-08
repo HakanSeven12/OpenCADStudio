@@ -19,7 +19,10 @@
 //! `plugin::dependents`) — and the write `entity.create@1` (S05a,
 //! `plugin::writes`), which checks the calling plugin's write capability
 //! against the authenticated id the request arrives with and opens the
-//! request's undo step. Operations are added here per stage; each brings
+//! request's undo step — and the change and delete ops `entity.update@1`
+//! and `entity.delete@1` (S05b, `plugin::updates`), which serve the kinds
+//! the host's own change and removal functions cover, behind the same
+//! capability. Operations are added here per stage; each brings
 //! its argument schema, its caps, its tests and its check of the calling
 //! plugin's rights.
 
@@ -107,6 +110,8 @@ pub(crate) fn invoke(
             crate::plugin::reads::entity_dependents(document, revision, request)
         }
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
+        ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),
+        ops::OP_DELETE => crate::plugin::updates::entity_delete(context, request),
         _ => ops::invoke_builtin(request),
     }
 }

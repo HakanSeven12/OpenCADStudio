@@ -166,6 +166,11 @@ mod recent;
 /// `pub(crate)` so the host's kind registry (`plugin::kinds`, stage S03a)
 /// can build a kind's generic record catalog from this module's field walk.
 pub(crate) mod record_api;
+/// `pub(crate)` so the host's bounded reads (`plugin::reads`, stage S03b)
+/// can serve a kind's decoded `/civil` values. The reads have no web build,
+/// so the re-export is gated out there with them.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use civil::civil_reads::civil_values;
 mod rename_dialog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest_host;

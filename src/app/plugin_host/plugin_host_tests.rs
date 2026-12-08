@@ -5858,6 +5858,404 @@ fn op_invoke_describe_answers_the_kind_catalog_and_refuses_an_unknown_kind() {
     );
 }
 
+/// API v47, S03b: the bounded reads ride the host dispatch over real civil
+/// data — `entity.resolve@1` answers handles with their kind, `entity.get@1`
+/// serves the values at catalog-listed paths (record fields and decoded
+/// `/civil` parameters) with the drawing's revision, and `entity.page@1`
+/// pages a child-row collection in its natural order behind a cursor bound
+/// to that revision. An unlisted path, a stale revision, an altered cursor
+/// or a missing selector is refused per item.
+#[test]
+fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{
+        OpApply, OpFieldError, OpItem, OpItemOutcome, OpRequest, OP_GET, OP_PAGE, OP_RESOLVE,
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    // The alignment the reads serve, created the way the host's civil
+    // commands create one: six line elements through seven points.
+    let alignment = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        c3d::add_alignment(
+            doc,
+            "AL-READS",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(100.0, 0.0),
+                Vector2::new(200.0, 0.0),
+                Vector2::new(200.0, 100.0),
+                Vector2::new(100.0, 100.0),
+                Vector2::new(0.0, 100.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the test alignment is created")
+    };
+    let handle = format!("{:X}", alignment.value());
+    let revision = app.tabs[tab].edit_revision;
+    // A plain entity the drawing also carries: no registered kind names it.
+    let plain = {
+        use document::entities::{EntityType, Line};
+        use document::types::Vector3;
+        let doc = &mut app.tabs[tab].scene.session.document;
+        doc.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(10.0, 0.0, 0.0),
+        )))
+        .expect("the plain line is created")
+    };
+    let plain_handle = format!("{:X}", plain.value());
+    // The items' JSON, built small so each call stays on one line.
+    let resolve_args = |handles: &str| format!(r#"{{"handles":[{handles}]}}"#);
+    let get_args = |paths: &str| format!(r#"{{"handle":"{handle}","paths":[{paths}]}}"#);
+    let page_args = |collection: &str, range: &str| {
+        format!(r#"{{"handle":"{handle}","collection":"{collection}","range":{range}}}"#)
+    };
+    // The filters ride the item, not the range.
+    let page_where = |collection: &str, field: &str, value: &str| {
+        format!(
+            "{{\"handle\":\"{handle}\",\"collection\":\"{collection}\",\
+             \"range\":{{\"limit\":200}},\"where\":{{\"field\":\"{field}\",\"eq\":{value}}}}}"
+        )
+    };
+    let answer = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let mut host = HostSession::new(app, tab);
+        let request = OpRequest {
+            request_id: 23,
+            op_id: op_id.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args.to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    let applied = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let response = answer(app, op_id, args);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!(
+                "{op_id} {args} is applied, got {:?}",
+                response.results[0].outcome
+            );
+        };
+        serde_json::from_str::<serde_json::Value>(summary_json).expect("summary JSON")
+    };
+    let rejected = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let response = answer(app, op_id, args);
+        match &response.results[0].outcome {
+            OpItemOutcome::Rejected {
+                code,
+                message,
+                field_errors,
+            } => (code.clone(), message.clone(), field_errors.clone()),
+            OpItemOutcome::Applied { .. } => panic!("{op_id} {args} is refused"),
+        }
+    };
+
+    // resolve: the alignment by its kind, an unknown handle as unknown —
+    // an unregistered handle text and a real entity of another family both.
+    let resolved = applied(
+        &mut app,
+        OP_RESOLVE,
+        &resolve_args(&format!(r#""{handle}","{plain_handle}","DEADBEEF""#)),
+    );
+    assert_eq!(resolved["rev"], revision);
+    assert_eq!(resolved["resolved"][0]["handle"], handle);
+    assert_eq!(resolved["resolved"][0]["kind"], "alignment");
+    assert_eq!(resolved["resolved"][1]["kind"], "unknown");
+    assert_eq!(resolved["resolved"][2]["kind"], "unknown");
+
+    // get: record fields and decoded civil parameters, plus the revision.
+    let values = applied(
+        &mut app,
+        OP_GET,
+        &get_args(
+            r#""/common/handle","/data/Arch/dxf_name","/civil/start_station","/civil/elements""#,
+        ),
+    );
+    assert_eq!(values["rev"], revision);
+    assert_eq!(values["values"]["/common/handle"], alignment.value());
+    assert_eq!(values["values"]["/data/Arch/dxf_name"], "AECC_ALIGNMENT");
+    assert_eq!(values["values"]["/civil/start_station"], 0.0);
+    let elements = values["values"]["/civil/elements"]
+        .as_array()
+        .expect("the decoded elements list")
+        .clone();
+    assert_eq!(elements.len(), 6, "six line elements");
+    // A path the catalog does not list refuses the item, naming the path.
+    let (code, _, errors) = rejected(
+        &mut app,
+        OP_GET,
+        &get_args(r#""/civil/design_speeds""#),
+    );
+    assert_eq!(code, "UnknownPath");
+    let named: Option<&OpFieldError> = errors
+        .iter()
+        .find(|error| error.path == "/civil/design_speeds");
+    assert_eq!(named.expect("a field error naming the path").code, "UnknownPath");
+    // A stale expected revision is a Conflict naming both revisions.
+    let (code, message, _) = rejected(
+        &mut app,
+        OP_GET,
+        &format!(
+            r#"{{"handle":"{handle}","paths":["/common/handle"],"expected_rev":{}}}"#,
+            revision.wrapping_add(999)
+        ),
+    );
+    assert_eq!(code, "Conflict");
+    assert!(message.contains("999"), "{message}");
+    // A handle that names an entity of no registered kind is refused per
+    // item, for a get and for a page alike.
+    let args = |what: &str| format!(r#"{{"handle":"{plain_handle}",{what}}}"#);
+    let (code, message, _) = rejected(&mut app, OP_GET, &args(r#""paths":["/common/handle"]"#));
+    assert_eq!(code, "UnknownHandle", "{message}");
+    let (code, ..) = rejected(
+        &mut app,
+        OP_PAGE,
+        &args(r#""collection":"/civil/elements","range":{"limit":2}"#),
+    );
+    assert_eq!(code, "UnknownHandle");
+    // A collection of another registered kind is no collection of this
+    // one: the alignment does not page the point group's member numbers.
+    let (code, message, _) = rejected(
+        &mut app,
+        OP_PAGE,
+        &page_args("/civil/point_numbers", r#"{"limit":2}"#),
+    );
+    assert_eq!(code, "UnknownPath");
+    assert!(message.contains("point_numbers"), "{message}");
+
+    // page: two rows at a time through the six elements, in natural order,
+    // the cursor bound to the revision.
+    let page = |app: &mut OpenCADStudio, args: &str| applied(app, OP_PAGE, args);
+    let first = page(&mut app, &page_args("/civil/elements", r#"{"limit":2}"#));
+    assert_eq!(first["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(first["rows"][0], elements[0]);
+    let cursor = first["cursor"].as_str().expect("a cursor while rows remain").to_owned();
+    let resume = |cursor: &str| {
+        format!(r#"{{"cursor":"{cursor}","limit":2}}"#)
+    };
+    let second = page(&mut app, &page_args("/civil/elements", &resume(&cursor)));
+    assert_eq!(second["rows"][0], elements[2]);
+    let cursor = second["cursor"].as_str().unwrap().to_owned();
+    let third = page(&mut app, &page_args("/civil/elements", &resume(&cursor)));
+    assert_eq!(third["rows"][1], elements[5]);
+    assert!(third["cursor"].is_null(), "the last page names no cursor");
+    // The page limit at its bounds: 0 and 201 are refused per item with a
+    // reason naming the bound, 1 and 200 are accepted.
+    for (limit, refused_expected) in [("0", true), ("201", true), ("1", false), ("200", false)] {
+        let args = page_args("/civil/elements", &format!(r#"{{"limit":{limit}}}"#));
+        if refused_expected {
+            let (code, message, errors) = rejected(&mut app, OP_PAGE, &args);
+            assert_eq!(code, "InvalidRequest", "{message}");
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| error.path == "/range/limit" && error.code == "LimitOutOfRange"),
+                "the reason names the limit: {errors:?}"
+            );
+        } else {
+            let served = page(&mut app, &args);
+            let rows = served["rows"].as_array().expect("rows").len();
+            let expected = if limit == "1" { 1 } else { elements.len() };
+            assert_eq!(rows, expected, "limit {limit}");
+        }
+    }
+    // An altered cursor is a Conflict, never a shorter scan.
+    let mut altered = first["cursor"].as_str().unwrap().to_owned();
+    let at = altered.rfind('-').unwrap() + 1;
+    let flip = |c: char| if c == '0' { '1' } else { '0' };
+    let flipped: String = altered[at..].chars().map(flip).collect();
+    altered.replace_range(at.., &flipped);
+    let (code, ..) = rejected(
+        &mut app,
+        OP_PAGE,
+        &page_args("/civil/elements", &resume(&altered)),
+    );
+    assert_eq!(code, "Conflict");
+    // Bound filters on one field: the first element (none before it).
+    let filtered = page(&mut app, &page_where("/civil/elements", "/previous", "0"));
+    assert_eq!(filtered["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["rows"][0], elements[0]);
+    // A collection the kind lists only as a field, and one it does not
+    // list at all, are refused per item.
+    let (code, ..) = rejected(
+        &mut app,
+        OP_PAGE,
+        &page_args("/civil/start_station", r#"{"limit":2}"#),
+    );
+    assert_eq!(code, "NotACollection");
+    let (code, ..) = rejected(
+        &mut app,
+        OP_PAGE,
+        &page_args("/civil/nope", r#"{"limit":2}"#),
+    );
+    assert_eq!(code, "UnknownPath");
+    // A page without its range has no selector and is refused per item.
+    let (code, ..) = rejected(
+        &mut app,
+        OP_PAGE,
+        &format!(r#"{{"handle":"{handle}","collection":"/civil/elements"}}"#),
+    );
+    assert_eq!(code, "InvalidRequest");
+    // A page asked with another revision is refused: the cursor binds the
+    // snapshot it was made at, and the revision is the drawing's counter.
+    app.tabs[tab].edit_revision += 1;
+    let (code, message, _) = rejected(
+        &mut app,
+        OP_PAGE,
+        &page_args("/civil/elements", &resume(first["cursor"].as_str().unwrap())),
+    );
+    assert_eq!(code, "Conflict");
+    assert!(message.contains("revision"), "{message}");
+}
+
+/// API v47, S03b: the plan's page-size property on the real kind, at the
+/// largest size a record can carry. An alignment's element chain stops at
+/// 255 — the record stores element ids in one byte, and the codec reads at
+/// most 64 station equations — so no alignment collection of a real record
+/// reaches 10,000 rows; the 10,000-row scale is covered at the paging core
+/// (`plugin::reads`' scan test). Here the 255 element rows of the alignment
+/// the host's creation function writes page into two pages of at most 200,
+/// each under the 64 KiB an item answer may carry, every row exactly once,
+/// in natural order.
+#[test]
+fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{
+        OpApply, OpItem, OpItemOutcome, OpRequest, MAX_OP_JSON_BYTES, OP_PAGE,
+    };
+    use serde_json::Value;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let alignment = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        // 256 points, 255 line elements — the record's one-byte id cap.
+        let points: Vec<Vector2> = (0..256u32)
+            .map(|i| Vector2::new(f64::from(i) * 40.0, f64::from(i % 7)))
+            .collect();
+        c3d::add_alignment(doc, "AL-BIG", &points, None)
+            .expect("the 255-element alignment is created")
+    };
+    let answer = |app: &mut OpenCADStudio, handle: u64, collection: &str, cursor: &str| {
+        let mut host = HostSession::new(app, tab);
+        let range = if cursor.is_empty() {
+            r#"{"limit":200}"#.to_owned()
+        } else {
+            format!(r#"{{"cursor":"{cursor}","limit":200}}"#)
+        };
+        let args = format!(
+            r#"{{"handle":"{:X}","collection":"{collection}","range":{range}}}"#,
+            handle
+        );
+        let request = OpRequest {
+            request_id: 24,
+            op_id: OP_PAGE.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args,
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    // Pages a collection whole: at most 200 rows per page, each answer
+    // under the byte cap, every row exactly once, in natural order. The
+    // order reads at `field` (`None`: the row is the value itself).
+    let mut page_whole = |app: &mut OpenCADStudio,
+                          handle: u64,
+                          collection: &str,
+                          total: usize,
+                          first: Value,
+                          last: Value,
+                          field: Option<&str>| {
+        let at = |row: &Value| match field {
+            Some(name) => row[name].clone(),
+            None => row.clone(),
+        };
+        let mut cursor = String::new();
+        let mut served = 0usize;
+        let mut pages = 0usize;
+        let mut seen_first = None;
+        let mut seen_last = None;
+        loop {
+            let response = answer(app, handle, collection, &cursor);
+            let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+                panic!("a page of {collection} is applied");
+            };
+            assert!(
+                summary_json.len() <= MAX_OP_JSON_BYTES,
+                "page {pages} of {collection} is {} bytes, over the {MAX_OP_JSON_BYTES} cap",
+                summary_json.len()
+            );
+            let summary: serde_json::Value =
+                serde_json::from_str(summary_json).expect("summary JSON");
+            let rows = summary["rows"].as_array().expect("rows");
+            assert!(rows.len() <= 200, "a page carries at most its limit");
+            if let Some(row) = rows.first() {
+                if seen_first.is_none() {
+                    seen_first = Some(at(row));
+                }
+                seen_last = Some(at(rows.last().expect("a last row")));
+            }
+            served += rows.len();
+            pages += 1;
+            match summary["cursor"].as_str() {
+                Some(next) => cursor = next.to_owned(),
+                None => break,
+            }
+        }
+        assert_eq!(served, total, "{collection} serves every row exactly once");
+        assert_eq!(pages, total.div_ceil(200), "{collection} fills its pages");
+        assert_eq!(seen_first, Some(first), "{collection} starts in order");
+        assert_eq!(seen_last, Some(last), "{collection} ends in order");
+    };
+    page_whole(
+        &mut app,
+        alignment.value(),
+        "/civil/elements",
+        255,
+        serde_json::json!(1),
+        serde_json::json!(255),
+        Some("id"),
+    );
+}
+
 /// API v47: a plugin reaches the host's operation registry through
 /// `OpInvoke`, and the answer names the verdict on every item.
 #[test]

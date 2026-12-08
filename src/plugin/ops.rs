@@ -8,11 +8,13 @@
 //! frames are `ocs_plugin_api::ops`).
 //!
 //! Today the registry holds the operations that need no host state — the
-//! catalog read `ops.catalog@1` — and the kind-catalog read
-//! `entity.describe@1`, which the host serves from its kind registry
-//! (`plugin::kinds`, S03a). Reads need no plugin identity yet and read no
-//! document rows. Operations on resident data are added here per stage
-//! (S03 onward); each brings its argument
+//! catalog read `ops.catalog@1` — and the reads the host serves from
+//! resident data: the kind-catalog read `entity.describe@1` (from the kind
+//! registry, `plugin::kinds`, S03a) and the bounded value reads
+//! `entity.get@1`, `entity.page@1` and `entity.resolve@1` (from the
+//! document under each op's caps, `plugin::reads`, S03b). Reads need no
+//! plugin identity yet. Operations that write are added here per stage
+//! (S05 onward); each brings its argument
 //! schema, its caps, its tests and its check of the calling plugin's
 //! rights.
 
@@ -51,13 +53,22 @@ pub fn catalog_entries() -> Vec<serde_json::Value> {
 
 /// Runs a request against the registry. `Err` refuses the request as a whole
 /// (a frame rule, or an op this host does not serve); an `Ok` response holds
-/// the verdict on every item. `entity.describe@1` is served by the kind
-/// registry, which applies the same registry rules first.
-pub fn invoke(request: &OpRequest) -> Result<OpResponse, String> {
-    if request.op_id == ops::OP_DESCRIBE {
-        return crate::plugin::kinds::describe(request);
+/// the verdict on every item. The document-data reads take the active tab's
+/// document and its drawing revision (the revision counter every answer
+/// reports and every page cursor binds to); the kind registry serves
+/// `entity.describe@1`, which needs neither.
+pub fn invoke(
+    request: &OpRequest,
+    document: &document::Document,
+    revision: u64,
+) -> Result<OpResponse, String> {
+    match request.op_id.as_str() {
+        ops::OP_DESCRIBE => crate::plugin::kinds::describe(request),
+        ops::OP_GET => crate::plugin::reads::entity_get(document, revision, request),
+        ops::OP_PAGE => crate::plugin::reads::entity_page(document, revision, request),
+        ops::OP_RESOLVE => crate::plugin::reads::entity_resolve(document, revision, request),
+        _ => ops::invoke_builtin(request),
     }
-    ops::invoke_builtin(request)
 }
 
 #[cfg(test)]
@@ -80,7 +91,8 @@ mod tests {
 
     #[test]
     fn catalog_read_answers_every_item_with_the_catalog() {
-        let response = invoke(&request(OP_CATALOG)).unwrap();
+        let document = document::Document::default();
+        let response = invoke(&request(OP_CATALOG), &document, 0).unwrap();
         assert_eq!(response.request_id, 11);
         assert_eq!(response.undo_step, None);
         let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
@@ -93,7 +105,8 @@ mod tests {
 
     #[test]
     fn an_unknown_op_is_refused_before_any_item_runs() {
-        let refusal = invoke(&request("civil.update@1")).unwrap_err();
+        let document = document::Document::default();
+        let refusal = invoke(&request("civil.update@1"), &document, 0).unwrap_err();
         assert!(refusal.contains("does not serve"));
     }
 
@@ -101,9 +114,10 @@ mod tests {
     /// own caps, answered from the kind registry.
     #[test]
     fn describe_is_served_from_the_kind_registry() {
+        let document = document::Document::default();
         let mut describe = request(ocs_plugin_api::ops::OP_DESCRIBE);
         describe.items[0].args_json = r#"{"kind":"tin_surface"}"#.to_owned();
-        let response = invoke(&describe).unwrap();
+        let response = invoke(&describe, &document, 0).unwrap();
         let ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } =
             &response.results[0].outcome
         else {
@@ -114,21 +128,55 @@ mod tests {
         assert_eq!(catalog_fingerprint(), crate::plugin::kinds::catalog_fingerprint());
         let mut unknown_kind = request(ocs_plugin_api::ops::OP_DESCRIBE);
         unknown_kind.items[0].args_json = r#"{"kind":"nope"}"#.to_owned();
-        let response = invoke(&unknown_kind).unwrap();
+        let response = invoke(&unknown_kind, &document, 0).unwrap();
         assert!(matches!(
             &response.results[0].outcome,
             ocs_plugin_api::ops::OpItemOutcome::Rejected { code, .. } if code == "UnknownKind"
         ));
     }
 
+    /// The bounded reads route to the reads module and refuse a selector
+    /// per item; over an empty drawing nothing else can be served.
+    #[test]
+    fn the_bounded_reads_route_with_their_registry_rules() {
+        let document = document::Document::default();
+        for op_id in [
+            ocs_plugin_api::ops::OP_GET,
+            ocs_plugin_api::ops::OP_PAGE,
+            ocs_plugin_api::ops::OP_RESOLVE,
+        ] {
+            // The registry rules run first: undo settings are refused per
+            // item before the op itself runs.
+            let mut read = request(op_id);
+            read.items[0].args_json = "{}".to_owned();
+            read.undo = Some(ocs_plugin_api::ops::OpUndo {
+                label: "read".to_owned(),
+                mode: ocs_plugin_api::ops::OpUndoMode::Auto,
+            });
+            let response = invoke(&read, &document, 4).unwrap();
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+            ));
+            // Without a selector the item is refused, not applied.
+            let response = invoke(&request(op_id), &document, 4).unwrap();
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+            ));
+            assert_eq!(response.undo_step, None);
+        }
+    }
+
     #[test]
     fn undo_settings_on_a_read_are_rejected_per_item() {
+        let document = document::Document::default();
         let mut request = request(OP_CATALOG);
         request.undo = Some(ocs_plugin_api::ops::OpUndo {
             label: "catalog".to_owned(),
             mode: ocs_plugin_api::ops::OpUndoMode::Auto,
         });
-        let response = invoke(&request).unwrap();
+        let response = invoke(&request, &document, 0).unwrap();
         assert!(matches!(
             &response.results[0].outcome,
             OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"

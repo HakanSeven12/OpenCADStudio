@@ -23,6 +23,12 @@ pub mod host;
 /// no plugin operation registry — has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kinds;
+/// The bounded reads of entity values (S03b): `entity.get@1`, `entity.page@1`
+/// and `entity.resolve@1`, answered from the active document under each
+/// op's caps. Host data over the document, so the web build has no use for
+/// it either.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod reads;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;

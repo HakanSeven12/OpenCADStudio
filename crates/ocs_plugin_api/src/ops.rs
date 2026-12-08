@@ -29,9 +29,11 @@
 //! the host reads the JSON schemas of plugin tools (API v25).
 //!
 //! What exists today: the catalog read `ops.catalog@1`, which needs no host
-//! state and reads no document data, and the kind-catalog read
-//! `entity.describe@1`, which the host answers from its kind registry (stage
-//! S03a). The undo fields are part of the frame
+//! state and reads no document data; the kind-catalog read
+//! `entity.describe@1`, which the host answers from its kind registry
+//! (stage S03a); and the bounded value reads `entity.get@1`, `entity.page@1`
+//! and `entity.resolve@1` (stage S03b), which the host answers from resident
+//! document data under each op's caps. The undo fields are part of the frame
 //! and a read refuses them; the rule that a mutating request opens exactly
 //! one undo step is implemented by the first mutating op (stage S05).
 
@@ -66,6 +68,50 @@ pub const OP_CATALOG: &str = "ops.catalog@1";
 /// registry through [`check_registry_rules`]; the stateless builtin invoker
 /// lists the op but does not answer it.
 pub const OP_DESCRIBE: &str = "entity.describe@1";
+
+/// The read op that answers the values at named field paths of one object
+/// (stage S03b). Each item names a handle and 1..=[`MAX_GET_PATHS`] JSON
+/// pointer paths the kind's catalog lists, optionally the drawing revision
+/// it expects; the host answers with the values at those paths and the
+/// drawing's revision. A path the catalog does not list is refused per item
+/// with a field error naming the path.
+pub const OP_GET: &str = "entity.get@1";
+
+/// The read op that pages the child rows of one object's collection (stage
+/// S03b). Each item names a handle, a collection path the kind's catalog
+/// lists as a sequence, a range with a limit (at most
+/// [`PAGE_MAX_LIMIT`] rows) and optionally bound filters on one field and
+/// the expected drawing revision. The answer carries the rows in the
+/// object's natural order and a cursor that binds the drawing revision and
+/// a position; a page asked with another revision is refused. The cursor's
+/// checksum is not a secret: a plugin can construct a valid cursor, and
+/// with it can at most start the same page at another position, within the
+/// same limits.
+pub const OP_PAGE: &str = "entity.page@1";
+
+/// The read op that answers handles with their kind (stage S03b). Each item
+/// names 1..=[`MAX_RESOLVE_HANDLES`] handles; the host answers, per handle
+/// and in request order, the registered kind id or `unknown`, with the
+/// drawing's revision.
+pub const OP_RESOLVE: &str = "entity.resolve@1";
+
+/// Most rows one read may examine (the scan cap). Declared per read op in
+/// [`OpDescriptor::max_rows_examined`]; the host refuses a read whose page
+/// would have to examine more rows, with a reason and no partial page.
+pub const MAX_ROWS_EXAMINED: u32 = 100_000;
+
+/// Most handles one `entity.resolve@1` item may carry. A larger request is
+/// rejected, never truncated (the summary-list exception the boundary names).
+pub const MAX_RESOLVE_HANDLES: usize = 256;
+
+/// Most field paths one `entity.get@1` item may carry.
+pub const MAX_GET_PATHS: usize = 64;
+
+/// Most rows one `entity.page@1` page serves.
+pub const PAGE_MAX_LIMIT: u32 = 200;
+
+/// The rows one `entity.page@1` page serves when its range names none.
+pub const PAGE_DEFAULT_LIMIT: u32 = 50;
 
 /// What a host operation does to the document. The registry decides this for
 /// every op; a request never carries it, so a plugin cannot call a write a
@@ -505,11 +551,13 @@ impl OpDescriptor {
     }
 }
 
-/// The ops every host serves: the catalog read and the kind-catalog read.
-/// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; `OP_DESCRIBE`
-/// is served by the host's kind registry, which applies the same registry
-/// rules through [`check_registry_rules`]. It reads no document rows (the
-/// catalog is host metadata), so it declares no scan cap.
+/// The ops every host serves: the catalog read, the kind-catalog read and
+/// the three bounded reads. `OP_CATALOG` is answered statelessly by
+/// [`invoke_builtin`]; the four document-data ops are served by the host's
+/// kind registry and reads, which apply the same registry rules through
+/// [`check_registry_rules`]. The reads declare the shared scan cap
+/// ([`MAX_ROWS_EXAMINED`]); the catalog reads are host metadata and read no
+/// document rows, so they declare none.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
     &[
         OpDescriptor {
@@ -531,6 +579,36 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_GET,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_PAGE,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_RESOLVE,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: Some(MAX_ROWS_EXAMINED),
         },
     ]
 }
@@ -887,7 +965,7 @@ mod tests {
     #[test]
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
-        assert_eq!(ids, vec![OP_CATALOG, OP_DESCRIBE]);
+        assert_eq!(ids, vec![OP_CATALOG, OP_DESCRIBE, OP_GET, OP_PAGE, OP_RESOLVE]);
     }
 
     #[test]
@@ -901,6 +979,70 @@ mod tests {
         assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32);
         // The catalog is host metadata, not document rows: no scan cap.
         assert_eq!(op.max_rows_examined, None);
+    }
+
+    /// The bounded reads are registry entries of the same frame: each is a
+    /// read (no undo, no best effort) that declares the shared scan cap and
+    /// rides the frame caps unchanged.
+    #[test]
+    fn read_ops_are_listed_with_their_caps() {
+        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE] {
+            let listed = catalog_json();
+            assert!(listed.contains(&format!("\"op_id\":\"{op_id}\"")));
+            let op = find_op(op_id).unwrap_or_else(|| panic!("{op_id} is registered"));
+            assert_eq!(op.effect, OpEffect::Read, "{op_id}");
+            assert!(!op.best_effort, "{op_id}");
+            assert_eq!(op.max_items, MAX_OP_ITEMS as u32, "{op_id}");
+            assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32, "{op_id}");
+            assert_eq!(op.max_response_bytes, MAX_OP_RESPONSE_BYTES as u32, "{op_id}");
+            assert_eq!(
+                op.max_rows_examined,
+                Some(MAX_ROWS_EXAMINED),
+                "{op_id} declares the shared scan cap"
+            );
+        }
+    }
+
+    /// The scan cap is the boundary's at-most value: a read op never
+    /// declares more than 100,000 rows examined.
+    #[test]
+    fn scan_cap_stays_at_the_boundary_value() {
+        assert_eq!(MAX_ROWS_EXAMINED, 100_000);
+        for op in builtin_ops() {
+            assert!(op
+                .max_rows_examined
+                .is_none_or(|rows| rows <= MAX_ROWS_EXAMINED));
+        }
+    }
+
+    /// A read refuses undo settings and best effort per item, whichever
+    /// document-data read it names.
+    #[test]
+    fn read_ops_refuse_undo_and_best_effort_like_the_catalog() {
+        for op_id in [OP_GET, OP_PAGE, OP_RESOLVE] {
+            let mut request = OpRequest::new(8, op_id, 1, "{}".to_owned());
+            request.undo = Some(OpUndo {
+                label: "read".to_owned(),
+                mode: OpUndoMode::Auto,
+            });
+            let refusal = check_registry_rules(&request)
+                .unwrap()
+                .expect("a per-item refusal");
+            assert!(matches!(
+                &refusal.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+            ));
+            let mut request = OpRequest::new(9, op_id, 1, "{}".to_owned());
+            request.apply = OpApply::BestEffort;
+            let refusal = check_registry_rules(&request)
+                .unwrap()
+                .expect("a per-item refusal");
+            assert!(matches!(
+                &refusal.results[0].outcome,
+                OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+            ));
+        }
     }
 
     /// The stateless builtin invoker answers only the catalog read; the kind

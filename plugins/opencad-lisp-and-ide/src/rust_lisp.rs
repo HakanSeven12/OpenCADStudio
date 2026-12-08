@@ -1642,6 +1642,52 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
     }
 }
 
+/// Making a dimension style current loads its values into the DIM* variables, as other
+/// CAD programs do. A name the drawing does not have changes nothing.
+fn load_dimstyle_into_header(doc: &mut CadDocument, name: &str) {
+    let Some(ds) = doc.dim_styles.get(name).cloned() else {
+        return;
+    };
+    let real = |v: f64| DxfValue::Real(v);
+    let int = |v: i64| DxfValue::Int(v);
+    let flag = |v: bool| DxfValue::Int(i64::from(v));
+    let values = [
+        ("DIMSCALE", real(ds.dimscale)),
+        ("DIMASZ", real(ds.dimasz)),
+        ("DIMEXO", real(ds.dimexo)),
+        ("DIMDLI", real(ds.dimdli)),
+        ("DIMEXE", real(ds.dimexe)),
+        ("DIMRND", real(ds.dimrnd)),
+        ("DIMDLE", real(ds.dimdle)),
+        ("DIMTXT", real(ds.dimtxt)),
+        ("DIMCEN", real(ds.dimcen)),
+        ("DIMTSZ", real(ds.dimtsz)),
+        ("DIMLFAC", real(ds.dimlfac)),
+        ("DIMTVP", real(ds.dimtvp)),
+        ("DIMGAP", real(ds.dimgap)),
+        ("DIMZIN", int(i64::from(ds.dimzin))),
+        ("DIMTAD", int(i64::from(ds.dimtad))),
+        ("DIMADEC", int(i64::from(ds.dimadec))),
+        ("DIMDEC", int(i64::from(ds.dimdec))),
+        ("DIMAUNIT", int(i64::from(ds.dimaunit))),
+        ("DIMFRAC", int(i64::from(ds.dimfrac))),
+        ("DIMLUNIT", int(i64::from(ds.dimlunit))),
+        ("DIMTMOVE", int(i64::from(ds.dimtmove))),
+        ("DIMJUST", int(i64::from(ds.dimjust))),
+        ("DIMLWD", int(i64::from(ds.dimlwd))),
+        ("DIMLWE", int(i64::from(ds.dimlwe))),
+        ("DIMTOL", flag(ds.dimtol)),
+        ("DIMLIM", flag(ds.dimlim)),
+        ("DIMTIH", flag(ds.dimtih)),
+        ("DIMTOH", flag(ds.dimtoh)),
+        ("DIMALT", flag(ds.dimalt)),
+        ("DIMPOST", DxfValue::Str(ds.dimpost.clone())),
+    ];
+    for (key, value) in values {
+        let _ = write_header_var(doc, key, &value);
+    }
+}
+
 pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue) -> Option<DxfValue> {
     if key == "CETRANSPARENCY" {
         let n = valid_number_var(key, val).ok()?;
@@ -1691,6 +1737,7 @@ pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue)
         "DIMSTYLE" => {
             if let DxfValue::Str(s) = val {
                 h.current_dimstyle_name = s.clone();
+                load_dimstyle_into_header(doc, s);
                 Some(DxfValue::Str(s.clone()))
             } else {
                 None
@@ -2525,6 +2572,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
                 name: style_name.clone(),
             });
             host.document_mut().header.current_dimstyle_name = style_name.clone();
+            load_dimstyle_into_header(host.document_mut(), &style_name);
             Ok(DxfValue::Str(style_name))
         }
         "CTABLESTYLE" => {

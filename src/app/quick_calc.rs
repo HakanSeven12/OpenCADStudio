@@ -69,7 +69,9 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     let (lo, hi) = (h.model_space_limits_min, h.model_space_limits_max);
     map.insert("limmin", SysVar::Point(DVec3::new(lo.x, lo.y, 0.0)));
     map.insert("limmax", SysVar::Point(DVec3::new(hi.x, hi.y, 0.0)));
-    if let Some((min, max)) = tab.scene.model_space_extents() {
+    // A getvar is an explicit read: measure as of this edit, not the last frame
+    // (the windowless host draws none).
+    if let Some((min, max)) = tab.scene.model_space_extents_exact() {
         map.insert("extmin", SysVar::Point(min.as_dvec3()));
         map.insert("extmax", SysVar::Point(max.as_dvec3()));
     }

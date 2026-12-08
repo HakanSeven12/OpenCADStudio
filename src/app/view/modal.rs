@@ -98,6 +98,9 @@ impl OpenCADStudio {
             Some(K::GradingGroupSelect) => crate::t!("Select Grading Group").into_owned(),
             Some(K::CorridorSurfaces) => crate::t!("Create Corridor Surfaces").into_owned(),
             Some(K::CropSurface) => crate::t!("Create Cropped Surface").into_owned(),
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.form == crate::ui::window::parcel_dialogs::ParcelForm::Layout) => crate::t!("Create Parcels - Layout").into_owned(),
+            Some(K::ParcelCreate) => crate::t!("Create Parcels - From objects").into_owned(),
+            Some(K::ParcelRow) => crate::t!("Create Right Of Way").into_owned(),
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),
             Some(K::BlockDuplicate) => crate::t!("Point Blocks with Duplicate Point Numbers Found").into_owned(),
             Some(K::DuplicatePoint) => crate::t!("Duplicate Point Number").into_owned(),
@@ -813,6 +816,14 @@ impl OpenCADStudio {
             super::super::ModalKind::CorridorSurfaces => {
                 let state = self.dialogs.surface_dialogs.corridor.as_ref()?;
                 sized_flow(ex, 520, 380, |flow| crate::ui::window::surface_dialogs::view_corridor(state, flow))
+            }
+            super::super::ModalKind::ParcelCreate => {
+                let state = self.dialogs.parcel_dialogs.create.as_ref()?;
+                sized_flow(ex, 460, 560, |flow| crate::ui::window::parcel_dialogs::view_create(state, flow))
+            }
+            super::super::ModalKind::ParcelRow => {
+                let state = self.dialogs.parcel_dialogs.row.as_ref()?;
+                sized_flow(ex, 480, 400, |flow| crate::ui::window::parcel_dialogs::view_row(state, flow))
             }
             super::super::ModalKind::CropSurface => {
                 let state = self.dialogs.surface_dialogs.crop.as_ref()?;

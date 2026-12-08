@@ -362,6 +362,8 @@ pub enum Message {
     TraverseAdjustSettings(crate::ui::window::traverse_adjust::AdjustSettingsMsg),
     /// An edit in a window of the Surfaces menu.
     SurfaceDialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg),
+    /// An edit in a window of the Parcel menu or the Parcel Layout Tools.
+    ParcelDialog(crate::ui::window::parcel_dialogs::ParcelDialogMsg),
     MTextDialog(crate::ui::window::mtext_dialogs::MTextDialogMsg),
     HyperlinkDialog(crate::ui::window::hyperlink_dialog::HyperlinkMsg),
     /// Check Spelling window.

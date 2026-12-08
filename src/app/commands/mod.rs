@@ -86,6 +86,7 @@ mod surface_list;
 mod import_points;
 pub(super) mod point_tools;
 pub(crate) mod surfaces;
+pub(crate) mod parcels;
 mod dem_files;
 mod hyperlink;
 mod inquiry;

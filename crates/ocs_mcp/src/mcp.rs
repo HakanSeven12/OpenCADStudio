@@ -69,6 +69,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The windows of the Create Points tools: `points_tool_dialog`.
 /// The windows of the Surfaces menu: `surface_dialog`.
 /// The question a drawing with large surfaces asks as it opens: `surface_detail_dialog`.
+/// The windows and the layout pallet of the Parcel menu: `parcel_dialog`.
 /// The Create Points pallet's bars fold, its point group list drops down and
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.
@@ -105,7 +106,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "db242718b4b325fe9dfc512c1a0489808536066b1f76ff70ff9f4239e3c98432";
+const TOOL_SCHEMA_DIGEST: &str = "c330a92d4f5e38a2f38d64d14a0b807bf52c61e205986f5e85aafce2a70cc7eb";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

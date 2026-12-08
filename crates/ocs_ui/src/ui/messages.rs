@@ -240,6 +240,10 @@ pub enum ModalKind {
     CorridorSurfaces,
     /// Create Cropped Surface.
     CropSurface,
+    /// Create Parcels - From objects / - Layout.
+    ParcelCreate,
+    /// Create Right Of Way.
+    ParcelRow,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,

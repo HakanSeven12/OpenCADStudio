@@ -3996,6 +3996,74 @@ impl OpenCADStudio {
                     })
                 }
             }
+            // The Parcel menu: Create Parcels ("site=", "new_site",
+            // "style=", "parcel_layer=", "segment_layer=", "area_label=",
+            // "line_label=", "curve_label=", "auto_labels=on|off",
+            // "erase=on|off", "ok"), Create Right Of Way ("offset=",
+            // "boundary_radius=", "boundary_method=", "alignment_radius=",
+            // "alignment_method=", "ok") and the Parcel Layout Tools
+            // ("tool=<FIXEDLINE|CURVE3|...>", "menu=<curve|slide|pi|union>",
+            // "pick=<menu>:<k>", "expand", "param=<k>:<value>", "undo",
+            // "redo"). "cancel" closes the window.
+            "parcel_dialog" => {
+                use crate::ui::window::parcel_dialogs::{LayoutMenu, ParcelDialogMsg as D};
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                let menu = |m: &str| match m {
+                    "curve" => Some(LayoutMenu::Curve),
+                    "slide" => Some(LayoutMenu::Slide),
+                    "pi" => Some(LayoutMenu::Pi),
+                    "union" => Some(LayoutMenu::Union),
+                    _ => None,
+                };
+                let palette = matches!(key, "tool" | "menu" | "pick" | "expand" | "param" | "undo" | "redo");
+                let row = !palette && !self.focus_dialog(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelRow);
+                if !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
+                    return Err(failure("no_dialog", "No Parcel menu window is open"));
+                }
+                if key == "cancel" {
+                    Message::CloseModal
+                } else {
+                    let on = value != "off";
+                    Message::ParcelDialog(match key {
+                        "site" => D::Site(value.into()),
+                        "new_site" => D::NewSite,
+                        "style" => D::Style(value.into()),
+                        "parcel_layer" => D::ParcelLayer(value.into()),
+                        "segment_layer" => D::SegmentLayer(value.into()),
+                        "area_label" => D::AreaLabel(value.into()),
+                        "line_label" => D::LineLabel(value.into()),
+                        "curve_label" => D::CurveLabel(value.into()),
+                        "auto_labels" => D::AutoLabels(on),
+                        "erase" => D::Erase(on),
+                        "ok" if row => D::RowOk,
+                        "ok" => D::Ok,
+                        "offset" => D::RowOffset(value.into()),
+                        "boundary_radius" => D::RowBoundaryRadius(value.into()),
+                        "boundary_method" => D::RowBoundaryMethod(value.into()),
+                        "alignment_radius" => D::RowAlignmentRadius(value.into()),
+                        "alignment_method" => D::RowAlignmentMethod(value.into()),
+                        "tool" => {
+                            let known = ["CREATE", "FIXEDLINE", "CURVE3", "CURVE2R", "TANGENTS", "SLIDECREATE", "SLIDEEDIT", "SWINGCREATE", "SWINGEDIT", "FREEFORM", "INSERTPI", "DELETEPI", "BREAKPI", "DELETESUB", "UNION", "DISSOLVE", "PICKSUB", "SUBEDITOR"];
+                            D::Tool(known.into_iter().find(|k| k.eq_ignore_ascii_case(value)).ok_or_else(bad)?)
+                        }
+                        "menu" => D::Menu(menu(value).ok_or_else(bad)?),
+                        "pick" => {
+                            let (m, k) = value.split_once(':').ok_or_else(bad)?;
+                            D::MenuPick(menu(m).ok_or_else(bad)?, k.parse().map_err(|_| bad())?)
+                        }
+                        "expand" => D::Expand,
+                        "param" => {
+                            let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                            D::Parameter(k.parse().map_err(|_| bad())?, v.into())
+                        }
+                        "undo" => D::Undo,
+                        "redo" => D::Redo,
+                        _ => return Err(bad()),
+                    })
+                }
+            }
             // The large-surface question: "reduce", "keep", "dont_ask=on|off".
             "surface_detail_dialog" => {
                 use crate::ui::window::surface_detail::SurfaceDetailMsg as D;

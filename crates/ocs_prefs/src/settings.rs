@@ -551,6 +551,12 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// The application menu under the logo lists the recent drawings.
+    #[serde(default = "default_true")]
+    pub app_menu_recent: bool,
+    /// The Start page shows the Recent Documents panel.
+    #[serde(default = "default_true")]
+    pub start_recent: bool,
     /// Custom font source base URL (empty = the OpenCADStudio community
     /// repository). Each missing font is fetched as `{base}/{file_name}`,
     /// so an intranet folder or a private GitHub raw folder both work.
@@ -1057,6 +1063,8 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            app_menu_recent: true,
+            start_recent: true,
             font_source_url: String::new(),
             qnew_template: String::new(),
             transmittal_layout: crate::io::transmit::TransmittalLayout::Structured,
@@ -1469,6 +1477,8 @@ impl UserSettings {
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
+            M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
+            M::StartRecentChanged(on) => self.start_recent = on,
             M::ZoomWheelReversedChanged(reversed) => self.zoom_wheel_reversed = reversed,
             M::NavigationStyleChanged(style) => self.navigation_style = style,
             M::MenuBarChanged(shown) => self.show_menu_bar = shown,

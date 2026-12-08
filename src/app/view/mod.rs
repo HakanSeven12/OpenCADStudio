@@ -1201,6 +1201,7 @@ impl OpenCADStudio {
                 self.start_page.start_action_w.clone(),
                 self.start_page.start_section,
                 self.start_page.start_templates.as_deref(),
+                self.prefs.start_recent,
             );
             if crate::scene::pipeline::viewport_pipeline_initialized() {
                 stack![
@@ -4312,7 +4313,11 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.win_size,
                     self.tabs[self.active_tab].is_start,
                     &self.tabs[self.active_tab].recent_colors,
-                    &self.recent.recent_files,
+                    if self.prefs.app_menu_recent {
+                        &self.recent.recent_files
+                    } else {
+                        &[]
+                    },
                     self.recent.recent_pinned,
                     &self.open_drawing_names(),
                 )
@@ -5538,6 +5543,7 @@ pub(super) fn start_page_view<'a>(
     action_width_out: std::sync::Arc<std::sync::atomic::AtomicU32>,
     active: super::StartSection,
     templates: Option<&'a [std::path::PathBuf]>,
+    show_recent: bool,
 ) -> Element<'a, Message> {
     responsive(move |size| {
         start_page_content(
@@ -5557,6 +5563,7 @@ pub(super) fn start_page_view<'a>(
             action_width_out.clone(),
             active,
             templates,
+            show_recent,
         )
     })
     .into()
@@ -5579,6 +5586,7 @@ fn start_page_content<'a>(
     action_width_out: std::sync::Arc<std::sync::atomic::AtomicU32>,
     active: super::StartSection,
     templates: Option<&'a [std::path::PathBuf]>,
+    show_recent: bool,
 ) -> Element<'a, Message> {
     let headline = text("Open CAD Studio")
         .size(crate::ui::style::start_metrics::HEADLINE)
@@ -5834,7 +5842,8 @@ fn start_page_content<'a>(
     let welcome_wide_min = measured_action_w.max(360.0);
     let avail = (avail_w - 16.0).max(0.0); // minus the page's l/r padding
     let panel_widths = [panel_w; 4];
-    let mut panel_visible = [true, true, true, true];
+    // A hidden Recent Documents panel (Options) takes no room.
+    let mut panel_visible = [show_recent, true, true, true];
     let required_width = |visible: &[bool; 4]| {
         let visible_panels = visible.iter().filter(|&&shown| shown).count();
         welcome_wide_min
@@ -5853,7 +5862,7 @@ fn start_page_content<'a>(
         }
         panel_visible[panel] = false;
     }
-    let start_layout = match panel_visible {
+    let start_layout = match [panel_visible[0] || !show_recent, panel_visible[1], panel_visible[2], panel_visible[3]] {
         [true, true, true, true] => StartLayout::AllPanels,
         [true, false, true, true] => StartLayout::WithoutVideos,
         [true, false, false, true] => StartLayout::WithoutVideosAndDiscussions,
@@ -5861,7 +5870,7 @@ fn start_page_content<'a>(
         _ => StartLayout::Compact,
     };
 
-    let recent = recent_files_panel(
+    let recent = show_recent.then(|| recent_files_panel(
         recents,
         pinned,
         thumbs,
@@ -5875,7 +5884,7 @@ fn start_page_content<'a>(
             | StartLayout::RecentAndWelcome => iced::Length::Fixed(panel_w),
             StartLayout::Compact => iced::Length::Fill,
         },
-    );
+    ));
     let welcome = container(content).width(Fill).height(Fill);
 
     // Tutorial-videos rail: the official playlist, fetched at boot (cached on
@@ -6206,27 +6215,23 @@ fn start_page_content<'a>(
         .into()
     };
 
+    // The panels side by side, the Recent Documents panel first when shown.
+    let panels = |recent: Option<Element<'a, Message>>, rest: Vec<Element<'a, Message>>| -> Element<'a, Message> {
+        iced::widget::Row::with_children(recent.into_iter().chain(rest))
+            .spacing(crate::ui::style::start_metrics::GAP_XL)
+            .height(Fill)
+            .into()
+    };
     let body: Element<'a, Message> = match start_layout {
-        StartLayout::AllPanels => {
-            iced::widget::row![recent, videos_panel, welcome, discussions_panel, supporters,]
-                .spacing(crate::ui::style::start_metrics::GAP_XL)
-                .height(Fill)
-                .into()
-        }
+        StartLayout::AllPanels => panels(
+            recent,
+            vec![videos_panel, welcome.into(), discussions_panel, supporters],
+        ),
         StartLayout::WithoutVideos => {
-            iced::widget::row![recent, welcome, discussions_panel, supporters]
-                .spacing(crate::ui::style::start_metrics::GAP_XL)
-                .height(Fill)
-                .into()
+            panels(recent, vec![welcome.into(), discussions_panel, supporters])
         }
-        StartLayout::WithoutVideosAndDiscussions => iced::widget::row![recent, welcome, supporters]
-            .spacing(crate::ui::style::start_metrics::GAP_XL)
-            .height(Fill)
-            .into(),
-        StartLayout::RecentAndWelcome => iced::widget::row![recent, welcome]
-            .spacing(crate::ui::style::start_metrics::GAP_XL)
-            .height(Fill)
-            .into(),
+        StartLayout::WithoutVideosAndDiscussions => panels(recent, vec![welcome.into(), supporters]),
+        StartLayout::RecentAndWelcome => panels(recent, vec![welcome.into()]),
         StartLayout::Compact => {
             let tab_btn = |label: String, section: super::StartSection| {
                 let is_active = active == section;
@@ -6265,12 +6270,14 @@ fn start_page_content<'a>(
                         }
                     })
             };
-            let tab_bar = Row::with_children(vec![
+            let recent_tab = recent.is_some().then(|| {
                 tab_btn(
                     crate::tr!("start", "recent-files"),
                     super::StartSection::Recent,
                 )
-                .into(),
+                .into()
+            });
+            let tab_bar = Row::with_children(recent_tab.into_iter().chain([
                 tab_btn(crate::tr!("start", "videos"), super::StartSection::Videos).into(),
                 tab_btn(crate::tr!("start", "welcome"), super::StartSection::Welcome).into(),
                 tab_btn(
@@ -6283,29 +6290,30 @@ fn start_page_content<'a>(
                     super::StartSection::Supporters,
                 )
                 .into(),
-            ])
+            ]))
             .spacing(crate::ui::style::start_metrics::GAP)
             .align_y(iced::Center)
             .wrap()
             .vertical_spacing(0.0);
-            let section_body: Element<'a, Message> = match active {
-                super::StartSection::Recent => container(recent)
+            let section_body: Element<'a, Message> = match (active, recent) {
+                (super::StartSection::Recent, Some(recent)) => container(recent)
                     .width(Fill)
                     .height(Fill)
                     .center_x(Fill)
                     .into(),
-                super::StartSection::Videos => container(videos_panel)
+                (super::StartSection::Recent, None) => welcome.into(),
+                (super::StartSection::Videos, _) => container(videos_panel)
                     .width(Fill)
                     .height(Fill)
                     .center_x(Fill)
                     .into(),
-                super::StartSection::Welcome => welcome.into(),
-                super::StartSection::Discussions => container(discussions_panel)
+                (super::StartSection::Welcome, _) => welcome.into(),
+                (super::StartSection::Discussions, _) => container(discussions_panel)
                     .width(Fill)
                     .height(Fill)
                     .center_x(Fill)
                     .into(),
-                super::StartSection::Supporters => container(supporters)
+                (super::StartSection::Supporters, _) => container(supporters)
                     .width(Fill)
                     .height(Fill)
                     .center_x(Fill)

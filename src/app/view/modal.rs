@@ -351,6 +351,8 @@ impl OpenCADStudio {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
                             check_missing_fonts: self.prefs.check_missing_fonts,
+                            app_menu_recent: self.prefs.app_menu_recent,
+                            start_recent: self.prefs.start_recent,
                             transmittal_layout: self.prefs.transmittal_layout,
                             page_setup_on_new_layout: self.plot_ui.plot_dialog.page_setup_on_new_layout,
                             textfill: self.prefs.textfill,

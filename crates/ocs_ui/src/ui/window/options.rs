@@ -62,6 +62,10 @@ pub struct AppPrefs {
     pub backup_on_save: bool,
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
+    /// The application menu lists the recent drawings.
+    pub app_menu_recent: bool,
+    /// The Start page shows the Recent Documents panel.
+    pub start_recent: bool,
     /// ETRANSMIT/ARCHIVE: preserve, structured-by-type, or flat layout.
     pub transmittal_layout: crate::io::transmit::TransmittalLayout,
     /// TEXTFILL: fill TrueType glyphs rather than drawing them hollow.
@@ -510,6 +514,16 @@ pub fn view_window<'a>(
                          enough to see that a constraint is present — without the driven value or named \
                          parameter text covering nearby geometry."
                     )),
+                    Setting::new(
+                        crate::tr!("options", "app-menu-recent"),
+                        switch(prefs.app_menu_recent)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::AppMenuRecentChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "start-recent"),
+                        switch(prefs.start_recent)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::StartRecentChanged(v0))),
+                    ),
                 ],
             ),
             Section::new(
@@ -2331,6 +2345,8 @@ pub enum OptionsMsg {
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),
+    AppMenuRecentChanged(bool),
+    StartRecentChanged(bool),
     /// Options: open the Plot / Page Setup dialog for every new layout.
     PageSetupOnNewLayoutChanged(bool),
     /// Toggle filled TrueType glyphs (TEXTFILL).

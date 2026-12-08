@@ -217,7 +217,13 @@ impl HostApi for HostSession<'_> {
         &mut self,
         request: &ocs_plugin_api::ops::OpRequest,
     ) -> Result<ocs_plugin_api::ops::OpResponse, String> {
-        crate::plugin::ops::invoke(request)
+        // The reads of document data (S03b) take the active tab's document
+        // and its drawing revision; the ops that need neither ignore both.
+        crate::plugin::ops::invoke(
+            request,
+            self.document(),
+            self.app.tabs[self.tab].edit_revision,
+        )
     }
     fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
         if !self.app.ribbon.has_tool(tool_id) {

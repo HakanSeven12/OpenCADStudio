@@ -2943,7 +2943,10 @@ mod tests {
             ids,
             vec![
                 ocs_plugin_api::OP_CATALOG,
-                ocs_plugin_api::ops::OP_DESCRIBE
+                ocs_plugin_api::ops::OP_DESCRIBE,
+                ocs_plugin_api::ops::OP_GET,
+                ocs_plugin_api::ops::OP_PAGE,
+                ocs_plugin_api::ops::OP_RESOLVE,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");

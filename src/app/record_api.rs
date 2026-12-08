@@ -475,6 +475,19 @@ fn object_record(
     ))
 }
 
+/// The properties of one entity as its record serializes them (S03b read
+/// helper for the bounded reads): the JSON the record schema's field paths
+/// point into, without the record wrapper around them. Pure read.
+pub(crate) fn entity_properties(entity: &document::EntityType) -> Result<Value, String> {
+    Ok(enum_parts(entity)?.1)
+}
+
+/// The properties of one dictionary object, the same way
+/// ([`object_record`] wraps them).
+pub(crate) fn object_properties(object: &document::objects::ObjectType) -> Result<Value, String> {
+    Ok(enum_parts(object)?.1)
+}
+
 fn table_records<T: Serialize + TableEntry>(
     collection: &str,
     kind: &str,

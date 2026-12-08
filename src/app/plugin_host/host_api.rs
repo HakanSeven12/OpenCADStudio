@@ -860,7 +860,12 @@ impl<'a> HostSession<'a> {
     /// — exactly what `end_undo_group` does — and the group's registry
     /// entry goes with it.
     pub(crate) fn op_close_tab_group(&mut self) {
-        self.end_undo_group();
+        // Only a plugin's held group: the attribute editor holds its own
+        // pending step while its window is open, and a command ending
+        // beside it must not land that step.
+        if self.op_open_group_identity().is_some() {
+            self.end_undo_group();
+        }
         crate::plugin::writes::op_group_closed(self);
     }
 

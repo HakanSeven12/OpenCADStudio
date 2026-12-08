@@ -28,3 +28,4 @@ related: CLIP, XATTACH, XREF, VPCLIP
 - A front plane that lies behind the back plane is not applied.
 - The ribbon's **Clip** tool runs [`CLIP`](CLIP-Command), which hands a selected block reference to `XCLIP`.
 - [`XCLIPFRAME`](XCLIPFRAME-System-Variable) controls whether clip boundaries are shown.
+- A clipping depth takes unit names and arithmetic (`50cm`); see [Typing numbers](Precision-Drawing#typing-numbers).

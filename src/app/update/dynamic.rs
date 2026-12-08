@@ -695,7 +695,11 @@ impl OpenCADStudio {
         }
         // Any angle the box reads, unit text too (`45d30'` reaches here as
         // typed, since the early step leaves unit text to the reader).
-        if crate::entities::common::parse_angle(t).is_none() {
+        // A bearing (`N45dE`) or a function (`sin(30)`) carries its own
+        // direction and takes no sign in front.
+        if t.starts_with(|c: char| c.is_ascii_alphabetic())
+            || crate::entities::common::parse_angle(t).is_none()
+        {
             return text;
         }
         let anchor = self.tabs[i]
@@ -716,7 +720,13 @@ impl OpenCADStudio {
             d += std::f64::consts::TAU;
         }
         if d < 0.0 {
-            format!("-{t}")
+            // A sum (`30d+15d`) is signed as a whole; a single value stays
+            // bare for the steps that read it with `parse::<f64>`.
+            if t.contains(['+', '-', '*', '/', '^']) {
+                format!("-({t})")
+            } else {
+                format!("-{t}")
+            }
         } else {
             text
         }

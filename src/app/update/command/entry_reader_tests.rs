@@ -135,6 +135,9 @@ fn a_typed_angle_with_a_unit_takes_the_cursor_side() {
     app.tabs[i].last_cursor_world = DVec3::new(10.0, -10.0, 0.0);
     assert_eq!(app.dyn_sign_angle_text(i, "45".into()), "-45");
     assert_eq!(app.dyn_sign_angle_text(i, "45d30'".into()), "-45d30'");
+    // A sum is signed as a whole; a bearing carries its own direction.
+    assert_eq!(app.dyn_sign_angle_text(i, "30d+15d".into()), "-(30d+15d)");
+    assert_eq!(app.dyn_sign_angle_text(i, "N45dE".into()), "N45dE");
     // Not an angle: left for the step's reader to refuse.
     assert_eq!(app.dyn_sign_angle_text(i, "2m".into()), "2m");
 }

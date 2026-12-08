@@ -167,8 +167,8 @@ impl CadCommand for OverkillCommand {
                 self.step = Step::Options;
             }
             Step::Tolerance => {
-                if let Ok(v) = k.parse::<f64>() {
-                    if v.is_finite() && v >= 0.0 {
+                if let Some(v) = crate::entities::common::parse_typed_length(&k) {
+                    if v >= 0.0 {
                         self.settings.tolerance = v;
                         self.step = Step::Options;
                     }

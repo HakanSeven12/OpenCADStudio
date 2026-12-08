@@ -549,6 +549,15 @@ pub fn parse_typed_direction(text: &str) -> Option<f64> {
     super::entry::parse_entry(text, super::entry::EntryKind::Direction).ok()
 }
 
+/// Read a count typed at a command prompt: a whole number, not negative.
+/// Arithmetic works (`2*4`); a unit name or a fraction does not.
+pub fn parse_typed_count(text: &str) -> Option<u64> {
+    super::entry::parse_entry(text, super::entry::EntryKind::Count)
+        .ok()
+        .filter(|n| *n >= 0.0)
+        .map(|n| n as u64)
+}
+
 /// Two interior triangles covering a quad (flat list, 6 vertices) — the
 /// click-anywhere pick surface for frame-like entities (image, OLE frame,
 /// underlay, wipeout). Corners in ring order.

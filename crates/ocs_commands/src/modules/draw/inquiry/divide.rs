@@ -156,11 +156,8 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                 {
                     self.step = Step::BlockName;
                 } else if MEASURE {
-                    let segment_length = text
-                        .replace(',', ".")
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|distance| distance.is_finite() && *distance > 0.0)?;
+                    let segment_length = crate::entities::common::parse_typed_length(text)
+                        .filter(|distance| *distance > 0.0)?;
                     return Some(CmdResult::Edit(DocumentEdit::MeasureEntity {
                         handle: self.target?,
                         segment_length,
@@ -168,10 +165,8 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                         marker: self.marker(),
                     }));
                 } else {
-                    let n = text
-                        .parse::<usize>()
-                        .ok()
-                        .filter(|n| (2..=32767).contains(n))?;
+                    let n = crate::entities::common::parse_typed_count(text)
+                        .filter(|n| (2..=32767).contains(n))? as usize;
                     return Some(CmdResult::Edit(DocumentEdit::DivideEntity {
                         handle: self.target?,
                         n,

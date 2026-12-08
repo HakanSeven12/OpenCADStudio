@@ -264,11 +264,17 @@ impl CadCommand for LengthenCommand {
             };
             return Some(CmdResult::NeedPoint);
         }
-        let angle_mode = matches!(mode, ValueMode::DeltaAngle | ValueMode::TotalAngle);
-        let parsed = if angle_mode {
-            crate::entities::common::parse_typed_angle(&upper).map(f64::to_degrees)
-        } else {
-            upper.replace(',', ".").parse::<f64>().ok()
+        let parsed = match mode {
+            ValueMode::DeltaAngle | ValueMode::TotalAngle => {
+                crate::entities::common::parse_typed_angle(&upper).map(f64::to_degrees)
+            }
+            // A percentage is a factor: no unit names.
+            ValueMode::Percent => crate::entities::entry::parse_entry(
+                &upper,
+                crate::entities::entry::EntryKind::Scalar,
+            )
+            .ok(),
+            _ => crate::entities::common::parse_typed_length(&upper),
         };
         let Some(value) = parsed.filter(|v| v.is_finite()) else {
             return Some(CmdResult::NeedPoint);

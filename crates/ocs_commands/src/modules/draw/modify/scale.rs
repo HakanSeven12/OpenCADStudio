@@ -225,13 +225,17 @@ impl CadCommand for ScaleCommand {
                     self.step = Step::RefFirst { base };
                     return Some(CmdResult::NeedPoint);
                 }
-                let factor: f64 = t.replace(',', ".").parse().ok()?;
-                (factor.is_finite() && factor > 0.0).then(|| self.commit(base, factor))
+                let factor = crate::entities::entry::parse_entry(
+                    t,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .ok()?;
+                (factor > 0.0).then(|| self.commit(base, factor))
             }
             Step::RefFirst { base } => {
                 let base = *base;
-                let ref_dist: f64 = t.replace(',', ".").parse().ok()?;
-                if ref_dist.is_finite() && ref_dist > 0.0 {
+                let ref_dist = crate::entities::common::parse_typed_length(t)?;
+                if ref_dist > 0.0 {
                     self.step = Step::RefNew { base, ref_dist };
                     return Some(CmdResult::NeedPoint);
                 }
@@ -240,7 +244,7 @@ impl CadCommand for ScaleCommand {
             Step::RefSecond { .. } => None,
             Step::RefNew { base, ref_dist } => {
                 let (base, ref_dist) = (*base, *ref_dist);
-                let new_len: f64 = t.replace(',', ".").parse().ok()?;
+                let new_len = crate::entities::common::parse_typed_length(t)?;
                 let factor = new_len / ref_dist;
                 (factor.is_finite() && factor > 0.0).then(|| self.commit(base, factor))
             }

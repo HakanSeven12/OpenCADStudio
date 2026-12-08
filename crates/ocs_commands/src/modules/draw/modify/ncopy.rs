@@ -282,9 +282,9 @@ impl CadCommand for NcopyCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Step::ArrayCount(base) = self.step {
-            if let Ok(count) = text.trim().parse::<usize>() {
+            if let Some(count) = crate::entities::common::parse_typed_count(text) {
                 if (2..=32767).contains(&count) {
-                    self.step = Step::ArrayTarget(base, count, false);
+                    self.step = Step::ArrayTarget(base, count as usize, false);
                 }
             }
             return Some(CmdResult::NeedPoint);

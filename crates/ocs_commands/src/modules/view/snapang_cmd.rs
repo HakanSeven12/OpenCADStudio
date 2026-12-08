@@ -86,9 +86,15 @@ impl CadCommand for SnapAngCommand {
         if t.is_empty() {
             return Some(CmdResult::Done);
         }
-        match t.parse::<f64>() {
-            Ok(angle) if angle.is_finite() => Some(CmdResult::Dispatch(format!("SNAPANG {t}"))),
-            _ => Some(rejection()),
+        // SNAPANG takes degrees: a typed angle with a unit (`50g`) is
+        // handed on converted, rounded so `30` stays 30 after the trip
+        // through radians.
+        match crate::entities::common::parse_typed_angle(t) {
+            Some(angle) => {
+                let degrees = (angle.to_degrees() * 1e9).round() / 1e9;
+                Some(CmdResult::Dispatch(format!("SNAPANG {degrees}")))
+            }
+            None => Some(rejection()),
         }
     }
 

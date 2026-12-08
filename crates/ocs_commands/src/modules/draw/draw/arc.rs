@@ -3044,7 +3044,7 @@ impl CadCommand for ArcSCLCommand {
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
-            let chord: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let chord = crate::entities::common::parse_typed_length(text)?;
             if chord != 0.0 {
                 let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
                 return Some(if self.cw {
@@ -3308,7 +3308,7 @@ impl CadCommand for ArcSERCommand {
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
-            let r: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let r = crate::entities::common::parse_typed_length(text)?;
             let (center, radius, sa, ea) =
                 arc_from_endpoints_radius(self.s, self.e, r, self.ctrl, self.plane)?;
             return Some(arc_result(center, radius, sa, ea, self.plane));
@@ -3740,7 +3740,7 @@ impl CadCommand for ArcCSLCommand {
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
-            let chord: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let chord = crate::entities::common::parse_typed_length(text)?;
             if chord != 0.0 {
                 let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
                 return Some(if self.cw {

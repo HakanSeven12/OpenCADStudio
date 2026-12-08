@@ -48,10 +48,7 @@ pub const MAX_GAP_TOLERANCE: f64 = 5000.0;
 
 /// A typed gap tolerance, if it is a number in `0..=MAX_GAP_TOLERANCE`.
 fn parse_gap_tolerance(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
+    crate::entities::common::parse_typed_length(text)
         .filter(|value| (0.0..=MAX_GAP_TOLERANCE).contains(value))
 }
 
@@ -320,12 +317,9 @@ fn method_code(mode: HatchMode) -> u8 {
     }
 }
 
+/// A typed length of the path hatch (width, segment length), in drawing units.
 fn parse_number(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
+    crate::entities::common::parse_typed_length(text)
 }
 
 /// A colour as the fill renders it.
@@ -2907,5 +2901,21 @@ mod tests {
         assert!((settings.angle_deg - 30.0).abs() < 1e-4);
         let hatch = command.make_hatch(vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]]]);
         assert_eq!((hatch.name.as_str(), hatch.scale), ("ANSI37", 2.5));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// HATCH reads its gap tolerance and its path width and length as lengths.
+    #[test]
+    fn hatch_reads_its_lengths_with_units() {
+        in_units(4, || {
+            assert_eq!(parse_gap_tolerance("1cm"), Some(10.0));
+            assert_eq!(parse_gap_tolerance("6m"), None, "past the largest gap");
+            assert_eq!(parse_number("2m+5cm"), Some(2050.0));
+        });
     }
 }

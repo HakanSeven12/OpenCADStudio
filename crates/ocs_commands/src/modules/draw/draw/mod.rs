@@ -25,3 +25,6 @@ pub mod solid2d;
 pub mod spline;
 pub mod trace;
 pub mod wipeout;
+
+#[cfg(test)]
+pub(crate) mod typed_units_tests;

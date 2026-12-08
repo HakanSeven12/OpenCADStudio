@@ -370,11 +370,11 @@ impl CadCommand for SplineCommand {
             return None;
         }
         if self.choosing_degree {
-            self.degree = text
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .filter(|d| (1..=10).contains(d))?;
+            let degree =
+                crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+                    .ok()
+                    .filter(|d| (1.0..=10.0).contains(d))?;
+            self.degree = degree as usize;
             self.choosing_degree = false;
             return Some(CmdResult::NeedPoint);
         }
@@ -659,3 +659,20 @@ mod tests {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["SPLINE", "SPLINECV"]
 }); // SplineCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// SPLINE reads its degree as a count.
+    #[test]
+    fn spline_reads_its_degree_as_a_count() {
+        let mut command = SplineCommand::new();
+        command.choosing_degree = true;
+        let _ = command.on_text_input("=8/2");
+        assert_eq!(command.degree, 4);
+        command.choosing_degree = true;
+        assert!(command.on_text_input("2.5").is_none(), "not a whole number");
+        assert_eq!(command.degree, 4);
+    }
+}

@@ -23,9 +23,10 @@ pub fn tool() -> ToolDef {
 /// Whether `text` is a typed point: at a pick prompt it selects the object
 /// there rather than naming something.
 pub fn is_typed_point(text: &str) -> bool {
-    let text = text.trim().trim_start_matches(['@', '*', '#']);
-    let parts: Vec<&str> = text.split(',').collect();
-    (2..=3).contains(&parts.len()) && parts.iter().all(|part| part.trim().parse::<f64>().is_ok())
+    // Two or three parts (`x,y` or `x,y,z`), each a value the coordinate
+    // reader takes (`2m,30cm`); a polar `d<a` names no point here.
+    let text = text.trim();
+    text.contains(',') && crate::entities::coord_parse::parse_coord(text).is_some()
 }
 
 /// The Layer option of CENTERMARK and CENTERLINE: the layer new centre

@@ -317,6 +317,16 @@ fn wire_seg(a: DVec3, b: DVec3) -> WireModel {
 
 // ── Polygon geometry ───────────────────────────────────────────────────────
 
+/// A typed number of polygon sides: a whole number from 3 to 1024, read as a
+/// count, so arithmetic works (`2*4`) and `6.5` is refused.
+fn polygon_sides(text: &str) -> Option<u32> {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    parse_entry(text, EntryKind::Count)
+        .ok()
+        .filter(|n| (3.0..=1024.0).contains(n))
+        .map(|n| n as u32)
+}
+
 fn poly_verts(
     center: DVec3,
     vertex_r: f64,
@@ -1380,8 +1390,8 @@ impl CadCommand for PolyCommand {
                     "E" | "EDGE" => return Some(CmdResult::Dispatch("POLY_E".into())),
                     _ => {}
                 }
-                match word.parse::<u32>() {
-                    Ok(n) if (3..=1024).contains(&n) => {
+                match polygon_sides(&word) {
+                    Some(n) => {
                         self.sides = n;
                         defaults::set_polygon_sides(n as f64);
                         self.step = 1;
@@ -1405,10 +1415,7 @@ impl CadCommand for PolyCommand {
                 Some(CmdResult::NeedPoint)
             }
             _ => {
-                let r = word
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|r| r.is_finite() && *r > 0.0)?;
+                let r = crate::entities::common::parse_typed_length(&word).filter(|r| *r > 0.0)?;
                 let (vertex_r, start) = self.typed(r);
                 let vertices = poly_verts(self.center, vertex_r, self.sides, start, self.plane);
                 Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane))))
@@ -1554,11 +1561,9 @@ impl CadCommand for PolyCCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if let Ok(n) = text.trim().parse::<u32>() {
-            if (3..=1024).contains(&n) {
-                self.sides = n;
-                defaults::set_polygon_sides(n as f64);
-            }
+        if let Some(n) = polygon_sides(text) {
+            self.sides = n;
+            defaults::set_polygon_sides(n as f64);
         }
         self.step = 1;
         Some(CmdResult::NeedPoint)
@@ -1701,11 +1706,9 @@ impl CadCommand for PolyECommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if let Ok(n) = text.trim().parse::<u32>() {
-            if (3..=1024).contains(&n) {
-                self.sides = n;
-                defaults::set_polygon_sides(n as f64);
-            }
+        if let Some(n) = polygon_sides(text) {
+            self.sides = n;
+            defaults::set_polygon_sides(n as f64);
         }
         self.step = 1;
         Some(CmdResult::NeedPoint)

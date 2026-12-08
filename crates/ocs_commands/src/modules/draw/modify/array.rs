@@ -1617,3 +1617,28 @@ mod default_grid_tests {
         assert!((cmd.default_row_sp - 45.0).abs() < 1e-4, "{}", cmd.default_row_sp);
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// ARRAY reads its counts as whole numbers and its spacings as lengths.
+    #[test]
+    fn array_reads_counts_and_spacings() {
+        in_units(4, || {
+            let mut command = ArrayRectCommand::new(vec![], vec![]);
+            let _ = command.on_text_input("=2*2");
+            assert!(matches!(command.step, RectStep::Cols { rows: 4 }));
+
+            let mut command = Array3DCommand::new(vec![]);
+            command.step = Array3DStep::RowSp {
+                rows: 2,
+                cols: 2,
+                levels: 2,
+            };
+            let _ = command.on_text_input("1cm");
+            assert!(matches!(command.step, Array3DStep::ColSp { row_sp, .. } if row_sp == 10.0));
+        });
+    }
+}

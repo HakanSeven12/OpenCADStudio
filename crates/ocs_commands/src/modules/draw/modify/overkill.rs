@@ -730,3 +730,20 @@ mod tests {
         assert_eq!((merged.start.x, merged.end.x), (0.0, 15.0));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// OVERKILL reads its tolerance as a length.
+    #[test]
+    fn overkill_reads_its_tolerance_with_units() {
+        in_units(4, || {
+            let mut command = OverkillCommand::new(vec![], false);
+            command.step = Step::Tolerance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.settings.tolerance, 10.0);
+        });
+    }
+}

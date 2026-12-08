@@ -761,3 +761,26 @@ mod tests {
         assert_eq!(cmd.measure, None);
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// COPY's array reads its counts as whole numbers and its measure as a length.
+    #[test]
+    fn copy_array_reads_counts_and_a_length() {
+        in_units(4, || {
+            let mut command = CopyCommand::new(vec![], vec![]);
+            command.awaiting_count = true;
+            let _ = command.on_text_input("=2*3");
+            assert_eq!(command.array_count, Some(6));
+            command.awaiting_distance = true;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.measure, Some(10.0));
+            command.awaiting_divide = true;
+            let _ = command.on_text_input("=8/2");
+            assert_eq!(command.divide, Some(4));
+        });
+    }
+}

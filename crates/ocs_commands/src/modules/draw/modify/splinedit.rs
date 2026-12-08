@@ -1546,3 +1546,39 @@ fn spatial_spline(source: &document::entities::Spline) -> Option<ocs_geom::space
     };
     Some(curve.with_periodicity(source.flags.closed || source.flags.periodic))
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use document::entities::Spline;
+    use document::Handle;
+
+    /// SPLINEDIT reads its precision and its new order as whole numbers.
+    #[test]
+    fn splinedit_reads_whole_numbers() {
+        let mut spline = Spline::new();
+        spline.degree = 3;
+        spline.control_points = [[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]
+            .iter()
+            .map(|p| Vector3::new(p[0], p[1], 0.0))
+            .collect();
+        spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
+        let mut command = SplineditCommand::new();
+        if let Some(pick) = command.pick_injection_mut() {
+            pick.inject_picked_entity(EntityType::Spline(spline));
+        }
+        command.on_entity_pick(Handle::new(7), DVec3::ZERO);
+
+        command.step = Step::PolylinePrecision;
+        assert!(matches!(
+            command.on_text_input("2m"),
+            Some(CmdResult::ReportError(_))
+        ));
+        command.step = Step::Elevate;
+        let result = command.on_text_input("=2*3");
+        assert!(
+            !matches!(result, Some(CmdResult::NeedPoint) | None),
+            "order 6 is read"
+        );
+    }
+}

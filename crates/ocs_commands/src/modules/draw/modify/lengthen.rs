@@ -771,3 +771,32 @@ inventory::submit!(crate::command::CommandStart {
     names: &["LENGTHEN"],
     start: || Box::new(LengthenCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// LENGTHEN reads a delta as a length and a percentage as a factor.
+    #[test]
+    fn lengthen_reads_a_length_and_a_percentage() {
+        in_units(4, || {
+            let mut command = LengthenCommand::new();
+            command.state = LenState::Value(ValueMode::Delta);
+            let _ = command.on_text_input("1cm");
+            assert!(matches!(command.state, LenState::Apply(LenMode::Delta(v)) if v == 10.0));
+
+            let mut command = LengthenCommand::new();
+            command.state = LenState::Value(ValueMode::Percent);
+            let _ = command.on_text_input("=150");
+            assert!(matches!(command.state, LenState::Apply(LenMode::Percent(v)) if v == 150.0));
+            let mut command = LengthenCommand::new();
+            command.state = LenState::Value(ValueMode::Percent);
+            let _ = command.on_text_input("2m");
+            assert!(
+                matches!(command.state, LenState::Value(_)),
+                "a length is no percentage"
+            );
+        });
+    }
+}

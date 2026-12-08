@@ -442,3 +442,35 @@ mod tests {
         .is_empty());
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// DIVIDE reads its count as a whole number; MEASURE its length as a length.
+    #[test]
+    fn divide_and_measure_read_their_values() {
+        in_units(4, || {
+            let mut divide = DivideCommand::new();
+            divide.target = Some(Handle::new(7));
+            divide.step = Step::Amount;
+            assert!(matches!(
+                divide.on_text_input("=2*3"),
+                Some(CmdResult::Edit(DocumentEdit::DivideEntity { n: 6, .. }))
+            ));
+            divide.step = Step::Amount;
+            assert!(divide.on_text_input("2.5").is_none(), "not a whole number");
+
+            let mut measure = MeasureCommand::new();
+            measure.target = Some(Handle::new(7));
+            measure.step = Step::Amount;
+            match measure.on_text_input("1in") {
+                Some(CmdResult::Edit(DocumentEdit::MeasureEntity { segment_length, .. })) => {
+                    assert_eq!(segment_length, 25.4)
+                }
+                _ => panic!("expected a measure"),
+            }
+        });
+    }
+}

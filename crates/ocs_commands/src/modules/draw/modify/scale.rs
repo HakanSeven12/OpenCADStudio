@@ -373,3 +373,40 @@ fn drag_unit(wires: &[WireModel]) -> f64 {
 #[cfg(test)]
 #[path = "scale/scaling_tests.rs"]
 mod scaling_tests;
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::result::DocumentEdit;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn factor(result: Option<CmdResult>) -> f64 {
+        match result {
+            Some(CmdResult::Edit(DocumentEdit::TransformSelected(
+                _,
+                EntityTransform::Scale { factor, .. },
+            ))) => factor,
+            _ => panic!("expected a scale"),
+        }
+    }
+
+    /// SCALE reads its factor as a factor and its reference lengths as lengths.
+    #[test]
+    fn scale_reads_its_factor_and_reference_lengths() {
+        in_units(4, || {
+            let mut command = ScaleCommand::new(vec![], vec![]);
+            command.on_point(DVec3::ZERO);
+            assert!(
+                command.on_text_input("2m").is_none(),
+                "a length is no factor"
+            );
+            assert_eq!(factor(command.on_text_input("=3/2")), 1.5);
+
+            let mut command = ScaleCommand::new(vec![], vec![]);
+            command.on_point(DVec3::ZERO);
+            command.on_text_input("R");
+            command.on_text_input("50cm");
+            assert_eq!(factor(command.on_text_input("2m")), 4.0);
+        });
+    }
+}

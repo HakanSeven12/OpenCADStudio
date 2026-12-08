@@ -397,3 +397,18 @@ mod tests {
         assert_eq!(line.end, Vector3::new(5.0, 4.0, 5.0));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// NCOPY's array reads its count as a whole number.
+    #[test]
+    fn ncopy_reads_its_array_count() {
+        let document = Document::new();
+        let mut command = NcopyCommand::new(&document, false);
+        command.step = Step::ArrayCount(DVec3::ZERO);
+        let _ = command.on_text_input("=2*3");
+        assert!(matches!(command.step, Step::ArrayTarget(_, 6, false)));
+    }
+}

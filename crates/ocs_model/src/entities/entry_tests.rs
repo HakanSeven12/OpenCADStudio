@@ -1180,3 +1180,14 @@ fn taking_the_last_error_clears_it() {
     assert_eq!(take_last_entry_error(), None);
     assert_eq!(last_entry_error(), None);
 }
+
+/// A typed count is a whole number that is not negative.
+#[test]
+fn a_typed_count_is_a_whole_number_not_negative() {
+    use super::common::parse_typed_count;
+    assert_eq!(parse_typed_count("=2*4"), Some(8));
+    assert_eq!(parse_typed_count("0"), Some(0));
+    assert_eq!(parse_typed_count("-3"), None);
+    assert_eq!(parse_typed_count("2.5"), None);
+    assert_eq!(parse_typed_count("2m"), None);
+}

@@ -2203,3 +2203,56 @@ pub fn selection_connector_distance(entities: &[(Handle, EntityType)], fuzz: f64
         .collect::<Option<Vec<_>>>()?;
     ocs_geom::space::endpoint_join::planar_connector_distance(&points, fuzz)
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn pedit() -> PeditCommand {
+        PeditCommand::new(HashMap::default(), 0, 6, 6)
+    }
+
+    /// PEDIT reads its widths and fuzz distance as lengths and a vertex tangent
+    /// as a direction.
+    #[test]
+    fn pedit_reads_widths_fuzz_and_tangent() {
+        in_units(4, || {
+            let mut command = pedit();
+            command.target = Some(Handle::new(7));
+            command.mode = Mode::AwaitWidth;
+            match command.on_text_input("1cm") {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    op: PeditOp::SetWidth(w),
+                    ..
+                })) => assert_eq!(w, 10.0),
+                _ => panic!("expected a width"),
+            }
+
+            let mut command = pedit();
+            command.mode = Mode::PolyWidthStart(0, 0.0);
+            let _ = command.on_text_input("1cm");
+            assert!(matches!(command.mode, Mode::PolyWidthEnd(0, w) if w == 10.0));
+
+            let mut command = pedit();
+            command.mode = Mode::MultipleJoin;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.join_fuzz, 10.0);
+        });
+        // A tangent counts from ANGBASE: 0 with ANGBASE at 90 degrees is up.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = pedit();
+        command.mode = Mode::PolyTangent(0);
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        let tangent = command.vertex_tangents.get(&0).copied().unwrap_or(f64::NAN);
+        assert!(
+            (tangent - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
+            "{tangent}"
+        );
+    }
+}

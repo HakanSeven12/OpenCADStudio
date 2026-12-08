@@ -8,7 +8,7 @@ use document::{EntityType, Handle};
 use iced::Task;
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
-use crate::modules::civil::parcel_layout::{ParcelLayoutCommand, Tool, LAYOUT_ADD, LAYOUT_END, LAYOUT_TOOL};
+use crate::modules::civil::parcel_layout::{ParcelLayoutCommand, Tool, LAYOUT_ADD, LAYOUT_END, LAYOUT_JOIN, LAYOUT_PICK, LAYOUT_TOOL};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
 use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, LAYOUT_PARAMETERS};
@@ -35,6 +35,8 @@ pub struct ParcelDialogs {
     resume: Option<Tool>,
     /// The radius Two points and radius offered last.
     last_radius: f64,
+    /// Parcel Union: the destination, then the parcels picked to join it.
+    union: Vec<Handle>,
 }
 
 /// What the layout tools' lot lines and parcels take.
@@ -582,6 +584,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.palettes.parcel_layout.current = match tool {
             Tool::Idle => None,
+            Tool::UnionJoin => Some(Tool::Union.keyword()),
             t => Some(t.keyword()),
         };
         let c = ParcelLayoutCommand::new(tool, self.dialogs.parcel_dialogs.last_radius);
@@ -605,10 +608,13 @@ impl OpenCADStudio {
             self.open_parcel_create(ParcelForm::Layout);
             return Task::none();
         }
+        if tool == "SUBEDITOR" {
+            return self.toggle_parcel_layout_parameters();
+        }
         match Tool::from_keyword(tool) {
             // Measured: the first drawing tool after the pallet opens asks
             // Create Parcels - Layout first.
-            Some(t) if !self.palettes.parcel_layout.settled => {
+            Some(t) if !self.palettes.parcel_layout.settled && !t.picks() => {
                 self.dialogs.parcel_dialogs.resume = Some(t);
                 self.open_parcel_create(ParcelForm::Layout);
             }
@@ -663,6 +669,7 @@ impl OpenCADStudio {
         if self.tabs[i].active_cmd.as_ref().is_some_and(|c| c.name() == "CREATEPARCELBYLAYOUT") {
             self.tabs[i].active_cmd = None;
         }
+        self.dialogs.parcel_dialogs.union.clear();
         let l = &mut self.palettes.parcel_layout;
         l.open = false;
         l.current = None;
@@ -670,6 +677,241 @@ impl OpenCADStudio {
         self.dock_set_open(PanelId::ParcelLayoutTools, false)
     }
 }
+
+/// A quadrant bearing as the layout tools show it (`N90° 00' 00"E`).
+fn bearing(a: Vector2, b: Vector2) -> String {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let mut seconds = (dx.abs().atan2(dy.abs()).to_degrees() * 3600.0).round() as i64;
+    let degrees = seconds / 3600;
+    seconds -= degrees * 3600;
+    format!("{}{}° {:02}' {:02}\"{}", if dy >= 0.0 { 'N' } else { 'S' }, degrees, seconds / 60, seconds % 60, if dx >= 0.0 { 'E' } else { 'W' })
+}
+
+/// A station as the layout tools show it (`0+200.00m`).
+fn station(s: f64) -> String {
+    let hundredths = (s * 100.0).round() as i64;
+    format!("{}+{:06.2}m", hundredths / 100_000, (hundredths % 100_000) as f64 / 100.0)
+}
+
+/// The rows Parcel Layout Parameters shows for a lot line piece (measured
+/// on a straight piece; an arc piece names its kind "Curve").
+fn sub_entity_rows(p: &c3d::LotLinePiece) -> Vec<(&'static str, String, bool)> {
+    let point = |v: Vector2| format!("({:.4}m,{:.4}m,0.0000m)", v.x, v.y);
+    vec![
+        ("Type", if p.bulge == 0.0 { "Line" } else { "Curve" }.into(), false),
+        ("Tangency Constraint", "Not Constrained (Fixed)".into(), true),
+        ("Parameter Constraint Lock", String::new(), false),
+        ("Parameter Constraint", "Two points".into(), false),
+        ("Length", format!("{:.3}m", p.length), false),
+        ("Direction", bearing(p.start, p.end), false),
+        ("Start Station", station(p.station), false),
+        ("End Station", station(p.station + p.length), false),
+        ("Start Point", point(p.start), false),
+        ("End Point", point(p.end), false),
+        ("Pass Through Point1", point(p.start), true),
+        ("Pass Through Point2", point(p.end), true),
+    ]
+}
+
+/// The distance from `p` to a piece (an arc's flattened run).
+fn piece_distance(piece: &c3d::LotLinePiece, p: Vector2) -> f64 {
+    let (a, b) = (piece.start, piece.end);
+    let mut points = vec![a];
+    if piece.bulge != 0.0 {
+        let sweep = 4.0 * piece.bulge.atan();
+        let chord = b - a;
+        let half = chord.length() / 2.0;
+        let r = half / (sweep / 2.0).sin();
+        let mid = Vector2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let normal = Vector2::new(-chord.y, chord.x) * (1.0 / chord.length());
+        let centre = mid + normal * (r * (sweep / 2.0).cos());
+        let start = (a.y - centre.y).atan2(a.x - centre.x);
+        for k in 1..32 {
+            let t = start + sweep * k as f64 / 32.0;
+            points.push(Vector2::new(centre.x + r.abs() * t.cos(), centre.y + r.abs() * t.sin()));
+        }
+    }
+    points.push(b);
+    points
+        .windows(2)
+        .map(|w| {
+            let d = w[1] - w[0];
+            let t = if d.length() == 0.0 { 0.0 } else { ((p - w[0]).dot(&d) / d.dot(&d)).clamp(0.0, 1.0) };
+            (w[0] + d * t - p).length()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The record's class name (`AECC_PARCEL_SEGMENT`, `AECC_PARCEL`).
+fn arch_name(doc: &document::Document, h: Handle) -> Option<String> {
+    match doc.get_entity(h) {
+        Some(EntityType::Extended(x)) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) => Some(a.dxf_name.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl OpenCADStudio {
+    /// The lot line piece a pick took: the picked lot line's nearest piece,
+    /// or (a parcel picked on its boundary) the nearest piece of any lot
+    /// line; nothing when no lot line or parcel lay under the pick.
+    fn lot_line_piece_at(&self, picked: Handle, p: Vector2) -> Option<(Handle, usize, c3d::LotLinePiece)> {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let lines: Vec<Handle> = match arch_name(doc, picked).as_deref() {
+            Some("AECC_PARCEL_SEGMENT") => vec![picked],
+            Some("AECC_PARCEL") => doc.entities().filter(|e| matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL_SEGMENT"))).map(|e| e.common().handle).collect(),
+            _ => return None,
+        };
+        lines
+            .into_iter()
+            .filter_map(|h| c3d::lot_line_pieces(doc, h).map(|pieces| (h, pieces)))
+            .flat_map(|(h, pieces)| pieces.into_iter().enumerate().map(move |(k, piece)| (h, k, piece)))
+            .min_by(|x, y| piece_distance(&x.2, p).total_cmp(&piece_distance(&y.2, p)))
+    }
+
+    /// The parcel a pick took: the picked parcel, else the one the point
+    /// lies in.
+    fn parcel_at_pick(&self, picked: Handle, p: Vector2) -> Option<Handle> {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let is_parcel = match doc.get_entity(picked) {
+            Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.parcel_site().is_some()),
+            _ => false,
+        };
+        if is_parcel { Some(picked) } else { c3d::parcel_at(doc, p) }
+    }
+
+    /// Parcel Layout Parameters (the Sub-entity Editor button) opens or
+    /// closes beside the pallet.
+    fn toggle_parcel_layout_parameters(&mut self) -> Task<Message> {
+        let id = PanelId::ParcelLayoutParameters;
+        let open = !self.palettes.parcel_layout.parameters_open;
+        if open {
+            if !self.dock_ui.dock.is_placed(id) {
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 24.0, 160.0, 300.0, 420.0));
+            }
+            self.palettes.parcel_layout.parameters_open = true;
+            self.dock_ui.dock.raise_float(id);
+            self.dock_reveal(id);
+            return Task::none();
+        }
+        self.dock_set_open(id, false)
+    }
+
+    /// A pick of Delete Sub-entity, Pick Sub-entity, Parcel Union or
+    /// Dissolve Parcel Union (`<tool> <handle> <x> <y>`). The tool asks
+    /// again after it (Parcel Union goes on to its parcels).
+    pub(in crate::app) fn parcel_layout_pick(&mut self, args: &str) -> Task<Message> {
+        let i = self.active_tab;
+        let mut parts = args.split_whitespace();
+        let tool = parts.next().and_then(Tool::from_keyword).unwrap_or(Tool::Idle);
+        let picked = parts.next().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new).unwrap_or(Handle::NULL);
+        let mut xy = parts.filter_map(|v| v.parse::<f64>().ok());
+        let p = Vector2::new(xy.next().unwrap_or(0.0), xy.next().unwrap_or(0.0));
+        let mut next = tool;
+        let mut task = Task::none();
+        match tool {
+            Tool::DeleteSub => {
+                if let Some((segment, piece, _)) = self.lot_line_piece_at(picked, p) {
+                    self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                    let doc = &mut self.tabs[i].scene.session.document;
+                    match c3d::remove_lot_line_piece(doc, segment, piece) {
+                        Ok(_) => self.parcel_layout_edited(i),
+                        Err(e) => self.command_line.push_error(&e.to_string()),
+                    }
+                }
+            }
+            Tool::PickSub => {
+                if let Some((_, _, piece)) = self.lot_line_piece_at(picked, p) {
+                    self.palettes.parcel_layout.sub_entity = sub_entity_rows(&piece);
+                    if !self.palettes.parcel_layout.parameters_open {
+                        task = self.toggle_parcel_layout_parameters();
+                    }
+                }
+            }
+            Tool::Union => {
+                if let Some(parcel) = self.parcel_at_pick(picked, p) {
+                    self.dialogs.parcel_dialogs.union = vec![parcel];
+                    next = Tool::UnionJoin;
+                }
+            }
+            Tool::UnionJoin => {
+                if let Some(parcel) = self.parcel_at_pick(picked, p) {
+                    let set = &mut self.dialogs.parcel_dialogs.union;
+                    if !set[1..].contains(&parcel) {
+                        set.push(parcel);
+                    }
+                    // Measured: "1 found", then "1 found, 2 total".
+                    let total = set.len() - 1;
+                    let line = if total == 1 { crate::tf!("{} found", 1).into_owned() } else { crate::tf!("{} found, {} total", 1, total).into_owned() };
+                    self.command_line.push_info(&line);
+                }
+            }
+            Tool::Dissolve => {
+                if let Some(parcel) = self.parcel_at_pick(picked, p) {
+                    let layer = self.tabs[i].active_layer.clone();
+                    let doc = &self.tabs[i].scene.session.document;
+                    let union = match doc.get_entity(parcel) {
+                        Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.parcel_entries().is_some_and(|e| e.1.len() > 1)),
+                        _ => false,
+                    };
+                    if union {
+                        self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                        let doc = &mut self.tabs[i].scene.session.document;
+                        match c3d::dissolve_parcel_union(doc, parcel, Some(&layer)) {
+                            Ok(_) => self.parcel_layout_edited(i),
+                            Err(e) => self.command_line.push_error(&e.to_string()),
+                        }
+                    }
+                }
+            }
+            _ => next = Tool::Idle,
+        }
+        self.start_parcel_layout_command(next);
+        task
+    }
+
+    /// Parcel Union's parcels picked (Enter): the union is made and the
+    /// tools' prompt comes back.
+    pub(in crate::app) fn parcel_layout_join(&mut self) {
+        let i = self.active_tab;
+        let set = std::mem::take(&mut self.dialogs.parcel_dialogs.union);
+        if let [destination, joined @ ..] = set.as_slice() {
+            if !joined.is_empty() {
+                self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                let doc = &mut self.tabs[i].scene.session.document;
+                match c3d::union_parcels(doc, *destination, joined) {
+                    Ok(()) => self.parcel_layout_edited(i),
+                    Err(e) => self.command_line.push_error(&e.to_string()),
+                }
+            }
+        }
+        self.start_parcel_layout_command(Tool::Idle);
+    }
+
+    /// A layout edit done: redrawn, and one more step for the pallet's Undo.
+    fn parcel_layout_edited(&mut self, i: usize) {
+        self.finish_parcel_edit(i, &[]);
+        let l = &mut self.palettes.parcel_layout;
+        l.undo += 1;
+        l.redo = 0;
+    }
+}
+
+fn start_layout_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let task = app.parcel_layout_pick(&command_text[LAYOUT_PICK.len()..]);
+    Some(task.chain(app.finish_dispatch(command_text)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_PICK, start: start_layout_pick });
+
+fn start_layout_join(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.parcel_layout_join();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_JOIN, start: start_layout_join });
 
 fn start_createparcelbylayout(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_parcel_layout();

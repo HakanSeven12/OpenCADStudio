@@ -102,6 +102,11 @@ pub struct ParcelLayoutTools {
     /// The layout steps this pallet made, for its own Undo/Redo.
     pub undo: usize,
     pub redo: usize,
+    /// Parcel Layout Parameters: the rows of the sub-entity Pick Sub-entity
+    /// took (label, value, editable), none before a pick.
+    pub sub_entity: Vec<(&'static str, String, bool)>,
+    /// Parcel Layout Parameters is open.
+    pub parameters_open: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -532,4 +537,26 @@ pub fn tool_label(tool: &str) -> String {
 pub fn view_layout_panel<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
     let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::ParcelLayoutTools, t!("Parcel Layout Tools").into_owned(), chrome);
     crate::ui::kit::palette(title_bar, scrollable(view_layout_tools(state)).height(Fill), width)
+}
+
+/// Parcel Layout Parameters (the layout tools' Sub-entity Editor): the
+/// Parameter | Value rows of the lot line piece Pick Sub-entity took, under
+/// a Geometry heading; rows the tools do not change are muted. Empty
+/// before a pick.
+pub fn view_layout_parameters<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::ParcelLayoutParameters, t!("Parcel Layout Parameters").into_owned(), chrome);
+    let mut grid = column![row![small(t!("Parameter").into_owned()).width(Fill), small(t!("Value").into_owned()).width(Fill)].spacing(8)].spacing(3);
+    if !state.sub_entity.is_empty() {
+        grid = grid.push(text(t!("Geometry").into_owned()).size(11).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT }));
+        for (label, value, editable) in &state.sub_entity {
+            let (mut l, mut v) = (small(t!(*label).into_owned()), small(t!(value.as_str()).into_owned()));
+            if !editable {
+                l = l.style(muted_style);
+                v = v.style(muted_style);
+            }
+            grid = grid.push(row![l.width(Fill), v.width(Fill)].spacing(8).align_y(iced::Center).padding(iced::Padding { left: 12.0, ..iced::Padding::ZERO }));
+        }
+    }
+    let body = container(grid).padding(6).width(Fill).style(crate::ui::window::pdf_dialogs::well_style);
+    crate::ui::kit::palette(title_bar, scrollable(container(body).padding(6)).height(Fill), width)
 }

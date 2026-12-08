@@ -12,6 +12,11 @@ pub const LAYOUT_ADD: &str = "_PARCELLAYOUT_ADD";
 pub const LAYOUT_END: &str = "_PARCELLAYOUT_END";
 /// A pallet button: `<tool>`.
 pub const LAYOUT_TOOL: &str = "_PARCELLAYOUT_TOOL";
+/// A pick of a sub-entity or parcel tool: `<tool> <handle hex> <x> <y>`
+/// (handle 0 when nothing lay under the pick).
+pub const LAYOUT_PICK: &str = "_PARCELLAYOUT_PICK";
+/// Parcel Union's parcels were picked (Enter): the union is made.
+pub const LAYOUT_JOIN: &str = "_PARCELLAYOUT_JOIN";
 
 /// The drawing tools this command runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +27,17 @@ pub enum Tool {
     Curve3,
     Curve2R,
     Tangents,
+    /// "Select subentity to remove:" (Delete Sub-entity).
+    DeleteSub,
+    /// "Select subentity:" (Pick Sub-entity).
+    PickSub,
+    /// "Select the destination parcel:" (Parcel Union).
+    Union,
+    /// "Select Parcels and press Enter:" (Parcel Union, after the
+    /// destination).
+    UnionJoin,
+    /// "Select Parcel:" (Dissolve Parcel Union).
+    Dissolve,
 }
 
 impl Tool {
@@ -31,8 +47,18 @@ impl Tool {
             "CURVE3" => Tool::Curve3,
             "CURVE2R" => Tool::Curve2R,
             "TANGENTS" => Tool::Tangents,
+            "DELETESUB" => Tool::DeleteSub,
+            "PICKSUB" => Tool::PickSub,
+            "UNION" => Tool::Union,
+            "UNIONJOIN" => Tool::UnionJoin,
+            "DISSOLVE" => Tool::Dissolve,
             _ => return None,
         })
+    }
+
+    /// A tool that picks lot line pieces or parcels rather than points.
+    pub fn picks(self) -> bool {
+        matches!(self, Tool::DeleteSub | Tool::PickSub | Tool::Union | Tool::UnionJoin | Tool::Dissolve)
     }
 
     pub fn keyword(self) -> &'static str {
@@ -42,6 +68,11 @@ impl Tool {
             Tool::Curve3 => "CURVE3",
             Tool::Curve2R => "CURVE2R",
             Tool::Tangents => "TANGENTS",
+            Tool::DeleteSub => "DELETESUB",
+            Tool::PickSub => "PICKSUB",
+            Tool::Union => "UNION",
+            Tool::UnionJoin => "UNIONJOIN",
+            Tool::Dissolve => "DISSOLVE",
         }
     }
 }
@@ -134,6 +165,11 @@ impl CadCommand for ParcelLayoutCommand {
         let n = self.points.len();
         match self.tool {
             Tool::Idle => crate::t!("Select from the layout tools or [eXit]:").into_owned(),
+            Tool::DeleteSub => crate::t!("Select subentity to remove:").into_owned(),
+            Tool::PickSub => crate::t!("Select subentity:").into_owned(),
+            Tool::Union => crate::t!("Select the destination parcel:").into_owned(),
+            Tool::UnionJoin => crate::t!("Select Parcels and press Enter:").into_owned(),
+            Tool::Dissolve => crate::t!("Select Parcel:").into_owned(),
             _ if n == 0 => crate::t!("Specify start point:").into_owned(),
             Tool::FixedLine | Tool::Tangents => crate::t!("Specify next point:").into_owned(),
             Tool::Curve3 if n == 1 => crate::t!("Specify second point:").into_owned(),
@@ -162,6 +198,16 @@ impl CadCommand for ParcelLayoutCommand {
         InputKind::Point
     }
 
+    fn needs_entity_pick(&self) -> bool {
+        self.tool.picks()
+    }
+
+    /// The pick goes to the application, which finds the lot line piece or
+    /// parcel under it.
+    fn on_entity_pick(&mut self, handle: document::Handle, pt: DVec3) -> CmdResult {
+        CmdResult::Dispatch(format!("{LAYOUT_PICK} {} {:X} {} {}", self.tool.keyword(), handle.value(), pt.x, pt.y))
+    }
+
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim().to_ascii_uppercase();
         if typed.is_empty() {
@@ -174,6 +220,7 @@ impl CadCommand for ParcelLayoutCommand {
                 "X" | "EXIT" => Some(CmdResult::Dispatch(LAYOUT_END.to_string())),
                 _ => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
             },
+            t if t.picks() && !coordinate => Some(CmdResult::ReportError(crate::t!("*Invalid selection*").into_owned())),
             Tool::Curve2R if !self.points.is_empty() => match self.radius {
                 Radius::Asking | Radius::SecondPoint(_) if typed == "D" || typed == "DEGREE" => {
                     self.radius = Radius::Degree;
@@ -220,6 +267,7 @@ impl CadCommand for ParcelLayoutCommand {
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.tool {
             Tool::Idle => CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned()),
+            Tool::DeleteSub | Tool::PickSub | Tool::Union | Tool::UnionJoin | Tool::Dissolve => CmdResult::NeedPoint,
             Tool::FixedLine => {
                 self.points.push(pt);
                 if self.points.len() == 2 {
@@ -282,6 +330,10 @@ impl CadCommand for ParcelLayoutCommand {
         match self.tool {
             // Measured: Enter at the tools' prompt asks again.
             Tool::Idle => CmdResult::NeedPoint,
+            // Measured: Enter ends Parcel Union's selection and makes the
+            // union; at the other pick prompts it ends the tool.
+            Tool::UnionJoin => CmdResult::Dispatch(LAYOUT_JOIN.to_string()),
+            t if t.picks() => self.idle(),
             _ if self.points.is_empty() => self.idle(),
             Tool::Tangents if self.points.len() >= 2 => {
                 let mut points: Vec<(DVec3, f64)> = self.points.iter().map(|p| (*p, 0.0)).collect();

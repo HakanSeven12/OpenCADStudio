@@ -1016,7 +1016,11 @@ pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document
 
 /// A parcel without a drawn cache: the boundary of its face in its site's topology.
 fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
-    let (_, face) = data.parcel_face()?;
+    // A parcel union covers the faces of every parcel it joined.
+    let faces: Vec<i32> = match data.parcel_entries() {
+        Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
+        None => vec![data.parcel_face()?.1],
+    };
     let site = data.parcel_site()?;
     // The site's container: the topology record that refers to the site.
     // W2: found once and memoized against a fingerprint of the object set
@@ -1025,7 +1029,7 @@ fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out
     let topology = site_topology(document, site)?;
     let components = style_components(document, &data.decode().handles, "AECC_PARCEL_STYLE");
     let style = component(document, components.as_deref(), 0).or(Some(ProxyStyle::default()));
-    for run in topology.face_polylines(face) {
+    for run in faces.iter().flat_map(|f| topology.face_polylines(*f)) {
         styled(out, style, run.into_iter().map(|p| [p.x, p.y, 0.0]).collect());
     }
     // The area label: the parcel's name at its label point, in its area

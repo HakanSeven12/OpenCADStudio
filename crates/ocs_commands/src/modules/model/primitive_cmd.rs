@@ -1698,7 +1698,12 @@ impl PrimitiveCommand {
                 return Some(CmdResult::NeedPoint);
             }
             PyramidStep::Sides => {
-                let sides = token.parse::<usize>().ok()?;
+                let sides = crate::entities::entry::parse_entry(
+                    token,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|sides| *sides >= 0.0)? as usize;
                 if !(3..=32).contains(&sides) {
                     return None;
                 }
@@ -2934,7 +2939,7 @@ impl CadCommand for PrimitiveCommand {
         if !self.height_step {
             return None;
         }
-        let h: f64 = raw.trim().parse().ok().filter(|v| *v > 0.0)?;
+        let h = crate::entities::common::parse_typed_length(raw).filter(|v| *v > 0.0)?;
         Some(self.commit(h))
     }
 

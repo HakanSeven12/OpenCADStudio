@@ -43,9 +43,10 @@ impl Mesh3dCommand {
     }
 
     fn parse_size(text: &str) -> Option<usize> {
-        text.trim()
-            .parse::<usize>()
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
             .ok()
+            .filter(|value| *value >= 0.0)
+            .map(|value| value as usize)
             .filter(|value| (MIN_SIZE..=MAX_SIZE).contains(value))
     }
 
@@ -204,3 +205,16 @@ inventory::submit!(crate::command::CommandStart {
     names: &["3DMESH"],
     start: || Box::new(Mesh3dCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A mesh size is a count: arithmetic works, a fraction does not.
+    #[test]
+    fn a_mesh_size_is_a_count() {
+        assert_eq!(Mesh3dCommand::parse_size("=2*3"), Some(6));
+        assert_eq!(Mesh3dCommand::parse_size("2.5"), None);
+        assert_eq!(Mesh3dCommand::parse_size("-3"), None);
+    }
+}

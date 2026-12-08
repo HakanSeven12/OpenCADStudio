@@ -4,6 +4,8 @@ Open CAD Studio builds exact solids (boundary representation): faces, edges and 
 
 The tools are on the **Model** tab. For orbiting, views and visual styles, see [Navigating the Drawing](Navigating-the-Drawing#orbit-and-3d-views).
 
+A value typed at a 3D prompt takes unit names and arithmetic, as in a typed coordinate: a height, distance or radius takes `2m+45cm`, an angle takes `5d` or `0.1rad`, and a count (the sides of a pyramid, a mesh size) or a factor (a sweep scale) takes arithmetic but no unit names. The same holds for the values of a solid's history in the Properties panel. See [Typing numbers](Precision-Drawing#typing-numbers).
+
 ## Primitives
 
 | | Solid | Command |

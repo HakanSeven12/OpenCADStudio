@@ -1271,6 +1271,45 @@ mod tests {
     }
 
     #[test]
+    fn typed_numbers_default_and_survive_a_round_trip() {
+        use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
+        let old: crate::config::AppConfig =
+            serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();
+        assert_eq!(
+            old.settings.typed_numbers,
+            EntryConventions::DEFAULT,
+            "a config from before the group reads with the defaults"
+        );
+        let one: crate::config::AppConfig = serde_json::from_str(
+            r#"{"settings": {"typed_numbers": {"inch_marks": "one_unit_is_one_inch"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            one.settings.typed_numbers,
+            EntryConventions {
+                inch_marks: InchMarks::OneUnitIsOneInch,
+                ..EntryConventions::DEFAULT
+            },
+            "a choice missing from the file takes its default"
+        );
+        let changed = EntryConventions {
+            unitless: UnitlessReading::Refuse,
+            inch_marks: InchMarks::OneUnitIsOneInch,
+            dash_joins_fraction: true,
+            decimal_comma: false,
+            arithmetic_needs_equals: true,
+            check_units: false,
+            trig_unit: TrigUnit::Radians,
+        };
+        let mut cfg = old;
+        cfg.settings.typed_numbers = changed;
+        let text = serde_json::to_string(&cfg).unwrap();
+        assert!(text.contains(r#""unitless":"refuse""#), "{text}");
+        let back: crate::config::AppConfig = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.settings.typed_numbers, changed);
+    }
+
+    #[test]
     fn script_commands_default_on_and_survive_a_round_trip() {
         let missing: crate::config::AppConfig =
             serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();

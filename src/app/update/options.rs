@@ -280,6 +280,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::TypedNumbersChanged(conventions) => {
+                self.prefs.typed_numbers = conventions;
+                crate::entities::entry::set_entry_conventions(conventions);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ZoomFactorChanged(factor) => {
                 self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                 // The field beside the slider reads the same value, so the

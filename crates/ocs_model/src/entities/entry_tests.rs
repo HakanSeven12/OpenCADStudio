@@ -39,8 +39,11 @@ fn conventions_round_trip() {
     };
     set_entry_conventions(changed);
     assert_eq!(stored_entry_conventions(), changed);
-    // The reader in a test still sees its thread's value, not the stored one.
-    assert_eq!(entry_conventions(), EntryConventions::DEFAULT);
+    // The reader in a test sees what its own thread set, never what another
+    // thread set.
+    assert_eq!(entry_conventions(), changed);
+    let other = std::thread::spawn(entry_conventions).join().unwrap();
+    assert_eq!(other, EntryConventions::DEFAULT);
     set_entry_conventions(EntryConventions::default());
     assert_eq!(stored_entry_conventions(), EntryConventions::default());
 

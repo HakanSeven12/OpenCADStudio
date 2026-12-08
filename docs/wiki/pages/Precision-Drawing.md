@@ -36,13 +36,27 @@ At a command prompt and in a typed coordinate, a length or an angle can carry a 
 
 **Angle units:** `deg` or `d` or `°`, `rad` or `r`, `grad` or `g`, and degrees, minutes and seconds (`45d30'15"`). A surveyor's bearing (`N45d30'E`) must be the whole entry. In an angle, `'` and `"` are minutes and seconds; in a length, they are feet and inches.
 
-**Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash joins feet and inches only right after the feet mark (`5'-9"`); anywhere else it subtracts, so `9-1/2` is 8.5.
+**Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash right after the feet mark joins feet and inches (`5'-9"`). In a drawing that shows architectural or fractional units, a dash between a whole number and a fraction also joins, so `9-1/2` is 9.5. In other drawings that dash subtracts, so `9-1/2` is 8.5.
 
 Feet and inch marks convert to the drawing's unit: `5'` is 1524 in a drawing in millimetres. A drawing that shows lengths in feet and inches (architectural or engineering format) reads the marks as one unit to the inch, so what it shows can be typed back. A drawing with no unit reads unit names by its measurement system (imperial: one unit is one inch; metric: one unit is one millimetre).
 
 A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle.
 
 Dynamic input fields and the number boxes of dialogs take unit names in later releases.
+
+### Typed number preferences
+
+Users do not agree on some of these rules. Set them in **Options › User Preferences › Typed numbers**. They apply to you in every drawing.
+
+| Preference | Default | The other choices |
+|---|---|---|
+| Drawings with no unit read unit names as | The measurement system (`MEASUREMENT`) | Inches; Millimetres; Refuse unit names |
+| Feet and inch marks | Convert to the drawing's unit | One unit is one inch (`5'` is 60 in every drawing) |
+| A dash joins a whole number and a fraction | Off (`9-1/2` is 8.5) | On (`9-1/2` is 9.5). Architectural and fractional drawings always join. |
+| A comma at a single-value prompt is a decimal point | On (`2,5` is 2.5) | Off: the comma is an error |
+| Arithmetic needs a leading `=` | Off | On: type `=2m+45cm`. `1/2"` and `9 1/2` stay numbers. |
+| Check units in arithmetic | On (`2m * 3m` is refused as a length) | Off: it gives a number |
+| Trigonometry reads plain angles in | The drawing's angle unit | Radians. An angle with a unit (`sin(30deg)`) is always correct. |
 
 ## Dynamic input
 

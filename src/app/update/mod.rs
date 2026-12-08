@@ -1998,3 +1998,6 @@ mod doc_tab_layouts_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;
+
+#[cfg(test)]
+mod typed_numbers_tests;

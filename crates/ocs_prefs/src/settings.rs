@@ -281,6 +281,11 @@ pub struct UserSettings {
     /// The numeric keypad's decimal key always types a decimal point; off,
     /// it types the layout's character (a comma then separates coordinates).
     pub keypad_decimal_point: bool,
+    /// Options > User Preferences > Typed numbers: how a typed length or
+    /// angle is read (unit names in a drawing with no unit, the feet and inch
+    /// marks, the dash, the decimal comma, a leading `=`, unit checks, the
+    /// angle unit of trigonometry).
+    pub typed_numbers: crate::entities::entry::EntryConventions,
     /// Interface scale in percent, on top of the display's own scale.
     pub ui_scale_percent: u16,
     pub zoom_factor: i32,
@@ -954,6 +959,7 @@ impl Default for UserSettings {
             // A Mac's built-in trackpad is the common case there.
             touchpad_pan: cfg!(target_os = "macos"),
             keypad_decimal_point: true,
+            typed_numbers: crate::entities::entry::EntryConventions::DEFAULT,
             ui_scale_percent: 100,
             zoom_factor: 60,
             cursor_size: 5,
@@ -1270,6 +1276,45 @@ mod tests {
         );
         assert!(!cfg.settings.pick_add, "the rest of the file must survive");
         assert_eq!(cfg.settings.savetime_min, 42);
+    }
+
+    #[test]
+    fn typed_numbers_default_and_survive_a_round_trip() {
+        use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
+        let old: crate::config::AppConfig =
+            serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();
+        assert_eq!(
+            old.settings.typed_numbers,
+            EntryConventions::DEFAULT,
+            "a config from before the group reads with the defaults"
+        );
+        let one: crate::config::AppConfig = serde_json::from_str(
+            r#"{"settings": {"typed_numbers": {"inch_marks": "one_unit_is_one_inch"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            one.settings.typed_numbers,
+            EntryConventions {
+                inch_marks: InchMarks::OneUnitIsOneInch,
+                ..EntryConventions::DEFAULT
+            },
+            "a choice missing from the file takes its default"
+        );
+        let changed = EntryConventions {
+            unitless: UnitlessReading::Refuse,
+            inch_marks: InchMarks::OneUnitIsOneInch,
+            dash_joins_fraction: true,
+            decimal_comma: false,
+            arithmetic_needs_equals: true,
+            check_units: false,
+            trig_unit: TrigUnit::Radians,
+        };
+        let mut cfg = old;
+        cfg.settings.typed_numbers = changed;
+        let text = serde_json::to_string(&cfg).unwrap();
+        assert!(text.contains(r#""unitless":"refuse""#), "{text}");
+        let back: crate::config::AppConfig = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.settings.typed_numbers, changed);
     }
 
     #[test]

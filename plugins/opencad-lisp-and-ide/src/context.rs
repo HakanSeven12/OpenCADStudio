@@ -65,7 +65,7 @@ pub(crate) fn send_debug_host_async(
             .name("opencad-lisp-output".to_string())
             .spawn(move || {
                 while let Ok((s, r)) = rx.recv() {
-                    let _ = s.request(r);
+                    let _ = s.post(r);
                 }
             })
             .expect("spawn opencad-lisp-output thread");

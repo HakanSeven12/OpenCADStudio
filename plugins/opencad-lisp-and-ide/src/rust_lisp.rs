@@ -10760,6 +10760,77 @@ mod tests {
     }
 
     #[test]
+    fn entmod_changes_the_dimension_style_of_a_dimension() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = crate::context::DebugHost::new(None);
+        let _ = host.document_mut().dim_styles.add(DimStyle::new("Site"));
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        // A dimension the drawing already holds, with a style of its own.
+        let mut held = ocs_plugin_api::host::codec::entities::DimensionLinear::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(6.0, 0.0, 0.0),
+        );
+        held.definition_point = Vector3::new(6.0, 2.0, 0.0);
+        held.base.definition_point = held.definition_point;
+        held.base.style_name = "Standard".into();
+        let held = host.add_entity(EntityType::Dimension(Box::new(CadDimension::Linear(held)))).value();
+        let code = format!(r#"
+          (setq h (handent "{held:X}"))
+          (setq e (entget h))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (setq held_style (cdr (assoc 3 (entget h))))
+        "#);
+        assert!(eval_lisp_expr(&code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        assert!(
+            host.document().get_entity(Handle::new(held)).is_some_and(|e| matches!(
+                e, EntityType::Dimension(d) if d.base().style_name == "Site"
+            )),
+            "held dimension keeps its old style"
+        );
+        let code = r#"
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (setq a (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (setq e (entget (vlax-vla-object->ename a)))
+          (show "BEFORE" (cdr (assoc 3 e)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "AFTER" (cdr (assoc 3 (entget (vlax-vla-object->ename a)))))
+          (entmake '((0 . "DIMENSION") (8 . "Dims") (70 . 33) (10 0.0 2.0 0.0) (13 0.0 0.0 0.0) (14 5.0 0.0 0.0)))
+          (setq e (entget (entlast)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "MADE" (cdr (assoc 3 (entget (entlast)))))
+          (entmod (list (assoc -1 e) (cons 3 "Standard")))
+          (show "SHORT" (cdr (assoc 3 (entget (entlast)))))
+          (foreach l '(((70 . 4) (10 5.0 0.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 3) (10 5.0 0.0 0.0) (15 -5.0 0.0 0.0))
+                       ((70 . 2) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0) (16 3.0 3.0 0.0))
+                       ((70 . 5) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 6) (10 1.0 1.0 0.0) (13 1.0 1.0 0.0) (14 2.0 3.0 0.0)))
+            (entmake (append '((0 . "DIMENSION") (8 . "Dims")) l))
+            (setq e (entget (entlast)))
+            (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+            (show (strcat "KIND" (itoa (cdr (assoc 70 l)))) (cdr (assoc 3 (entget (entlast))))))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"AFTER="Site""#,
+            r#"MADE="Site""#,
+            r#"SHORT="Standard""#,
+            r#"KIND4="Site""#,
+            r#"KIND3="Site""#,
+            r#"KIND2="Site""#,
+            r#"KIND5="Site""#,
+            r#"KIND6="Site""#,
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+    }
+
+    #[test]
     fn test_vla_and_entmake_dimensions() {
         use ocs_plugin_api::host::codec::tables::DimStyle;
         let mut host = crate::context::DebugHost::new(None);

@@ -119,7 +119,14 @@ impl CadCommand for GripSetCommand {
             return Some(
                 if text.eq_ignore_ascii_case("Reposition") || text.eq_ignore_ascii_case("R") {
                     self.finish(None)
-                } else if let Ok(count) = text.parse::<usize>() {
+                } else if let Some(count) = crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|count| *count >= 0.0)
+                .map(|count| count as usize)
+                {
                     if self.candidates[index].1.contains(&count) {
                         self.finish(Some(count))
                     } else {

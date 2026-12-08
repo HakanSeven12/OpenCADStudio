@@ -528,20 +528,23 @@ impl CadCommand for ActionCommand {
         }
 
         if let Some(multiplier) = self.override_input {
-            let Ok(value) = s.trim().parse::<f64>() else {
+            // The multiplier is a factor; the offset an angle in the
+            // drawing's angle unit, kept in radians.
+            let value = if multiplier {
+                crate::entities::entry::parse_entry(s, crate::entities::entry::EntryKind::Scalar)
+                    .ok()
+            } else {
+                crate::entities::common::parse_typed_angle(s)
+            };
+            let Some(value) = value else {
                 return Some(CmdResult::ReportError(
                     crate::t!("Enter a finite action override.").into_owned(),
                 ));
             };
-            if !value.is_finite() {
-                return Some(CmdResult::ReportError(
-                    crate::t!("Enter a finite action override.").into_owned(),
-                ));
-            }
             if multiplier {
                 self.multiplier = value;
             } else {
-                self.angle_offset = value.to_radians();
+                self.angle_offset = value;
             }
             self.override_input = None;
             return Some(CmdResult::NeedPoint);
@@ -612,7 +615,8 @@ impl CadCommand for ActionCommand {
                 .find(|p| Some(p.handle) == self.parameter)
                 .unwrap();
             if self.column_offset.is_none() {
-                let Ok(dist) = s.trim().parse::<f64>() else {
+                // No decimal comma: `5,5` is a point, refused below.
+                let Some(dist) = crate::entities::common::parse_length(s) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("Specify a positive distance as a single value, not a point.")
                             .into_owned(),
@@ -632,7 +636,8 @@ impl CadCommand for ActionCommand {
                 return Some(CmdResult::NeedPoint);
             }
             if p.xy && self.row_offset.is_none() {
-                let Ok(dist) = s.trim().parse::<f64>() else {
+                // No decimal comma: `5,5` is a point, refused below.
+                let Some(dist) = crate::entities::common::parse_length(s) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("Specify a positive distance as a single value, not a point.")
                             .into_owned(),

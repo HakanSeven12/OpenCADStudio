@@ -667,8 +667,9 @@ impl CadCommand for PeditCommand {
             Mode::PolyMove(_) | Mode::PolyInsert(_) => None,
             Mode::PolyTangent(index) => {
                 // A tangent direction: from ANGBASE in the ANGDIR sense, as
-                // every typed direction reads.
-                let angle = crate::entities::common::parse_typed_direction(text)?;
+                // every typed direction reads. No decimal comma: `5,5` is a
+                // point, which `on_point` turns into the tangent's direction.
+                let angle = crate::entities::common::parse_direction(text)?;
                 self.vertex_tangents.insert(*index, angle.rem_euclid(TAU));
                 self.mode = Mode::PolyVertex(*index);
                 Some(CmdResult::NeedPoint)

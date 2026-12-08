@@ -1024,13 +1024,16 @@ impl OpenCADStudio {
         if self.plot_ui.plot_dialog.plot_offset_from_edge {
             return (x, y);
         }
+        let (left, bottom, ..) = self.dialog_margins_mm();
+        (x + left, y + bottom)
+    }
+
+    /// The unprintable margins of the dialog's sheet as they lie on the
+    /// page, `(left, bottom, right, top)` in millimetres.
+    pub(in crate::app) fn dialog_margins_mm(&self) -> (f64, f64, f64, f64) {
         let ps = self.plot_settings_from_dialog(self.dialog_base_settings());
         let m = ps.margins;
-        let (left, bottom, ..) = crate::scene::rotated_margins(
-            (m.left, m.bottom, m.right, m.top),
-            ps.rotation.to_code(),
-        );
-        (x + left, y + bottom)
+        crate::scene::rotated_margins((m.left, m.bottom, m.right, m.top), ps.rotation.to_code())
     }
 
     /// The settings the dialog edits on top of: the named page setup it was
@@ -2086,26 +2089,24 @@ impl OpenCADStudio {
                     plot_content_extents(&content).unwrap_or((x0, y0, x1, y1));
                 let content_w = (max_x - min_x).max(1e-9);
                 let content_h = (max_y - min_y).max(1e-9);
-                let scale = if self.plot_ui.plot_dialog.fit_to_paper {
-                    const MARGIN: f64 = 1.05;
-                    ((paper_w / MARGIN) / content_w)
-                        .min((paper_h / MARGIN) / content_h)
-                        .max(1e-9)
+                use crate::entities::layout_sheet::{window_to_printable, PlotScale};
+                let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
+                    PlotScale::Fit
                 } else {
                     // Millimetres per paper unit already, as in
                     // `area_plot_job` (#3437, #3769).
-                    plot_dialog_scale_factor(&self.plot_ui.plot_dialog).max(1e-9)
+                    PlotScale::Ratio(plot_dialog_scale_factor(&self.plot_ui.plot_dialog))
                 };
-                let target_x = if centered {
-                    (paper_w - content_w * scale) * 0.5
-                } else {
-                    origin_x
-                };
-                let target_y = if centered {
-                    (paper_h - content_h * scale) * 0.5
-                } else {
-                    origin_y
-                };
+                // Fitted and centred on the printable area, as in
+                // `area_plot_job`.
+                let (scale, centered_x, centered_y) = window_to_printable(
+                    (content_w, content_h),
+                    (paper_w, paper_h),
+                    self.dialog_margins_mm(),
+                    scale_sel,
+                );
+                let target_x = if centered { centered_x } else { origin_x };
+                let target_y = if centered { centered_y } else { origin_y };
                 (scale, target_x / scale - min_x, target_y / scale - min_y)
             } else if plot_layout {
                 // Map the complete paper-space sheet to the physical paper
@@ -4293,7 +4294,7 @@ impl OpenCADStudio {
     /// Render a selected rectangle through one shared Model/Paper path. The
     /// window may lie partly or wholly outside a paper sheet.
     pub(in crate::app) fn area_plot_job(&self, window: (f64, f64, f64, f64)) -> Option<PdfPageInput> {
-        use crate::entities::layout_sheet::{window_to_sheet, PlotScale};
+        use crate::entities::layout_sheet::{window_to_printable, PlotScale};
         let i = self.active_tab;
         let (x0, y0, x1, y1) = window;
         if (x1 - x0) < 1e-6 || (y1 - y0) < 1e-6 {
@@ -4316,8 +4317,13 @@ impl OpenCADStudio {
                 PlotScale::Fit
             }
         };
-        let (scale, centered_x, centered_y) =
-            window_to_sheet((win_w, win_h), (sheet_w, sheet_h), scale_sel);
+        // Fitted and centred on the printable area, as the page setup plots.
+        let (scale, centered_x, centered_y) = window_to_printable(
+            (win_w, win_h),
+            (sheet_w, sheet_h),
+            self.dialog_margins_mm(),
+            scale_sel,
+        );
         let (origin_x, origin_y) = self.dialog_plot_origin_mm();
         let target_x = if self.plot_ui.plot_dialog.center {
             centered_x

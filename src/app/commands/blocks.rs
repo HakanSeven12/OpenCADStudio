@@ -5,6 +5,16 @@ use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::AttachFileMsg;
 
+// App methods are emitted with OpenCADStudio's codegen unit. On Wasm, a
+// library archive can otherwise omit this separate unit's inventory records
+// and the private handlers they retain. Keep the unit linked, without changing
+// dispatch tables, profiles or constructor invocation.
+#[cfg(target_arch = "wasm32")]
+#[inline(never)]
+pub(super) fn retain_web_registrations() {
+    std::hint::black_box(());
+}
+
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["ERSTATE"]));

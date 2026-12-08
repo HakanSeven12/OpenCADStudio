@@ -180,6 +180,13 @@ pub(crate) struct AppCommandFamily {
 
 inventory::collect!(AppCommandFamily);
 
+/// Retain archive units whose application-command inventory is otherwise only
+/// reachable through their constructors on Wasm.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn retain_web_registrations() {
+    blocks::retain_web_registrations();
+}
+
 /// The registered families in their order.
 fn families() -> &'static [&'static AppCommandFamily] {
     static SORTED: std::sync::OnceLock<Vec<&'static AppCommandFamily>> = std::sync::OnceLock::new();

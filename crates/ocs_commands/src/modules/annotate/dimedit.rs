@@ -94,9 +94,8 @@ impl CadCommand for DimEditCommand {
         let value = text.trim();
         let keyword = value.to_ascii_uppercase();
         if let Step::Oblique(handles) = &mut self.step {
-            return value
-                .parse::<f64>()
-                .ok()
+            return crate::entities::common::parse_typed_angle(value)
+                .map(f64::to_degrees)
                 .filter(|degrees| (-85.0..=85.0).contains(degrees))
                 .map(|degrees| CmdResult::Edit(DocumentEdit::EditDimensions {
                     handles: std::mem::take(handles),
@@ -127,10 +126,9 @@ impl CadCommand for DimEditCommand {
                     text.to_string()
                 })),
             ),
-            Step::Rotate => value
-                .parse::<f64>()
-                .ok()
-                .map(|degrees| self.select(DimensionEditOperation::Rotate(degrees))),
+            // The text angle is a direction, as every typed text rotation.
+            Step::Rotate => crate::entities::common::parse_typed_direction(value)
+                .map(|rotation| self.select(DimensionEditOperation::Rotate(rotation.to_degrees()))),
             Step::Oblique(_) | Step::Select(_) | Step::SelectOblique => None,
         }
     }
@@ -194,3 +192,36 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DIMEDIT"],
     start: || Box::new(DimEditCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// DIMEDIT reads the obliquing angle as an angle and the text rotation as
+    /// a direction, both handed on in degrees.
+    #[test]
+    fn dimedit_reads_its_angles() {
+        let mut command = DimEditCommand::new();
+        command.step = Step::Oblique(vec![Handle::new(1)]);
+        assert!(matches!(
+            command.on_text_input("50g"),
+            Some(CmdResult::Edit(DocumentEdit::EditDimensions {
+                operation: DimensionEditOperation::Oblique(d),
+                ..
+            })) if (d - 45.0).abs() < 1e-9
+        ));
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = DimEditCommand::new();
+        command.step = Step::Rotate;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!(matches!(
+            command.step,
+            Step::Select(DimensionEditOperation::Rotate(d)) if (d - 90.0).abs() < 1e-9
+        ));
+    }
+}

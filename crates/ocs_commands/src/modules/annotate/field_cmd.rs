@@ -110,17 +110,17 @@ impl CadCommand for FieldPlaceCommand {
                     self.step = Step::Point;
                     return Some(CmdResult::NeedPoint);
                 }
-                match word.parse::<f64>() {
-                    Ok(v) if v > 0.0 => {
+                match crate::entities::common::parse_typed_length(&word) {
+                    Some(v) if v > 0.0 => {
                         self.height = v;
                         self.step = Step::Point;
                     }
-                    Ok(_) => {
+                    Some(_) => {
                         return Some(CmdResult::ReportError(
                             "Value must be positive and nonzero.".into(),
                         ))
                     }
-                    Err(_) => {
+                    None => {
                         return Some(CmdResult::ReportError(
                             "Requires numeric distance or two points.".into(),
                         ))

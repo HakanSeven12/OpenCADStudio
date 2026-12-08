@@ -969,17 +969,28 @@ impl CadCommand for MLeaderCommand {
             }
             Step::MaxPoints => {
                 // 0 leaves the count open (Enter ends the leader).
-                let Some(value) = text.parse::<usize>().ok().filter(|v| *v == 0 || *v >= 2) else {
+                let Some(value) = crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|v| *v == 0.0 || *v >= 2.0)
+                .map(|v| v as usize) else {
                     return invalid_input();
                 };
                 self.max_points = value;
                 self.step = Step::Options;
             }
             Step::FirstAngle | Step::SecondAngle => {
-                let Some(degrees) = text
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|d| [0.0, 15.0, 30.0, 45.0, 60.0, 90.0, 180.0].contains(d))
+                // One of the offered angles, typed in any angle unit (`50g`):
+                // the conversion can miss the choice by a rounding step.
+                let Some(degrees) = crate::entities::common::parse_typed_angle(text)
+                    .map(f64::to_degrees)
+                    .and_then(|typed| {
+                        [0.0, 15.0, 30.0, 45.0, 60.0, 90.0, 180.0]
+                            .into_iter()
+                            .find(|choice: &f64| (choice - typed).abs() < 1e-9)
+                    })
                 else {
                     return Some(CmdResult::ReportError(crate::tr!(
                         "mleader-prompt",
@@ -1488,3 +1499,22 @@ fn arrowhead_wings(tip: Vec3, next: Vec3, size: f32) -> [Vec3; 2] {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MLEADER"]
 }); // MLeaderCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// MLEADER reads its maximum points as a count and a constraint angle in
+    /// any angle unit, snapped to the offered choice.
+    #[test]
+    fn mleader_reads_points_and_angles() {
+        let mut command = MLeaderCommand::new();
+        command.step = Step::MaxPoints;
+        let _ = command.on_text_input("=2*2");
+        assert_eq!(command.max_points, 4);
+        command.step = Step::FirstAngle;
+        let _ = command.on_text_input("50g");
+        let first = command.first_angle.expect("45 degrees is offered");
+        assert!((first - 45f64.to_radians()).abs() < 1e-12);
+    }
+}

@@ -840,7 +840,13 @@ impl CadCommand for MLeaderCollectCommand {
                 Some(CmdResult::NeedPoint)
             }
             CollectStep::WrapNumber => {
-                let count = text.trim().parse::<u32>().ok().filter(|n| *n >= 1)?;
+                let count = crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|n| (1.0..=f64::from(u32::MAX)).contains(n))?;
+                let count = count as u32;
                 self.layout = MLeaderCollectLayout::WrapNumber(count);
                 store_collect_layout(self.layout);
                 self.step = CollectStep::Location;
@@ -1055,3 +1061,26 @@ inventory::submit!(crate::command::CommandStart {
     names: &["MLEADERCOLLECT"],
     start: || Box::new(MLeaderCollectCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// MLEADERCOLLECT reads its wrap number as a count.
+    #[test]
+    fn mleadercollect_reads_its_wrap_number() {
+        let mut command = MLeaderCollectCommand::new();
+        command.step = CollectStep::WrapNumber;
+        let _ = command.on_text_input("=2*3");
+        assert!(matches!(
+            command.layout,
+            MLeaderCollectLayout::WrapNumber(6)
+        ));
+        command.step = CollectStep::WrapNumber;
+        let _ = command.on_text_input("2.5");
+        assert!(
+            matches!(command.layout, MLeaderCollectLayout::WrapNumber(6)),
+            "not a whole number"
+        );
+    }
+}

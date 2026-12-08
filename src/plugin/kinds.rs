@@ -1,0 +1,813 @@
+//! The host's kind registry and the field catalog of a kind (API v47,
+//! stage S03a).
+//!
+//! A **kind** is an id the host assigns to one object type; ops address
+//! objects by kind plus ref, never by DXF name. The registry lists the five
+//! civil kinds the first version serves, how the host recognizes an object
+//! of each (the DXF name of its arch record, or the object name for the
+//! point group), and whether the kind is writable in this version — all
+//! five start read-only; writes arrive with a later stage. The catalog's
+//! two `writable` flags mean different things, and the catalog's `notes`
+//! say so: a field's flag says the field could be changed in the file
+//! format; the kind's flag says whether this version serves writes.
+//!
+//! A plugin reads a kind's catalog with the op `entity.describe@1`
+//! ([`ocs_plugin_api::ops::OP_DESCRIBE`]): each request item names one kind,
+//! and the host answers with the kind's catalog as the item's summary JSON
+//! text. The catalog has two parts:
+//!
+//! - **`record`** — the generic record fields, built by the record schema's
+//!   own field walk (`app::record_api::append_field_descriptions`) over the
+//!   registry types that make up the kind's record, in that walk's existing
+//!   shape. The record's identity paths are the read-only fields.
+//! - **`civil`** — the decoded civil parameters the first version serves,
+//!   each with its path under `/civil`, a type and a one-line meaning.
+//!   Parameters the design leaves out of the first version (design speeds,
+//!   the surface mesh and neighborhood, point-group override rules) are not
+//!   listed.
+//!
+//! The catalog carries a short fingerprint of the whole catalog text; the
+//! bridge read `plugin_ops` lists the same fingerprint, so a plugin can
+//! cache a catalog and know when it changed. A kind's catalog text stays
+//! under the 64 KiB an item summary may carry; if it did not, the host
+//! refuses the item with a reason naming that cap instead of truncating.
+//!
+//! Reads need no plugin identity in this version and nothing here writes.
+
+use ocs_plugin_api::ops::{self, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
+
+/// One decoded civil parameter of a kind's catalog.
+#[derive(Clone)]
+pub(crate) struct CivilParam {
+    /// The parameter's path under `/civil`.
+    pub path: &'static str,
+    /// The value's type, named the way the type registry names types.
+    pub kind: &'static str,
+    /// Whether the value is a list of that type.
+    pub sequence: bool,
+    /// A one-line meaning.
+    pub meaning: &'static str,
+}
+
+/// One registered kind: an id, how the host recognizes an object of the
+/// kind, where its record lives, and what this version serves.
+pub(crate) struct CivilKind {
+    /// The kind id ops carry.
+    pub id: &'static str,
+    /// The DXF name (or object name) an arch record carries to be of this
+    /// kind.
+    pub dxf_name: &'static str,
+    /// The record collection the kind's records live in.
+    pub collection: &'static str,
+    /// The collection's root type, the way the record schema reports it.
+    pub root_type: &'static str,
+    /// The registry types that make up the kind's record, each walked by the
+    /// record schema's field walk at its path prefix: `(prefix, type)`.
+    pub record_roots: &'static [(&'static str, &'static str)],
+    /// Whether writes of this kind are served in this version. All five
+    /// kinds start read-only; the write stage turns this on per kind.
+    pub writable: bool,
+    /// The decoded civil parameters of the first version, under `/civil`.
+    pub civil: &'static [CivilParam],
+}
+
+/// The record of every entity-backed civil kind: the entity's common part
+/// and its arch record, at the paths an entity record serializes them.
+const ENTITY_RECORD_ROOTS: &[(&str, &str)] = &[
+    ("/common", "EntityCommon"),
+    ("/data/Arch", "ArchEntityData"),
+];
+
+/// The record of the point group: an arch object under the drawing's
+/// objects.
+const OBJECT_RECORD_ROOTS: &[(&str, &str)] = &[("", "ArchObject")];
+
+/// The five civil kinds of the first version, in catalog order.
+pub(crate) static KINDS: &[CivilKind] = &[
+    CivilKind {
+        id: "alignment",
+        dxf_name: "AECC_ALIGNMENT",
+        collection: "entities",
+        root_type: "EntityType",
+        record_roots: ENTITY_RECORD_ROOTS,
+        writable: false,
+        civil: &[
+            CivilParam {
+                path: "/civil/start_station",
+                kind: "f64",
+                sequence: false,
+                meaning: "Stationing of the alignment's start point.",
+            },
+            CivilParam {
+                path: "/civil/station_equations",
+                kind: "StationEquation",
+                sequence: true,
+                meaning: "Station equations that renumber the alignment along its length.",
+            },
+            CivilParam {
+                path: "/civil/elements",
+                kind: "AlignmentElement",
+                sequence: true,
+                meaning: "Tangent, arc and spiral elements the alignment is built from.",
+            },
+            CivilParam {
+                path: "/civil/pieces",
+                kind: "AlignmentPiece",
+                sequence: true,
+                meaning: "Resolved alignment pieces with the geometry each piece spans.",
+            },
+            CivilParam {
+                path: "/civil/pieces_with_curvature",
+                kind: "AlignmentPiece",
+                sequence: true,
+                meaning: "Resolved alignment pieces with the curvature at each piece.",
+            },
+            CivilParam {
+                path: "/civil/geometry_points",
+                kind: "GeometryPoint",
+                sequence: true,
+                meaning: "Alignment geometry points: PIs, curve starts and ends, spiral points.",
+            },
+            CivilParam {
+                path: "/civil/newest_profile",
+                kind: "Handle",
+                sequence: false,
+                meaning: "Handle of the alignment's newest profile, if it has one.",
+            },
+            CivilParam {
+                path: "/civil/offset_parent",
+                kind: "Handle",
+                sequence: false,
+                meaning: "Handle of the parent alignment of an offset alignment.",
+            },
+        ],
+    },
+    CivilKind {
+        id: "profile",
+        dxf_name: "AECC_PROFILE",
+        collection: "entities",
+        root_type: "EntityType",
+        record_roots: ENTITY_RECORD_ROOTS,
+        writable: false,
+        // No decoded parameters in the first version.
+        civil: &[],
+    },
+    CivilKind {
+        id: "tin_surface",
+        dxf_name: "AECC_TIN_SURFACE",
+        collection: "entities",
+        root_type: "EntityType",
+        record_roots: ENTITY_RECORD_ROOTS,
+        writable: false,
+        civil: &[
+            CivilParam {
+                path: "/civil/elevation_min",
+                kind: "f64",
+                sequence: false,
+                meaning: "Lowest elevation the surface's drawn triangulation reaches.",
+            },
+            CivilParam {
+                path: "/civil/elevation_max",
+                kind: "f64",
+                sequence: false,
+                meaning: "Highest elevation the surface's drawn triangulation reaches.",
+            },
+            CivilParam {
+                path: "/civil/vertices",
+                kind: "u64",
+                sequence: false,
+                meaning: "Vertices the surface's triangulation stores.",
+            },
+            CivilParam {
+                path: "/civil/triangles",
+                kind: "u64",
+                sequence: false,
+                meaning: "Triangles the surface's triangulation stores, visible ones included.",
+            },
+            CivilParam {
+                path: "/civil/visible_triangles",
+                kind: "u64",
+                sequence: false,
+                meaning: "Triangles the surface draws: inside the boundary and not dropped.",
+            },
+        ],
+    },
+    CivilKind {
+        id: "cogo_point",
+        dxf_name: "AECC_COGO_POINT",
+        collection: "entities",
+        root_type: "EntityType",
+        record_roots: ENTITY_RECORD_ROOTS,
+        writable: false,
+        civil: &[
+            CivilParam {
+                path: "/civil/number",
+                kind: "u32",
+                sequence: false,
+                meaning: "The point's number in the drawing's point database.",
+            },
+            CivilParam {
+                path: "/civil/name",
+                kind: "String",
+                sequence: false,
+                meaning: "The point's name, when it has one.",
+            },
+            CivilParam {
+                path: "/civil/description",
+                kind: "String",
+                sequence: false,
+                meaning: "The point's raw description, when it has one.",
+            },
+            CivilParam {
+                path: "/civil/position",
+                kind: "Vector3",
+                sequence: false,
+                meaning: "Easting, northing and elevation of the point.",
+            },
+        ],
+    },
+    CivilKind {
+        id: "point_group",
+        dxf_name: "AECC_POINT_PG",
+        collection: "objects",
+        root_type: "ObjectType",
+        record_roots: OBJECT_RECORD_ROOTS,
+        writable: false,
+        civil: &[
+            CivilParam {
+                path: "/civil/name",
+                kind: "String",
+                sequence: false,
+                meaning: "The group's name; the drawing's automatic group is _All Points.",
+            },
+            CivilParam {
+                path: "/civil/description",
+                kind: "String",
+                sequence: false,
+                meaning: "The group's description.",
+            },
+            CivilParam {
+                path: "/civil/point_numbers",
+                kind: "u32",
+                sequence: true,
+                meaning: "Numbers of the points the group's members resolve to.",
+            },
+            CivilParam {
+                path: "/civil/point_style",
+                kind: "Handle",
+                sequence: false,
+                meaning: "Handle of the group's point style.",
+            },
+            CivilParam {
+                path: "/civil/label_style",
+                kind: "Handle",
+                sequence: false,
+                meaning: "Handle of the group's label style.",
+            },
+        ],
+    },
+];
+
+/// Finds a registered kind by id.
+pub(crate) fn find_kind(id: &str) -> Option<&'static CivilKind> {
+    KINDS.iter().find(|kind| kind.id == id)
+}
+
+/// The registered kind ids, for reasons that name what is known.
+pub(crate) fn kind_ids() -> Vec<&'static str> {
+    KINDS.iter().map(|kind| kind.id).collect()
+}
+
+/// A kind's catalog without its fingerprint — the text the fingerprint
+/// hashes, so the fingerprint never hashes itself.
+fn catalog_core_json(kind: &CivilKind) -> String {
+    serde_json::to_string(&catalog_core(kind)).unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// A kind's catalog value: the kind's identity, its generic record fields
+/// (the record schema's field walk, in its existing shape) and its decoded
+/// civil parameters.
+fn catalog_core(kind: &CivilKind) -> serde_json::Value {
+    let mut fields = Vec::new();
+    for (prefix, type_name) in kind.record_roots {
+        crate::app::record_api::append_field_descriptions(
+            type_name,
+            prefix,
+            Some(kind.collection),
+            0,
+            &mut Vec::new(),
+            &mut fields,
+        );
+    }
+    serde_json::json!({
+        "kind": kind.id,
+        "dxf_name": kind.dxf_name,
+        "writable": kind.writable,
+        "notes": {
+            "field_writable": "A field's writable flag says the field could be \
+                               changed in the file format.",
+            "kind_writable": "The kind's writable flag says whether writes of \
+                              the kind are served in this version.",
+        },
+        "record": {
+            "collection": kind.collection,
+            "root_type": kind.root_type,
+            "identity_paths": crate::app::record_api::identity_paths(kind.collection),
+            "fields": fields,
+        },
+        "civil": kind
+            .civil
+            .iter()
+            .map(|param| {
+                serde_json::json!({
+                    "path": param.path,
+                    "type": param.kind,
+                    "sequence": param.sequence,
+                    "meaning": param.meaning,
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// A kind's catalog as the summary text of a `describe` item: the catalog
+/// core with the catalog fingerprint included.
+fn catalog_json(kind: &CivilKind) -> String {
+    let mut catalog = match catalog_core(kind) {
+        serde_json::Value::Object(map) => map,
+        _ => return "{}".to_owned(),
+    };
+    catalog.insert(
+        "catalog_fingerprint".to_owned(),
+        serde_json::Value::String(catalog_fingerprint()),
+    );
+    serde_json::to_string(&serde_json::Value::Object(catalog)).unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// FNV-1a over bytes; the short hash the catalog fingerprint is built from.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The fingerprint of the whole kind catalog: FNV-1a over every kind's id
+/// and catalog text (without the fingerprint itself) in catalog order. A
+/// plugin caches a catalog against it; the bridge read `plugin_ops` lists
+/// the same value.
+pub(crate) fn catalog_fingerprint() -> String {
+    catalog_fingerprint_of(KINDS)
+}
+
+/// The fingerprint over one given list of kinds — [`catalog_fingerprint`]
+/// over the registry, and the seam a test changes one kind's catalog
+/// through.
+fn catalog_fingerprint_of(kinds: &[CivilKind]) -> String {
+    let mut text = Vec::new();
+    for kind in kinds {
+        text.extend_from_slice(kind.id.as_bytes());
+        text.push(0);
+        text.extend_from_slice(catalog_core_json(kind).as_bytes());
+        text.push(0);
+    }
+    format!("fnv1a64-{:016x}", fnv1a64(&text))
+}
+
+/// Serves a well-formed `entity.describe@1` request: the registry rules
+/// first (caps, undo, apply — the rules the catalog read follows), then one
+/// verdict per item. `Err` refuses the request as a whole.
+pub(crate) fn describe(request: &OpRequest) -> Result<OpResponse, String> {
+    match ops::check_registry_rules(request) {
+        Ok(None) => {}
+        Ok(Some(refusal)) => return Ok(refusal),
+        Err(message) => return Err(message),
+    }
+    let results = request
+        .items
+        .iter()
+        .map(|item| OpItemResult {
+            item_id: item.item_id,
+            outcome: describe_item(&item.args_json),
+        })
+        .collect();
+    Ok(OpResponse {
+        request_id: request.request_id,
+        results,
+        undo_step: None,
+    })
+}
+
+/// The verdict on one `describe` item: the named kind's catalog, or a
+/// per-item refusal with field errors — one per unknown argument key (the
+/// path names it), one naming `/kind` when the kind is missing or not
+/// text — or, if a catalog ever outgrew the 64 KiB an item summary may
+/// carry, a refusal naming that cap instead of a truncated answer.
+fn describe_item(args_json: &str) -> OpItemOutcome {
+    let parsed: Result<serde_json::Value, _> = serde_json::from_str(args_json);
+    let Some(map) = parsed
+        .as_ref()
+        .ok()
+        .and_then(|value| value.as_object())
+        .cloned()
+    else {
+        return refused(
+            "InvalidRequest",
+            "describe takes {\"kind\":\"<kind id>\"} naming one registered kind",
+            vec![kind_field_error()],
+        );
+    };
+    let unknown = map
+        .keys()
+        .filter(|key| key.as_str() != "kind")
+        .cloned()
+        .collect::<Vec<_>>();
+    if !unknown.is_empty() {
+        let field_errors = unknown
+            .iter()
+            .take(ops::MAX_OP_FIELD_ERRORS)
+            .map(|key| ocs_plugin_api::ops::OpFieldError {
+                path: ops::clip_text(&format!("/{key}")),
+                code: "UnknownKey".to_owned(),
+                message: ops::clip_text("describe takes only a \"kind\" key"),
+            })
+            .collect();
+        return refused(
+            "InvalidRequest",
+            "describe takes no argument keys but \"kind\"",
+            field_errors,
+        );
+    }
+    let Some(kind_id) = map.get("kind").and_then(serde_json::Value::as_str) else {
+        return refused(
+            "InvalidRequest",
+            "describe takes {\"kind\":\"<kind id>\"} naming one registered kind",
+            vec![kind_field_error()],
+        );
+    };
+    let Some(kind) = find_kind(kind_id) else {
+        return refused(
+            "UnknownKind",
+            &format!(
+                "the host knows no kind named {kind_id:?}; registered kinds: {}",
+                kind_ids().join(", ")
+            ),
+            Vec::new(),
+        );
+    };
+    applied_catalog(kind_id, catalog_json(kind))
+}
+
+/// The field error for an item whose `kind` is missing or not text.
+fn kind_field_error() -> ocs_plugin_api::ops::OpFieldError {
+    ocs_plugin_api::ops::OpFieldError {
+        path: "/kind".to_owned(),
+        code: "InvalidKind".to_owned(),
+        message: ops::clip_text("kind must be a text name of one registered kind"),
+    }
+}
+
+/// The verdict for a built catalog text: applied while it fits the byte cap
+/// an item summary may carry, refused with a reason naming the cap beyond
+/// it. Factored out so the cap rule is testable without a kind that
+/// outgrew the cap.
+fn applied_catalog(kind_id: &str, text: String) -> OpItemOutcome {
+    if text.len() > ops::MAX_OP_JSON_BYTES {
+        return refused(
+            "CatalogTooLarge",
+            &format!(
+                "the catalog of kind {kind_id:?} is {} bytes, more than the {} bytes \
+                 one kind's catalog may carry",
+                text.len(),
+                ops::MAX_OP_JSON_BYTES
+            ),
+            Vec::new(),
+        );
+    }
+    OpItemOutcome::Applied { summary_json: text }
+}
+
+/// One rejected item with a reason and field errors (texts are clipped to
+/// the frame cap).
+fn refused(
+    code: &str,
+    message: &str,
+    field_errors: Vec<ocs_plugin_api::ops::OpFieldError>,
+) -> OpItemOutcome {
+    OpItemOutcome::Rejected {
+        code: ops::clip_text(code),
+        message: ops::clip_text(message),
+        field_errors,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ocs_plugin_api::ops::{
+        OpApply, OpItem, OpUndo, OpUndoMode, MAX_OP_JSON_BYTES, OP_DESCRIBE,
+    };
+
+    fn item(item_id: u32, args_json: &str) -> OpItem {
+        OpItem {
+            item_id,
+            args_json: args_json.to_owned(),
+        }
+    }
+
+    fn describe_request(items: Vec<OpItem>) -> OpRequest {
+        OpRequest {
+            request_id: 31,
+            op_id: OP_DESCRIBE.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items,
+        }
+    }
+
+    fn summary_of(response: &OpResponse, index: usize) -> String {
+        match &response.results[index].outcome {
+            OpItemOutcome::Applied { summary_json } => summary_json.clone(),
+            other => panic!("expected an applied item, got {other:?}"),
+        }
+    }
+
+    /// Done gate: every registered kind answers `entity.describe@1` under
+    /// the 64 KiB byte cap, with a parsable catalog.
+    #[test]
+    fn every_registered_kind_answers_under_the_byte_cap() {
+        for kind in KINDS {
+            let text = catalog_json(kind);
+            assert!(
+                text.len() <= MAX_OP_JSON_BYTES,
+                "the catalog of {} is {} bytes, over the {} byte cap",
+                kind.id,
+                text.len(),
+                MAX_OP_JSON_BYTES
+            );
+            let catalog: serde_json::Value = serde_json::from_str(&text).expect("catalog JSON");
+            assert_eq!(catalog["kind"], kind.id);
+            assert_eq!(catalog["dxf_name"], kind.dxf_name);
+            assert_eq!(catalog["writable"], false);
+            assert!(
+                catalog["record"]["fields"]
+                    .as_array()
+                    .is_some_and(|f| !f.is_empty()),
+                "{} lists generic record fields",
+                kind.id
+            );
+            assert!(catalog["civil"].is_array());
+        }
+    }
+
+    #[test]
+    fn describe_answers_known_kinds_and_refuses_an_unknown_one() {
+        let response = describe(&describe_request(vec![
+            item(1, r#"{"kind":"alignment"}"#),
+            item(2, r#"{"kind":"point_group"}"#),
+            item(3, r#"{"kind":"steerline"}"#),
+        ]))
+        .unwrap();
+        assert_eq!(response.results.len(), 3);
+        assert_eq!(response.undo_step, None);
+        let alignment = summary_of(&response, 0);
+        assert!(alignment.contains("\"kind\":\"alignment\""));
+        assert!(alignment.contains("AECC_ALIGNMENT"));
+        assert!(alignment.contains("\"catalog_fingerprint\""));
+        let group = summary_of(&response, 1);
+        assert!(group.contains("AECC_POINT_PG"));
+        assert!(group.contains("\"collection\":\"objects\""));
+        assert!(matches!(
+            &response.results[2].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UnknownKind"
+        ));
+        assert_eq!(response.check_shape(), Ok(()));
+    }
+
+    #[test]
+    fn describe_refuses_items_that_name_no_kind() {
+        for args in ["{}", "not json", r#"{"kind":42}"#] {
+            let response = describe(&describe_request(vec![item(1, args)])).unwrap();
+            let OpItemOutcome::Rejected {
+                code, field_errors, ..
+            } = &response.results[0].outcome
+            else {
+                panic!("expected a refusal for {args}");
+            };
+            assert_eq!(code, "InvalidRequest");
+            assert!(
+                field_errors
+                    .iter()
+                    .any(|error| error.path == "/kind" && error.code == "InvalidKind"),
+                "{args} names /kind"
+            );
+        }
+    }
+
+    /// An item whose arguments carry any key other than `kind` is refused,
+    /// with a field error whose path names each unknown key.
+    #[test]
+    fn describe_refuses_unknown_argument_keys_per_item() {
+        let response = describe(&describe_request(vec![item(
+            1,
+            r#"{"kind":"alignment","paths":["/name"],"grant_id":"g"}"#,
+        )]))
+        .unwrap();
+        let OpItemOutcome::Rejected {
+            code, field_errors, ..
+        } = &response.results[0].outcome
+        else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "InvalidRequest");
+        let mut paths: Vec<&str> = field_errors
+            .iter()
+            .map(|error| error.path.as_str())
+            .collect();
+        paths.sort_unstable();
+        assert_eq!(paths, vec!["/grant_id", "/paths"]);
+        assert!(field_errors.iter().all(|error| error.code == "UnknownKey"));
+        assert_eq!(response.undo_step, None);
+        // A well-formed item next to it is still answered.
+        let response = describe(&describe_request(vec![
+            item(1, r#"{"kind":"alignment","paths":["/name"]}"#),
+            item(2, r#"{"kind":"profile"}"#),
+        ]))
+        .unwrap();
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+        ));
+        assert!(matches!(
+            &response.results[1].outcome,
+            OpItemOutcome::Applied { .. }
+        ));
+    }
+
+    /// The registry rules ride along: a read refuses undo settings per item.
+    #[test]
+    fn describe_refuses_undo_settings_per_item() {
+        let mut request = describe_request(vec![item(1, r#"{"kind":"cogo_point"}"#)]);
+        request.undo = Some(OpUndo {
+            label: "describe".to_owned(),
+            mode: OpUndoMode::Auto,
+        });
+        let response = describe(&request).unwrap();
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+        ));
+        assert_eq!(response.undo_step, None);
+    }
+
+    /// The fingerprint is stable across calls and covers the whole catalog
+    /// text: it equals a recompute over the parts, and the hash moves when a
+    /// byte of catalog text moves.
+    #[test]
+    fn fingerprint_is_stable_and_covers_the_catalog() {
+        assert_eq!(catalog_fingerprint(), catalog_fingerprint());
+        let mut text = Vec::new();
+        for kind in KINDS {
+            text.extend_from_slice(kind.id.as_bytes());
+            text.push(0);
+            text.extend_from_slice(catalog_core_json(kind).as_bytes());
+            text.push(0);
+        }
+        assert_eq!(
+            catalog_fingerprint(),
+            format!("fnv1a64-{:016x}", fnv1a64(&text))
+        );
+        assert_ne!(fnv1a64(b"kind\x00catalog"), fnv1a64(b"kind\x00catalog!"));
+    }
+
+    /// The fingerprint moves when one entry of one kind's parameter list
+    /// moves, and stays when nothing changed: the test builds its own copy
+    /// of the kind list with one changed entry and fingerprints both.
+    #[test]
+    fn a_changed_parameter_entry_changes_the_fingerprint_of_a_real_catalog() {
+        let with_civil = |kind: &CivilKind, civil: &'static [CivilParam]| CivilKind {
+            id: kind.id,
+            dxf_name: kind.dxf_name,
+            collection: kind.collection,
+            root_type: kind.root_type,
+            record_roots: kind.record_roots,
+            writable: kind.writable,
+            civil,
+        };
+        // The unchanged build fingerprints as the registry does.
+        assert_eq!(catalog_fingerprint_of(KINDS), catalog_fingerprint());
+        assert_eq!(catalog_fingerprint(), catalog_fingerprint());
+        // One changed entry in the alignment's parameter list.
+        let alignment = find_kind("alignment").unwrap();
+        let mut changed = alignment.civil.to_vec();
+        changed[0].meaning = "A different one-line meaning.";
+        let changed = Box::leak(changed.into_boxed_slice());
+        let kinds: Vec<CivilKind> = KINDS
+            .iter()
+            .map(|kind| {
+                if kind.id == alignment.id {
+                    with_civil(kind, changed)
+                } else {
+                    with_civil(kind, kind.civil)
+                }
+            })
+            .collect();
+        assert_ne!(
+            catalog_fingerprint_of(&kinds),
+            catalog_fingerprint(),
+            "a changed parameter entry changes the fingerprint"
+        );
+    }
+
+    /// A catalog over the byte cap is refused with a reason naming the cap,
+    /// never truncated.
+    #[test]
+    fn a_catalog_over_the_cap_is_refused_with_the_cap_named() {
+        let outcome = applied_catalog("alignment", "x".repeat(MAX_OP_JSON_BYTES + 1));
+        match outcome {
+            OpItemOutcome::Rejected { code, message, .. } => {
+                assert_eq!(code, "CatalogTooLarge");
+                assert!(
+                    message.contains(&MAX_OP_JSON_BYTES.to_string()),
+                    "the reason names the cap: {message}"
+                );
+            }
+            other => panic!("expected CatalogTooLarge, got {other:?}"),
+        }
+        assert!(matches!(
+            applied_catalog("alignment", "x".repeat(MAX_OP_JSON_BYTES)),
+            OpItemOutcome::Applied { .. }
+        ));
+    }
+
+    /// The record part is the record schema's field walk: identity paths are
+    /// read-only, other fields carry the walk's writable marking.
+    #[test]
+    fn record_part_marks_identity_paths_read_only() {
+        let alignment = find_kind("alignment").unwrap();
+        let catalog = catalog_core(alignment);
+        let field = |path: &str| {
+            catalog["record"]["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|field| field["path"] == path)
+                .unwrap_or_else(|| panic!("missing field {path}"))
+        };
+        assert_eq!(field("/common/handle")["writable"], false);
+        assert_eq!(field("/common/owner_handle")["writable"], false);
+        assert_eq!(field("/data/Arch/dxf_name")["writable"], true);
+        assert_eq!(catalog["record"]["collection"], "entities");
+        assert_eq!(catalog["record"]["root_type"], "EntityType");
+        let group = catalog_core(find_kind("point_group").unwrap());
+        let field = |path: &str| {
+            group["record"]["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|field| field["path"] == path)
+                .unwrap_or_else(|| panic!("missing field {path}"))
+        };
+        assert_eq!(field("/handle")["writable"], false);
+        assert_eq!(field("/owner")["writable"], false);
+        assert_eq!(group["record"]["collection"], "objects");
+        assert_eq!(group["record"]["root_type"], "ObjectType");
+    }
+
+    /// The first version's omissions hold: no design speeds on the
+    /// alignment, no mesh on the surface, no override rules on the point
+    /// group, and the profile names no decoded parameters.
+    #[test]
+    fn civil_entries_stay_within_the_first_version() {
+        let paths = |kind_id: &str| {
+            let catalog = catalog_core(find_kind(kind_id).unwrap());
+            catalog["civil"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["path"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        for kind_id in [
+            "alignment",
+            "profile",
+            "tin_surface",
+            "cogo_point",
+            "point_group",
+        ] {
+            for path in paths(kind_id) {
+                assert!(path.starts_with("/civil/"), "{path} sits under /civil");
+            }
+        }
+        assert!(!paths("alignment").iter().any(|path| path.contains("speed")));
+        assert!(!paths("tin_surface")
+            .iter()
+            .any(|path| path.contains("mesh")));
+        assert!(!paths("point_group")
+            .iter()
+            .any(|path| path.contains("override")));
+        assert!(paths("profile").is_empty());
+    }
+}

@@ -1631,13 +1631,17 @@ impl OpenCADStudio {
     }
 
     /// API v47: the host's operation registry, the same catalog a plugin
-    /// reads with the op `ops.catalog@1`. A read; nothing is recorded.
+    /// reads with the op `ops.catalog@1`, plus the kind-catalog fingerprint
+    /// (S03a) a plugin caches `entity.describe@1` answers against. A read;
+    /// nothing is recorded.
     pub(super) fn plugin_ops_read(&self) -> Value {
         let ops = crate::plugin::ops::catalog_entries();
         json!({
             "ok": true,
             "ops": ops,
-            "next": "A plugin runs an op with HostApi::op_invoke; this read lists the same registry.",
+            "catalog_fingerprint": crate::plugin::ops::catalog_fingerprint(),
+            "next": "A plugin runs an op with HostApi::op_invoke; this read lists the same \
+                     registry, with the fingerprint of the kind catalog a plugin caches against.",
         })
     }
 
@@ -2925,7 +2929,8 @@ mod tests {
     }
 
     /// API v47: the bridge lists the host's operation registry, the catalog a
-    /// plugin reads with the op `ops.catalog@1` through the same registry.
+    /// plugin reads with the op `ops.catalog@1` through the same registry,
+    /// with the kind-catalog fingerprint (S03a).
     #[test]
     fn plugin_ops_lists_the_host_operation_catalog() {
         let mut app = super::OpenCADStudio::new_for_test();
@@ -2934,9 +2939,18 @@ mod tests {
         assert_eq!(listed["ok"], true);
         let ops = listed["ops"].as_array().expect("ops is a list");
         let ids: Vec<&str> = ops.iter().filter_map(|op| op["op_id"].as_str()).collect();
-        assert_eq!(ids, vec![ocs_plugin_api::OP_CATALOG]);
+        assert_eq!(
+            ids,
+            vec![
+                ocs_plugin_api::OP_CATALOG,
+                ocs_plugin_api::ops::OP_DESCRIBE
+            ]
+        );
         assert_eq!(ops[0]["effect"], "Read");
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
+        assert!(listed["catalog_fingerprint"]
+            .as_str()
+            .is_some_and(|fingerprint| fingerprint.starts_with("fnv1a64-")));
     }
 
     #[test]

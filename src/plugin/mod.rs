@@ -18,6 +18,11 @@ pub mod external;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod grip_points;
 pub mod host;
+/// The host's kind registry and the field catalog of a kind (S03a). Host
+/// data over the application's record schema, so the web build — which has
+/// no plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod kinds;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;
@@ -25,9 +30,15 @@ pub mod ops;
 pub mod ops {
     //! The web build has no plugin surface and builds the contract crate
     //! without its `host` feature, so it has no operation registry. The
-    //! bridge read answers an empty catalog.
+    //! bridge read answers an empty catalog; its fingerprint is the hash of
+    //! that empty catalog, so a cache keyed on it never matches a real one.
     pub fn catalog_entries() -> Vec<serde_json::Value> {
         Vec::new()
+    }
+
+    pub fn catalog_fingerprint() -> String {
+        // FNV-1a of no text: the offset basis.
+        "fnv1a64-cbf29ce484222325".to_owned()
     }
 }
 #[cfg(not(target_arch = "wasm32"))]

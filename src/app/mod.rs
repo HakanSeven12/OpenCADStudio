@@ -163,7 +163,9 @@ mod purge_dialog;
 mod qselect_tests;
 mod quick_calc;
 mod recent;
-mod record_api;
+/// `pub(crate)` so the host's kind registry (`plugin::kinds`, stage S03a)
+/// can build a kind's generic record catalog from this module's field walk.
+pub(crate) mod record_api;
 mod rename_dialog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest_host;

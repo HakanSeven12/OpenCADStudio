@@ -4688,6 +4688,23 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         self.commit_entity_handle_with_policies(entity, false, true, false, true)
     }
 
+    /// Keeps the entity's own appearance (colour, linetype, lineweight,
+    /// linetype scale, creation styles); the layer is kept only when
+    /// `preserve_layer`, otherwise the current one is applied.
+    pub(super) fn commit_entity_handle_keep_appearance(
+        &mut self,
+        mut entity: document::EntityType,
+        preserve_layer: bool,
+    ) -> Option<Handle> {
+        // The general rule keeps an entity's own layer when the current layer
+        // is "0"; a copy asked onto the current layer must land there anyway.
+        if !preserve_layer {
+            let layer = self.tabs[self.active_tab].active_layer.clone();
+            entity.as_entity_mut().set_layer(layer);
+        }
+        self.commit_entity_handle_with_policies(entity, false, true, true, true)
+    }
+
     pub(super) fn commit_entity_handle_preserve_style(
         &mut self,
         entity: document::EntityType,

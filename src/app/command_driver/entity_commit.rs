@@ -2,6 +2,33 @@ use super::*;
 use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
+    /// Commits one entity of the active command with its commit preferences:
+    /// `preserve_style` keeps layer and appearance, the command's
+    /// `preserve_commit_appearance` keeps appearance with the layer chosen by
+    /// `preserve_layer`, otherwise the current properties are applied.
+    fn commit_entity_for_command(
+        &mut self,
+        i: usize,
+        entity: document::EntityType,
+        preserve_style: bool,
+        preserve_layer: bool,
+    ) -> Option<Handle> {
+        let keep_appearance = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command
+                .commit_preferences()
+                .is_some_and(|c| c.preserve_commit_appearance())
+        });
+        if preserve_style {
+            self.commit_entity_handle_preserve_style(entity)
+        } else if keep_appearance {
+            self.commit_entity_handle_keep_appearance(entity, preserve_layer)
+        } else if preserve_layer {
+            self.commit_entity_handle_preserve_layer(entity)
+        } else {
+            self.commit_entity_handle(entity)
+        }
+    }
+
     pub(super) fn handle_commit_entity(
         &mut self,
         entity: document::EntityType,
@@ -47,11 +74,7 @@ impl OpenCADStudio {
             )
         );
         let association_enabled = self.tabs[i].scene.session.document.header.dimension_associativity == 2;
-        let committed = if preserve_commit_layer {
-            self.commit_entity_handle_preserve_layer(entity)
-        } else {
-            self.commit_entity_handle(entity)
-        };
+        let committed = self.commit_entity_for_command(i, entity, false, preserve_commit_layer);
         if is_associative_dimension && association_enabled {
             if let Some(handle) = committed {
                 let sources = self.infer_dimension_sources_guarded(i, handle);
@@ -114,13 +137,8 @@ impl OpenCADStudio {
         }
         let mut committed = Vec::new();
         for entity in entities {
-            let handle = if preserve_commit_style {
-                self.commit_entity_handle_preserve_style(entity)
-            } else if preserve_commit_layer {
-                self.commit_entity_handle_preserve_layer(entity)
-            } else {
-                self.commit_entity_handle(entity)
-            };
+            let handle =
+                self.commit_entity_for_command(i, entity, preserve_commit_style, preserve_commit_layer);
             committed.extend(handle);
         }
         self.apply_continuous_constraints(i, &committed);
@@ -180,13 +198,8 @@ impl OpenCADStudio {
         }
         let mut committed = Vec::new();
         for entity in entities {
-            let handle = if preserve_commit_style {
-                self.commit_entity_handle_preserve_style(entity)
-            } else if preserve_commit_layer {
-                self.commit_entity_handle_preserve_layer(entity)
-            } else {
-                self.commit_entity_handle(entity)
-            };
+            let handle =
+                self.commit_entity_for_command(i, entity, preserve_commit_style, preserve_commit_layer);
             committed.extend(handle);
         }
         self.apply_continuous_constraints(i, &committed);
@@ -268,11 +281,7 @@ impl OpenCADStudio {
             )
         );
         let association_enabled = self.tabs[i].scene.session.document.header.dimension_associativity == 2;
-        let committed = if preserve_commit_layer {
-            self.commit_entity_handle_preserve_layer(entity)
-        } else {
-            self.commit_entity_handle(entity)
-        };
+        let committed = self.commit_entity_for_command(i, entity, false, preserve_commit_layer);
         if is_associative_dimension && association_enabled {
             if let Some(handle) = committed {
                 let sources = self.infer_dimension_sources_guarded(i, handle);

@@ -3291,6 +3291,14 @@ pub trait CommitPreferences {
     fn preserve_commit_layer(&self) -> bool {
         false
     }
+    /// Keep the colour, linetype, lineweight, linetype scale and creation
+    /// styles carried by committed entities (copies of existing objects such
+    /// as OFFSET results) instead of stamping the current ones. Unlike
+    /// [`Self::preserve_commit_style`] it leaves the layer to
+    /// [`Self::preserve_commit_layer`].
+    fn preserve_commit_appearance(&self) -> bool {
+        false
+    }
 }
 
 /// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.

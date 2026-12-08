@@ -142,11 +142,15 @@ impl OpenCADStudio {
         // The height each object gets; `None` leaves it out.
         let target: Box<dyn Fn(&document::Document, &EntityType) -> Option<f64>> = match mode {
             "H" => {
-                let h: f64 = value.parse().unwrap_or(0.0);
+                let h = crate::entities::common::parse_typed_length(value).unwrap_or(0.0);
                 Box::new(move |_, _| Some(h))
             }
             "S" => {
-                let k: f64 = value.parse().unwrap_or(1.0);
+                let k = crate::entities::entry::parse_entry(
+                    value,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .unwrap_or(1.0);
                 Box::new(move |_, e| text_height(e).map(|h| h * k))
             }
             "M" => {
@@ -162,7 +166,7 @@ impl OpenCADStudio {
             // Paper height: annotative objects only, at the current
             // annotation scale.
             "P" => {
-                let h: f64 = value.parse().unwrap_or(0.0);
+                let h = crate::entities::common::parse_typed_length(value).unwrap_or(0.0);
                 let scale = self.tabs[i].scene.creation_annotation_multiplier();
                 let ignored = handles
                     .iter()

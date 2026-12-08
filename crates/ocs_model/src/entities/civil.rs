@@ -1007,7 +1007,7 @@ pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document
         CivilKind::Other if data.dxf_name == "AECC_FEATURE_LINE" => feature_line(data, handle, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_COGO_POINT" => cogo_point(data, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_GRAPH_SECTION_VIEW" => section_view(data, &mut out)?,
-        CivilKind::Parcel => parcel(data, document, &mut out)?,
+        CivilKind::Parcel => parcel(data, handle, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_PARCEL_SEGMENT" => lot_line(handle, document, &mut out)?,
         _ => return None,
     }
@@ -1015,7 +1015,7 @@ pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document
 }
 
 /// A parcel without a drawn cache: the boundary of its face in its site's topology.
-fn parcel(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let (_, face) = data.parcel_face()?;
     let site = data.parcel_site()?;
     // The site's container: the topology record that refers to the site.
@@ -1028,7 +1028,59 @@ fn parcel(data: &ArchEntityData, document: &document::Document, out: &mut Decode
     for run in topology.face_polylines(face) {
         styled(out, style, run.into_iter().map(|p| [p.x, p.y, 0.0]).collect());
     }
+    // The area label: the parcel's name at its label point, in its area
+    // label style.
+    if let (Some(label), Some(at)) = (label_style(document, &data.decode().handles), data.parcel_label()) {
+        let name = document::classes::civil::parcel_name(document, Handle::new(handle)).unwrap_or_default();
+        let value = |property: u32, _: &[u32]| (property == PARCEL_NAME).then(|| name.clone());
+        place(out, document, &label, at, 0.0, &value);
+    }
     Some(())
+}
+
+/// The parcel name field of a parcel area label.
+const PARCEL_NAME: u32 = 167_776_259;
+/// Fields of a parcel segment label: the segment's direction, length,
+/// radius and central angle.
+const SEGMENT_BEARING: u32 = 33_579_009;
+const SEGMENT_LENGTH: u32 = 33_595_393;
+const SEGMENT_RADIUS: u32 = 33_583_107;
+const SEGMENT_DELTA: u32 = 33_583_106;
+
+/// A direction (radians from east, counterclockwise) as a quadrant
+/// bearing: `N90° 00' 00.00"W`, seconds to `precision - 4` places.
+fn bearing(direction: f64, options: &[u32]) -> String {
+    let (dx, dy) = (direction.cos(), direction.sin());
+    let ns = if dy >= -1e-12 { 'N' } else { 'S' };
+    let ew = if dx >= -1e-12 { 'E' } else { 'W' };
+    // The angle from the north/south axis toward east/west.
+    let angle = dx.abs().atan2(dy.abs()).to_degrees();
+    format!("{ns}{}{ew}", dms(angle, options))
+}
+
+/// Degrees as `D°MM'SS.ss"`: the field's precision option counts the
+/// minutes' and seconds' digits (2 minutes, 4 seconds, more the seconds'
+/// decimals).
+fn dms(degrees: f64, options: &[u32]) -> String {
+    // The label format's precision options, 0 to 8 places.
+    const PRECISION_0: u32 = 2385;
+    let precision = options
+        .iter()
+        .find(|o| (PRECISION_0..=PRECISION_0 + 8).contains(*o))
+        .map_or(4, |o| (o - PRECISION_0) as usize);
+    let decimals = precision.saturating_sub(4);
+    let scale = 10f64.powi(decimals as i32);
+    let total = (degrees * 3600.0 * scale).round() / scale;
+    let (d, rest) = ((total / 3600.0).floor(), total - (total / 3600.0).floor() * 3600.0);
+    let (m, sec) = ((rest / 60.0).floor(), rest - (rest / 60.0).floor() * 60.0);
+    match precision {
+        0 => format!("{}°", degrees.round()),
+        1 | 2 | 3 => format!("{d}° {m:02}'"),
+        _ => {
+            let width = if decimals == 0 { 2 } else { 3 + decimals };
+            format!("{d}° {m:02}' {sec:0width$.decimals$}\"")
+        }
+    }
 }
 
 /// The sites' topologies, indexed for the whole document and memoized
@@ -1082,17 +1134,32 @@ fn site_topology(document: &document::Document, site: u64) -> Option<document::c
 }
 
 /// A lot line without a drawn cache: its edge in its site's topology.
-fn lot_line(handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
-    let (topology, index) = document.objects.values().find_map(|o| match o {
+/// A lot line's run in its site's topology: its nodes, the crossings
+/// with other lot lines among them.
+fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<document::classes::civil::TopologyVertex>> {
+    // The lot line's edge: the one carrying its edge id (members also list
+    // the site's alignments and parcels, so their order is not the edges').
+    let edge = arch_of(document, handle, CivilKind::Other).and_then(|a| a.parcel_segment_edge());
+    document.objects.values().find_map(|o| match o {
         ObjectType::Arch(a) => {
             let members = a.site_members();
             let index = members.iter().position(|h| *h == handle)?;
-            // Members name the edges in order only when they match one to one.
-            Some((a.topology().filter(|t| t.edges.len() == members.len())?, index))
+            let topology = a.topology()?;
+            let index = match edge.and_then(|id| topology.edge_ids.iter().position(|e| *e == id)) {
+                Some(i) => i,
+                None if topology.edges.len() == members.len() => index,
+                None => return None,
+            };
+            topology.edges.get(index).cloned()
         }
         _ => None,
-    })?;
-    let points = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
+    })
+}
+
+fn lot_line(handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let run = lot_line_vertices(handle, document)?;
+    let topology = document::classes::civil::Topology { edges: vec![run], ..Default::default() };
+    let points = topology.edge_points(0).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     styled(out, Some(ProxyStyle::default()), points);
     Some(())
 }
@@ -2139,6 +2206,12 @@ fn unit2(v: Vector2) -> Option<Vector2> {
     (l > 1e-12).then(|| Vector2::new(v.x / l, v.y / l))
 }
 
+/// The middle of a straight or arc piece `(start, end, bulge)`.
+fn piece_middle((a, b, bulge): (Vector2, Vector2, f64)) -> Vector2 {
+    let chord = b - a;
+    (a + b) * 0.5 + Vector2::new(chord.y, -chord.x) * (bulge / 2.0)
+}
+
 /// Point and unit direction at `distance` along a polyline.
 fn point_at(run: &[Vector2], distance: f64) -> Option<(Vector2, Vector2)> {
     // A station measured along the curves passes the end of their chords
@@ -2323,6 +2396,47 @@ fn label_group(data: &ArchEntityData, handle: u64, document: &document::Document
                 _ => None,
             };
             place(out, document, &style, at, 0.0, &value);
+        }
+        "AECC_PARCEL_SEGMENT_LABEL" => {
+            // The label of a lot line's piece (between two of its nodes):
+            // the piece whose middle is nearest the label's anchor.
+            let label = data.segment_label()?;
+            let at = data.parcel_segment_label_place()?.anchor;
+            let run = lot_line_vertices(label.labeled, document)?;
+            let (a, b, bulge) = run
+                .windows(2)
+                .map(|w| (w[0].point, w[1].point, w[0].bulge))
+                .min_by(|x, y| piece_middle(*x).distance(&at).total_cmp(&piece_middle(*y).distance(&at)))?;
+            let chord = b - a;
+            let length = chord.length();
+            // ponytail: an arc piece's direction at its middle is its
+            // chord's; a label anchored elsewhere on an arc reads it too.
+            let direction = chord.y.atan2(chord.x);
+            let sweep = 4.0 * bulge.atan();
+            let (style, radius, arc) = if bulge.abs() > 1e-12 {
+                let radius = length / (2.0 * (sweep / 2.0).sin().abs());
+                (label.label_style, radius, radius * sweep.abs())
+            } else {
+                (label.alt_label_style, 0.0, length)
+            };
+            let style = collector(document, object_arch(document, style)?);
+            // A length field's unit option: 2097 feet, 2098 metres
+            // (measured: the curve style's "L=724.06" on a 220.69 m arc).
+            let drawing_mm = crate::entities::units::insunits_to_mm(document.header.insertion_units).unwrap_or(1000.0);
+            let unit = |options: &[u32], v: f64| match () {
+                _ if options.contains(&2097) => v * drawing_mm / 304.8,
+                _ if options.contains(&2098) => v * drawing_mm / 1000.0,
+                _ => v,
+            };
+            let value = |property: u32, options: &[u32]| match property {
+                SEGMENT_BEARING => Some(bearing(direction, options)),
+                SEGMENT_LENGTH => Some(LabelPart::format_value(options, unit(options, arc))),
+                SEGMENT_RADIUS if radius > 0.0 => Some(LabelPart::format_value(options, unit(options, radius))),
+                // Measured: decimal degrees ("Δ=87.21").
+                SEGMENT_DELTA if radius > 0.0 => Some(LabelPart::format_value(options, sweep.abs().to_degrees())),
+                _ => None,
+            };
+            place(out, document, &style, at, direction, &value);
         }
         "AECC_PROFILE_PROJECTION_LABEL" => {
             // An object projected into a profile view, labelled at its

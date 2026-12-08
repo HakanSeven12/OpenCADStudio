@@ -18,6 +18,8 @@ pub(crate) mod center_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod linetype_cmd_tests;
+#[cfg(test)]
+mod typed_args_tests;
 
 /// The library folder and the catalog are one per process.
 #[cfg(test)]

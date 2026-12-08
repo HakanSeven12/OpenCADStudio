@@ -2655,3 +2655,22 @@ mod tests {
         assert_eq!(doc.header.current_text_style_name, "ROMANS");
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    #[test]
+    fn a_linetype_pattern_and_a_factor_read_with_units() {
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let pattern = parse_linetype_pattern("1cm,-2.5mm,0");
+        crate::entities::common::set_unit_context(saved);
+        assert_eq!(pattern, Some(vec![10.0, -2.5, 0.0]));
+        assert_eq!(factor("=100/4"), Some(25.0));
+        assert_eq!(factor("2m"), None);
+    }
+}

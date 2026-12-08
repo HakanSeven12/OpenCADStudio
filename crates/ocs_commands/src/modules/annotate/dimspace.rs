@@ -141,7 +141,7 @@ impl CadCommand for DimSpaceCommand {
             let spacing = if matches!(token.to_ascii_uppercase().as_str(), "A" | "AUTO") {
                 None
             } else {
-                let Ok(value) = token.parse::<f64>() else {
+                let Some(value) = crate::entities::common::parse_typed_length(token) else {
                     return Some(CmdResult::ReportError(
                         t!("DIMSPACE: enter a non-negative spacing value or Auto.").into_owned(),
                     ));

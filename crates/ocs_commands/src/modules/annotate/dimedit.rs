@@ -94,9 +94,8 @@ impl CadCommand for DimEditCommand {
         let value = text.trim();
         let keyword = value.to_ascii_uppercase();
         if let Step::Oblique(handles) = &mut self.step {
-            return value
-                .parse::<f64>()
-                .ok()
+            return crate::entities::common::parse_typed_angle(value)
+                .map(f64::to_degrees)
                 .filter(|degrees| (-85.0..=85.0).contains(degrees))
                 .map(|degrees| CmdResult::Edit(DocumentEdit::EditDimensions {
                     handles: std::mem::take(handles),
@@ -127,10 +126,9 @@ impl CadCommand for DimEditCommand {
                     text.to_string()
                 })),
             ),
-            Step::Rotate => value
-                .parse::<f64>()
-                .ok()
-                .map(|degrees| self.select(DimensionEditOperation::Rotate(degrees))),
+            // The text angle is a direction, as every typed text rotation.
+            Step::Rotate => crate::entities::common::parse_typed_direction(value)
+                .map(|rotation| self.select(DimensionEditOperation::Rotate(rotation.to_degrees()))),
             Step::Oblique(_) | Step::Select(_) | Step::SelectOblique => None,
         }
     }

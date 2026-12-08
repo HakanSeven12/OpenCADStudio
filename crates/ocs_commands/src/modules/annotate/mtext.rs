@@ -445,7 +445,11 @@ impl CadCommand for MTextCommand {
                 // distance between baselines (5/3 of the height is single).
                 let lower = trimmed.to_ascii_lowercase();
                 let value = match lower.strip_suffix('x') {
-                    Some(factor) => factor.trim().replace(',', ".").parse::<f64>().ok()?,
+                    Some(factor) => crate::entities::entry::parse_entry(
+                        factor,
+                        crate::entities::entry::EntryKind::Scalar,
+                    )
+                    .ok()?,
                     None => {
                         crate::entities::common::parse_typed_length(trimmed)?
                             / (self.height * 5.0 / 3.0)
@@ -514,7 +518,11 @@ impl CadCommand for MTextCommand {
                 self.step = Step::ColumnCount;
             }
             Step::ColumnCount => {
-                let value = trimmed.parse::<i32>().ok()?;
+                let value = crate::entities::entry::parse_entry(
+                    trimmed,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()? as i32;
                 if !(1..=crate::entities::text_support::MAX_MTEXT_COLUMNS).contains(&value) {
                     return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
                 }

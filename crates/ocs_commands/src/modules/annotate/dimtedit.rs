@@ -169,14 +169,15 @@ impl CadCommand for DimTeditCommand {
                 _ => None,
             },
             Step::EnterAngle { handle, entity } => {
-                let degrees = text.trim().parse::<f64>().ok()?;
+                // The text angle is a direction, as every typed text rotation.
+                let rotation = crate::entities::common::parse_typed_direction(text)?;
                 let Some(mut entity) = entity.take() else {
                     return Some(CmdResult::NeedPoint);
                 };
                 let EntityType::Dimension(dimension) = &mut entity else {
                     return Some(CmdResult::Cancel);
                 };
-                dimension.base_mut().text_rotation = degrees.to_radians();
+                dimension.base_mut().text_rotation = rotation;
                 Some(CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
                     handle: *handle,
                     entity,

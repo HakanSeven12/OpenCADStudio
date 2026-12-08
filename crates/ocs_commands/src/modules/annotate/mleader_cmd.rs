@@ -969,17 +969,28 @@ impl CadCommand for MLeaderCommand {
             }
             Step::MaxPoints => {
                 // 0 leaves the count open (Enter ends the leader).
-                let Some(value) = text.parse::<usize>().ok().filter(|v| *v == 0 || *v >= 2) else {
+                let Some(value) = crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|v| *v == 0.0 || *v >= 2.0)
+                .map(|v| v as usize) else {
                     return invalid_input();
                 };
                 self.max_points = value;
                 self.step = Step::Options;
             }
             Step::FirstAngle | Step::SecondAngle => {
-                let Some(degrees) = text
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|d| [0.0, 15.0, 30.0, 45.0, 60.0, 90.0, 180.0].contains(d))
+                // One of the offered angles, typed in any angle unit (`50g`):
+                // the conversion can miss the choice by a rounding step.
+                let Some(degrees) = crate::entities::common::parse_typed_angle(text)
+                    .map(f64::to_degrees)
+                    .and_then(|typed| {
+                        [0.0, 15.0, 30.0, 45.0, 60.0, 90.0, 180.0]
+                            .into_iter()
+                            .find(|choice: &f64| (choice - typed).abs() < 1e-9)
+                    })
                 else {
                     return Some(CmdResult::ReportError(crate::tr!(
                         "mleader-prompt",

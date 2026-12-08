@@ -617,12 +617,12 @@ impl CadCommand for DimBaselineCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.offset_pending {
-            let Ok(value) = text.trim().parse::<f64>() else {
+            let Some(value) = crate::entities::common::parse_typed_length(text) else {
                 return Some(CmdResult::ReportError(
                     crate::t!("Requires numeric distance or two points.").into_owned(),
                 ));
             };
-            if !value.is_finite() || value < 0.0 {
+            if value < 0.0 {
                 return Some(CmdResult::ReportError(
                     crate::t!("Value must be positive.").into_owned(),
                 ));

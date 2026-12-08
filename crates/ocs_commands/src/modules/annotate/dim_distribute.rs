@@ -137,12 +137,12 @@ impl CadCommand for DimDistributeCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let word = text.trim().trim_start_matches('_').to_ascii_uppercase();
         if self.offset_pending {
-            let Ok(value) = word.parse::<f64>() else {
+            let Some(value) = crate::entities::common::parse_typed_length(&word) else {
                 return Some(CmdResult::ReportError(
                     crate::t!("Requires numeric distance or two points.").into_owned(),
                 ));
             };
-            if !value.is_finite() || value < 0.0 {
+            if value < 0.0 {
                 return Some(CmdResult::ReportError(
                     crate::t!("Value must be positive.").into_owned(),
                 ));

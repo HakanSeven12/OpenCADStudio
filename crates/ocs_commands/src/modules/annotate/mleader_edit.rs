@@ -840,7 +840,13 @@ impl CadCommand for MLeaderCollectCommand {
                 Some(CmdResult::NeedPoint)
             }
             CollectStep::WrapNumber => {
-                let count = text.trim().parse::<u32>().ok().filter(|n| *n >= 1)?;
+                let count = crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .filter(|n| (1.0..=f64::from(u32::MAX)).contains(n))?;
+                let count = count as u32;
                 self.layout = MLeaderCollectLayout::WrapNumber(count);
                 store_collect_layout(self.layout);
                 self.step = CollectStep::Location;

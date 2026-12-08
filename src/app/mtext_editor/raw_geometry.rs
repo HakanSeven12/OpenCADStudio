@@ -18,7 +18,11 @@ impl MTextEditorState {
     /// edited, then the typed angle, `None` while that is not a number.
     pub(in crate::app) fn rotation_input_value(&self) -> Option<f64> {
         if !self.rotation_dirty {
-            return Some(self.original.as_ref().map_or(0.0, |m| m.rotation));
+            return Some(
+                self.original
+                    .as_ref()
+                    .map_or(self.opened_rotation, |m| m.rotation),
+            );
         }
         if !self.rotation_supported() {
             return None;

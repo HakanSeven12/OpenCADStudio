@@ -140,6 +140,10 @@ pub struct MTextEditorState {
     pub(super) rotation_dirty: bool,
     /// A new text's working plane is the drawing's XY plane.
     pub(super) rotation_plane_supported: bool,
+    /// The angle (radians) a text without an MTEXT original is drawn at: a
+    /// multileader's label, so the editor shows it as it shows in the
+    /// drawing. Zero for a new text.
+    pub(super) opened_rotation: f64,
     /// Fixed MText box width (drawing units). The text wraps within this —
     /// it is NOT derived from the typed content, so adding characters wraps
     /// to the next line instead of stretching the box into one long line.
@@ -311,6 +315,7 @@ impl MTextEditorState {
             rotation: "0".to_string(),
             rotation_dirty: false,
             rotation_plane_supported: true,
+            opened_rotation: 0.0,
             // Default box ~20 characters wide; overwritten with the entity's
             // own width when editing an existing MText.
             rect_width: (height * 20.0).max(1.0),
@@ -750,6 +755,23 @@ fn vertical_caret_target(
     best.1
 }
 
+/// The angle a multileader's label is drawn at, as the multileader
+/// tessellation resolves it: the context's text direction, else its stored
+/// rotation, turned half a turn when the direction is negative.
+fn multileader_text_angle(ml: &document::entities::MultiLeader) -> f64 {
+    let direction = &ml.context.text_direction;
+    let angle = if direction.x.abs() > 1e-9 || direction.y.abs() > 1e-9 {
+        direction.y.atan2(direction.x)
+    } else {
+        ml.context.text_rotation
+    };
+    if ml.text_direction_negative {
+        angle + std::f64::consts::PI
+    } else {
+        angle
+    }
+}
+
 fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
@@ -833,6 +855,7 @@ impl super::OpenCADStudio {
                     if state.keep_width {
                         state.rect_width = ml.context.text_width;
                     }
+                    state.opened_rotation = multileader_text_angle(ml);
                 }
                 _ => {}
             }

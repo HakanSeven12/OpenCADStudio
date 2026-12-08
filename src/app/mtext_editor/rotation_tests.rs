@@ -203,3 +203,34 @@ fn tilted_plane_text_keeps_its_in_plane_x_direction_through_dwg() {
         );
     }
 }
+
+/// A multileader's label opens in the editor at the angle it is drawn at
+/// (its context's text direction), not level along the drawing's X: in a
+/// view turned with the label the editor then lies over it, as it reads.
+/// Saving the label leaves the multileader's angle as it was.
+#[test]
+fn a_turned_multileader_label_opens_at_its_drawn_angle() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs
+        .push(crate::app::tab_document::DocumentTab::new_drawing(1));
+    app.active_tab = 1;
+    let mut ml = document::entities::MultiLeader::default();
+    ml.context.text_string = "0/3".into();
+    ml.context.text_direction = Vector3::new(0.0, -1.0, 0.0);
+    ml.context.text_rotation = 3.0 * std::f64::consts::FRAC_PI_2;
+    let h = app.tabs[1]
+        .scene
+        .session.document
+        .add_entity(EntityType::MultiLeader(Box::new(ml)))
+        .unwrap();
+    app.open_mtext_editor(DVec3::ZERO, Some(h), "0/3", 2.5, None);
+    let angle = app.mtext_editor.as_ref().unwrap().rotation_input_value().unwrap();
+    assert!((angle + std::f64::consts::FRAC_PI_2).abs() < 1e-12, "{angle}");
+    assert!(app.mtext_commit());
+    let EntityType::MultiLeader(saved) = app.tabs[1].scene.session.document.get_entity(h).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(saved.context.text_direction, Vector3::new(0.0, -1.0, 0.0));
+    assert_eq!(saved.context.text_rotation, 3.0 * std::f64::consts::FRAC_PI_2);
+}

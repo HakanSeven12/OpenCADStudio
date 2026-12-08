@@ -622,6 +622,10 @@ name = "hatch_shader_lod"
 path = "tests/hatch_shader_lod.rs"
 
 [[test]]
+name = "headless_session"
+path = "tests/headless_session.rs"
+
+[[test]]
 name = "mesh_shader_limits"
 path = "tests/mesh_shader_limits.rs"
 

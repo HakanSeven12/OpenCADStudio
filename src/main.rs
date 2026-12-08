@@ -111,6 +111,9 @@ fn main() -> iced::Result {
             if args.headless {
                 mcp::set_headless();
             }
+            if args.read_only {
+                mcp::set_headless_read_only();
+            }
             match &args.http {
                 Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
                 None => mcp::run(),

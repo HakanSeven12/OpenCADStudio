@@ -1832,10 +1832,18 @@ fn release_startup_lock(directory: &Path) {
 }
 
 static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HEADLESS_READ_ONLY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// `--mcp --headless`: when no editor runs, start a session without a window.
 pub fn set_headless() {
     HEADLESS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `--mcp --headless --read-only`: the session without a window that this
+/// server starts is read-only.
+pub fn set_headless_read_only() {
+    HEADLESS_READ_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn headless() -> bool {
@@ -1843,12 +1851,23 @@ fn headless() -> bool {
         || std::env::var("OCS_MCP_HEADLESS").is_ok_and(|v| v == "1")
 }
 
+/// The arguments that start a session: the desktop editor in a new process,
+/// or a session without a window, read-only when asked.
+fn launch_args(headless: bool, read_only: bool) -> &'static [&'static str] {
+    match (headless, read_only) {
+        (false, _) => &["--new-instance"],
+        (true, false) => &["--headless-session"],
+        (true, true) => &["--headless-session", "--read-only"],
+    }
+}
+
 fn start_gui() -> Result<Child, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = log_file()?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
+    let read_only = HEADLESS_READ_ONLY.load(std::sync::atomic::Ordering::Relaxed);
     Command::new(executable)
-        .arg(if headless() { "--headless-session" } else { "--new-instance" })
+        .args(launch_args(headless(), read_only))
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(stderr))
@@ -7038,6 +7057,13 @@ mod tests {
         assert_eq!(stamped["ok"], true);
         // Non-objects pass through untouched.
         assert_eq!(with_bridge_identity(json!([1, 2])), json!([1, 2]));
+    }
+
+    #[test]
+    fn a_headless_launch_can_be_read_only() {
+        assert_eq!(launch_args(false, true), ["--new-instance"]);
+        assert_eq!(launch_args(true, false), ["--headless-session"]);
+        assert_eq!(launch_args(true, true), ["--headless-session", "--read-only"]);
     }
 
     #[test]

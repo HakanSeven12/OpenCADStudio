@@ -453,11 +453,16 @@ impl crate::app::OpenCADStudio {
             mt.insertion_point = Vector3::new(position.x, position.y, position.z);
             self.push_undo_snapshot(i, "MTEXT");
             let style_name = mt.style.clone();
+            let value = mt.value.clone();
             let Some(h) = self.commit_new_text(plane.place_entity(EntityType::MText(Box::new(mt))))
             else {
                 self.mtext_commit_error("MTEXT: creation failed; the draft was retained.");
                 return false;
             };
+            // Fields inserted while the text was new belong to it now.
+            if let Some(host) = &field_host {
+                host.save(&mut self.tabs[i].scene.session.document, h, &value);
+            }
             if annotative {
                 if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
                     crate::scene::annotative::create_annotation_context(

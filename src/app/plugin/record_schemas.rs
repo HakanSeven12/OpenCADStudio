@@ -156,8 +156,10 @@ fn pattern_needs_backtracking(pattern: &str) -> Option<&'static str> {
 /// `$dynamicRef` or `$recursiveRef` keyword, and every `pattern` at most
 /// [`MAX_SCHEMA_PATTERN_CHARS`] characters and free of the forms that need
 /// backtracking. A schema outside the limits is an invalid schema — the
-/// write is refused (the gate is fail-closed).
-fn schema_within_limits(schema: &Value) -> Result<(), String> {
+/// write is refused (the gate is fail-closed). The declared-command
+/// registry reuses it for a command's `input_schema`, so both declarations
+/// sit within the same limits.
+pub(crate) fn schema_within_limits(schema: &Value) -> Result<(), String> {
     fn walk(value: &Value, depth: usize, nodes: &mut usize) -> Result<(), String> {
         *nodes += 1;
         if *nodes > MAX_SCHEMA_NODES {

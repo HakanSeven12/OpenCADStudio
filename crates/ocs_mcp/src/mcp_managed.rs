@@ -237,6 +237,7 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "plugins"
         | "plugin_panels"
         | "plugin_ops"
+        | "plugin_commands"
         | "check_clearances"
         | "measure_text" => Free,
         // Answered by the adapter itself: the built-in hatch catalog, and a
@@ -278,6 +279,7 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "panel_button"
         | "panel_action"
         | "plugin_panel_action"
+        | "plugin_command"
         | "layout_create"
         | "layout_rename"
         | "layout_activate"

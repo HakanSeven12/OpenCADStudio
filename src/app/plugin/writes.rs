@@ -201,6 +201,27 @@ pub(crate) fn install_test_declarations(
     TestDeclarationsGuard(plugin_id.to_owned())
 }
 
+/// A test's installed declarations for one plugin id (see
+/// [`install_test_declarations`]), read by the sibling registries that
+/// parse the same text a process would carry (the declared commands, S07).
+#[cfg(test)]
+pub(crate) fn test_declarations(plugin_id: &str) -> Option<&'static str> {
+    TEST_DECLARATIONS.with(|map| map.borrow().get(plugin_id).copied())
+}
+
+/// Every test-installed declarations text with its plugin id (see
+/// [`install_test_declarations`]), for the registry that lists what
+/// processes would carry (the declared commands, S07).
+#[cfg(test)]
+pub(crate) fn test_declarations_all() -> Vec<(String, &'static str)> {
+    TEST_DECLARATIONS.with(|map| {
+        map.borrow()
+            .iter()
+            .map(|(id, text)| (id.clone(), *text))
+            .collect()
+    })
+}
+
 /// Serves a well-formed `entity.create@1` request: the registry rules
 /// first, then the request's undo plan, then the items — all validated, and
 /// only a request whose every item passes is applied, inside one undo step

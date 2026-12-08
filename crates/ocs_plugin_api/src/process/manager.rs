@@ -897,6 +897,47 @@ impl PluginManager {
         }
     }
 
+    /// Declared commands of every alive, non-disabled plugin (API v47,
+    /// stage S07), in load order as `(plugin id, commands)` — the bridge
+    /// read `plugin_commands` lists them. Consulted at read time only,
+    /// never cached, so the result always mirrors the live loaded set: a
+    /// plugin that failed to load, is disabled or whose process has died
+    /// contributes nothing.
+    pub fn declared_commands<F: Fn(&str) -> bool>(
+        &self,
+        is_disabled: F,
+    ) -> Vec<(String, Vec<crate::ops::DeclaredCommand>)> {
+        let mut out = Vec::new();
+        for p in &self.plugins {
+            if is_disabled(p.process.id()) || !p.process.is_alive() {
+                continue;
+            }
+            let commands = p.process.commands().to_vec();
+            if !commands.is_empty() {
+                out.push((p.process.id().to_string(), commands));
+            }
+        }
+        out
+    }
+
+    /// One declared command of one loaded plugin by ids (API v47, S07), for
+    /// the bridge run `plugin_command`. An unknown plugin or command id
+    /// answers none, exactly like [`Self::process`].
+    pub fn declared_command(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+    ) -> Option<crate::ops::DeclaredCommand> {
+        self.plugins
+            .iter()
+            .find(|p| p.process.id() == plugin_id)?
+            .process
+            .commands()
+            .iter()
+            .find(|command| command.id == command_id)
+            .cloned()
+    }
+
     /// Drain any plugin→host requests that have arrived asynchronously across
     /// all loaded plugins. Errors are logged; this is best-effort.
     pub fn drain_requests(
@@ -1583,6 +1624,7 @@ mod tests {
             ribbon_tabs: vec![],
             declarations: None,
             declarations_json: None,
+            commands: Vec::new(),
             serial: crate::process::next_process_serial(),
             ribbon_title: None,
             io_lines: std::sync::Mutex::new(None),

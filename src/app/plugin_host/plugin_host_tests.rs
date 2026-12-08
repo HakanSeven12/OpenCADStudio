@@ -10850,3 +10850,270 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
         "the four create requests: four steps"
     );
 }
+
+// ── API v47, S07: declared commands ──────────────────────────────────────
+
+/// Declared commands a test installs for `test.commands.plugin`: the create
+/// op behind a `HostOp` command, and one plain `Command` kind. The same
+/// text stands in for a parsed process everywhere (the registry read, the
+/// bridge list, the bridge run).
+const TEST_COMMAND_DECLARATIONS: &str = concat!(
+    r#"{"capabilities":["entity.write.cogo_point@1"],"#,
+    r#""commands":["#,
+    r#"{ "id": "test.make_point", "title": "Make point", "kind": "HostOp","#,
+    r#""op": "entity.create@1","#,
+    r#""input_schema": { "type": "object","#,
+    r#""properties": { "kind": { "type": "string" }, "params": "#,
+    r#"{ "type": "object" } }, "required": ["kind"], "#,
+    r#""additionalProperties": false }, "#,
+    r#""undo_label": "Plugin point" },"#,
+    r#"{ "id": "test.adjust", "title": "Adjust", "kind": "Command","#,
+    r#""undo_label": "Adjust" } ]}"#,
+);
+
+/// The read `ops.commands@1` answers over the IPC frame with the calling
+/// plugin's own declared commands; a plugin whose declarations carry none
+/// is answered with an empty list.
+#[test]
+fn op_invoke_commands_read_answers_the_declared_commands() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpItemOutcome, OpRequest};
+    let _plain = crate::plugin::writes::install_test_declarations(
+        "test.commands.plain",
+        r#"{"capabilities":[]}"#,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let answer = |host: &mut HostSession<'_>, plugin_id: &str| {
+        let request = OpRequest::new(31, ocs_plugin_api::ops::OP_COMMANDS, 1, "{}".to_owned());
+        ocs_plugin_api::ipc::server::handle_plugin_request(
+            host,
+            plugin_id,
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        )
+    };
+    let PluginResponse::OpResult(response) = answer(&mut host, "test.commands.plain") else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("the read applies its item");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    assert_eq!(summary["plugin"], "test.commands.plain");
+    assert_eq!(summary["commands"].as_array().map(Vec::len), Some(0));
+
+    let _declared = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let PluginResponse::OpResult(response) = answer(&mut host, "test.commands.plugin") else {
+        panic!("an OpInvoke is answered with OpResult");
+    };
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("the read applies its item");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    let ids: Vec<&str> = summary["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|command| command["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec!["test.make_point", "test.adjust"]);
+    assert_eq!(summary["commands"][0]["kind"], "HostOp");
+    assert_eq!(summary["commands"][0]["op"], "entity.create@1");
+    assert_eq!(summary["commands"][1]["kind"], "Command");
+    assert!(summary["commands"][1]["op"].is_null());
+}
+
+/// The bridge read `plugin_commands` lists the declared commands of every
+/// loaded plugin with plugin id, command id, title, kind, op, the argument
+/// schema as declared and the undo label — enough to run the command with
+/// correct arguments.
+#[test]
+fn op_invoke_plugin_commands_bridge_lists_declared_commands() {
+    let _declared = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let listed = app.automation_op(r#"{"op":"plugin_commands"}"#);
+    assert_eq!(listed["ok"], true);
+    let commands = listed["commands"].as_array().expect("commands is a list");
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0]["plugin"], "test.commands.plugin");
+    assert_eq!(commands[0]["id"], "test.make_point");
+    assert_eq!(commands[0]["title"], "Make point");
+    assert_eq!(commands[0]["kind"], "HostOp");
+    assert_eq!(commands[0]["op"], "entity.create@1");
+    assert_eq!(
+        commands[0]["undo_label"], "Plugin point",
+        "the undo label a bridge run opens the step with"
+    );
+    let schema = &commands[0]["input_schema"];
+    assert_eq!(schema["type"], "object", "the schema as declared");
+    assert!(schema["properties"]["kind"].is_object(), "{schema}");
+    assert_eq!(commands[1]["id"], "test.adjust");
+    assert_eq!(commands[1]["kind"], "Command");
+    assert!(commands[1]["op"].is_null());
+    assert!(commands[1]["input_schema"].is_null());
+    assert_eq!(commands[1]["undo_label"], "Adjust");
+}
+
+/// A plugin the user turned off contributes no commands to the bridge read
+/// `plugin_commands`, though its declarations stand.
+#[test]
+fn op_invoke_plugin_commands_bridge_skips_a_disabled_plugin() {
+    let _declared = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    app.plugin_ui
+        .disabled_plugins
+        .insert("test.commands.plugin".to_owned());
+    let listed = app.automation_op(r#"{"op":"plugin_commands"}"#);
+    assert_eq!(listed["ok"], true);
+    let commands = listed["commands"].as_array().expect("commands is a list");
+    assert!(
+        commands
+            .iter()
+            .all(|command| command["plugin"] != "test.commands.plugin"),
+        "{commands:?}"
+    );
+    // Without the disablement the same declarations are listed, so the
+    // empty answer comes from the switch and not the declarations.
+    app.plugin_ui.disabled_plugins.clear();
+    let listed = app.automation_op(r#"{"op":"plugin_commands"}"#);
+    let commands = listed["commands"].as_array().expect("commands is a list");
+    assert!(
+        commands
+            .iter()
+            .any(|command| command["plugin"] == "test.commands.plugin"),
+        "{commands:?}"
+    );
+}
+
+/// The bridge runs a declared `HostOp` command under the declaring plugin's
+/// identity: the create op applies inside one undo step named by the
+/// command's undo label, and the point is really in the drawing.
+#[test]
+fn op_invoke_plugin_command_runs_a_declared_hostop_under_the_plugins_identity() {
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    let result = app.automation_op(concat!(
+        r#"{"op":"plugin_command","plugin_id":"test.commands.plugin","#,
+        r#""command":"test.make_point","#,
+        r#""args":{"kind":"cogo_point","params":{"/civil/position":[10,20,30],"#,
+        r#""/civil/description":"flag"}}}"#,
+    ));
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["plugin"], "test.commands.plugin");
+    assert_eq!(result["command"], "test.make_point");
+    assert_eq!(result["op"], "entity.create@1");
+    assert_eq!(result["results"][0]["outcome"], "applied");
+    assert_eq!(result["undo_step"]["label"], "Plugin point");
+    {
+        let host = HostSession::new(&mut app, 0);
+        let points = document::classes::civil::cogo_points(host.document());
+        assert_eq!(points.len(), 1, "{result}");
+        assert_eq!(
+            (points[0].position.x, points[0].position.y, points[0].position.z),
+            (10.0, 20.0, 30.0)
+        );
+    }
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before + 1,
+        "exactly one undo step, named by the command"
+    );
+}
+
+/// A plugin whose declarations lack the kind's write capability is
+/// refused: the command runs under its identity, and the create op checks
+/// it there.
+#[test]
+fn op_invoke_plugin_command_refuses_a_caller_without_the_capability() {
+    let _limited = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        concat!(
+            r#"{"capabilities":["entity.write.tin_surface@1"],"#,
+            r#""commands":["#,
+            r#"{ "id": "test.make_point", "title": "Make point", "kind": "HostOp","#,
+            r#""op": "entity.create@1", "input_schema": { "type": "object" },"#,
+            r#""undo_label": "Plugin point" } ]}"#,
+        ),
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let result = app.automation_op(concat!(
+        r#"{"op":"plugin_command","plugin_id":"test.commands.plugin","#,
+        r#""command":"test.make_point","args":{"kind":"cogo_point"}}"#,
+    ));
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["results"][0]["code"], "WriteNotAllowed", "{result}");
+}
+
+/// Arguments outside the command's schema are refused before the op runs,
+/// with per-field paths.
+#[test]
+fn op_invoke_plugin_command_refuses_invalid_arguments_per_field() {
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let result = app.automation_op(concat!(
+        r#"{"op":"plugin_command","plugin_id":"test.commands.plugin","#,
+        r#""command":"test.make_point","args":{"params":{}}}"#,
+    ));
+    assert_eq!(result["ok"], false, "{result}");
+    let error = result["error"].as_str().expect("the refusal names it");
+    assert!(error.contains("test.make_point"), "{error}");
+    assert!(error.contains("/kind"), "{error}");
+    // A command that declares no schema of its own (a Command kind's) never
+    // reaches this gate — it is refused at the kind check below instead.
+}
+
+/// A `Command` kind cannot run through the bridge: the plugin carries it
+/// out itself, and the refusal names the route that already works.
+#[test]
+fn op_invoke_plugin_command_refuses_a_command_kind_with_the_route() {
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        TEST_COMMAND_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let result = app.automation_op(concat!(
+        r#"{"op":"plugin_command","plugin_id":"test.commands.plugin","#,
+        r#""command":"test.adjust","args":{}}"#,
+    ));
+    assert_eq!(result["ok"], false, "{result}");
+    let error = result["error"].as_str().expect("the refusal names it");
+    assert!(error.contains("Command kind"), "{error}");
+    assert!(error.contains(r#""op":"run""#), "{error}");
+    assert!(error.contains("test.adjust"), "{error}");
+    // An unknown command is refused too, pointing at the list.
+    let unknown = app.automation_op(concat!(
+        r#"{"op":"plugin_command","plugin_id":"test.commands.plugin","#,
+        r#""command":"test.nothere","args":{}}"#,
+    ));
+    assert_eq!(unknown["ok"], false);
+    let error = unknown["error"].as_str().expect("the refusal names it");
+    assert!(error.contains("declares no command"), "{error}");
+    assert!(error.contains("plugin_commands"), "{error}");
+}

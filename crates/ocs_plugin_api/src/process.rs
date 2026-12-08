@@ -637,6 +637,11 @@ pub struct PluginProcess {
     /// there is no text or the text is not valid JSON. The record-write gate
     /// reads this value and refuses what it cannot read.
     declarations_json: Option<serde_json::Value>,
+    /// The plugin's declared commands, parsed and validated once at spawn
+    /// (API v47, S07) from the declarations' `commands` key. A command that
+    /// failed validation was dropped with an error line for the plugin; the
+    /// registry read `ops.commands@1` and the bridge list and run these.
+    commands: Vec<crate::ops::DeclaredCommand>,
     /// Unique identity of this spawned process (API v47): the record-write
     /// gate's compiled-validator cache keys on it. Never reused, so a
     /// reloaded plugin is never served its predecessor's validator.
@@ -874,6 +879,7 @@ impl PluginProcess {
         let mut ribbon_tabs = Vec::new();
         let mut declarations = None;
         let mut declarations_json = None;
+        let mut commands = Vec::new();
         let mut ribbon_title = None;
         let v4: Option<V4Connection>;
         if is_v4 {
@@ -942,6 +948,22 @@ impl PluginProcess {
             // unread (`None`), which the gate refuses.
             declarations_json =
                 declarations.as_deref().and_then(|text| serde_json::from_str(text).ok());
+            // The declared commands are parsed and validated once at spawn
+            // too (API v47, S07): a command that fails validation is dropped
+            // with one error line for the plugin — the channel the
+            // record-write gate reports its problems through — and never
+            // stops the other commands or the plugin.
+            let (parsed_commands, command_problems) = declarations_json
+                .as_ref()
+                .map(crate::ops::parse_declared_commands)
+                .unwrap_or_else(|| (Vec::new(), Vec::new()));
+            for problem in &command_problems {
+                host.push_error(&format!(
+                    "[plugin] {}: declared command dropped: {problem}",
+                    manifest.id
+                ));
+            }
+            commands = parsed_commands;
             // A runner older than v34 cannot decode the request.
             if manifest.api_version >= 34 {
                 ribbon_title = match v4_conn.call(host, HostRequest::GetRibbonTitle, no_op)? {
@@ -1004,6 +1026,7 @@ impl PluginProcess {
             ribbon_tabs,
             declarations,
             declarations_json,
+            commands,
             serial: next_process_serial(),
             ribbon_title,
             io_lines: Mutex::new(Some(io_rx)),
@@ -1040,6 +1063,12 @@ impl PluginProcess {
     /// reads this value; what it cannot read, it refuses.
     pub fn declarations_json(&self) -> Option<&serde_json::Value> {
         self.declarations_json.as_ref()
+    }
+
+    /// The plugin's declared commands, parsed and validated once at spawn
+    /// (API v47, S07): empty for a plugin without commands.
+    pub fn commands(&self) -> &[crate::ops::DeclaredCommand] {
+        &self.commands
     }
 
     /// The title of the plugin's main ribbon tab: its ribbon module's title
@@ -2351,6 +2380,7 @@ impl PluginProcess {
             ribbon_tabs: vec![],
             declarations: None,
             declarations_json: None,
+            commands: Vec::new(),
             serial: next_process_serial(),
             ribbon_title: None,
             io_lines: Mutex::new(None),
@@ -2614,6 +2644,7 @@ mod timeout_tests {
             ribbon_tabs: vec![],
             declarations: None,
             declarations_json: None,
+            commands: Vec::new(),
             serial: next_process_serial(),
             ribbon_title: None,
             io_lines: Mutex::new(None),

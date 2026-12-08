@@ -1105,15 +1105,18 @@ pub struct DeclaredCommand {
     pub undo_label: String,
 }
 
-/// The bounded-schema limits one declared `input_schema` sits within: the
-/// same law the record-write gate applies to a declared record schema — at
-/// most 10,000 nodes, at most 32 deep, no `$ref`-family keyword, and every
-/// `pattern` at most 256 characters and free of the forms that need a
-/// backtracking matcher. Mirrored here so a command is judged once, at
-/// registration, against the limits the host later applies at every run.
-const MAX_COMMAND_SCHEMA_NODES: usize = 10_000;
-const MAX_COMMAND_SCHEMA_DEPTH: usize = 32;
-const MAX_COMMAND_SCHEMA_PATTERN_CHARS: usize = 256;
+/// The bounded-schema limits one declared schema sits within — a command's
+/// `input_schema` and a declared record schema alike: at most 10,000
+/// nodes, at most 32 deep, no `$ref`-family keyword, and every `pattern`
+/// at most 256 characters and free of the forms that need a backtracking
+/// matcher. The law lives here once; the host's record-write gate calls
+/// [`command_schema_within_limits`] too, so a command judged at
+/// registration sits within the same limits every later run applies.
+pub const MAX_COMMAND_SCHEMA_NODES: usize = 10_000;
+/// Deepest nesting one declared schema may have (the root is level 1).
+pub const MAX_COMMAND_SCHEMA_DEPTH: usize = 32;
+/// Most characters of one `pattern` keyword in a declared schema.
+pub const MAX_COMMAND_SCHEMA_PATTERN_CHARS: usize = 256;
 
 /// Whether one `pattern` needs a backtracking matcher: look-around, a
 /// back-reference, or an inline group form. A plain text scan; refusing one
@@ -1152,9 +1155,11 @@ fn pattern_needs_backtracking(pattern: &str) -> Option<&'static str> {
     None
 }
 
-/// Whether a declared `input_schema` sits within the bounded-schema limits
-/// (see the `MAX_COMMAND_SCHEMA_*` constants).
-fn command_schema_within_limits(schema: &serde_json::Value) -> Result<(), String> {
+/// Whether a declared schema sits within the bounded-schema limits (see
+/// the `MAX_COMMAND_SCHEMA_*` constants). The load-time check of a
+/// command's `input_schema` and the host's record-write gate share this
+/// one function, so the two declarations can never disagree.
+pub fn command_schema_within_limits(schema: &serde_json::Value) -> Result<(), String> {
     fn walk(value: &serde_json::Value, depth: usize, nodes: &mut usize) -> Result<(), String> {
         *nodes += 1;
         if *nodes > MAX_COMMAND_SCHEMA_NODES {
@@ -1825,7 +1830,6 @@ mod tests {
     #[test]
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
-        // The pinned catalog order; the S03c reads joined it before the
         // The pinned catalog order; the S03c reads joined it before the
         // S03d kind listing, the S05a create op and the S05b update and
         // delete ops follow it, and S07 appends the plugin's own command

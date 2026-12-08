@@ -922,15 +922,22 @@ impl PluginManager {
 
     /// One declared command of one loaded plugin by ids (API v47, S07), for
     /// the bridge run `plugin_command`. An unknown plugin or command id
-    /// answers none, exactly like [`Self::process`].
+    /// answers none, exactly like [`Self::process`], and so does a plugin
+    /// whose process has died — the list read serves no command of a dead
+    /// process, and the run resolves through here.
     pub fn declared_command(
         &self,
         plugin_id: &str,
         command_id: &str,
     ) -> Option<crate::ops::DeclaredCommand> {
-        self.plugins
+        let plugin = self
+            .plugins
             .iter()
-            .find(|p| p.process.id() == plugin_id)?
+            .find(|p| p.process.id() == plugin_id)?;
+        if !plugin.process.is_alive() {
+            return None;
+        }
+        plugin
             .process
             .commands()
             .iter()
@@ -1385,6 +1392,47 @@ mod tests {
         );
     }
 
+    /// API v47, S07: the run's resolution refuses a dead process's command
+    /// the way the list read does — found while the process lives, none
+    /// after it died.
+    #[test]
+    fn declared_command_hides_a_dead_plugins_command_like_the_list_read() {
+        let declarations = r#"{
+            "capabilities": ["entity.write.cogo_point@1"],
+            "commands": [ { "id": "test.make_point", "title": "Make point",
+                "kind": "HostOp", "op": "entity.create@1",
+                "input_schema": { "type": "object" },
+                "undo_label": "Plugin point" } ]
+        }"#;
+        let process = with_commands(
+            PluginProcess::fake(owned_manifest_with_api("test.commands.plugin", 47)),
+            declarations,
+        );
+        let manager = manager_with(vec![process]);
+        assert!(
+            manager
+                .declared_command("test.commands.plugin", "test.make_point")
+                .is_some(),
+            "the command is found while the process lives"
+        );
+        assert!(
+            manager
+                .declared_command("test.commands.plugin", "test.nothere")
+                .is_none(),
+            "an unknown command id answers none"
+        );
+        manager.plugins[0]
+            .process
+            .shutdown_and_wait(Duration::from_secs(5))
+            .expect("child shut down");
+        assert!(
+            manager
+                .declared_command("test.commands.plugin", "test.make_point")
+                .is_none(),
+            "a dead process's command is refused like the list read refuses it"
+        );
+    }
+
     fn owned_manifest_with_api(
         id: &str,
         api_version: u32,
@@ -1415,6 +1463,16 @@ mod tests {
     fn with_declarations(mut process: PluginProcess, text: &str) -> PluginProcess {
         process.declarations = Some(text.to_owned());
         process.declarations_json = serde_json::from_str(text).ok();
+        process
+    }
+
+    /// Sets a fake process's declared commands the way a spawn does: parsed
+    /// and validated from the declarations text (API v47, S07).
+    fn with_commands(mut process: PluginProcess, text: &str) -> PluginProcess {
+        let json = serde_json::from_str::<serde_json::Value>(text).expect("declarations JSON");
+        let (commands, problems) = crate::ops::parse_declared_commands(&json);
+        assert!(problems.is_empty(), "{problems:?}");
+        process.commands = commands;
         process
     }
 

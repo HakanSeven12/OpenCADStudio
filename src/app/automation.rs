@@ -1702,7 +1702,9 @@ impl OpenCADStudio {
     /// arguments are validated against the command's schema with per-field
     /// reasons, and the operation runs under the declaring plugin's
     /// identity — so its write capabilities apply — with the command's undo
-    /// label. A `Command` kind is refused with the route that already
+    /// label. A plugin the user turned off and one whose process is gone
+    /// are refused first, the way the list read and `plugin_call` refuse
+    /// them. A `Command` kind is refused with the route that already
     /// works: the plugin carries it out itself through the dispatch.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn plugin_command_run(&mut self, req: &Value) -> Value {
@@ -1713,6 +1715,30 @@ impl OpenCADStudio {
         let Some(command_id) = req["command"].as_str() else {
             return err(format!("{OP}: missing \"command\""));
         };
+        // The list read hides a plugin the user turned off and one whose
+        // process is gone, and `plugin_call` refuses both; the run refuses
+        // them too, before it resolves the command.
+        if self.plugin_ui.disabled_plugins.contains(plugin_id) {
+            return err(format!(
+                "{OP}: plugin {plugin_id:?} is disabled; its commands are refused \
+                 until it is enabled"
+            ));
+        }
+        let running = crate::plugin::external::with_manager(|manager| {
+            manager
+                .process(plugin_id)
+                .is_some_and(|process| process.is_alive())
+        });
+        // A test's installed declarations stand in for a live process;
+        // production never reads the stand-ins.
+        #[cfg(test)]
+        let running = running || crate::plugin::writes::test_declarations(plugin_id).is_some();
+        if !running {
+            return err(format!(
+                "{OP}: plugin {plugin_id:?} is not running; plugin_commands lists the \
+                 commands of the plugins that are"
+            ));
+        }
         let Some(command) = crate::plugin::ops::declared_command_of(plugin_id, command_id) else {
             return err(format!(
                 "{OP}: plugin {plugin_id:?} declares no command {command_id:?}; \

@@ -19,12 +19,6 @@ use serde_json::Value;
 
 use ocs_plugin_api::process::{RecordSchemaLookup, RecordSchemaRef};
 
-/// Most nodes one declared schema may have.
-const MAX_SCHEMA_NODES: usize = 10_000;
-/// Deepest nesting one declared schema may have (the root is level 1).
-const MAX_SCHEMA_DEPTH: usize = 32;
-/// Most characters of one `pattern` keyword in a declared schema.
-const MAX_SCHEMA_PATTERN_CHARS: usize = 256;
 /// Most field errors reported for one refused record.
 const MAX_FIELD_ERRORS: usize = 64;
 /// Most values one record's JSON form may carry; a larger record is refused
@@ -109,105 +103,16 @@ fn check_declaration(
     collect_field_errors(app_name, &validator, record_json)
 }
 
-/// Whether one `pattern` needs a backtracking matcher: it uses look-around
-/// (`(?=`, `(?!`, `(?<=`, `(?<!`), a back-reference (`\1` to `\9`), or the
-/// inline group forms `(?P<` and `(?&`. A backtracking engine can take
-/// exponential time on such a pattern even within the length cap, and the
-/// record's strings are bounded only by the transport, so the gate treats
-/// such a pattern as an invalid schema. A plain text scan: refusing one of
-/// these forms is safe whatever the engine does with the rest.
-fn pattern_needs_backtracking(pattern: &str) -> Option<&'static str> {
-    let bytes = pattern.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'\\' if index + 1 < bytes.len() => {
-                let next = bytes[index + 1];
-                // `\0` is a NUL escape, `\1` to `\9` are back-references. An
-                // escaped backslash (`\\`) is skipped whole, so `\\1` stays a
-                // literal.
-                if next.is_ascii_digit() && next != b'0' {
-                    return Some("a back-reference");
-                }
-                index += 2;
-            }
-            b'(' if pattern[index..].starts_with("(?") => {
-                let rest = &pattern[index..];
-                if rest.starts_with("(?=")
-                    || rest.starts_with("(?!")
-                    || rest.starts_with("(?<=")
-                    || rest.starts_with("(?<!")
-                {
-                    return Some("look-around");
-                }
-                if rest.starts_with("(?P<") || rest.starts_with("(?&") {
-                    return Some("an inline group form");
-                }
-                index += 2;
-            }
-            _ => index += 1,
-        }
-    }
-    None
-}
-
 /// The bounded-schema check, run on a schema before it is compiled: at most
-/// [`MAX_SCHEMA_NODES`] nodes, at most [`MAX_SCHEMA_DEPTH`] deep, no `$ref`,
-/// `$dynamicRef` or `$recursiveRef` keyword, and every `pattern` at most
-/// [`MAX_SCHEMA_PATTERN_CHARS`] characters and free of the forms that need
-/// backtracking. A schema outside the limits is an invalid schema — the
-/// write is refused (the gate is fail-closed). The declared-command
-/// registry reuses it for a command's `input_schema`, so both declarations
-/// sit within the same limits.
+/// 10,000 nodes, at most 32 deep, no `$ref`, `$dynamicRef` or
+/// `$recursiveRef` keyword, and every `pattern` at most 256 characters and
+/// free of the forms that need backtracking. A schema outside the limits
+/// is an invalid schema — the write is refused (the gate is fail-closed).
+/// The law lives once, in the contract crate, and the declared commands
+/// call the same function at their load and at every run, so the record
+/// schemas and the command schemas can never disagree.
 pub(crate) fn schema_within_limits(schema: &Value) -> Result<(), String> {
-    fn walk(value: &Value, depth: usize, nodes: &mut usize) -> Result<(), String> {
-        *nodes += 1;
-        if *nodes > MAX_SCHEMA_NODES {
-            return Err(format!("the schema has more than {MAX_SCHEMA_NODES} nodes"));
-        }
-        if depth > MAX_SCHEMA_DEPTH {
-            return Err(format!(
-                "the schema is nested deeper than {MAX_SCHEMA_DEPTH} levels"
-            ));
-        }
-        match value {
-            Value::Object(entries) => {
-                for (key, child) in entries {
-                    if matches!(key.as_str(), "$ref" | "$dynamicRef" | "$recursiveRef") {
-                        return Err(format!(
-                            "the schema uses {key}, which the record-write gate does not follow"
-                        ));
-                    }
-                    if key == "pattern" {
-                        if let Value::String(pattern) = child {
-                            if pattern.chars().count() > MAX_SCHEMA_PATTERN_CHARS {
-                                return Err(format!(
-                                    "a schema pattern is longer than \
-                                     {MAX_SCHEMA_PATTERN_CHARS} characters"
-                                ));
-                            }
-                            if let Some(what) = pattern_needs_backtracking(pattern) {
-                                return Err(format!(
-                                    "a schema pattern uses {what}, which needs backtracking; \
-                                     the record-write gate refuses it"
-                                ));
-                            }
-                        }
-                    }
-                    walk(child, depth + 1, nodes)?;
-                }
-                Ok(())
-            }
-            Value::Array(items) => {
-                for child in items {
-                    walk(child, depth + 1, nodes)?;
-                }
-                Ok(())
-            }
-            _ => Ok(()),
-        }
-    }
-    walk(schema, 1, &mut 0)
+    ocs_plugin_api::ops::command_schema_within_limits(schema)
 }
 
 /// Bounds the record before it is validated: at most
@@ -325,6 +230,10 @@ fn field_path(error: &jsonschema::ValidationError<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ocs_plugin_api::ops::{
+        MAX_COMMAND_SCHEMA_NODES as MAX_SCHEMA_NODES,
+        MAX_COMMAND_SCHEMA_PATTERN_CHARS as MAX_SCHEMA_PATTERN_CHARS,
+    };
     use serde_json::json;
 
     // Every test holds a distinct fake process serial: the compiled-validator

@@ -10900,6 +10900,42 @@ mod tests {
     }
 
     #[test]
+    fn vla_text_height_of_a_dimension_is_its_own_text_height_override() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut site = DimStyle::new("Site");
+        site.dimtxt = 4.0;
+        let _ = host.document_mut().dim_styles.add(site);
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        let code = r#"
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (setq a (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (setq b (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (vla-put-StyleName b "Site")
+          (show "DEFAULT" (list (vla-get-TextHeight a) (vla-get-TextHeight b)))
+          (vla-put-TextHeight a 0.25)
+          (show "SET" (list (vla-get-TextHeight a) (vla-get-TextHeight b)))
+          (show "XDATA" (cdr (assoc -3 (entget (vlax-vla-object->ename a) '("ACAD")))))
+          (vla-put-TextHeight a 0.5)
+          (show "AGAIN" (vla-get-TextHeight a))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"DEFAULT=(0.18 4.0)"#,
+            r#"SET=(0.25 4.0)"#,
+            r#"AGAIN=0.5"#,
+            r#"XDATA=(("ACAD" (1000 . "DSTYLE") (1002 . "{") (1070 . 140) (1040 . 0.25) (1002 . "}")))"#,
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+    }
+
+    #[test]
     fn test_vla_and_entmake_dimensions() {
         use ocs_plugin_api::host::codec::tables::DimStyle;
         let mut host = crate::context::DebugHost::new(None);

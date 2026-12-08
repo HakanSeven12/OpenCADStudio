@@ -14,3 +14,4 @@ ribbon: Draw tab › Block panel (expanded); Insert tab › Block Definition pan
 - If the Z value of the new point is not zero, the command warns that the Z insertion base is not zero.
 - The change can be undone.
 - The same value is available as the [`INSBASE`](INSBASE-System-Variable) system variable.
+- `BASE <x> <y> [z]` takes each coordinate with unit names and arithmetic (`BASE 1m 2.5m`); see [Typing numbers](Precision-Drawing#typing-numbers).

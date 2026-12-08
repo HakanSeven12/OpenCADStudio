@@ -772,6 +772,17 @@ fn multileader_text_angle(ml: &document::entities::MultiLeader) -> f64 {
     }
 }
 
+/// The attachment the editor lays a multileader's label out at: the side of
+/// the label that sits on its text location (the attachment point's column),
+/// on the top line as the editor always lays text out.
+fn multileader_attachment(ml: &document::entities::MultiLeader) -> AttachmentPoint {
+    match crate::entities::multileader::attachment_column(ml.context.text_attachment_point) {
+        0 => AttachmentPoint::TopLeft,
+        1 => AttachmentPoint::TopCenter,
+        _ => AttachmentPoint::TopRight,
+    }
+}
+
 fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
@@ -856,6 +867,9 @@ impl super::OpenCADStudio {
                         state.rect_width = ml.context.text_width;
                     }
                     state.opened_rotation = multileader_text_angle(ml);
+                    // The box grows from the text location the way the label
+                    // is drawn from it: a right-attached label lies to its left.
+                    state.attachment = multileader_attachment(ml);
                 }
                 _ => {}
             }
@@ -1419,6 +1433,8 @@ mod data_tests;
 mod field_tests;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod mleader_inline_height_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]

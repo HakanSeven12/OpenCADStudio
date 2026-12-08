@@ -1381,6 +1381,7 @@ fn mtext_editor_content<'a>(
     };
     let font_origin = Some(ed.value_origin("font"));
     let height_origin = ed.height_origin();
+    let height_text = ed.height_field();
     let width_origin = Some(ed.value_origin("width"));
     let oblique_origin = Some(ed.value_origin("oblique"));
     let row1 = row![
@@ -1405,7 +1406,7 @@ fn mtext_editor_content<'a>(
                 height_origin,
                 small_input(
                     "2.5",
-                    ed.span_field("height", &ed.height),
+                    ed.span_field("height", &height_text),
                     |v0| Message::MText(MTextMsg::Height(v0)),
                     64.0
                 )

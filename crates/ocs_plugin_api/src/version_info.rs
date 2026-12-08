@@ -2,8 +2,8 @@
 //!
 //! At compile time `build.rs` writes a small JSON blob to
 //! `OUT_DIR/version_info.json` containing host version, `ocs_plugin_api`
-//! version, codec (`acadrust`) version and source, API version bounds, and a build
-//! timestamp. The blob is embedded via `include_str!` and is available without
+//! version, codec (`acadrust`) version and source, API version bounds, a build
+//! timestamp, and the [`wire_schema`]. The blob is embedded via `include_str!` and is available without
 //! enabling the `host` feature.
 //!
 //! The codec source string is used to detect binary-incompatible plugin
@@ -159,6 +159,7 @@ mod tests {
             "api_version",
             "api_version_min_supported",
             "build_timestamp",
+            "wire_schema",
         ] {
             assert!(value.get(key).is_some(), "missing version info key {}", key);
         }
@@ -186,6 +187,13 @@ mod tests {
             .as_str()
             .expect("acadrust_version string");
         assert_eq!(codec.split('.').count(), 3);
+    }
+
+    #[test]
+    fn embedded_version_info_names_the_wire_schema() {
+        let value: serde_json::Value =
+            serde_json::from_str(get_embedded_version_info_json()).expect("valid JSON");
+        assert_eq!(value["wire_schema"].as_str(), Some(wire_schema()));
     }
 
     #[test]

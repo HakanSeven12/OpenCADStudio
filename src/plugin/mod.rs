@@ -39,6 +39,12 @@ pub mod reads;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;
+/// The create op (S05a): `entity.create@1`, served from the kind registry
+/// through the host's own creation functions, behind the calling plugin's
+/// write capability. Mutates the document and opens undo steps, so the web
+/// build — which has no plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod writes;
 #[cfg(target_arch = "wasm32")]
 pub mod ops {
     //! The web build has no plugin surface and builds the contract crate

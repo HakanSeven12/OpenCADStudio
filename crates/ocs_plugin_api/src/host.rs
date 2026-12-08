@@ -2811,9 +2811,8 @@ pub trait HostApi {
     /// op; a host overrides it with its registry.
     ///
     /// The undo settings in the request are accepted only for mutating ops.
-    /// No mutating op exists yet; the first one (stage S05) implements the
-    /// rule that a request which applied an item opened exactly one undo
-    /// step, named in the response.
+    /// A mutating request that applied an item opened exactly one undo step,
+    /// named in the response.
     fn op_invoke(
         &mut self,
         request: &crate::ops::OpRequest,
@@ -2840,6 +2839,26 @@ pub trait HostApi {
         let _ = _app_name;
         let _ = _record_json;
         Ok(())
+    }
+
+    /// [`HostApi::op_invoke`] with the calling plugin's authenticated
+    /// identity (API v47, additive; appended at ABI tail).
+    ///
+    /// `plugin_id` is the manifest id the transport authenticated for the
+    /// calling process — fixed by the connection, never carried on the wire.
+    /// The operations that need no identity answer exactly as
+    /// [`HostApi::op_invoke`] would; the ops that check the caller's rights
+    /// (today `entity.create@1`, which needs the capability
+    /// `entity.write.<kind>@1` in the caller's declarations) read them here.
+    /// The additive twin keeps every existing host and the trait's older
+    /// users unchanged: the default ignores the id and delegates.
+    fn op_invoke_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        let _ = plugin_id;
+        self.op_invoke(request)
     }
 }
 

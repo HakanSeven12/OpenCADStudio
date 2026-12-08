@@ -213,16 +213,23 @@ impl HostApi for HostSession<'_> {
     fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
         Ok(self.xrefs())
     }
-    fn op_invoke(
+    /// The op requests ride the authenticated twin of `op_invoke`: the
+    /// registry dispatch gets the calling plugin's id (the transport's,
+    /// never wire-carried) together with the tab session, so the write op
+    /// can check the caller's capabilities and open the request's undo
+    /// step. The unauthenticated `op_invoke` keeps the trait's stateless
+    /// default.
+    fn op_invoke_for_plugin(
         &mut self,
+        plugin_id: &str,
         request: &ocs_plugin_api::ops::OpRequest,
     ) -> Result<ocs_plugin_api::ops::OpResponse, String> {
-        // The reads of document data (S03b) take the active tab's document
-        // and its drawing revision; the ops that need neither ignore both.
         crate::plugin::ops::invoke(
+            &mut crate::plugin::ops::OpContext {
+                plugin_id,
+                session: self,
+            },
             request,
-            self.document(),
-            self.app.tabs[self.tab].edit_revision,
         )
     }
     fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
@@ -747,5 +754,69 @@ impl HostApi for HostSession<'_> {
         record_json: &serde_json::Value,
     ) -> Result<(), String> {
         crate::plugin::record_schemas::check_plugin_record_write(self.app, caller_plugin_id, app_name, record_json)
+    }
+}
+
+/// The session surface the op registry uses: the reads read the document
+/// and revision through the trait; the write op (`plugin::writes`) runs on
+/// these inherent methods.
+impl<'a> HostSession<'a> {
+    /// The drawing's revision — the per-tab counter every op answer reports
+    /// and every create summary names.
+    pub fn revision(&self) -> u64 {
+        self.app.tabs[self.tab].edit_revision
+    }
+
+    /// Whether an undo scope is open on the tab — a plugin group or a
+    /// command's pending step. The create op refuses while one is open: it
+    /// must open the request's own group, and closing another scope's group
+    /// here would change what that scope's gesture undoes.
+    pub(crate) fn op_undo_scope_open(&self) -> bool {
+        self.app.tabs[self.tab].history.pending.is_some()
+    }
+
+    /// Whether the session's tab is the app's active tab. The create op is
+    /// served on the drawing in front: its undo step and its rollback ride
+    /// the app's undo machinery, which undoes the active tab.
+    pub(crate) fn op_tab_is_active(&self) -> bool {
+        self.tab == self.app.active_tab
+    }
+
+    /// The failed op write's rollback: the group the request opened is
+    /// closed as a step and immediately undone through the host's own undo,
+    /// and the redo entries the undo made are dropped, so a request that
+    /// failed while applying leaves no document change, no undo entry and no
+    /// redo entry — the shape `update_entities_transaction`'s rollback gives
+    /// its writes. The caller has checked that the tab is the active tab
+    /// ([`Self::op_tab_is_active`]); the undo machinery undoes the active
+    /// tab, whose newest step is the request's own. When the group closes
+    /// empty — an apply that failed before the first creation, which the
+    /// history drops as an unchanged pending — no step was created and the
+    /// helper returns, so it never undoes a step the plugin did not open.
+    pub(crate) fn op_write_rollback(&mut self) {
+        let steps_before = self.app.tabs[self.tab].history.undo_stack.len();
+        self.end_undo_group();
+        if self.app.tabs[self.tab].history.undo_stack.len() == steps_before {
+            return;
+        }
+        self.app.undo_steps_reported(1, false);
+        let discarded = self.app.tabs[self.tab].history.take_redo();
+        drop(discarded);
+    }
+
+    /// The write op's completion on its tab — the civil commands' refresh
+    /// after a direct document write: the dirty flag, the entity bump for
+    /// the created entities, the registered-layer sync and the view
+    /// publish. Called once per request that created something.
+    pub(crate) fn op_write_refresh(&mut self, changes: &[(Handle, crate::scene::ChangeKind)]) {
+        if changes.is_empty() {
+            return;
+        }
+        let tab = &mut self.app.tabs[self.tab];
+        tab.dirty = true;
+        tab.scene.bump_entities(changes);
+        self.app.sync_registered_layers(self.tab);
+        self.publish_document_view();
+        self.refresh_grips_of_active_tab();
     }
 }

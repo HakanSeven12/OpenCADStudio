@@ -1201,7 +1201,12 @@ impl OpenCADStudio {
                 self.start_page.start_action_w.clone(),
                 self.start_page.start_section,
                 self.start_page.start_templates.as_deref(),
-                self.prefs.start_recent,
+                StartPanels {
+                    recent: self.prefs.start_recent,
+                    recent_centre: self.prefs.start_recent_centre,
+                    tutorials: self.prefs.start_tutorials,
+                    discussions: self.prefs.start_discussions,
+                },
             );
             if crate::scene::pipeline::viewport_pipeline_initialized() {
                 stack![
@@ -5543,7 +5548,7 @@ pub(super) fn start_page_view<'a>(
     action_width_out: std::sync::Arc<std::sync::atomic::AtomicU32>,
     active: super::StartSection,
     templates: Option<&'a [std::path::PathBuf]>,
-    show_recent: bool,
+    shown: StartPanels,
 ) -> Element<'a, Message> {
     responsive(move |size| {
         start_page_content(
@@ -5563,10 +5568,21 @@ pub(super) fn start_page_view<'a>(
             action_width_out.clone(),
             active,
             templates,
-            show_recent,
+            shown,
         )
     })
     .into()
+}
+
+/// The Start page panels Options turns on or off, and where Recent Documents
+/// sits.
+#[derive(Clone, Copy)]
+pub(super) struct StartPanels {
+    pub recent: bool,
+    /// Recent Documents in the middle, as wide as the page allows.
+    pub recent_centre: bool,
+    pub tutorials: bool,
+    pub discussions: bool,
 }
 
 fn start_page_content<'a>(
@@ -5586,8 +5602,9 @@ fn start_page_content<'a>(
     action_width_out: std::sync::Arc<std::sync::atomic::AtomicU32>,
     active: super::StartSection,
     templates: Option<&'a [std::path::PathBuf]>,
-    show_recent: bool,
+    shown: StartPanels,
 ) -> Element<'a, Message> {
+    let show_recent = shown.recent;
     let headline = text("Open CAD Studio")
         .size(crate::ui::style::start_metrics::HEADLINE)
         .style(start_primary_style);
@@ -5825,15 +5842,8 @@ fn start_page_content<'a>(
     .height(Fill);
 
     // Collapse side panels one at a time as width shrinks: Tutorials first,
-    // then Discussions, Supporters, and Recent Documents last.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum StartLayout {
-        AllPanels,
-        WithoutVideos,
-        WithoutVideosAndDiscussions,
-        RecentAndWelcome,
-        Compact,
-    }
+    // then Discussions, Supporters, and Recent Documents last. Without room
+    // for Recent Documents the page turns into tabs (`compact`).
     let panel_w = 280.0f32;
     const VIDEO_PANEL_PADDING: f32 = 16.0;
     const VIDEO_SCROLL_GUTTER: f32 = 14.0;
@@ -5841,9 +5851,12 @@ fn start_page_content<'a>(
         f32::from_bits(action_width_out.load(std::sync::atomic::Ordering::Relaxed));
     let welcome_wide_min = measured_action_w.max(360.0);
     let avail = (avail_w - 16.0).max(0.0); // minus the page's l/r padding
-    let panel_widths = [panel_w; 4];
-    // A hidden Recent Documents panel (Options) takes no room.
-    let mut panel_visible = [show_recent, true, true, true];
+    // Recent Documents in the middle wants room for more than one column.
+    let centre = show_recent && shown.recent_centre;
+    let recent_min_w = if centre { panel_w * 2.0 } else { panel_w };
+    let panel_widths = [recent_min_w, panel_w, panel_w, panel_w];
+    // A panel hidden in Options takes no room.
+    let mut panel_visible = [show_recent, shown.tutorials, shown.discussions, true];
     let required_width = |visible: &[bool; 4]| {
         let visible_panels = visible.iter().filter(|&&shown| shown).count();
         welcome_wide_min
@@ -5862,30 +5875,37 @@ fn start_page_content<'a>(
         }
         panel_visible[panel] = false;
     }
-    let start_layout = match [panel_visible[0] || !show_recent, panel_visible[1], panel_visible[2], panel_visible[3]] {
-        [true, true, true, true] => StartLayout::AllPanels,
-        [true, false, true, true] => StartLayout::WithoutVideos,
-        [true, false, false, true] => StartLayout::WithoutVideosAndDiscussions,
-        [true, false, false, false] => StartLayout::RecentAndWelcome,
-        _ => StartLayout::Compact,
+    let compact = show_recent && !panel_visible[0];
+    // Side panels keep their width beside the page; on a tab they fill it.
+    let side_w = if compact {
+        iced::Length::Fill
+    } else {
+        iced::Length::Fixed(panel_w)
     };
 
-    let recent = show_recent.then(|| recent_files_panel(
-        recents,
-        pinned,
-        thumbs,
-        recent_limit,
-        recent_limit_input,
-        recent_view,
-        match start_layout {
-            StartLayout::AllPanels
-            | StartLayout::WithoutVideos
-            | StartLayout::WithoutVideosAndDiscussions
-            | StartLayout::RecentAndWelcome => iced::Length::Fixed(panel_w),
-            StartLayout::Compact => iced::Length::Fill,
-        },
-    ));
-    let welcome = container(content).width(Fill).height(Fill);
+    let recent = show_recent.then(|| {
+        recent_files_panel(
+            recents,
+            pinned,
+            thumbs,
+            recent_limit,
+            recent_limit_input,
+            recent_view,
+            if compact || centre {
+                iced::Length::Fill
+            } else {
+                iced::Length::Fixed(panel_w)
+            },
+        )
+    });
+    // With Recent Documents in the middle, New/Open is a narrow column.
+    let welcome = container(content)
+        .width(if centre && !compact {
+            iced::Length::Fixed(welcome_wide_min)
+        } else {
+            Fill
+        })
+        .height(Fill);
 
     // Tutorial-videos rail: the official playlist, fetched at boot (cached on
     // disk) — thumbnail card + title per video, click opens the browser.
@@ -5980,13 +6000,7 @@ fn start_page_content<'a>(
             )),
             playlist_btn,
         ])
-        .width(match start_layout {
-            StartLayout::AllPanels => iced::Length::Fixed(panel_w),
-            StartLayout::WithoutVideos
-            | StartLayout::WithoutVideosAndDiscussions
-            | StartLayout::RecentAndWelcome
-            | StartLayout::Compact => iced::Length::Fill,
-        })
+        .width(side_w)
         .height(Fill)
         .padding(VIDEO_PANEL_PADDING)
         .style(|theme: &Theme| container::Style {
@@ -6103,12 +6117,7 @@ fn start_page_content<'a>(
             )),
             open_btn,
         ])
-        .width(match start_layout {
-            StartLayout::AllPanels | StartLayout::WithoutVideos => iced::Length::Fixed(panel_w),
-            StartLayout::WithoutVideosAndDiscussions
-            | StartLayout::RecentAndWelcome
-            | StartLayout::Compact => iced::Length::Fill,
-        })
+        .width(side_w)
         .height(Fill)
         .padding(crate::ui::style::start_metrics::CARD_PAD)
         .style(|theme: &Theme| container::Style {
@@ -6195,12 +6204,7 @@ fn start_page_content<'a>(
             )),
             support_btn,
         ])
-        .width(match start_layout {
-            StartLayout::AllPanels
-            | StartLayout::WithoutVideos
-            | StartLayout::WithoutVideosAndDiscussions => iced::Length::Fixed(panel_w),
-            StartLayout::RecentAndWelcome | StartLayout::Compact => iced::Length::Fill,
-        })
+        .width(side_w)
         .height(Fill)
         .padding(crate::ui::style::start_metrics::PANEL_PAD)
         .style(|theme: &Theme| container::Style {
@@ -6215,121 +6219,135 @@ fn start_page_content<'a>(
         .into()
     };
 
-    // The panels side by side, the Recent Documents panel first when shown.
-    let panels = |recent: Option<Element<'a, Message>>, rest: Vec<Element<'a, Message>>| -> Element<'a, Message> {
-        iced::widget::Row::with_children(recent.into_iter().chain(rest))
+    let body: Element<'a, Message> = if !compact {
+        // The panels side by side: Recent Documents first, or after New/Open
+        // when it sits in the middle.
+        let welcome: Element<'a, Message> = welcome.into();
+        let (first, second) = if centre {
+            (Some(welcome), recent)
+        } else {
+            (recent, Some(welcome))
+        };
+        let row = first
+            .into_iter()
+            .chain(panel_visible[1].then_some(videos_panel))
+            .chain(second)
+            .chain(panel_visible[2].then_some(discussions_panel))
+            .chain(panel_visible[3].then_some(supporters));
+        iced::widget::Row::with_children(row)
             .spacing(crate::ui::style::start_metrics::GAP_XL)
             .height(Fill)
             .into()
-    };
-    let body: Element<'a, Message> = match start_layout {
-        StartLayout::AllPanels => panels(
-            recent,
-            vec![videos_panel, welcome.into(), discussions_panel, supporters],
-        ),
-        StartLayout::WithoutVideos => {
-            panels(recent, vec![welcome.into(), discussions_panel, supporters])
-        }
-        StartLayout::WithoutVideosAndDiscussions => panels(recent, vec![welcome.into(), supporters]),
-        StartLayout::RecentAndWelcome => panels(recent, vec![welcome.into()]),
-        StartLayout::Compact => {
-            let tab_btn = |label: String, section: super::StartSection| {
-                let is_active = active == section;
-                button(text(label).size(crate::ui::style::start_metrics::ACTION_TEXT))
-                    .on_press(Message::StartPage(StartPageMsg::StartSectionSelect(section)))
-                    .padding([8, 18])
-                    .style(move |theme: &Theme, status| {
-                        let pair = match (is_active, status) {
-                            (true, _) => Some(iced::theme::palette::Pair::new(
-                                crate::ui::style::chrome::lit(theme),
+    } else {
+        let tab_btn = |label: String, section: super::StartSection| {
+            let is_active = active == section;
+            button(text(label).size(crate::ui::style::start_metrics::ACTION_TEXT))
+                .on_press(Message::StartPage(StartPageMsg::StartSectionSelect(section)))
+                .padding([8, 18])
+                .style(move |theme: &Theme, status| {
+                    let pair = match (is_active, status) {
+                        (true, _) => Some(iced::theme::palette::Pair::new(
+                            crate::ui::style::chrome::lit(theme),
+                            crate::ui::style::chrome::strong(theme),
+                        )),
+                        (false, button::Status::Hovered) => {
+                            Some(iced::theme::palette::Pair::new(
+                                crate::ui::style::chrome::hover(theme),
                                 crate::ui::style::chrome::strong(theme),
-                            )),
-                            (false, button::Status::Hovered) => {
-                                Some(iced::theme::palette::Pair::new(
-                                    crate::ui::style::chrome::hover(theme),
-                                    crate::ui::style::chrome::strong(theme),
-                                ))
-                            }
-                            _ => None,
-                        };
-                        button::Style {
-                            background: pair.map(|p| Background::Color(p.color)),
-                            text_color: pair
-                                .map(|p| p.text)
-                                .unwrap_or(crate::ui::style::readable::muted_text(theme)),
-                            border: Border {
-                                color: if is_active {
-                                    crate::ui::style::chrome::accent(theme)
-                                } else {
-                                    Color::TRANSPARENT
-                                },
-                                width: if is_active { 1.0 } else { 0.0 },
-                                radius: 6.0.into(),
-                            },
-                            ..Default::default()
+                            ))
                         }
-                    })
-            };
-            let recent_tab = recent.is_some().then(|| {
-                tab_btn(
-                    crate::tr!("start", "recent-files"),
-                    super::StartSection::Recent,
-                )
-                .into()
-            });
-            let tab_bar = Row::with_children(recent_tab.into_iter().chain([
-                tab_btn(crate::tr!("start", "videos"), super::StartSection::Videos).into(),
-                tab_btn(crate::tr!("start", "welcome"), super::StartSection::Welcome).into(),
-                tab_btn(
-                    crate::tr!("start", "discussions"),
-                    super::StartSection::Discussions,
-                )
-                .into(),
-                tab_btn(
+                        _ => None,
+                    };
+                    button::Style {
+                        background: pair.map(|p| Background::Color(p.color)),
+                        text_color: pair
+                            .map(|p| p.text)
+                            .unwrap_or(crate::ui::style::readable::muted_text(theme)),
+                        border: Border {
+                            color: if is_active {
+                                crate::ui::style::chrome::accent(theme)
+                            } else {
+                                Color::TRANSPARENT
+                            },
+                            width: if is_active { 1.0 } else { 0.0 },
+                            radius: 6.0.into(),
+                        },
+                        ..Default::default()
+                    }
+                })
+        };
+        let recent_tab = recent.is_some().then(|| {
+            tab_btn(
+                crate::tr!("start", "recent-files"),
+                super::StartSection::Recent,
+            )
+            .into()
+        });
+        // Panels hidden in Options have no tab.
+        let videos_tab = shown.tutorials.then(|| {
+            tab_btn(crate::tr!("start", "videos"), super::StartSection::Videos).into()
+        });
+        let discussions_tab = shown.discussions.then(|| {
+            tab_btn(
+                crate::tr!("start", "discussions"),
+                super::StartSection::Discussions,
+            )
+            .into()
+        });
+        let tab_bar = Row::with_children(
+            recent_tab
+                .into_iter()
+                .chain(videos_tab)
+                .chain([
+                    tab_btn(crate::tr!("start", "welcome"), super::StartSection::Welcome).into(),
+                ])
+                .chain(discussions_tab)
+                .chain([tab_btn(
                     crate::tr!("start", "supporters"),
                     super::StartSection::Supporters,
                 )
+                .into()]),
+        )
+        .spacing(crate::ui::style::start_metrics::GAP)
+        .align_y(iced::Center)
+        .wrap()
+        .vertical_spacing(0.0);
+        let section_body: Element<'a, Message> = match (active, recent) {
+            (super::StartSection::Recent, Some(recent)) => container(recent)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
                 .into(),
-            ]))
-            .spacing(crate::ui::style::start_metrics::GAP)
-            .align_y(iced::Center)
-            .wrap()
-            .vertical_spacing(0.0);
-            let section_body: Element<'a, Message> = match (active, recent) {
-                (super::StartSection::Recent, Some(recent)) => container(recent)
-                    .width(Fill)
-                    .height(Fill)
-                    .center_x(Fill)
-                    .into(),
-                (super::StartSection::Recent, None) => welcome.into(),
-                (super::StartSection::Videos, _) => container(videos_panel)
-                    .width(Fill)
-                    .height(Fill)
-                    .center_x(Fill)
-                    .into(),
-                (super::StartSection::Welcome, _) => welcome.into(),
-                (super::StartSection::Discussions, _) => container(discussions_panel)
-                    .width(Fill)
-                    .height(Fill)
-                    .center_x(Fill)
-                    .into(),
-                (super::StartSection::Supporters, _) => container(supporters)
-                    .width(Fill)
-                    .height(Fill)
-                    .center_x(Fill)
-                    .into(),
-            };
-            column![
-                container(tab_bar).center_x(Fill),
-                Space::new().height(iced::Length::Fixed(
-                    crate::ui::style::start_metrics::SECTION_GAP
-                )),
-                section_body,
-            ]
-            .width(Fill)
-            .height(Fill)
-            .into()
-        }
+            (super::StartSection::Recent, None) => welcome.into(),
+            (super::StartSection::Videos, _) if !shown.tutorials => welcome.into(),
+            (super::StartSection::Discussions, _) if !shown.discussions => welcome.into(),
+            (super::StartSection::Videos, _) => container(videos_panel)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .into(),
+            (super::StartSection::Welcome, _) => welcome.into(),
+            (super::StartSection::Discussions, _) => container(discussions_panel)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .into(),
+            (super::StartSection::Supporters, _) => container(supporters)
+                .width(Fill)
+                .height(Fill)
+                .center_x(Fill)
+                .into(),
+        };
+        column![
+            container(tab_bar).center_x(Fill),
+            Space::new().height(iced::Length::Fixed(
+                crate::ui::style::start_metrics::SECTION_GAP
+            )),
+            section_body,
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into()
     };
 
     container(body)
@@ -7058,7 +7076,12 @@ mod tests {
             std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             super::super::StartSection::default(),
             None,
-            true,
+            StartPanels {
+                recent: true,
+                recent_centre: false,
+                tutorials: true,
+                discussions: true,
+            },
         );
     }
 }

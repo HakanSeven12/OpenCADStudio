@@ -7058,6 +7058,7 @@ mod tests {
             std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             super::super::StartSection::default(),
             None,
+            true,
         );
     }
 }

@@ -408,6 +408,14 @@ impl HostApi for HostSession<'_> {
 
         true
     }
+
+    fn register_command_name(&mut self, name: &str) {
+        let name = name.to_uppercase();
+        if !self.app.command_line.dynamic_commands.contains(&name) {
+            self.app.command_line.dynamic_commands.push(name);
+        }
+    }
+
     fn update_panel(
         &mut self,
         panel_id: &str,

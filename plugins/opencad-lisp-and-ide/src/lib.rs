@@ -179,6 +179,7 @@ mod tests {
         pub registered_panels: Vec<ocs_plugin_api::dialog::PanelDef>,
         pub toggled_panels: Vec<(String, Option<bool>)>,
         pub batch_calls: Vec<String>,
+        pub registered_commands: Vec<String>,
     }
 
     impl MockHost {
@@ -206,6 +207,7 @@ mod tests {
                 registered_panels: Vec::new(),
                 toggled_panels: Vec::new(),
                 batch_calls: Vec::new(),
+                registered_commands: Vec::new(),
             }
         }
     }
@@ -291,6 +293,7 @@ mod tests {
         fn set_dirty(&mut self) { self.dirty = true; }
         fn push_info(&mut self, msg: &str) { self.infos.push(msg.to_string()); }
         fn push_output(&mut self, msg: &str) { self.outputs.push(msg.to_string()); }
+        fn register_command_name(&mut self, name: &str) { self.registered_commands.push(name.to_uppercase()); }
         fn push_error(&mut self, msg: &str) { self.errors.push(msg.to_string()); }
         fn start_interactive(&mut self, command: Box<dyn InteractiveCommand>) {
             self.interactive_cmd = Some(command);
@@ -572,6 +575,11 @@ mod tests {
         assert!(ok_def);
 
         assert!(crate::rust_lisp::has_lisp_command("LISP_BOX"), "c:lisp_box should register LISP_BOX");
+        assert!(
+            host.registered_commands.iter().any(|name| name == "LISP_BOX"),
+            "the host hears about c:lisp_box for autocomplete: {:?}",
+            host.registered_commands
+        );
 
         // 3. Execute the registered command directly by name
         let ok_run = plugin.dispatch(&mut host, "LISP_BOX");

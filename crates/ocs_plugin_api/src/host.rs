@@ -2448,6 +2448,11 @@ pub trait HostApi {
         false
     }
 
+    /// A command name the plugin made available at runtime (a LISP `C:NAME`,
+    /// say), for the command line's autocomplete. API v48, additive; the
+    /// default does nothing, so a plugin on an older host keeps working.
+    fn register_command_name(&mut self, _name: &str) {}
+
     /// Update control values in a persistent dockable side panel or an active
     /// modal dialog (API v7, additive).
     fn update_panel(

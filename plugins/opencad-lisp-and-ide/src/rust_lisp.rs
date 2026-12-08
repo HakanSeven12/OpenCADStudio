@@ -4967,10 +4967,14 @@ impl CadBridge for OpenCadRustBridge {
 
     fn register_command(&mut self, name: &str, _description: &str) -> Result<(), String> {
         let tab_id = crate::context::get_active_tab_id();
-        let mut cmds = get_registered_commands().lock().unwrap_or_else(|e| e.into_inner());
-        cmds.entry(tab_id)
-            .or_default()
-            .insert(name.to_uppercase(), name.to_string());
+        {
+            let mut cmds = get_registered_commands().lock().unwrap_or_else(|e| e.into_inner());
+            cmds.entry(tab_id)
+                .or_default()
+                .insert(name.to_uppercase(), name.to_string());
+        }
+        // Let the host offer the command in the command line's autocomplete.
+        let _ = with_host(|h| h.register_command_name(name));
         Ok(())
     }
 

@@ -8,7 +8,7 @@ license = "GPL-3.0-only"
 repository = "HakanSeven12/OpenCADStudio"
 
 [opencad]
-api_version = 47
+api_version = 48
 ribbon_order = 150
 command_prefixes = ["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH"]
 xdata_apps = []

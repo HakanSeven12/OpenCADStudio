@@ -596,3 +596,20 @@ impl crate::command::SelectionOptions for ClipCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["XCLIP", "CLIP"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// XCLIP reads a clipping depth as a length.
+    #[test]
+    fn xclip_reads_a_depth_with_units() {
+        in_units(4, || {
+            let mut command = XclipCommand::new();
+            command.step = Step::FrontDistance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.front, Some(10.0));
+        });
+    }
+}

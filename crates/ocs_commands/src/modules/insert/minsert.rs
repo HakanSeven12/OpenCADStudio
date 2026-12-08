@@ -324,3 +324,14 @@ fn typed_count(text: &str) -> Option<u16> {
         .filter(|n| (0.0..=f64::from(u16::MAX)).contains(n))
         .map(|n| n as u16)
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    /// MINSERT rows and columns are counts: arithmetic works, a fraction does not.
+    #[test]
+    fn minsert_rows_and_columns_are_counts() {
+        assert_eq!(super::typed_count("=2*3"), Some(6));
+        assert_eq!(super::typed_count("2.5"), None);
+        assert_eq!(super::typed_count("-1"), None);
+    }
+}

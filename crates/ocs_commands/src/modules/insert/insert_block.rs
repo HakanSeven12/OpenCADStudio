@@ -1738,3 +1738,15 @@ mod attreq_verify_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A typed block scale is a factor: arithmetic works, a length does not.
+    #[test]
+    fn a_block_scale_is_a_factor() {
+        assert_eq!(InsertBlockCommand::number("=3/2"), Some(1.5));
+        assert_eq!(InsertBlockCommand::number("2m"), None);
+    }
+}

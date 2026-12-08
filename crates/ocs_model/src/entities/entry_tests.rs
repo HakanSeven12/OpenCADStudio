@@ -194,6 +194,9 @@ fn dash_preference() {
         ..d()
     };
     with_ctx(1, 2, 0, 0, c, || approx("9-1/2", LENGTH, 9.5));
+    // A drawing that shows fractions types a mixed number with a dash.
+    with_ctx(1, 4, 0, 0, d(), || approx("9-1/2", LENGTH, 9.5));
+    with_ctx(1, 5, 0, 0, d(), || approx("9-1/2", LENGTH, 9.5));
 }
 
 #[test]

@@ -456,7 +456,7 @@ fn read_body(
     } else {
         UnitTable::Length
     };
-    let mut expr = parse_expr(&body, ParseOptions::entry(table, conv.dash_joins_fraction))
+    let mut expr = parse_expr(&body, ParseOptions::entry(table, dash_joins_fraction(conv)))
         .map_err(parse_error)?;
     if conv.arithmetic_needs_equals && !has_equals && !is_one_number(&expr) {
         return Err(EntryError::NeedsEquals);
@@ -861,7 +861,7 @@ pub fn entry_grammar_owns(text: &str) -> bool {
     let trimmed = text.trim();
     let body = trimmed.strip_prefix('=').unwrap_or(trimmed).trim_start();
     let (_, prefix) = coord_prefix(body);
-    let dash = entry_conventions().dash_joins_fraction;
+    let dash = dash_joins_fraction(entry_conventions());
     let whole = Piece {
         at: 0,
         text: &body[prefix..],
@@ -887,12 +887,24 @@ pub fn entry_grammar_owns(text: &str) -> bool {
 /// unchanged: the step would evaluate its plain-number pieces and join them
 /// again (`100+2m` would become `102m`).
 pub fn early_evaluation(text: &str) -> String {
-    let read_whole = super::expr_eval::eval_number(text.trim()).is_some();
+    // In a fractional or architectural drawing `9-1/2` is a mixed number,
+    // which the early step would subtract.
+    let mixed =
+        dash_joins_fraction(entry_conventions()) && text.contains('-') && text.contains('/');
+    let read_whole = !mixed && super::expr_eval::eval_number(text.trim()).is_some();
     if !read_whole && entry_grammar_owns(text) {
         text.to_string()
     } else {
         super::expr_eval::eval_to_string(text)
     }
+}
+
+/// Whether a dash joins a whole number to its fraction (`9-1/2` is 9.5): with
+/// the user's preference, and always in a drawing that shows fractions
+/// (LUNITS 4 architectural, 5 fractional), where that is how a mixed number
+/// is typed.
+fn dash_joins_fraction(conv: EntryConventions) -> bool {
+    conv.dash_joins_fraction || matches!(common::unit_context().lunits, 4 | 5)
 }
 
 /// The coordinate prefix at the start of `trimmed`, and its length in bytes.

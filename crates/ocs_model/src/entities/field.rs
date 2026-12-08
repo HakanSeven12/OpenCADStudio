@@ -769,10 +769,11 @@ pub fn stamp_plot_fields(document: &mut Document) -> Vec<Handle> {
     document.stamp_plot_fields(&context)
 }
 
-/// Update the plot-time fields of one sheet as the sheet is plotted, the way
-/// AutoCAD does: while a layout plots it is the current layout, so a field
-/// reading `CTAB` (`%<\AcVar ctab>%`, a title block's sheet number) shows that
-/// layout's name and not the tab that was open when the plot started.
+/// Update the plot-time fields of one sheet as the sheet is plotted, as the
+/// commercial application does: while a layout plots it is the current
+/// layout, so a field reading `CTAB` (`%<\AcVar ctab>%`, a title block's
+/// sheet number) shows that layout's name and not the tab that was open when
+/// the plot started.
 /// `block` is the layout's block record. Returns the hosts whose text changed.
 pub fn stamp_layout_plot_fields(
     document: &mut Document,
@@ -788,9 +789,10 @@ pub fn stamp_layout_plot_fields(
     if !reads_ctab || fieldeval(document) & 4 == 0 {
         return Vec::new();
     }
-    // The sheet's own entities, the attributes of its inserts and, as AutoCAD
-    // evaluates them, the entities of every block those inserts reach (a
-    // title block keeps its sheet number as text in its definition).
+    // The sheet's own entities, the attributes of its inserts and, as the
+    // commercial application evaluates them, the entities of every block
+    // those inserts reach (a title block keeps its sheet number as text in
+    // its definition).
     let mut hosts = Vec::new();
     let mut owners = vec![block];
     let mut seen = std::collections::HashSet::from([block]);
@@ -936,7 +938,7 @@ mod tests {
     }
 
     /// A title block's `%<\AcVar ctab>%` shows the sheet being plotted (as
-    /// AutoCAD plots it), not the tab that was open when the plot began; the
+    /// the commercial application plots it), not the tab that was open when the plot began; the
     /// fields of the other sheets are left alone.
     #[test]
     fn a_ctab_field_plots_as_the_name_of_its_sheet() {

@@ -2044,6 +2044,8 @@ mod tests {
                 use_alpha: true,
             },
             clips: Vec::new(),
+            raster_fade: 0,
+            region_adjustments: None,
         }
     }
 

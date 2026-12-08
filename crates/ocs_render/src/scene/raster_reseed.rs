@@ -1,5 +1,5 @@
-//! Underlay and OLE rasters drawn again off the UI thread when the view
-//! rests on a new zoom step (#3292).
+//! Underlay, OLE and region-decoded image rasters drawn again off the UI thread when
+//! the view rests on a new zoom step (#3292).
 //!
 //! At a step, [`Scene::refresh_underlay_resolution`] takes what each raster
 //! needs ([`RasterInput`]: the object, its definition, the background, the
@@ -30,6 +30,14 @@ pub enum RasterInput {
         world_per_pixel: Option<f64>,
         view: Option<[f64; 4]>,
     },
+    /// A raster image with a region decoder: zoomed in, the part in view is
+    /// read again from the file at the resolution the view needs
+    /// (`ImageModel::from_raster_image_in_view`).
+    Image {
+        image: Box<document::entities::RasterImage>,
+        world_per_pixel: Option<f64>,
+        view: Option<[f64; 4]>,
+    },
 }
 
 impl RasterInput {
@@ -56,6 +64,11 @@ impl RasterInput {
                 *world_per_pixel,
                 *view,
             ),
+            Self::Image {
+                image,
+                world_per_pixel,
+                view,
+            } => ImageModel::from_raster_image_in_view(image, *world_per_pixel, *view),
         }
     }
 }
@@ -147,8 +160,51 @@ impl Scene {
                 }
                 _ => None,
             },
+            EntityType::RasterImage(img) if self.is_region_image(img) => {
+                let scale = if self.image_in_model_space(img) {
+                    &self.raster_refresh.underlay_scale
+                } else if img.common.owner_handle == self.current_layout_block_handle() {
+                    &self.raster_refresh.ole_scale
+                } else {
+                    return None;
+                };
+                Some(RasterInput::Image {
+                    image: Box::new(img.clone()),
+                    world_per_pixel: scale.world_per_pixel,
+                    view: scale.view,
+                })
+            }
             _ => None,
         }
+    }
+
+    /// An image whose reference a region decoder reads, so the part in view
+    /// can be read again at the view's resolution.
+    pub(super) fn is_region_image(&self, img: &document::entities::RasterImage) -> bool {
+        crate::media::region_decoder::has_region_decoder(&img.file_path)
+    }
+
+    pub(super) fn image_in_model_space(&self, img: &document::entities::RasterImage) -> bool {
+        let owner = img.common.owner_handle;
+        owner.is_null() || owner == self.model_space_block_handle()
+    }
+
+    /// Whether the drawing holds an image [`Self::is_region_image`] picks,
+    /// found once per `geometry_epoch`.
+    pub(super) fn has_region_images(&self) -> bool {
+        let epoch = self.epochs.geometry_epoch;
+        if let Some((at, any)) = self.raster_refresh.region_images.get() {
+            if at == epoch {
+                return any;
+            }
+        }
+        let any = self
+            .session
+            .document
+            .entities()
+            .any(|e| matches!(e, EntityType::RasterImage(img) if self.is_region_image(img)));
+        self.raster_refresh.region_images.set(Some((epoch, any)));
+        any
     }
 
     /// The block `underlay` lies in. One that is not in the drawing yet is on
@@ -195,7 +251,12 @@ impl Scene {
             RasterInput::Underlay { underlay, .. } if self.underlay_sheet(underlay).is_some() => {
                 self.raster_refresh.ole_scale.region_used.set(true)
             }
-            RasterInput::Underlay { .. } => self.raster_refresh.underlay_scale.region_used.set(true),
+            RasterInput::Image { image, .. } if !self.image_in_model_space(image) => {
+                self.raster_refresh.ole_scale.region_used.set(true)
+            }
+            RasterInput::Underlay { .. } | RasterInput::Image { .. } => {
+                self.raster_refresh.underlay_scale.region_used.set(true)
+            }
         }
     }
 
@@ -266,7 +327,10 @@ impl Scene {
             .session
             .document
             .entities()
-            .filter(|e| matches!(e, EntityType::Ole2Frame(_) | EntityType::Underlay(_)))
+            .filter(|e| {
+                matches!(e, EntityType::Ole2Frame(_) | EntityType::Underlay(_))
+                    || matches!(e, EntityType::RasterImage(img) if self.is_region_image(img))
+            })
             .map(|e| e.common().handle)
             .collect();
         *self.raster_refresh.raster_sources.borrow_mut() = Some((epoch, handles.clone()));
@@ -277,7 +341,8 @@ impl Scene {
     /// for a worker; an object already in it takes its new input.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn queue_reseed(&mut self, matches: impl Fn(&EntityType) -> bool) {
-        // Only OLE frames and underlays have rasters (`raster_input_for`), so
+        // Only OLE frames, underlays and region-decoded images have rasters
+        // (`raster_input_for`), so
         // their handles pick the same objects, in the same order, as walking
         // every entity did.
         let items: Vec<(Handle, RasterInput)> = self

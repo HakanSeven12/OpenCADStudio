@@ -3565,7 +3565,10 @@ impl Scene {
         entity: &document::entities::EntityType,
     ) -> Option<ImageModel> {
         match entity {
-            EntityType::RasterImage(img) => ImageModel::from_raster_image(img),
+            EntityType::RasterImage(img) => match self.raster_input_for(entity) {
+                Some(input) => self.render_raster_input(&input),
+                None => ImageModel::from_raster_image(img),
+            },
             EntityType::Ole2Frame(_) | EntityType::Underlay(_) => {
                 let input = self.raster_input_for(entity)?;
                 self.render_raster_input(&input)

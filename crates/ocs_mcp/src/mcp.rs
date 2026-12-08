@@ -236,14 +236,18 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
     "batch",
 ];
 use crate::mcp_ops::MAX_BATCH_STEPS;
-const FACADE_TOOL_NAMES: &[&str] = &["ocs_sessions", "ocs_read", "ocs_execute", "ocs_capture"];
-
+/// The tools this server offers, by name, read from the one catalog so a new
+/// tool cannot be listed in one place and forgotten in the other.
 fn available_tool_names() -> Vec<&'static str> {
-    FACADE_TOOL_NAMES
-        .iter()
-        .copied()
-        .chain(crate::mcp_intent::DESCRIPTORS.iter().map(|d| d.name))
-        .collect()
+    tool_definitions_cached()
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Deserialize)]
@@ -3843,6 +3847,14 @@ pub(crate) fn capture_input_schema() -> Value {
     })
 }
 
+/// The tool catalog is fixed for the life of the process, and building it
+/// allocates a large JSON tree, so it is built once: every handshake and
+/// every tools/list asked for it again.
+fn tool_definitions_cached() -> &'static Value {
+    static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(tool_definitions)
+}
+
 pub fn tool_definitions() -> Value {
     let mut tools = json!([
         {
@@ -4133,10 +4145,15 @@ fn with_bridge_identity(mut value: Value) -> Value {
 /// stamp so MCP clients can detect a stale bridge (running an older binary
 /// than the one on disk) without guessing.
 fn tool_schema_digest() -> String {
-    let canonical = serde_json::to_string(&tool_definitions()).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(canonical.as_bytes());
-    ocs_io::io::recovery::hex_digest(hasher.finalize())
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            let canonical = serde_json::to_string(tool_definitions_cached()).unwrap_or_default();
+            let mut hasher = Sha256::new();
+            hasher.update(canonical.as_bytes());
+            ocs_io::io::recovery::hex_digest(hasher.finalize())
+        })
+        .clone()
 }
 
 fn modern_request(params: &Value) -> bool {
@@ -4424,7 +4441,7 @@ fn handle_message(
         "tools/list" => response(
             id,
             protocol_result(
-                json!({"tools":tool_definitions()}),
+                json!({"tools":tool_definitions_cached()}),
                 modern,
                 Some(CACHE_TTL_MS),
             ),

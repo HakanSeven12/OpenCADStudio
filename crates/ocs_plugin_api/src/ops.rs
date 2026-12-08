@@ -1417,9 +1417,10 @@ fn declared_command_from(
     // Ids are the same in any letter case, the way the host's command
     // dispatch compares the names it runs: the second of a pair that
     // differs only in letter case is refused with both ids named.
+    let id_upper = id.to_uppercase();
     if let Some(taken) = accepted
         .iter()
-        .find(|command| command.id.eq_ignore_ascii_case(id))
+        .find(|command| command.id.to_uppercase() == id_upper)
     {
         return Err(format!(
             "command {index} repeats the id {id:?}: the plugin already declares \
@@ -2545,6 +2546,47 @@ mod tests {
         assert!(problems[0].contains("cvifc.make"), "{problems:?}");
         assert!(problems[0].contains("CVIFC.MAKE"), "{problems:?}");
         assert!(problems[0].contains("letter case"), "{problems:?}");
+    }
+
+    /// The case comparison is over the uppercase forms of the whole ids,
+    /// the way the host's dispatch compares the names it runs, so it
+    /// reaches the letters `eq_ignore_ascii_case` never leaves ASCII for:
+    /// ids repeating through `é`/`É` or `д`/`Д` are refused like an ASCII
+    /// repeat, while two multi-byte ids that are no case pair both stand.
+    #[test]
+    fn declared_commands_drop_an_id_repeated_in_a_non_ascii_letter_case() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.café", "title": "Cafe", "kind": "Command",
+                  "undo_label": "Cafe" },
+                { "id": "cvifc.cafÉ", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.мир", "title": "Peace", "kind": "Command",
+                  "undo_label": "Peace" },
+                { "id": "cvifc.Мир", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.éè", "title": "Accents", "kind": "Command",
+                  "undo_label": "Accents" },
+                { "id": "cvifc.èé", "title": "Swapped", "kind": "Command",
+                  "undo_label": "Swapped" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(
+            commands.len(),
+            4,
+            "the two case repeats drop, the accented pair stands"
+        );
+        assert_eq!(commands[0].id, "cvifc.café");
+        assert_eq!(commands[1].id, "cvifc.мир");
+        assert_eq!(commands[2].id, "cvifc.éè");
+        assert_eq!(commands[3].id, "cvifc.èé");
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("cvifc.café"), "{problems:?}");
+        assert!(problems[0].contains("cvifc.cafÉ"), "{problems:?}");
+        assert!(problems[0].contains("letter case"), "{problems:?}");
+        assert!(problems[1].contains("cvifc.мир"), "{problems:?}");
+        assert!(problems[1].contains("cvifc.Мир"), "{problems:?}");
     }
 
     /// A `HostOp` naming an operation the host does not serve is dropped

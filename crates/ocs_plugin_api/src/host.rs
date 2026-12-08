@@ -425,6 +425,19 @@ pub enum TableOperation {
         style: Option<Handle>,
         label_style: Option<Handle>,
     },
+    /// Set one dynamic property of the block reference `insert`, as its row
+    /// in the Properties palette does: `property` is the row's label (such as
+    /// a parameter's `Distance1` or its own label) or its control API field id
+    /// (`dyn_<parameter>_<component>`); `value` is a number or expression for
+    /// a length, angle or position, or the option's name for a flip state,
+    /// lookup or table row. One undo step; returns `insert`. Refused for an
+    /// unknown property, a value the parameter does not accept and on a
+    /// locked layer (API v49).
+    BlockParameterSet {
+        insert: Handle,
+        property: String,
+        value: String,
+    },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

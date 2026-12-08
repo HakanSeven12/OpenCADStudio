@@ -53,7 +53,7 @@ It suits scripts. `PDFIMPORT` also uses these prompts when [`FILEDIA`](FILEDIA-S
 - With the PDF layers setting, content on a PDF layer goes to a layer named `PDF_<layer name>`. Other content goes to `PDF_Geometry`, `PDF_Solid Fills`, `PDF_Text` and `PDF_Images`.
 - Straight strokes that meet become polylines. Curves that are circular become arcs or circles; other curves become splines.
 - Text becomes multiline text in a text style named after the PDF font.
-- Raster images are saved as PNG files and attached as images.
+- Raster images are saved as PNG files and attached by default. Select **Embed images in DWG** to convert logos and other flat-color images to colored SOLID entities. A print shop can plot these directly from the DWG without a separate image folder or an OLE renderer. Detailed images can produce large drawings. Images requiring more than 32,768 solids each are skipped with a warning.
 - The import settings are kept for the rest of the session.
 - Text drawn as strokes (from SHX fonts) is imported as geometry. Use [`PDFSHXTEXT`](PDFSHXTEXT-Command) to turn it back into text.
 - You can undo the import.

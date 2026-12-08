@@ -278,7 +278,11 @@
 /// v47 appends the host-operation frames (`PluginRequest::OpInvoke` /
 /// `PluginResponse::OpResult`, [`crate::ops`] and `HostApi::op_invoke`). A v46
 /// host cannot decode them, so a plugin that sends them declares v47.
-pub const API_VERSION: u32 = 48;
+/// v48 appends `HostApi::register_command_name`.
+/// v49 appends `TableOperation::BlockParameterSet` (one dynamic property of a
+/// block reference). A v48 host cannot decode it, so a plugin that sends it
+/// declares v49.
+pub const API_VERSION: u32 = 49;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

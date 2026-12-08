@@ -140,6 +140,7 @@ pub enum PdfDialogMsg {
     Fills(bool),
     Text(bool),
     Raster(bool),
+    EmbedImages(bool),
     Layers(ImportLayers),
     AsBlock(bool),
     Join(bool),
@@ -1398,6 +1399,13 @@ fn settings_cards<'a>(
                 msg(PdfDialogMsg::Raster(!s.raster))
             ),
         ]
+        .extend(s.raster.then(|| {
+            chip(
+                t!("Embed images in DWG").into_owned(),
+                s.embed_images,
+                msg(PdfDialogMsg::EmbedImages(!s.embed_images)),
+            )
+        }))
         .spacing(6)
         .wrap()
         .vertical_spacing(6),

@@ -6315,6 +6315,254 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     assert_eq!(code, "Conflict");
 }
 
+/// API v47, S03d: the kind listing rides the host dispatch over real civil
+/// data. `entity.list@1` answers the objects of one kind — the alignments
+/// the host's creation function built, not the profile or the plain line —
+/// one bounded page at a time, the cursor alone continuing to the end,
+/// exactly every object once, under the true total and the truncation
+/// flag. A cursor of another revision is refused with `Conflict`, an
+/// unknown kind is refused per item, multi-byte text in an unknown
+/// argument key is refused safely, and the limits 1 and 200 are accepted
+/// while 0 and 201 are refused.
+#[test]
+fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpFieldError, OpItem, OpItemOutcome, OpRequest, OP_LIST};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    // The alignments the list serves, created the way the host's civil
+    // commands create them, plus a profile of the first (another kind)
+    // and a plain line (no registered kind at all).
+    let (first, second, third) = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        let first = c3d::add_alignment(
+            doc,
+            "AL-LIST-A",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(100.0, 0.0),
+                Vector2::new(100.0, 100.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the first test alignment is created");
+        let second = c3d::add_alignment(
+            doc,
+            "AL-LIST-B",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(50.0, 0.0),
+                Vector2::new(50.0, 50.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the second test alignment is created");
+        c3d::add_profile_with_curves(
+            doc,
+            first,
+            "PROF-LIST",
+            &[
+                Vector2::new(0.0, 10.0),
+                Vector2::new(50.0, 20.0),
+                Vector2::new(100.0, 15.0),
+            ],
+            &[c3d::VerticalCurve::ParabolaK(0.5)],
+            None,
+        )
+        .expect("the test profile is created");
+        let third = c3d::add_alignment(
+            doc,
+            "AL-LIST-C",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(20.0, 0.0),
+                Vector2::new(20.0, 20.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the third test alignment is created");
+        (first, second, third)
+    };
+    {
+        use document::entities::{EntityType, Line};
+        use document::types::Vector3;
+        let doc = &mut app.tabs[tab].scene.session.document;
+        doc.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(10.0, 0.0, 0.0),
+        )))
+        .expect("the plain line is created");
+    }
+    let revision = app.tabs[tab].edit_revision;
+    let answer = |app: &mut OpenCADStudio, args: &str| {
+        let mut host = HostSession::new(app, tab);
+        let request = OpRequest {
+            request_id: 25,
+            op_id: OP_LIST.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args.to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    let applied = |app: &mut OpenCADStudio, args: &str| {
+        let response = answer(app, args);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the list {args} is applied, got {:?}", response.results[0].outcome);
+        };
+        serde_json::from_str::<serde_json::Value>(summary_json).expect("summary JSON")
+    };
+    let rejected = |app: &mut OpenCADStudio, args: &str| -> (String, String, Vec<OpFieldError>) {
+        let response = answer(app, args);
+        match &response.results[0].outcome {
+            OpItemOutcome::Rejected {
+                code,
+                message,
+                field_errors,
+            } => (code.clone(), message.clone(), field_errors.clone()),
+            OpItemOutcome::Applied { .. } => panic!("the list {args} is refused"),
+        }
+    };
+
+    // The whole list: the three alignments in the document's order, the
+    // profile and the plain line not among them.
+    let all = applied(&mut app, r#"{"kind":"alignment"}"#);
+    assert_eq!(all["rev"], revision);
+    assert_eq!(all["total"], 3);
+    assert_eq!(all["truncated"], false);
+    assert!(all["cursor"].is_null(), "a whole list names no cursor");
+    let expected = [
+        serde_json::json!({ "ref": format!("{first:X}"), "kind": "alignment" }),
+        serde_json::json!({ "ref": format!("{second:X}"), "kind": "alignment" }),
+        serde_json::json!({ "ref": format!("{third:X}"), "kind": "alignment" }),
+    ];
+    assert_eq!(all["objects"].as_array().unwrap(), &expected);
+
+    // Paging two at a time: the cursor alone continues, to the end, every
+    // object exactly once.
+    let first_page = applied(&mut app, r#"{"kind":"alignment","range":{"limit":2}}"#);
+    assert_eq!(first_page["objects"].as_array().unwrap(), &expected[..2]);
+    assert_eq!(first_page["total"], 3);
+    assert_eq!(first_page["truncated"], true);
+    let cursor = first_page["cursor"].as_str().expect("a cursor").to_owned();
+    let last_page = applied(
+        &mut app,
+        &format!(r#"{{"kind":"alignment","range":{{"cursor":"{cursor}","limit":2}}}}"#),
+    );
+    assert_eq!(last_page["objects"].as_array().unwrap(), &expected[2..]);
+    assert_eq!(last_page["total"], 3);
+    assert_eq!(last_page["truncated"], false);
+    assert!(last_page["cursor"].is_null(), "the last page names no cursor");
+
+    // The limits at their bounds: 0 and 201 are refused per item with a
+    // reason naming the bound, 1 and 200 are accepted.
+    for (limit, refused_expected) in [("0", true), ("201", true), ("1", false), ("200", false)] {
+        let args = format!(r#"{{"kind":"alignment","range":{{"limit":{limit}}}}}"#);
+        if refused_expected {
+            let (code, message, errors) = rejected(&mut app, &args);
+            assert_eq!(code, "InvalidRequest", "{message}");
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| error.path == "/range/limit" && error.code == "LimitOutOfRange"),
+                "the reason names the limit: {errors:?}"
+            );
+        } else {
+            let served = applied(&mut app, &args);
+            let objects = served["objects"].as_array().expect("objects").len();
+            let want = if limit == "1" { 1 } else { 3 };
+            assert_eq!(objects, want, "limit {limit}");
+        }
+    }
+
+    // A cursor of another revision is a Conflict: the cursor binds the
+    // snapshot it was made at.
+    app.tabs[tab].edit_revision += 1;
+    let (code, message, _) = rejected(
+        &mut app,
+        &format!(r#"{{"kind":"alignment","range":{{"cursor":"{cursor}"}}}}"#),
+    );
+    assert_eq!(code, "Conflict", "{message}");
+    assert!(message.contains("revision"), "{message}");
+
+    // An unknown kind is refused per item; multi-byte text in an unknown
+    // argument key is refused safely and stays within the frame caps.
+    let (code, ..) = rejected(&mut app, r#"{"kind":"nope"}"#);
+    assert_eq!(code, "UnknownKind");
+    let (code, _, errors) = rejected(&mut app, "{\"kind\":\"alignment\",\"róuota\":1}");
+    assert_eq!(code, "InvalidRequest");
+    assert!(
+        errors.iter().any(|error| error.path == "/róuota"),
+        "{errors:?}"
+    );
+    let response = answer(&mut app, "{\"kind\":\"alignment\",\"róuota\":1}");
+    assert_eq!(response.check_shape(), Ok(()));
+
+    // A kind with no object in the drawing answers an empty list with a
+    // true total of zero and no cursor.
+    let empty = applied(&mut app, r#"{"kind":"tin_surface"}"#);
+    assert_eq!(empty["total"], 0);
+    assert!(empty["objects"].as_array().unwrap().is_empty());
+    assert_eq!(empty["truncated"], false);
+    assert!(empty["cursor"].is_null());
+    assert_eq!(answer(&mut app, r#"{"kind":"tin_surface"}"#).undo_step, None);
+
+    // The point-group kind: the named group the host created is listed,
+    // and with it the automatic group `_All Points` the host's point
+    // functions keep in the drawing.
+    let group = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        c3d::add_cogo_point(
+            doc,
+            None,
+            document::types::Vector3::new(1.0, 2.0, 3.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+        let number = c3d::cogo_points(doc)[0].number;
+        c3d::add_point_group(doc, "GRP-HOST", None, &[number])
+            .expect("the test group is created")
+    };
+    let groups = applied(&mut app, r#"{"kind":"point_group"}"#);
+    let entries = groups["objects"].as_array().expect("the group list");
+    let group_hex = format!("{group:X}");
+    assert!(
+        entries.contains(&serde_json::json!({
+            "ref": group_hex, "kind": "point_group"
+        })),
+        "the named group is listed: {entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["ref"].as_str() != Some(group_hex.as_str())),
+        "_All Points is listed with the named group: {entries:?}"
+    );
+}
+
 /// API v47, S03b: the plan's page-size property on the real kind, at the
 /// largest size a record can carry. An alignment's element chain stops at
 /// 255 — the record stores element ids in one byte, and the codec reads at

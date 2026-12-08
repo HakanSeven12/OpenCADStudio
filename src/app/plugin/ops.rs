@@ -16,7 +16,8 @@
 //! document under each op's caps, `plugin::reads`, S03b), joined by the
 //! aggregate and dependents reads `entity.aggregate@1` and
 //! `entity.dependents@1` (S03c, the dependents lookup in
-//! `plugin::dependents`) — and the write `entity.create@1` (S05a,
+//! `plugin::dependents`), the kind listing `entity.list@1` (S03d, also
+//! answered in `plugin::reads`) — and the write `entity.create@1` (S05a,
 //! `plugin::writes`), which checks the calling plugin's write capability
 //! against the authenticated id the request arrives with and opens the
 //! request's undo step — and the change and delete ops `entity.update@1`
@@ -108,6 +109,10 @@ pub(crate) fn invoke(
         ops::OP_DEPENDENTS => {
             let (document, revision) = (context.session.document(), context.session.revision());
             crate::plugin::reads::entity_dependents(document, revision, request)
+        }
+        ops::OP_LIST => {
+            let (document, revision) = (context.session.document(), context.session.revision());
+            crate::plugin::reads::entity_list(document, revision, request)
         }
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
         ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),

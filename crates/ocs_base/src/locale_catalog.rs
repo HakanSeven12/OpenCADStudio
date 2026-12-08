@@ -5577,6 +5577,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Solid fills" => Some(("insert", "pdfui-solid-fills")),
         "TrueType text" => Some(("insert", "pdfui-truetype-text")),
         "Raster images" => Some(("insert", "pdfui-raster-images")),
+        "Embed images in DWG" => Some(("insert", "pdfui-embed-images")),
+        "Some PDF images could not be embedded." => Some(("insert", "pdfui-embed-failed")),
         "Use PDF layers" => Some(("insert", "pdfui-use-pdf-layers")),
         "Create object layers" => Some(("insert", "pdfui-create-object-layers")),
         "Import options" => Some(("insert", "pdfui-import-options")),

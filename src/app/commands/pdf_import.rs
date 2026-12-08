@@ -18,7 +18,7 @@ pub(crate) enum PdfImportSource {
 /// The worker of an import: the page's placement and content read from the
 /// file, and the content converted.
 fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> PdfConverted {
-    let (underlay, area, notice) = match &job.kind {
+    let (underlay, area, mut notice) = match &job.kind {
         JobKind::Underlay { request, underlay } => {
             ((**underlay).clone(), request.area.clone(), None)
         }
@@ -42,9 +42,28 @@ fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> Pdf
         geometry_placement.insertion_point = document::types::Vector3::ZERO;
         geometry_placement.rotation = 0.0;
     }
-    let result =
+    let mut result =
         crate::scene::model::pdf_vector::page_content_by_layer(&job.path, &job.page, &hidden)
             .map(|content| pdf_import::convert(&content, &geometry_placement, &area, naming));
+    if let Some(import) = result.as_mut().filter(|_| job.settings.embed_images) {
+        let mut skipped = false;
+        for image in import.images.drain(..) {
+            match embedded_raster(&image) {
+                Ok(solids) => import.entities.extend(solids),
+                Err(error) => {
+                    log::warn!("PDFIMPORT: {error}");
+                    skipped = true;
+                }
+            }
+        }
+        if skipped {
+            let warning = crate::t!("Some PDF images could not be embedded.");
+            notice = Some(match notice {
+                Some(previous) => format!("{previous}\n{warning}"),
+                None => warning.into_owned(),
+            });
+        }
+    }
     PdfConverted {
         underlay,
         page_size,
@@ -660,6 +679,70 @@ fn import_prefix() -> String {
         0 => "PDF_".to_string(),
         n => format!("PDF{}_", n + 1),
     }
+}
+
+/// Group adjacent pixels of one color into SOLIDs. Carry matching horizontal
+/// spans across rows so flat areas in logos need only a few drawing objects.
+fn embedded_raster(
+    image: &pdf_import::ImageImport,
+) -> Result<Vec<document::EntityType>, &'static str> {
+    use document::entities::Solid;
+    use document::types::{Color, Transparency};
+    use std::collections::BTreeMap;
+
+    // A photograph could otherwise produce millions of individual entities.
+    const MAX_REGIONS: usize = 32_768;
+    let width = image.width as usize;
+    let height = image.height as usize;
+    if width == 0
+        || height == 0
+        || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(image.rgba.len())
+    {
+        return Err("Invalid PDF raster size");
+    }
+    let corner =
+        |x: usize, y: usize| image.insertion + image.u * x as f64 + image.v * (height - y) as f64;
+    let mut solids = Vec::new();
+    let mut active = BTreeMap::new();
+    // The empty final row closes every span reaching the bottom edge.
+    for (y, row) in image
+        .rgba
+        .chunks_exact(width * 4)
+        .chain(std::iter::once(&[][..]))
+        .enumerate()
+    {
+        let mut next = BTreeMap::new();
+        let mut pixels = row.chunks_exact(4).enumerate().peekable();
+        while let Some((left, pixel)) = pixels.next() {
+            let mut right = left + 1;
+            while pixels.next_if(|(_, p)| *p == pixel).is_some() {
+                right += 1;
+            }
+            if pixel[3] != 0 {
+                let rgba: [u8; 4] = pixel.try_into().unwrap();
+                let key = (left, right, rgba);
+                let top = active.remove(&key).unwrap_or(y);
+                next.insert(key, top);
+                if solids.len() + active.len() + next.len() > MAX_REGIONS {
+                    return Err("PDF image exceeds the native geometry limit");
+                }
+            }
+        }
+        for ((left, right, [r, g, b, alpha]), top) in active {
+            let mut solid = Solid::new(
+                corner(left, y),
+                corner(right, y),
+                corner(left, top),
+                corner(right, top),
+            );
+            solid.common.layer = image.layer.clone();
+            solid.common.color = Color::Rgb { r, g, b };
+            solid.common.transparency = Transparency::Explicit(255 - alpha);
+            solids.push(document::EntityType::Solid(solid));
+        }
+        active = next;
+    }
+    Ok(solids)
 }
 
 /// A file name suffix for an imported image, different per import.
@@ -1699,6 +1782,112 @@ mod pdfimport_tests {
         let task = app.update(Message::Command("UNDO".into()));
         app.drive_headless_task(task).unwrap();
         assert_eq!(scale(&app), 1.0);
+    }
+
+    #[test]
+    fn pdf_import_embedded_raster_merges_rows_and_skips_transparent_pixels() {
+        use document::types::Vector3;
+        let mut image = pdf_import::ImageImport {
+            rgba: [[200, 80, 0, 255], [200, 80, 0, 255], [0, 0, 0, 0]]
+                .concat()
+                .repeat(4),
+            width: 3,
+            height: 4,
+            insertion: Vector3::ZERO,
+            u: Vector3::new(1.0, 0.0, 0.0),
+            v: Vector3::new(0.0, 1.0, 0.0),
+            layer: "Logo".into(),
+        };
+        let regions = embedded_raster(&image).unwrap();
+        let [EntityType::Solid(solid)] = &regions[..] else {
+            panic!("expected one rectangle")
+        };
+        assert_eq!(solid.first_corner, Vector3::ZERO);
+        assert_eq!(solid.fourth_corner, Vector3::new(2.0, 4.0, 0.0));
+        image.width = 32769;
+        image.height = 1;
+        image.rgba = (0..image.width)
+            .flat_map(|i| [i as u8, 0, 0, 255])
+            .collect();
+        assert!(embedded_raster(&image).is_err());
+    }
+
+    #[test]
+    fn pdf_import_embedded_raster_survives_a_standalone_dwg() {
+        for rotated in [false, true] {
+            let mut app = new_app();
+            let folder = tempfile::tempdir().unwrap();
+            let pdf = folder.path().join("logo.pdf");
+            std::fs::copy(inkscape(), &pdf).unwrap();
+            let path = pdf.to_str().unwrap().to_owned();
+            pdf_import::set_import_settings(pdf_import::PdfImportSettings {
+                raster: true,
+                embed_images: true,
+                layers: pdf_import::ImportLayers::Object,
+                ..Default::default()
+            });
+            let source = PdfImportSource::File(PdfFileImport {
+                path,
+                page: "1".into(),
+                scale: 1.0,
+                rotation: if rotated {
+                    std::f64::consts::FRAC_PI_2
+                } else {
+                    0.0
+                },
+                insertion: DVec3::ZERO,
+            });
+            assert_eq!(import(&mut app, source), 1);
+            std::fs::remove_file(pdf).unwrap();
+            assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+            let dwg = folder.path().join("standalone.dwg");
+            crate::io::save_as_version(
+                &app.tabs[app.active_tab].scene.session.document,
+                &dwg,
+                document::DxfVersion::AC1032,
+            )
+            .unwrap();
+            let doc = crate::io::load_file(&dwg).unwrap();
+            let mut colors = Vec::new();
+            for entity in doc.model_space_entities() {
+                match entity {
+                    EntityType::Ole2Frame(_) | EntityType::RasterImage(_) => {
+                        panic!("unexpected picture reference")
+                    }
+                    EntityType::Solid(solid) if solid.common.layer.ends_with("_Images") => {
+                        colors.push(solid.common.color.clone());
+                        if solid.common.color
+                            == (document::types::Color::Rgb {
+                                r: 255,
+                                g: 255,
+                                b: 255,
+                            })
+                        {
+                            assert_eq!(
+                                solid.common.transparency,
+                                document::types::Transparency::Explicit(127)
+                            );
+                        }
+                        if solid.common.color
+                            == (document::types::Color::Rgb { r: 255, g: 0, b: 0 })
+                        {
+                            let corner = solid.first_corner;
+                            let (x, y) = if rotated { (-1.5, 6.0) } else { (6.0, 1.5) };
+                            assert!(
+                                (corner.x - x).abs() < 1e-8 && (corner.y - y).abs() < 1e-8,
+                                "{corner:?}"
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            use document::types::Color::Rgb;
+            assert_eq!(colors.len(), 4);
+            for [r, g, b] in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]] {
+                assert!(colors.contains(&Rgb { r, g, b }));
+            }
+        }
     }
 
     /// -PDFIMPORT answered step by step (the point as the command line

@@ -17,7 +17,10 @@ use std::{
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::{
+        mpsc::{Receiver, Sender, TryRecvError},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -1693,15 +1696,20 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("json"))
         .collect();
     paths.sort();
+    {
+        // A descriptor that is gone takes its cached probe with it.
+        let current: std::collections::HashSet<PathBuf> = paths.iter().cloned().collect();
+        probe_cache().lock().unwrap().retain(|path, _| current.contains(path));
+    }
 
     #[cfg(any(windows, target_os = "macos"))]
     let live_pids = live_pids_cached();
     let mut found = Vec::new();
-    for path in paths {
-        if !private_descriptor(&path) {
+    for path in &paths {
+        if !private_descriptor(path) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
         let Ok(descriptor) = serde_json::from_str::<Descriptor>(&text) else {
@@ -1714,7 +1722,7 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         // a spawn, and a newborn pid missing from it must never read "dead".
         // Unknown file age counts as newborn (fail open, probe instead).
         #[cfg(any(windows, target_os = "macos"))]
-        let file_age = std::fs::metadata(&path)
+        let file_age = std::fs::metadata(path)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|modified| SystemTime::now().duration_since(modified).ok())
@@ -1741,11 +1749,38 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
             None => false,
         };
         if pid_dead {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(path);
             continue;
         }
-        let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1)) else {
-            continue;
+        // Each probe is a TCP round trip with a one-second timeout, and the
+        // MCP loop asks for descriptors on every sessions, resources and
+        // connect call: reuse the answer while the file is unchanged.
+        let stamp = std::fs::metadata(path)
+            .map(|meta| (meta.modified().ok(), meta.len()))
+            .unwrap_or((None, 0));
+        let cached = probe_cache()
+            .lock()
+            .unwrap()
+            .get(path)
+            .filter(|probe| probe.stamp == stamp && probe.at.elapsed() < PROBE_TTL)
+            .map(|probe| probe.state.clone());
+        let state = match cached {
+            Some(state) => state,
+            None => {
+                let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
+                else {
+                    continue;
+                };
+                probe_cache().lock().unwrap().insert(
+                    path.clone(),
+                    CachedProbe {
+                        stamp,
+                        at: Instant::now(),
+                        state: state.clone(),
+                    },
+                );
+                state
+            }
         };
         if state["ok"].as_bool() == Some(true)
             && state["session_id"].as_str() == Some(descriptor.session_id.as_str())
@@ -1754,6 +1789,24 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         }
     }
     Ok(found)
+}
+
+/// What a descriptor last answered, with the file stamp it answered for.
+struct CachedProbe {
+    stamp: (Option<SystemTime>, u64),
+    at: Instant,
+    state: Value,
+}
+
+/// How long a probe answer is reused. Discovery is a TCP round trip per GUI,
+/// up to its one-second timeout; a changed descriptor is probed at once, so
+/// this only bounds how long a hung port can go unretried.
+const PROBE_TTL: Duration = Duration::from_secs(1);
+
+fn probe_cache() -> &'static Mutex<HashMap<PathBuf, CachedProbe>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<PathBuf, CachedProbe>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn log_file() -> Result<File, String> {

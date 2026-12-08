@@ -1650,16 +1650,18 @@ impl OpenCADStudio {
 
     /// API v47: the host's operation registry, the same catalog a plugin
     /// reads with the op `ops.catalog@1`, plus the kind-catalog fingerprint
-    /// (S03a) a plugin caches `entity.describe@1` answers against. A read;
-    /// nothing is recorded.
+    /// (S03a) a plugin caches `entity.describe@1` answers against and the
+    /// host's read-grant maxima (S03d). A read; nothing is recorded.
     pub(super) fn plugin_ops_read(&self) -> Value {
         let ops = crate::plugin::ops::catalog_entries();
         json!({
             "ok": true,
             "ops": ops,
             "catalog_fingerprint": crate::plugin::ops::catalog_fingerprint(),
+            "read_grant": crate::plugin::ops::read_grant_maxima(),
             "next": "A plugin runs an op with HostApi::op_invoke; this read lists the same \
-                     registry, with the fingerprint of the kind catalog a plugin caches against.",
+                     registry, with the fingerprint of the kind catalog a plugin caches against \
+                     and the read-grant maxima the object-data reads spend against.",
         })
     }
 
@@ -3148,18 +3150,40 @@ mod tests {
                 // S05b: the change and delete ops follow it.
                 ocs_plugin_api::ops::OP_UPDATE,
                 ocs_plugin_api::ops::OP_DELETE,
-                // S07: the plugin's own command read closes the list.
+                // S07: the plugin's own command read, then the S03d
+                // read-grant control closes the list.
                 ocs_plugin_api::ops::OP_COMMANDS,
+                ocs_plugin_api::ops::OP_READ_GRANT,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 2];
+        let delete = &ops[ops.len() - 3];
+        assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        assert_eq!(ops.last().expect("the commands read is listed")["effect"], "Read");
+        let commands = &ops[ops.len() - 2];
+        assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
+        assert_eq!(commands["effect"], "Read");
+        let grant = ops.last().expect("the read-grant op is listed");
+        assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
+        assert_eq!(grant["effect"], "Control");
+        assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
         assert!(listed["catalog_fingerprint"]
             .as_str()
             .is_some_and(|fingerprint| fingerprint.starts_with("fnv1a64-")));
+        // The read-grant maxima the catalog advertises.
+        assert_eq!(
+            listed["read_grant"]["max_rows"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_ROWS
+        );
+        assert_eq!(
+            listed["read_grant"]["max_bytes"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_BYTES
+        );
+        assert_eq!(
+            listed["read_grant"]["max_window_ms"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_WINDOW_MS
+        );
     }
 
     #[test]

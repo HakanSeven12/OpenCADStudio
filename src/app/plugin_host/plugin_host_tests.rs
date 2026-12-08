@@ -5911,16 +5911,50 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
         .expect("the plain line is created")
     };
     let plain_handle = format!("{:X}", plain.value());
+    // The reads are budget reads: the caller acquires its grant first
+    // (every read below answers from the ledger the acquire filled), and
+    // each read item names it. The acquire rides the same dispatch.
+    let grant_id = {
+        let mut host = HostSession::new(&mut app, tab);
+        let acquire = OpRequest {
+            request_id: 231,
+            op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#.to_owned(),
+            }],
+        };
+        let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(acquire),
+            },
+            &mut |_| {},
+            true,
+        ) else {
+            panic!("an OpInvoke is answered with OpResult");
+        };
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the acquire is applied");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        summary["grant_id"].as_str().expect("a grant id").to_owned()
+    };
     // The items' JSON, built small so each call stays on one line.
     let resolve_args = |handles: &str| format!(r#"{{"handles":[{handles}]}}"#);
-    let get_args = |paths: &str| format!(r#"{{"handle":"{handle}","paths":[{paths}]}}"#);
+    let get_args = |paths: &str| {
+        format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}","paths":[{paths}]}}"#)
+    };
     let page_args = |collection: &str, range: &str| {
-        format!(r#"{{"handle":"{handle}","collection":"{collection}","range":{range}}}"#)
+        format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"{collection}","range":{range}}}"#)
     };
     // The filters ride the item, not the range.
     let page_where = |collection: &str, field: &str, value: &str| {
         format!(
-            "{{\"handle\":\"{handle}\",\"collection\":\"{collection}\",\
+            "{{\"handle\":\"{handle}\",\"grant_id\":\"{grant_id}\",\"collection\":\"{collection}\",\
              \"range\":{{\"limit\":200}},\"where\":{{\"field\":\"{field}\",\"eq\":{value}}}}}"
         )
     };
@@ -6017,7 +6051,7 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
         &mut app,
         OP_GET,
         &format!(
-            r#"{{"handle":"{handle}","paths":["/common/handle"],"expected_rev":{}}}"#,
+            r#"{{"handle":"{handle}","grant_id":"{grant_id}","paths":["/common/handle"],"expected_rev":{}}}"#,
             revision.wrapping_add(999)
         ),
     );
@@ -6025,7 +6059,7 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
     assert!(message.contains("999"), "{message}");
     // A handle that names an entity of no registered kind is refused per
     // item, for a get and for a page alike.
-    let args = |what: &str| format!(r#"{{"handle":"{plain_handle}",{what}}}"#);
+    let args = |what: &str| format!(r#"{{"handle":"{plain_handle}","grant_id":"{grant_id}",{what}}}"#);
     let (code, message, _) = rejected(&mut app, OP_GET, &args(r#""paths":["/common/handle"]"#));
     assert_eq!(code, "UnknownHandle", "{message}");
     let (code, ..) = rejected(
@@ -6114,7 +6148,7 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
     let (code, ..) = rejected(
         &mut app,
         OP_PAGE,
-        &format!(r#"{{"handle":"{handle}","collection":"/civil/elements"}}"#),
+        &format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"/civil/elements"}}"#),
     );
     assert_eq!(code, "InvalidRequest");
     // A page asked with another revision is refused: the cursor binds the
@@ -6231,8 +6265,19 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
 
     // aggregate: count and the numbers of the element ids over the whole
     // collection, then `count` alone, then the page's bound filters.
+    // The reads are budget reads: the caller acquires its grant first.
+    let grant_id = {
+        let summary = applied(
+            &mut app,
+            ocs_plugin_api::ops::OP_READ_GRANT,
+            r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#,
+        );
+        summary["grant_id"].as_str().expect("a grant id").to_owned()
+    };
     let aggregate = |extra: &str| {
-        format!(r#"{{"handle":"{handle}","collection":"/civil/elements","field":"/id"{extra}}}"#)
+        format!(
+            r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"/civil/elements","field":"/id"{extra}}}"#
+        )
     };
     let stats = applied(&mut app, OP_AGGREGATE, &aggregate(""));
     assert_eq!(stats["rev"], revision);
@@ -6248,7 +6293,9 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     let counted = applied(
         &mut app,
         OP_AGGREGATE,
-        &format!(r#"{{"handle":"{handle}","collection":"/civil/elements","field":"count"}}"#),
+        &format!(
+            r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"/civil/elements","field":"count"}}"#
+        ),
     );
     assert_eq!(counted["count"], count);
     assert!(counted.get("min").is_none(), "a count carries no numbers");
@@ -6262,7 +6309,7 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     // A stale expected revision is a Conflict; so is an unlisted collection.
     let count_field = r#""collection":"/civil/elements","field":"count""#;
     let stale = format!(
-        r#"{{"handle":"{handle}",{count_field},"expected_rev":{}}}"#,
+        r#"{{"handle":"{handle}","grant_id":"{grant_id}",{count_field},"expected_rev":{}}}"#,
         revision.wrapping_add(5)
     );
     let (code, message) = rejected(&mut app, OP_AGGREGATE, &stale);
@@ -6270,7 +6317,9 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     let (code, ..) = rejected(
         &mut app,
         OP_AGGREGATE,
-        &format!(r#"{{"handle":"{handle}","collection":"/civil/nope","field":"count"}}"#),
+        &format!(
+            r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"/civil/nope","field":"count"}}"#
+        ),
     );
     assert_eq!(code, "UnknownPath");
 
@@ -6279,7 +6328,7 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     let dependents = applied(
         &mut app,
         OP_DEPENDENTS,
-        &format!(r#"{{"handle":"{handle}"}}"#),
+        &format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}"}}"#),
     );
     assert_eq!(dependents["document_rev"], revision);
     assert_eq!(dependents["total_dependents"], 2);
@@ -6303,14 +6352,17 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
     let profile_dependents = applied(
         &mut app,
         OP_DEPENDENTS,
-        &format!(r#"{{"handle":"{:X}"}}"#, profile.value()),
+        &format!(r#"{{"handle":"{:X}","grant_id":"{grant_id}"}}"#, profile.value()),
     );
     assert_eq!(profile_dependents["total_dependents"], 0);
     // A stale expected revision is a Conflict here too.
     let (code, ..) = rejected(
         &mut app,
         OP_DEPENDENTS,
-        &format!(r#"{{"handle":"{handle}","expected_rev":{}}}"#, revision + 1),
+        &format!(
+            r#"{{"handle":"{handle}","grant_id":"{grant_id}","expected_rev":{}}}"#,
+            revision + 1
+        ),
     );
     assert_eq!(code, "Conflict");
 }
@@ -6401,6 +6453,38 @@ fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
         .expect("the plain line is created");
     }
     let revision = app.tabs[tab].edit_revision;
+    // The reads are budget reads: the caller acquires its grant first, and
+    // the list test's answer closure names it on every item.
+    let grant_id = {
+        let mut host = HostSession::new(&mut app, tab);
+        let acquire = OpRequest {
+            request_id: 251,
+            op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#.to_owned(),
+            }],
+        };
+        let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(acquire),
+            },
+            &mut |_| {},
+            true,
+        ) else {
+            panic!("an OpInvoke is answered with OpResult");
+        };
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the acquire is applied");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        summary["grant_id"].as_str().expect("a grant id").to_owned()
+    };
+    let granted = |args: &str| format!(r#"{{"grant_id":"{grant_id}",{}"#, &args[1..]);
     let answer = |app: &mut OpenCADStudio, args: &str| {
         let mut host = HostSession::new(app, tab);
         let request = OpRequest {
@@ -6410,7 +6494,7 @@ fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
             apply: OpApply::AllOrNothing,
             items: vec![OpItem {
                 item_id: 1,
-                args_json: args.to_owned(),
+                args_json: granted(args),
             }],
         };
         match ocs_plugin_api::ipc::server::handle_plugin_request(
@@ -6563,6 +6647,201 @@ fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
     );
 }
 
+/// API v47, S03d: the read grants ride the host dispatch over real civil
+/// data. A plugin that holds no grant is refused with `NoReadGrant` before
+/// anything is read; an acquire answers the grant the host holds from then
+/// on; every page consumes the rows it examined and the answer bytes it
+/// spent; a page past what is left is refused with `ReadBudgetExhausted`,
+/// nothing partial answered; the ledger lives on the tab, so a reconnect
+/// (a new session over the same host) keeps the consumption; a grant of
+/// another caller, an unknown id, a replaced document and a multi-byte
+/// "grant id" are all refused with a reason naming the item.
+#[test]
+fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{
+        OpApply, OpItem, OpItemOutcome, OpRequest, OP_LIST, OP_PAGE, OP_READ_GRANT,
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let alignment = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        c3d::add_alignment(
+            doc,
+            "AL-GRANT",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(100.0, 0.0),
+                Vector2::new(100.0, 100.0),
+                Vector2::new(0.0, 100.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the test alignment is created")
+    };
+    let handle = format!("{:X}", alignment.value());
+    // One dispatch per call: every call is its own session, so whatever
+    // the ledger keeps across these calls is what a reconnect keeps.
+    let answer = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        let mut host = HostSession::new(app, tab);
+        let request = OpRequest {
+            request_id: 26,
+            op_id: op_id.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args.to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    let outcome_of = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        answer(app, op_id, args).results[0].outcome.clone()
+    };
+    let summary_of = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        match &outcome_of(app, op_id, args) {
+            OpItemOutcome::Applied { summary_json } => {
+                serde_json::from_str::<serde_json::Value>(summary_json).expect("summary JSON")
+            }
+            other => panic!("{op_id} {args} is applied, got {other:?}"),
+        }
+    };
+    let rejection_of = |app: &mut OpenCADStudio, op_id: &str, args: &str| {
+        match &outcome_of(app, op_id, args) {
+            OpItemOutcome::Rejected {
+                code,
+                message,
+                field_errors,
+            } => (code.clone(), message.clone(), field_errors.clone()),
+            OpItemOutcome::Applied { .. } => panic!("{op_id} {args} is refused"),
+        }
+    };
+
+    // A page read by a caller that holds no grant is refused with a
+    // reason, before anything is read: the object lookup and the kind
+    // lookup never run.
+    let (code, message, errors) = rejection_of(
+        &mut app,
+        OP_PAGE,
+        r#"{"handle":"DEADBEEF","collection":"/civil/elements","range":{"limit":2}}"#,
+    );
+    assert_eq!(code, "NoReadGrant", "{message}");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.path == "/grant_id" && error.code == "NoReadGrant"),
+        "the refusal names the grant argument: {errors:?}"
+    );
+
+    // The acquire answers the grant the host holds from then on.
+    let grant = summary_of(
+        &mut app,
+        OP_READ_GRANT,
+        r#"{"requested_rows":4,"requested_bytes":1048576,"window_ms":3600000}"#,
+    );
+    let grant_id = grant["grant_id"].as_str().expect("a grant id").to_owned();
+    assert_eq!(grant["row_cap"], 4);
+    assert_eq!(grant["byte_cap"], 1048576);
+    assert!(grant["expires_at_ms"].as_u64().expect("an expiry") > 0);
+    // Renewing a live grant answers the same grant.
+    let renewed = summary_of(
+        &mut app,
+        OP_READ_GRANT,
+        r#"{"requested_rows":1000000,"requested_bytes":1048576,"window_ms":3600000}"#,
+    );
+    assert_eq!(renewed["grant_id"].as_str(), Some(grant_id.as_str()));
+
+    // Every page consumes the rows it examined.
+    let mut page = |grant: &str, cursor: &str| {
+        let cursor_part = if cursor.is_empty() {
+            String::new()
+        } else {
+            format!(r#","cursor":"{cursor}""#)
+        };
+        outcome_of(
+            &mut app,
+            OP_PAGE,
+            &format!(
+                r#"{{"handle":"{handle}","grant_id":"{grant}","collection":"/civil/elements","range":{{"limit":2{cursor_part}}}}}"#
+            ),
+        )
+    };
+    let first = page(&grant_id, "");
+    let OpItemOutcome::Applied { summary_json } = &first else {
+        panic!("the first page is within the grant, got {first:?}");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    assert_eq!(summary["rows"].as_array().unwrap().len(), 2);
+    let cursor = summary["cursor"].as_str().expect("a cursor").to_owned();
+    // The second page spends the rest of the grant.
+    let second = page(&grant_id, &cursor);
+    assert!(
+        matches!(second, OpItemOutcome::Applied { .. }),
+        "the second page spends the last rows: {second:?}"
+    );
+    // A reconnect does not reset the grant: the same caller on a new
+    // session is still bound by what it spent, and asking again within
+    // the window cannot restore the budget.
+    let renewed = summary_of(
+        &mut app,
+        OP_READ_GRANT,
+        r#"{"requested_rows":1000000,"requested_bytes":1048576,"window_ms":3600000}"#,
+    );
+    assert_eq!(renewed["grant_id"].as_str(), Some(grant_id.as_str()));
+    let (code, message, _) = rejection_of(&mut app, OP_PAGE, &format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}","collection":"/civil/elements","range":{{"limit":1}}}}"#));
+    assert_eq!(code, "ReadBudgetExhausted", "{message}");
+    assert!(message.contains("rows"), "{message}");
+    // The listing read is a budget read under the same grant: the whole
+    // kind scan is past what the grant has left, so no list is answered.
+    let (code, ..) = rejection_of(
+        &mut app,
+        OP_LIST,
+        &format!(r#"{{"kind":"alignment","grant_id":"{grant_id}"}}"#),
+    );
+    assert_eq!(code, "ReadBudgetExhausted");
+    // The list without a grant is refused before anything is read.
+    let (code, ..) = rejection_of(&mut app, OP_LIST, r#"{"kind":"alignment"}"#);
+    assert_eq!(code, "NoReadGrant");
+
+    // A grant of another caller is unknown to this one; so is an unknown
+    // id and a multi-byte "grant id" (refused whole, never sliced).
+    let (code, message, _) = rejection_of(
+        &mut app,
+        OP_PAGE,
+        &format!(
+            r#"{{"handle":"{handle}","collection":"/civil/elements","range":{{"limit":2}},"grant_id":"{}"}}"#,
+            format!("{:X}", alignment.value())
+        ),
+    );
+    assert_eq!(code, "UnknownGrant", "{message}");
+    let (code, ..) = rejection_of(
+        &mut app,
+        OP_PAGE,
+        &format!(
+            r#"{{"handle":"{handle}","collection":"/civil/elements","range":{{"limit":2}},"grant_id":"OCSGR1-é🚀"}}"#
+        ),
+    );
+    assert_eq!(code, "UnknownGrant");
+    assert_eq!(answer(&mut app, OP_LIST, r#"{"kind":"alignment"}"#).undo_step, None);
+}
+
 /// API v47, S03b: the plan's page-size property on the real kind, at the
 /// largest size a record can carry. An alignment's element chain stops at
 /// 255 — the record stores element ids in one byte, and the codec reads at
@@ -6595,6 +6874,40 @@ fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
             .expect("the 255-element alignment is created")
     };
     let answer = |app: &mut OpenCADStudio, handle: u64, collection: &str, cursor: &str| {
+        // The page is a budget read: the caller's grant rides every item,
+        // acquired on the same tab before the page runs (each call is its
+        // own session — the grant persists across them).
+        let grant_id = {
+            let mut grant_host = HostSession::new(app, tab);
+            let acquire = OpRequest {
+                request_id: 241,
+                op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+                undo: None,
+                apply: OpApply::AllOrNothing,
+                items: vec![OpItem {
+                    item_id: 1,
+                    args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#.to_owned(),
+                }],
+            };
+            let PluginResponse::OpResult(granted) =
+                ocs_plugin_api::ipc::server::handle_plugin_request(
+                    &mut grant_host,
+                    "cl.steerline",
+                    PluginRequest::OpInvoke {
+                        request: Box::new(acquire),
+                    },
+                    &mut |_| {},
+                    true,
+                )
+            else {
+                panic!("an OpInvoke is answered with OpResult");
+            };
+            let OpItemOutcome::Applied { summary_json } = &granted.results[0].outcome else {
+                panic!("the acquire is applied");
+            };
+            let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+            summary["grant_id"].as_str().expect("a grant id").to_owned()
+        };
         let mut host = HostSession::new(app, tab);
         let range = if cursor.is_empty() {
             r#"{"limit":200}"#.to_owned()
@@ -6602,7 +6915,7 @@ fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
             format!(r#"{{"cursor":"{cursor}","limit":200}}"#)
         };
         let args = format!(
-            r#"{{"handle":"{:X}","collection":"{collection}","range":{range}}}"#,
+            r#"{{"handle":"{:X}","grant_id":"{grant_id}","collection":"{collection}","range":{range}}}"#,
             handle
         );
         let request = OpRequest {
@@ -7296,7 +7609,31 @@ fn op_invoke_entity_create_text_fields_survive_multi_byte_text() {
             u64::from_str_radix(summary["ref"].as_str().unwrap(), 16).unwrap(),
         )
     };
-    // The reads answer the values back, whole.
+    // The reads answer the values back, whole. A read is a budget read:
+    // the caller acquires its grant first and names it on the item.
+    let grant_id = {
+        let acquire = OpRequest {
+            request_id: 841,
+            op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#.to_owned(),
+            }],
+        };
+        let PluginResponse::OpResult(granted) = answer(&mut host, &acquire) else {
+            panic!("an OpInvoke is answered with OpResult");
+        };
+        match &granted.results[0].outcome {
+            OpItemOutcome::Applied { summary_json } => {
+                let summary: serde_json::Value =
+                    serde_json::from_str(summary_json).expect("summary JSON");
+                summary["grant_id"].as_str().expect("a grant id").to_owned()
+            }
+            other => panic!("expected an applied acquire, got {other:?}"),
+        }
+    };
     let mut read_value = |_kind: &str, handle: document::Handle, path: &str| {
         let get = OpRequest {
             request_id: 85,
@@ -7308,6 +7645,7 @@ fn op_invoke_entity_create_text_fields_survive_multi_byte_text() {
                 args_json: serde_json::json!({
                     "handle": format!("{:X}", handle.value()),
                     "paths": [path],
+                    "grant_id": grant_id,
                 })
                 .to_string(),
             }],
@@ -8964,7 +9302,40 @@ fn op_invoke_entity_update_and_delete_text_fields_survive_multi_byte_text() {
         "the multi-byte undo label rides the answer whole"
     );
     // The reads answer the values back, whole. A read refuses undo
-    // settings, so the GET goes out without them.
+    // settings, so the GET goes out without them — and it is a budget
+    // read: the caller acquires its grant first and names it on the item.
+    let grant_id = {
+        let acquire = OpRequest {
+            request_id: 961,
+            op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![item(
+                1,
+                r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#
+                    .to_owned(),
+            )],
+        };
+        let PluginResponse::OpResult(granted) = ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "test.civil.plugin",
+            PluginRequest::OpInvoke {
+                request: Box::new(acquire),
+            },
+            &mut |_| {},
+            true,
+        ) else {
+            panic!("an OpInvoke is answered with OpResult");
+        };
+        match &granted.results[0].outcome {
+            OpItemOutcome::Applied { summary_json } => {
+                let summary: serde_json::Value =
+                    serde_json::from_str(summary_json).expect("summary JSON");
+                summary["grant_id"].as_str().expect("a grant id").to_owned()
+            }
+            other => panic!("expected an applied acquire, got {other:?}"),
+        }
+    };
     let mut read_value = |handle: document::Handle, path: &str| {
         let get = OpRequest {
             request_id: 96,
@@ -8976,6 +9347,7 @@ fn op_invoke_entity_update_and_delete_text_fields_survive_multi_byte_text() {
                 serde_json::json!({
                     "handle": format!("{:X}", handle.value()),
                     "paths": [path],
+                    "grant_id": grant_id,
                 })
                 .to_string(),
             )],

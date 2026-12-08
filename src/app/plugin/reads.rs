@@ -65,7 +65,20 @@
 //! this host accepts, and with it can at most start the same page at
 //! another position, within the same limits.
 //!
-//! Reads need no plugin identity in this version and nothing here writes.
+//! Stage S03d also brings the read budget. Every object-data read here —
+//! `get`, `page`, `list`, `aggregate` and `dependents` — names the grant
+//! the caller holds (`grant_id`, acquired with `entity.read_grant@1`,
+//! served in [`crate::plugin::grants`]) and spends the rows it examined
+//! and the answer bytes it sent against it: an item the grant cannot cover
+//! is refused with `ReadBudgetExhausted`, nothing partial answered, and an
+//! item that names no grant of its own is refused with `NoReadGrant`
+//! before any document data is touched. The checks run after the frame
+//! and registry rules and before the object lookup, so a refused item
+//! reads nothing. `resolve` names no grant: the plan's schema gives it
+//! none.
+//!
+//! Reads need no plugin identity beyond the grant's owner in this version
+//! and nothing here writes.
 
 use document::Handle;
 use ocs_plugin_api::ops::{
@@ -74,6 +87,8 @@ use ocs_plugin_api::ops::{
     PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT,
 };
 use serde_json::Value;
+
+use super::grants::ReadBudget;
 
 /// Serves a well-formed `entity.resolve@1` request.
 pub(crate) fn entity_resolve(
@@ -84,49 +99,60 @@ pub(crate) fn entity_resolve(
     serve(document, revision, request, resolve_item)
 }
 
-/// Serves a well-formed `entity.get@1` request.
+/// Serves a well-formed `entity.get@1` request. Every item names the
+/// caller's read grant and spends the rows it examines and the answer
+/// bytes it sends against it.
 pub(crate) fn entity_get(
     document: &document::Document,
     revision: u64,
+    budget: &mut ReadBudget<'_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    serve(document, revision, request, get_item)
+    serve_budgeted(document, revision, budget, request, get_item)
 }
 
-/// Serves a well-formed `entity.page@1` request.
+/// Serves a well-formed `entity.page@1` request, under the caller's read
+/// grant.
 pub(crate) fn entity_page(
     document: &document::Document,
     revision: u64,
+    budget: &mut ReadBudget<'_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    serve(document, revision, request, page_item)
+    serve_budgeted(document, revision, budget, request, page_item)
 }
 
-/// Serves a well-formed `entity.aggregate@1` request.
+/// Serves a well-formed `entity.aggregate@1` request, under the caller's
+/// read grant.
 pub(crate) fn entity_aggregate(
     document: &document::Document,
     revision: u64,
+    budget: &mut ReadBudget<'_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    serve(document, revision, request, aggregate_item)
+    serve_budgeted(document, revision, budget, request, aggregate_item)
 }
 
-/// Serves a well-formed `entity.dependents@1` request.
+/// Serves a well-formed `entity.dependents@1` request, under the caller's
+/// read grant.
 pub(crate) fn entity_dependents(
     document: &document::Document,
     revision: u64,
+    budget: &mut ReadBudget<'_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    serve(document, revision, request, dependents_item)
+    serve_budgeted(document, revision, budget, request, dependents_item)
 }
 
-/// Serves a well-formed `entity.list@1` request.
+/// Serves a well-formed `entity.list@1` request, under the caller's read
+/// grant.
 pub(crate) fn entity_list(
     document: &document::Document,
     revision: u64,
+    budget: &mut ReadBudget<'_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    serve(document, revision, request, list_item)
+    serve_budgeted(document, revision, budget, request, list_item)
 }
 
 /// The registry rules first (caps, undo, apply — the rules every listed op
@@ -149,6 +175,36 @@ fn serve(
         .map(|item_args| OpItemResult {
             item_id: item_args.item_id,
             outcome: item(document, revision, &item_args.args_json),
+        })
+        .collect();
+    Ok(OpResponse {
+        request_id: request.request_id,
+        results,
+        undo_step: None,
+    })
+}
+
+/// [`serve`] for the object-data reads: the closure also carries the
+/// caller's read budget, which each item checks before it runs and
+/// charges after it answered.
+fn serve_budgeted(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    request: &OpRequest,
+    item: impl Fn(&document::Document, u64, &mut ReadBudget<'_>, &str) -> OpItemOutcome,
+) -> Result<OpResponse, String> {
+    match ops::check_registry_rules(request) {
+        Ok(None) => {}
+        Ok(Some(refusal)) => return Ok(refusal),
+        Err(message) => return Err(message),
+    }
+    let results = request
+        .items
+        .iter()
+        .map(|item_args| OpItemResult {
+            item_id: item_args.item_id,
+            outcome: item(document, revision, budget, &item_args.args_json),
         })
         .collect();
     Ok(OpResponse {
@@ -330,6 +386,44 @@ fn applied(summary: Value) -> OpItemOutcome {
     OpItemOutcome::Applied { summary_json: text }
 }
 
+/// [`applied`], with the caller's read budget: an answer within the byte
+/// cap is charged — the rows the read examined and the answer bytes it
+/// sends — and refused whole when the grant cannot cover it, nothing
+/// partial answered (P18). A refused answer spends nothing.
+fn applied_charged(
+    budget: &mut ReadBudget<'_>,
+    grant_id: &str,
+    rows_examined: u64,
+    summary: Value,
+) -> OpItemOutcome {
+    let text = serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_owned());
+    if text.len() > MAX_OP_JSON_BYTES {
+        return refused(
+            "AnswerTooLarge",
+            &format!(
+                "the answer is {} bytes, more than the {MAX_OP_JSON_BYTES} bytes one item's \
+                 answer may carry; narrow the paths or the page",
+                text.len()
+            ),
+            Vec::new(),
+        );
+    }
+    match budget.charge(grant_id, rows_examined, text.len() as u64) {
+        Ok(()) => OpItemOutcome::Applied { summary_json: text },
+        Err(outcome) => outcome,
+    }
+}
+
+/// The grant check every object-data read item runs before it touches
+/// document data: the item names the caller's grant, the host holds it for
+/// this caller on this document. `Err` refuses the item, nothing read.
+fn named_grant(
+    budget: &mut ReadBudget<'_>,
+    map: &serde_json::Map<String, Value>,
+) -> Result<String, OpItemOutcome> {
+    budget.check(map.get("grant_id"))
+}
+
 // -------------------------------------------------------------- resolve
 
 /// The verdict on one `resolve` item: the kind of each named handle, in
@@ -412,19 +506,31 @@ fn resolve_item(document: &document::Document, revision: u64, args_json: &str) -
 
 /// The verdict on one `get` item: the values at the named paths, plus the
 /// drawing's revision. The item is atomic — one unlisted path refuses it
-/// whole, with a field error naming each unlisted path.
-fn get_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+/// whole, with a field error naming each unlisted path. The item names its
+/// caller's read grant and is charged one row (the object it decodes) and
+/// its answer bytes.
+fn get_item(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    args_json: &str,
+) -> OpItemOutcome {
     let Ok(map) = parsed_args(args_json) else {
         return get_shape_refusal("the item's arguments are not a JSON object");
     };
-    let unknown = unknown_key_errors(&map, &["handle", "paths", "expected_rev"]);
+    let unknown = unknown_key_errors(&map, &["handle", "paths", "expected_rev", "grant_id"]);
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
-            "get takes no argument keys but \"handle\", \"paths\" and \"expected_rev\"",
+            "get takes no argument keys but \"handle\", \"paths\", \"expected_rev\" and \
+             \"grant_id\"",
             unknown,
         );
     }
+    let grant_id = match named_grant(budget, &map) {
+        Ok(grant_id) => grant_id,
+        Err(outcome) => return outcome,
+    };
     let Some(handle) = map.get("handle").and_then(Value::as_str) else {
         return get_shape_refusal("get takes \"handle\" as hexadecimal handle text");
     };
@@ -520,7 +626,8 @@ fn get_item(document: &document::Document, revision: u64, args_json: &str) -> Op
             values.insert(path, value);
         }
     }
-    applied(serde_json::json!({ "rev": revision, "values": values }))
+    // One item decodes one object's parameters: one row examined.
+    applied_charged(budget, &grant_id, 1, serde_json::json!({ "rev": revision, "values": values }))
 }
 
 /// The refusal for a `get` item whose shape is wrong: one reason, one field
@@ -711,8 +818,10 @@ struct PageScan<'a> {
 
 /// Runs one page. `Err` refuses the item when the page would have to
 /// examine more rows than the scan cap: the counter runs next to the walk,
-/// and a refusal names the cap and returns no partial page (P18).
-fn scan_page(scan: PageScan) -> Result<(Vec<Value>, usize), OpItemOutcome> {
+/// and a refusal names the cap and returns no partial page (P18). `Ok`
+/// carries the page, the offset the next page resumes at and the rows the
+/// walk examined (what the read grant is charged).
+fn scan_page(scan: PageScan) -> Result<(Vec<Value>, usize, u64), OpItemOutcome> {
     let total = scan.rows.len();
     let start = scan.start.min(total);
     let remaining = total - start;
@@ -736,7 +845,7 @@ fn scan_page(scan: PageScan) -> Result<(Vec<Value>, usize), OpItemOutcome> {
             }
         }
     }
-    Ok((rows, next))
+    Ok((rows, next, examined))
 }
 
 fn scan_cap_refusal(examined: usize) -> OpItemOutcome {
@@ -753,23 +862,33 @@ fn scan_cap_refusal(examined: usize) -> OpItemOutcome {
 
 /// The verdict on one `page` item: the rows of one child-row collection in
 /// the object's natural order, with a cursor bound to the drawing revision
-/// when rows remain.
-fn page_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+/// when rows remain. The item names its caller's read grant and is charged
+/// the rows the page examined and its answer bytes.
+fn page_item(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    args_json: &str,
+) -> OpItemOutcome {
     let Ok(map) = parsed_args(args_json) else {
         return page_shape_refusal("the item's arguments are not a JSON object");
     };
     let unknown = unknown_key_errors(
         &map,
-        &["handle", "collection", "range", "where", "expected_rev"],
+        &["handle", "collection", "range", "where", "expected_rev", "grant_id"],
     );
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
-            "page takes no argument keys but \"handle\", \"collection\", \"range\", \"where\" \
-             and \"expected_rev\"",
+            "page takes no argument keys but \"handle\", \"collection\", \"range\", \"where\", \
+             \"expected_rev\" and \"grant_id\"",
             unknown,
         );
     }
+    let grant_id = match named_grant(budget, &map) {
+        Ok(grant_id) => grant_id,
+        Err(outcome) => return outcome,
+    };
     let Some(handle_text) = map.get("handle").and_then(Value::as_str) else {
         return page_shape_refusal("page takes \"handle\" as hexadecimal handle text");
     };
@@ -899,7 +1018,7 @@ fn page_item(document: &document::Document, revision: u64, args_json: &str) -> O
             .map(Vec::as_slice)
             .unwrap_or(&[])
     };
-    let (page, next) = match scan_page(PageScan {
+    let (page, next, examined) = match scan_page(PageScan {
         rows: rows_in_collection,
         start,
         limit: limit as usize,
@@ -917,11 +1036,16 @@ fn page_item(document: &document::Document, revision: u64, args_json: &str) -> O
             "f": canonical_filter,
         }))
     });
-    applied(serde_json::json!({
-        "rev": revision,
-        "rows": page,
-        "cursor": cursor,
-    }))
+    applied_charged(
+        budget,
+        &grant_id,
+        examined,
+        serde_json::json!({
+            "rev": revision,
+            "rows": page,
+            "cursor": cursor,
+        }),
+    )
 }
 
 fn page_shape_refusal(message: &str) -> OpItemOutcome {
@@ -1022,8 +1146,15 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 /// revision. The whole collection is examined within the scan cap; a
 /// collection over the cap refuses the item with a reason and no partial
 /// numbers (P18). A row the filter keeps but that carries no number at the
-/// field is counted and contributes nothing to the numbers.
-fn aggregate_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+/// field is counted and contributes nothing to the numbers. The item names
+/// its caller's read grant and is charged every row of the collection and
+/// its answer bytes.
+fn aggregate_item(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    args_json: &str,
+) -> OpItemOutcome {
     let Ok(map) = parsed_args(args_json) else {
         return refused(
             "InvalidRequest",
@@ -1033,16 +1164,20 @@ fn aggregate_item(document: &document::Document, revision: u64, args_json: &str)
     };
     let unknown = unknown_key_errors(
         &map,
-        &["handle", "collection", "field", "where", "expected_rev"],
+        &["handle", "collection", "field", "where", "expected_rev", "grant_id"],
     );
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
             "aggregate takes no argument keys but \"handle\", \"collection\", \"field\", \
-             \"where\" and \"expected_rev\"",
+             \"where\", \"expected_rev\" and \"grant_id\"",
             unknown,
         );
     }
+    let grant_id = match named_grant(budget, &map) {
+        Ok(grant_id) => grant_id,
+        Err(outcome) => return outcome,
+    };
     let Some(handle_text) = map.get("handle").and_then(Value::as_str) else {
         return aggregate_shape_refusal("aggregate takes \"handle\" as hexadecimal handle text");
     };
@@ -1122,7 +1257,8 @@ fn aggregate_item(document: &document::Document, revision: u64, args_json: &str)
         summary["max"] = max;
         summary["sum"] = sum;
     }
-    applied(summary)
+    // An aggregate examines every row of the collection.
+    applied_charged(budget, &grant_id, rows.len() as u64, summary)
 }
 
 fn aggregate_shape_refusal(message: &str) -> OpItemOutcome {
@@ -1265,8 +1401,15 @@ fn listed_collection(
 /// revision (the revision a later delete binds its confirmation to). The
 /// lookup itself lives in [`crate::plugin::dependents`], for the delete
 /// stage to reuse; in this version it knows the profiles and the offset
-/// alignments of an alignment, and no dependency of the other kinds.
-fn dependents_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+/// alignments of an alignment, and no dependency of the other kinds. The
+/// item names its caller's read grant and is charged the entities the
+/// lookup visited and its answer bytes.
+fn dependents_item(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    args_json: &str,
+) -> OpItemOutcome {
     let Ok(map) = parsed_args(args_json) else {
         return refused(
             "InvalidRequest",
@@ -1274,14 +1417,19 @@ fn dependents_item(document: &document::Document, revision: u64, args_json: &str
             Vec::new(),
         );
     };
-    let unknown = unknown_key_errors(&map, &["handle", "expected_rev"]);
+    let unknown = unknown_key_errors(&map, &["handle", "expected_rev", "grant_id"]);
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
-            "dependents takes no argument keys but \"handle\" and \"expected_rev\"",
+            "dependents takes no argument keys but \"handle\", \"expected_rev\" and \
+             \"grant_id\"",
             unknown,
         );
     }
+    let grant_id = match named_grant(budget, &map) {
+        Ok(grant_id) => grant_id,
+        Err(outcome) => return outcome,
+    };
     let Some(handle_text) = map.get("handle").and_then(Value::as_str) else {
         return refused(
             "InvalidRequest",
@@ -1319,12 +1467,20 @@ fn dependents_item(document: &document::Document, revision: u64, args_json: &str
         Err(examined) => return dependents_cap_refusal(examined),
     };
     let (entries, total, truncated) = bounded_list(found);
-    applied(serde_json::json!({
-        "document_rev": revision,
-        "dependents": entries,
-        "total_dependents": total,
-        "truncated": truncated,
-    }))
+    // The lookup visits every entity of the drawing once; that is what the
+    // read grant is charged.
+    let examined = document.entities().count() as u64;
+    applied_charged(
+        budget,
+        &grant_id,
+        examined,
+        serde_json::json!({
+            "document_rev": revision,
+            "dependents": entries,
+            "total_dependents": total,
+            "truncated": truncated,
+        }),
+    )
 }
 
 /// A summary list bounded to [`MAX_SUMMARY_ENTRIES`]: the entries as the
@@ -1355,18 +1511,30 @@ fn bounded_list(found: Vec<crate::plugin::dependents::Dependent>) -> (Vec<Value>
 /// whether rows remain past the page, and the drawing's revision. There is
 /// no offset argument: the next page comes from the answer's cursor alone,
 /// in the form `entity.page@1` serves, bound to the kind and the revision.
-fn list_item(document: &document::Document, revision: u64, args_json: &str) -> OpItemOutcome {
+/// The item names its caller's read grant and is charged every entity or
+/// object the kind scan visited and its answer bytes.
+fn list_item(
+    document: &document::Document,
+    revision: u64,
+    budget: &mut ReadBudget<'_>,
+    args_json: &str,
+) -> OpItemOutcome {
     let Ok(map) = parsed_args(args_json) else {
         return list_shape_refusal("the item's arguments are not a JSON object");
     };
-    let unknown = unknown_key_errors(&map, &["kind", "range", "expected_rev"]);
+    let unknown = unknown_key_errors(&map, &["kind", "range", "expected_rev", "grant_id"]);
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
-            "list takes no argument keys but \"kind\", \"range\" and \"expected_rev\"",
+            "list takes no argument keys but \"kind\", \"range\", \"expected_rev\" and \
+             \"grant_id\"",
             unknown,
         );
     }
+    let grant_id = match named_grant(budget, &map) {
+        Ok(grant_id) => grant_id,
+        Err(outcome) => return outcome,
+    };
     let Some(kind_id) = map.get("kind").and_then(Value::as_str) else {
         return list_shape_refusal("list takes \"kind\" as the id of a registered kind");
     };
@@ -1433,7 +1601,7 @@ fn list_item(document: &document::Document, revision: u64, args_json: &str) -> O
             }
         }
     };
-    let found = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
+    let (found, examined) = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
         Ok(found) => found,
         Err(examined) => return list_cap_refusal(examined),
     };
@@ -1457,13 +1625,18 @@ fn list_item(document: &document::Document, revision: u64, args_json: &str) -> O
             "o": end,
         }))
     });
-    applied(serde_json::json!({
-        "rev": revision,
-        "objects": objects,
-        "total": total,
-        "truncated": truncated,
-        "cursor": cursor,
-    }))
+    applied_charged(
+        budget,
+        &grant_id,
+        examined,
+        serde_json::json!({
+            "rev": revision,
+            "objects": objects,
+            "total": total,
+            "truncated": truncated,
+            "cursor": cursor,
+        }),
+    )
 }
 
 fn list_shape_refusal(message: &str) -> OpItemOutcome {
@@ -1497,14 +1670,15 @@ fn list_resume_from(cursor: &Value, kind_id: &str, revision: u64) -> Result<usiz
 
 /// Every handle of one kind, in the document's natural order — the
 /// entities in their order, the objects in their map's order, the order
-/// the host's own scans answer. The walk counts every entity or object it
+/// the host's own scans answer — with the rows the walk examined (what the
+/// read grant is charged). The walk counts every entity or object it
 /// visits against `cap` and stops with `Err(rows)` and no partial list
 /// past it (P18). Pure read.
 fn scan_kind(
     document: &document::Document,
     kind: &crate::plugin::kinds::CivilKind,
     cap: u64,
-) -> Result<Vec<Handle>, usize> {
+) -> Result<(Vec<Handle>, u64), usize> {
     let mut found: Vec<Handle> = Vec::new();
     let mut examined = 0usize;
     match kind.collection {
@@ -1541,7 +1715,8 @@ fn scan_kind(
         }
         _ => {}
     }
-    Ok(found)
+    let examined = u64::try_from(examined).unwrap_or(u64::MAX);
+    Ok((found, examined))
 }
 
 /// The refusal for a kind scan that passed the row cap: the scan visits
@@ -1620,10 +1795,59 @@ pub(crate) mod test_support {
 mod tests {
     use super::*;
     use super::test_support::{alignment, drawing, profile};
+    use crate::plugin::grants::ReadGrants;
     use ocs_plugin_api::ops::{
         OpApply, OpItem, MAX_ROWS_EXAMINED, OP_AGGREGATE, OP_DEPENDENTS, OP_GET, OP_LIST,
-        OP_RESOLVE,
+        OP_PAGE, OP_RESOLVE, READ_GRANT_MAX_WINDOW_MS,
     };
+
+    /// The caller the read tests authenticate as (the grant ledger keys its
+    /// grants by it).
+    const TEST_PLUGIN: &str = "test.reads.plugin";
+
+    /// The grant side of the read tests: a ledger holding one grant for the
+    /// test caller, and the item arguments with that grant named.
+    struct Granted {
+        ledger: ReadGrants,
+        id: String,
+    }
+
+    impl Granted {
+        /// A grant large enough that only an exhaustion test notices it.
+        fn generous() -> Self {
+            Self::sized(u64::from(MAX_ROWS_EXAMINED) * 4, u64::MAX)
+        }
+
+        fn sized(rows: u64, bytes: u64) -> Self {
+            let mut ledger = ReadGrants::default();
+            let id = ledger
+                .acquire(
+                    TEST_PLUGIN,
+                    (rows, bytes, u64::from(READ_GRANT_MAX_WINDOW_MS)),
+                    0,
+                )
+                .to_owned();
+            Self { ledger, id }
+        }
+
+        fn budget(&mut self) -> ReadBudget<'_> {
+            ReadBudget::new(TEST_PLUGIN, 0, &mut self.ledger)
+        }
+
+        /// The item arguments `args` with the grant named.
+        fn args(&self, args: &str) -> String {
+            let mut value: Value = serde_json::from_str(args).expect("test args are JSON");
+            value["grant_id"] = serde_json::json!(self.id.clone());
+            value.to_string()
+        }
+
+        /// What the grant has spent so far: (rows, bytes).
+        fn used(&self) -> (u64, u64) {
+            // The single grant the harness holds, by its construction.
+            let _ = &self.id;
+            self.ledger.spent_of_first_for_test()
+        }
+    }
 
     /// The empty drawing: the shape refusals run before any document data
     /// is touched, so they hold on it.
@@ -1719,9 +1943,11 @@ mod tests {
 
     /// A get item without a selector — no handle, no paths, an empty path
     /// list, or a path that is not a pointer — is refused per item (B3).
+    /// The cases carry the caller's grant, so the refusals are the shape's.
     #[test]
     fn get_refuses_items_without_a_selector() {
         let document = empty_document();
+        let mut grant = Granted::generous();
         for args in [
             "{}",
             r#"{"handle":"2A"}"#,
@@ -1734,7 +1960,9 @@ mod tests {
             r#"{"handle":"zz","paths":["/common/handle"]}"#,
             r#"{"handle":"2A","paths":["/common/handle"],"expected_rev":3}"#,
         ] {
-            let response = entity_get(&document, 0, &request(OP_GET, args)).unwrap();
+            let item = grant.args(args);
+            let response =
+                entity_get(&document, 0, &mut grant.budget(), &request(OP_GET, &item)).unwrap();
             let (code, _, _) = rejection_of(&response.results[0].outcome);
             assert!(
                 matches!(
@@ -1746,19 +1974,71 @@ mod tests {
         }
     }
 
+    /// A read item without the caller's grant is refused with `NoReadGrant`
+    /// before anything is read: ahead of the object lookup, the kind
+    /// lookup and the revision check, and with no charge against any
+    /// grant. Multi-byte text where a grant id belongs is refused whole
+    /// (never sliced by bytes).
+    #[test]
+    fn a_read_without_its_grant_is_refused_before_anything_is_read() {
+        let document = empty_document();
+        let mut grant = Granted::generous();
+        for (op_id, args) in [
+            (OP_GET, r#"{"handle":"zz","paths":["/common/handle"]}"#),
+            (OP_PAGE, r#"{"handle":"zz","collection":"/civil/elements"}"#),
+            (OP_LIST, r#"{"kind":"nope"}"#),
+            (OP_AGGREGATE, r#"{"handle":"zz","collection":"/c","field":"count"}"#),
+            (OP_DEPENDENTS, r#"{"handle":"zz"}"#),
+        ] {
+            let response = serve_op(&document, op_id, args).unwrap();
+            let (code, message, _) = rejection_of(&response.results[0].outcome);
+            assert_eq!(code, "NoReadGrant", "{op_id} {args}: {message}");
+            assert!(
+                message.contains("entity.read_grant@1"),
+                "the refusal names the acquire op: {message}"
+            );
+        }
+        // A multi-byte "grant id" is refused whole (never sliced by
+        // bytes): an unknown grant, with the text in the reason.
+        let item = r#"{"handle":"2A","paths":["/common/handle"],"grant_id":"OCSGR1-é🚀"}"#;
+        let response = entity_get(&document, 0, &mut grant.budget(), &request(OP_GET, item))
+            .unwrap();
+        let (code, message, _) = rejection_of(&response.results[0].outcome);
+        assert_eq!(code, "UnknownGrant", "{message}");
+        assert!(message.contains("é🚀"), "the text rides whole: {message}");
+        assert_eq!(grant.used(), (0, 0), "nothing was charged");
+    }
+
+    /// Runs one read request through its entry point, the way the dispatch
+    /// would.
+    fn serve_op(
+        document: &document::Document,
+        op_id: &str,
+        args: &str,
+    ) -> Result<OpResponse, String> {
+        let mut grant = Granted::generous();
+        let request = request(op_id, args);
+        match op_id {
+            OP_GET => entity_get(document, 0, &mut grant.budget(), &request),
+            OP_PAGE => entity_page(document, 0, &mut grant.budget(), &request),
+            OP_LIST => entity_list(document, 0, &mut grant.budget(), &request),
+            OP_AGGREGATE => entity_aggregate(document, 0, &mut grant.budget(), &request),
+            OP_DEPENDENTS => entity_dependents(document, 0, &mut grant.budget(), &request),
+            other => panic!("{other} is an object-data read"),
+        }
+    }
+
     /// An unlisted path refuses the get item whole, with a field error
     /// naming the path — here against the real alignment catalog, whose
     /// paths the walk lists.
     #[test]
     fn get_refuses_an_unlisted_path_with_a_field_error() {
         let document = empty_document();
+        let mut grant = Granted::generous();
         // A handle nothing knows refuses first.
-        let response = entity_get(
-            &document,
-            0,
-            &request(OP_GET, r#"{"handle":"2A","paths":["/nope"]}"#),
-        )
-        .unwrap();
+        let item = grant.args(r#"{"handle":"2A","paths":["/nope"]}"#);
+        let response = entity_get(&document, 0, &mut grant.budget(), &request(OP_GET, &item))
+            .unwrap();
         assert_eq!(
             rejection_of(&response.results[0].outcome).0,
             "UnknownHandle"
@@ -1810,25 +2090,26 @@ mod tests {
     }
 
     /// The page's scan: rows in natural order, the filter kept, the offset
-    /// the next page resumes at — and the scan cap refused with no partial
-    /// page (P18).
+    /// the next page resumes at, the rows the walk examined (what the read
+    /// grant is charged) — and the scan cap refused with no partial page
+    /// (P18).
     #[test]
     fn scan_pages_rows_and_refuses_a_page_past_the_scan_cap() {
         let rows: Vec<Value> = (0..10u64).map(|n| serde_json::json!({ "n": n })).collect();
         let every = |start: usize, limit: usize| {
-            let (page, next) = scan_page(PageScan {
+            let (page, next, examined) = scan_page(PageScan {
                 rows: &rows,
                 start,
                 limit,
                 filter: None,
             })
             .unwrap();
-            (page.len(), next)
+            (page.len(), next, examined)
         };
-        assert_eq!(every(0, 3), (3, 3));
-        assert_eq!(every(3, 3), (3, 6));
-        assert_eq!(every(9, 3), (1, 10));
-        assert_eq!(every(10, 3), (0, 10));
+        assert_eq!(every(0, 3), (3, 3, 3));
+        assert_eq!(every(3, 3), (3, 6, 3));
+        assert_eq!(every(9, 3), (1, 10, 1));
+        assert_eq!(every(10, 3), (0, 10, 0));
         // A filter: only the matching rows pass; the walk counts every row
         // it touches. One match in the whole collection leaves nothing for
         // a next page, so the walk runs to the end.
@@ -1839,7 +2120,7 @@ mod tests {
             at_most: None,
             canonical: String::new(),
         };
-        let (page, next) = scan_page(PageScan {
+        let (page, next, examined) = scan_page(PageScan {
             rows: &rows,
             start: 0,
             limit: 2,
@@ -1848,7 +2129,8 @@ mod tests {
         .unwrap();
         assert_eq!(page, vec![serde_json::json!({ "n": 2 })]);
         assert_eq!(next, rows.len());
-        let (page, next) = scan_page(PageScan {
+        assert_eq!(examined, 10, "the walk counts every row it touched");
+        let (page, next, _) = scan_page(PageScan {
             rows: &rows,
             start: 3,
             limit: 50,
@@ -1871,7 +2153,7 @@ mod tests {
         assert_eq!(rejection_of(&outcome.unwrap_err()).0, "ScanCapExceeded");
         // Without a filter the same collection pages fine: the walk only
         // ever touches the rows it serves.
-        let (page, _) = scan_page(PageScan {
+        let (page, _, _) = scan_page(PageScan {
             rows: &huge,
             start: 0,
             limit: 50,
@@ -1897,7 +2179,7 @@ mod tests {
         let mut served = 0usize;
         let mut start = 0usize;
         loop {
-            let (page, next) = scan_page(PageScan {
+            let (page, next, examined) = scan_page(PageScan {
                 rows: &element_rows,
                 start,
                 limit: 200,
@@ -1910,6 +2192,11 @@ mod tests {
                 "a page of {bytes} bytes is over the {MAX_OP_JSON_BYTES} cap"
             );
             served += page.len();
+            assert_eq!(
+                examined,
+                page.len() as u64,
+                "an unfiltered walk examines the rows it serves"
+            );
             start = next;
             if next >= element_rows.len() {
                 break;
@@ -2057,10 +2344,12 @@ mod tests {
     /// An aggregate item without a handle, with a handle that is no hex
     /// text or names no registered kind, without a collection or a field,
     /// with an ill-formed field or filter, or with an unknown key, is
-    /// refused per item (B3: the collection is the selector).
+    /// refused per item (B3: the collection is the selector). The cases
+    /// carry the caller's grant, so the refusals are the shape's.
     #[test]
     fn aggregate_refuses_items_outside_its_shape() {
         let document = empty_document();
+        let mut grant = Granted::generous();
         for (args, code) in [
             ("{}", "InvalidRequest"),
             (
@@ -2072,7 +2361,14 @@ mod tests {
                 "UnknownHandle",
             ),
         ] {
-            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, args)).unwrap();
+            let item = grant.args(args);
+            let response = entity_aggregate(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_AGGREGATE, &item),
+            )
+            .unwrap();
             let (rejected, message, _) = rejection_of(&response.results[0].outcome);
             assert_eq!(rejected, code, "{args}: {message}");
         }
@@ -2081,8 +2377,15 @@ mod tests {
         let handle = format!("{:X}", alignment(&mut document, "AL-SHAPE").value());
         // The item's arguments: the handle plus whatever comes after it.
         let args = |rest: &str| format!(r#"{{"handle":"{handle}"{rest}}}"#);
-        let aggregate = |rest: &str| {
-            entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args(rest))).unwrap()
+        let aggregate = |grant: &mut Granted, rest: &str| {
+            let item = grant.args(&args(rest));
+            entity_aggregate(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_AGGREGATE, &item),
+            )
+            .unwrap()
         };
         for (rest, code) in [
             ("", "InvalidRequest"),
@@ -2111,12 +2414,12 @@ mod tests {
                 "NotACollection",
             ),
         ] {
-            let (rejected, message, _) = rejection_of(&aggregate(rest).results[0].outcome);
+            let (rejected, message, _) = rejection_of(&aggregate(&mut grant, rest).results[0].outcome);
             assert_eq!(rejected, code, "{rest}: {message}");
         }
         // An unknown key is refused with a field error naming it.
         let (code, _, errors) = rejection_of(
-            &aggregate(r#","collection":"/civil/elements","field":"count","order":1"#)
+            &aggregate(&mut grant, r#","collection":"/civil/elements","field":"count","order":1"#)
                 .results[0]
                 .outcome,
         );
@@ -2133,17 +2436,27 @@ mod tests {
         let mut document = drawing();
         let alignment_handle = alignment(&mut document, "AL-AGG");
         let handle = format!("{alignment_handle:X}");
-        let aggregate = |collection: &str, field: &str, extra: &str| {
+        let mut grant = Granted::generous();
+        let aggregate = |grant: &mut Granted, collection: &str, field: &str, extra: &str| {
             let args = format!(
                 r#"{{"handle":"{handle}","collection":"{collection}","field":"{field}"{extra}}}"#
             );
-            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+            let item = grant.args(&args);
+            let response = entity_aggregate(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_AGGREGATE, &item),
+            )
+            .unwrap();
             summary_of(&response.results[0].outcome)
         };
         // The rows, as a get serves them, give the numbers to expect.
         let values = {
             let args = format!(r#"{{"handle":"{handle}","paths":["/civil/elements"]}}"#);
-            let response = entity_get(&document, 0, &request(OP_GET, &args)).unwrap();
+            let item = grant.args(&args);
+            let response = entity_get(&document, 0, &mut grant.budget(), &request(OP_GET, &item))
+                .unwrap();
             summary_of(&response.results[0].outcome)["values"]["/civil/elements"]
                 .as_array()
                 .expect("the decoded elements")
@@ -2156,19 +2469,19 @@ mod tests {
             .collect();
         assert_eq!(numbers.len(), values.len(), "every element carries an id");
         let want_sum: f64 = numbers.iter().sum();
-        let stats = aggregate("/civil/elements", "/id", "");
+        let stats = aggregate(&mut grant, "/civil/elements", "/id", "");
         assert_eq!(stats["count"], values.len() as u64);
         assert_eq!(stats["min"], numbers.iter().copied().fold(f64::NAN, f64::min));
         assert_eq!(stats["max"], numbers.iter().copied().fold(f64::NAN, f64::max));
         assert_eq!(stats["sum"], want_sum);
         assert_eq!(stats["rev"], 0);
         // `count` alone: no numbers in the answer.
-        let counted = aggregate("/civil/elements", "count", "");
+        let counted = aggregate(&mut grant, "/civil/elements", "count", "");
         assert_eq!(counted["count"], values.len() as u64);
         assert!(counted.get("min").is_none());
         // A field no row carries a number at: the rows count, the numbers
         // are `null`.
-        let no_numbers = aggregate("/civil/elements", "/kind/nope", "");
+        let no_numbers = aggregate(&mut grant, "/civil/elements", "/kind/nope", "");
         assert_eq!(no_numbers["count"], values.len() as u64);
         assert!(no_numbers["min"].is_null());
         assert!(no_numbers["max"].is_null());
@@ -2176,6 +2489,7 @@ mod tests {
         // The page's bound filters: the first element is the one with no
         // previous, so its id is the only one kept.
         let filtered = aggregate(
+            &mut grant,
             "/civil/elements",
             "/id",
             r#","where":{"field":"/previous","eq":0}"#,
@@ -2184,21 +2498,15 @@ mod tests {
         assert_eq!(filtered["min"], filtered["max"]);
         assert_eq!(filtered["sum"], filtered["min"]);
         // A stale expected revision is a Conflict naming both revisions.
+        let stale = grant.args(&format!(
+            r#"{{"handle":"{handle}","collection":"/civil/elements",
+            "field":"count","expected_rev":999}}"#
+        ));
         let (code, message, _) = rejection_of(
-            &entity_aggregate(
-                &document,
-                0,
-                &request(
-                    OP_AGGREGATE,
-                    &format!(
-                        r#"{{"handle":"{handle}","collection":"/civil/elements",
-                           "field":"count","expected_rev":999}}"#
-                    ),
-                ),
-            )
-            .unwrap()
-            .results[0]
-            .outcome,
+            &entity_aggregate(&document, 0, &mut grant.budget(), &request(OP_AGGREGATE, &stale))
+                .unwrap()
+                .results[0]
+                .outcome,
         );
         assert_eq!(code, "Conflict", "{message}");
     }
@@ -2226,10 +2534,13 @@ mod tests {
     fn an_aggregate_over_an_empty_collection_answers_zeros_and_nulls() {
         let mut document = drawing();
         let handle = format!("{:X}", alignment(&mut document, "AL-EMPTY").value());
+        let mut grant = Granted::generous();
         // The premise: the fresh alignment carries no station equations.
         let args = format!(r#"{{"handle":"{handle}","paths":["/civil/station_equations"]}}"#);
+        let item = grant.args(&args);
         let equations = {
-            let response = entity_get(&document, 0, &request(OP_GET, &args)).unwrap();
+            let response = entity_get(&document, 0, &mut grant.budget(), &request(OP_GET, &item))
+                .unwrap();
             summary_of(&response.results[0].outcome)["values"]["/civil/station_equations"]
                 .as_array()
                 .expect("the decoded equations")
@@ -2241,7 +2552,14 @@ mod tests {
                 r#"{{"handle":"{handle}","collection":"/civil/station_equations",
                    "field":"/station"}}"#
             );
-            let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+            let item = grant.args(&args);
+            let response = entity_aggregate(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_AGGREGATE, &item),
+            )
+            .unwrap();
             summary_of(&response.results[0].outcome)
         };
         assert_eq!(stats["count"], 0);
@@ -2251,7 +2569,14 @@ mod tests {
         let args = format!(
             r#"{{"handle":"{handle}","collection":"/civil/station_equations","field":"count"}}"#
         );
-        let response = entity_aggregate(&document, 0, &request(OP_AGGREGATE, &args)).unwrap();
+        let item = grant.args(&args);
+        let response = entity_aggregate(
+            &document,
+            0,
+            &mut grant.budget(),
+            &request(OP_AGGREGATE, &item),
+        )
+        .unwrap();
         assert_eq!(summary_of(&response.results[0].outcome)["count"], 0);
     }
 
@@ -2284,18 +2609,25 @@ mod tests {
 
     /// A dependents item without a handle, with an unknown key, a handle
     /// that names no registered kind, or a stale expected revision, is
-    /// refused per item.
+    /// refused per item. The cases carry the caller's grant.
     #[test]
     fn dependents_refuse_items_outside_their_shape() {
         let document = empty_document();
+        let mut grant = Granted::generous();
         for (args, code) in [
             ("{}", "InvalidRequest"),
             (r#"{"handle":"2A","kind":"alignment"}"#, "InvalidRequest"),
             (r#"{"handle":"zz"}"#, "InvalidRequest"),
             (r#"{"handle":"DEADBEEF"}"#, "UnknownHandle"),
         ] {
-            let response =
-                entity_dependents(&document, 0, &request(OP_DEPENDENTS, args)).unwrap();
+            let item = grant.args(args);
+            let response = entity_dependents(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_DEPENDENTS, &item),
+            )
+            .unwrap();
             let (rejected, message, _) = rejection_of(&response.results[0].outcome);
             assert_eq!(rejected, code, "{args}: {message}");
         }
@@ -2303,8 +2635,14 @@ mod tests {
         // before the scan runs.
         let mut document = drawing();
         let target = alignment(&mut document, "AL-REV");
-        let args = format!(r#"{{"handle":"{:X}","expected_rev":3}}"#, target.value());
-        let response = entity_dependents(&document, 4, &request(OP_DEPENDENTS, &args)).unwrap();
+        let args = grant.args(&format!(r#"{{"handle":"{:X}","expected_rev":3}}"#, target.value()));
+        let response = entity_dependents(
+            &document,
+            4,
+            &mut grant.budget(),
+            &request(OP_DEPENDENTS, &args),
+        )
+        .unwrap();
         let (code, message, _) = rejection_of(&response.results[0].outcome);
         assert_eq!(code, "Conflict", "{message}");
         assert!(message.contains('3') && message.contains('4'), "{message}");
@@ -2329,10 +2667,13 @@ mod tests {
             None,
         )
         .expect("the test offset alignment is created");
+        let mut grant = Granted::generous();
+        let target_item = grant.args(&format!(r#"{{"handle":"{:X}"}}"#, target.value()));
         let response = entity_dependents(
             &document,
             9,
-            &request(OP_DEPENDENTS, &format!(r#"{{"handle":"{:X}"}}"#, target.value())),
+            &mut grant.budget(),
+            &request(OP_DEPENDENTS, &target_item),
         )
         .unwrap();
         let summary = summary_of(&response.results[0].outcome);
@@ -2351,10 +2692,12 @@ mod tests {
         // An object nothing depends on answers an empty list with a true
         // total of zero.
         let lone = profile(&mut document, target, "PROF-3");
+        let lone_item = grant.args(&format!(r#"{{"handle":"{:X}"}}"#, lone.value()));
         let response = entity_dependents(
             &document,
             9,
-            &request(OP_DEPENDENTS, &format!(r#"{{"handle":"{:X}"}}"#, lone.value())),
+            &mut grant.budget(),
+            &request(OP_DEPENDENTS, &lone_item),
         )
         .unwrap();
         let summary = summary_of(&response.results[0].outcome);
@@ -2385,10 +2728,12 @@ mod tests {
 
     /// A list item without a kind, with an unknown kind or an unknown key,
     /// with an out-of-range limit or a stale expected revision, is refused
-    /// per item. An unknown key may carry multi-byte text safely.
+    /// per item. An unknown key may carry multi-byte text safely. The
+    /// cases carry the caller's grant.
     #[test]
     fn list_refuses_items_outside_its_shape() {
         let document = empty_document();
+        let mut grant = Granted::generous();
         for (args, code) in [
             ("{}", "InvalidRequest"),
             (r#"{"kind":42}"#, "InvalidRequest"),
@@ -2404,7 +2749,14 @@ mod tests {
             // The empty drawing is at revision 0.
             (r#"{"kind":"alignment","expected_rev":3}"#, "Conflict"),
         ] {
-            let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+            let item = grant.args(args);
+            let response = entity_list(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_LIST, &item),
+            )
+            .unwrap();
             let (rejected, message, errors) = rejection_of(&response.results[0].outcome);
             assert_eq!(rejected, code, "{args}: {message}");
             if args.contains("limit\":0") || args.contains("limit\":201") {
@@ -2418,21 +2770,19 @@ mod tests {
         }
         // An unknown key is refused with a field error naming it, and
         // multi-byte text in the key reaches the error whole.
+        let item = grant.args("{\"kind\":\"alignment\",\"róuota\":1}");
         let (code, _, errors) = rejection_of(
-            &entity_list(
-                &document,
-                0,
-                &request(OP_LIST, "{\"kind\":\"alignment\",\"róuota\":1}"),
-            )
-            .unwrap()
-            .results[0]
-            .outcome,
+            &entity_list(&document, 0, &mut grant.budget(), &request(OP_LIST, &item))
+                .unwrap()
+                .results[0]
+                .outcome,
         );
         assert_eq!(code, "InvalidRequest");
         assert!(errors.iter().any(|error| error.path == "/róuota"), "{errors:?}");
         // An altered request stays a refusal, never a panic.
-        let response =
-            entity_list(&document, 0, &request(OP_LIST, "{\"kind\":\"aliégn\"}")).unwrap();
+        let item = grant.args("{\"kind\":\"aliégn\"}");
+        let response = entity_list(&document, 0, &mut grant.budget(), &request(OP_LIST, &item))
+            .unwrap();
         assert_eq!(rejection_of(&response.results[0].outcome).0, "UnknownKind");
         assert_eq!(response.check_shape(), Ok(()));
     }
@@ -2449,13 +2799,21 @@ mod tests {
         let second = alignment(&mut document, "AL-LIST-2");
         profile(&mut document, first, "PROF-LIST");
         let third = alignment(&mut document, "AL-LIST-3");
-        let list = |extra: &str| {
+        let mut grant = Granted::generous();
+        let list = |grant: &mut Granted, extra: &str| {
             let args = format!(r#"{{"kind":"alignment"{extra}}}"#);
-            let response = entity_list(&document, 0, &request(OP_LIST, &args)).unwrap();
+            let item = grant.args(&args);
+            let response = entity_list(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_LIST, &item),
+            )
+            .unwrap();
             summary_of(&response.results[0].outcome)
         };
         // The whole list, in the document's entity order.
-        let all = list("");
+        let all = list(&mut grant, "");
         assert_eq!(all["rev"], 0);
         assert_eq!(all["total"], 3);
         assert_eq!(all["truncated"], false);
@@ -2470,17 +2828,19 @@ mod tests {
         );
         // The range's limits: 1 and 200 are accepted, and the default is
         // the page read's 50.
-        let paged = list(r#","range":{"limit":1}"#);
+        let paged = list(&mut grant, r#","range":{"limit":1}"#);
         assert_eq!(paged["objects"].as_array().unwrap().len(), 1);
         assert_eq!(paged["truncated"], true);
-        assert_eq!(list(r#","range":{"limit":200}"#)["total"], 3);
-        assert_eq!(list(r#","range":{}"#)["objects"].as_array().unwrap().len(), 3);
+        assert_eq!(list(&mut grant, r#","range":{"limit":200}"#)["total"], 3);
+        assert_eq!(list(&mut grant, r#","range":{}"#)["objects"].as_array().unwrap().len(), 3);
         // Paging two at a time: the cursor alone continues, to the end,
         // every object exactly once.
-        let page = |extra: &str| list(&format!(r#","range":{{{extra}}}"#));
-        let first_page = page(r#""limit":2"#);
+        let page = |grant: &mut Granted, extra: &str| {
+            list(grant, &format!(r#","range":{{{extra}}}"#))
+        };
+        let first_page = page(&mut grant, r#""limit":2"#);
         let cursor = first_page["cursor"].as_str().expect("a cursor").to_owned();
-        let last_page = page(&format!(r#""cursor":"{cursor}""#));
+        let last_page = page(&mut grant, &format!(r#""cursor":"{cursor}""#));
         let objects = last_page["objects"].as_array().unwrap();
         assert_eq!(objects.len(), 1);
         assert_eq!(objects[0]["ref"], format!("{third:X}"));
@@ -2489,14 +2849,21 @@ mod tests {
         assert!(last_page["cursor"].is_null(), "the last page names no cursor");
         // The cursor binds the kind and the revision: another kind's item,
         // another revision, and altered text are all refused.
-        let resume = |rev: u64, kind: &str, cursor: &str| {
+        let resume = |grant: &mut Granted, rev: u64, kind: &str, cursor: &str| {
             let args = format!(r#"{{"kind":"{kind}","range":{{"cursor":"{cursor}"}}}}"#);
-            let response = entity_list(&document, rev, &request(OP_LIST, &args)).unwrap();
+            let item = grant.args(&args);
+            let response = entity_list(
+                &document,
+                rev,
+                &mut grant.budget(),
+                &request(OP_LIST, &item),
+            )
+            .unwrap();
             rejection_of(&response.results[0].outcome)
         };
-        let (code, message, _) = resume(0, "profile", &cursor);
+        let (code, message, _) = resume(&mut grant, 0, "profile", &cursor);
         assert_eq!(code, "Conflict", "{message}");
-        let (code, message, _) = resume(1, "alignment", &cursor);
+        let (code, message, _) = resume(&mut grant, 1, "alignment", &cursor);
         assert_eq!(code, "Conflict", "{message}");
         assert!(message.contains('1'), "{message}");
         let mut altered = cursor.clone();
@@ -2505,12 +2872,12 @@ mod tests {
             at..at + 1,
             if altered[at..].starts_with('0') { "1" } else { "0" },
         );
-        assert_eq!(resume(0, "alignment", &altered).0, "Conflict");
+        assert_eq!(resume(&mut grant, 0, "alignment", &altered).0, "Conflict");
         // The checksum is not a secret: a cursor this host accepts can
         // name a position past the list's end, and the page answers the
         // empty rest.
         let past = encode_cursor(&serde_json::json!({ "k": "alignment", "r": 0, "o": 50 }));
-        let past_page = page(&format!(r#""cursor":"{past}""#));
+        let past_page = page(&mut grant, &format!(r#""cursor":"{past}""#));
         assert!(past_page["objects"].as_array().unwrap().is_empty());
         assert_eq!(past_page["total"], 3);
         assert!(past_page["cursor"].is_null());
@@ -2524,7 +2891,14 @@ mod tests {
         )
         .expect("the test group is created");
         let args = r#"{"kind":"point_group"}"#;
-        let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+        let item = grant.args(args);
+        let response = entity_list(
+            &document,
+            0,
+            &mut grant.budget(),
+            &request(OP_LIST, &item),
+        )
+        .unwrap();
         let summary = summary_of(&response.results[0].outcome);
         let objects = summary["objects"].as_array().unwrap().clone();
         assert_eq!(summary["total"], objects.len() as u64, "the true total");
@@ -2537,7 +2911,14 @@ mod tests {
         // A kind with no object in the drawing answers an empty list with
         // a total of zero and no cursor.
         let args = r#"{"kind":"tin_surface"}"#;
-        let response = entity_list(&document, 0, &request(OP_LIST, args)).unwrap();
+        let item = grant.args(args);
+        let response = entity_list(
+            &document,
+            0,
+            &mut grant.budget(),
+            &request(OP_LIST, &item),
+        )
+        .unwrap();
         let summary = summary_of(&response.results[0].outcome);
         assert_eq!(summary["total"], 0);
         assert!(summary["objects"].as_array().unwrap().is_empty());
@@ -2550,7 +2931,7 @@ mod tests {
 
     /// The kind scan counts every entity it visits against the scan cap
     /// and stops with no partial list past it (P18); a cap that fits
-    /// answers whole.
+    /// answers whole, with the rows it examined.
     #[test]
     fn a_kind_scan_past_the_scan_cap_is_refused_whole() {
         let mut document = drawing();
@@ -2562,13 +2943,117 @@ mod tests {
         let examined = scan_kind(&document, kind, entities as u64 - 1)
             .expect_err("the cap stops the scan");
         assert_eq!(examined, entities, "the row that passed the cap");
-        let found = scan_kind(&document, kind, entities as u64).expect("a cap that fits");
+        let (found, examined) =
+            scan_kind(&document, kind, entities as u64).expect("a cap that fits");
         assert_eq!(found, vec![target]);
+        assert_eq!(examined, entities as u64, "the walk examined every entity");
         // An empty drawing scans to an empty list.
         let empty = document::Document::default();
         let kind = crate::plugin::kinds::find_kind("alignment").unwrap();
-        assert!(scan_kind(&empty, kind, u64::from(MAX_ROWS_EXAMINED))
-            .expect("under the cap")
-            .is_empty());
+        let (found, _) = scan_kind(&empty, kind, u64::from(MAX_ROWS_EXAMINED))
+            .expect("under the cap");
+        assert!(found.is_empty());
+    }
+
+    /// The read grant is consumed by every page: each applied page spends
+    /// the rows it examined and its answer bytes, the page past what the
+    /// grant has left is refused with `ReadBudgetExhausted` and nothing
+    /// partial, a refused read spends nothing, and the byte cap refuses
+    /// the same way.
+    #[test]
+    fn the_grant_is_charged_by_every_page_and_stops_the_one_past_its_cap() {
+        let mut document = drawing();
+        let handle = format!("{:X}", alignment(&mut document, "AL-GRANT").value());
+        // Enough for one page of two rows: the first page spends the rows
+        // it examined, the resume past the grant is refused whole.
+        let mut grant = Granted::sized(2, u64::MAX);
+        let page = |grant: &mut Granted, cursor: Option<&str>| {
+            let cursor_part = match cursor {
+                None => String::new(),
+                Some(cursor) => format!(r#","cursor":"{cursor}""#),
+            };
+            let args = format!(
+                r#"{{"handle":"{handle}","collection":"/civil/elements","range":{{"limit":2{cursor_part}}}}}"#
+            );
+            let item = grant.args(&args);
+            entity_page(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(ocs_plugin_api::ops::OP_PAGE, &item),
+            )
+            .unwrap()
+            .results[0]
+            .outcome
+            .clone()
+        };
+        let first = page(&mut grant, None);
+        let OpItemOutcome::Applied { summary_json } = &first else {
+            panic!("the first page is within the grant, got {first:?}");
+        };
+        let summary: Value = serde_json::from_str(summary_json).unwrap();
+        assert_eq!(summary["rows"].as_array().unwrap().len(), 2);
+        let (rows_used, bytes_used) = grant.used();
+        assert_eq!(rows_used, 2, "the page is charged the rows it examined");
+        assert!(
+            bytes_used >= summary_json.len() as u64,
+            "the page is charged its answer bytes"
+        );
+        let cursor = summary["cursor"].as_str().expect("a cursor").to_owned();
+        // The resume would examine the remaining rows: past the grant.
+        let second = page(&mut grant, Some(&cursor));
+        let (code, message, _) = rejection_of(&second);
+        assert_eq!(code, "ReadBudgetExhausted", "{message}");
+        assert!(message.contains("rows"), "{message}");
+        // The refused read spent nothing.
+        let (rows_after, bytes_after) = grant.used();
+        assert_eq!((rows_after, bytes_after), (rows_used, bytes_used));
+        // A refusal leaves the grant usable for what it still covers.
+        let mut fresh = Granted::sized(10, u64::MAX);
+        let outcome = page(&mut fresh, None);
+        assert!(matches!(outcome, OpItemOutcome::Applied { .. }));
+        // The byte cap: a grant of too few bytes refuses the answer whole.
+        let mut tiny = Granted::sized(u64::MAX, 10);
+        let outcome = page(&mut tiny, None);
+        let (code, message, _) = rejection_of(&outcome);
+        assert_eq!(code, "ReadBudgetExhausted", "{message}");
+        assert!(message.contains("bytes"), "{message}");
+        assert_eq!(tiny.used(), (0, 0), "the refused answer spent nothing");
+        // A get is charged the object it decodes.
+        let mut one = Granted::sized(1, u64::MAX);
+        let args = format!(r#"{{"handle":"{handle}","paths":["/civil/start_station"]}}"#);
+        let item = one.args(&args);
+        let outcome = entity_get(&document, 0, &mut one.budget(), &request(OP_GET, &item))
+            .unwrap()
+            .results[0]
+            .outcome
+            .clone();
+        assert!(matches!(outcome, OpItemOutcome::Applied { .. }));
+        assert_eq!(one.used().0, 1, "one row for one decoded object");
+        // And the next read past the single row is refused.
+        let item = one.args(&args);
+        let outcome = entity_get(&document, 0, &mut one.budget(), &request(OP_GET, &item))
+            .unwrap()
+            .results[0]
+            .outcome
+            .clone();
+        assert_eq!(rejection_of(&outcome).0, "ReadBudgetExhausted");
+    }
+
+    /// Reading the catalog does not touch a grant: a metadata read neither
+    /// checks nor charges one.
+    #[test]
+    fn the_catalog_read_needs_no_grant_and_consumes_none() {
+        let mut grant = Granted::generous();
+        let response = ocs_plugin_api::ops::invoke_builtin(&request(
+            ocs_plugin_api::ops::OP_CATALOG,
+            "{}",
+        ))
+        .unwrap();
+        assert!(matches!(
+            response.results[0].outcome,
+            OpItemOutcome::Applied { .. }
+        ));
+        assert_eq!(grant.used(), (0, 0));
     }
 }

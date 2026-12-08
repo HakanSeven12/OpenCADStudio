@@ -2316,8 +2316,31 @@ mod tests {
 
     /// One `/civil` path of `handle` through the reads, the way
     /// `entity.get@1` answers it (the item carries the handle and the
-    /// paths; `kind` stays the caller's label).
-    fn read_path(host: &HostSession<'_>, handle: Handle, _kind: &str, path: &str) -> Value {
+    /// paths; `kind` stays the caller's label). The read is a budget read:
+    /// the caller acquires its grant on the same dispatch first.
+    fn read_path(host: &mut HostSession<'_>, handle: Handle, _kind: &str, path: &str) -> Value {
+        let grant_id = {
+            let acquire = OpRequest {
+                request_id: 721,
+                op_id: ops::OP_READ_GRANT.to_owned(),
+                undo: None,
+                apply: OpApply::AllOrNothing,
+                items: vec![OpItem {
+                    item_id: 1,
+                    args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#
+                        .to_owned(),
+                }],
+            };
+            let response =
+                crate::plugin::ops::invoke(&mut context(host), &acquire).expect("the grant op");
+            match &response.results[0].outcome {
+                OpItemOutcome::Applied { summary_json } => {
+                    let summary: Value = serde_json::from_str(summary_json).unwrap();
+                    summary["grant_id"].as_str().expect("a grant id").to_owned()
+                }
+                other => panic!("expected an applied acquire, got {other:?}"),
+            }
+        };
         let request = OpRequest {
             request_id: 72,
             op_id: ops::OP_GET.to_owned(),
@@ -2328,11 +2351,12 @@ mod tests {
                 args_json: serde_json::json!({
                     "handle": format!("{:X}", handle.value()),
                     "paths": [path],
+                    "grant_id": grant_id,
                 })
                 .to_string(),
             }],
         };
-        let response = crate::plugin::reads::entity_get(host.document(), host.revision(), &request)
+        let response = crate::plugin::ops::invoke(&mut context(host), &request)
             .expect("the read serves the request");
         match &response.results[0].outcome {
             OpItemOutcome::Applied { summary_json } => {

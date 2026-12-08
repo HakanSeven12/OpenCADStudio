@@ -791,6 +791,37 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].edit_revision
     }
 
+    /// The read surfaces the object-data reads serve on, in one split
+    /// borrow: the document, the drawing revision, the tab's read-grant
+    /// ledger (mutated as the request's items spend their budget) and the
+    /// tab's document generation (a replaced document invalidates the
+    /// grants held for the old one).
+    pub(crate) fn read_parts(
+        &mut self,
+    ) -> (
+        &Document,
+        u64,
+        &mut crate::plugin::grants::ReadGrants,
+        u64,
+    ) {
+        let tab = &mut self.app.tabs[self.tab];
+        (
+            &tab.scene.session.document,
+            tab.edit_revision,
+            &mut tab.read_grants,
+            tab.document_generation,
+        )
+    }
+
+    /// The read-grant op's surfaces: the tab's grant ledger and the tab's
+    /// document generation.
+    pub(crate) fn read_grant_ledger(
+        &mut self,
+    ) -> (&mut crate::plugin::grants::ReadGrants, u64) {
+        let tab = &mut self.app.tabs[self.tab];
+        (&mut tab.read_grants, tab.document_generation)
+    }
+
     /// Whether an undo scope is open on the tab — a plugin group or a
     /// command's pending step. The write ops refuse while a scope that is
     /// not the calling plugin's undo group is open: joining it here would

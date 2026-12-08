@@ -36,6 +36,11 @@ pub mod kinds;
 /// it either.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod reads;
+/// The read grants (S03d): `entity.read_grant@1` and the per-plugin,
+/// per-document budget the object-data reads spend against. Host state
+/// over the tab, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod grants;
 /// The change and delete ops (S05b): `entity.update@1` and `entity.delete@1`,
 /// served from the kind registry through the host's own change and removal
 /// functions, behind the same write capability as the create op. Mutates
@@ -65,6 +70,12 @@ pub mod ops {
     pub fn catalog_fingerprint() -> String {
         // FNV-1a of no text: the offset basis.
         "fnv1a64-cbf29ce484222325".to_owned()
+    }
+
+    /// The web build serves no read grants; the bridge read advertises no
+    /// maxima.
+    pub fn read_grant_maxima() -> serde_json::Value {
+        serde_json::Value::Null
     }
 }
 #[cfg(not(target_arch = "wasm32"))]

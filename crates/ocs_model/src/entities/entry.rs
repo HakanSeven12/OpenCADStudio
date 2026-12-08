@@ -411,6 +411,36 @@ pub fn last_entry_error() -> Option<EntryError> {
     LAST_ERROR.with(|e| e.borrow().clone())
 }
 
+/// The unit names a box of each kind takes, for [`ends_in_unit_start`].
+/// A test checks each against the engine's table.
+pub(crate) const LENGTH_UNIT_NAMES: [&str; 9] =
+    ["mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi"];
+pub(crate) const ANGLE_UNIT_NAMES: [&str; 6] = ["deg", "d", "rad", "r", "grad", "g"];
+
+/// Whether `text`, typed so far into a box that reads `kind`, ends in a
+/// number and then a unit name or the start of one (`2c` on the way to
+/// `2cm`, `45d`). A letter that makes such text continues the number; other
+/// letters start a keyword.
+pub fn ends_in_unit_start(text: &str, kind: EntryKind) -> bool {
+    let names: &[&str] = match kind {
+        EntryKind::Length(_) => &LENGTH_UNIT_NAMES,
+        EntryKind::Angle | EntryKind::Direction => &ANGLE_UNIT_NAMES,
+        EntryKind::Scalar | EntryKind::Count => &[],
+    };
+    let before = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let run = text[before.len()..].to_ascii_lowercase();
+    !run.is_empty()
+        && before
+            .trim_end()
+            .ends_with(|c: char| c.is_ascii_digit() || c == '.')
+        && names.iter().any(|name| name.starts_with(&run))
+}
+
+/// [`last_entry_error`], and clear it, so the next look sees only a newer read.
+pub fn take_last_entry_error() -> Option<EntryError> {
+    LAST_ERROR.with(|e| e.borrow_mut().take())
+}
+
 /// One typed value of `kind`. Lengths in the base's unit, angles and
 /// directions in radians.
 pub fn parse_entry(text: &str, kind: EntryKind) -> Result<f64, EntryError> {

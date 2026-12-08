@@ -311,3 +311,19 @@ pub enum GripMenuAction {
     StackText,
     UnstackText,
 }
+
+impl GripMenuAction {
+    /// Read a value typed at this action's value prompt, in the unit that
+    /// `apply_grip_menu_value` takes: angles in degrees, the hatch scale as
+    /// a factor, the other prompts as lengths in drawing units.
+    pub fn read_typed_value(self, text: &str) -> Result<f64, super::entry::EntryError> {
+        use super::entry::{parse_entry, EntryKind, LENGTH};
+        match self {
+            GripMenuAction::HatchAngle | GripMenuAction::RotateText => {
+                parse_entry(text, EntryKind::Angle).map(f64::to_degrees)
+            }
+            GripMenuAction::HatchScale => parse_entry(text, EntryKind::Scalar),
+            _ => parse_entry(text, LENGTH),
+        }
+    }
+}

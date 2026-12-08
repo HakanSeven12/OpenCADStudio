@@ -22,7 +22,7 @@ Lengths and angles can be typed the way the drawing shows them, for example `5'-
 
 ## Typing numbers
 
-At a command prompt and in a typed coordinate, a length or an angle can carry a unit name, mix units, and use arithmetic. The result is in the drawing's units.
+At a command prompt, in a typed coordinate, in the dynamic input fields and at a grip's value prompt, a length or an angle can carry a unit name, mix units, and use arithmetic. The result is in the drawing's units.
 
 | You type | In a drawing in metres | Why |
 |---|---|---|
@@ -40,9 +40,11 @@ At a command prompt and in a typed coordinate, a length or an angle can carry a 
 
 Feet and inch marks convert to the drawing's unit: `5'` is 1524 in a drawing in millimetres. A drawing that shows lengths in feet and inches (architectural or engineering format) reads the marks as one unit to the inch, so what it shows can be typed back. A drawing with no unit reads unit names by its measurement system (imperial: one unit is one inch; metric: one unit is one millimetre).
 
-A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle.
+A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle. When a point prompt refuses an entry that tried to be a number, the reason follows the message, for example `Invalid point. (unknown unit 'Q')`.
 
-Dynamic input fields and the number boxes of dialogs take unit names in later releases.
+At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`).
+
+The number boxes of dialogs take unit names in later releases.
 
 ### Typed number preferences
 
@@ -60,7 +62,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Dynamic input
 
-<img src="images/icons/status/dyn.svg" width="20" alt=""> With **Dynamic Input** on (**F12**), the prompt and input fields appear next to the cursor. Type a value and press **Tab** to move to the next field (length, then angle); a typed value locks that field while you move the cursor for the rest.
+<img src="images/icons/status/dyn.svg" width="20" alt=""> With **Dynamic Input** on (**F12**), the prompt and input fields appear next to the cursor. Type a value and press **Tab** to move to the next field (length, then angle); a typed value locks that field while you move the cursor for the rest. A field takes a unit name after the number (`2m`, `5'6"`, `50g`, `45d30'`); see [Typing numbers](#typing-numbers). A letter that starts no unit name, or that starts one of the prompt's options (`2P`), sends the text to the command line as an option.
 
 ## Object snaps
 

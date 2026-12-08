@@ -699,7 +699,7 @@ impl Grippable for Text {
     ) -> Option<&'static str> {
         use crate::entities::object::GripMenuAction as A;
         match action {
-            A::RotateText => Some("Rotation (deg)"),
+            A::RotateText => Some("Rotation"),
             _ => None,
         }
     }

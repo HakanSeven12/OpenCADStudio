@@ -130,6 +130,18 @@ impl OpenCADStudio {
                 {
                     self.command_line.input.push_str(&s);
                 }
+            } else if let Some(a) = self.dyn_unit_letter_field(i, &s) {
+                self.tabs[i].dyn_fields[a]
+                    .buffer
+                    .get_or_insert_with(String::new)
+                    .push_str(&s);
+                if self.tabs[i]
+                    .active_grip
+                    .as_ref()
+                    .is_some_and(|grip| grip.mode.uses_scalar_dynamic_input())
+                {
+                    self.command_line.input.push_str(&s);
+                }
             } else {
                 // A letter after digits typed into a field makes the whole
                 // entry an option keyword such as `2P` or `3P` (#2312).
@@ -190,6 +202,44 @@ impl OpenCADStudio {
         }
         self.command_line.autocomplete_cursor = None;
         self.focus_cmd_input()
+    }
+
+    /// The dynamic input field that keeps the letter `s` as part of a unit
+    /// name (`2m`, `50g`, `45d30'`), if any. Keywords come first: a letter
+    /// that starts an option keyword of the step with the field's text
+    /// (`2P`), or one that starts no unit name of the field's kind, goes to
+    /// the command line as before.
+    fn dyn_unit_letter_field(&self, i: usize, s: &str) -> Option<usize> {
+        use crate::command::DynRole;
+        use crate::entities::entry::{EntryKind, LENGTH};
+        // A grip's value field copies its text to the command line, so the
+        // line is not empty there.
+        let grip_copy = self.tabs[i]
+            .active_grip
+            .as_ref()
+            .is_some_and(|grip| grip.mode.uses_scalar_dynamic_input());
+        // Text the user is typing on the command line keeps the letter. A
+        // field holds digits only while dynamic input is on, and the unit
+        // check below needs a letter, so neither needs a test here.
+        if !(self.command_line.input.is_empty() || grip_copy) || self.tabs[i].dyn_fields.is_empty()
+        {
+            return None;
+        }
+        let a = self.tabs[i]
+            .dyn_active
+            .min(self.tabs[i].dyn_fields.len() - 1);
+        let field = &self.tabs[i].dyn_fields[a];
+        let typed = format!("{}{s}", field.buffer.as_deref()?);
+        let kind = match field.role {
+            DynRole::Angle => EntryKind::Angle,
+            DynRole::Factor | DynRole::Count => EntryKind::Scalar,
+            _ => LENGTH,
+        };
+        let options = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .map_or(Vec::new(), |c| c.options());
+        letter_continues_unit(&typed, kind, &options).then_some(a)
     }
 
     pub(super) fn on_command_backspace(&mut self) -> Task<Message> {
@@ -346,8 +396,7 @@ impl OpenCADStudio {
             return None;
         }
 
-        let dist = crate::entities::common::parse_length(text.trim())
-            .or_else(|| crate::app::expr_eval::eval_number(text.trim()))?;
+        let dist = crate::entities::common::parse_length(text.trim())?;
 
         // A tracking ray carries its own base, so it needs no anchor: that is
         // how OTRACK and Extension accepted a bare distance for the *first*
@@ -442,8 +491,7 @@ impl OpenCADStudio {
             // Mirror native grip Stretch's direct-distance entry, including
             // its tracking-ray behavior. No custom-grip scalar/radius mode is
             // introduced here: this is only a displacement from the origin.
-            let text = crate::app::expr_eval::eval_to_string(self.command_line.input.trim());
-            crate::app::expr_eval::eval_number(text.trim()).map(|dist| {
+            crate::entities::common::parse_length(self.command_line.input.trim()).map(|dist| {
                 if let Some((base, dir)) = self.active_distance_ray(i) {
                     base + dir * dist
                 } else {
@@ -906,6 +954,22 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
 #[cfg(test)]
 std::thread_local! {
     static TREE_EXPENSIVE_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether `typed` (a field's text and the letter just typed) keeps the
+/// letter as part of a unit name: it spells the start of a unit name of the
+/// field's kind, and starts none of the step's option keywords (`2P`), since
+/// keywords come first.
+fn letter_continues_unit(
+    typed: &str,
+    kind: crate::entities::entry::EntryKind,
+    options: &[crate::command::CmdOption],
+) -> bool {
+    let upper = typed.to_uppercase();
+    let starts_keyword = options
+        .iter()
+        .any(|o| o.keyword.to_uppercase().starts_with(&upper));
+    !starts_keyword && crate::entities::entry::ends_in_unit_start(typed, kind)
 }
 
 #[cfg(test)]

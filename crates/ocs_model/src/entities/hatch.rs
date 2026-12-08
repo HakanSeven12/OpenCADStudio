@@ -1130,7 +1130,7 @@ impl Grippable for Hatch {
     ) -> Option<&'static str> {
         use crate::entities::object::GripMenuAction as A;
         match action {
-            A::HatchAngle => Some("Angle (deg)"),
+            A::HatchAngle => Some("Angle"),
             A::HatchScale => Some("Scale"),
             _ => None,
         }

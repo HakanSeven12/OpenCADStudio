@@ -20,6 +20,8 @@ pub(crate) mod purge;
 mod linetype_cmd_tests;
 #[cfg(test)]
 mod typed_args_tests;
+#[cfg(test)]
+mod typed_prompt_args_tests;
 
 /// The library folder and the catalog are one per process.
 #[cfg(test)]

@@ -2032,7 +2032,7 @@ fn start_base_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
         let nums: Vec<f64> = rest
             .split([' ', ','])
             .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse::<f64>().ok())
+            .filter_map(crate::entities::common::parse_length)
             .collect();
         if nums.len() >= 2 {
             let z = nums.get(2).copied().unwrap_or(0.0);

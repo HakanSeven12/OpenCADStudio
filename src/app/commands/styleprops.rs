@@ -841,22 +841,24 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                 .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
         } else {
             // Validate value early to give clear errors
+            // LTSCALE and TRANSPARENCY are factors: arithmetic, no unit names.
+            let factor = |text: &str| {
+                crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+                    .ok()
+            };
             let color_val: Option<document::types::Color> =
                 if prop == "COLOR" { command_color(&value) } else { None };
             let ltscale_val: Option<f64> = if prop == "LTSCALE" {
-                value.parse().ok()
+                factor(&value)
             } else {
                 None
             };
-            let transparency_val: Option<document::types::Transparency> =
-                if prop == "TRANSPARENCY" {
-                    value
-                        .parse::<f64>()
-                        .ok()
-                        .map(document::types::Transparency::from_percent)
-                } else {
-                    None
-                };
+            let transparency_val: Option<document::types::Transparency> = if prop == "TRANSPARENCY"
+            {
+                factor(&value).map(document::types::Transparency::from_percent)
+            } else {
+                None
+            };
 
             if (prop == "COLOR" && color_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())

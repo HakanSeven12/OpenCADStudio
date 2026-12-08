@@ -2281,28 +2281,22 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 None => (arg, arg),
             };
             match ratio.split_once(':') {
-                Some((p, d)) => {
-                    match (p.trim().parse::<f64>(), d.trim().parse::<f64>()) {
-                        (Ok(paper), Ok(drawing)) if paper > 0.0 && drawing > 0.0 => {
-                            app.push_undo_snapshot(i, "SCALELISTEDIT");
-                            if app.tabs[i].scene.add_scale(arg, paper, drawing) {
-                                app.tabs[i].dirty = true;
-                                app.command_line.push_output(
-                                    crate::tf!("Added annotation scale {arg}.")
-                                        .as_ref(),
-                                );
-                            } else {
-                                app.command_line.push_info(
-                                    crate::tf!("Scale {arg} already exists.").as_ref(),
-                                );
-                            }
+                Some((p, d)) => match (scale_ratio_side(p), scale_ratio_side(d)) {
+                    (Ok(paper), Ok(drawing)) if paper > 0.0 && drawing > 0.0 => {
+                        app.push_undo_snapshot(i, "SCALELISTEDIT");
+                        if app.tabs[i].scene.add_scale(arg, paper, drawing) {
+                            app.tabs[i].dirty = true;
+                            app.command_line
+                                .push_output(crate::tf!("Added annotation scale {arg}.").as_ref());
+                        } else {
+                            app.command_line
+                                .push_info(crate::tf!("Scale {arg} already exists.").as_ref());
                         }
-                        _ => app.command_line.push_error(
-                            crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.")
-                                .as_ref(),
-                        ),
                     }
-                }
+                    _ => app.command_line.push_error(
+                        crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
+                    ),
+                },
                 None => app.command_line.push_error(
                     crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
                 ),
@@ -2397,13 +2391,20 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         Field(usize, usize, document::Handle),
     }
     let words: Vec<&str> = rest.split_whitespace().collect();
+    // Row and column numbers are counts; heights and widths lengths.
     let integer = |index: usize| {
+        words.get(index).and_then(|value| {
+            crate::entities::entry::parse_entry(value, crate::entities::entry::EntryKind::Count)
+                .ok()
+                .filter(|n| *n >= 0.0)
+                .map(|n| n as usize)
+        })
+    };
+    let real = |index: usize| {
         words
             .get(index)
-            .and_then(|value| value.parse::<usize>().ok())
+            .and_then(|value| crate::entities::common::parse_length(value))
     };
-    let real =
-        |index: usize| words.get(index).and_then(|value| value.parse::<f64>().ok());
     let action = match words
         .first()
         .map(|word| word.to_ascii_uppercase())
@@ -4532,6 +4533,11 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     matches: |cmd| cmd.eq_ignore_ascii_case("ANNOUPDATE ALL") || cmd.eq_ignore_ascii_case("ANNOUPDATE A"),
     start: start_annoupdate_any_case,
 });
+
+/// One side of a typed scale ratio (`1:50`, `1:=2*25`): a factor.
+fn scale_ratio_side(text: &str) -> Result<f64, crate::entities::entry::EntryError> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+}
 
 #[cfg(test)]
 mod tests {

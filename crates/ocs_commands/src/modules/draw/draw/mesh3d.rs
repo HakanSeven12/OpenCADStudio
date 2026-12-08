@@ -43,9 +43,10 @@ impl Mesh3dCommand {
     }
 
     fn parse_size(text: &str) -> Option<usize> {
-        text.trim()
-            .parse::<usize>()
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
             .ok()
+            .filter(|value| *value >= 0.0)
+            .map(|value| value as usize)
             .filter(|value| (MIN_SIZE..=MAX_SIZE).contains(value))
     }
 

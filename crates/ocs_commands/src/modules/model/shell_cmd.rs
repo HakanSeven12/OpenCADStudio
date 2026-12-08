@@ -156,7 +156,7 @@ impl CadCommand for ShellCommand {
                 _ => return Some(CmdResult::NeedPoint),
             },
             ShellStep::Distance => {
-                let Ok(distance) = value.parse::<f64>() else {
+                let Some(distance) = crate::entities::common::parse_typed_length(value) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("A numeric shell offset distance is required.").into_owned(),
                     ));

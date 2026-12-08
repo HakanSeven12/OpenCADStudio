@@ -2003,6 +2003,12 @@ fn apply_extrusion_geometry_property(
     }
 }
 
+/// A factor typed into a solid's property: arithmetic works (`=3/2`), a
+/// unit name does not.
+fn typed_factor(text: &str) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
+}
+
 fn apply_revolve_geometry_property(
     value: &mut SolidHistoryRevolve,
     field: &str,
@@ -2062,7 +2068,7 @@ fn apply_revolve_geometry_property(
             PROP_AXIS_DIRECTION_Y => 1,
             _ => 2,
         };
-        let target = text.trim().replace(',', ".").parse::<f64>().ok()?;
+        let target = typed_factor(text)?;
         let Some((normal, capacity)) = revolve_direction_component_capacity(value, axis) else {
             return Some(false);
         };
@@ -2329,7 +2335,7 @@ fn apply_sweep_geometry_property(
             Some(true)
         }
         PROP_SCALE_ALONG_PATH => {
-            let target = text.trim().replace(',', ".").parse::<f64>().ok()?;
+            let target = typed_factor(text)?;
             if !target.is_finite() || target <= 1e-9 || (target - value.scale_factor).abs() <= 1e-12
             {
                 return Some(false);
@@ -2377,12 +2383,8 @@ fn apply_loft_geometry_property(
             if parameters.normals != 6 {
                 return Some(false);
             }
-            let Some(magnitude) = text
-                .trim()
-                .replace(',', ".")
-                .parse::<f64>()
-                .ok()
-                .filter(|magnitude| magnitude.is_finite() && *magnitude >= 0.0)
+            let Some(magnitude) =
+                typed_factor(text).filter(|magnitude| magnitude.is_finite() && *magnitude >= 0.0)
             else {
                 return Some(false);
             };
@@ -2704,7 +2706,7 @@ fn apply_primitive_property_at_corner(
         }
     }
     let Some(number) = (if field == PROP_SIDES {
-        value.trim().parse::<f64>().ok()
+        crate::entities::entry::parse_entry(value, crate::entities::entry::EntryKind::Count).ok()
     } else {
         crate::entities::common::parse_length(value)
     }) else {

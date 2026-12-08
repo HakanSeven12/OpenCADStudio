@@ -584,12 +584,12 @@ impl CadCommand for SolidEdgeCommand {
                         self.step = EdgeStep::Expression;
                         Some(CmdResult::NeedPoint)
                     } else {
-                        let value = keyword.parse::<f64>().ok()?;
+                        let value = crate::entities::common::parse_typed_length(&keyword)?;
                         self.accept_distance(value)
                     }
                 }
                 EdgeStep::Expression => {
-                    let value = crate::entities::expr_eval::eval_number(text)?;
+                    let value = crate::entities::common::parse_typed_length(text)?;
                     self.step = self.expression_return;
                     self.accept_distance(value)
                 }
@@ -646,11 +646,11 @@ impl CadCommand for SolidEdgeCommand {
                     self.step = EdgeStep::Expression;
                     return Some(CmdResult::NeedPoint);
                 }
-                let value = keyword.parse::<f64>().ok()?;
+                let value = crate::entities::common::parse_typed_length(&keyword)?;
                 self.accept_radius(value)
             }
             EdgeStep::Expression => {
-                let value = crate::entities::expr_eval::eval_number(text)?;
+                let value = crate::entities::common::parse_typed_length(text)?;
                 self.accept_radius(value)
             }
             EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2 => None,

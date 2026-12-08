@@ -149,6 +149,12 @@ impl SolidEditCommand {
         crate::entities::common::parse_typed_length(text).filter(|value| value.is_finite())
     }
 
+    /// A typed angle, in radians: the drawing's angle unit unless the text
+    /// names one (`5d`, `0.1rad`).
+    fn angle(text: &str) -> Option<f64> {
+        crate::entities::common::parse_typed_angle(text)
+    }
+
     fn numeric_error() -> CmdResult {
         CmdResult::ReportError(crate::t!("Requires a numeric value.").into_owned())
     }
@@ -417,11 +423,11 @@ impl CadCommand for SolidEditCommand {
                 }
                 _ => Self::numeric_error(),
             },
-            Step::ExtrudeTaper => match value.parse::<f64>() {
-                Ok(angle) if angle.is_finite() && angle.abs() < 90.0 => {
+            Step::ExtrudeTaper => match Self::angle(value) {
+                Some(angle) if angle.abs() < std::f64::consts::FRAC_PI_2 => {
                     self.finish(SolidEditAction::ExtrudeFaces {
                         height: self.height,
-                        taper: angle.to_radians(),
+                        taper: angle,
                     })
                 }
                 _ => Self::numeric_error(),
@@ -437,11 +443,11 @@ impl CadCommand for SolidEditCommand {
                 self.step = Step::AxisOrigin;
                 CmdResult::NeedPoint
             }
-            Step::Angle => match value.parse::<f64>() {
-                Ok(angle) if angle.is_finite() => self.finish(SolidEditAction::RotateFaces {
+            Step::Angle => match Self::angle(value) {
+                Some(angle) => self.finish(SolidEditAction::RotateFaces {
                     origin: self.base.unwrap_or(DVec3::ZERO),
                     axis: self.axis.unwrap_or(DVec3::Z),
-                    angle: angle.to_radians(),
+                    angle,
                 }),
                 _ => Self::numeric_error(),
             },
@@ -451,12 +457,12 @@ impl CadCommand for SolidEditCommand {
                 }
                 _ => Self::numeric_error(),
             },
-            Step::TaperAngle => match value.parse::<f64>() {
-                Ok(angle) if angle.is_finite() && angle.abs() < 90.0 => {
+            Step::TaperAngle => match Self::angle(value) {
+                Some(angle) if angle.abs() < std::f64::consts::FRAC_PI_2 => {
                     self.finish(SolidEditAction::TaperFaces {
                         base: self.base.unwrap_or(DVec3::ZERO),
                         toward: self.axis.unwrap_or(DVec3::Z),
-                        angle: angle.to_radians(),
+                        angle,
                     })
                 }
                 _ => Self::numeric_error(),

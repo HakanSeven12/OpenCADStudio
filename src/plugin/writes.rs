@@ -234,6 +234,7 @@ pub(crate) fn entity_create(
         })
         .collect();
     cross_item_rules(&mut judged);
+    number_unnumbered_points(document, &mut judged);
     if judged.iter().any(|(_, outcome)| outcome.is_err()) {
         let results = judged
             .into_iter()
@@ -1044,6 +1045,10 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
         };
         let (surface, group, number) = args.claims();
         let clash = |list: &[String], name: &str| list.iter().any(|taken| taken == name);
+        // Group names clash without regard to case, as the codec's
+        // `add_point_group` and the drawing check above compare them.
+        let group_clash =
+            |list: &[String], name: &str| list.iter().any(|taken| taken.eq_ignore_ascii_case(name));
         let refusal = if let Some(name) = surface {
             clash(&surface_names, name).then(|| {
                 (
@@ -1052,7 +1057,7 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
                 )
             })
         } else if let Some(name) = group {
-            clash(&group_names, name).then(|| {
+            group_clash(&group_names, name).then(|| {
                 (
                     "/civil/name",
                     format!("a point group named {name:?} is already an item of this request"),
@@ -1090,6 +1095,47 @@ fn cross_item_rules(judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)]) {
                 numbers.push(number);
             }
         }
+    }
+}
+
+/// Gives every point item without a number its number now. The codec takes
+/// the drawing's highest number plus one at the moment it creates a point,
+/// so an unnumbered item applied before an item that names that very number
+/// would make the later item fail while applying. Numbering them here, above
+/// every number the drawing and the request's items hold, keeps a validated
+/// request from failing on its own input.
+fn number_unnumbered_points(
+    document: &document::Document,
+    judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)],
+) {
+    const MOST_NUMBERS: u32 = i32::MAX as u32;
+    let mut next = document::classes::civil::cogo_points(document)
+        .iter()
+        .map(|point| point.number)
+        .chain(judged.iter().filter_map(|(_, outcome)| match outcome {
+            Ok(CreateArgs::CogoPoint { number, .. }) => *number,
+            _ => None,
+        }))
+        .max()
+        .unwrap_or(0);
+    for (_, outcome) in judged.iter_mut() {
+        let Ok(CreateArgs::CogoPoint { number: number @ None, .. }) = outcome else {
+            continue;
+        };
+        if next >= MOST_NUMBERS {
+            *outcome = Err(refused(
+                "InvalidParams",
+                "no free point number is left above the drawing's highest one",
+                vec![field_error(
+                    "/civil/number",
+                    "NoFreeNumber",
+                    "name a free number from 1 to 2147483647",
+                )],
+            ));
+            continue;
+        }
+        next += 1;
+        *number = Some(next);
     }
 }
 

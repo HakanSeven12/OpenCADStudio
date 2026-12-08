@@ -1371,7 +1371,20 @@ fn declared_command_from(
             .and_then(|value| value.as_str())
             .filter(|value| !value.trim().is_empty())
     };
-    let id = text("id").ok_or_else(|| format!("command {index} has no usable \"id\""))?;
+    // The id is read before the rule over it, so a blank one is named as
+    // what it is, not as a missing key (the echoed text is bounded).
+    let id = match entry.get("id").and_then(|value| value.as_str()) {
+        Some(id) if !id.trim().is_empty() => id,
+        Some(blank) => {
+            let shown: String = blank.chars().take(16).collect();
+            let more = if blank.chars().count() > 16 { "…" } else { "" };
+            return Err(format!(
+                "command {index} has a blank \"id\" ({shown:?}{more}); an id \
+                 needs visible text"
+            ));
+        }
+        None => return Err(format!("command {index} has no usable \"id\"")),
+    };
     // The keys the host reads; any other key — the plan's `applies_to`,
     // or a key of a later stage — is refused with a visible reason, the
     // way the `Recipe` kind is, so a declaration is never ignored
@@ -1390,8 +1403,29 @@ fn declared_command_from(
             "command {index} id is longer than {MAX_OP_ID_LEN} characters"
         ));
     }
-    if accepted.iter().any(|command| command.id == id) {
-        return Err(format!("command {index} repeats the id {id:?}"));
+    // The id is one visible word on the surface it is run by: no control
+    // characters, no line break, no path separators. The first bad
+    // character is named.
+    if let Some(bad) = id.chars().find(|c| {
+        c.is_control() || matches!(*c, '\u{2028}' | '\u{2029}') || *c == '/' || *c == '\\'
+    }) {
+        return Err(format!(
+            "command {id:?} id carries a character an id may not carry ({bad:?}): \
+             no control characters, no line break, no path separators"
+        ));
+    }
+    // Ids are the same in any letter case, the way the host's command
+    // dispatch compares the names it runs: the second of a pair that
+    // differs only in letter case is refused with both ids named.
+    if let Some(taken) = accepted
+        .iter()
+        .find(|command| command.id.eq_ignore_ascii_case(id))
+    {
+        return Err(format!(
+            "command {index} repeats the id {id:?}: the plugin already declares \
+             {:?}, and ids are the same in any letter case",
+            taken.id
+        ));
     }
     let title = text("title").ok_or_else(|| format!("command {id:?} has no usable \"title\""))?;
     if title.chars().count() > MAX_OP_TEXT_LEN {
@@ -2451,6 +2485,66 @@ mod tests {
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("cvifc.one"), "{problems:?}");
         assert!(problems[0].contains("repeats"), "{problems:?}");
+    }
+
+    /// An id is one visible word: a command whose id carries a control
+    /// character, a line break, a path separator, or is blank, is dropped
+    /// with a problem naming it — and a multi-byte id stands beside them.
+    #[test]
+    fn declared_commands_drop_an_id_that_is_no_whole_word() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.гут", "title": "Gut", "kind": "Command",
+                  "undo_label": "Gut" },
+                { "id": "cvifc.back\u{7}space", "title": "Bell",
+                  "kind": "Command", "undo_label": "Bell" },
+                { "id": "cvifc.line\nbreak", "title": "Line",
+                  "kind": "Command", "undo_label": "Line" },
+                { "id": "cvifc.path/slash", "title": "Slash",
+                  "kind": "Command", "undo_label": "Slash" },
+                { "id": "cvifc.path\\back", "title": "Back",
+                  "kind": "Command", "undo_label": "Back" },
+                { "id": "   ", "title": "Blank", "kind": "Command",
+                  "undo_label": "Blank" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1, "only the multi-byte id stands");
+        assert_eq!(commands[0].id, "cvifc.гут");
+        assert_eq!(problems.len(), 5, "{problems:?}");
+        assert!(problems[0].contains("cvifc.back"), "{problems:?}");
+        assert!(problems[0].contains("control"), "{problems:?}");
+        assert!(problems[1].contains(r"cvifc.line\nbreak"), "{problems:?}");
+        assert!(problems[1].contains("line break"), "{problems:?}");
+        assert!(problems[2].contains("cvifc.path/slash"), "{problems:?}");
+        assert!(problems[2].contains("path separators"), "{problems:?}");
+        assert!(problems[3].contains(r"cvifc.path\\back"), "{problems:?}");
+        assert!(problems[4].contains("blank"), "{problems:?}");
+    }
+
+    /// Two commands whose ids differ only in letter case are not both
+    /// kept: the second is refused with both ids named (the host's
+    /// dispatch compares the names it runs in any case), and a multi-byte
+    /// id stands beside them.
+    #[test]
+    fn declared_commands_drop_an_id_repeated_in_any_letter_case() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.make", "title": "Make", "kind": "Command",
+                  "undo_label": "Make" },
+                { "id": "CVIFC.MAKE", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.цифра", "title": "Digit", "kind": "Command",
+                  "undo_label": "Digit" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 2, "the case-only repeat is dropped");
+        assert_eq!(commands[1].id, "cvifc.цифра");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("cvifc.make"), "{problems:?}");
+        assert!(problems[0].contains("CVIFC.MAKE"), "{problems:?}");
+        assert!(problems[0].contains("letter case"), "{problems:?}");
     }
 
     /// A `HostOp` naming an operation the host does not serve is dropped

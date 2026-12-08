@@ -286,6 +286,19 @@ impl<'g> ReadBudget<'g> {
         }
     }
 
+    /// The authenticated caller the budget belongs to (what a dependents
+    /// token binds and is revalidated against).
+    pub(crate) fn caller(&self) -> &'g str {
+        self.plugin_id
+    }
+
+    /// The tab's document generation the reads run on (what a dependents
+    /// token binds; a replaced document invalidates a token made for the
+    /// old one).
+    pub(crate) fn document_generation(&self) -> u64 {
+        self.generation
+    }
+
     /// The grant check every object-data read item runs before it touches
     /// document data: the item must name a grant, and the host must hold
     /// it for this caller on this document, unexpired. `Err` refuses the

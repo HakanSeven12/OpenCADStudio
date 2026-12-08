@@ -88,6 +88,7 @@ use ocs_plugin_api::ops::{
 };
 use serde_json::Value;
 
+use super::cursors::{decode_tagged, encode_tagged, fnv1a64, TOKEN_PREFIX};
 use super::grants::ReadBudget;
 
 /// Serves a well-formed `entity.resolve@1` request.
@@ -1081,62 +1082,15 @@ fn resume_from(
     Ok(cursor["o"].as_u64().unwrap_or(0) as usize)
 }
 
-/// The text a cursor travels as: the JSON of its fields, hexadecimal, with
-/// a checksum prefix. The checksum is not a secret — a plugin can construct
-/// a cursor this host accepts, and with it can at most start the same page
-/// at another position, within the same limits (the revision binding and
-/// the scan and byte caps still hold). Altered text refuses on the
-/// checksum.
-fn encode_cursor(cursor: &Value) -> String {
-    let text = serde_json::to_string(cursor).unwrap_or_default();
-    format!(
-        "OCSR1-{:016x}-{}",
-        fnv1a64(text.as_bytes()),
-        hex_encode(text.as_bytes())
-    )
-}
+// The cursor text itself travels on the shared codec of
+// [`super::cursors`]: page cursors and dependents tokens share one shape
+// (JSON fields, hexadecimal, checksum prefix), one prefix per kind. The
+// checksum is not a secret — a plugin can construct a cursor this host
+// accepts, and with it can at most start the same page at another
+// position, within the same limits (the revision binding and the scan and
+// byte caps still hold). Altered text refuses on the checksum.
 
-/// The cursor behind cursor text, `Err` when the checksum does not match —
-/// altered text, or text that is no cursor at all.
-fn decode_cursor(text: &str) -> Result<Value, ()> {
-    let rest = text.strip_prefix("OCSR1-").ok_or(())?;
-    let (checksum, hex) = rest.split_once('-').ok_or(())?;
-    let bytes = hex_decode(hex).ok_or(())?;
-    if format!("{:016x}", fnv1a64(&bytes)) != checksum {
-        return Err(());
-    }
-    serde_json::from_slice(&bytes).map_err(|_| ())
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    // Byte slicing below needs ASCII: a plugin's cursor text with a
-    // multi-byte character would otherwise split it and panic the host.
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
-        .collect()
-}
-
-/// FNV-1a over bytes: the short hash the catalog fingerprint uses. It
-/// detects an altered cursor; the revision and request binding inside the
-/// cursor make a stale one a `Conflict`. Unkeyed, so it is a checksum, not
-/// a seal: a plugin can construct a valid cursor, and with it can at most
-/// start the same page at another position, within the same limits.
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
+use super::cursors::{decode_cursor, encode_cursor};
 
 // ------------------------------------------------------------- aggregate
 
@@ -1398,12 +1352,18 @@ fn listed_collection(
 /// The verdict on one `dependents` item: the objects that depend on the
 /// named one — at most [`MAX_SUMMARY_ENTRIES`] of them, each with its kind
 /// and handle — with the true total, the truncation flag and the drawing's
-/// revision (the revision a later delete binds its confirmation to). The
-/// lookup itself lives in [`crate::plugin::dependents`], for the delete
-/// stage to reuse; in this version it knows the profiles and the offset
-/// alignments of an alignment, and no dependency of the other kinds. The
-/// item names its caller's read grant and is charged the entities the
-/// lookup visited and its answer bytes.
+/// revision (the revision a later delete binds its confirmation to), and a
+/// dependents token that closes the result: a cursor of the token prefix,
+/// binding the caller, the document generation, the root, a fingerprint of
+/// the full closure and the revision. The host keeps no state for it: at
+/// use — an item that carries its `dependents_token` — the closure is
+/// recomputed and the fingerprint and revision are compared; any mismatch,
+/// and altered or foreign text, is a `Conflict`. The lookup itself lives
+/// in [`crate::plugin::dependents`], for the delete stage to reuse; in
+/// this version it knows the profiles and the offset alignments of an
+/// alignment, and no dependency of the other kinds. The item names its
+/// caller's read grant and is charged the entities the lookup visited and
+/// its answer bytes.
 fn dependents_item(
     document: &document::Document,
     revision: u64,
@@ -1417,12 +1377,15 @@ fn dependents_item(
             Vec::new(),
         );
     };
-    let unknown = unknown_key_errors(&map, &["handle", "expected_rev", "grant_id"]);
+    let unknown = unknown_key_errors(
+        &map,
+        &["handle", "expected_rev", "grant_id", "dependents_token"],
+    );
     if !unknown.is_empty() {
         return refused(
             "InvalidRequest",
-            "dependents takes no argument keys but \"handle\", \"expected_rev\" and \
-             \"grant_id\"",
+            "dependents takes no argument keys but \"handle\", \"expected_rev\", \
+             \"grant_id\" and \"dependents_token\"",
             unknown,
         );
     }
@@ -1458,6 +1421,69 @@ fn dependents_item(
     if let Some(outcome) = expected_revision(&map, revision) {
         return outcome;
     }
+    // A carried token is revalidated against this request before anything
+    // is scanned: same kind of text, same caller, same document, same
+    // root, same revision — the closure fingerprint is compared after the
+    // scan below. Any mismatch is a Conflict.
+    let carried = match map.get("dependents_token") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_str()),
+        Some(_) => {
+            return refused(
+                "Conflict",
+                "\"dependents_token\" is the text the last answer carried",
+                vec![field_error(
+                    "/dependents_token",
+                    "InvalidToken",
+                    "the token is text",
+                )],
+            )
+        }
+    };
+    let decoded = carried.map(|text| decode_tagged(TOKEN_PREFIX, text));
+    match &decoded {
+        Some(Err(())) => {
+            return refused(
+                "Conflict",
+                "the token's checksum does not match; the text is altered or no token",
+                Vec::new(),
+            )
+        }
+        Some(Ok(token)) => {
+            if token["g"].as_u64() != Some(budget.document_generation()) {
+                return refused(
+                    "Conflict",
+                    "the token was made for the document the tab held before this one",
+                    Vec::new(),
+                );
+            }
+            if token["p"].as_str() != Some(budget.caller()) {
+                return refused(
+                    "Conflict",
+                    "the token was made for another caller",
+                    Vec::new(),
+                );
+            }
+            if token["h"].as_u64() != Some(handle.value()) {
+                return refused(
+                    "Conflict",
+                    "the token was made for another object",
+                    Vec::new(),
+                );
+            }
+            if token["r"].as_u64() != Some(revision) {
+                return refused(
+                    "Conflict",
+                    &format!(
+                        "the token is bound to revision {}; the drawing is at revision {revision}",
+                        token["r"].as_u64().unwrap_or(0)
+                    ),
+                    Vec::new(),
+                );
+            }
+        }
+        None => {}
+    }
     let found = match crate::plugin::dependents::dependents_of(
         document,
         handle,
@@ -1466,10 +1492,29 @@ fn dependents_item(
         Ok(found) => found,
         Err(examined) => return dependents_cap_refusal(examined),
     };
-    let (entries, total, truncated) = bounded_list(found);
+    if let Some(Ok(token)) = &decoded {
+        if token["c"].as_u64() != Some(closure_fingerprint(&found)) {
+            return refused(
+                "Conflict",
+                &format!(
+                    "the dependents of the object changed since the token was made; \
+                     the drawing is at revision {revision}"
+                ),
+                Vec::new(),
+            );
+        }
+    }
+    let (entries, total, truncated) = bounded_list(&found);
     // The lookup visits every entity of the drawing once; that is what the
     // read grant is charged.
     let examined = document.entities().count() as u64;
+    let answer_token = encode_dependents_token(
+        budget.caller(),
+        budget.document_generation(),
+        handle,
+        revision,
+        &found,
+    );
     applied_charged(
         budget,
         &grant_id,
@@ -1479,18 +1524,57 @@ fn dependents_item(
             "dependents": entries,
             "total_dependents": total,
             "truncated": truncated,
+            "dependents_token": answer_token,
         }),
     )
+}
+
+/// The token an answer carries: the cursor codec of the token prefix,
+/// binding the caller, the document generation, the root handle, a
+/// fingerprint of the full closure (not only the entries the capped list
+/// shows) and the revision. The host keeps no state for it — at use the
+/// closure is recomputed and compared.
+fn encode_dependents_token(
+    caller: &str,
+    generation: u64,
+    root: Handle,
+    revision: u64,
+    closure: &[crate::plugin::dependents::Dependent],
+) -> String {
+    encode_tagged(
+        TOKEN_PREFIX,
+        &serde_json::json!({
+            "p": caller,
+            "g": generation,
+            "h": root.value(),
+            "r": revision,
+            "c": closure_fingerprint(closure),
+        }),
+    )
+}
+
+/// The fingerprint of a dependency closure: FNV-1a over the entries in
+/// scan order, each as its kind id and handle value. A change to the
+/// closure — a dependent added, removed or reordered — changes the
+/// fingerprint, which is what a carried token is refused on.
+fn closure_fingerprint(closure: &[crate::plugin::dependents::Dependent]) -> u64 {
+    let mut input = Vec::new();
+    for dependent in closure {
+        input.extend_from_slice(dependent.kind.as_bytes());
+        input.push(0);
+        input.extend_from_slice(&dependent.handle.value().to_le_bytes());
+    }
+    fnv1a64(&input)
 }
 
 /// A summary list bounded to [`MAX_SUMMARY_ENTRIES`]: the entries as the
 /// answer carries them — each a `ref` (hexadecimal handle text) with its
 /// `kind` — with the true total and whether the list had to omit. A capped
 /// list always reports what it left out.
-fn bounded_list(found: Vec<crate::plugin::dependents::Dependent>) -> (Vec<Value>, usize, bool) {
+fn bounded_list(found: &[crate::plugin::dependents::Dependent]) -> (Vec<Value>, usize, bool) {
     let total = found.len();
     let entries: Vec<Value> = found
-        .into_iter()
+        .iter()
         .take(MAX_SUMMARY_ENTRIES)
         .map(|dependent| {
             serde_json::json!({
@@ -2715,7 +2799,7 @@ mod tests {
                 handle: Handle::new(n + 1),
             })
             .collect();
-        let (entries, total, truncated) = bounded_list(many);
+        let (entries, total, truncated) = bounded_list(&many);
         assert_eq!(entries.len(), 64);
         assert_eq!(total, 70);
         assert!(truncated);
@@ -2724,6 +2808,179 @@ mod tests {
         // The response stays within the frame caps.
         assert_eq!(response.check_shape(), Ok(()));
         assert_eq!(response.undo_step, None);
+    }
+
+    /// The dependents token closes its result: the answer carries one, a
+    /// request carrying it back is answered again while nothing moved, and
+    /// a stale revision, altered text, another caller, another root, a
+    /// replaced document and a changed closure are all refused with a
+    /// `Conflict` naming the reason. Multi-byte text where the token
+    /// belongs is refused whole, and a cursor is no token.
+    #[test]
+    fn the_dependents_token_binds_its_result_and_refuses_stale_or_altered_text() {
+        let mut document = drawing();
+        let target = alignment(&mut document, "AL-TOKEN");
+        let first = profile(&mut document, target, "PROF-T1");
+        let second = profile(&mut document, target, "PROF-T2");
+        let mut grant = Granted::generous();
+        let dependents = |grant: &mut Granted, revision: u64, args: &str, document: &document::Document| {
+            let item = grant.args(args);
+            entity_dependents(
+                document,
+                revision,
+                &mut grant.budget(),
+                &request(OP_DEPENDENTS, &item),
+            )
+            .unwrap()
+            .results[0]
+            .outcome
+            .clone()
+        };
+        let target_args = |token: Option<&str>| {
+            let token_part = match token {
+                None => String::new(),
+                Some(token) => format!(r#","dependents_token":"{token}""#),
+            };
+            format!(r#"{{"handle":"{:X}"{token_part}}}"#, target.value())
+        };
+        // The answer carries a token that closes its result.
+        let summary = summary_of(&dependents(&mut grant, 9, &target_args(None), &document));
+        assert_eq!(summary["total_dependents"], 2);
+        let token = summary["dependents_token"].as_str().expect("a token").to_owned();
+        assert!(token.starts_with("OCST1-"), "{token}");
+        // Carried back while nothing moved: answered again.
+        let again = dependents(&mut grant, 9, &target_args(Some(&token)), &document);
+        let summary = summary_of(&again);
+        assert_eq!(summary["total_dependents"], 2);
+        assert_eq!(summary["dependents_token"].as_str(), Some(token.as_str()));
+        // A stale revision: the drawing moved since the token was made.
+        let (code, message, _) = rejection_of(&dependents(
+            &mut grant,
+            10,
+            &target_args(Some(&token)),
+            &document,
+        ));
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(
+            message.contains("revision 9") && message.contains("10"),
+            "{message}"
+        );
+        // Altered text: refused on the checksum.
+        let mut altered = token.clone();
+        let at = altered.rfind('-').unwrap() + 1;
+        altered.replace_range(
+            at..at + 1,
+            if altered[at..].starts_with('0') { "1" } else { "0" },
+        );
+        assert_eq!(
+            rejection_of(&dependents(
+                &mut grant,
+                9,
+                &target_args(Some(&altered)),
+                &document,
+            ))
+            .0,
+            "Conflict"
+        );
+        // Another caller's token is refused: the caller passes its own
+        // grant check, and the token still names another caller.
+        let (code, message, _) = {
+            let other_id = grant
+                .ledger
+                .acquire(
+                    "test.other.plugin",
+                    (u64::from(MAX_ROWS_EXAMINED), u64::MAX, u64::from(READ_GRANT_MAX_WINDOW_MS)),
+                    0,
+                )
+                .to_owned();
+            let item = format!(
+                r#"{{"handle":"{:X}","grant_id":"{other_id}","dependents_token":"{token}"}}"#,
+                target.value()
+            );
+            let mut other = ReadBudget::new("test.other.plugin", 0, &mut grant.ledger);
+            let response = entity_dependents(
+                &document,
+                9,
+                &mut other,
+                &request(OP_DEPENDENTS, &item),
+            )
+            .unwrap();
+            rejection_of(&response.results[0].outcome)
+        };
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains("caller"), "{message}");
+        // A token made for the document the tab held before this one.
+        let (code, message, _) = {
+            let replaced_id = grant
+                .ledger
+                .acquire(
+                    "test.replaced.plugin",
+                    (u64::from(MAX_ROWS_EXAMINED), u64::MAX, u64::from(READ_GRANT_MAX_WINDOW_MS)),
+                    7,
+                )
+                .to_owned();
+            let item = format!(
+                r#"{{"handle":"{:X}","grant_id":"{replaced_id}","dependents_token":"{token}"}}"#,
+                target.value()
+            );
+            let mut replaced = ReadBudget::new("test.replaced.plugin", 7, &mut grant.ledger);
+            let response = entity_dependents(
+                &document,
+                9,
+                &mut replaced,
+                &request(OP_DEPENDENTS, &item),
+            )
+            .unwrap();
+            rejection_of(&response.results[0].outcome)
+        };
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains("before this one"), "{message}");
+        // Another root: the token was made for the alignment, not the
+        // profile.
+        let profile_args = format!(r#"{{"handle":"{first:X}","dependents_token":"{token}"}}"#);
+        let (code, message, _) =
+            rejection_of(&dependents(&mut grant, 9, &profile_args, &document));
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains("another object"), "{message}");
+        // A changed closure with an unchanged revision: the fingerprint is
+        // compared after the scan, and the third profile is a change.
+        let _third = profile(&mut document, target, "PROF-T3");
+        let (code, message, _) = rejection_of(&dependents(
+            &mut grant,
+            9,
+            &target_args(Some(&token)),
+            &document,
+        ));
+        assert_eq!(code, "Conflict", "{message}");
+        assert!(message.contains("changed"), "{message}");
+        // Multi-byte text where the token belongs, and a cursor: refused,
+        // never sliced or accepted across the kinds.
+        let (code, ..) = rejection_of(&dependents(
+            &mut grant,
+            9,
+            &format!(
+                r#"{{"handle":"{:X}","dependents_token":"OCST1-0000000000000000-é🚀"}}"#,
+                target.value()
+            ),
+            &document,
+        ));
+        assert_eq!(code, "Conflict");
+        let (code, ..) = rejection_of(&dependents(
+            &mut grant,
+            9,
+            &format!(
+                r#"{{"handle":"{:X}","dependents_token":"{}"}}"#,
+                target.value(),
+                encode_cursor(&serde_json::json!({ "k": "alignment", "r": 9, "o": 0 }))
+            ),
+            &document,
+        ));
+        assert_eq!(code, "Conflict");
+        // A token of a non-text shape is refused with the argument named.
+        let args = format!(r#"{{"handle":"{:X}","dependents_token":7}}"#, second.value());
+        let (code, _, errors) = rejection_of(&dependents(&mut grant, 9, &args, &document));
+        assert_eq!(code, "Conflict");
+        assert!(errors.iter().any(|error| error.path == "/dependents_token"));
     }
 
     /// A list item without a kind, with an unknown kind or an unknown key,

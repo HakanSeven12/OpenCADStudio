@@ -6842,6 +6842,188 @@ fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
     assert_eq!(answer(&mut app, OP_LIST, r#"{"kind":"alignment"}"#).undo_step, None);
 }
 
+/// API v47, S03d: the dependents token rides the host dispatch over real
+/// civil data. `entity.dependents@1` answers its objects with a token that
+/// closes the result; carried back while nothing moved it is answered
+/// again, and a stale revision, altered text and a changed closure are
+/// refused with a `Conflict` naming the reason. Multi-byte text where the
+/// token belongs is refused whole.
+#[test]
+fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_DEPENDENTS};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let (alignment, profile) = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        let alignment = c3d::add_alignment(
+            doc,
+            "AL-DEP-TOKEN",
+            &[
+                Vector2::new(0.0, 0.0),
+                Vector2::new(100.0, 0.0),
+                Vector2::new(100.0, 100.0),
+                Vector2::new(0.0, 100.0),
+                Vector2::new(0.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the test alignment is created");
+        let profile = c3d::add_profile_with_curves(
+            doc,
+            alignment,
+            "PROF-DEP-TOKEN",
+            &[
+                Vector2::new(0.0, 10.0),
+                Vector2::new(50.0, 20.0),
+                Vector2::new(100.0, 15.0),
+            ],
+            &[c3d::VerticalCurve::ParabolaK(0.5)],
+            None,
+        )
+        .expect("the test profile is created");
+        (alignment, profile)
+    };
+    let answer = |app: &mut OpenCADStudio, args: &str| {
+        let mut host = HostSession::new(app, tab);
+        let request = OpRequest {
+            request_id: 27,
+            op_id: OP_DEPENDENTS.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: args.to_owned(),
+            }],
+        };
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    // The caller's grant first: the dependents read is a budget read.
+    let grant_id = {
+        let mut host = HostSession::new(&mut app, tab);
+        let acquire = OpRequest {
+            request_id: 271,
+            op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![OpItem {
+                item_id: 1,
+                args_json: r#"{"requested_rows":100000,"requested_bytes":1048576,"window_ms":3600000}"#.to_owned(),
+            }],
+        };
+        let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(acquire),
+            },
+            &mut |_| {},
+            true,
+        ) else {
+            panic!("an OpInvoke is answered with OpResult");
+        };
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the acquire is applied");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        summary["grant_id"].as_str().expect("a grant id").to_owned()
+    };
+    let summary_of = |app: &mut OpenCADStudio, args: &str| {
+        let response = answer(app, args);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the dependents {args} is applied, got {:?}", response.results[0].outcome);
+        };
+        serde_json::from_str::<serde_json::Value>(summary_json).expect("summary JSON")
+    };
+    let rejection_of = |app: &mut OpenCADStudio, args: &str| {
+        let response = answer(app, args);
+        match &response.results[0].outcome {
+            OpItemOutcome::Rejected { code, message, .. } => (code.clone(), message.clone()),
+            OpItemOutcome::Applied { .. } => panic!("the dependents {args} is refused"),
+        }
+    };
+    let revision = app.tabs[tab].edit_revision;
+    let handle = format!("{:X}", alignment.value());
+    let dependents_args = |token: Option<&str>| {
+        let token_part = match token {
+            None => String::new(),
+            Some(token) => format!(r#","dependents_token":"{token}""#),
+        };
+        format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}"{token_part}}}"#)
+    };
+    // The answer carries the token over the real closure: the alignment's
+    // profile. Carried back while nothing moved, it is answered again.
+    let summary = summary_of(&mut app, &dependents_args(None));
+    assert_eq!(summary["total_dependents"], 1);
+    let entries = summary["dependents"].as_array().unwrap();
+    assert_eq!(
+        entries[0],
+        serde_json::json!({ "ref": format!("{:X}", profile.value()), "kind": "profile" })
+    );
+    let token = summary["dependents_token"].as_str().expect("a token").to_owned();
+    assert!(token.starts_with("OCST1-"), "{token}");
+    let again = summary_of(&mut app, &dependents_args(Some(&token)));
+    assert_eq!(again["total_dependents"], 1);
+    assert_eq!(again["dependents_token"].as_str(), Some(token.as_str()));
+    // A moved drawing is a stale token: the revision it binds is gone.
+    app.tabs[tab].edit_revision += 1;
+    let (code, message) = rejection_of(&mut app, &dependents_args(Some(&token)));
+    assert_eq!(code, "Conflict", "{message}");
+    assert!(message.contains("revision"), "{message}");
+    app.tabs[tab].edit_revision -= 1;
+    // Altered text is refused on the checksum.
+    let mut altered = token.clone();
+    let at = altered.rfind('-').unwrap() + 1;
+    altered.replace_range(
+        at..at + 1,
+        if altered[at..].starts_with('0') { "1" } else { "0" },
+    );
+    let (code, ..) = rejection_of(&mut app, &dependents_args(Some(&altered)));
+    assert_eq!(code, "Conflict");
+    // A changed closure with the same revision number: the fingerprint is
+    // compared after the lookup, and the second profile is a change.
+    {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        c3d::add_profile_with_curves(
+            doc,
+            alignment,
+            "PROF-DEP-TOKEN-2",
+            &[
+                Vector2::new(0.0, 5.0),
+                Vector2::new(60.0, 25.0),
+                Vector2::new(100.0, 12.0),
+            ],
+            &[c3d::VerticalCurve::ParabolaK(0.5)],
+            None,
+        )
+        .expect("the second test profile is created");
+    }
+    let (code, message) = rejection_of(&mut app, &dependents_args(Some(&token)));
+    assert_eq!(code, "Conflict", "{message}");
+    assert!(message.contains("changed"), "{message}");
+    // Multi-byte text where the token belongs is refused whole.
+    let (code, ..) = rejection_of(
+        &mut app,
+        &format!(r#"{{"handle":"{handle}","grant_id":"{grant_id}","dependents_token":"OCST1-0000000000000000-é🚀"}}"#),
+    );
+    assert_eq!(code, "Conflict");
+}
+
 /// API v47, S03b: the plan's page-size property on the real kind, at the
 /// largest size a record can carry. An alignment's element chain stops at
 /// 255 — the record stores element ids in one byte, and the codec reads at

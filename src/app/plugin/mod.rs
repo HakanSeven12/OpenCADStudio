@@ -20,6 +20,12 @@ pub(crate) const QUAD_PLUGIN_PREFIX: &str = "quadplugin:";
 /// Host data over the document, so the web build has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dependents;
+/// The codec of the opaque read texts (S03d): page cursors and dependents
+/// tokens share one shape — JSON fields, hexadecimal, checksum prefix —
+/// with one prefix per kind. Shared by [`crate::plugin::reads`], which
+/// serves both.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cursors;
 pub mod entity_labels;
 pub mod external;
 #[cfg(not(target_arch = "wasm32"))]

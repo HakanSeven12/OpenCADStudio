@@ -108,6 +108,9 @@ fn main() -> iced::Result {
         // stdout and the authenticated GUI bridge, so it must run before any
         // logging or graphics setup can write to the protocol stream.
         if args.mcp {
+            if args.headless {
+                mcp::set_headless();
+            }
             match &args.http {
                 Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
                 None => mcp::run(),
@@ -129,6 +132,12 @@ fn main() -> iced::Result {
         }
         if std::env::var_os("RUST_LOG").is_some() {
             let _ = env_logger::try_init();
+        }
+
+        // A headless control bridge for `--mcp --headless`: no window, no GPU.
+        if args.headless_session {
+            app::serve_headless_session(args.read_only);
+            return Ok(());
         }
 
         // Unattended script runs need no window, so no GPU either.

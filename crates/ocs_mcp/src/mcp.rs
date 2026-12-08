@@ -1831,12 +1831,24 @@ fn release_startup_lock(directory: &Path) {
     let _ = std::fs::remove_file(startup_lock_path_for(directory));
 }
 
+static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--mcp --headless`: when no editor runs, start a session without a window.
+pub fn set_headless() {
+    HEADLESS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn headless() -> bool {
+    HEADLESS.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("OCS_MCP_HEADLESS").is_ok_and(|v| v == "1")
+}
+
 fn start_gui() -> Result<Child, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = log_file()?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
     Command::new(executable)
-        .arg("--new-instance")
+        .arg(if headless() { "--headless-session" } else { "--new-instance" })
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(stderr))

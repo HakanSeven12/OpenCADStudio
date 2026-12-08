@@ -16,7 +16,7 @@ pub(in crate::app) fn subscribe() -> iced::Subscription<Envelope> {
 fn worker() -> impl Stream<Item = Envelope> {
     iced::stream::channel(32, |sender| async move {
         std::thread::spawn(move || {
-            if let Err(error) = listen(sender) {
+            if let Err(error) = listen(sender, false) {
                 eprintln!("Automation unavailable: {error}");
             }
         });
@@ -24,7 +24,52 @@ fn worker() -> impl Stream<Item = Envelope> {
     })
 }
 
-fn listen(sender: mpsc::Sender<Envelope>) -> std::io::Result<()> {
+/// The control bridge without a window (`--headless-session`, which
+/// `--mcp --headless` starts): the same private descriptor and socket as the
+/// editor's, each request run on a headless document session. Requests that
+/// need a window answer `gui_required`. The process ends after
+/// [`HEADLESS_IDLE`] without a request, so a session an agent left behind
+/// does not run forever.
+pub(in crate::app) fn serve_headless(read_only: bool) {
+    use iced::futures::StreamExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    let (sender, mut receiver) = mpsc::channel(32);
+    std::thread::spawn(move || {
+        if let Err(error) = listen(sender, true) {
+            eprintln!("Automation unavailable: {error}");
+            std::process::exit(1);
+        }
+    });
+    let started = Instant::now();
+    let last = Arc::new(AtomicU64::new(0));
+    let watched = last.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let idle = started.elapsed().as_secs().saturating_sub(watched.load(Ordering::Relaxed));
+        if idle >= HEADLESS_IDLE.as_secs() {
+            if let Some(dir) = crate::config::config_dir() {
+                let _ = std::fs::remove_file(dir.join("automation").join(format!("{}.json", session_id())));
+            }
+            std::process::exit(0);
+        }
+    });
+    let mut app = crate::app::OpenCADStudio::new_headless(read_only);
+    while let Some(Envelope { request, reply }) = iced::futures::executor::block_on(receiver.next()) {
+        // u64::MAX while a request runs, so a long one is never idle.
+        last.store(u64::MAX, Ordering::Relaxed);
+        let response = app.automation_op(&request.to_string());
+        if let Reply::Native(reply) = reply {
+            let _ = reply.send(response);
+        }
+        last.store(started.elapsed().as_secs(), Ordering::Relaxed);
+    }
+}
+
+/// How long a headless session waits for its next request before it ends.
+const HEADLESS_IDLE: Duration = Duration::from_secs(30 * 60);
+
+fn listen(sender: mpsc::Sender<Envelope>, headless: bool) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let dir = crate::config::config_dir()
         .ok_or_else(|| std::io::Error::other("No user directory"))?
@@ -38,7 +83,7 @@ fn listen(sender: mpsc::Sender<Envelope>) -> std::io::Result<()> {
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).map_err(std::io::Error::other)?;
     let token: String = secret.iter().map(|v| format!("{v:02x}")).collect();
-    let descriptor = json!({"protocol":1,"session_id":session_id(),"pid":std::process::id(),"port":listener.local_addr()?.port(),"token":token,"executable":std::env::current_exe()?.to_string_lossy()});
+    let descriptor = json!({"protocol":1,"session_id":session_id(),"pid":std::process::id(),"port":listener.local_addr()?.port(),"token":token,"executable":std::env::current_exe()?.to_string_lossy(),"headless":headless});
     let path = dir.join(format!("{}.json", session_id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);

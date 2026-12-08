@@ -20,6 +20,13 @@ pub mod plugin;
 pub(crate) use ocs_prefs::config;
 #[cfg(not(target_arch = "wasm32"))]
 pub use automation::{export_headless, run_batch, serve};
+
+/// `--headless-session`: the editor's control bridge on a session without a
+/// window, for `--mcp --headless`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn serve_headless_session(read_only: bool) {
+    control::serve_headless(read_only)
+}
 mod annotation_data;
 mod array_grips;
 mod block_action_bars;

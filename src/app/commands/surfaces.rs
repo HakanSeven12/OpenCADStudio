@@ -144,8 +144,10 @@ fn surface_name(a: &document::classes::arch::ArchEntityData) -> String {
     a.surface_name().or_else(|| a.decode().strings.get(2).filter(|s| !s.is_empty()).cloned()).unwrap_or_default()
 }
 
-/// The drawing's surfaces by name, in drawing order.
-pub(super) fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
+/// The drawing's surfaces by name, in drawing order. `pub(crate)` so the
+/// create op's duplicate-name check (`plugin::writes`, S05a) uses the same
+/// lookup the surface list uses.
+pub(crate) fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
     doc.entities()
         .filter_map(|e| {
             let a = arch_entity(e)?;

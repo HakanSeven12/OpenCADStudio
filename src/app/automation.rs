@@ -2949,9 +2949,14 @@ mod tests {
                 ocs_plugin_api::ops::OP_RESOLVE,
                 ocs_plugin_api::ops::OP_AGGREGATE,
                 ocs_plugin_api::ops::OP_DEPENDENTS,
+                // S05a: the create op joins the registry as its first
+                // mutating entry.
+                ocs_plugin_api::ops::OP_CREATE,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
+        let create = ops.last().expect("the create op is listed");
+        assert_eq!(create["effect"], "Mutate");
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
         assert!(listed["catalog_fingerprint"]
             .as_str()

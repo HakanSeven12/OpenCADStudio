@@ -29,13 +29,15 @@
 //! the host reads the JSON schemas of plugin tools (API v25).
 //!
 //! What exists today: the catalog read `ops.catalog@1`, which needs no host
-//! state and reads no document data; the kind-catalog read
+//! state; the kind-catalog read
 //! `entity.describe@1`, which the host answers from its kind registry
-//! (stage S03a); and the bounded value reads `entity.get@1`, `entity.page@1`
+//! (stage S03a); the bounded value reads `entity.get@1`, `entity.page@1`
 //! and `entity.resolve@1` (stage S03b), which the host answers from resident
-//! document data under each op's caps. The undo fields are part of the frame
-//! and a read refuses them; the rule that a mutating request opens exactly
-//! one undo step is implemented by the first mutating op (stage S05).
+//! document data under each op's caps; and the mutating op
+//! `entity.create@1` (stage S05a), which the host serves through its own
+//! creation functions. The undo fields are part of the frame: a read refuses
+//! them, and a mutating request that applied an item opens exactly one undo
+//! step, named in the response.
 
 use serde::{Deserialize, Serialize};
 
@@ -120,6 +122,47 @@ pub const OP_AGGREGATE: &str = "entity.aggregate@1";
 /// with many items runs that scan once per item, until read limits per
 /// plugin arrive. The delete stage (S05) consumes the same list.
 pub const OP_DEPENDENTS: &str = "entity.dependents@1";
+
+/// The mutating op that creates civil objects (stage S05a). Each item names
+/// one registered kind the host creates and carries `params` whose every
+/// key is a field of the kind's catalog that the catalog marks writable, in
+/// the form `entity.get@1` returns the value; the host answers with the
+/// created object's handle, kind and the drawing's revision. What this
+/// version creates, and how a request is applied:
+///
+/// - **Kinds.** The COGO point (`cogo_point`: number, position with its
+///   elevation, description), the point group (`point_group`: name,
+///   description, the member point numbers — the numbers must exist in the
+///   drawing) and the TIN surface (`tin_surface`: name, which no other
+///   surface of the drawing may carry). An alignment or a profile cannot be
+///   created: their creation needs geometry data the catalog does not list.
+///   `from_entity` is refused: no creation function of this version takes
+///   an existing object's handle.
+/// - **Applied as a whole.** The request is applied entirely or not at all:
+///   every item is validated first, and when any item is refused nothing is
+///   created (each refused item carries its own reason; each valid one a
+///   note that the request was refused because another item failed). When a
+///   creation fails while the request is being applied, the undo group the
+///   request opened is undone and every item is answered with that reason.
+/// - **One undo step.** A request must carry undo settings with
+///   `mode: Auto` and a label that is not empty. A request that creates
+///   anything opens exactly one step named by the label; a request whose
+///   items are all refused creates nothing and opens none. `mode:
+///   JoinExisting` is refused while this version does not support it, and a
+///   request is refused while the plugin has an undo group open.
+/// - **Rights.** A plugin may create a kind only when its declarations list
+///   the capability `entity.write.<kind>@1` under `capabilities`; the host
+///   checks this against the authenticated calling plugin's identity,
+///   which [`crate::host::HostApi::op_invoke_for_plugin`] carries.
+/// - **Host-assigned fields.** The host assigns handles; a params key
+///   naming a handle or owner path is refused with `HostAssignedField`.
+/// - **Per-item scans.** The existence checks (a member point number, a
+///   group or surface name in use, a point number already taken) decode
+///   what they check once per item.
+///
+/// The host serves the op from its kind registry; the stateless builtin
+/// invoker lists it but does not serve it.
+pub const OP_CREATE: &str = "entity.create@1";
 
 /// Most entries one summary list carries. A longer result reports the true
 /// total with `truncated: true` — never silently shortened (the boundary's
@@ -247,6 +290,11 @@ pub struct OpItemResult {
 }
 
 /// The undo step a request created.
+///
+/// `step_id` is a counter of the host process: it increases by one per step
+/// the host's operations open, so a plugin can tell the steps of one run of
+/// the host apart and order them. It is not stable across restarts of the
+/// host, and it is not the identifier of any host-internal undo record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpUndoStep {
     pub step_id: u64,
@@ -587,12 +635,15 @@ impl OpDescriptor {
 }
 
 /// The ops every host serves: the catalog read, the kind-catalog read, the
-/// three bounded reads and the aggregate and dependents reads.
+/// three bounded reads, the aggregate and dependents reads, and the create
+/// op.
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
 /// declare the shared scan cap ([`MAX_ROWS_EXAMINED`]); the catalog reads
-/// are host metadata and read no document rows, so they declare none.
+/// are host metadata and read no document rows, so they declare none, and
+/// the create op writes records without reading rows, so it declares none
+/// either.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
     &[
         OpDescriptor {
@@ -664,6 +715,16 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: Some(MAX_ROWS_EXAMINED),
+        },
+        OpDescriptor {
+            op_id: OP_CREATE,
+            effect: OpEffect::Mutate,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
         },
     ]
 }
@@ -1020,7 +1081,8 @@ mod tests {
     #[test]
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
-        // The pinned catalog order; the two S03c reads joined it at the end.
+        // The pinned catalog order; the S03c reads joined it before the
+        // S05a create op.
         assert_eq!(
             ids,
             vec![
@@ -1030,7 +1092,8 @@ mod tests {
                 OP_PAGE,
                 OP_RESOLVE,
                 OP_AGGREGATE,
-                OP_DEPENDENTS
+                OP_DEPENDENTS,
+                OP_CREATE
             ]
         );
     }
@@ -1148,6 +1211,52 @@ mod tests {
             ));
         }
         assert_eq!(MAX_SUMMARY_ENTRIES, 64);
+    }
+
+    /// The create op is the registry's first mutating entry: undo settings
+    /// are its to judge (it accepts them, the reads refuse them), best
+    /// effort is refused for it (create is all-or-nothing per request), and
+    /// it reads no document rows. The stateless builtin invoker lists it
+    /// but does not serve it — the host serves it from its kind registry,
+    /// the way it serves the reads.
+    #[test]
+    fn create_op_is_listed_as_the_first_mutating_entry() {
+        let listed = catalog_json();
+        assert!(listed.contains("\"op_id\":\"entity.create@1\""));
+        let op = find_op(OP_CREATE).expect("create is registered");
+        assert_eq!(op.effect, OpEffect::Mutate);
+        assert!(op.effect.accepts_undo());
+        assert!(!op.best_effort);
+        assert_eq!(op.max_items, MAX_OP_ITEMS as u32);
+        assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32);
+        assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32);
+        assert_eq!(op.max_response_bytes, MAX_OP_RESPONSE_BYTES as u32);
+        // One item creates one object through the host's creation functions:
+        // no rows are examined.
+        assert_eq!(op.max_rows_examined, None);
+        // Undo settings pass the registry rules; a best-effort request is
+        // refused per item, like on a read.
+        let mut request = OpRequest::new(12, OP_CREATE, 1, "{}".to_owned());
+        request.undo = Some(OpUndo {
+            label: "Add points".to_owned(),
+            mode: OpUndoMode::Auto,
+        });
+        assert_eq!(check_registry_rules(&request), Ok(None));
+        request.apply = OpApply::BestEffort;
+        let refusal = check_registry_rules(&request)
+            .unwrap()
+            .expect("a per-item refusal");
+        assert!(matches!(
+            &refusal.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+        ));
+        // The stateless builtin invoker answers only the catalog read; the
+        // host serves create itself.
+        request.apply = OpApply::AllOrNothing;
+        assert!(check_registry_rules(&request).unwrap().is_none());
+        assert!(invoke_builtin(&request)
+            .unwrap_err()
+            .contains("not implemented"));
     }
 
     /// The stateless builtin invoker answers only the catalog read; the kind

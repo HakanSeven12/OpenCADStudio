@@ -1,15 +1,19 @@
 //! The host's kind registry and the field catalog of a kind (API v47,
-//! stage S03a).
+//! stages S03a and S05a).
 //!
 //! A **kind** is an id the host assigns to one object type; ops address
 //! objects by kind plus ref, never by DXF name. The registry lists the five
 //! civil kinds the first version serves, how the host recognizes an object
 //! of each (the DXF name of its arch record, or the object name for the
-//! point group), and whether the kind is writable in this version — all
-//! five start read-only; writes arrive with a later stage. The catalog's
+//! point group), and whether the kind is writable in this version — since
+//! S05a the host creates the COGO point, the point group and the TIN
+//! surface (`entity.create@1`); the alignment and the profile stay
+//! read-only. The catalog's
 //! two `writable` flags mean different things, and the catalog's `notes`
 //! say so: a field's flag says the field could be changed in the file
-//! format; the kind's flag says whether this version serves writes.
+//! format; the kind's flag says whether this version serves writes. For the
+//! three writable kinds the `/civil` fields marked writable are exactly the
+//! arguments `entity.create@1` takes.
 //!
 //! A plugin reads a kind's catalog with the op `entity.describe@1`
 //! ([`ocs_plugin_api::ops::OP_DESCRIBE`]): each request item names one kind,
@@ -21,7 +25,8 @@
 //!   registry types that make up the kind's record, in that walk's existing
 //!   shape. The record's identity paths are the read-only fields.
 //! - **`civil`** — the decoded civil parameters the first version serves,
-//!   each with its path under `/civil`, a type and a one-line meaning.
+//!   each with its path under `/civil`, a type, a one-line meaning and a
+//!   `writable` flag.
 //!   Parameters the design leaves out of the first version (design speeds,
 //!   the surface mesh and neighborhood, point-group override rules) are not
 //!   listed.
@@ -32,7 +37,9 @@
 //! under the 64 KiB an item summary may carry; if it did not, the host
 //! refuses the item with a reason naming that cap instead of truncating.
 //!
-//! Reads need no plugin identity in this version and nothing here writes.
+//! Reads need no plugin identity in this version. The create op (S05a)
+//! checks the calling plugin's `entity.write.<kind>@1` capability against
+//! its authenticated identity; nothing else here writes.
 
 use ocs_plugin_api::ops::{self, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
 
@@ -45,6 +52,11 @@ pub(crate) struct CivilParam {
     pub kind: &'static str,
     /// Whether the value is a list of that type.
     pub sequence: bool,
+    /// Whether the field could be changed in the file format. For a
+    /// writable kind, these are exactly the arguments `entity.create@1`
+    /// takes; a read-only field (a derived value, a host-assigned handle)
+    /// is refused as a create argument.
+    pub writable: bool,
     /// A one-line meaning.
     pub meaning: &'static str,
 }
@@ -64,8 +76,11 @@ pub(crate) struct CivilKind {
     /// The registry types that make up the kind's record, each walked by the
     /// record schema's field walk at its path prefix: `(prefix, type)`.
     pub record_roots: &'static [(&'static str, &'static str)],
-    /// Whether writes of this kind are served in this version. All five
-    /// kinds start read-only; the write stage turns this on per kind.
+    /// Whether writes of this kind are served in this version. Since S05a
+    /// the host creates the COGO point, the point group and the TIN surface
+    /// (`entity.create@1`); the alignment and the profile stay read-only —
+    /// their creation functions need geometry arrays the catalog does not
+    /// list, and inventing a form for them is a later decision.
     pub writable: bool,
     /// The decoded civil parameters of the first version, under `/civil`.
     pub civil: &'static [CivilParam],
@@ -96,48 +111,56 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 path: "/civil/start_station",
                 kind: "f64",
                 sequence: false,
+                writable: false,
                 meaning: "Stationing of the alignment's start point.",
             },
             CivilParam {
                 path: "/civil/station_equations",
                 kind: "StationEquation",
                 sequence: true,
+                writable: false,
                 meaning: "Station equations that renumber the alignment along its length.",
             },
             CivilParam {
                 path: "/civil/elements",
                 kind: "AlignmentElement",
                 sequence: true,
+                writable: false,
                 meaning: "Tangent, arc and spiral elements the alignment is built from.",
             },
             CivilParam {
                 path: "/civil/pieces",
                 kind: "AlignmentPiece",
                 sequence: true,
+                writable: false,
                 meaning: "Resolved alignment pieces with the geometry each piece spans.",
             },
             CivilParam {
                 path: "/civil/pieces_with_curvature",
                 kind: "AlignmentPiece",
                 sequence: true,
+                writable: false,
                 meaning: "Resolved alignment pieces with the curvature at each piece.",
             },
             CivilParam {
                 path: "/civil/geometry_points",
                 kind: "GeometryPoint",
                 sequence: true,
+                writable: false,
                 meaning: "Alignment geometry points: PIs, curve starts and ends, spiral points.",
             },
             CivilParam {
                 path: "/civil/newest_profile",
                 kind: "Handle",
                 sequence: false,
+                writable: false,
                 meaning: "Handle of the alignment's newest profile, if it has one.",
             },
             CivilParam {
                 path: "/civil/offset_parent",
                 kind: "Handle",
                 sequence: false,
+                writable: false,
                 meaning: "Handle of the parent alignment of an offset alignment.",
             },
         ],
@@ -158,36 +181,48 @@ pub(crate) static KINDS: &[CivilKind] = &[
         collection: "entities",
         root_type: "EntityType",
         record_roots: ENTITY_RECORD_ROOTS,
-        writable: false,
+        writable: true,
         civil: &[
             CivilParam {
                 path: "/civil/elevation_min",
                 kind: "f64",
                 sequence: false,
+                writable: false,
                 meaning: "Lowest elevation the surface's drawn triangulation reaches.",
             },
             CivilParam {
                 path: "/civil/elevation_max",
                 kind: "f64",
                 sequence: false,
+                writable: false,
                 meaning: "Highest elevation the surface's drawn triangulation reaches.",
+            },
+            CivilParam {
+                path: "/civil/name",
+                kind: "String",
+                sequence: false,
+                writable: true,
+                meaning: "The surface's name in its record.",
             },
             CivilParam {
                 path: "/civil/vertices",
                 kind: "u64",
                 sequence: false,
+                writable: false,
                 meaning: "Vertices the surface's triangulation stores.",
             },
             CivilParam {
                 path: "/civil/triangles",
                 kind: "u64",
                 sequence: false,
+                writable: false,
                 meaning: "Triangles the surface's triangulation stores, visible ones included.",
             },
             CivilParam {
                 path: "/civil/visible_triangles",
                 kind: "u64",
                 sequence: false,
+                writable: false,
                 meaning: "Triangles the surface draws: inside the boundary and not dropped.",
             },
         ],
@@ -198,30 +233,34 @@ pub(crate) static KINDS: &[CivilKind] = &[
         collection: "entities",
         root_type: "EntityType",
         record_roots: ENTITY_RECORD_ROOTS,
-        writable: false,
+        writable: true,
         civil: &[
             CivilParam {
                 path: "/civil/number",
                 kind: "u32",
                 sequence: false,
+                writable: true,
                 meaning: "The point's number in the drawing's point database.",
             },
             CivilParam {
                 path: "/civil/name",
                 kind: "String",
                 sequence: false,
+                writable: false,
                 meaning: "The point's name, when it has one.",
             },
             CivilParam {
                 path: "/civil/description",
                 kind: "String",
                 sequence: false,
+                writable: true,
                 meaning: "The point's raw description, when it has one.",
             },
             CivilParam {
                 path: "/civil/position",
                 kind: "Vector3",
                 sequence: false,
+                writable: true,
                 meaning: "Easting, northing and elevation of the point.",
             },
         ],
@@ -232,36 +271,41 @@ pub(crate) static KINDS: &[CivilKind] = &[
         collection: "objects",
         root_type: "ObjectType",
         record_roots: OBJECT_RECORD_ROOTS,
-        writable: false,
+        writable: true,
         civil: &[
             CivilParam {
                 path: "/civil/name",
                 kind: "String",
                 sequence: false,
+                writable: true,
                 meaning: "The group's name; the drawing's automatic group is _All Points.",
             },
             CivilParam {
                 path: "/civil/description",
                 kind: "String",
                 sequence: false,
+                writable: true,
                 meaning: "The group's description.",
             },
             CivilParam {
                 path: "/civil/point_numbers",
                 kind: "u32",
                 sequence: true,
+                writable: true,
                 meaning: "Numbers of the points the group's members resolve to.",
             },
             CivilParam {
                 path: "/civil/point_style",
                 kind: "Handle",
                 sequence: false,
+                writable: false,
                 meaning: "Handle of the group's point style.",
             },
             CivilParam {
                 path: "/civil/label_style",
                 kind: "Handle",
                 sequence: false,
+                writable: false,
                 meaning: "Handle of the group's label style.",
             },
         ],
@@ -308,6 +352,10 @@ fn catalog_core(kind: &CivilKind) -> serde_json::Value {
                                changed in the file format.",
             "kind_writable": "The kind's writable flag says whether writes of \
                               the kind are served in this version.",
+            "create": "entity.create@1 takes exactly the /civil fields marked \
+                       writable of a writable kind, with the values in the \
+                       forms entity.get returns, and needs the capability \
+                       entity.write.<kind>@1 in the caller's declarations.",
         },
         "record": {
             "collection": kind.collection,
@@ -323,6 +371,7 @@ fn catalog_core(kind: &CivilKind) -> serde_json::Value {
                     "path": param.path,
                     "type": param.kind,
                     "sequence": param.sequence,
+                    "writable": param.writable,
                     "meaning": param.meaning,
                 })
             })
@@ -550,7 +599,16 @@ mod tests {
             let catalog: serde_json::Value = serde_json::from_str(&text).expect("catalog JSON");
             assert_eq!(catalog["kind"], kind.id);
             assert_eq!(catalog["dxf_name"], kind.dxf_name);
-            assert_eq!(catalog["writable"], false);
+            // S05a: the host creates the COGO point, the point group and the
+            // TIN surface; the alignment and the profile stay read-only
+            // (their creation functions need geometry arrays the catalog
+            // does not list).
+            assert_eq!(
+                catalog["writable"],
+                matches!(kind.id, "cogo_point" | "point_group" | "tin_surface"),
+                "kind {}",
+                kind.id
+            );
             assert!(
                 catalog["record"]["fields"]
                     .as_array()
@@ -559,6 +617,50 @@ mod tests {
                 kind.id
             );
             assert!(catalog["civil"].is_array());
+            for entry in catalog["civil"].as_array().unwrap() {
+                assert!(entry.get("writable").is_some_and(|w| w.is_boolean()),
+                    "every /civil entry carries its writable flag ({})", kind.id);
+            }
+        }
+    }
+
+    /// S05a: for a writable kind, the `/civil` fields marked writable are
+    /// exactly the arguments `entity.create@1` takes; every other field of
+    /// the catalog (a derived value, a host-assigned handle, a style
+    /// reference) is read-only. The alignment and profile list no writable
+    /// field, and no kind marks an identity or handle field writable.
+    #[test]
+    fn a_writable_kinds_writable_civil_fields_are_the_create_arguments() {
+        let writable_of = |kind_id: &str| {
+            let kind = find_kind(kind_id).unwrap_or_else(|| panic!("{kind_id} is registered"));
+            kind.civil
+                .iter()
+                .filter(|param| param.writable)
+                .map(|param| param.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            writable_of("cogo_point"),
+            vec!["/civil/number", "/civil/description", "/civil/position"]
+        );
+        assert_eq!(
+            writable_of("point_group"),
+            vec!["/civil/name", "/civil/description", "/civil/point_numbers"]
+        );
+        assert_eq!(writable_of("tin_surface"), vec!["/civil/name"]);
+        assert!(writable_of("alignment").is_empty());
+        assert!(writable_of("profile").is_empty());
+        for kind in KINDS {
+            for param in kind.civil {
+                let pointer = param.path.trim_start_matches("/civil");
+                if param.kind == "Handle" || pointer.contains("handle") {
+                    assert!(
+                        !param.writable,
+                        "{} marks the host-assigned field {} writable",
+                        kind.id, param.path
+                    );
+                }
+            }
         }
     }
 

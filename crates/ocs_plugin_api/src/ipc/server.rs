@@ -632,7 +632,9 @@ pub fn handle_plugin_request(
                 PluginResponse::Bools(host.remove_entities(handles))
             }
         }
-        OpInvoke { request } => answer_op_invoke(&request, host.op_invoke(&request)),
+        OpInvoke { request } => {
+            answer_op_invoke(&request, host.op_invoke_for_plugin(plugin_id, &request))
+        }
     }
 }
 

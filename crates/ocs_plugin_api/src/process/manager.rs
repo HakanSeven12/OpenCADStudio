@@ -906,6 +906,11 @@ impl PluginManager {
     ) {
         for p in &self.plugins {
             if !p.process.is_alive() {
+                // A plugin that went away with an undo group open: the group
+                // is closed exactly as the plugin's own end would close it,
+                // so it lands its step or is discarded and stops blocking
+                // the tab.
+                host.close_plugin_undo_groups(p.process.id());
                 continue;
             }
             if let Err(e) = p.process.drain_requests(host, on_start_interactive) {
@@ -1000,6 +1005,122 @@ impl Drop for PluginManager {
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
+
+    /// The drain loop's teardown for a plugin whose process is gone: a
+    /// crash, a disconnect, or a call that hit its time limit (which marks
+    /// the connection dead) all leave `is_alive()` false, and the next
+    /// drain pass closes the open undo groups the plugin left, so they
+    /// cannot block the tab. Without the hook the drain pass serves no
+    /// request for a dead process and the group would stay held.
+    #[test]
+    fn drain_requests_closes_the_undo_groups_of_a_dead_plugin() {
+        use std::cell::RefCell;
+
+        struct EmptyReader;
+        impl crate::host::DocumentReader for EmptyReader {
+            fn entity_count(&self) -> usize {
+                0
+            }
+            fn for_each_entity(&self, _f: &mut dyn FnMut(crate::host::ReaderEntity<'_>)) {}
+            fn layer_name(&self, _handle: document::Handle) -> Option<&str> {
+                None
+            }
+            fn app_id_name(&self, _handle: document::Handle) -> Option<&str> {
+                None
+            }
+        }
+
+        /// Records the teardown calls the drain pass makes.
+        struct RecordingHost {
+            closed: RefCell<Vec<String>>,
+        }
+        impl HostApi for RecordingHost {
+            fn tab_index(&self) -> usize {
+                0
+            }
+            fn document(&self) -> &document::Document {
+                panic!("not used")
+            }
+            fn document_mut(&mut self) -> &mut document::Document {
+                panic!("not used")
+            }
+            fn document_reader(&self) -> Box<dyn crate::host::DocumentReader + '_> {
+                Box::new(EmptyReader)
+            }
+            fn add_entity(&mut self, _entity: document::EntityType) -> document::Handle {
+                panic!("not used")
+            }
+            fn bump_geometry(&mut self) {}
+            fn read_record(
+                &self,
+                _handle: document::Handle,
+                _app_name: &str,
+            ) -> Option<&document::xdata::ExtendedDataRecord> {
+                None
+            }
+            fn write_record(
+                &mut self,
+                _handle: document::Handle,
+                _record: document::xdata::ExtendedDataRecord,
+            ) -> bool {
+                false
+            }
+            fn remove_record(
+                &mut self,
+                _handle: document::Handle,
+                _app_name: &str,
+            ) -> bool {
+                false
+            }
+            fn push_undo(&mut self, _label: &str) {}
+            fn set_dirty(&mut self) {}
+            fn push_info(&mut self, _msg: &str) {}
+            fn push_output(&mut self, _msg: &str) {}
+            fn push_error(&mut self, _msg: &str) {}
+            fn start_interactive(&mut self, _command: Box<dyn crate::host::InteractiveCommand>) {}
+            fn plugin_state_any(
+                &self,
+                _plugin_id: &str,
+            ) -> Option<&(dyn std::any::Any + Send + Sync)> {
+                None
+            }
+            fn plugin_state_any_mut(
+                &mut self,
+                _plugin_id: &str,
+            ) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
+                None
+            }
+            fn ensure_plugin_state_any(
+                &mut self,
+                _plugin_id: &'static str,
+                _init: &mut dyn FnMut() -> Box<dyn std::any::Any + Send + Sync>,
+            ) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
+                None
+            }
+            fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
+                self.closed.borrow_mut().push(plugin_id.to_owned());
+            }
+        }
+
+        let manager = manager_with(vec![PluginProcess::fake(plain_manifest("test.dead"))]);
+        manager.plugins[0]
+            .process
+            .shutdown_and_wait(Duration::from_secs(5))
+            .expect("child shut down");
+        assert!(
+            !manager.plugins[0].process.is_alive(),
+            "the test's stand-in process is dead"
+        );
+        let mut host = RecordingHost {
+            closed: RefCell::new(Vec::new()),
+        };
+        manager.drain_requests(&mut host, &mut |_| {});
+        assert_eq!(
+            host.closed.borrow().as_slice(),
+            ["test.dead".to_owned()],
+            "the drain pass closes a dead plugin's open undo groups"
+        );
+    }
 
     #[test]
     fn dispatch_with_no_plugins_is_not_handled() {

@@ -23,7 +23,10 @@
 //! request's undo step — and the change and delete ops `entity.update@1`
 //! and `entity.delete@1` (S05b, `plugin::updates`), which serve the kinds
 //! the host's own change and removal functions cover, behind the same
-//! capability. Operations are added here per stage; each brings
+//! capability, and since S05c join the calling plugin's open undo group
+//! (`undo.mode` `JoinExisting`, or `Auto` while the group is open) — of the
+//! write ops only `entity.update@1` takes best-effort requests. Operations
+//! are added here per stage; each brings
 //! its argument schema, its caps, its tests and its check of the calling
 //! plugin's rights.
 

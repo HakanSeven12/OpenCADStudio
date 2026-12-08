@@ -1875,6 +1875,22 @@ pub trait HostApi {
     /// Close the step [`HostApi::begin_undo_group`] opened.
     fn end_undo_group(&mut self) {}
 
+    /// Open the undo group the plugin `plugin_id` names with
+    /// [`HostApi::begin_undo_group`], binding the group to that plugin: a
+    /// write request the plugin joins later names this group, and another
+    /// plugin's join is refused. The host's dispatch knows the calling
+    /// plugin here; the default opens the group unbound.
+    fn begin_undo_group_for_plugin(&mut self, _plugin_id: &str, label: &str) {
+        self.begin_undo_group(label);
+    }
+
+    /// Close the undo group `plugin_id` still holds open on this session's
+    /// tab (teardown): the group lands as one step when something changed
+    /// in it and is discarded when nothing did. A host calls this when the
+    /// plugin's command ends, is cancelled, hits its deadline, or its
+    /// process disconnects or dies. The default does nothing.
+    fn close_plugin_undo_groups(&mut self, _plugin_id: &str) {}
+
     /// The entities matching `query`, one page at a time (API v14). `query`
     /// is the JSON of the control API's `query` operation, e.g.
     /// `{"layer":"*-OPENBARE_RUIMTE_*","type":"Mesh","xdata_app":"OPENINFRA",

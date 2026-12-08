@@ -256,7 +256,7 @@ pub fn handle_plugin_request(
             PluginResponse::Ok
         }
         BeginUndoGroup { label } => {
-            host.begin_undo_group(&label);
+            host.begin_undo_group_for_plugin(plugin_id, &label);
             PluginResponse::Ok
         }
         EndUndoGroup => {

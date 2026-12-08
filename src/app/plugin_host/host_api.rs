@@ -67,7 +67,18 @@ impl HostApi for HostSession<'_> {
         self.begin_undo_group(label)
     }
     fn end_undo_group(&mut self) {
-        self.end_undo_group()
+        self.end_undo_group();
+        // The group closed (a step landed or the closing dropped an empty
+        // one): its registry entry goes with it, so a new group on this tab
+        // never inherits an old binding or identifier.
+        crate::plugin::writes::op_group_closed(self);
+    }
+    fn begin_undo_group_for_plugin(&mut self, plugin_id: &str, label: &str) {
+        self.begin_undo_group(label);
+        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+    }
+    fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
+        self.op_close_owned_group(plugin_id)
     }
     fn query_entities(&mut self, query: &str) -> Result<ocs_plugin_api::host::EntityPage, String> {
         self.query_entities(query)
@@ -781,11 +792,84 @@ impl<'a> HostSession<'a> {
     }
 
     /// Whether an undo scope is open on the tab — a plugin group or a
-    /// command's pending step. The create op refuses while one is open: it
-    /// must open the request's own group, and closing another scope's group
-    /// here would change what that scope's gesture undoes.
+    /// command's pending step. The write ops refuse while a scope that is
+    /// not the calling plugin's undo group is open: joining it here would
+    /// change what that scope's gesture undoes.
     pub(crate) fn op_undo_scope_open(&self) -> bool {
         self.app.tabs[self.tab].history.pending.is_some()
+    }
+
+    /// The identity of the tab's open plugin undo group, when one is open:
+    /// the tab's id and the address of the pending undo record's change
+    /// recorder — a fresh recorder is made when a scope opens, so the pair
+    /// names one open group for as long as it stays open (the undo stack
+    /// cannot move while a plugin group is held: every step that would land
+    /// closes the group first). `None` when no scope is open, or when the
+    /// open scope is not a plugin's held group — a command's pending step
+    /// is nobody's group to join.
+    pub(crate) fn op_open_group_identity(&self) -> Option<(u64, usize)> {
+        let pending = self.app.tabs[self.tab].history.pending.as_ref()?;
+        if !(pending.plugin_owned && pending.held) {
+            return None;
+        }
+        Some((self.app.tabs[self.tab].id, std::sync::Arc::as_ptr(&pending.recorder) as usize))
+    }
+
+    /// The label of the tab's open plugin undo group — the label the group's
+    /// single step carries when it lands. `None` when no plugin group is
+    /// open.
+    pub(crate) fn op_open_group_label(&self) -> Option<String> {
+        let pending = self.app.tabs[self.tab].history.pending.as_ref()?;
+        (pending.plugin_owned && pending.held)
+            .then(|| pending.label.display().to_string())
+    }
+
+    /// The entity images a joined request's probe names, taken before the
+    /// request's writes run: the `Arc` of each handle's entity, `None` for a
+    /// handle that names no entity (an object, or nothing).
+    pub(crate) fn op_entity_probe(
+        &self,
+        handles: &[Handle],
+    ) -> Vec<(Handle, Option<std::sync::Arc<EntityType>>)> {
+        handles
+            .iter()
+            .map(|handle| (*handle, self.document().get_entity_arc(*handle)))
+            .collect()
+    }
+
+    /// Whether an entity a probe names carries a different image now — the
+    /// history's own entity criterion (a replaced image counts, equal
+    /// value or not), narrowed to the handles the request touched. The
+    /// structure comparison the op runs beside it covers the objects.
+    pub(crate) fn op_entity_probe_changed(
+        &self,
+        probe: &[(Handle, Option<std::sync::Arc<EntityType>>)],
+    ) -> bool {
+        probe.iter().any(|(handle, before)| {
+            let after = self.document().get_entity_arc(*handle);
+            match (before, after) {
+                (Some(before), Some(after)) => !std::sync::Arc::ptr_eq(before, &after),
+                (None, None) => false,
+                _ => true,
+            }
+        })
+    }
+
+    /// Closes the open group of this tab (teardown): the group lands as one
+    /// step when something changed in it and is discarded when nothing did
+    /// — exactly what `end_undo_group` does — and the group's registry
+    /// entry goes with it.
+    pub(crate) fn op_close_tab_group(&mut self) {
+        self.end_undo_group();
+        crate::plugin::writes::op_group_closed(self);
+    }
+
+    /// Closes the open group of this tab when `plugin_id` owns it
+    /// (teardown for one plugin's command end, cancel or dead process).
+    pub(crate) fn op_close_owned_group(&mut self, plugin_id: &str) {
+        if crate::plugin::writes::op_group_owned_by(plugin_id, self) {
+            self.op_close_tab_group();
+        }
     }
 
     /// Whether the session's tab is the app's active tab. The create op is

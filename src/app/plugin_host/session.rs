@@ -77,6 +77,16 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].history.undo_stack.len()
     }
 
+    /// Whether the open pending history on this tab holds changes against
+    /// the snapshot it took when it opened — the structure half of the
+    /// step-landing comparison, readable without consuming the scope's
+    /// entity before-images. A write request that joined the open group
+    /// asks this beside its entity probe: its answer names the group's step
+    /// when the group will land one.
+    pub(crate) fn op_pending_holds_changes(&mut self) -> bool {
+        self.app.pending_holds_changes(self.tab)
+    }
+
     pub fn set_dirty(&mut self) {
         self.app.tabs[self.tab].dirty = true;
     }

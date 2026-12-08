@@ -625,3 +625,26 @@ fn to_vector3(point: DVec3) -> Vector3 {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["SKETCH"] });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// SKETCH reads its increment as a length and its tolerance as a factor.
+    #[test]
+    fn sketch_reads_its_increment_and_tolerance_with_units() {
+        in_units(4, || {
+            let mut command = SketchCommand::new(0, 1.0, 0.5);
+            command.stage = InputStage::Increment;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.increment, 10.0);
+            command.stage = InputStage::Tolerance;
+            let _ = command.on_text_input("=1/4");
+            assert_eq!(command.tolerance, 0.25);
+            command.stage = InputStage::Tolerance;
+            let _ = command.on_text_input("1mm");
+            assert_eq!(command.tolerance, 0.25, "a length is no tolerance");
+        });
+    }
+}

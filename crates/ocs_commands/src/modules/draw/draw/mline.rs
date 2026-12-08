@@ -451,3 +451,23 @@ pub fn build_mline(
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["MLINE"] });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// MLINE reads its scale as a factor: arithmetic works, a length does not.
+    #[test]
+    fn mline_reads_its_scale_as_a_factor() {
+        in_units(4, || {
+            let mut command = MlineCommand::with_styles(Vec::new(), "Standard", 1.0, 0);
+            command.step = Step::Scale;
+            let _ = command.on_text_input("=3/2");
+            assert_eq!(command.scale, 1.5);
+            command.step = Step::Scale;
+            let _ = command.on_text_input("2m");
+            assert_eq!(command.scale, 1.5, "a length is no scale");
+        });
+    }
+}

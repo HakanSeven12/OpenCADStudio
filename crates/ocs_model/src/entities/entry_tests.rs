@@ -1156,6 +1156,17 @@ fn each_grip_prompt_reads_its_kind() {
         assert_eq!(read(GripMenuAction::RotateText, "2m"), None);
         assert_eq!(read(GripMenuAction::Radius, "50g"), None);
     });
+    // A text rotation counts from ANGBASE, as a direction does; a hatch
+    // angle does not.
+    let turned = UnitContext {
+        angbase: std::f64::consts::FRAC_PI_2,
+        ..UnitContext::default()
+    };
+    in_context(turned, || {
+        let rotation = GripMenuAction::RotateText.read_typed_value("0").unwrap();
+        assert!((rotation - 90.0).abs() < 1e-9, "{rotation}");
+        assert_eq!(GripMenuAction::HatchAngle.read_typed_value("0"), Ok(0.0));
+    });
 }
 
 /// Taking the last error clears it, so a later look sees only newer reads.

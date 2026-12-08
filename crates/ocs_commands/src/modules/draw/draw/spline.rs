@@ -659,3 +659,20 @@ mod tests {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["SPLINE", "SPLINECV"]
 }); // SplineCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// SPLINE reads its degree as a count.
+    #[test]
+    fn spline_reads_its_degree_as_a_count() {
+        let mut command = SplineCommand::new();
+        command.choosing_degree = true;
+        let _ = command.on_text_input("=8/2");
+        assert_eq!(command.degree, 4);
+        command.choosing_degree = true;
+        assert!(command.on_text_input("2.5").is_none(), "not a whole number");
+        assert_eq!(command.degree, 4);
+    }
+}

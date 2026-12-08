@@ -1416,3 +1416,47 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn attdef() -> AttdefCommand {
+        AttdefCommand::new("-ATTDEF", 0, "Standard".into(), 2.5, 1.0, 0.0, Vec::new())
+    }
+
+    /// -ATTDEF reads its height and width as lengths, its rotation as a
+    /// direction and its line spacing as a factor.
+    #[test]
+    fn attdef_reads_its_values_with_units() {
+        in_units(4, || {
+            let mut command = attdef();
+            command.step = Step::Height;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.spec.height, 10.0);
+            assert_eq!(command.step, Step::Rotation);
+            let _ = command.on_text_input("100g");
+            assert!((command.spec.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+
+            let mut command = attdef();
+            command.step = Step::MSpacing;
+            let _ = command.on_text_input("=3/2x");
+            assert_eq!(command.spec.line_spacing, 1.5);
+            command.step = Step::MWidth;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.spec.boundary_width, 10.0);
+        });
+        // The rotation is a direction: it counts from ANGBASE.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = attdef();
+        command.step = Step::Rotation;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!((command.spec.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    }
+}

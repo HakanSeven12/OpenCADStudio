@@ -1258,3 +1258,20 @@ mod tests {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["HATCHEDIT"]
 }); // HatcheditCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// HATCHEDIT reads its scale as a factor and its angle in degrees.
+    #[test]
+    fn hatchedit_reads_its_scale_and_angle() {
+        in_units(4, || {
+            assert_eq!(typed_scale("=3/2"), Some(1.5));
+            assert_eq!(typed_scale("2m"), None);
+            assert_eq!(typed_angle_degrees("100g"), Some(90.0));
+            assert_eq!(typed_angle_degrees("2m"), None);
+        });
+    }
+}

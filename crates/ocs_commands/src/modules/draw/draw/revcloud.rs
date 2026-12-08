@@ -951,3 +951,20 @@ inventory::submit!(crate::command::CommandRegistration {
         "REVCLOUD_FREEHAND"
     ]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// REVCLOUD reads its arc length as a length.
+    #[test]
+    fn revcloud_reads_its_arc_length_with_units() {
+        in_units(4, || {
+            let mut command = RevCloudCommand::new(5.0, false);
+            command.stage = Stage::ArcLength(None);
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.arc_length, 10.0);
+        });
+    }
+}

@@ -2903,3 +2903,19 @@ mod tests {
         assert_eq!((hatch.name.as_str(), hatch.scale), ("ANSI37", 2.5));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// HATCH reads its gap tolerance and its path width and length as lengths.
+    #[test]
+    fn hatch_reads_its_lengths_with_units() {
+        in_units(4, || {
+            assert_eq!(parse_gap_tolerance("1cm"), Some(10.0));
+            assert_eq!(parse_gap_tolerance("6m"), None, "past the largest gap");
+            assert_eq!(parse_number("2m+5cm"), Some(2050.0));
+        });
+    }
+}

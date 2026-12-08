@@ -111,6 +111,9 @@ mod trim_extend_history_tests;
 #[cfg(test)]
 mod parametric_constraint_undo_tests;
 
+#[cfg(test)]
+mod offset_appearance_tests;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delobj_tests {
     use super::super::*;

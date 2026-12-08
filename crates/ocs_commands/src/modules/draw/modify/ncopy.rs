@@ -282,9 +282,9 @@ impl CadCommand for NcopyCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Step::ArrayCount(base) = self.step {
-            if let Ok(count) = text.trim().parse::<usize>() {
+            if let Some(count) = crate::entities::common::parse_typed_count(text) {
                 if (2..=32767).contains(&count) {
-                    self.step = Step::ArrayTarget(base, count, false);
+                    self.step = Step::ArrayTarget(base, count as usize, false);
                 }
             }
             return Some(CmdResult::NeedPoint);
@@ -395,5 +395,20 @@ mod tests {
         );
         assert_eq!(line.start, Vector3::new(3.0, 4.0, 5.0));
         assert_eq!(line.end, Vector3::new(5.0, 4.0, 5.0));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// NCOPY's array reads its count as a whole number.
+    #[test]
+    fn ncopy_reads_its_array_count() {
+        let document = Document::new();
+        let mut command = NcopyCommand::new(&document, false);
+        command.step = Step::ArrayCount(DVec3::ZERO);
+        let _ = command.on_text_input("=2*3");
+        assert!(matches!(command.step, Step::ArrayTarget(_, 6, false)));
     }
 }

@@ -2,6 +2,8 @@
 
 The editing tools are on the **Draw** tab, in the **Modify** panel. Each one works on a selection: select first and then run the tool, or run the tool and select when it asks.
 
+A value typed at a modify prompt takes unit names and arithmetic, as in a typed coordinate: a distance or a width takes `2m+45cm`, a count (array rows, `DIVIDE` segments) takes `=2*4`, and a factor (the `SCALE` factor, a `LENGTHEN` percentage) takes arithmetic but no unit names. A tangent direction in `PEDIT` counts from the base angle (`ANGBASE`). See [Typing numbers](Precision-Drawing#typing-numbers).
+
 ## Move, copy, rotate, scale
 
 | | Tool | Command | What it does |

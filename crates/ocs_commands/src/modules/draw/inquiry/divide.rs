@@ -156,11 +156,8 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                 {
                     self.step = Step::BlockName;
                 } else if MEASURE {
-                    let segment_length = text
-                        .replace(',', ".")
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|distance| distance.is_finite() && *distance > 0.0)?;
+                    let segment_length = crate::entities::common::parse_typed_length(text)
+                        .filter(|distance| *distance > 0.0)?;
                     return Some(CmdResult::Edit(DocumentEdit::MeasureEntity {
                         handle: self.target?,
                         segment_length,
@@ -168,10 +165,8 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                         marker: self.marker(),
                     }));
                 } else {
-                    let n = text
-                        .parse::<usize>()
-                        .ok()
-                        .filter(|n| (2..=32767).contains(n))?;
+                    let n = crate::entities::common::parse_typed_count(text)
+                        .filter(|n| (2..=32767).contains(n))? as usize;
                     return Some(CmdResult::Edit(DocumentEdit::DivideEntity {
                         handle: self.target?,
                         n,
@@ -445,5 +440,37 @@ mod tests {
             None
         )
         .is_empty());
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// DIVIDE reads its count as a whole number; MEASURE its length as a length.
+    #[test]
+    fn divide_and_measure_read_their_values() {
+        in_units(4, || {
+            let mut divide = DivideCommand::new();
+            divide.target = Some(Handle::new(7));
+            divide.step = Step::Amount;
+            assert!(matches!(
+                divide.on_text_input("=2*3"),
+                Some(CmdResult::Edit(DocumentEdit::DivideEntity { n: 6, .. }))
+            ));
+            divide.step = Step::Amount;
+            assert!(divide.on_text_input("2.5").is_none(), "not a whole number");
+
+            let mut measure = MeasureCommand::new();
+            measure.target = Some(Handle::new(7));
+            measure.step = Step::Amount;
+            match measure.on_text_input("1in") {
+                Some(CmdResult::Edit(DocumentEdit::MeasureEntity { segment_length, .. })) => {
+                    assert_eq!(segment_length, 25.4)
+                }
+                _ => panic!("expected a measure"),
+            }
+        });
     }
 }

@@ -324,6 +324,25 @@ fn text_alignment(records: &[(i16, DxfValue)], etype: &str) -> i64 {
     }
 }
 
+/// A flat coordinate list (x y z ...) as points.
+fn val_to_points(val: &Value) -> Result<Vec<[f64; 3]>, LispError> {
+    let items = val.to_vec().unwrap_or_default();
+    if items.len() % 3 != 0 {
+        return Err(LispError::Cad(
+            "Coordinates needs whole points (a multiple of 3 numbers)".into(),
+        ));
+    }
+    let mut out = Vec::with_capacity(items.len() / 3);
+    for chunk in items.chunks_exact(3) {
+        let mut point = [0.0; 3];
+        for (slot, item) in point.iter_mut().zip(chunk) {
+            *slot = val_to_f64(item)?;
+        }
+        out.push(point);
+    }
+    Ok(out)
+}
+
 fn val_to_string(val: &Value) -> String {
     match val {
         Value::Str(s) => s.clone(),
@@ -831,6 +850,26 @@ fn get_entity_property(
                 }
             }
         }
+        "COORDINATES" if matches!(etype.as_str(), "3DFACE" | "SOLID" | "TRACE") => {
+            let mut flat = Vec::new();
+            for code in [10, 11, 12, 13] {
+                if let Some(pt) = dxf_pt(&records, code) {
+                    flat.extend(pt.map(Value::Real));
+                }
+            }
+            Ok(Value::from_slice(&flat))
+        }
+        "COORDINATES" if etype == "LEADER" => {
+            let mut flat = Vec::new();
+            for (c, v) in &records {
+                if *c == 10 {
+                    if let DxfValue::Point(pt) = v {
+                        flat.extend(pt.map(Value::Real));
+                    }
+                }
+            }
+            Ok(Value::from_slice(&flat))
+        }
         "NAME" if etype == "INSERT" => Ok(Value::Str(dxf_str(&records, 2).unwrap_or("").to_string())),
         "EFFECTIVENAME" if etype == "INSERT" => Ok(Value::Str(
             br.effective_block_name(handle)
@@ -1090,8 +1129,7 @@ pub fn vlax_put_property(
         }
         "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "ELLIPSE") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
-        }
-        "MAJORRADIUS" if etype == "ELLIPSE" => {
+        }        "MAJORRADIUS" if etype == "ELLIPSE" => {
             let wanted = val_to_f64(val)?.max(1e-9);
             let major = dxf_pt(&records, 11).unwrap_or([1.0, 0.0, 0.0]);
             let had = ellipse_major_len(&records).max(1e-9);
@@ -1143,6 +1181,26 @@ pub fn vlax_put_property(
         }
         "ZSCALEFACTOR" if etype == "INSERT" => {
             set_dxf_code(&mut records, 43, DxfValue::Real(val_to_f64(val)?));
+        }
+        "COORDINATES" if matches!(etype.as_str(), "3DFACE" | "SOLID" | "TRACE") => {
+            let points = val_to_points(val)?;
+            if points.len() != 4 {
+                return Err(LispError::Cad(format!(
+                    "Coordinates of {} needs 4 points, not {}",
+                    etype,
+                    points.len()
+                )));
+            }
+            for (index, code) in [10, 11, 12, 13].into_iter().enumerate() {
+                set_dxf_code(&mut records, code, DxfValue::Point(points[index]));
+            }
+        }
+        "COORDINATES" if etype == "LEADER" => {
+            let points = val_to_points(val)?;
+            records.retain(|(code, _)| *code != 10);
+            for point in points {
+                records.push((10, DxfValue::Point(point)));
+            }
         }
         _ => {
             return Err(LispError::Cad(format!(
@@ -2316,6 +2374,7 @@ pub fn vlax_property_available_p(
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
                 "ELLIPSE" => matches!(prop_upper, "CENTER" | "MAJORRADIUS" | "MINORRADIUS"),
+                "3DFACE" | "SOLID" | "TRACE" | "LEADER" => prop_upper == "COORDINATES",
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(

@@ -582,6 +582,7 @@ mod upgrade_tests {
             std::fs::write(directory.join("building.ifc"), ifc_plan::TWO_WALLS_FIXTURE)
                 .unwrap();
             let mut saved = before.clone();
+            ifc_slice::ensure_app(&mut saved);
             saved.block_records.get_mut("IFC").unwrap().xref_path = "building.ifc".into();
             xref::strip_resolved_xref_content(&mut saved);
             for (extension, format) in [

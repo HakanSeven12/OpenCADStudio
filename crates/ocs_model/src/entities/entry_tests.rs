@@ -1084,3 +1084,88 @@ fn empty_part_error_ranges() {
         assert_eq!(parse_coord_entry("1,2,  "), at(3..4, ","));
     });
 }
+
+/// Each name the dynamic input boxes keep a letter for is a unit the reader
+/// knows, in the table of that kind.
+#[test]
+fn the_unit_names_for_typed_letters_match_the_reader() {
+    use ocs_expr::units::{lookup_entry_unit, UnitTable};
+    for name in LENGTH_UNIT_NAMES {
+        assert!(
+            lookup_entry_unit(name, UnitTable::Length).is_some(),
+            "{name}"
+        );
+    }
+    for name in ANGLE_UNIT_NAMES {
+        assert!(
+            lookup_entry_unit(name, UnitTable::Angle).is_some(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_letter_continues_a_number_only_toward_a_unit_name() {
+    for (text, kind, continues) in [
+        ("2m", LENGTH, true),
+        ("2c", LENGTH, true),
+        ("2.5k", LENGTH, true),
+        ("1/2i", LENGTH, true),
+        ("50g", EntryKind::Angle, true),
+        ("45d", EntryKind::Angle, true),
+        ("1.2ra", EntryKind::Angle, true),
+        // No unit name starts so.
+        ("2p", LENGTH, false),
+        ("2x", LENGTH, false),
+        // Each kind has its own names.
+        ("50g", LENGTH, false),
+        ("2m", EntryKind::Angle, false),
+        ("2m", EntryKind::Scalar, false),
+        // A letter with no number before it starts a keyword.
+        ("m", LENGTH, false),
+        ("(m", LENGTH, false),
+    ] {
+        assert_eq!(
+            ends_in_unit_start(text, kind),
+            continues,
+            "{text:?} {kind:?}"
+        );
+    }
+}
+
+/// Each grip value prompt reads its own kind, in the unit its edit takes.
+#[test]
+fn each_grip_prompt_reads_its_kind() {
+    use crate::entities::object::GripMenuAction;
+    let millimetres = UnitContext {
+        insunits: 4,
+        ..UnitContext::default()
+    };
+    in_context(millimetres, || {
+        let read = |action: GripMenuAction, text: &str| action.read_typed_value(text).ok();
+        assert_eq!(read(GripMenuAction::Lengthen, "1in"), Some(25.4));
+        assert_eq!(read(GripMenuAction::Radius, "2m+45cm"), Some(2450.0));
+        // Hatch angles and text rotations go on in degrees.
+        let degrees = read(GripMenuAction::HatchAngle, "50g").unwrap();
+        assert!((degrees - 45.0).abs() < 1e-9, "{degrees}");
+        let degrees = read(GripMenuAction::RotateText, "0.5rad").unwrap();
+        assert!((degrees - 0.5_f64.to_degrees()).abs() < 1e-9, "{degrees}");
+        // A scale is a plain factor: a length is not one.
+        assert_eq!(read(GripMenuAction::HatchScale, "2.5"), Some(2.5));
+        assert_eq!(read(GripMenuAction::HatchScale, "2m"), None);
+        assert_eq!(read(GripMenuAction::RotateText, "2m"), None);
+        assert_eq!(read(GripMenuAction::Radius, "50g"), None);
+    });
+}
+
+/// Taking the last error clears it, so a later look sees only newer reads.
+#[test]
+fn taking_the_last_error_clears_it() {
+    assert!(parse_entry("2q", LENGTH).is_err());
+    assert!(matches!(
+        take_last_entry_error(),
+        Some(EntryError::UnknownUnit(_))
+    ));
+    assert_eq!(take_last_entry_error(), None);
+    assert_eq!(last_entry_error(), None);
+}

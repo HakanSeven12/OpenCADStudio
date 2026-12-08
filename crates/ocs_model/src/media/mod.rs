@@ -6,5 +6,7 @@
 pub mod image_source;
 pub mod pdf_password;
 pub mod pdf_source;
+pub mod region_decoder;
+pub mod tiff_region;
 pub mod vector;
 

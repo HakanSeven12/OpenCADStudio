@@ -117,6 +117,7 @@ pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .retain(|cached, _| !same_file_name(cached, path));
+    super::region_decoder::forget(path);
 }
 
 /// Is a source registered under exactly this reference? The web paste path
@@ -197,6 +198,7 @@ pub fn clear_image_cache() {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clear();
+    super::region_decoder::forget_all();
 }
 
 /// Brightness and contrast (0–100, 50 = unchanged) as one lookup table per
@@ -396,6 +398,11 @@ pub fn decode_reference(path: &str) -> Option<DecodedImage> {
         }
         let bytes = fetch_remote(path)?;
         return decode_or_note(decode_from_memory(&bytes), path);
+    }
+    // A reference a region decoder reads is drawn whole through it: a raster
+    // over the decode budget, or in a format the `image` crate does not read.
+    if let Some(attempt) = super::region_decoder::decode_whole(path) {
+        return decode_or_note(attempt, path);
     }
     if let Some(bytes) = registered_bytes(path) {
         return decode_or_note(decode_from_memory(&bytes), path);
@@ -761,9 +768,8 @@ pub fn decode_from_file(path: &str) -> DecodeAttempt {
 /// Localized over-budget refusal for `path`: names the image, its probed
 /// dimensions, the memory its decode would need (`need` bytes), and the
 /// limit itself.
-/// TIFFs rejected here have no fallback path — the `tiff` crate is only a
-/// transitive dependency (via `image`'s tiff feature) and is deliberately
-/// not promoted to a direct one, so the refusal IS the handling.
+/// A TIFF stored in tiles or short strips does not reach it: the region
+/// decoder (`tiff_region`) reads it in parts instead of whole.
 pub fn refusal_message(path: &str, width: u32, height: u32, need: u64) -> String {
     let name = std::path::Path::new(path)
         .file_name()

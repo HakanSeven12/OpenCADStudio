@@ -62,3 +62,49 @@ fn a_right_attached_multileader_label_opens_to_the_left_of_its_location() {
         assert!(right <= 0.02, "the text ends at the location, not past it: {vis} {right}");
     }
 }
+
+// ── B: the Height field shows the height of the text at the caret ────────
+
+#[test]
+fn the_height_field_shows_the_inline_height_at_the_caret_not_the_objects() {
+    let mut app = new_app();
+    open_mleader(&mut app);
+    // Reopened: the caret is at the end, on the empty last line the `\H0.2`
+    // group of the line above still holds, so a character typed there is 0.2.
+    assert_eq!(ribbon_height(&app), "0.2", "caret at the end");
+    // Inside the first line.
+    caret_at(&mut app, 3);
+    assert_eq!(ribbon_height(&app), "0.2", "caret inside Stalp");
+}
+
+#[test]
+fn the_height_field_follows_the_selection_and_keeps_a_height_typed_for_the_text() {
+    let mut app = new_app();
+    app.open_mtext_editor(DVec3::ZERO, None, r"{\H0.2;ab}cd", OBJECT_HEIGHT, None);
+    // Selected 'ab': one height.
+    {
+        let ed = app.mtext_editor.as_mut().unwrap();
+        ed.sel = Some((0, 2));
+        ed.sel_anchor = 0;
+        ed.caret = 2;
+    }
+    assert_eq!(ribbon_height(&app), "0.2");
+    // 'bc' mixes 0.2 and the object's height: the object's is shown.
+    {
+        let ed = app.mtext_editor.as_mut().unwrap();
+        ed.sel = Some((1, 3));
+        ed.sel_anchor = 1;
+        ed.caret = 3;
+    }
+    assert_eq!(ribbon_height(&app), "0.8097");
+    // At the end of 'cd' (no override there): the object's height.
+    caret_at(&mut app, 4);
+    assert_eq!(ribbon_height(&app), "0.8097");
+}
+
+#[test]
+fn a_plain_mtext_shows_the_inline_height_at_its_caret_too() {
+    let mut app = new_app();
+    app.open_mtext_editor(DVec3::ZERO, None, RAW, OBJECT_HEIGHT, None);
+    assert_eq!(ribbon_height(&app), "0.2");
+}

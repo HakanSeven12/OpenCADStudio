@@ -6,6 +6,7 @@ use super::raw_adapter::{EditError, Kind, SourceIndex};
 use super::raw_edit::editor_document;
 use super::raw_operations::apply_patches;
 use super::*;
+use document::entities::mtext_format::MTextScalar;
 use std::ops::Range;
 
 /// What the text style supplies when the source has no object default.
@@ -363,6 +364,54 @@ impl MTextEditorState {
             }
         }
         self.font.clone()
+    }
+
+    /// What the Height field shows: the height of the selected characters
+    /// when they share one, else of the text typed at the caret (an inline
+    /// `\H` group it sits in sets it), else the object's height. A height
+    /// being typed for the whole text shows as typed.
+    pub(in crate::app) fn height_field(&self) -> String {
+        if self.height_dirty {
+            return self.height.clone();
+        }
+        let base = self.height_value();
+        let size = |p: &SpanProperties| match p.height {
+            Some(MTextScalar::Factor(f)) => base * f,
+            Some(MTextScalar::Absolute(a)) => a,
+            None => base,
+        };
+        let range = self.selected_range();
+        let heights: Vec<f64> = if range.is_empty() {
+            // What a character typed here would be: the source decides.
+            let raw = self.content.text();
+            let typed = SourceIndex::new(&raw)
+                .replace(range.clone(), "x")
+                .ok()
+                .and_then(|edit| {
+                    let cells = doc_to_cells(&editor_document(&edit.raw));
+                    match cells.get(edit.caret.checked_sub(1)?) {
+                        Some(Cell::Char(_, p)) => Some(size(p)),
+                        _ => None,
+                    }
+                });
+            typed.into_iter().collect()
+        } else {
+            doc_to_cells(&self.doc)
+                .get(range)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|cell| match cell {
+                    Cell::Char(_, p) | Cell::Stack { props: p, .. } => Some(size(p)),
+                    Cell::Break(..) => None,
+                })
+                .collect()
+        };
+        match heights.split_first() {
+            Some((first, rest)) if rest.iter().all(|h| (h - first).abs() < 1e-9) => {
+                number_text(*first)
+            }
+            _ => self.height.clone(),
+        }
     }
 
     pub(in crate::app) fn value_origin(&self, field: &str) -> ValueOrigin {

@@ -35,3 +35,4 @@ web: Inserting a drawing file by typing its name at the -INSERT prompt is not av
 ## Notes
 - When a block has more than one possible insertion point, the prompt says so and Ctrl cycles through them.
 - Scale factors must be nonzero.
+- A typed scale takes arithmetic (`=1/50`) but no unit names; see [Typing numbers](Precision-Drawing#typing-numbers).

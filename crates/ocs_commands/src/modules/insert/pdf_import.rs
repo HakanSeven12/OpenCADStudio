@@ -635,15 +635,18 @@ impl CadCommand for PdfImportCommand {
             Step::Reading => CmdResult::NeedPoint,
             Step::Page => self.page(text),
             Step::PageList => self.page_list(text),
-            Step::Scale => match token.parse::<f64>() {
+            Step::Scale => match crate::entities::entry::parse_entry(
+                &token,
+                crate::entities::entry::EntryKind::Scalar,
+            ) {
                 Ok(v) => self.scale(v),
                 Err(_) if token.is_empty() => self.scale(1.0),
                 Err(_) => {
                     CmdResult::ReportError("Requires numeric distance or second point.".to_string())
                 }
             },
-            Step::Rotation => match token.parse::<f64>() {
-                Ok(v) => self.rotation(v.to_radians()),
+            Step::Rotation => match crate::entities::common::parse_typed_angle(&token).ok_or(()) {
+                Ok(v) => self.rotation(v),
                 Err(_) if token.is_empty() => self.rotation(0.0),
                 Err(_) => CmdResult::ReportError(
                     "Requires valid numeric angle or second point.".to_string(),

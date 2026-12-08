@@ -40,3 +40,4 @@ In the web app, the browser keeps the selected IFC bytes for the current session
 - `XATTACH <file>` skips the file dialog and opens the settings for that file.
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, the command asks `-XREF  Enter name of file to attach:` on the command line instead.
 - The reference definition and its insertion are one undo step.
+- A typed scale takes arithmetic (`=1/50`) but no unit names; see [Typing numbers](Precision-Drawing#typing-numbers).

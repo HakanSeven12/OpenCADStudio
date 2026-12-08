@@ -57,3 +57,4 @@ It suits scripts. `PDFIMPORT` also uses these prompts when [`FILEDIA`](FILEDIA-S
 - The import settings are kept for the rest of the session.
 - Text drawn as strokes (from SHX fonts) is imported as geometry. Use [`PDFSHXTEXT`](PDFSHXTEXT-Command) to turn it back into text.
 - You can undo the import.
+- A typed scale takes arithmetic (`=1/50`), and a rotation any angle unit (`100g`); see [Typing numbers](Precision-Drawing#typing-numbers).

@@ -338,7 +338,12 @@ impl CadCommand for AdjustCommand {
                 let value = if text.is_empty() {
                     Some(self.default_value(prop))
                 } else {
-                    text.parse::<u8>().ok().filter(|v| *v <= 100)
+                    // A whole number from 0 to 100, arithmetic allowed.
+                    use crate::entities::entry::{parse_entry, EntryKind};
+                    parse_entry(&text, EntryKind::Count)
+                        .ok()
+                        .filter(|v| (0.0..=100.0).contains(v))
+                        .map(|v| v as u8)
                 };
                 match (value, &self.subject) {
                     (Some(v), _) => Some(self.apply(prop, v)),

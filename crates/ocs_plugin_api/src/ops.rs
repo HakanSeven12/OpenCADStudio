@@ -29,7 +29,9 @@
 //! the host reads the JSON schemas of plugin tools (API v25).
 //!
 //! What exists today: the catalog read `ops.catalog@1`, which needs no host
-//! state; the kind-catalog read
+//! state; the plugin's own command read `ops.commands@1` (stage S07), which
+//! the host answers from the calling plugin's parsed declarations; the
+//! kind-catalog read
 //! `entity.describe@1`, which the host answers from its kind registry
 //! (stage S03a); the bounded value reads `entity.get@1`, `entity.page@1`
 //! and `entity.resolve@1` (stage S03b), which the host answers from resident
@@ -337,6 +339,21 @@ pub const OP_DELETE: &str = "entity.delete@1";
 /// for the kind's objects, so the scan counts against the op's scan cap
 /// ([`MAX_ROWS_EXAMINED`]).
 pub const OP_LIST: &str = "entity.list@1";
+
+/// The read op that answers the calling plugin's own declared commands
+/// (stage S07). Each item is answered with `{"plugin":..., "commands":[...]}`
+/// — the `commands` key of the plugin's declarations, parsed and validated
+/// once when the plugin loaded ([`parse_declared_commands`]). The op needs
+/// the calling plugin's id, which only the host's registry dispatch carries,
+/// so the stateless builtin invoker lists it without answering it. A
+/// declared command places nothing in a ribbon or a context menu yet — the
+/// reads list it and the host runs it, no button does. The declaration key
+/// `applies_to` and the kind `Recipe` wait for a later stage.
+pub const OP_COMMANDS: &str = "ops.commands@1";
+
+/// Most commands one plugin may declare; the excess is dropped with one
+/// problem line for the plugin.
+pub const MAX_COMMANDS: usize = 256;
 
 /// Most entries one summary list carries. A longer result reports the true
 /// total with `truncated: true` — never silently shortened (the boundary's
@@ -819,9 +836,10 @@ impl OpDescriptor {
     }
 }
 
-/// The ops every host serves: the catalog read, the kind-catalog read, the
-/// three bounded reads, the aggregate and dependents reads, the kind
-/// listing read, and the create, update and delete ops.
+/// The ops every host serves: the catalog read, the plugin's own command
+/// read, the kind-catalog read, the three bounded reads, the aggregate and
+/// dependents reads, the kind listing read, and the create, update and
+/// delete ops.
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
@@ -943,6 +961,19 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: Some(MAX_ROWS_EXAMINED),
         },
+        // S07: the plugin's own command read. Host metadata again, so it
+        // declares no scan cap; the host answers it from the calling
+        // plugin's parsed declarations.
+        OpDescriptor {
+            op_id: OP_COMMANDS,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
     ]
 }
 
@@ -1029,6 +1060,542 @@ pub fn catalog_response(request: &OpRequest) -> OpResponse {
             .collect(),
         undo_step: None,
     }
+}
+
+/// The kind of one declared command (plan 4.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredCommandKind {
+    /// The plugin carries the command out itself: a ribbon entry sends it
+    /// through the existing dispatch, exactly as today.
+    Command,
+    /// The command is one operation of the host registry: the host runs the
+    /// op under the declaring plugin's identity, validating the arguments
+    /// against the command's schema.
+    HostOp,
+}
+
+impl DeclaredCommandKind {
+    /// The kind's name as the declarations spell it and every read reports
+    /// it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeclaredCommandKind::Command => "Command",
+            DeclaredCommandKind::HostOp => "HostOp",
+        }
+    }
+}
+
+/// One command a plugin declares under the `commands` key of its
+/// declarations (API v47, stage S07). Parsed and validated once when the
+/// plugin loads; a command that fails validation is dropped with an error
+/// line and never stops the others or the plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredCommand {
+    /// Unique within the declaring plugin.
+    pub id: String,
+    pub title: String,
+    pub kind: DeclaredCommandKind,
+    /// `HostOp` only: the op id of the host registry the command runs.
+    pub op: Option<String>,
+    /// The JSON Schema of the command's arguments (required for `HostOp`;
+    /// what a `Command` declared beside it, which the host does not use
+    /// yet).
+    pub input_schema: Option<serde_json::Value>,
+    /// The undo label a host-side run of the command opens its step with.
+    pub undo_label: String,
+}
+
+/// The bounded-schema limits one declared schema sits within — a command's
+/// `input_schema` and a declared record schema alike: at most 10,000
+/// nodes, at most 32 deep, no `$ref`-family keyword, and every `pattern`
+/// at most 256 characters and free of the forms that need a backtracking
+/// matcher. The law lives here once; the host's record-write gate calls
+/// [`command_schema_within_limits`] too, so a command judged at
+/// registration sits within the same limits every later run applies.
+pub const MAX_COMMAND_SCHEMA_NODES: usize = 10_000;
+/// Deepest nesting one declared schema may have (the root is level 1).
+pub const MAX_COMMAND_SCHEMA_DEPTH: usize = 32;
+/// Most characters of one `pattern` keyword in a declared schema.
+pub const MAX_COMMAND_SCHEMA_PATTERN_CHARS: usize = 256;
+
+/// Whether one `pattern` needs a backtracking matcher: look-around, a
+/// back-reference, or an inline group form. A plain text scan; refusing one
+/// of these forms is safe whatever the engine does with the rest.
+fn pattern_needs_backtracking(pattern: &str) -> Option<&'static str> {
+    let bytes = pattern.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' if index + 1 < bytes.len() => {
+                let next = bytes[index + 1];
+                if next.is_ascii_digit() && next != b'0' {
+                    return Some("a back-reference");
+                }
+                // An escaped backslash is skipped whole, so `\\1` stays a
+                // literal.
+                index += 2;
+            }
+            b'(' if pattern[index..].starts_with("(?") => {
+                let rest = &pattern[index..];
+                if rest.starts_with("(?=")
+                    || rest.starts_with("(?!")
+                    || rest.starts_with("(?<=")
+                    || rest.starts_with("(?<!")
+                {
+                    return Some("look-around");
+                }
+                if rest.starts_with("(?P<") || rest.starts_with("(?&") {
+                    return Some("an inline group form");
+                }
+                index += 2;
+            }
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+/// Whether a declared schema sits within the bounded-schema limits (see
+/// the `MAX_COMMAND_SCHEMA_*` constants). The load-time check of a
+/// command's `input_schema` and the host's record-write gate share this
+/// one function, so the two declarations can never disagree.
+pub fn command_schema_within_limits(schema: &serde_json::Value) -> Result<(), String> {
+    fn walk(value: &serde_json::Value, depth: usize, nodes: &mut usize) -> Result<(), String> {
+        *nodes += 1;
+        if *nodes > MAX_COMMAND_SCHEMA_NODES {
+            return Err(format!("the schema has more than {MAX_COMMAND_SCHEMA_NODES} nodes"));
+        }
+        if depth > MAX_COMMAND_SCHEMA_DEPTH {
+            return Err(format!(
+                "the schema is nested deeper than {MAX_COMMAND_SCHEMA_DEPTH} levels"
+            ));
+        }
+        match value {
+            serde_json::Value::Object(entries) => {
+                for (key, child) in entries {
+                    if matches!(key.as_str(), "$ref" | "$dynamicRef" | "$recursiveRef") {
+                        return Err(format!(
+                            "the schema uses {key}, which declared schemas may not use"
+                        ));
+                    }
+                    if key == "pattern" {
+                        if let serde_json::Value::String(pattern) = child {
+                            if pattern.chars().count() > MAX_COMMAND_SCHEMA_PATTERN_CHARS {
+                                return Err(format!(
+                                    "a schema pattern is longer than \
+                                     {MAX_COMMAND_SCHEMA_PATTERN_CHARS} characters"
+                                ));
+                            }
+                            if let Some(what) = pattern_needs_backtracking(pattern) {
+                                return Err(format!(
+                                    "a schema pattern uses {what}, which needs backtracking"
+                                ));
+                            }
+                        }
+                    }
+                    walk(child, depth + 1, nodes)?;
+                }
+                Ok(())
+            }
+            serde_json::Value::Array(items) => {
+                for child in items {
+                    walk(child, depth + 1, nodes)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+    walk(schema, 1, &mut 0)
+}
+
+/// Checks that a declared schema is well-formed JSON Schema: the value
+/// shape of the standard keywords. The contract crate carries no schema
+/// compiler (it stays dependency-free), so this is the load-time check —
+/// it refuses what the keyword types rule out (`{"type": 7}`, a
+/// `required` that is not a list of names, a `properties` value that is
+/// no schema); a schema that slips past it still meets the host's
+/// compiler when the command runs. A boolean is a valid schema too.
+fn command_schema_is_well_formed(schema: &serde_json::Value) -> Result<(), String> {
+    const TYPES: [&str; 7] = [
+        "array", "boolean", "integer", "number", "object", "string", "null",
+    ];
+    fn is_schema(value: &serde_json::Value) -> bool {
+        value.is_object() || value.is_boolean()
+    }
+    fn walk(value: &serde_json::Value) -> Result<(), String> {
+        match value {
+            serde_json::Value::Object(entries) => {
+                for (key, child) in entries {
+                    match key.as_str() {
+                        "type" => {
+                            let named = |value: &serde_json::Value| {
+                                value.as_str().is_some_and(|name| TYPES.contains(&name))
+                            };
+                            let ok =
+                                named(child) || child.as_array().is_some_and(|names| {
+                                    names.iter().all(named)
+                                });
+                            if !ok {
+                                return Err(
+                                    "the keyword \"type\" must be a type name or a list of \
+                                     type names"
+                                        .to_owned(),
+                                );
+                            }
+                        }
+                        "required" => {
+                            let ok = child.as_array().is_some_and(|names| {
+                                names.iter().all(|name| name.is_string())
+                            });
+                            if !ok {
+                                return Err(
+                                    "the keyword \"required\" must be a list of property names"
+                                        .to_owned(),
+                                );
+                            }
+                        }
+                        "properties" | "patternProperties" => {
+                            let ok = child
+                                .as_object()
+                                .is_some_and(|map| map.values().all(is_schema));
+                            if !ok {
+                                return Err(format!(
+                                    "the keyword {key:?} must be an object of schemas"
+                                ));
+                            }
+                        }
+                        "items" | "additionalProperties" | "contains" | "propertyNames"
+                        | "if" | "then" | "else" | "not" | "unevaluatedItems"
+                        | "unevaluatedProperties" => {
+                            if !is_schema(child) {
+                                return Err(format!("the keyword {key:?} must be a schema"));
+                            }
+                        }
+                        "allOf" | "anyOf" | "oneOf" | "prefixItems" => {
+                            let ok =
+                                child.as_array().is_some_and(|list| list.iter().all(is_schema));
+                            if !ok {
+                                return Err(format!(
+                                    "the keyword {key:?} must be a list of schemas"
+                                ));
+                            }
+                        }
+                        "enum" => {
+                            if child.as_array().map(Vec::is_empty) != Some(false) {
+                                return Err(
+                                    "the keyword \"enum\" must be a non-empty list".to_owned()
+                                );
+                            }
+                        }
+                        "maximum" | "minimum" | "exclusiveMaximum" | "exclusiveMinimum"
+                        | "multipleOf" => {
+                            if !child.is_number() {
+                                return Err(format!("the keyword {key:?} must be a number"));
+                            }
+                        }
+                        "maxLength" | "minLength" | "maxItems" | "minItems" | "maxContains"
+                        | "minContains" | "maxProperties" | "minProperties" => {
+                            if !child.is_u64() {
+                                return Err(format!(
+                                    "the keyword {key:?} must be a non-negative integer"
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                    walk(child)?;
+                }
+                Ok(())
+            }
+            serde_json::Value::Array(items) => {
+                for child in items {
+                    walk(child)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+    walk(schema)
+}
+
+/// Parses the `commands` key of one plugin's parsed declarations (API v47,
+/// stage S07). Returns the commands that passed validation plus one problem
+/// line per dropped command; the host shows each line as an error for the
+/// plugin, the channel the record-write gate reports its problems through.
+/// An invalid command never stops the others or the plugin.
+pub fn parse_declared_commands(
+    declarations: &serde_json::Value,
+) -> (Vec<DeclaredCommand>, Vec<String>) {
+    let mut problems = Vec::new();
+    let Some(entries) = declarations.get("commands") else {
+        return (Vec::new(), problems);
+    };
+    let Some(entries) = entries.as_array() else {
+        problems.push("the commands key is not a list; every command is dropped".to_owned());
+        return (Vec::new(), problems);
+    };
+    let mut commands = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if commands.len() == MAX_COMMANDS {
+            problems.push(format!(
+                "more than {MAX_COMMANDS} commands are declared; the rest are dropped"
+            ));
+            break;
+        }
+        match declared_command_from(index, entry, &commands) {
+            Ok(command) => commands.push(command),
+            Err(problem) => problems.push(problem),
+        }
+    }
+    (commands, problems)
+}
+
+/// Validates one `commands` entry against its kind (plan 6.6): a `HostOp`
+/// names an op the host serves and carries its argument schema within the
+/// declared limits, a `Command` names no op, and a `Recipe` is refused in
+/// this stage. Ids must be unique within the plugin. A key the host does
+/// not read is refused with a visible reason, never silently ignored.
+fn declared_command_from(
+    index: usize,
+    entry: &serde_json::Value,
+    accepted: &[DeclaredCommand],
+) -> Result<DeclaredCommand, String> {
+    let entry = entry
+        .as_object()
+        .ok_or_else(|| format!("command {index} is not an object"))?;
+    let text = |key: &str| {
+        entry
+            .get(key)
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+    };
+    // The id is read before the rule over it, so a blank one is named as
+    // what it is, not as a missing key (the echoed text is bounded).
+    let id = match entry.get("id").and_then(|value| value.as_str()) {
+        Some(id) if !id.trim().is_empty() => id,
+        Some(blank) => {
+            let shown: String = blank.chars().take(16).collect();
+            let more = if blank.chars().count() > 16 { "…" } else { "" };
+            return Err(format!(
+                "command {index} has a blank \"id\" ({shown:?}{more}); an id \
+                 needs visible text"
+            ));
+        }
+        None => return Err(format!("command {index} has no usable \"id\"")),
+    };
+    // The keys the host reads; any other key — the plan's `applies_to`,
+    // or a key of a later stage — is refused with a visible reason, the
+    // way the `Recipe` kind is, so a declaration is never ignored
+    // silently.
+    const READ_KEYS: [&str; 6] = [
+        "id", "title", "kind", "op", "input_schema", "undo_label",
+    ];
+    if let Some(key) = entry.keys().find(|key| !READ_KEYS.contains(&key.as_str())) {
+        return Err(format!(
+            "command {id:?} names the key {key:?}, which this stage does not read; \
+             the key waits for a later stage (the keys read are {READ_KEYS:?})"
+        ));
+    }
+    if id.chars().count() > MAX_OP_ID_LEN {
+        return Err(format!(
+            "command {index} id is longer than {MAX_OP_ID_LEN} characters"
+        ));
+    }
+    // The id is one visible word on the surface it is run by: no control
+    // characters, no line break, no path separators. The first bad
+    // character is named.
+    if let Some(bad) = id.chars().find(|c| {
+        c.is_control() || matches!(*c, '\u{2028}' | '\u{2029}') || *c == '/' || *c == '\\'
+    }) {
+        return Err(format!(
+            "command {id:?} id carries a character an id may not carry ({bad:?}): \
+             no control characters, no line break, no path separators"
+        ));
+    }
+    // Ids are the same in any letter case, the way the host's command
+    // dispatch compares the names it runs: the second of a pair that
+    // differs only in letter case is refused with both ids named.
+    let id_upper = id.to_uppercase();
+    if let Some(taken) = accepted
+        .iter()
+        .find(|command| command.id.to_uppercase() == id_upper)
+    {
+        return Err(format!(
+            "command {index} repeats the id {id:?}: the plugin already declares \
+             {:?}, and ids are the same in any letter case",
+            taken.id
+        ));
+    }
+    let title = text("title").ok_or_else(|| format!("command {id:?} has no usable \"title\""))?;
+    if title.chars().count() > MAX_OP_TEXT_LEN {
+        return Err(format!(
+            "command {id:?} title is longer than {MAX_OP_TEXT_LEN} characters"
+        ));
+    }
+    let undo_label =
+        text("undo_label").ok_or_else(|| format!("command {id:?} has no usable \"undo_label\""))?;
+    if undo_label.chars().count() > MAX_OP_TEXT_LEN {
+        return Err(format!(
+            "command {id:?} undo_label is longer than {MAX_OP_TEXT_LEN} characters"
+        ));
+    }
+    let kind = match entry.get("kind").and_then(|value| value.as_str()) {
+        Some("Command") => DeclaredCommandKind::Command,
+        Some("HostOp") => DeclaredCommandKind::HostOp,
+        Some("Recipe") => {
+            return Err(format!(
+                "command {id:?} declares the kind Recipe, which is not accepted yet; \
+                 a recipe command waits for a later stage"
+            ));
+        }
+        _ => return Err(format!("command {id:?} has no usable \"kind\" (Command | HostOp)")),
+    };
+    let op = match kind {
+        DeclaredCommandKind::Command => {
+            if entry.get("op").is_some_and(|value| !value.is_null()) {
+                return Err(format!(
+                    "command {id:?} is a Command kind and names no op; the plugin \
+                     carries it out itself"
+                ));
+            }
+            None
+        }
+        DeclaredCommandKind::HostOp => {
+            let op =
+                text("op").ok_or_else(|| {
+                    format!("command {id:?} is a HostOp and must name the op it runs")
+                })?;
+            if find_op(op).is_none() {
+                return Err(format!(
+                    "command {id:?} names the operation {op:?}, which this host does not serve"
+                ));
+            }
+            Some(op.to_owned())
+        }
+    };
+    let declared_schema = entry.get("input_schema").filter(|schema| !schema.is_null());
+    let input_schema = match (kind, declared_schema) {
+        (DeclaredCommandKind::Command, None) => None,
+        (_, Some(schema)) if schema.is_object() => {
+            command_schema_within_limits(schema).map_err(|reason| {
+                format!(
+                    "command {id:?} has an argument schema outside the declared limits: {reason}"
+                )
+            })?;
+            command_schema_is_well_formed(schema).map_err(|reason| {
+                format!(
+                    "command {id:?} has an argument schema that is not a valid \
+                     JSON Schema: {reason}"
+                )
+            })?;
+            Some(schema.clone())
+        }
+        (DeclaredCommandKind::HostOp, _) => {
+            return Err(format!(
+                "command {id:?} needs \"input_schema\": an object schema of its arguments"
+            ));
+        }
+        (DeclaredCommandKind::Command, _) => {
+            return Err(format!(
+                "command {id:?} \"input_schema\" must be an object schema"
+            ));
+        }
+    };
+    Ok(DeclaredCommand {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        kind,
+        op,
+        input_schema,
+        undo_label: undo_label.to_owned(),
+    })
+}
+
+/// One declared command as the reads report it.
+pub fn declared_command_json(command: &DeclaredCommand) -> serde_json::Value {
+    serde_json::json!({
+        "id": command.id,
+        "title": command.title,
+        "kind": command.kind.as_str(),
+        "op": command.op,
+        "input_schema": command.input_schema,
+        "undo_label": command.undo_label,
+    })
+}
+
+/// One item of the commands read: the item takes no arguments, so an
+/// argument that is not a JSON object is refused, and every argument key
+/// is an unknown key — one field error names it (at most
+/// [`MAX_OP_FIELD_ERRORS`]), the way the document reads refuse keys they
+/// do not take.
+fn commands_item_outcome(item: &OpItem, summary_json: &str) -> OpItemOutcome {
+    let args: serde_json::Value = match serde_json::from_str(&item.args_json) {
+        Ok(args @ serde_json::Value::Object(_)) => args,
+        _ => {
+            return OpItemOutcome::Rejected {
+                code: clip_text("InvalidRequest"),
+                message: clip_text("the item's arguments are not a JSON object"),
+                field_errors: Vec::new(),
+            };
+        }
+    };
+    let field_errors: Vec<OpFieldError> = args
+        .as_object()
+        .expect("the arguments are an object")
+        .keys()
+        .take(MAX_OP_FIELD_ERRORS)
+        .map(|key| OpFieldError {
+            path: clip_text(&format!("/{key}")),
+            code: clip_text("UnknownKey"),
+            message: clip_text("the op takes no such argument"),
+        })
+        .collect();
+    if field_errors.is_empty() {
+        return OpItemOutcome::Applied {
+            summary_json: summary_json.to_owned(),
+        };
+    }
+    OpItemOutcome::Rejected {
+        code: clip_text("InvalidRequest"),
+        message: clip_text("the commands read takes no argument keys"),
+        field_errors,
+    }
+}
+
+/// Serves a well-formed `ops.commands@1` request for one plugin's parsed
+/// commands: the registry rules first (the rules the catalog read follows),
+/// then one applied item per request item, each carrying the list as JSON
+/// text. An item with arguments the read does not take is refused per item.
+/// `Err` refuses the request as a whole.
+pub fn commands_response(
+    plugin_id: &str,
+    commands: &[DeclaredCommand],
+    request: &OpRequest,
+) -> Result<OpResponse, String> {
+    match check_registry_rules(request) {
+        Ok(None) => {}
+        Ok(Some(refusal)) => return Ok(refusal),
+        Err(message) => return Err(message),
+    }
+    let summary = serde_json::json!({
+        "plugin": plugin_id,
+        "commands": commands.iter().map(declared_command_json).collect::<Vec<_>>(),
+    });
+    let summary_json = serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_owned());
+    Ok(OpResponse {
+        request_id: request.request_id,
+        results: request
+            .items
+            .iter()
+            .map(|item| OpItemResult {
+                item_id: item.item_id,
+                outcome: commands_item_outcome(item, &summary_json),
+            })
+            .collect(),
+        undo_step: None,
+    })
 }
 
 #[cfg(test)]
@@ -1299,8 +1866,9 @@ mod tests {
     fn op_catalog_names_every_builtin_op_once() {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
         // The pinned catalog order; the S03c reads joined it before the
-        // S03d kind listing, and the S05a create op and the S05b update and
-        // delete ops follow them.
+        // S03d kind listing, the S05a create op and the S05b update and
+        // delete ops follow it, and S07 appends the plugin's own command
+        // read.
         assert_eq!(
             ids,
             vec![
@@ -1314,7 +1882,8 @@ mod tests {
                 OP_LIST,
                 OP_CREATE,
                 OP_UPDATE,
-                OP_DELETE
+                OP_DELETE,
+                OP_COMMANDS
             ]
         );
     }
@@ -1861,5 +2430,420 @@ mod tests {
         for frame_type in FRAME_TYPES {
             assert!(registry.contains_key(frame_type), "{frame_type} was traced");
         }
+    }
+
+    // ── S07: declared commands ────────────────────────────────────────────
+
+    /// A valid `commands` list parses whole: a `HostOp` keeps its op and
+    /// schema, a `Command` neither, and no problem is reported.
+    #[test]
+    fn declared_commands_parse_a_valid_list() {
+        let declarations = serde_json::json!({
+            "commands": [
+                {
+                    "id": "cvifc.make_point", "title": "Make point",
+                    "kind": "HostOp", "op": "entity.create@1",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": { "kind": { "type": "string" } },
+                        "required": ["kind"]
+                    },
+                    "undo_label": "Plugin point"
+                },
+                {
+                    "id": "cvifc.adjust", "title": "Adjust",
+                    "kind": "Command", "undo_label": "Adjust"
+                }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].kind, DeclaredCommandKind::HostOp);
+        assert_eq!(commands[0].op.as_deref(), Some("entity.create@1"));
+        assert_eq!(commands[0].undo_label, "Plugin point");
+        assert!(commands[0].input_schema.is_some());
+        assert_eq!(commands[1].kind, DeclaredCommandKind::Command);
+        assert_eq!(commands[1].op, None);
+        assert_eq!(commands[1].input_schema, None);
+    }
+
+    /// A duplicate id drops the later command with a problem line; the
+    /// first one stands.
+    #[test]
+    fn declared_commands_drop_a_duplicate_id() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.one", "title": "One", "kind": "Command",
+                  "undo_label": "One" },
+                { "id": "cvifc.one", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].title, "One");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("cvifc.one"), "{problems:?}");
+        assert!(problems[0].contains("repeats"), "{problems:?}");
+    }
+
+    /// An id is one visible word: a command whose id carries a control
+    /// character, a line break, a path separator, or is blank, is dropped
+    /// with a problem naming it — and a multi-byte id stands beside them.
+    #[test]
+    fn declared_commands_drop_an_id_that_is_no_whole_word() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.гут", "title": "Gut", "kind": "Command",
+                  "undo_label": "Gut" },
+                { "id": "cvifc.back\u{7}space", "title": "Bell",
+                  "kind": "Command", "undo_label": "Bell" },
+                { "id": "cvifc.line\nbreak", "title": "Line",
+                  "kind": "Command", "undo_label": "Line" },
+                { "id": "cvifc.path/slash", "title": "Slash",
+                  "kind": "Command", "undo_label": "Slash" },
+                { "id": "cvifc.path\\back", "title": "Back",
+                  "kind": "Command", "undo_label": "Back" },
+                { "id": "   ", "title": "Blank", "kind": "Command",
+                  "undo_label": "Blank" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1, "only the multi-byte id stands");
+        assert_eq!(commands[0].id, "cvifc.гут");
+        assert_eq!(problems.len(), 5, "{problems:?}");
+        assert!(problems[0].contains("cvifc.back"), "{problems:?}");
+        assert!(problems[0].contains("control"), "{problems:?}");
+        assert!(problems[1].contains(r"cvifc.line\nbreak"), "{problems:?}");
+        assert!(problems[1].contains("line break"), "{problems:?}");
+        assert!(problems[2].contains("cvifc.path/slash"), "{problems:?}");
+        assert!(problems[2].contains("path separators"), "{problems:?}");
+        assert!(problems[3].contains(r"cvifc.path\\back"), "{problems:?}");
+        assert!(problems[4].contains("blank"), "{problems:?}");
+    }
+
+    /// Two commands whose ids differ only in letter case are not both
+    /// kept: the second is refused with both ids named (the host's
+    /// dispatch compares the names it runs in any case), and a multi-byte
+    /// id stands beside them.
+    #[test]
+    fn declared_commands_drop_an_id_repeated_in_any_letter_case() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.make", "title": "Make", "kind": "Command",
+                  "undo_label": "Make" },
+                { "id": "CVIFC.MAKE", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.цифра", "title": "Digit", "kind": "Command",
+                  "undo_label": "Digit" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 2, "the case-only repeat is dropped");
+        assert_eq!(commands[1].id, "cvifc.цифра");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("cvifc.make"), "{problems:?}");
+        assert!(problems[0].contains("CVIFC.MAKE"), "{problems:?}");
+        assert!(problems[0].contains("letter case"), "{problems:?}");
+    }
+
+    /// The case comparison is over the uppercase forms of the whole ids,
+    /// the way the host's dispatch compares the names it runs, so it
+    /// reaches the letters `eq_ignore_ascii_case` never leaves ASCII for:
+    /// ids repeating through `é`/`É` or `д`/`Д` are refused like an ASCII
+    /// repeat, while two multi-byte ids that are no case pair both stand.
+    #[test]
+    fn declared_commands_drop_an_id_repeated_in_a_non_ascii_letter_case() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.café", "title": "Cafe", "kind": "Command",
+                  "undo_label": "Cafe" },
+                { "id": "cvifc.cafÉ", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.мир", "title": "Peace", "kind": "Command",
+                  "undo_label": "Peace" },
+                { "id": "cvifc.Мир", "title": "Again", "kind": "Command",
+                  "undo_label": "Again" },
+                { "id": "cvifc.éè", "title": "Accents", "kind": "Command",
+                  "undo_label": "Accents" },
+                { "id": "cvifc.èé", "title": "Swapped", "kind": "Command",
+                  "undo_label": "Swapped" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(
+            commands.len(),
+            4,
+            "the two case repeats drop, the accented pair stands"
+        );
+        assert_eq!(commands[0].id, "cvifc.café");
+        assert_eq!(commands[1].id, "cvifc.мир");
+        assert_eq!(commands[2].id, "cvifc.éè");
+        assert_eq!(commands[3].id, "cvifc.èé");
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("cvifc.café"), "{problems:?}");
+        assert!(problems[0].contains("cvifc.cafÉ"), "{problems:?}");
+        assert!(problems[0].contains("letter case"), "{problems:?}");
+        assert!(problems[1].contains("cvifc.мир"), "{problems:?}");
+        assert!(problems[1].contains("cvifc.Мир"), "{problems:?}");
+    }
+
+    /// A `HostOp` naming an operation the host does not serve is dropped
+    /// with a problem naming it.
+    #[test]
+    fn declared_commands_drop_an_unknown_op() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.good", "title": "Good", "kind": "Command",
+                  "undo_label": "Good" },
+                { "id": "cvifc.bad", "title": "Bad", "kind": "HostOp",
+                  "op": "civil.adjust_gradient@1",
+                  "input_schema": { "type": "object" }, "undo_label": "Bad" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1, "the valid command stands");
+        assert_eq!(commands[0].id, "cvifc.good");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("cvifc.bad"), "{problems:?}");
+        assert!(problems[0].contains("does not serve"), "{problems:?}");
+    }
+
+    /// An argument schema outside the declared limits drops the command:
+    /// a `$ref` (references are not followed) and a schema nested past the
+    /// depth cap are each refused, the way the record schemas are.
+    #[test]
+    fn declared_commands_drop_a_schema_over_a_limit() {
+        let command = |schema: serde_json::Value| {
+            parse_declared_commands(&serde_json::json!({
+                "commands": [ { "id": "cvifc.host", "title": "Host",
+                    "kind": "HostOp", "op": "entity.create@1",
+                    "input_schema": schema, "undo_label": "Host" } ]
+            }))
+        };
+        let (commands, problems) = command(serde_json::json!({
+            "type": "object", "properties": { "a": { "$ref": "#" } }
+        }));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("$ref"), "{problems:?}");
+        // 34 nested `items` wrappers: past the 32-level depth cap.
+        let mut schema = serde_json::json!({ "type": "string" });
+        for _ in 0..34 {
+            schema = serde_json::json!({ "items": schema });
+        }
+        let (commands, problems) = command(schema);
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("32"), "{problems:?}");
+        // A pattern needing backtracking is refused too.
+        let (commands, problems) = command(serde_json::json!({
+            "type": "object", "properties": { "a": { "type": "string",
+            "pattern": "(?=x)" } }
+        }));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("backtracking"), "{problems:?}");
+    }
+
+    /// The `Recipe` kind is not accepted in this stage: the command is
+    /// refused with a problem line, and its valid sibling stands.
+    #[test]
+    fn declared_commands_refuse_a_recipe() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.zone", "title": "Speed zone", "kind": "Recipe",
+                  "undo_label": "Zone" },
+                { "id": "cvifc.ok", "title": "Ok", "kind": "Command",
+                  "undo_label": "Ok" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].id, "cvifc.ok");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("Recipe"), "{problems:?}");
+        assert!(problems[0].contains("not accepted yet"), "{problems:?}");
+    }
+
+    /// A `Command` kind naming an op is refused: the descriptor must agree
+    /// with its kind (plan 6.6).
+    #[test]
+    fn declared_commands_refuse_a_command_kind_that_names_an_op() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.mixed", "title": "Mixed", "kind": "Command",
+                  "op": "entity.create@1", "undo_label": "Mixed" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("names no op"), "{problems:?}");
+    }
+
+    /// A command entry with a key the host does not read — here the plan's
+    /// `applies_to` — is refused with a problem naming the key and the
+    /// later stage; its valid sibling stands.
+    #[test]
+    fn declared_commands_refuse_a_key_the_host_does_not_read() {
+        let declarations = serde_json::json!({
+            "commands": [
+                { "id": "cvifc.zone", "title": "Zone", "kind": "HostOp",
+                  "op": "entity.create@1", "input_schema": { "type": "object" },
+                  "undo_label": "Zone", "applies_to": ["cogo_point"] },
+                { "id": "cvifc.ok", "title": "Ok", "kind": "Command",
+                  "undo_label": "Ok" }
+            ]
+        });
+        let (commands, problems) = parse_declared_commands(&declarations);
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].id, "cvifc.ok");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("applies_to"), "{problems:?}");
+        assert!(problems[0].contains("later stage"), "{problems:?}");
+    }
+
+    /// An argument schema that is an object but not a valid JSON Schema —
+    /// `{"type": 7}` — drops the command at load with a problem naming the
+    /// keyword, and a nested keyword is checked too; a boolean nested
+    /// schema is valid and stands.
+    #[test]
+    fn declared_commands_drop_a_schema_that_is_not_valid_json_schema() {
+        let command = |schema: serde_json::Value| {
+            parse_declared_commands(&serde_json::json!({
+                "commands": [ { "id": "cvifc.host", "title": "Host",
+                    "kind": "HostOp", "op": "entity.create@1",
+                    "input_schema": schema, "undo_label": "Host" } ]
+            }))
+        };
+        let (commands, problems) = command(serde_json::json!({ "type": 7 }));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("not a valid"), "{problems:?}");
+        assert!(problems[0].contains("\"type\""), "{problems:?}");
+        let (commands, problems) = command(serde_json::json!({
+            "type": "object", "properties": { "a": { "required": "x" } }
+        }));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("\"required\""), "{problems:?}");
+        let (commands, problems) = command(serde_json::json!({
+            "type": "object", "properties": { "a": false }, "required": ["a"]
+        }));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands.len(), 1);
+    }
+
+    /// A plugin declaring more than [`MAX_COMMANDS`] commands keeps the
+    /// first 256; the excess is dropped with one problem line.
+    #[test]
+    fn declared_commands_keep_at_most_max_commands() {
+        let entries: Vec<serde_json::Value> = (0..=MAX_COMMANDS)
+            .map(|index| {
+                serde_json::json!({ "id": format!("cvifc.command{index}"),
+                    "title": "Command", "kind": "Command",
+                    "undo_label": "Command" })
+            })
+            .collect();
+        let (commands, problems) =
+            parse_declared_commands(&serde_json::json!({ "commands": entries }));
+        assert_eq!(commands.len(), MAX_COMMANDS);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("256"), "{problems:?}");
+        assert_eq!(commands[MAX_COMMANDS - 1].id, "cvifc.command255");
+    }
+
+    /// The read `ops.commands@1` answers every item with the parsed list —
+    /// and a plugin without commands with an empty list. Undo settings are
+    /// refused per item, as for every read.
+    #[test]
+    fn the_commands_read_answers_a_plugin_with_and_without_commands() {
+        let request = || OpRequest::new(21, OP_COMMANDS, 4, "{}".to_owned());
+        let commands = vec![DeclaredCommand {
+            id: "cvifc.make_point".to_owned(),
+            title: "Make point".to_owned(),
+            kind: DeclaredCommandKind::HostOp,
+            op: Some(OP_CREATE.to_owned()),
+            input_schema: Some(serde_json::json!({ "type": "object" })),
+            undo_label: "Plugin point".to_owned(),
+        }];
+        let response = commands_response("test.commands.plugin", &commands, &request()).unwrap();
+        assert_eq!(response.request_id, 21);
+        assert_eq!(response.results.len(), 1);
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the read applies its item");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        assert_eq!(summary["plugin"], "test.commands.plugin");
+        assert_eq!(summary["commands"][0]["id"], "cvifc.make_point");
+        assert_eq!(summary["commands"][0]["kind"], "HostOp");
+        assert_eq!(summary["commands"][0]["op"], OP_CREATE);
+        assert_eq!(response.undo_step, None);
+
+        let response = commands_response("test.commands.plain", &[], &request()).unwrap();
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("a plugin without commands is answered too");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        assert_eq!(summary["plugin"], "test.commands.plain");
+        assert_eq!(summary["commands"].as_array().map(Vec::len), Some(0));
+
+        let mut with_undo = request();
+        with_undo.undo = Some(OpUndo {
+            label: "catalog".to_owned(),
+            mode: OpUndoMode::Auto,
+        });
+        let response = commands_response("p", &commands, &with_undo).unwrap();
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+        ));
+    }
+
+    /// The read `ops.commands@1` takes no arguments: an item with any
+    /// argument key is refused per item with one field error naming it,
+    /// and an item whose arguments are not a JSON object is refused too.
+    #[test]
+    fn the_commands_read_refuses_an_item_with_unknown_keys() {
+        let commands = Vec::new();
+        let request = OpRequest {
+            request_id: 22,
+            op_id: OP_COMMANDS.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items: vec![
+                OpItem { item_id: 1, args_json: "{}".to_owned() },
+                OpItem {
+                    item_id: 2,
+                    args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+                },
+                OpItem {
+                    item_id: 3,
+                    args_json: r#"{"a":1,"b":2}"#.to_owned(),
+                },
+                OpItem { item_id: 4, args_json: "[1]".to_owned() },
+            ],
+        };
+        let response = commands_response("p", &commands, &request).unwrap();
+        assert_eq!(response.results.len(), 4);
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Applied { .. }
+        ));
+        let OpItemOutcome::Rejected { code, field_errors, .. } = &response.results[1].outcome
+        else {
+            panic!("an item with an unknown key is refused");
+        };
+        assert_eq!(code, "InvalidRequest");
+        assert_eq!(field_errors.len(), 1);
+        assert_eq!(field_errors[0].path, "/kind");
+        assert_eq!(field_errors[0].code, "UnknownKey");
+        let OpItemOutcome::Rejected { field_errors, .. } = &response.results[2].outcome
+        else {
+            panic!("an item with unknown keys is refused");
+        };
+        let paths: Vec<&str> = field_errors.iter().map(|error| error.path.as_str()).collect();
+        assert_eq!(paths, vec!["/a", "/b"]);
+        assert!(matches!(
+            &response.results[3].outcome,
+            OpItemOutcome::Rejected { message, .. }
+                if message == "the item's arguments are not a JSON object"
+        ));
     }
 }

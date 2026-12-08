@@ -1307,8 +1307,8 @@ pub trait BuiltinPlugin: Send + Sync {
     }
 
     /// The plugin's declarations as JSON text (API v47, additive):
-    /// capabilities and record schemas; later versions add commands and
-    /// kinds. `None` for a plugin without declarations (the default).
+    /// capabilities, record schemas and commands; later versions add kinds.
+    /// `None` for a plugin without declarations (the default).
     ///
     /// The text is data of the plugin binary, returned as text and not as a
     /// struct so that a plugin compiled against an older API keeps loading
@@ -1323,6 +1323,19 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   JSON Schema of the record's JSON form; a schema for an app the
     ///   manifest does not declare is ignored.
     /// - `capabilities`: a list of names.
+    /// - `commands`: a list of `{ "id", "title", "kind", "op",
+    ///   "input_schema", "undo_label" }` (stage S07). `kind` is `Command`
+    ///   (the plugin carries the command out itself, through the existing
+    ///   dispatch) or `HostOp` (the host runs the operation `op` names,
+    ///   validating arguments against `input_schema` and opening the
+    ///   command's `undo_label` step). `Recipe` is refused in this stage.
+    ///   Commands are validated once when the plugin loads; an invalid one
+    ///   is dropped with an error line and never stops the others. These
+    ///   are the only keys read: a command that names any other key — the
+    ///   plan's `applies_to`, or a key of a later stage — is dropped with
+    ///   an error line naming the key. A declared command places nothing
+    ///   in a ribbon or a context menu yet; it is listed by the command
+    ///   reads and runs through the dispatch or the op it names.
     fn declarations(&self) -> Option<&'static str> {
         None
     }

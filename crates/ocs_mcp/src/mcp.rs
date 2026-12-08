@@ -162,6 +162,7 @@ pub(crate) const READ_OPS: &[&str] = &[
     "compare_captures",
     "plugin_panels",
     "plugin_ops",
+    "plugin_commands",
 ];
 pub(crate) const EXECUTE_OPS: &[&str] = &[
     "new",
@@ -227,6 +228,7 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
     "page_setup_set",
     "viewport_create",
     "draworder",
+    "plugin_command",
     "file_identity",
     "save",
     "save_verified",
@@ -6896,8 +6898,10 @@ mod tests {
         // Generates cleanly without exponential blowup: compact schema budget
         // accounts for the execute ops (including records_create, script_run,
         // command) and batch read-step schema without duplicating $defs.
+        // The declared-command run `plugin_command` (api v47, S07) joined the
+        // execute facade, so the budget follows it.
         assert!(
-            json_str.len() < 56_000,
+            json_str.len() < 57_500,
             "schema size is {} bytes",
             json_str.len()
         );

@@ -25,8 +25,12 @@
 //! the host's own change and removal functions cover, behind the same
 //! capability, and since S05c join the calling plugin's open undo group
 //! (`undo.mode` `JoinExisting`, or `Auto` while the group is open) — of the
-//! write ops only `entity.update@1` takes best-effort requests. Operations
-//! are added here per stage; each brings
+//! write ops only `entity.update@1` takes best-effort requests. The read
+//! `ops.commands@1` (S07) answers the calling
+//! plugin's own declared commands, parsed and validated once when the
+//! plugin loaded; the helpers behind it serve the bridge reads
+//! `plugin_commands` and `plugin_command`. Operations are added here per
+//! stage; each brings
 //! its argument schema, its caps, its tests and its check of the calling
 //! plugin's rights.
 
@@ -120,8 +124,146 @@ pub(crate) fn invoke(
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
         ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),
         ops::OP_DELETE => crate::plugin::updates::entity_delete(context, request),
+        ops::OP_COMMANDS => ops::commands_response(
+            context.plugin_id,
+            &declared_commands_of(context.plugin_id),
+            request,
+        ),
         _ => ops::invoke_builtin(request),
     }
+}
+
+/// The parsed declared commands of one plugin (S07): the manager's process
+/// carries them, parsed and validated once at spawn. A test's installed
+/// declarations stand in for a process (parsed through the same validation
+/// the spawn runs); production never reads the stand-in.
+pub(crate) fn declared_commands_of(
+    plugin_id: &str,
+) -> Vec<ocs_plugin_api::ops::DeclaredCommand> {
+    let from_process = crate::plugin::external::with_manager(|manager| {
+        manager
+            .process(plugin_id)
+            .map(|process| process.commands().to_vec())
+    });
+    #[cfg(test)]
+    let from_process = from_process.or_else(|| {
+        crate::plugin::writes::test_declarations(plugin_id).and_then(|text| {
+            serde_json::from_str::<serde_json::Value>(text)
+                .ok()
+                .map(|json| ops::parse_declared_commands(&json).0)
+        })
+    });
+    from_process.unwrap_or_default()
+}
+
+/// One plugin's one declared command by ids (S07), for the bridge run
+/// `plugin_command`. An unknown plugin or command id answers none.
+pub(crate) fn declared_command_of(
+    plugin_id: &str,
+    command_id: &str,
+) -> Option<ocs_plugin_api::ops::DeclaredCommand> {
+    let from_process =
+        crate::plugin::external::with_manager(|manager| {
+            manager.declared_command(plugin_id, command_id)
+        });
+    #[cfg(test)]
+    let from_process = from_process.or_else(|| {
+        declared_commands_of(plugin_id)
+            .into_iter()
+            .find(|command| command.id == command_id)
+    });
+    from_process
+}
+
+/// The declared commands of every loaded plugin (S07) as
+/// `(plugin id, commands)` in load order — the bridge read
+/// `plugin_commands` lists them. Disabled plugins contribute nothing. A
+/// test's installed declarations stand in for processes; production never
+/// reads the stand-ins.
+pub(crate) fn declared_commands_all(
+    is_disabled: &dyn Fn(&str) -> bool,
+) -> Vec<(String, Vec<ocs_plugin_api::ops::DeclaredCommand>)> {
+    let loaded = crate::plugin::external::with_manager(|manager| {
+        manager.declared_commands(|id| is_disabled(id))
+    });
+    // A test's installed declarations stand in for processes; production
+    // never reads the stand-ins.
+    #[cfg(test)]
+    let mut plugins = loaded;
+    #[cfg(not(test))]
+    let plugins = loaded;
+    #[cfg(test)]
+    for (plugin_id, text) in crate::plugin::writes::test_declarations_all() {
+        if plugins.iter().any(|(loaded, _)| *loaded == plugin_id) || is_disabled(&plugin_id) {
+            continue;
+        }
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(text) {
+            let (commands, _) = ops::parse_declared_commands(&json);
+            if !commands.is_empty() {
+                plugins.push((plugin_id, commands));
+            }
+        }
+    }
+    plugins
+}
+
+/// Validates the arguments a bridge caller sent for a declared `HostOp`
+/// command against the command's schema (S07): the same bounded-schema law
+/// the record-write gate applies, with per-field reasons bounded like its.
+pub(crate) fn validate_command_arguments(
+    command_id: &str,
+    schema: &serde_json::Value,
+    args: &serde_json::Value,
+) -> Result<(), String> {
+    crate::plugin::record_schemas::schema_within_limits(schema).map_err(|reason| {
+        format!("command {command_id:?} has an invalid schema: {reason}")
+    })?;
+    let validator = ocs_base::schema_validation::compile_validator(schema)
+        .map_err(|reason| format!("command {command_id:?} has an invalid schema: {reason}"))?;
+    let mut field_errors: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for error in validator.iter_errors(args) {
+        if field_errors.len() == ops::MAX_OP_FIELD_ERRORS {
+            truncated = true;
+            break;
+        }
+        // The path inside the arguments, with the root written as `/`. A
+        // required or unexpected property is reported at the object, so the
+        // field name is appended — the same shape the record-write gate's
+        // reasons take (`ocs_base::schema_validation`).
+        let mut path = error.instance_path().to_string();
+        if path.is_empty() {
+            path.push('/');
+        }
+        match error.kind() {
+            // The missing (or unexpected) member: jsonschema reports the
+            // error at the object, and carries the member as a JSON value.
+            jsonschema::error::ValidationErrorKind::Required { property } => {
+                if let Some(name) = property.as_str() {
+                    path.push_str(&format!("/{}", name.replace('~', "~0").replace('/', "~1")));
+                }
+            }
+            jsonschema::error::ValidationErrorKind::AdditionalProperties { unexpected } => {
+                if let Some(name) = unexpected.first() {
+                    path.push_str(&format!("/{}", name.replace('~', "~0").replace('/', "~1")));
+                }
+            }
+            _ => {}
+        }
+        field_errors.push(format!("{path}: {error}"));
+    }
+    if field_errors.is_empty() {
+        return Ok(());
+    }
+    let more = if truncated {
+        " (further errors not shown)"
+    } else {
+        ""
+    };
+    Err(format!(
+        "the arguments for command {command_id:?} do not match its schema: {}{more}",
+        field_errors.join("; ")
+    ))
 }
 
 #[cfg(test)]
@@ -264,5 +406,91 @@ mod tests {
             OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
         ));
         assert_eq!(response.undo_step, None);
+    }
+
+    // ── S07: declared commands ────────────────────────────────────────────
+
+    /// The commands a test installs stand in for a parsed process (the
+    /// declarations are parsed through the same validation the spawn runs).
+    const COMMAND_DECLARATIONS: &str = concat!(
+        r#"{"capabilities":["entity.write.cogo_point@1"],"#,
+        r#""commands":["#,
+        r#"{ "id": "test.make_point", "title": "Make point", "kind": "HostOp","#,
+        r#""op": "entity.create@1","#,
+        r#""input_schema": { "type": "object", "properties": { "kind": "#,
+        r#"{ "type": "string" } }, "required": ["kind"] }, "#,
+        r#""undo_label": "Plugin point" },"#,
+        r#"{ "id": "test.adjust", "title": "Adjust", "kind": "Command","#,
+        r#""undo_label": "Adjust" } ]}"#,
+    );
+
+    /// The read `ops.commands@1` answers the calling plugin's own declared
+    /// commands — and a plugin whose declarations carry none with an empty
+    /// list.
+    #[test]
+    fn the_commands_read_answers_the_caller_with_and_without_commands() {
+        let invoke_as = |plugin_id: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            let mut host = HostSession::new(&mut app, 0);
+            let mut context = OpContext {
+                plugin_id,
+                session: &mut host,
+            };
+            super::invoke(&mut context, &request(ocs_plugin_api::ops::OP_COMMANDS))
+        };
+        let _declared = crate::plugin::writes::install_test_declarations(
+            "test.commands.plugin",
+            COMMAND_DECLARATIONS,
+        );
+        let response = invoke_as("test.commands.plugin").unwrap();
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("the read applies its item");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        let ids: Vec<&str> = summary["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|command| command["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["test.make_point", "test.adjust"]);
+        assert_eq!(summary["commands"][0]["op"], "entity.create@1");
+        assert_eq!(summary["commands"][1]["kind"], "Command");
+
+        let _plain = crate::plugin::writes::install_test_declarations(
+            "test.commands.plain",
+            r#"{"capabilities":[]}"#,
+        );
+        let response = invoke_as("test.commands.plain").unwrap();
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("a plugin without commands is answered too");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        assert_eq!(summary["commands"].as_array().map(Vec::len), Some(0));
+    }
+
+    /// The command-argument gate: a valid call passes, a broken one is
+    /// refused with per-field paths, and the reason names the command.
+    #[test]
+    fn command_arguments_are_validated_per_field() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": { "kind": { "type": "string" }, "size":
+                { "type": "integer", "minimum": 1 } },
+            "required": ["kind"],
+            "additionalProperties": false
+        });
+        let valid = serde_json::json!({ "kind": "cogo_point" });
+        assert!(validate_command_arguments("test.make_point", &schema, &valid).is_ok());
+        let refusal = validate_command_arguments(
+            "test.make_point",
+            &schema,
+            &serde_json::json!({ "kind": 7, "size": 0, "extra": true }),
+        )
+        .unwrap_err();
+        assert!(refusal.contains("test.make_point"), "{refusal}");
+        assert!(refusal.contains("/kind"), "{refusal}");
+        assert!(refusal.contains("/size"), "{refusal}");
+        assert!(refusal.contains("/extra"), "{refusal}");
     }
 }

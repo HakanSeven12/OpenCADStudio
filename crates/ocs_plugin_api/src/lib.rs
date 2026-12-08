@@ -128,10 +128,10 @@ pub use process::{DispatchResult, PluginError, PluginManager, PluginProcess};
 
 #[cfg(feature = "host")]
 pub use ops::{
-    OpApply, OpDescriptor, OpEffect, OpFieldError, OpFrameError, OpItem, OpItemOutcome,
-    OpItemResult, OpRequest, OpResponse, OpUndo, OpUndoMode, OpUndoStep, MAX_OP_ID_LEN,
-    MAX_OP_ITEMS, MAX_OP_JSON_BYTES, MAX_OP_REQUEST_BYTES, MAX_OP_RESPONSE_BYTES, MAX_OP_TEXT_LEN,
-    OP_CATALOG,
+    DeclaredCommand, DeclaredCommandKind, OpApply, OpDescriptor, OpEffect, OpFieldError,
+    OpFrameError, OpItem, OpItemOutcome, OpItemResult, OpRequest, OpResponse, OpUndo, OpUndoMode,
+    OpUndoStep, MAX_OP_ID_LEN, MAX_OP_ITEMS, MAX_OP_JSON_BYTES, MAX_OP_REQUEST_BYTES,
+    MAX_OP_RESPONSE_BYTES, MAX_OP_TEXT_LEN, OP_CATALOG,
 };
 
 #[cfg(feature = "host")]

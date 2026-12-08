@@ -368,6 +368,7 @@ impl OpenCADStudio {
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
                             keypad_decimal_point: self.prefs.keypad_decimal_point,
+                            typed_numbers: self.prefs.typed_numbers,
                             ui_scale_percent: self.prefs.ui_scale_percent,
                             zoom_factor: self.prefs.zoom_factor,
                             texteditmode: self.prefs.texteditmode,

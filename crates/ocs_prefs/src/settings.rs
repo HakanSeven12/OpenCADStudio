@@ -281,6 +281,11 @@ pub struct UserSettings {
     /// The numeric keypad's decimal key always types a decimal point; off,
     /// it types the layout's character (a comma then separates coordinates).
     pub keypad_decimal_point: bool,
+    /// Options > User Preferences > Typed numbers: how a typed length or
+    /// angle is read (unit names in a drawing with no unit, the feet and inch
+    /// marks, the dash, the decimal comma, a leading `=`, unit checks, the
+    /// angle unit of trigonometry).
+    pub typed_numbers: crate::entities::entry::EntryConventions,
     /// Interface scale in percent, on top of the display's own scale.
     pub ui_scale_percent: u16,
     pub zoom_factor: i32,
@@ -948,6 +953,7 @@ impl Default for UserSettings {
             // A Mac's built-in trackpad is the common case there.
             touchpad_pan: cfg!(target_os = "macos"),
             keypad_decimal_point: true,
+            typed_numbers: crate::entities::entry::EntryConventions::DEFAULT,
             ui_scale_percent: 100,
             zoom_factor: 60,
             cursor_size: 5,

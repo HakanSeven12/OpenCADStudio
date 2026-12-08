@@ -1952,6 +1952,27 @@ common =
     .dynamic-ucs-off = 동적 UCS: 꺼짐
     .touchpad-scroll-pans-ctrl-scroll-or-pinch-zooms = 터치패드: 스크롤은 화면 이동, Ctrl+스크롤 또는 핀치는 확대/축소
     .numeric-keypad-decimal-key-always-types-a-point = 숫자 키패드: 소수점 키는 항상 마침표를 입력 (끄기: 레이아웃의 문자, 쉼표로 좌표를 구분)
+    .typed-numbers = Typed numbers
+    .typed-unitless-reads-unit-names-as = Drawings with no unit read unit names as
+    .typed-unitless-desc = In a drawing with no insertion unit (INSUNITS 0), how 55mm or 3in converts.
+    .typed-unitless-measurement = The measurement system (MEASUREMENT)
+    .typed-unitless-millimetres = Millimetres
+    .typed-unitless-refuse = Refuse unit names
+    .typed-inch-marks = Feet and inch marks
+    .typed-inch-marks-desc = Convert: 5' is 1524 in a drawing in millimetres. One unit is one inch: 5' is 60 in every drawing. Drawings that show feet and inches always read one unit as one inch.
+    .typed-inch-marks-convert = Convert to the drawing's unit
+    .typed-inch-marks-one-unit = One unit is one inch
+    .typed-dash-joins = A dash joins a whole number and a fraction (9-1/2 is 9.5)
+    .typed-dash-joins-desc = Off: 9-1/2 is 8.5. Drawings in architectural or fractional units always join.
+    .typed-decimal-comma = A comma at a single-value prompt is a decimal point
+    .typed-decimal-comma-desc = Off: 2,5 at such a prompt is an error.
+    .typed-needs-equals = Arithmetic needs a leading =
+    .typed-needs-equals-desc = On: type =2m+45cm. A fraction in front of a unit (1/2") and a mixed number (9 1/2) stay numbers.
+    .typed-check-units = Check units in arithmetic
+    .typed-check-units-desc = On: 2m * 3m is an area, so a length prompt refuses it. Off: it gives a number.
+    .typed-trig-unit = Trigonometry reads plain angles in
+    .typed-trig-unit-desc = The unit of a number with no angle unit in sin, cos and tan. An angle with a unit (30deg) is always correct.
+    .typed-trig-drawing-unit = The drawing's angle unit
     .interface-scale = 인터페이스 배율
     .zoom-factor = 줌 배율
     .how-far-one-wheel-notch-zooms-zoomfactor = 휠 한 칸이 확대하는 정도 (ZOOMFACTOR).

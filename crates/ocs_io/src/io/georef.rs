@@ -23,7 +23,9 @@ impl Georef {
 
     fn valid(self) -> Option<Self> {
         let [a, d, b, e, ..] = self.0;
-        (self.0.iter().all(|v| v.is_finite()) && (a * e - b * d).abs() > 0.0).then_some(self)
+        // The determinant can overflow to infinity with finite terms.
+        let det = a * e - b * d;
+        (self.0.iter().all(|v| v.is_finite()) && det.is_finite() && det != 0.0).then_some(self)
     }
 }
 
@@ -45,13 +47,18 @@ fn world_file(image: &Path) -> Option<Georef> {
             let Ok(text) = std::fs::read_to_string(image.with_extension(&name)) else {
                 continue;
             };
-            let terms: Vec<f64> = text
-                .split_whitespace()
-                .take(6)
-                .map(str::parse)
-                .collect::<Result<_, _>>()
-                .ok()?;
-            return Georef(terms.try_into().ok()?).valid();
+            // A world file that does not parse or is degenerate does not
+            // hide the next candidate (for example a stray `.jgw` beside a
+            // good `.wld`).
+            let terms: Result<Vec<f64>, _> =
+                text.split_whitespace().take(6).map(str::parse).collect();
+            if let Some(georef) = terms
+                .ok()
+                .and_then(|terms| <[f64; 6]>::try_from(terms).ok())
+                .and_then(|terms| Georef(terms).valid())
+            {
+                return Some(georef);
+            }
         }
     }
     None
@@ -183,6 +190,27 @@ fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A broken or degenerate world file falls through to the next one, and
+    /// a determinant that overflows is rejected.
+    #[test]
+    fn broken_world_file_falls_through_to_wld() {
+        let dir = std::env::temp_dir().join(format!("ocs_georef_fall_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let jpg = dir.join("site.jpg");
+        let jpg = jpg.to_str().unwrap();
+        std::fs::write(dir.join("site.wld"), "2\n0\n0\n-2\n500001\n4000099\n").unwrap();
+
+        std::fs::write(dir.join("site.jgw"), "not a world file\n").unwrap();
+        let (corner, _, _) = find(jpg).expect("falls through to .wld").placement(50);
+        assert_eq!(corner, DVec3::new(500000.0, 4000000.0, 0.0));
+
+        // Finite terms whose determinant is infinite.
+        std::fs::write(dir.join("site.jgw"), "1e200\n0\n0\n-1e200\n0\n0\n").unwrap();
+        let (corner, _, _) = find(jpg).expect("falls through to .wld").placement(50);
+        assert_eq!(corner, DVec3::new(500000.0, 4000000.0, 0.0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     /// A world file and the equivalent GeoTIFF tags place the image alike.
     #[test]

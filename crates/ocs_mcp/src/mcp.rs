@@ -7359,3 +7359,71 @@ mod tests {
         assert_eq!(resolved["handle"], json!("2A"));
     }
 }
+
+/// Property-style checks for the hand-written parsers on the MCP boundary:
+/// arbitrary input must never panic, and what a parser accepts must rebuild
+/// to the same value. A small deterministic generator keeps a failure
+/// reproducible without adding a fuzzing dependency.
+#[cfg(test)]
+mod parser_properties {
+    use super::*;
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        /// A string from a pool of the characters these parsers split on.
+        fn text(&mut self, max_len: usize) -> String {
+            const POOL: &[&str] = &[
+                "%", "2", "F", "0", "/", ":", "[", "]", "-", ".", "p", "n", "g", " ", "\t",
+                "\"", "é", "中", "\u{2028}", "\\", "+", "&", "=", "1", "9",
+            ];
+            let len = (self.next() as usize) % (max_len + 1);
+            (0..len).map(|_| POOL[(self.next() as usize) % POOL.len()]).collect()
+        }
+    }
+
+    #[test]
+    fn the_uri_segment_codec_is_a_round_trip_and_never_panics() {
+        let mut rng = Lcg(7);
+        for _ in 0..2000 {
+            let text = rng.text(24);
+            assert_eq!(decode_uri_segment(&encode_uri_segment(&text)), Some(text));
+            // Whatever an untrusted URI holds, decoding answers, it does not panic.
+            let _ = decode_uri_segment(&rng.text(24));
+        }
+        for bad in ["%", "%2", "%zz", "%FF", "%C3"] {
+            assert_eq!(decode_uri_segment(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_tile_subpath_parser_never_panics_and_round_trips() {
+        let mut rng = Lcg(11);
+        for _ in 0..2000 {
+            let raw = rng.text(32);
+            if let Some((level, x, y, is_json)) = parse_tile_subpath(&raw) {
+                let rebuilt = format!(
+                    "{level}/{x}/{y}{}",
+                    if is_json { ".json" } else { ".png" }
+                );
+                assert_eq!(
+                    parse_tile_subpath(&rebuilt),
+                    Some((level, x, y, is_json)),
+                    "{raw:?}"
+                );
+            }
+        }
+        assert_eq!(parse_tile_subpath("1/2/3"), Some((1, 2, 3, false)));
+        assert_eq!(parse_tile_subpath("1/2/3.json"), Some((1, 2, 3, true)));
+        assert_eq!(parse_tile_subpath("1/2"), None);
+        assert_eq!(parse_tile_subpath("4294967296/0/0"), None);
+    }
+}

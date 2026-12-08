@@ -210,7 +210,8 @@ fn hostname(value: &str) -> String {
     if let Some(rest) = value.strip_prefix('[') {
         return match rest.split_once(']') {
             Some((address, tail))
-                if tail.is_empty() || tail.strip_prefix(':').is_some_and(digits) =>
+                if (tail.is_empty() || tail.strip_prefix(':').is_some_and(digits))
+                    && !address.contains(['[', ']']) =>
             {
                 address.to_string()
             }
@@ -226,10 +227,13 @@ fn hostname(value: &str) -> String {
 }
 
 fn origin(value: &str) -> String {
+    // Trim and lowercase, and drop any trailing slashes: an allowlist entry and
+    // a request header must normalize to the same text. Both classes are
+    // stripped in one pass so normalizing twice gives the same answer.
     value
         .trim()
         .to_lowercase()
-        .trim_end_matches('/')
+        .trim_end_matches(|c: char| c == '/' || c.is_whitespace())
         .to_string()
 }
 
@@ -721,5 +725,61 @@ mod tests {
         assert!(!bearer_matches(TOKEN, TOKEN));
         assert!(!bearer_matches(&format!("Bearer {}", &TOKEN[..31]), TOKEN));
         assert!(!bearer_matches("Bearer", TOKEN));
+    }
+}
+
+/// Property-style checks for the header parsers: arbitrary input must never
+/// panic, and normalization must be idempotent. The generator is
+/// deterministic, so a failure reproduces exactly.
+#[cfg(test)]
+mod parser_properties {
+    use super::*;
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        fn text(&mut self, max_len: usize) -> String {
+            const POOL: &[&str] = &[
+                " ", "\t", ":", "/", "[", "]", "h", "t", "t", "p", "s", "e", "c", "u", "r",
+                "B", "b", "a", "r", "0", "8", "1", "%", "é",
+            ];
+            let len = (self.next() as usize) % (max_len + 1);
+            (0..len).map(|_| POOL[(self.next() as usize) % POOL.len()]).collect()
+        }
+    }
+
+    #[test]
+    fn host_and_origin_normalization_is_idempotent() {
+        let mut rng = Lcg(3);
+        for _ in 0..3000 {
+            let raw = rng.text(20);
+            assert_eq!(hostname(&hostname(&raw)), hostname(&raw), "{raw:?}");
+            assert_eq!(origin(&origin(&raw)), origin(&raw), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn the_bearer_check_is_exact_and_never_panics() {
+        let mut rng = Lcg(5);
+        for _ in 0..3000 {
+            let token = rng.text(12);
+            // The check trims the credential, so only trim-stable tokens match.
+            if !token.is_empty() && token == token.trim() {
+                assert!(bearer_matches(&format!("Bearer {token}"), &token), "{token:?}");
+                assert!(bearer_matches(&format!("bearer  {token}  "), &token), "{token:?}");
+                assert!(!bearer_matches(&format!("Bearer {token}x"), &token), "{token:?}");
+                assert!(!bearer_matches(&format!("Basic {token}"), &token), "{token:?}");
+            }
+            // Arbitrary headers never panic.
+            let _ = bearer_matches(&rng.text(20), &rng.text(12));
+        }
     }
 }

@@ -16,10 +16,12 @@ pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
     ("CTRL+W", "TOGGLESELECTIONCYCLING"),
 ];
 /// Ctrl+click is the right-click of a one-button macOS mouse, so only the
-/// other platforms give Ctrl+right-click the snap menu.
+/// other platforms give Ctrl+right-click the snap menu. Ctrl+F4 closes the
+/// active drawing, the document-window key there (#4418).
 #[cfg(not(target_os = "macos"))]
 pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
     ("CTRL+RIGHTCLICK", "SNAPMENU"),
+    ("CTRL+F4", "CLOSE"),
     ("CTRL+W", "TOGGLESELECTIONCYCLING"),
 ];
 

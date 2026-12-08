@@ -307,6 +307,9 @@ impl Ribbon {
             };
         }
         if let Some((label, icon)) = crate::ui::menu_bar::entry_for_line(cmd) {
+            // A menu entry with no picture of its own (File > Close) takes
+            // the command's registered icon.
+            let icon = icon.or_else(|| crate::modules::registry::command_icon(cmd));
             return Face {
                 label: label.trim_end_matches('.').to_string(),
                 icon: icon.map_or(FaceIcon::Text, |icon| FaceIcon::Tool(IconKind::Svg(icon))),
@@ -1271,6 +1274,8 @@ fn standard_items() -> Vec<(String, QatItem)> {
             crate::tr!("ribbon-menu", "qat-redo"),
             QatItem::Builtin(QatBuiltin::Redo),
         ),
+        // Closes the active drawing (#4419); off until ticked.
+        (crate::t!("Close").into_owned(), command("CLOSE")),
         (
             crate::tr!("ribbon-menu", "qat-measure"),
             command("MEASURE_MENU"),

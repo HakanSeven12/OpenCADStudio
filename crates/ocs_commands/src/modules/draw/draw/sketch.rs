@@ -474,8 +474,8 @@ impl CadCommand for SketchCommand {
                 Some(CmdResult::NeedPoint)
             }
             InputStage::Increment => {
-                if let Ok(value) = input.parse::<f64>() {
-                    if value.is_finite() && value > 0.0 {
+                if let Some(value) = crate::entities::common::parse_typed_length(input) {
+                    if value > 0.0 {
                         self.increment = value.max(MIN_INCREMENT);
                         self.stage = InputStage::Drawing;
                     }
@@ -483,8 +483,11 @@ impl CadCommand for SketchCommand {
                 Some(CmdResult::NeedPoint)
             }
             InputStage::Tolerance => {
-                if let Ok(value) = input.parse::<f64>() {
-                    if value.is_finite() && (0.0..=1.0).contains(&value) {
+                if let Ok(value) = crate::entities::entry::parse_entry(
+                    input,
+                    crate::entities::entry::EntryKind::Scalar,
+                ) {
+                    if (0.0..=1.0).contains(&value) {
                         self.tolerance = value;
                         self.stage = InputStage::Drawing;
                     }

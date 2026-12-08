@@ -324,8 +324,12 @@ impl CadCommand for MlineCommand {
                 self.step = Step::Start;
             }
             Step::Scale => {
-                let value = token.replace(',', ".").parse::<f64>().ok()?;
-                if !value.is_finite() || value == 0.0 {
+                let value = crate::entities::entry::parse_entry(
+                    token,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .ok()?;
+                if value == 0.0 {
                     return None;
                 }
                 self.scale = value;

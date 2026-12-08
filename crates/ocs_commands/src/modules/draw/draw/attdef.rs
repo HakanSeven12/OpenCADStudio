@@ -661,6 +661,8 @@ impl CadCommand for AttdefCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        use crate::entities::common::{parse_typed_direction, parse_typed_length};
+        use crate::entities::entry::{parse_entry, EntryKind};
         let raw = text.trim();
         let word = raw.trim_start_matches('_').to_ascii_uppercase();
         match self.step {
@@ -789,8 +791,8 @@ impl CadCommand for AttdefCommand {
                     ))),
                 }
             }
-            Step::Height | Step::MHeight => match raw.parse::<f64>() {
-                Ok(v) if v > 0.0 => {
+            Step::Height | Step::MHeight => match parse_typed_length(raw) {
+                Some(v) if v > 0.0 => {
                     self.spec.height = v;
                     if self.step == Step::MHeight {
                         self.step = Step::Corner;
@@ -802,23 +804,23 @@ impl CadCommand for AttdefCommand {
                     self.step = Step::Rotation;
                     Some(CmdResult::NeedPoint)
                 }
-                Ok(_) => Some(CmdResult::ReportError(
+                Some(_) => Some(CmdResult::ReportError(
                     "Value must be positive and nonzero.".into(),
                 )),
-                Err(_) => Some(CmdResult::ReportError(
+                None => Some(CmdResult::ReportError(
                     "Requires numeric distance or two points.".into(),
                 )),
             },
-            Step::Rotation | Step::MRotation => match raw.parse::<f64>() {
-                Ok(v) => {
-                    self.spec.rotation = v.to_radians();
+            Step::Rotation | Step::MRotation => match parse_typed_direction(raw) {
+                Some(v) => {
+                    self.spec.rotation = v;
                     if self.step == Step::MRotation {
                         self.step = Step::Corner;
                         return Some(CmdResult::NeedPoint);
                     }
                     Some(self.finish())
                 }
-                Err(_) => Some(CmdResult::ReportError(
+                None => Some(CmdResult::ReportError(
                     "Requires valid numeric angle or second point.".into(),
                 )),
             },
@@ -878,7 +880,7 @@ impl CadCommand for AttdefCommand {
                     self.step = Step::Corner;
                     return Some(CmdResult::NeedPoint);
                 }
-                match t.parse::<f64>() {
+                match parse_entry(t, EntryKind::Scalar) {
                     Ok(v) if v > 0.0 => {
                         self.spec.line_spacing = v;
                         self.step = Step::Corner;
@@ -889,8 +891,8 @@ impl CadCommand for AttdefCommand {
                     )),
                 }
             }
-            Step::MWidth => match raw.parse::<f64>() {
-                Ok(v) if v >= 0.0 => {
+            Step::MWidth => match parse_typed_length(raw) {
+                Some(v) if v >= 0.0 => {
                     self.spec.boundary_width = v;
                     self.spec.value = self.lines.join("\\P");
                     Some(self.finish())
@@ -1170,16 +1172,24 @@ impl CadCommand for AttdefPickCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        use crate::entities::common::{parse_typed_angle, parse_typed_length};
         let raw = text.trim();
         if raw.is_empty() {
             return Some(self.on_enter());
         }
-        match raw.parse::<f64>() {
-            Ok(v) if self.kind == "R" || v > 0.0 => Some(self.back(&short(v))),
-            Ok(_) => Some(CmdResult::ReportError(
+        // The dialog's field takes a plain number: degrees for the rotation,
+        // drawing units for the height and the width.
+        let typed = if self.kind == "R" {
+            parse_typed_angle(raw).map(f64::to_degrees)
+        } else {
+            parse_typed_length(raw)
+        };
+        match typed {
+            Some(v) if self.kind == "R" || v > 0.0 => Some(self.back(&short(v))),
+            Some(_) => Some(CmdResult::ReportError(
                 "Value must be positive and nonzero.".into(),
             )),
-            Err(_) => Some(CmdResult::ReportError(
+            None => Some(CmdResult::ReportError(
                 "Requires numeric distance or two points.".into(),
             )),
         }

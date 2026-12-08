@@ -598,15 +598,15 @@ impl CadCommand for RevCloudCommand {
             // A typed point starts a length given as two points.
             Stage::ArcLength(None) if input.contains(',') => return None,
             Stage::ArcLength(None) => {
-                return Some(match input.parse::<f64>() {
-                    Ok(value) if value.is_finite() && value > 0.0 => {
+                return Some(match crate::entities::common::parse_typed_length(input) {
+                    Some(value) if value > 0.0 => {
                         self.arc_length = value;
                         self.arc_stored = true;
                         self.stage = Stage::Create;
                         CmdResult::NeedPoint
                     }
-                    Ok(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "positive")),
-                    Err(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "numeric")),
+                    Some(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "positive")),
+                    None => CmdResult::ReportError(crate::tr!("revcloud-cmd", "numeric")),
                 });
             }
             Stage::Style => {

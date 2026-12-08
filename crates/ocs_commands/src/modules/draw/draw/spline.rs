@@ -370,11 +370,11 @@ impl CadCommand for SplineCommand {
             return None;
         }
         if self.choosing_degree {
-            self.degree = text
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .filter(|d| (1..=10).contains(d))?;
+            let degree =
+                crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+                    .ok()
+                    .filter(|d| (1.0..=10.0).contains(d))?;
+            self.degree = degree as usize;
             self.choosing_degree = false;
             return Some(CmdResult::NeedPoint);
         }

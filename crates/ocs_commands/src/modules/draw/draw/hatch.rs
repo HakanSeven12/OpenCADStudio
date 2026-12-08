@@ -48,10 +48,7 @@ pub const MAX_GAP_TOLERANCE: f64 = 5000.0;
 
 /// A typed gap tolerance, if it is a number in `0..=MAX_GAP_TOLERANCE`.
 fn parse_gap_tolerance(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
+    crate::entities::common::parse_typed_length(text)
         .filter(|value| (0.0..=MAX_GAP_TOLERANCE).contains(value))
 }
 
@@ -320,12 +317,9 @@ fn method_code(mode: HatchMode) -> u8 {
     }
 }
 
+/// A typed length of the path hatch (width, segment length), in drawing units.
 fn parse_number(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
+    crate::entities::common::parse_typed_length(text)
 }
 
 /// A colour as the fill renders it.

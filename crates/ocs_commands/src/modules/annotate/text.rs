@@ -525,12 +525,12 @@ impl CadCommand for TextCommand {
                 return Some(CmdResult::ReportMeasurement(self.style_listing(pattern)));
             }
             Step::Height => {
-                let Ok(value) = token.replace(',', ".").parse::<f64>() else {
+                let Some(value) = crate::entities::common::parse_typed_length(token) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("Requires numeric distance or second point.").into_owned(),
                     ));
                 };
-                if !value.is_finite() || value <= 1.0e-9 {
+                if value <= 1.0e-9 {
                     return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
                 }
                 self.height = value;
@@ -540,11 +540,9 @@ impl CadCommand for TextCommand {
                 self.step = Step::Rotation;
             }
             Step::Rotation => {
-                let value = token.replace(',', ".").parse::<f64>().ok()?;
-                if !value.is_finite() {
-                    return None;
-                }
-                self.rotation = value.to_radians();
+                // A direction: in the drawing's angle unit, from ANGBASE in the
+                // ANGDIR sense, as MTEXT's rotation reads.
+                self.rotation = crate::entities::common::parse_typed_direction(token)?;
                 session().rotation = self.rotation;
                 return Some(self.open_editor());
             }

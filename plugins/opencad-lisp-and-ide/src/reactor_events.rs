@@ -30,25 +30,33 @@ pub(crate) fn command_events(
     events
 }
 
+/// Records `command` as the one `tab_id` runs now and gives the events of the change.
+fn track_command(
+    last: &mut Vec<(u64, String)>,
+    tab_id: u64,
+    command: Option<String>,
+) -> Vec<(&'static str, String)> {
+    // A command the host reports without a name is still a running command: its events carry "".
+    let command = command.map(|c| c.trim().to_ascii_uppercase());
+    let before = last
+        .iter()
+        .position(|(t, _)| *t == tab_id)
+        .map(|i| last.swap_remove(i).1);
+    if let Some(name) = &command {
+        last.push((tab_id, name.clone()));
+    }
+    command_events(before.as_deref(), command.as_deref())
+}
+
 pub fn command_state_changed(tab_id: u64, command: Option<String>) {
-    let command = command
-        .map(|c| c.trim().to_ascii_uppercase())
-        .filter(|c| !c.is_empty());
-    let before = {
+    let events = {
         let mut last = LAST_COMMAND.lock().unwrap_or_else(|e| e.into_inner());
-        let before = last
-            .iter()
-            .position(|(t, _)| *t == tab_id)
-            .map(|i| last.swap_remove(i).1);
-        if let Some(name) = &command {
-            last.push((tab_id, name.clone()));
-        }
-        before
+        track_command(&mut last, tab_id, command)
     };
     if !lisp_cad::reactors::in_use() {
         return;
     }
-    for (event, name) in command_events(before.as_deref(), command.as_deref()) {
+    for (event, name) in events {
         rust_lisp::queue_reactor_event(tab_id, event, vec![name]);
     }
 }
@@ -76,7 +84,26 @@ pub fn tab_closed(tab_id: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::command_events;
+    use super::{command_events, track_command};
+
+    /// A command the host reports without a name still starts and ends; callbacks get "".
+    #[test]
+    fn a_command_without_a_name_still_gives_events_with_an_empty_name() {
+        let mut last = Vec::new();
+        assert_eq!(
+            track_command(&mut last, 1, Some("  ".to_string())),
+            vec![(":VLR-COMMANDWILLSTART", String::new())]
+        );
+        assert_eq!(
+            track_command(&mut last, 1, None),
+            vec![(":VLR-COMMANDENDED", String::new())]
+        );
+        assert!(last.is_empty());
+        assert_eq!(
+            track_command(&mut last, 1, Some("line".to_string())),
+            vec![(":VLR-COMMANDWILLSTART", "LINE".to_string())]
+        );
+    }
 
     #[test]
     fn command_changes_give_end_then_start() {

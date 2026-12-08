@@ -148,3 +148,29 @@ fn object_reactors_follow_their_owners() {
     run(&mut env, "(vlr-remove r)");
     assert!(reactors::watched_owners(":vlr-modified").is_empty());
 }
+
+/// A command reactor callback always gets (reactor (list "NAME")), as in other CAD
+/// programs, with "" when the host does not know the name: a callback that calls
+/// (strcase (car args)) must not fail with "expected string, got nil".
+#[test]
+fn command_events_always_hand_the_callback_a_command_name() {
+    let mut env = env();
+    run(
+        &mut env,
+        r#"(progn
+            (setq log nil)
+            (defun on-end (r args) (setq log (cons (strcase (car args)) log)))
+            (vlr-command-reactor nil '((:vlr-commandEnded . on-end) (:vlr-commandWillStart . on-end))))"#,
+    );
+    let none = reactors::fire_editor(&mut env, ":vlr-commandEnded", Value::Nil);
+    let named = reactors::fire_editor(
+        &mut env,
+        ":vlr-commandEnded",
+        Value::from_slice(&[Value::Str("line".into())]),
+    );
+    let started = reactors::fire_editor(&mut env, ":vlr-commandWillStart", Value::Nil);
+    assert!(none.is_empty(), "{none:?}");
+    assert!(named.is_empty(), "{named:?}");
+    assert!(started.is_empty(), "{started:?}");
+    assert_eq!(run(&mut env, "(reverse log)"), r#"("" "LINE" "")"#);
+}

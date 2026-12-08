@@ -293,12 +293,9 @@ impl XAttachCommand {
     }
 }
 
+/// A typed scale: a factor (`=1/50`), no unit names.
 fn parse_number(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
 }
 
 impl CadCommand for XAttachCommand {

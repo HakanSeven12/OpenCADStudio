@@ -404,9 +404,9 @@ impl InsertBlockCommand {
         DVec3::new(s.x * cos - s.y * sin, s.x * sin + s.y * cos, s.z)
     }
 
+    /// A typed scale: a factor (`=1/50`), no unit names.
     fn number(text: &str) -> Option<f64> {
-        let t = text.trim().replace(',', ".");
-        t.parse::<f64>().ok().filter(|v| v.is_finite())
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
     }
 
     fn yes_no(text: &str, default: bool) -> Option<bool> {

@@ -211,10 +211,12 @@ impl XclipCommand {
                 self.step = Step::BackDistance;
                 CmdResult::NeedPoint
             }
-            (Step::FrontDistance | Step::BackDistance, value) => match value.parse::<f64>() {
-                Ok(d) => self.take_depth(d),
-                Err(_) => CmdResult::ReportError("Requires numeric distance.".to_string()),
-            },
+            (Step::FrontDistance | Step::BackDistance, value) => {
+                match crate::entities::common::parse_typed_length(value) {
+                    Some(d) => self.take_depth(d),
+                    None => CmdResult::ReportError("Requires numeric distance.".to_string()),
+                }
+            }
             _ => CmdResult::ReportError("Invalid option keyword.".to_string()),
         }
     }

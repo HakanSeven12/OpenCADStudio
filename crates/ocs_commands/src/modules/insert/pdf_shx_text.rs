@@ -1258,7 +1258,10 @@ impl CadCommand for ShxSettingsCommand {
                 }
                 s.fonts = fonts;
             }
-            SettingsStep::Threshold => match token.parse::<f64>() {
+            SettingsStep::Threshold => match crate::entities::entry::parse_entry(
+                &token,
+                crate::entities::entry::EntryKind::Scalar,
+            ) {
                 Ok(v) if (1.0..=100.0).contains(&v) => s.threshold = v.round() as u8,
                 _ => {
                     return Some(CmdResult::ReportError(
